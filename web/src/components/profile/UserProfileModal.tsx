@@ -19,6 +19,7 @@ import { SalonHoliday, formatHolidayTimingBadge } from '@/lib/salonHolidays';
 import { TahoeAnchoredPopover } from '@/components/shared/TahoeAnchoredPopover';
 import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
 import { TahoeSwitch } from '@/components/shared/TahoeSwitch';
+import { useMobileSheetLock } from '@/hooks/useMobileSheetLock';
 import SupportAccessAuditPanel from './SupportAccessAuditPanel';
 import {
   SETTINGS_GROUPS,
@@ -147,6 +148,18 @@ export const PersonalProfileModal: React.FC<PersonalProfileModalProps> = ({
   const { currentBranch, terminology } = useBranch();
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [discardAnchorEl, setDiscardAnchorEl] = useState<HTMLElement | null>(null);
+  const [isMobileViewport, setIsMobileViewport] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const mq = window.matchMedia('(max-width: 1023px)');
+    const sync = () => setIsMobileViewport(mq.matches);
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, []);
+
+  useMobileSheetLock(isOpen && isMobileViewport);
 
   if (!isOpen) return null;
 
@@ -160,11 +173,11 @@ export const PersonalProfileModal: React.FC<PersonalProfileModalProps> = ({
 
   return (
     <>
-      {/* Transparent Click-Outside Layer (Zero Workspace Dimming) */}
+      {/* Mobile Scrim + Desktop Transparent Click-Outside Layer */}
       <div
         onClick={() => requestClose(null)}
         aria-hidden="true"
-        className="fixed inset-0 z-40 bg-transparent"
+        className="fixed inset-0 z-[119] bg-black/[0.20] dark:bg-black/[0.38] lg:z-40 lg:bg-transparent"
       />
 
       {/* Side-Anchored Personal Profile Sheet */}
@@ -172,8 +185,9 @@ export const PersonalProfileModal: React.FC<PersonalProfileModalProps> = ({
         role="dialog"
         aria-modal="false"
         aria-label="Personal Profile"
+        data-salon-mobile-modal="true"
         onClick={(e) => e.stopPropagation()}
-        className="fixed z-50 left-3 right-3 lg:left-[60px] lg:right-auto top-3 bottom-3 lg:w-[min(860px,calc(100vw-76px))] bg-white/95 dark:bg-[#121216]/95 backdrop-blur-2xl rounded-[24px] border border-slate-200/80 dark:border-white/10 shadow-[0_20px_50px_rgba(0,0,0,0.28)] overflow-hidden flex flex-col animate-in fade-in slide-in-from-left-4 duration-200"
+        className="fixed z-[120] lg:z-50 left-3 right-3 lg:left-[60px] lg:right-auto top-[max(0.75rem,env(safe-area-inset-top))] bottom-[calc(max(1.25rem,env(safe-area-inset-bottom))+var(--keyboard-inset,0px))] lg:top-3 lg:bottom-3 lg:w-[min(860px,calc(100vw-76px))] bg-white/95 dark:bg-[#121216]/95 backdrop-blur-2xl rounded-[24px] border border-slate-200/80 dark:border-white/10 shadow-[0_20px_50px_rgba(0,0,0,0.28)] overflow-hidden flex flex-col animate-in fade-in slide-in-from-left-4 duration-200"
       >
         {/* Profile Header */}
         <div className="px-5 sm:px-6 py-4 border-b border-slate-200/70 dark:border-white/10 flex items-center justify-between shrink-0">
@@ -195,7 +209,7 @@ export const PersonalProfileModal: React.FC<PersonalProfileModalProps> = ({
             type="button"
             onClick={(e) => requestClose(e.currentTarget)}
             data-tahoe-tooltip="Close"
-            className="w-8 h-8 rounded-full flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white hover:bg-slate-900/5 dark:hover:bg-white/10 transition cursor-pointer"
+            className="tahoe-touch-target w-9 h-9 lg:w-8 lg:h-8 rounded-full flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white hover:bg-slate-900/5 dark:hover:bg-white/10 transition cursor-pointer shrink-0"
             aria-label="Close Profile"
           >
             <X className="w-4 h-4" />
@@ -212,7 +226,7 @@ export const PersonalProfileModal: React.FC<PersonalProfileModalProps> = ({
         </div>
 
         {/* Profile Modal Footer */}
-        <div className="px-5 py-3 border-t border-slate-200/70 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.02] flex items-center justify-between gap-3 shrink-0">
+        <div className="px-4 sm:px-5 py-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] lg:pb-3 border-t border-slate-200/70 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.02] flex items-center justify-between gap-3 shrink-0">
           <div className="text-[11.5px] text-slate-500 dark:text-zinc-400 font-medium truncate">
             {hasUnsavedChanges ? (
               <span className="text-amber-700 dark:text-amber-300 font-semibold">
@@ -231,7 +245,7 @@ export const PersonalProfileModal: React.FC<PersonalProfileModalProps> = ({
           <button
             type="button"
             onClick={(e) => requestClose(e.currentTarget)}
-            className="px-4 h-8 rounded-xl bg-slate-900/8 hover:bg-slate-900/14 dark:bg-white/10 dark:hover:bg-white/16 text-slate-800 dark:text-zinc-100 font-semibold text-xs transition cursor-pointer shrink-0"
+            className="min-h-[44px] lg:min-h-0 lg:h-8 px-4 rounded-xl bg-slate-900/8 hover:bg-slate-900/14 dark:bg-white/10 dark:hover:bg-white/16 text-slate-800 dark:text-zinc-100 font-semibold text-xs transition cursor-pointer shrink-0"
           >
             Done
           </button>
@@ -288,6 +302,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const searchInputRef = useRef<HTMLInputElement>(null);
   const mobileSearchInputRef = useRef<HTMLInputElement>(null);
   const contentScrollRef = useRef<HTMLDivElement>(null);
+  const [isMobileViewport, setIsMobileViewport] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const mq = window.matchMedia('(max-width: 1023px)');
+    const sync = () => setIsMobileViewport(mq.matches);
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, []);
+
+  useMobileSheetLock(isOpen && isMobileViewport);
 
   // Synchronize activeSection & anchor whenever modal opens or props change
   useEffect(() => {
@@ -504,11 +530,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   return (
     <>
-      {/* Transparent Click-Outside Layer (Zero Workspace Dimming) */}
+      {/* Mobile Scrim + Desktop Transparent Click-Outside Layer */}
       <div
         onClick={onClose}
         aria-hidden="true"
-        className="fixed inset-0 z-40 bg-transparent"
+        className="fixed inset-0 z-[119] bg-black/[0.20] dark:bg-black/[0.38] lg:z-40 lg:bg-transparent"
       />
 
       {/* Side-Anchored Settings Split Sheet */}
@@ -516,8 +542,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         role="dialog"
         aria-modal="false"
         aria-label="Workspace Settings"
+        data-salon-mobile-modal="true"
         onClick={(e) => e.stopPropagation()}
-        className="fixed z-50 left-3 right-3 lg:left-[60px] lg:right-auto top-3 bottom-3 lg:w-[min(940px,calc(100vw-76px))] bg-white/95 dark:bg-[#121216]/95 backdrop-blur-2xl rounded-[24px] border border-slate-200/80 dark:border-white/10 shadow-[0_20px_50px_rgba(0,0,0,0.28)] overflow-hidden flex flex-col animate-in fade-in slide-in-from-left-4 duration-200"
+        className="fixed z-[120] lg:z-50 left-3 right-3 lg:left-[60px] lg:right-auto top-[max(0.75rem,env(safe-area-inset-top))] bottom-[calc(max(1.25rem,env(safe-area-inset-bottom))+var(--keyboard-inset,0px))] lg:top-3 lg:bottom-3 lg:w-[min(940px,calc(100vw-76px))] bg-white/95 dark:bg-[#121216]/95 backdrop-blur-2xl rounded-[24px] border border-slate-200/80 dark:border-white/10 shadow-[0_20px_50px_rgba(0,0,0,0.28)] overflow-hidden flex flex-col animate-in fade-in slide-in-from-left-4 duration-200"
       >
         {/* Settings Header */}
         <div className="px-4 sm:px-6 py-3.5 border-b border-slate-200/70 dark:border-white/10 flex items-center justify-between shrink-0">
@@ -610,7 +637,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               type="button"
               onClick={onClose}
               data-tahoe-tooltip="Close"
-              className="w-8 h-8 rounded-full flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white hover:bg-slate-900/5 dark:hover:bg-white/10 transition cursor-pointer"
+              className="tahoe-touch-target w-9 h-9 lg:w-8 lg:h-8 rounded-full flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white hover:bg-slate-900/5 dark:hover:bg-white/10 transition cursor-pointer shrink-0"
               aria-label="Close Settings"
             >
               <X className="w-4 h-4" />
@@ -773,7 +800,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </aside>
 
           {/* Right Content Detail Area */}
-          <div ref={contentScrollRef} className="flex-1 min-w-0 overflow-y-auto p-4 sm:p-6">
+          <div ref={contentScrollRef} className="flex-1 min-w-0 overflow-y-auto p-4 pb-6 lg:p-6">
             {activeSection === null ? (
               <div className="space-y-5 animate-in fade-in duration-150">
                 {/* Mobile Search Field (< md) */}

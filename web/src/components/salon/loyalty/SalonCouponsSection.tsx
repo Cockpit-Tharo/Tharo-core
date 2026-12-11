@@ -323,7 +323,7 @@ export const SalonCouponsContent: React.FC<SalonCouponsContentProps> = ({
         ) : (
           <div ref={canvasRef} data-salon-scroll-canvas="true" className="@container lg:flex-1 lg:min-h-0 flex flex-col lg:overflow-hidden">
             <div className="h-fit max-h-full lg:min-h-0 flex flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
-            <div className="hidden md:block overflow-x-auto flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+            <div className="hidden lg:block overflow-x-auto flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
               <table className="w-full text-left border-collapse text-xs">
                 <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
                   <tr className="border-b border-slate-100 dark:border-white/[0.08] bg-slate-50/70 dark:bg-[#181920]/70 text-slate-500 dark:text-slate-400 font-semibold text-[11px]">
@@ -479,7 +479,7 @@ export const SalonCouponsContent: React.FC<SalonCouponsContentProps> = ({
 
             {/* Mobile Card List */}
             {paginatedCoupons.length === 0 ? (
-              <div className="md:hidden py-10 text-center text-slate-400">
+              <div className="lg:hidden py-10 text-center text-slate-400">
                 <Tag className="w-7 h-7 mx-auto mb-1.5 opacity-30" />
                 <p className="font-semibold text-xs">No coupons match the selected filters</p>
               </div>
@@ -541,14 +541,14 @@ export const SalonCouponsContent: React.FC<SalonCouponsContentProps> = ({
                         <button
                           type="button"
                           onClick={() => onToggleActiveCoupon(c)}
-                          className="tahoe-touch-target relative min-h-[34px] px-2 rounded-lg bg-white dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/[0.12] text-slate-700 dark:text-zinc-200 text-[11px] font-semibold inline-flex items-center justify-center cursor-pointer"
+                          className="tahoe-touch-target relative min-h-[40px] lg:min-h-[34px] px-2 rounded-lg bg-white dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/[0.12] text-slate-700 dark:text-zinc-200 text-[11px] font-semibold inline-flex items-center justify-center cursor-pointer"
                         >
                           {c.active ? 'Pause' : 'Activate'}
                         </button>
                         <button
                           type="button"
                           onClick={() => onEditCoupon(c)}
-                          className="tahoe-touch-target relative min-h-[34px] px-2 rounded-lg bg-white dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/[0.12] text-slate-700 dark:text-zinc-200 text-[11px] font-semibold inline-flex items-center justify-center cursor-pointer"
+                          className="tahoe-touch-target relative min-h-[40px] lg:min-h-[34px] px-2 rounded-lg bg-white dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/[0.12] text-slate-700 dark:text-zinc-200 text-[11px] font-semibold inline-flex items-center justify-center cursor-pointer"
                         >
                           Edit
                         </button>
@@ -556,7 +556,7 @@ export const SalonCouponsContent: React.FC<SalonCouponsContentProps> = ({
                           type="button"
                           onClick={(e) => onDeleteCoupon(c, e.currentTarget)}
                           aria-label={`Delete coupon ${c.code}`}
-                          className="tahoe-touch-target relative min-h-[34px] px-2 rounded-lg bg-white dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/[0.12] text-rose-600 dark:text-rose-400 text-[11px] font-semibold inline-flex items-center justify-center cursor-pointer"
+                          className="tahoe-touch-target relative min-h-[40px] lg:min-h-[34px] px-2 rounded-lg bg-white dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/[0.12] text-rose-600 dark:text-rose-400 text-[11px] font-semibold inline-flex items-center justify-center cursor-pointer"
                         >
                           Delete
                         </button>
@@ -594,7 +594,7 @@ export const SalonCouponInspectorForm: React.FC<SalonCouponInspectorFormProps> =
   onClose,
 }) => {
   const inputCls =
-    'w-full min-w-0 px-3 py-2 rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-base sm:text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400';
+    'w-full min-w-0 min-h-[42px] lg:min-h-0 px-3 py-2 rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-base lg:text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400';
 
   const freqPresetValue = [0, 1, 2, 3, 5].includes(couponForm.perUserLimit)
     ? String(couponForm.perUserLimit)
@@ -613,7 +613,7 @@ export const SalonCouponInspectorForm: React.FC<SalonCouponInspectorFormProps> =
           type="button"
           onClick={onClose}
           aria-label="Close coupon inspector"
-          className="tahoe-touch-target relative p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-white/70 dark:hover:bg-white/[0.08] cursor-pointer shrink-0"
+          className="tahoe-touch-target relative w-9 h-9 lg:w-8 lg:h-8 flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-white/70 dark:hover:bg-white/[0.08] cursor-pointer shrink-0"
         >
           <X className="w-4 h-4" />
         </button>
@@ -628,7 +628,7 @@ export const SalonCouponInspectorForm: React.FC<SalonCouponInspectorFormProps> =
         isSubmitting={submitting}
         topBanner={
           formError ? (
-            <div className="rounded-xl bg-rose-50/90 dark:bg-rose-950/50 border border-rose-200/80 dark:border-rose-800/60 px-3 py-2 text-[11px] font-medium text-rose-700 dark:text-rose-300">
+            <div className="rounded-xl bg-amber-50/95 dark:bg-amber-950/60 border border-amber-200/90 dark:border-amber-800/60 px-3 py-2 text-[11px] font-medium text-amber-950 dark:text-amber-100">
               {formError}
             </div>
           ) : undefined

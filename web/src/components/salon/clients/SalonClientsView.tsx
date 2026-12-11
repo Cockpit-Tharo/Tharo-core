@@ -915,7 +915,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
       {
         id: 'client-segment-tier',
         content: (
-          <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div className="min-w-0">
               <label className="block text-xs font-medium text-slate-700 dark:text-zinc-300 mb-1">
                 Segment
@@ -964,7 +964,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
       {
         id: 'client-gender-dob',
         content: (
-          <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div className="min-w-0">
               <label className="block text-xs font-medium text-slate-700 dark:text-zinc-300 mb-1">
                 Gender
@@ -1006,7 +1006,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
       {
         id: 'client-stylist-keywords',
         content: (
-          <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2.5 items-end">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
             <div className="min-w-0">
               <label className="block text-xs font-medium text-slate-700 dark:text-zinc-300 mb-1">
                 Preferred Stylist
@@ -1180,9 +1180,9 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
       return <ArrowUpDown className="w-3 h-3 text-slate-400 dark:text-zinc-500" />;
     }
     return sortDirection === 'asc' ? (
-      <ArrowUp className="w-3 h-3 text-teal-600 dark:text-teal-400" />
+      <ArrowUp className="w-3 h-3 opacity-100" />
     ) : (
-      <ArrowDown className="w-3 h-3 text-teal-600 dark:text-teal-400" />
+      <ArrowDown className="w-3 h-3 opacity-100" />
     );
   };
 
@@ -1202,7 +1202,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
     const btnClass =
       variant === 'grid'
         ? `tahoe-touch-target relative h-[30px] px-2 rounded-lg text-[10.5px] font-semibold inline-flex items-center justify-center whitespace-nowrap cursor-pointer ${SALON_TRANSLUCENT_ACTION_BTN_CLASS}`
-        : `tahoe-touch-target relative min-h-[34px] px-2 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center whitespace-nowrap cursor-pointer ${SALON_TRANSLUCENT_ACTION_BTN_CLASS}`;
+        : `tahoe-touch-target relative min-h-[40px] lg:min-h-[34px] px-2 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center whitespace-nowrap cursor-pointer ${SALON_TRANSLUCENT_ACTION_BTN_CLASS}`;
 
     return (
       <div
@@ -1541,7 +1541,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
               /* Page 1 Body: Unified Account Overview Card */
               <div
                 data-testid="client-overview-body"
-                className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none px-4 pt-1 pb-3"
+                className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none px-4 pt-1 pb-4 lg:pb-3"
               >
                 <SalonInspectorOverviewCard title="Account Overview">
                   <SalonInspectorKvRow
@@ -1760,19 +1760,23 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
           }}
         />
         {/* Status Toast Feedback */}
-        <AnimatePresence>
-          {toastMessage && (
-            <motion.div
-              initial={{ opacity: 0, y: -8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -8 }}
-              className="fixed top-[max(1rem,env(safe-area-inset-top))] right-[max(1rem,env(safe-area-inset-right))] left-4 sm:left-auto z-50 max-w-[calc(100vw-2rem)] sm:max-w-sm px-3.5 py-2 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-medium shadow-lg flex items-center gap-2"
-            >
-              <CheckCircle2 className="w-3.5 h-3.5 text-teal-400 dark:text-teal-600" />
-              <span>{toastMessage}</span>
-            </motion.div>
+        {typeof document !== 'undefined' &&
+          createPortal(
+            <AnimatePresence>
+              {toastMessage && (
+                <motion.div
+                  initial={{ opacity: 0, y: -8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -8 }}
+                  className="fixed top-[max(1rem,env(safe-area-inset-top))] right-[max(1rem,env(safe-area-inset-right))] left-4 sm:left-auto z-[135] max-w-[calc(100vw-2rem)] sm:max-w-sm px-3.5 py-2 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-medium shadow-lg flex items-center gap-2"
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5 text-teal-400 dark:text-teal-600 shrink-0" />
+                  <span>{toastMessage}</span>
+                </motion.div>
+              )}
+            </AnimatePresence>,
+            document.body
           )}
-        </AnimatePresence>
 
         {/* ── CLIENT INTELLIGENCE BENTO KPI STRIP (Full-width & Hideable Above Split) ── */}
         <SalonKpiStrip visible={showKpiWidgets}>
@@ -2257,7 +2261,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
               /* ── LIST / TABLE VIEW (Apple HIG Sortable Desktop Table + Zero-Scroll Mobile Rows) ── */
               <div className="@container h-fit max-h-full flex flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
                 {/* Desktop Sortable Table */}
-                <div className="hidden md:block overflow-x-auto overscroll-x-contain flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+                <div className="hidden lg:block overflow-x-auto overscroll-x-contain flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
                   <table className="w-full text-left border-collapse">
                     <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#18181d]/95 backdrop-blur-sm">
                       <tr className="border-b border-slate-200/80 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.03] text-[11px] font-semibold text-slate-600 dark:text-zinc-400">

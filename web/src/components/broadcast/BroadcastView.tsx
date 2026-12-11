@@ -4098,7 +4098,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
       <div
         id="broadcast-workspace"
         data-tahoe-tooltip-scope="true"
-        className="@container relative flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden salon-tahoe-canvas text-slate-900 dark:text-zinc-100 font-sans"
+        className="@container relative flex-1 min-h-0 min-w-0 flex flex-col overflow-y-auto overflow-x-hidden lg:overflow-hidden scrollbar-none salon-tahoe-canvas text-slate-900 dark:text-zinc-100 font-sans"
       >
         <TahoeDelegatedTooltips />
         <SalonNoticeToast notice={notice} onDismiss={dismissNotice} />
@@ -4204,8 +4204,8 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
         </TahoeAnchoredPopover>
 
         {/* ── CLASSIC NON-STICKY TOP ACTION HEADER ── */}
-        <header className="px-3 sm:px-6 py-2.5 bg-transparent flex flex-wrap items-center justify-between gap-2.5 shrink-0">
-          <div className="min-w-[min(100%,280px)] flex-1 flex items-center gap-2.5">
+        <header className="px-3 sm:px-6 py-2.5 bg-transparent flex flex-wrap sm:flex-nowrap items-start sm:items-center justify-between gap-2.5 shrink-0">
+          <div className="min-w-0 flex-1 flex items-center gap-2.5 py-0.5">
             {viewMode === 'composer' && (
               <button
                 type="button"
@@ -4230,7 +4230,8 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
           </div>
 
           {/* Trailing Header Controls */}
-          <div className="flex items-center flex-wrap gap-2 max-w-full">
+          <div className="contents sm:flex sm:items-center sm:flex-wrap sm:gap-2 max-w-full shrink-0">
+            <div className="order-3 sm:order-none w-full sm:w-auto flex items-center flex-wrap gap-2 max-w-full">
             <RoleGuard allowed={['AGENT', 'TENANT_ADMIN', 'SUPER_ADMIN']}>
               <button
                 type="button"
@@ -4297,6 +4298,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                 ]}
               />
             </RoleGuard>
+            </div>
 
             {viewMode === 'pipeline' ? (
               <button
@@ -4305,7 +4307,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                 aria-pressed={showKpiWidgets}
                 data-tahoe-tooltip={showKpiWidgets ? 'Hide Widgets' : 'Show Widgets'}
                 aria-label={showKpiWidgets ? 'Hide Widgets' : 'Show Widgets'}
-                className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition shrink-0 cursor-pointer ${
+                className={`order-2 sm:order-none px-2.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition shrink-0 cursor-pointer ${
                   showKpiWidgets
                     ? 'salon-tahoe-control-pill text-slate-700 dark:text-zinc-200'
                     : 'salon-tahoe-control-pill ring-1 ring-slate-900/12 dark:ring-white/20 text-slate-900 dark:text-white'
@@ -4331,7 +4333,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
               <button
                 type="button"
                 onClick={resetComposerDraft}
-                className="px-3 py-1.5 rounded-xl text-xs font-semibold salon-tahoe-control-pill text-slate-700 dark:text-zinc-200 cursor-pointer shrink-0"
+                className="order-2 sm:order-none px-3 py-1.5 rounded-xl text-xs font-semibold salon-tahoe-control-pill text-slate-700 dark:text-zinc-200 cursor-pointer shrink-0"
               >
                 Reset Draft
               </button>
@@ -4530,7 +4532,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
             </SalonKpiStrip>
 
             {/* Lower Split Row: Left Adaptive Filter Rail + Main Pipeline Column + Right Split Inspector */}
-            <div className="relative flex items-start lg:items-stretch flex-1 min-h-0 overflow-y-clip overflow-x-visible min-w-0">
+            <div className="relative flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-y-clip overflow-x-visible min-w-0">
               <SalonAdaptiveFilterDrawer
                 mode={filterController.mode}
                 isDockedOpen={filterController.isDockedOpen}
@@ -4775,18 +4777,11 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                         { value: 'status', label: 'Status' },
                       ]}
                     />
-
-                    {/* Section 6: Atlas Grouping (visible in Atlas mode) */}
-                    <SalonAtlasFilterSection
-                      layoutId="broadcast-atlas"
-                      isVisible={pipelineLayoutMode === 'atlas'}
-                      domainLabel="Status"
-                    />
                   </div>
                 </div>
               </SalonAdaptiveFilterDrawer>
 
-              <div className="flex-1 min-w-0 flex flex-col min-h-0 overflow-y-clip overflow-x-visible gap-3 @container">
+              <div className="flex-1 min-w-0 flex flex-col lg:min-h-0 lg:overflow-y-clip overflow-x-visible gap-3 @container">
                 {/* Detached Single-Surface Tahoe Toolbar */}
                 <SalonToolbarBar workspaceId="broadcast-workspace" className="shrink-0">
                   <div className="flex items-center gap-2 min-w-0 flex-1">
@@ -5188,7 +5183,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                           onScroll={handleListScroll}
                           data-scroll-top={hasScrollTop}
                           data-scroll-bottom={hasScrollBottom}
-                          className="hidden md:block overflow-x-auto overscroll-x-contain flex-initial min-h-0 md:overflow-y-auto overscroll-contain scrollbar-none"
+                          className="hidden lg:block overflow-x-auto overscroll-x-contain flex-initial min-h-0 md:overflow-y-auto overscroll-contain scrollbar-none"
                         >
                         <table
                           data-tahoe-grid-table="true"
@@ -5531,9 +5526,9 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                         </table>
                       </div>
 
-                      {/* Mobile Card View (< md) */}
+                      {/* Mobile Card View (< lg) */}
                       <div
-                        className={`md:hidden ${SALON_MOBILE_CARD_GRID_CLASS} p-2 min-h-0 overflow-y-auto overscroll-contain scrollbar-none`}
+                        className={`${SALON_MOBILE_CARD_GRID_CLASS} p-2`}
                       >
                         {paginatedCampaigns.map((camp) => {
                           const normStatus = normalizeCampaignStatus(camp.status);
@@ -6589,7 +6584,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
 
                     {/* Inspector Footer */}
                     {!isEditingCampaign && (
-                      <div className="px-4 py-3 flex items-center justify-between gap-2 text-xs shrink-0 !bg-transparent !border-t-0">
+                      <div className="px-4 py-3 pb-3 sm:pb-4 lg:pb-3 flex items-center justify-between gap-2 text-xs shrink-0 !bg-transparent !border-t-0">
                         <span className="text-slate-500 dark:text-zinc-400 tabular-nums whitespace-nowrap">
                           Est. ₹
                           {Number(inspectedCampaign.estimatedCost || 0).toLocaleString('en-IN', {

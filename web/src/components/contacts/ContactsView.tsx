@@ -1454,7 +1454,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
         <SalonNoticeToast notice={notice} onDismiss={dismissNotice} />
 
         {/* Classic Non-Sticky Top Action Header */}
-        <header className="px-3 sm:px-6 py-2.5 bg-transparent flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shrink-0">
+        <header className="px-3 sm:px-6 py-2.5 bg-transparent flex flex-row items-start sm:items-center justify-between gap-2.5 shrink-0">
           <div className="min-w-0 flex-1 py-0.5">
             <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white leading-tight truncate">
               {verticalProfile.contactNoun} Directory
@@ -2230,7 +2230,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, y: -6 }}
                     transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-                    className="px-2.5 py-1.5 rounded-2xl salon-tahoe-toolbar flex flex-nowrap items-center justify-between gap-2 shrink-0 min-w-0 overflow-x-auto scrollbar-none"
+                    className="px-2.5 py-2 rounded-2xl salon-tahoe-toolbar flex flex-wrap lg:flex-nowrap items-center justify-between gap-2 shrink-0 min-w-0 overflow-x-auto scrollbar-none"
                   >
                     <div className="flex flex-nowrap items-center gap-2 shrink-0">
                       <span className="text-xs font-semibold text-slate-900 dark:text-white tabular-nums whitespace-nowrap">
@@ -2247,14 +2247,14 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                         type="button"
                         onClick={handleLaunchBroadcast}
                         data-tahoe-tooltip={`Estimated cost: ${estimatedCost}`}
-                        className="h-7 px-2.5 rounded-lg border border-slate-200/85 dark:border-white/12 bg-white/80 dark:bg-white/[0.06] hover:bg-white dark:hover:bg-white/10 text-xs font-medium text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+                        className="tahoe-touch-target min-h-[36px] lg:min-h-0 h-8 lg:h-7 px-2.5 rounded-lg border border-slate-200/85 dark:border-white/12 bg-white/80 dark:bg-white/[0.06] hover:bg-white dark:hover:bg-white/10 text-xs font-medium text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
                       >
                         <Megaphone className="w-3 h-3 shrink-0" />
                         <span>Broadcast</span>
                       </button>
                     </div>
 
-                    <div className="flex flex-nowrap items-center gap-1.5 shrink-0">
+                    <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 shrink-0 max-w-full">
                       <RoleGuard allowed={WRITE_ROLES}>
                         <div className="flex flex-nowrap items-center gap-1.5 shrink-0">
                           <input
@@ -2269,13 +2269,13 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                                 void runBulkLabels('add');
                               }
                             }}
-                            className="w-24 sm:w-32 h-7 px-2.5 text-xs rounded-lg bg-white/85 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/12 text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-slate-400 dark:focus:border-white/30"
+                            className="w-28 sm:w-32 h-9 lg:h-7 px-2.5 text-base lg:text-xs rounded-lg bg-white/85 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/12 text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-slate-400 dark:focus:border-white/30"
                           />
                           <button
                             type="button"
                             disabled={isBulkWorking || !bulkTagInput.trim()}
                             onClick={() => void runBulkLabels('add')}
-                            className="h-7 px-2.5 text-xs font-semibold rounded-lg bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white transition cursor-pointer disabled:opacity-45 whitespace-nowrap shrink-0"
+                            className="tahoe-touch-target min-h-[36px] lg:min-h-0 h-9 lg:h-7 px-2.5 text-xs font-semibold rounded-lg bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white transition cursor-pointer disabled:opacity-45 whitespace-nowrap shrink-0"
                           >
                             Add Label
                           </button>
@@ -2291,7 +2291,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                           aria-expanded={isBulkMoreOpen}
                           data-tahoe-tooltip="More bulk actions"
                           onClick={() => setIsBulkMoreOpen((prev) => !prev)}
-                          className={`h-7 w-7 rounded-lg border inline-flex items-center justify-center transition cursor-pointer shrink-0 ${
+                          className={`tahoe-touch-target min-h-[36px] lg:min-h-0 h-9 lg:h-7 w-9 lg:w-7 rounded-lg border inline-flex items-center justify-center transition cursor-pointer shrink-0 ${
                             isBulkMoreOpen
                               ? 'bg-[#eef1f6] dark:bg-white/[0.15] border-slate-300/95 dark:border-white/25 text-slate-900 dark:text-white'
                               : 'border-slate-200/85 dark:border-white/12 bg-white/80 dark:bg-white/[0.06] hover:bg-white dark:hover:bg-white/10 text-slate-700 dark:text-zinc-200'
@@ -2448,7 +2448,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                 ) : viewMode === 'table' ? (
                   /* ── LIST / TABLE VIEW (Sortable Desktop Table + Zero-Overflow Mobile Cards) ── */
                   <div className="@container h-fit max-h-full flex flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
-                    <div className="hidden md:block overflow-x-auto overscroll-x-contain flex-initial min-h-0 md:overflow-y-auto overscroll-contain scrollbar-none">
+                    <div className="hidden lg:block overflow-x-auto overscroll-x-contain flex-initial min-h-0 md:overflow-y-auto overscroll-contain scrollbar-none">
                       <table
                         data-tahoe-grid-table="true"
                         className="w-full text-xs border-collapse"
@@ -2774,7 +2774,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                     </div>
 
                     {/* Mobile Responsive Cards (< md) */}
-                    <div className="md:hidden px-2 pt-2 flex items-center justify-between text-[11px] text-slate-500 dark:text-zinc-400">
+                    <div className="lg:hidden px-2 pt-2 flex items-center justify-between text-[11px] text-slate-500 dark:text-zinc-400">
                       <button
                         type="button"
                         onClick={toggleSelectAllVisible}
@@ -2793,7 +2793,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                       </button>
                     </div>
                     <div
-                      className={`${SALON_MOBILE_CARD_GRID_CLASS} p-2 min-h-0 overflow-y-auto scrollbar-none ${
+                      className={`${SALON_MOBILE_CARD_GRID_CLASS} p-2 ${
                         isLoading ? 'opacity-60 transition-opacity' : ''
                       }`}
                     >

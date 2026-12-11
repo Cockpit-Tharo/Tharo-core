@@ -256,3 +256,88 @@ export function getCouponStatusMeta(status?: string): SalonBentoStatusMeta {
   const key = String(status || 'active').toLowerCase();
   return COUPON_STATUS_MAP[key] || COUPON_STATUS_MAP.active;
 }
+
+export type SalonBentoSurfaceKey = keyof typeof SALON_BENTO_STATUS_SURFACES;
+
+const SALON_BENTO_SURFACE_LIGHT: Record<SalonBentoSurfaceKey, string> = {
+  cancelled:
+    'backdrop-blur-xs shadow-[inset_0_1px_0_rgba(255,255,255,0.68),0_1px_2px_rgba(15,23,42,0.04)] bg-[linear-gradient(125deg,rgba(255,163,163,0.22)_0%,rgba(255,102,102,0.24)_60%,rgba(242,82,82,0.18)_100%)] text-[#991b1b] border-[#ef4444]/35',
+  obsidian:
+    'backdrop-blur-xs shadow-[inset_0_1px_0_rgba(255,255,255,0.68),0_1px_2px_rgba(15,23,42,0.04)] bg-[linear-gradient(125deg,rgba(63,63,70,0.09)_0%,rgba(24,24,27,0.16)_60%,rgba(9,9,11,0.12)_100%)] text-zinc-900 border-zinc-900/22',
+  pastelYellow:
+    'backdrop-blur-xs shadow-[inset_0_1px_0_rgba(255,255,255,0.68),0_1px_2px_rgba(15,23,42,0.04)] bg-[linear-gradient(125deg,rgba(253,253,150,0.34)_0%,rgba(247,232,100,0.28)_58%,rgba(234,204,64,0.20)_100%)] text-[#785305] border-[#d4b029]/45',
+  cerulean:
+    'backdrop-blur-xs shadow-[inset_0_1px_0_rgba(255,255,255,0.68),0_1px_2px_rgba(15,23,42,0.04)] bg-[linear-gradient(125deg,rgba(56,189,248,0.14)_0%,rgba(0,123,167,0.19)_58%,rgba(0,102,140,0.14)_100%)] text-[#005473] border-[#007BA7]/32',
+  sage:
+    'backdrop-blur-xs shadow-[inset_0_1px_0_rgba(255,255,255,0.68),0_1px_2px_rgba(15,23,42,0.04)] bg-[linear-gradient(125deg,rgba(163,222,199,0.24)_0%,rgba(124,193,167,0.25)_55%,rgba(87,154,130,0.18)_100%)] text-[#165b44] border-[#4d8e77]/35',
+  mint:
+    'backdrop-blur-xs shadow-[inset_0_1px_0_rgba(255,255,255,0.68),0_1px_2px_rgba(15,23,42,0.04)] bg-[linear-gradient(125deg,rgba(212,238,214,0.30)_0%,rgba(200,230,202,0.26)_58%,rgba(175,215,179,0.20)_100%)] text-[#1d5e2a] border-[#6fb176]/35',
+  teal:
+    'backdrop-blur-xs shadow-[inset_0_1px_0_rgba(255,255,255,0.68),0_1px_2px_rgba(15,23,42,0.04)] bg-[linear-gradient(125deg,rgba(45,212,191,0.16)_0%,rgba(15,118,110,0.19)_58%,rgba(17,94,89,0.14)_100%)] text-[#0f5b55] border-[#0f766e]/32',
+  slate:
+    'backdrop-blur-xs shadow-[inset_0_1px_0_rgba(255,255,255,0.68),0_1px_2px_rgba(15,23,42,0.04)] bg-[linear-gradient(125deg,rgba(241,245,249,0.62)_0%,rgba(226,232,240,0.52)_58%,rgba(203,213,225,0.42)_100%)] text-slate-700 border-slate-300/80',
+  lavender:
+    'backdrop-blur-xs shadow-[inset_0_1px_0_rgba(255,255,255,0.68),0_1px_2px_rgba(15,23,42,0.04)] bg-[linear-gradient(125deg,rgba(233,227,255,0.34)_0%,rgba(183,162,250,0.24)_58%,rgba(159,133,247,0.18)_100%)] text-[#5232a8] border-[#8b6ff0]/32',
+};
+
+const SALON_BENTO_SURFACE_DARK: Record<SalonBentoSurfaceKey, string> = {
+  cancelled:
+    'backdrop-blur-xs shadow-[inset_0_1px_0_rgba(255,255,255,0.14),0_1px_2px_rgba(0,0,0,0.22)] bg-[linear-gradient(125deg,rgba(255,130,130,0.18)_0%,rgba(255,102,102,0.24)_60%,rgba(220,38,38,0.16)_100%)] text-[#fecaca] border-[#ff8a8a]/35',
+  obsidian:
+    'backdrop-blur-xs shadow-[inset_0_1px_0_rgba(255,255,255,0.14),0_1px_2px_rgba(0,0,0,0.22)] bg-[linear-gradient(125deg,rgba(244,244,245,0.14)_0%,rgba(161,161,170,0.18)_60%,rgba(113,113,122,0.12)_100%)] text-zinc-100 border-white/28',
+  pastelYellow:
+    'backdrop-blur-xs shadow-[inset_0_1px_0_rgba(255,255,255,0.14),0_1px_2px_rgba(0,0,0,0.22)] bg-[linear-gradient(125deg,rgba(253,253,150,0.16)_0%,rgba(250,224,90,0.20)_58%,rgba(234,179,8,0.14)_100%)] text-[#fef08a] border-[#fde047]/35',
+  cerulean:
+    'backdrop-blur-xs shadow-[inset_0_1px_0_rgba(255,255,255,0.14),0_1px_2px_rgba(0,0,0,0.22)] bg-[linear-gradient(125deg,rgba(56,189,248,0.16)_0%,rgba(0,123,167,0.24)_58%,rgba(14,116,144,0.18)_100%)] text-[#bae6fd] border-[#38bdf8]/35',
+  sage:
+    'backdrop-blur-xs shadow-[inset_0_1px_0_rgba(255,255,255,0.14),0_1px_2px_rgba(0,0,0,0.22)] bg-[linear-gradient(125deg,rgba(124,193,167,0.18)_0%,rgba(87,154,130,0.22)_55%,rgba(52,211,153,0.14)_100%)] text-[#a7f3d0] border-[#6ee7b7]/32',
+  mint:
+    'backdrop-blur-xs shadow-[inset_0_1px_0_rgba(255,255,255,0.14),0_1px_2px_rgba(0,0,0,0.22)] bg-[linear-gradient(125deg,rgba(134,239,172,0.15)_0%,rgba(74,222,128,0.18)_58%,rgba(34,197,94,0.12)_100%)] text-[#bbf7d0] border-[#86efac]/30',
+  teal:
+    'backdrop-blur-xs shadow-[inset_0_1px_0_rgba(255,255,255,0.14),0_1px_2px_rgba(0,0,0,0.22)] bg-[linear-gradient(125deg,rgba(45,212,191,0.16)_0%,rgba(15,118,110,0.24)_58%,rgba(13,148,136,0.16)_100%)] text-[#99f6e4] border-[#2dd4bf]/35',
+  slate:
+    'backdrop-blur-xs shadow-[inset_0_1px_0_rgba(255,255,255,0.14),0_1px_2px_rgba(0,0,0,0.22)] bg-[linear-gradient(125deg,rgba(148,163,184,0.15)_0%,rgba(100,116,139,0.18)_58%,rgba(71,85,105,0.14)_100%)] text-slate-200 border-white/20',
+  lavender:
+    'backdrop-blur-xs shadow-[inset_0_1px_0_rgba(255,255,255,0.14),0_1px_2px_rgba(0,0,0,0.22)] bg-[linear-gradient(125deg,rgba(196,181,253,0.18)_0%,rgba(167,139,250,0.22)_58%,rgba(139,92,246,0.15)_100%)] text-[#ddd6fe] border-[#c4b5fd]/32',
+};
+
+const TONE_TO_SURFACE_KEY: Record<string, SalonBentoSurfaceKey> = {
+  coral: 'cancelled',
+  rose: 'cancelled',
+  cancelled: 'cancelled',
+  amber: 'pastelYellow',
+  pastelYellow: 'pastelYellow',
+  emerald: 'sage',
+  mint: 'mint',
+  sage: 'sage',
+  teal: 'teal',
+  blue: 'cerulean',
+  sky: 'cerulean',
+  cerulean: 'cerulean',
+  purple: 'lavender',
+  indigo: 'lavender',
+  pink: 'lavender',
+  lavender: 'lavender',
+  charcoal: 'obsidian',
+  obsidian: 'obsidian',
+  slate: 'slate',
+  neutral: 'slate',
+};
+
+/**
+ * Returns dotless translucent Bento status pill classes matching Waitlist/Schedule/Invoices badges
+ * while preserving the caller's semantic color and adapting safely for fixed light/dark widget cards.
+ */
+export function getSalonBentoToneBadgeClass(
+  tone?: string,
+  surfaceVariant: 'adaptive' | 'light' | 'dark' = 'adaptive'
+): string {
+  const key: SalonBentoSurfaceKey = TONE_TO_SURFACE_KEY[tone || 'slate'] || 'slate';
+  if (surfaceVariant === 'light') {
+    return `${SALON_STATUS_BADGE_BASE} ${SALON_BENTO_SURFACE_LIGHT[key]}`;
+  }
+  if (surfaceVariant === 'dark') {
+    return `${SALON_STATUS_BADGE_BASE} ${SALON_BENTO_SURFACE_DARK[key]}`;
+  }
+  return `${SALON_STATUS_BADGE_BASE} ${SALON_BENTO_STATUS_SURFACES[key]}`;
+}

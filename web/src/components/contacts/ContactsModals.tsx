@@ -609,7 +609,7 @@ export const AddContactDrawerBody: React.FC<AddContactDrawerBodyProps> = ({
                 type="button"
                 onClick={handleCheckWhatsApp}
                 disabled={isChecking || !phone.trim()}
-                className="px-3 min-h-[38px] md:min-h-[34px] text-xs font-semibold rounded-xl border border-slate-200/90 dark:border-white/12 bg-white/85 dark:bg-white/[0.06] text-slate-700 dark:text-zinc-200 hover:bg-white dark:hover:bg-white/10 transition cursor-pointer disabled:opacity-45 shrink-0"
+                className="px-3 min-h-[44px] lg:min-h-[34px] text-xs font-semibold rounded-xl border border-slate-200/90 dark:border-white/12 bg-white/85 dark:bg-white/[0.06] text-slate-700 dark:text-zinc-200 hover:bg-white dark:hover:bg-white/10 transition cursor-pointer disabled:opacity-45 shrink-0"
               >
                 {isChecking ? 'Checking' : 'Verify'}
               </button>
@@ -738,7 +738,7 @@ export const AddContactDrawerBody: React.FC<AddContactDrawerBodyProps> = ({
           type="button"
           onClick={onClose}
           aria-label="Close Add Contact panel"
-          className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200 hover:bg-white/70 dark:hover:bg-white/10 transition cursor-pointer shrink-0"
+          className="tahoe-touch-target w-9 h-9 lg:w-7 lg:h-7 flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200 hover:bg-white/70 dark:hover:bg-white/10 transition cursor-pointer shrink-0"
         >
           <X className="w-4 h-4" />
         </button>
@@ -1150,7 +1150,7 @@ export const ImportCsvDrawerBody: React.FC<ImportCsvDrawerBodyProps> = ({
           type="button"
           onClick={onClose}
           aria-label="Close Import CSV panel"
-          className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200 hover:bg-white/70 dark:hover:bg-white/10 transition cursor-pointer shrink-0"
+          className="tahoe-touch-target w-9 h-9 lg:w-7 lg:h-7 flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200 hover:bg-white/70 dark:hover:bg-white/10 transition cursor-pointer shrink-0"
         >
           <X className="w-4 h-4" />
         </button>
@@ -1271,7 +1271,7 @@ export const ManageLabelsDrawerBody: React.FC<ManageLabelsDrawerBodyProps> = ({
           type="button"
           onClick={onClose}
           aria-label="Close Manage Labels panel"
-          className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200 hover:bg-white/70 dark:hover:bg-white/10 transition cursor-pointer shrink-0"
+          className="tahoe-touch-target w-9 h-9 lg:w-7 lg:h-7 flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200 hover:bg-white/70 dark:hover:bg-white/10 transition cursor-pointer shrink-0"
         >
           <X className="w-4 h-4" />
         </button>
@@ -1695,7 +1695,7 @@ export const ContactDetailDrawerBody: React.FC<ContactDetailDrawerBodyProps> = (
       </div>
 
       {/* Scrollable Tab Body */}
-      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none p-4 space-y-3">
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none px-4 pt-1 pb-4 lg:p-4 space-y-3">
         {activeTab === 'overview' && (
           <>
             {/* Identity & Direct Contact */}
@@ -2916,7 +2916,7 @@ export const ContactEditDrawerBody: React.FC<ContactEditDrawerBodyProps> = ({
             onClick={onBack}
             aria-label="Back to contact details"
             data-tahoe-tooltip="Back to details"
-            className="p-1.5 -ml-1 rounded-lg text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white hover:bg-white/70 dark:hover:bg-white/10 transition cursor-pointer shrink-0"
+            className="tahoe-touch-target w-9 h-9 lg:w-7 lg:h-7 flex items-center justify-center -ml-1 rounded-lg text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white hover:bg-white/70 dark:hover:bg-white/10 transition cursor-pointer shrink-0"
           >
             <ArrowLeft className="w-4 h-4" />
           </button>
@@ -2933,7 +2933,7 @@ export const ContactEditDrawerBody: React.FC<ContactEditDrawerBodyProps> = ({
           type="button"
           onClick={onClose}
           aria-label="Close Edit Contact panel"
-          className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200 hover:bg-white/70 dark:hover:bg-white/10 transition cursor-pointer shrink-0"
+          className="tahoe-touch-target w-9 h-9 lg:w-7 lg:h-7 flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200 hover:bg-white/70 dark:hover:bg-white/10 transition cursor-pointer shrink-0"
         >
           <X className="w-4 h-4" />
         </button>

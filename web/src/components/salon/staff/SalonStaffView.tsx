@@ -1286,7 +1286,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                             className={`w-full min-h-[28px] px-2.5 py-1 rounded-xl flex items-center justify-between text-[12px] transition cursor-pointer ${
                               attendanceStatusFilter === opt.id
                                 ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-2xs'
-                                : 'text-slate-700 dark:text-slate-300 hover:bg-white/55'
+                                : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
                             }`}
                           >
                             <span>{opt.label}</span>
@@ -1316,7 +1316,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                             className={`h-7 rounded-lg text-[11px] font-semibold cursor-pointer ${
                               complianceFilter === opt.id
                                 ? 'bg-white/90 dark:bg-white/[0.14] text-[#0f766e] dark:text-teal-300 shadow-2xs'
-                                : 'text-slate-600 dark:text-slate-400 hover:bg-white/55'
+                                : 'text-slate-600 dark:text-slate-400 hover:bg-white/55 dark:hover:bg-white/[0.06]'
                             }`}
                           >
                             {opt.label}
@@ -1379,7 +1379,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                             className={`h-7 px-2 rounded-lg text-[11px] font-semibold cursor-pointer transition ${
                               employmentTypeFilter === et
                                 ? 'bg-white/90 dark:bg-white/[0.14] text-[#0f766e] dark:text-teal-300 shadow-2xs'
-                                : 'text-slate-600 dark:text-slate-400 hover:bg-white/55'
+                                : 'text-slate-600 dark:text-slate-400 hover:bg-white/55 dark:hover:bg-white/[0.06]'
                             }`}
                           >
                             {et === 'all' ? 'All Types' : et}
@@ -1401,7 +1401,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                             className={`h-7 rounded-lg text-[11px] font-semibold cursor-pointer transition ${
                               kycFilter === k.id
                                 ? 'bg-white/90 dark:bg-white/[0.14] text-[#0f766e] dark:text-teal-300 shadow-2xs'
-                                : 'text-slate-600 dark:text-slate-400 hover:bg-white/55'
+                                : 'text-slate-600 dark:text-slate-400 hover:bg-white/55 dark:hover:bg-white/[0.06]'
                             }`}
                           >
                             {k.label}
@@ -1731,7 +1731,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                         );
                       })}
                     </div>
-                    <div className="hidden md:flex h-fit max-h-full lg:min-h-0 flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
+                    <div className="hidden lg:flex h-fit max-h-full lg:min-h-0 flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
                     <div className="overflow-x-auto flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
                       <table className="w-full text-left text-xs border-collapse">
                         <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
@@ -2069,7 +2069,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
             {activeTab === 'attendance' && (
               <div className="@container space-y-3 lg:space-y-0 lg:flex-1 lg:min-h-0 lg:flex lg:flex-col lg:overflow-y-clip lg:overflow-x-visible">
                 {filteredAttendance.length === 0 ? (
-                  <div className="md:hidden px-4 py-10 text-center text-xs text-slate-400 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09]">
+                  <div className="lg:hidden px-4 py-10 text-center text-xs text-slate-400 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09]">
                     No attendance records match the selected date or filters
                   </div>
                 ) : (
@@ -2198,7 +2198,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                     })}
                   </div>
                 )}
-                <div className="hidden md:flex h-fit max-h-full lg:min-h-0 flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
+                <div className="hidden lg:flex h-fit max-h-full lg:min-h-0 flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
                   <div className="overflow-x-auto flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
                     <table className="w-full text-left text-xs border-collapse">
                       <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">

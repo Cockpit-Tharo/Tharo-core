@@ -1,7 +1,9 @@
 'use client';
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { MotionConfig, motion } from 'framer-motion';
+import { useMobileSheetLock } from '@/hooks/useMobileSheetLock';
 import { apiClient } from '@/lib/api';
 import {
   X,
@@ -223,6 +225,7 @@ export const CreateTemplateModal: React.FC<CreateTemplateModalProps> = ({
 }) => {
   const isEditMode = Boolean(templateToEdit);
   const isStudio = presentation === 'studio';
+  useMobileSheetLock(!isStudio);
   const { activeVertical } = useBranch();
   const verticalProfile = getVerticalWhatsAppProfile(activeVertical);
 
@@ -1692,12 +1695,12 @@ export const CreateTemplateModal: React.FC<CreateTemplateModalProps> = ({
   );
 
   const footerActions = (
-    <div className="px-5 sm:px-6 py-3 bg-slate-50/75 dark:bg-white/[0.03] border-t border-slate-200/75 dark:border-white/10 flex items-center justify-end gap-2.5 shrink-0">
+    <div className="px-4 sm:px-6 py-3 pb-[max(1rem,env(safe-area-inset-bottom))] lg:pb-3 bg-slate-50/75 dark:bg-white/[0.03] border-t border-slate-200/75 dark:border-white/10 flex items-center justify-end gap-2.5 shrink-0">
       <button
         type="button"
         onClick={onClose}
         disabled={isSubmitting}
-        className="h-8 px-4 rounded-xl text-xs font-medium text-slate-600 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-900/[0.05] dark:hover:bg-white/10 transition cursor-pointer disabled:opacity-50"
+        className="tahoe-touch-target min-h-[44px] lg:min-h-0 lg:h-8 px-4 rounded-xl text-xs font-medium text-slate-600 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-900/[0.05] dark:hover:bg-white/10 transition cursor-pointer disabled:opacity-50"
       >
         Cancel
       </button>
@@ -1705,7 +1708,7 @@ export const CreateTemplateModal: React.FC<CreateTemplateModalProps> = ({
         type="submit"
         form="create-template-form"
         disabled={isSubmitting || linterWarnings.length > 0}
-        className="h-8 px-4 rounded-xl text-xs font-semibold bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white shadow-2xs transition disabled:opacity-50 inline-flex items-center gap-1.5 cursor-pointer"
+        className="tahoe-touch-target min-h-[44px] lg:min-h-0 lg:h-8 px-4 rounded-xl text-xs font-semibold bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white shadow-2xs transition disabled:opacity-50 inline-flex items-center gap-1.5 cursor-pointer"
       >
         {isSubmitting && <RotateCw className="w-3.5 h-3.5 animate-spin shrink-0" />}
         <span>
@@ -1769,10 +1772,11 @@ export const CreateTemplateModal: React.FC<CreateTemplateModalProps> = ({
     );
   }
 
-  return (
+  const modalContent = (
     <MotionConfig reducedMotion="user">
       <div
-        className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/[0.08] dark:bg-black/[0.24] select-none"
+        data-salon-mobile-modal="true"
+        className="fixed inset-0 z-[120] flex items-center justify-center p-2.5 sm:p-5 bg-black/[0.20] dark:bg-black/[0.38]"
         onClick={(e) => {
           if (e.target === e.currentTarget) onClose();
         }}
@@ -1785,10 +1789,10 @@ export const CreateTemplateModal: React.FC<CreateTemplateModalProps> = ({
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.985, y: 6 }}
           transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-          className="relative w-full max-w-[940px] max-h-[calc(100dvh-2rem)] flex flex-col rounded-[24px] salon-liquid-glass overflow-hidden"
+          className="relative w-full max-w-[940px] max-h-[calc(100dvh-env(safe-area-inset-top)-max(1.25rem,env(safe-area-inset-bottom))-1rem)] flex flex-col rounded-[22px] sm:rounded-[24px] salon-liquid-glass overflow-hidden"
         >
           {/* Sheet Header */}
-          <div className="px-6 py-4 border-b border-slate-200/75 dark:border-white/10 flex items-center justify-between gap-3 shrink-0">
+          <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-200/75 dark:border-white/10 flex items-center justify-between gap-3 shrink-0">
             <div className="flex items-center gap-3 min-w-0">
               <div className="w-9 h-9 rounded-[10px] bg-teal-700 dark:bg-teal-600 text-white flex items-center justify-center shadow-2xs shrink-0">
                 <Sparkles className="w-4 h-4" />
@@ -1817,7 +1821,7 @@ export const CreateTemplateModal: React.FC<CreateTemplateModalProps> = ({
               onClick={onClose}
               aria-label="Close"
               data-tahoe-tooltip="Close"
-              className="h-8 w-8 rounded-xl inline-flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white hover:bg-slate-900/[0.06] dark:hover:bg-white/10 transition cursor-pointer shrink-0"
+              className="tahoe-touch-target h-9 w-9 lg:h-8 lg:w-8 rounded-xl inline-flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white hover:bg-slate-900/[0.06] dark:hover:bg-white/10 transition cursor-pointer shrink-0"
             >
               <X className="w-4 h-4" />
             </button>
@@ -1829,4 +1833,6 @@ export const CreateTemplateModal: React.FC<CreateTemplateModalProps> = ({
       </div>
     </MotionConfig>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : modalContent;
 };

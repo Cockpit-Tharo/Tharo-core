@@ -1203,13 +1203,20 @@ select:focus-visible,
     box-shadow: inset 0 0 0 0.5px #09090b;
   }
 
-  .dark .salon-tahoe-nav-item.salon-nav-selected,
+  .dark .salon-tahoe-nav-item.salon-nav-selected {
+    background-image: none;
+    background-color: #283B4E;
+    border-color: rgba(147, 197, 253, 0.38);
+    color: #ffffff;
+    box-shadow: inset 0 0 0 0.5px rgba(219, 234, 254, 0.16);
+  }
+
   .dark .salon-tahoe-nav-item.salon-nav-selected:hover {
     background-image: none;
-    background-color: #80ef80;
-    border-color: #ffffff;
-    color: #09090b;
-    box-shadow: inset 0 0 0 0.5px #ffffff;
+    background-color: #2E445B;
+    border-color: rgba(147, 197, 253, 0.52);
+    color: #ffffff;
+    box-shadow: inset 0 0 0 0.5px rgba(219, 234, 254, 0.22);
   }
 
   .dark .salon-tahoe-header {
@@ -1275,7 +1282,10 @@ select:focus-visible,
   .salon-tahoe-track,
   .salon-tahoe-thumb,
   .salon-tahoe-search-well,
-  .salon-tahoe-search-trigger {
+  .salon-tahoe-search-trigger,
+  .salon-golden-gate-dock,
+  .tahoe-golden-gate-dock,
+  .salon-mobile-dock-shell {
     animation: none !important;
     transition: none !important;
   }
@@ -1695,25 +1705,25 @@ table[data-tahoe-grid-table="true"]:not(.no-grid-lines) :is(th:not(:last-child),
 }
 
 .dark .salon-tahoe-nav-item.salon-nav-selected {
-  background-color: rgba(128, 239, 128, 0.66);
-  background-image: linear-gradient(125deg, rgba(128, 239, 128, 0.72) 0%, rgba(128, 239, 128, 0.64) 60%, rgba(128, 239, 128, 0.56) 100%);
-  border-color: rgba(255, 255, 255, 0.46);
-  color: #09090b;
+  background-color: rgba(92, 144, 202, 0.28);
+  background-image: linear-gradient(125deg, rgba(92, 144, 202, 0.36) 0%, rgba(92, 144, 202, 0.26) 60%, rgba(92, 144, 202, 0.18) 100%);
+  border-color: rgba(147, 197, 253, 0.36);
+  color: #ffffff;
   box-shadow:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.36),
-    inset 0 0 0 0.25px rgba(255, 255, 255, 0.18),
-    0 4px 8px -3px rgba(0, 0, 0, 0.65);
+    inset 0 1px 0 0 rgba(219, 234, 254, 0.24),
+    inset 0 0 0 0.25px rgba(147, 197, 253, 0.14),
+    0 2px 6px -3px rgba(0, 0, 0, 0.5);
 }
 
 .dark .salon-tahoe-nav-item.salon-nav-selected:hover {
-  background-color: rgba(128, 239, 128, 0.74);
-  background-image: linear-gradient(125deg, rgba(128, 239, 128, 0.8) 0%, rgba(128, 239, 128, 0.72) 60%, rgba(128, 239, 128, 0.64) 100%);
-  border-color: rgba(255, 255, 255, 0.62);
-  color: #09090b;
+  background-color: rgba(92, 144, 202, 0.35);
+  background-image: linear-gradient(125deg, rgba(92, 144, 202, 0.44) 0%, rgba(92, 144, 202, 0.33) 60%, rgba(92, 144, 202, 0.24) 100%);
+  border-color: rgba(147, 197, 253, 0.5);
+  color: #ffffff;
   box-shadow:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.48),
-    inset 0 0 0 0.25px rgba(255, 255, 255, 0.24),
-    0 5px 10px -3px rgba(0, 0, 0, 0.75);
+    inset 0 1px 0 0 rgba(219, 234, 254, 0.32),
+    inset 0 0 0 0.25px rgba(147, 197, 253, 0.2),
+    0 3px 8px -3px rgba(0, 0, 0, 0.6);
 }
 
 /* ── 2-COLUMN FORM INPUT BASELINE ALIGNMENT (CLINIC OS + SALON OS + REAL ESTATE OS) ── */
@@ -1790,16 +1800,115 @@ table[data-tahoe-grid-table="true"]:not(.no-grid-lines) :is(th:not(:last-child),
   }
 }
 
-@media (max-width: 1023px), (pointer: coarse) {
-  :is(#salon-os-workspace, .salon-tahoe-canvas, .public-scroll-page, [data-paged-form-root="true"])
+.salon-mobile-dock-shell {
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.16s ease;
+}
+
+@media (max-width: 639px) {
+  [data-toolbar-search-open="true"] > .salon-toolbar-track {
+    flex-wrap: wrap !important;
+  }
+
+  [data-toolbar-search-open="true"] > .salon-toolbar-track > :first-child {
+    flex: 1 1 100%;
+    width: 100%;
+    min-width: 0;
+  }
+
+  [data-toolbar-search-open="true"] > .salon-toolbar-track > :last-child:not(:first-child) {
+    margin-left: auto;
+  }
+}
+
+@media (max-width: 1023px) {
+  html[data-salon-sheet-open="true"] .salon-app-viewport-root {
+    height: 100dvh !important;
+  }
+
+  html[data-salon-sheet-open="true"] .salon-mobile-dock-shell,
+  html[data-keyboard-open="true"] .salon-mobile-dock-shell {
+    opacity: 0 !important;
+    pointer-events: none !important;
+    transform: translateY(calc(100% + 1.75rem)) !important;
+  }
+}
+
+@media (max-width: 1023px) {
+  :is(#salon-os-workspace, .salon-tahoe-canvas, .public-scroll-page, [data-paged-form-root="true"], [data-salon-mobile-modal="true"])
     :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), textarea, select) {
     font-size: max(16px, 1em);
+  }
+
+  /* Unified < 1024px Sheet & Mobile Modal Drawer Typography, Inputs, Labels & Breathable Bottom Clearance */
+  :is([data-inspector-mode="sheet"], [data-salon-mobile-modal="true"]) :is(
+    input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="hidden"]),
+    select,
+    button[data-salon-select="true"][aria-haspopup="listbox"],
+    [data-date-picker-trigger="true"],
+    [data-time-picker-trigger="true"]
+  ):not(dl *) {
+    min-height: 44px;
+    font-size: 16px;
+    line-height: 1.35;
+    border-radius: 0.75rem;
+  }
+
+  :is([data-inspector-mode="sheet"], [data-salon-mobile-modal="true"]) textarea:not(dl *) {
+    min-height: 84px;
+    font-size: 16px;
+    line-height: 1.4;
+    border-radius: 0.75rem;
+  }
+
+  :is([data-inspector-mode="sheet"], [data-salon-mobile-modal="true"])
+    form
+    label:not(:has(input)):not([class*="px-"]):not([class*="py-"]):not([class*="rounded-"]):not([class*="w-"]) {
+    font-size: 12.5px;
+    line-height: 1.35;
+    font-weight: 600;
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+  }
+
+  [data-inspector-mode="sheet"] [data-salon-sheet-content="true"] > div > div > div:first-child :is(h2, h3) {
+    font-size: 15px;
+    line-height: 1.3;
+    font-weight: 700;
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+  }
+
+  [data-inspector-mode="sheet"] [data-salon-sheet-content="true"] > div > div > div:first-child p {
+    font-size: 12px;
+    line-height: 1.35;
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+  }
+
+  [data-inspector-mode="sheet"] dl.divide-y {
+    font-size: 12.5px;
+    line-height: 1.4;
+  }
+
+  [data-inspector-mode="sheet"] dl.divide-y > div {
+    padding-top: 0.45rem;
+    padding-bottom: 0.45rem;
+  }
+
+  [data-inspector-mode="sheet"] [data-salon-sheet-content="true"] [class*="overflow-y-auto"]:last-child {
+    padding-bottom: 1rem;
+    scroll-padding-bottom: 1rem;
   }
 
   html[data-keyboard-open="true"] .mobile-keyboard-hide {
     display: none !important;
   }
+}
 
+@media (max-width: 1023px), (pointer: coarse) {
   .salon-tahoe-table-shell,
   .salon-tahoe-atlas-stack,
   .salon-tahoe-toolbar {
@@ -1863,6 +1972,7 @@ table[data-tahoe-grid-table="true"]:not(.no-grid-lines) :is(th:not(:last-child),
   }
 
   [data-salon-os-sheet="true"] {
+    position: fixed !important;
     left: calc(env(viewport-segment-left 1 0) + 10px) !important;
     right: 10px !important;
     bottom: max(10px, env(safe-area-inset-bottom)) !important;

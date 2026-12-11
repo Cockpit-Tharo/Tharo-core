@@ -884,7 +884,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
 
     return (
       <div
-        className="mt-auto pt-2.5 border-t border-slate-100 dark:border-white/[0.06] grid grid-cols-4 gap-1.5 @container"
+        className="mt-auto pt-2.5 border-t border-slate-100 dark:border-white/[0.06] grid grid-cols-2 @[265px]:grid-cols-4 gap-2 @[265px]:gap-1.5 @container"
         onClick={(e) => e.stopPropagation()}
       >
         <button
@@ -965,7 +965,6 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
           label="Unanswered Slot Alerts"
           value={stats.notified}
           tone="sky"
-          badge="WhatsApp"
           subtext="Notified · Awaiting guest reply"
           tooltip={`${stats.notified} guests notified via WhatsApp out of ${stats.waiting + stats.notified} active waitlist entries`}
           microVisual={<MicroGradientRing pct={waitlistPulse.notifiedPct} tone="sky" />}
@@ -1429,7 +1428,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
         ) : (
           <div className="@container h-fit max-h-full flex flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
             {/* Desktop Table View */}
-            <div className="hidden md:block overflow-x-auto overscroll-x-contain flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+            <div className="hidden lg:block overflow-x-auto overscroll-x-contain flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
               <table className="w-full text-left border-collapse text-xs">
                 <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#18181d]/95 backdrop-blur-sm">
                   <tr className="border-b border-slate-200/80 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.03] text-slate-600 dark:text-zinc-400 font-semibold text-[11px]">
@@ -2049,6 +2048,44 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                       />
                     )}
                   </SalonInspectorOverviewCard>
+                </div>
+
+                {/* Mobile Sheet Compact Action Footer (Desktop keeps adjacent list/grid actions) */}
+                <div className="lg:hidden shrink-0 px-4 pt-2 pb-3 sm:pb-4 grid grid-cols-2 sm:grid-cols-4 gap-2 border-t border-slate-200/70 dark:border-white/[0.08]">
+                  <button
+                    type="button"
+                    disabled={liveViewingEntry.status === 'Booked'}
+                    onClick={() => handleOpenNotifyModal(liveViewingEntry)}
+                    className="tahoe-touch-target min-h-[42px] px-2.5 rounded-xl border border-slate-200/85 dark:border-white/[0.12] bg-white/85 dark:bg-white/[0.06] text-slate-700 dark:text-zinc-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-40 cursor-pointer"
+                  >
+                    <Send className="w-3.5 h-3.5 shrink-0" />
+                    <span>Notify</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={liveViewingEntry.status === 'Booked' || bookingEntryId === liveViewingEntry._id}
+                    onClick={() => handleBookFromWaitlist(liveViewingEntry)}
+                    className="tahoe-touch-target min-h-[42px] px-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-40 cursor-pointer"
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                    <span>{bookingEntryId === liveViewingEntry._id ? 'Booking...' : 'Book'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleOpenEditEntry(liveViewingEntry)}
+                    className="tahoe-touch-target min-h-[42px] px-2.5 rounded-xl border border-slate-200/85 dark:border-white/[0.12] bg-white/85 dark:bg-white/[0.06] text-slate-700 dark:text-zinc-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Edit2 className="w-3.5 h-3.5 shrink-0" />
+                    <span>Edit</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => setEntryToDelete({ entry: liveViewingEntry, anchorEl: e.currentTarget })}
+                    className="tahoe-touch-target min-h-[42px] px-2.5 rounded-xl border border-rose-200/85 dark:border-rose-500/35 bg-rose-50/75 dark:bg-rose-950/40 text-rose-600 dark:text-rose-300 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                    <span>Delete</span>
+                  </button>
                 </div>
               </motion.div>
             )}

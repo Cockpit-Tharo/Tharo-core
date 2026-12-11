@@ -351,7 +351,7 @@ export const ProductInspectorDrawer: React.FC<ProductInspectorDrawerProps> = ({
       {
         id: 'ab-qty',
         content: (
-          <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div className="min-w-0">
               <label className={LABEL_CLS} htmlFor="ab-batch-count">
                 Cartons / Batches *
@@ -388,7 +388,7 @@ export const ProductInspectorDrawer: React.FC<ProductInspectorDrawerProps> = ({
       {
         id: 'ab-cost-gst',
         content: (
-          <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div className="min-w-0">
               <label className={LABEL_CLS} htmlFor="ab-unit-cost">
                 Purchase Cost / pc (₹) *
@@ -418,7 +418,7 @@ export const ProductInspectorDrawer: React.FC<ProductInspectorDrawerProps> = ({
       {
         id: 'ab-disc-freight',
         content: (
-          <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div className="min-w-0">
               <label className={LABEL_CLS} htmlFor="ab-disc">
                 Trade Discount / pc (₹)
@@ -453,7 +453,7 @@ export const ProductInspectorDrawer: React.FC<ProductInspectorDrawerProps> = ({
       {
         id: 'ab-lot-expiry',
         content: (
-          <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div className="min-w-0">
               <label className={LABEL_CLS} htmlFor="ab-lot-no">Lot / Batch #</label>
               <input
@@ -757,12 +757,12 @@ export const ProductInspectorDrawer: React.FC<ProductInspectorDrawerProps> = ({
           </div>
 
           {/* Directly Visible Balanced 2-Row Tahoe Action Footer */}
-          <div className="shrink-0 px-4 pt-2 pb-3.5 space-y-2 !bg-transparent !border-t-0">
+          <div className="shrink-0 px-4 pt-2 pb-3 sm:pb-4 lg:pb-3.5 space-y-2 !bg-transparent !border-t-0">
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
                 onClick={() => onAdjustStock(product)}
-                className="min-h-[38px] md:min-h-0 md:h-9 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shadow-2xs transition cursor-pointer"
+                className="tahoe-touch-target min-h-[42px] lg:min-h-0 lg:h-9 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shadow-2xs transition cursor-pointer"
               >
                 <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
                 <span>Adjust Stock</span>
@@ -770,7 +770,7 @@ export const ProductInspectorDrawer: React.FC<ProductInspectorDrawerProps> = ({
               <button
                 type="button"
                 onClick={() => onCreatePo(product)}
-                className="min-h-[38px] md:min-h-0 md:h-9 px-3 rounded-xl bg-white/85 dark:bg-white/[0.08] hover:bg-white dark:hover:bg-white/[0.12] border border-slate-200/85 dark:border-white/10 text-slate-800 dark:text-zinc-100 text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition cursor-pointer"
+                className="tahoe-touch-target min-h-[42px] lg:min-h-0 lg:h-9 px-3 rounded-xl bg-white/85 dark:bg-white/[0.08] hover:bg-white dark:hover:bg-white/[0.12] border border-slate-200/85 dark:border-white/10 text-slate-800 dark:text-zinc-100 text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition cursor-pointer"
               >
                 <Truck className="w-3.5 h-3.5 shrink-0" />
                 <span>Order Stock</span>
@@ -780,7 +780,7 @@ export const ProductInspectorDrawer: React.FC<ProductInspectorDrawerProps> = ({
               <button
                 type="button"
                 onClick={() => onEdit(product)}
-                className="min-h-[38px] md:min-h-0 md:h-9 px-2.5 rounded-xl bg-white/85 dark:bg-white/[0.06] hover:bg-white dark:hover:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-700 dark:text-zinc-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition cursor-pointer"
+                className="tahoe-touch-target min-h-[42px] lg:min-h-0 lg:h-9 px-2.5 rounded-xl bg-white/85 dark:bg-white/[0.06] hover:bg-white dark:hover:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-700 dark:text-zinc-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition cursor-pointer"
               >
                 <Edit2 className="w-3.5 h-3.5 shrink-0" />
                 <span>Edit</span>
@@ -790,7 +790,7 @@ export const ProductInspectorDrawer: React.FC<ProductInspectorDrawerProps> = ({
                   type="button"
                   disabled={product.stockLevel <= 0}
                   onClick={() => onSellInPos(product)}
-                  className="min-h-[38px] md:min-h-0 md:h-9 px-2.5 rounded-xl bg-white/85 dark:bg-white/[0.06] hover:bg-white dark:hover:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-700 dark:text-zinc-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                  className="tahoe-touch-target min-h-[42px] lg:min-h-0 lg:h-9 px-2.5 rounded-xl bg-white/85 dark:bg-white/[0.06] hover:bg-white dark:hover:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-700 dark:text-zinc-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
                 >
                   <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
                   <span>Sell in POS</span>
@@ -800,7 +800,7 @@ export const ProductInspectorDrawer: React.FC<ProductInspectorDrawerProps> = ({
                 type="button"
                 onClick={(e) => onDelete(product, e.currentTarget, null)}
                 aria-label="Remove product"
-                className="min-h-[38px] md:min-h-0 md:h-9 px-2.5 rounded-xl bg-rose-50/85 hover:bg-rose-100 dark:bg-rose-500/10 dark:hover:bg-rose-500/20 border border-rose-200/70 dark:border-rose-500/25 text-rose-600 dark:text-rose-400 text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition cursor-pointer"
+                className="tahoe-touch-target min-h-[42px] lg:min-h-0 lg:h-9 px-2.5 rounded-xl bg-rose-50/85 hover:bg-rose-100 dark:bg-rose-500/10 dark:hover:bg-rose-500/20 border border-rose-200/70 dark:border-rose-500/25 text-rose-600 dark:text-rose-400 text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition cursor-pointer"
               >
                 <Trash2 className="w-3.5 h-3.5 shrink-0" />
                 <span>Delete</span>
@@ -827,7 +827,7 @@ export const ProductInspectorDrawer: React.FC<ProductInspectorDrawerProps> = ({
           )}
           <div
             ref={batchesBodyRef}
-            className="flex-1 min-h-0 overflow-hidden px-4 pb-2 space-y-2"
+            className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none px-4 pb-2 space-y-2"
           >
             {batchesLoading ? (
               <div className="py-10 text-center text-xs text-slate-500 dark:text-zinc-400">
@@ -1033,7 +1033,7 @@ export const ProductInspectorDrawer: React.FC<ProductInspectorDrawerProps> = ({
         <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
           <div
             ref={ledgerBodyRef}
-            className="flex-1 min-h-0 overflow-hidden px-4 pb-2 space-y-2"
+            className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none px-4 pb-2 space-y-2"
           >
             {movementsLoading ? (
               <div className="py-10 text-center text-xs text-slate-500 dark:text-zinc-400">
@@ -1418,7 +1418,7 @@ export const ProductFormDrawer: React.FC<ProductFormDrawerProps> = ({
       {
         id: 'sku-brand-category',
         content: (
-          <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div className="min-w-0">
               <label className={LABEL_CLS} htmlFor="inv-sku-brand">
                 Brand
@@ -1449,7 +1449,7 @@ export const ProductFormDrawer: React.FC<ProductFormDrawerProps> = ({
       {
         id: 'sku-code-barcode',
         content: (
-          <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div className="min-w-0">
               <label className={LABEL_CLS} htmlFor="inv-sku-code">
                 SKU Code
@@ -1480,7 +1480,7 @@ export const ProductFormDrawer: React.FC<ProductFormDrawerProps> = ({
       {
         id: 'sku-pack-hierarchy',
         content: (
-          <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div className="min-w-0">
               <label className={LABEL_CLS}>Unit of Measure</label>
               <SalonSelect
@@ -1513,7 +1513,7 @@ export const ProductFormDrawer: React.FC<ProductFormDrawerProps> = ({
       {
         id: 'sku-net-content',
         content: (
-          <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div className="min-w-0">
               <label className={LABEL_CLS} htmlFor="inv-net-val">
                 Net Content / Piece
@@ -1557,7 +1557,7 @@ export const ProductFormDrawer: React.FC<ProductFormDrawerProps> = ({
       {
         id: 'sku-cost-batches',
         content: (
-          <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div className="min-w-0">
               <label className={LABEL_CLS} htmlFor="inv-cost-price">
                 Cost per Piece (₹) *
@@ -1628,7 +1628,7 @@ export const ProductFormDrawer: React.FC<ProductFormDrawerProps> = ({
               id: 'sku-retail-mrp-sell',
               content: (
                 <div className="space-y-2">
-                  <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <div className="min-w-0">
                       <label className={LABEL_CLS} htmlFor="inv-retail-mrp">
                         Retail MRP (₹) *
@@ -1693,7 +1693,7 @@ export const ProductFormDrawer: React.FC<ProductFormDrawerProps> = ({
       {
         id: 'sku-tax-hsn',
         content: (
-          <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div className="min-w-0">
               <label className={LABEL_CLS} htmlFor="inv-hsn">
                 HSN Code
@@ -1726,7 +1726,7 @@ export const ProductFormDrawer: React.FC<ProductFormDrawerProps> = ({
             {
               id: 'sku-channel-extra',
               content: (
-                <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   {channel === 'Retail' && (
                     <div className="min-w-0">
                       <label className={LABEL_CLS} htmlFor="inv-comm">
@@ -1775,7 +1775,7 @@ export const ProductFormDrawer: React.FC<ProductFormDrawerProps> = ({
       {
         id: 'sku-thresholds',
         content: (
-          <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div className="min-w-0">
               <label className={LABEL_CLS} htmlFor="inv-low-limit">
                 Reorder Point
@@ -1826,7 +1826,7 @@ export const ProductFormDrawer: React.FC<ProductFormDrawerProps> = ({
       {
         id: 'sku-batch-expiry',
         content: (
-          <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div className="min-w-0">
               <label className={LABEL_CLS} htmlFor="inv-batch">
                 Initial Lot / Batch #
@@ -2126,7 +2126,7 @@ export const StockAdjustDrawer: React.FC<StockAdjustDrawerProps> = ({
       {
         id: 'adj-qty-cost',
         content: (
-          <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div className="min-w-0">
               <label className={LABEL_CLS} htmlFor="adj-qty">
                 {mode === 'set' ? 'Counted On-Hand *' : 'Quantity *'}
@@ -2193,7 +2193,7 @@ export const StockAdjustDrawer: React.FC<StockAdjustDrawerProps> = ({
             {
               id: 'adj-batch-expiry',
               content: (
-                <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <div className="min-w-0">
                     <label className={LABEL_CLS} htmlFor="adj-batch">Batch #</label>
                     <input
@@ -2418,6 +2418,7 @@ export const PurchaseOrderFormDrawer: React.FC<PurchaseOrderFormDrawerProps> = (
     return seed.map((p) => buildDraftLine(p));
   });
   const [lineError, setLineError] = useState<string | null>(null);
+  const [poLineFocusToken, setPoLineFocusToken] = useState<number>(0);
 
   const handleAddLine = useCallback(
     (pid: string) => {
@@ -2429,6 +2430,7 @@ export const PurchaseOrderFormDrawer: React.FC<PurchaseOrderFormDrawerProps> = (
         if (prev.some((l) => l.productId === p._id)) return prev;
         return [...prev, buildDraftLine(p)];
       });
+      setPoLineFocusToken((t) => t + 1);
     },
     [products, buildDraftLine]
   );
@@ -2501,7 +2503,7 @@ export const PurchaseOrderFormDrawer: React.FC<PurchaseOrderFormDrawerProps> = (
       {
         id: 'po-status-eta',
         content: (
-          <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div className="min-w-0">
               <label className={LABEL_CLS}>{isEditMode ? 'Order Status' : 'Initial Status'}</label>
               {isLockedToSent ? (
@@ -2605,7 +2607,7 @@ export const PurchaseOrderFormDrawer: React.FC<PurchaseOrderFormDrawerProps> = (
                       <X className="w-3.5 h-3.5" />
                     </button>
                   </div>
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <div className="min-w-0">
                       <label className="text-[11px] text-slate-500 dark:text-zinc-400 block mb-0.5">Batches / Cartons</label>
                       <input
@@ -2626,7 +2628,7 @@ export const PurchaseOrderFormDrawer: React.FC<PurchaseOrderFormDrawerProps> = (
                             )
                           );
                         }}
-                        className={`${INPUT_CLS} !min-h-[38px] sm:!min-h-[32px] !px-2 tabular-nums`}
+                        className={`${INPUT_CLS} lg:!min-h-[32px] lg:!px-2 tabular-nums`}
                       />
                     </div>
                     <div className="min-w-0">
@@ -2649,7 +2651,7 @@ export const PurchaseOrderFormDrawer: React.FC<PurchaseOrderFormDrawerProps> = (
                             )
                           );
                         }}
-                        className={`${INPUT_CLS} !min-h-[38px] sm:!min-h-[32px] !px-2 tabular-nums`}
+                        className={`${INPUT_CLS} lg:!min-h-[32px] lg:!px-2 tabular-nums`}
                       />
                     </div>
                   </div>
@@ -2706,6 +2708,7 @@ export const PurchaseOrderFormDrawer: React.FC<PurchaseOrderFormDrawerProps> = (
       />
       <SalonPagedForm
         blocks={blocks}
+        focusLastPageToken={poLineFocusToken}
         resetKey={
           initialOrder
             ? `po-edit-${initialOrder._id}-${initialOrder.updatedAt || ''}`
@@ -3007,7 +3010,7 @@ export const PurchaseOrderInspectorDrawer: React.FC<PurchaseOrderInspectorDrawer
                         prev.map((item, i) => (i === idx ? { ...item, receivedQty: v } : item))
                       );
                     }}
-                    className={`${INPUT_CLS} !min-h-[36px] sm:!min-h-[30px] !px-2 tabular-nums`}
+                    className={`${INPUT_CLS} lg:!min-h-[30px] lg:!px-2 tabular-nums`}
                   />
                 </div>
                 <div className="min-w-0">
@@ -3025,7 +3028,7 @@ export const PurchaseOrderInspectorDrawer: React.FC<PurchaseOrderInspectorDrawer
                         prev.map((item, i) => (i === idx ? { ...item, damagedQty: v } : item))
                       );
                     }}
-                    className={`${INPUT_CLS} !min-h-[36px] sm:!min-h-[30px] !px-2 tabular-nums`}
+                    className={`${INPUT_CLS} lg:!min-h-[30px] lg:!px-2 tabular-nums`}
                   />
                 </div>
                 <div className="min-w-0">
@@ -3041,13 +3044,13 @@ export const PurchaseOrderInspectorDrawer: React.FC<PurchaseOrderInspectorDrawer
                         prev.map((item, i) => (i === idx ? { ...item, unitCost: v } : item))
                       );
                     }}
-                    className={`${INPUT_CLS} !min-h-[36px] sm:!min-h-[30px] !px-2 tabular-nums`}
+                    className={`${INPUT_CLS} lg:!min-h-[30px] lg:!px-2 tabular-nums`}
                   />
                 </div>
               </div>
               {isExpanded && (
                 <div className="pt-1.5 border-t border-slate-200/70 dark:border-white/10 space-y-2">
-                  <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <div className="min-w-0">
                       <label className="text-[11px] text-slate-500 dark:text-zinc-400 block mb-0.5">GST %</label>
                       <div className="flex items-center gap-1.5">
@@ -3059,7 +3062,7 @@ export const PurchaseOrderInspectorDrawer: React.FC<PurchaseOrderInspectorDrawer
                               prev.map((item, i) => (i === idx ? { ...item, gstRate: rate } : item))
                             );
                           }}
-                          className={`${INPUT_CLS} !min-h-[36px] sm:!min-h-[30px] !px-1.5 tabular-nums`}
+                          className={`${INPUT_CLS} lg:!min-h-[30px] lg:!px-1.5 tabular-nums`}
                         >
                           {lineRates.map((r) => (
                             <option key={r} value={String(r)}>{r}%</option>
@@ -3074,7 +3077,7 @@ export const PurchaseOrderInspectorDrawer: React.FC<PurchaseOrderInspectorDrawer
                               )
                             )
                           }
-                          className={`h-[36px] sm:h-[30px] px-2 rounded-lg text-[10.5px] font-semibold shrink-0 cursor-pointer transition ${
+                          className={`min-h-[44px] lg:min-h-0 lg:h-[30px] px-2.5 lg:px-2 rounded-lg text-[10.5px] font-semibold shrink-0 cursor-pointer transition ${
                             line.unitCostTaxInclusive
                               ? 'bg-teal-600/15 text-teal-700 dark:text-teal-300'
                               : 'bg-slate-200/70 dark:bg-white/10 text-slate-600 dark:text-zinc-300'
@@ -3094,11 +3097,11 @@ export const PurchaseOrderInspectorDrawer: React.FC<PurchaseOrderInspectorDrawer
                           )
                         }
                         placeholder="Scan or type EAN"
-                        className={`${INPUT_CLS} !min-h-[36px] sm:!min-h-[30px] !px-2 font-mono placeholder:normal-case placeholder:font-sans`}
+                        className={`${INPUT_CLS} lg:!min-h-[30px] lg:!px-2 font-mono placeholder:normal-case placeholder:font-sans`}
                       />
                     </div>
                   </div>
-                  <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <input
                       value={line.batchNumber}
                       onChange={(e) =>
@@ -3107,7 +3110,7 @@ export const PurchaseOrderInspectorDrawer: React.FC<PurchaseOrderInspectorDrawer
                         )
                       }
                       placeholder="Batch / Lot #"
-                      className={`${INPUT_CLS} !min-h-[36px] sm:!min-h-[30px] !px-2 font-mono placeholder:normal-case placeholder:font-sans`}
+                      className={`${INPUT_CLS} lg:!min-h-[30px] lg:!px-2 font-mono placeholder:normal-case placeholder:font-sans`}
                     />
                     <SalonDatePicker
                       value={line.expiryDate}
@@ -3117,7 +3120,7 @@ export const PurchaseOrderInspectorDrawer: React.FC<PurchaseOrderInspectorDrawer
                         )
                       }
                       placeholder="Expiry date"
-                      className={`${INPUT_CLS} !min-h-[36px] sm:!min-h-[30px] !px-2`}
+                      className={`${INPUT_CLS} lg:!min-h-[30px] lg:!px-2`}
                     />
                   </div>
                 </div>
@@ -3129,7 +3132,7 @@ export const PurchaseOrderInspectorDrawer: React.FC<PurchaseOrderInspectorDrawer
       {
         id: 'grn-disc-freight',
         content: (
-          <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div className="min-w-0">
               <label className={LABEL_CLS} htmlFor="grn-disc">Invoice Discount (₹)</label>
               <input
@@ -3160,7 +3163,7 @@ export const PurchaseOrderInspectorDrawer: React.FC<PurchaseOrderInspectorDrawer
       {
         id: 'grn-payment',
         content: (
-          <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div className="min-w-0">
               <label className={LABEL_CLS}>Payment Mode</label>
               <SalonSelect
@@ -3359,7 +3362,7 @@ export const PurchaseOrderInspectorDrawer: React.FC<PurchaseOrderInspectorDrawer
             </SalonInspectorOverviewCard>
           </div>
 
-          <div className="shrink-0 px-4 pt-2 pb-3.5 flex flex-nowrap items-center gap-1.5 !bg-transparent !border-t-0">
+          <div className="shrink-0 px-4 pt-2 pb-3 sm:pb-4 lg:pb-3.5 flex flex-wrap lg:flex-nowrap items-center gap-1.5 !bg-transparent !border-t-0">
             {onDownloadPdf && (
               <button
                 type="button"
@@ -3460,7 +3463,7 @@ export const PurchaseOrderInspectorDrawer: React.FC<PurchaseOrderInspectorDrawer
         <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
           <div
             ref={itemsBodyRef}
-            className="flex-1 min-h-0 overflow-hidden px-4 pb-2 space-y-2"
+            className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none px-4 pb-2 space-y-2"
           >
             {pagedOrderItems.map((item, idx) => (
               <div key={`${item.productId}-${idx}`} className={`${CARD_CLS} !p-3 flex items-start justify-between gap-2`}>
@@ -3584,7 +3587,7 @@ export const SupplierFormDrawer: React.FC<SupplierFormDrawerProps> = ({
       {
         id: 'sup-contact-phone',
         content: (
-          <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div className="min-w-0">
               <label className={LABEL_CLS} htmlFor="sup-contact">Contact Person</label>
               <input
@@ -3613,7 +3616,7 @@ export const SupplierFormDrawer: React.FC<SupplierFormDrawerProps> = ({
       {
         id: 'sup-email-gstin',
         content: (
-          <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div className="min-w-0">
               <label className={LABEL_CLS} htmlFor="sup-email">Email</label>
               <input
@@ -3641,7 +3644,7 @@ export const SupplierFormDrawer: React.FC<SupplierFormDrawerProps> = ({
       {
         id: 'sup-terms-lead',
         content: (
-          <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div className="min-w-0">
               <label className={LABEL_CLS}>Payment Terms</label>
               <SalonSelect
@@ -3868,7 +3871,7 @@ export const UsageLogDrawer: React.FC<UsageLogDrawerProps> = ({
       {
         id: 'usage-qty-unit',
         content: (
-          <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div className="min-w-0">
               <label className={LABEL_CLS} htmlFor="usage-qty">
                 Quantity *
@@ -4415,7 +4418,7 @@ export const BulkUpdateDrawer: React.FC<BulkUpdateDrawerProps> = ({
     {
       id: 'bulk-thresholds',
       content: (
-        <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           <div className="min-w-0">
             <label className={LABEL_CLS} htmlFor="bulk-low">Reorder Point</label>
             <input
@@ -4648,31 +4651,19 @@ export const CategoryManagerDrawer: React.FC<CategoryManagerDrawerProps> = ({
       });
     }
 
-    return [
-      {
-        id: 'cat-add-input',
-        content: (
-          <div>
-            <label className={LABEL_CLS} htmlFor="inv-new-cat">
-              New Category Name
-            </label>
-            <input
-              id="inv-new-cat"
-              value={newCat}
-              onChange={(e) => {
-                setNewCat(e.target.value);
-                if (catError) setCatError(null);
-              }}
-              placeholder="e.g. Keratin Care"
-              className={INPUT_CLS}
-            />
-          </div>
-        ),
-      },
-      ...chunkedCategories,
-    ];
+    return chunkedCategories.length > 0
+      ? chunkedCategories
+      : [
+          {
+            id: 'cat-empty',
+            content: (
+              <div className={`${CARD_CLS} text-center py-6 text-xs text-slate-500 dark:text-zinc-400`}>
+                No categories configured yet. Add one above.
+              </div>
+            ),
+          },
+        ];
   }, [
-    catError,
     categories,
     countsByCategory,
     editValue,
@@ -4680,7 +4671,6 @@ export const CategoryManagerDrawer: React.FC<CategoryManagerDrawerProps> = ({
     handleDelete,
     handleRenameCommit,
     isSubmitting,
-    newCat,
   ]);
 
   return (
@@ -4691,18 +4681,46 @@ export const CategoryManagerDrawer: React.FC<CategoryManagerDrawerProps> = ({
         onClose={onClose}
       />
 
+      <form onSubmit={handleAdd} className="shrink-0 px-4 pt-1 pb-2 space-y-1.5">
+        {catError && <div className={AMBER_BANNER_CLS}>{catError}</div>}
+        <label className={LABEL_CLS} htmlFor="inv-new-cat">
+          New Category Name
+        </label>
+        <div className="flex items-center gap-2">
+          <input
+            id="inv-new-cat"
+            value={newCat}
+            onChange={(e) => {
+              setNewCat(e.target.value);
+              if (catError) setCatError(null);
+            }}
+            placeholder="e.g. Keratin Care"
+            className={`${INPUT_CLS} flex-1 min-w-0`}
+          />
+          <button
+            type="submit"
+            disabled={!newCat.trim() || isSubmitting}
+            className="tahoe-touch-target min-h-[42px] lg:min-h-[34px] px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-45"
+          >
+            <Plus className="w-3.5 h-3.5 shrink-0" />
+            <span>Add</span>
+          </button>
+        </div>
+      </form>
+
       <SalonPagedForm
         blocks={blocks}
-        resetKey="inventory-categories"
-        onSubmit={handleAdd}
+        resetKey={`inventory-categories-${categories.length}`}
+        onSubmit={(e) => {
+          e.preventDefault();
+          onClose();
+        }}
         onCancel={onClose}
-        cancelLabel="Done"
-        submitLabel="Add Category"
-        submitIcon={<Plus className="w-3.5 h-3.5" />}
-        submitDisabled={!newCat.trim()}
+        cancelLabel="Close"
+        submitLabel="Done"
+        submitIcon={<Check className="w-3.5 h-3.5" />}
         isSubmitting={isSubmitting}
-        topBanner={catError ? <div className={AMBER_BANNER_CLS}>{catError}</div> : undefined}
-        bodyClassName="!pt-2"
+        bodyClassName="!pt-1"
         footerClassName="!bg-transparent !border-t-0"
       />
     </div>
@@ -4896,7 +4914,7 @@ export const InventorySettingsDrawer: React.FC<InventorySettingsDrawerProps> = (
       {
         id: 'set-default-tax',
         content: (
-          <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div className="min-w-0">
               <label className={LABEL_CLS}>Default GST Rate</label>
               <SalonSelect
@@ -4998,7 +5016,7 @@ export const InventorySettingsDrawer: React.FC<InventorySettingsDrawerProps> = (
       {
         id: 'set-defaults-labels',
         content: (
-          <div className="grid grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div className="min-w-0">
               <label className={LABEL_CLS} htmlFor="set-low-def">Default Low Alert</label>
               <input
@@ -5323,7 +5341,7 @@ export const MovementInspectorDrawer: React.FC<MovementInspectorDrawerProps> = (
           <button
             type="button"
             onClick={() => onInspectProduct(product)}
-            className="flex-1 min-h-[40px] sm:min-h-[34px] px-3 rounded-xl bg-white/85 dark:bg-white/[0.08] hover:bg-white dark:hover:bg-white/[0.12] border border-slate-200/85 dark:border-white/10 text-slate-800 dark:text-zinc-100 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition cursor-pointer"
+            className="flex-1 min-h-[44px] lg:min-h-[34px] px-3 rounded-xl bg-white/85 dark:bg-white/[0.08] hover:bg-white dark:hover:bg-white/[0.12] border border-slate-200/85 dark:border-white/10 text-slate-800 dark:text-zinc-100 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition cursor-pointer"
           >
             <Package className="w-3.5 h-3.5" />
             <span>View Product SKU</span>
@@ -5332,7 +5350,7 @@ export const MovementInspectorDrawer: React.FC<MovementInspectorDrawerProps> = (
         <button
           type="button"
           onClick={onClose}
-          className={`${product && onInspectProduct ? '' : 'ml-auto'} min-h-[40px] sm:min-h-[34px] px-4 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 shadow-2xs transition cursor-pointer`}
+          className={`${product && onInspectProduct ? '' : 'ml-auto'} min-h-[44px] lg:min-h-[34px] px-4 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 shadow-2xs transition cursor-pointer`}
         >
           <span>Done</span>
         </button>
@@ -5453,7 +5471,7 @@ export const ServiceRecipeInspectorDrawer: React.FC<ServiceRecipeInspectorDrawer
           title={`Linked Backbar Consumables (${consumables.length})`}
           className={consumables.length > 4 ? 'flex-1 min-h-0 flex flex-col' : 'shrink-0'}
         >
-          <div ref={consumablesBodyRef} className={consumables.length > 4 ? 'flex-1 min-h-0 overflow-hidden' : ''}>
+          <div ref={consumablesBodyRef} className={consumables.length > 4 ? 'flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none' : ''}>
             {consumables.length === 0 ? (
               <div className="py-3 text-xs text-slate-500 dark:text-zinc-400">
                 No backbar consumables linked to this treatment yet.
@@ -5709,7 +5727,7 @@ export const AuditEntryInspectorDrawer: React.FC<AuditEntryInspectorDrawerProps>
           <button
             type="button"
             onClick={() => onInspectProduct(product)}
-            className="flex-1 min-h-[40px] sm:min-h-[34px] px-3 rounded-xl bg-white/85 dark:bg-white/[0.08] hover:bg-white dark:hover:bg-white/[0.12] border border-slate-200/85 dark:border-white/10 text-slate-800 dark:text-zinc-100 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition cursor-pointer"
+            className="flex-1 min-h-[44px] lg:min-h-[34px] px-3 rounded-xl bg-white/85 dark:bg-white/[0.08] hover:bg-white dark:hover:bg-white/[0.12] border border-slate-200/85 dark:border-white/10 text-slate-800 dark:text-zinc-100 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition cursor-pointer"
           >
             <Package className="w-3.5 h-3.5" />
             <span>View Product SKU</span>
@@ -5718,7 +5736,7 @@ export const AuditEntryInspectorDrawer: React.FC<AuditEntryInspectorDrawerProps>
         <button
           type="button"
           onClick={onClose}
-          className={`${product && onInspectProduct ? '' : 'ml-auto'} min-h-[40px] sm:min-h-[34px] px-4 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 shadow-2xs transition cursor-pointer`}
+          className={`${product && onInspectProduct ? '' : 'ml-auto'} min-h-[44px] lg:min-h-[34px] px-4 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 shadow-2xs transition cursor-pointer`}
         >
           <span>Done</span>
         </button>

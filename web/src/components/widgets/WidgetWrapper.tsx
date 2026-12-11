@@ -12,6 +12,12 @@ import {
   Check,
   Unlink
 } from 'lucide-react';
+import {
+  AnchoredMenuPlacement,
+  AnchoredRectSnapshot,
+  computeAnchoredMenuPosition,
+  snapshotDomRect,
+} from './widgetMenuPosition';
 import styles from './WidgetGlass.module.css';
 import { getSalonWidgetSurfaceClass } from './SalonBentoWidgets';
 import { getWeddingWidgetSurfaceClass } from './WeddingBentoWidgets';
@@ -22,7 +28,10 @@ interface WidgetWrapperProps {
   data?: unknown;
   onSetSize: (newSize: WidgetSize) => void;
   onRemove: () => void;
-  onAddToStack?: () => void;
+  onAddToStack?: (menuRect?: AnchoredRectSnapshot) => void;
+  onCloseSmartStack?: () => void;
+  isSmartStackOpen?: boolean;
+  menuCloseToken?: number;
   onRemoveFromStack?: () => void;
   onOpenLibrary?: () => void;
   onNavigateSubTab?: (subTab: string) => void;
@@ -56,6 +65,9 @@ export const WidgetWrapper: React.FC<WidgetWrapperProps> = ({
   onSetSize,
   onRemove,
   onAddToStack,
+  onCloseSmartStack,
+  isSmartStackOpen = false,
+  menuCloseToken = 0,
   onRemoveFromStack,
   onOpenLibrary,
   onNavigateSubTab,
@@ -70,44 +82,57 @@ export const WidgetWrapper: React.FC<WidgetWrapperProps> = ({
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const sync = () => setIsPhoneViewport(window.innerWidth < 540);
+    const sync = () => {
+      const gridEl = hostRef.current?.closest('[class*="widgetBentoGrid"]') as HTMLElement | null;
+      const measuredGridWidth = gridEl?.clientWidth || window.innerWidth;
+      setIsPhoneViewport(measuredGridWidth >= 340 && measuredGridWidth < 540);
+    };
     sync();
     window.addEventListener('resize', sync);
-    return () => window.removeEventListener('resize', sync);
+    const gridEl = hostRef.current?.closest('[class*="widgetBentoGrid"]') as HTMLElement | null;
+    const ro = gridEl && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(sync) : null;
+    if (gridEl && ro) ro.observe(gridEl);
+    return () => {
+      window.removeEventListener('resize', sync);
+      ro?.disconnect();
+    };
   }, []);
-  const [menuCoords, setMenuCoords] = useState<{ top: number; left: number; maxHeight: number } | null>(null);
+  const [menuCoords, setMenuCoords] = useState<AnchoredMenuPlacement | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const hostRef = useRef<HTMLDivElement>(null);
   const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const touchOriginRef = useRef<{ x: number; y: number } | null>(null);
 
   const computeAndSetMenuPosition = useCallback(() => {
     const anchor = triggerRef.current || hostRef.current;
     if (!anchor || typeof window === 'undefined') return;
-    const rect = anchor.getBoundingClientRect();
-    const vv = window.visualViewport;
-    const vw = vv?.width || window.innerWidth;
-    const vh = vv?.height || window.innerHeight;
-    const offsetLeft = vv?.offsetLeft || 0;
-    const offsetTop = vv?.offsetTop || 0;
+    const rect = snapshotDomRect(anchor);
+    if (!rect) return;
+    const vw = window.visualViewport?.width || window.innerWidth;
     const isCoarse = window.matchMedia?.('(hover: none), (pointer: coarse)')?.matches;
-    const menuWidth = vw < 640 || isCoarse ? Math.min(228, vw - 24) : 184;
-    const estimatedMenuHeight = isInStack ? (vw < 640 || isCoarse ? 330 : 236) : vw < 640 || isCoarse ? 290 : 212;
-    const margin = 12;
-    const left = Math.max(
-      offsetLeft + margin,
-      Math.min(rect.right - menuWidth, offsetLeft + vw - menuWidth - margin)
+    const fallbackWidth = vw < 640 || isCoarse ? Math.min(228, vw - 24) : 184;
+    const measuredWidth = menuRef.current?.offsetWidth || fallbackWidth;
+    const fallbackHeight = isInStack ? (vw < 640 || isCoarse ? 330 : 236) : vw < 640 || isCoarse ? 290 : 212;
+    const measuredHeight = menuRef.current?.scrollHeight || fallbackHeight;
+    const next = computeAnchoredMenuPosition(rect, measuredWidth, measuredHeight);
+    setMenuCoords((prev) =>
+      prev &&
+      prev.top === next.top &&
+      prev.left === next.left &&
+      prev.maxHeight === next.maxHeight &&
+      prev.openUp === next.openUp
+        ? prev
+        : next
     );
-    const spaceBelow = offsetTop + vh - rect.bottom - margin - 8;
-    const spaceAbove = rect.top - offsetTop - margin - 8;
-    const openUp = spaceBelow < Math.min(estimatedMenuHeight, 220) && spaceAbove > spaceBelow;
-    const maxHeight = Math.max(140, Math.min(420, openUp ? spaceAbove : spaceBelow));
-    const clampedMenuH = Math.min(estimatedMenuHeight, maxHeight);
-    const top = openUp
-      ? Math.max(offsetTop + margin, rect.top - clampedMenuH - 8)
-      : Math.max(offsetTop + margin, Math.min(rect.bottom + 8, offsetTop + vh - margin - clampedMenuH));
-    setMenuCoords({ top, left, maxHeight });
   }, [isInStack]);
+
+  const closeMenuAndStack = useCallback(() => {
+    setIsMenuOpen(false);
+    if (isSmartStackOpen) {
+      onCloseSmartStack?.();
+    }
+  }, [isSmartStackOpen, onCloseSmartStack]);
 
   const openMenu = useCallback(() => {
     computeAndSetMenuPosition();
@@ -118,39 +143,59 @@ export const WidgetWrapper: React.FC<WidgetWrapperProps> = ({
     (e: React.MouseEvent) => {
       e.stopPropagation();
       if (isMenuOpen) {
-        setIsMenuOpen(false);
+        closeMenuAndStack();
       } else {
         openMenu();
       }
     },
-    [isMenuOpen, openMenu]
+    [isMenuOpen, closeMenuAndStack, openMenu]
   );
+
+  React.useLayoutEffect(() => {
+    if (!isMenuOpen) return;
+    computeAndSetMenuPosition();
+  }, [isMenuOpen, size, isInStack, computeAndSetMenuPosition]);
+
+  useEffect(() => {
+    if (menuCloseToken > 0) {
+      setIsMenuOpen(false);
+    }
+  }, [menuCloseToken]);
 
   useEffect(() => {
     if (!isMenuOpen) return;
     const handleClickOutside = (e: MouseEvent) => {
-      const targetNode = e.target as Node;
-      if (
-        menuRef.current &&
-        !menuRef.current.contains(targetNode) &&
-        triggerRef.current &&
-        !triggerRef.current.contains(targetNode)
-      ) {
-        setIsMenuOpen(false);
+      const targetEl = e.target as HTMLElement | null;
+      if (!targetEl) return;
+      if (menuRef.current?.contains(targetEl) || triggerRef.current?.contains(targetEl)) {
+        return;
       }
+      if (targetEl.closest('[data-tahoe-smart-stack="true"]')) {
+        return;
+      }
+      closeMenuAndStack();
     };
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setIsMenuOpen(false);
+        if (document.querySelector('[data-tahoe-smart-stack="true"]')) return;
+        closeMenuAndStack();
       }
     };
+    const openTriggerTop = triggerRef.current ? triggerRef.current.getBoundingClientRect().top : null;
     const handleViewportChange = () => {
-      setIsMenuOpen(false);
+      computeAndSetMenuPosition();
     };
     const handleScroll = (e: Event) => {
-      const target = e.target as Node | null;
-      if (target && menuRef.current?.contains(target)) return;
-      setIsMenuOpen(false);
+      const target = e.target as HTMLElement | null;
+      if (target && (menuRef.current?.contains(target) || target.closest?.('[data-tahoe-smart-stack="true"]'))) {
+        return;
+      }
+      const curTop = triggerRef.current ? triggerRef.current.getBoundingClientRect().top : null;
+      if (openTriggerTop !== null && curTop !== null && Math.abs(curTop - openTriggerTop) <= 24) {
+        computeAndSetMenuPosition();
+        return;
+      }
+      closeMenuAndStack();
     };
 
     document.addEventListener('mousedown', handleClickOutside);
@@ -165,22 +210,39 @@ export const WidgetWrapper: React.FC<WidgetWrapperProps> = ({
       window.removeEventListener('resize', handleViewportChange);
       window.visualViewport?.removeEventListener('resize', handleViewportChange);
     };
-  }, [isMenuOpen]);
+  }, [isMenuOpen, closeMenuAndStack, computeAndSetMenuPosition]);
 
   const clearLongPress = useCallback(() => {
     if (longPressTimer.current) {
       clearTimeout(longPressTimer.current);
       longPressTimer.current = null;
     }
+    touchOriginRef.current = null;
   }, []);
 
   useEffect(() => clearLongPress, [clearLongPress]);
 
-  const handleTouchStart = () => {
+  const handleTouchStart = (e: React.TouchEvent) => {
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('button, a, input, select, textarea, [role="button"]')) return;
     clearLongPress();
+    const t = e.touches[0];
+    if (t) touchOriginRef.current = { x: t.clientX, y: t.clientY };
     longPressTimer.current = setTimeout(() => {
       openMenu();
     }, 450);
+  };
+
+  const handleTouchMove = (e: React.TouchEvent) => {
+    const origin = touchOriginRef.current;
+    const t = e.touches[0];
+    if (!origin || !t) {
+      clearLongPress();
+      return;
+    }
+    if (Math.hypot(t.clientX - origin.x, t.clientY - origin.y) > 8) {
+      clearLongPress();
+    }
   };
 
   const handleTouchEnd = () => {
@@ -248,7 +310,7 @@ export const WidgetWrapper: React.FC<WidgetWrapperProps> = ({
         openMenu();
       }}
       onTouchStart={handleTouchStart}
-      onTouchMove={handleTouchEnd}
+      onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
       onTouchCancel={handleTouchEnd}
       className={`@container ${styles.widgetHost} relative overflow-visible w-full h-full flex-1 rounded-[20px] sm:rounded-[22px] p-3 sm:p-4 select-none flex flex-col justify-between transition-transform duration-150 ${
@@ -276,7 +338,7 @@ export const WidgetWrapper: React.FC<WidgetWrapperProps> = ({
         <MoreHorizontal className="w-3.5 h-3.5" />
       </button>
 
-      {/* Portal-Anchored Compact Liquid Glass Context Menu (Zero Clipping & Zero Neighbor Overlap) */}
+      {/* Portal-Anchored Liquid Glass Context Menu (Anchored cleanly below '...' trigger, no X close button) */}
       {isMenuOpen &&
         menuCoords &&
         typeof document !== 'undefined' &&
@@ -286,30 +348,23 @@ export const WidgetWrapper: React.FC<WidgetWrapperProps> = ({
             role="menu"
             aria-label={`${definition.title} options`}
             data-tahoe-popover-child="true"
+            data-widget-menu-owner={definition.id}
             onClick={(e) => e.stopPropagation()}
             style={{
               position: 'fixed',
               top: `${menuCoords.top}px`,
               left: `${menuCoords.left}px`,
               maxHeight: `${menuCoords.maxHeight}px`,
-              zIndex: 120
+              zIndex: 210
             }}
-            className={`${styles.widgetMenuSheet} w-[min(228px,calc(100vw-24px))] sm:w-[184px] overflow-y-auto overscroll-contain rounded-[16px] p-2 select-none text-slate-800 dark:text-zinc-100 ${
+            className={`${styles.widgetMenuSheet} w-[min(228px,calc(100vw-24px))] sm:w-[192px] overflow-y-auto overscroll-contain rounded-[16px] p-2 select-none text-slate-800 dark:text-zinc-100 ${
               isDarkMode ? styles.popoverGlassDark : styles.popoverGlassLight
             }`}
           >
-            <div className="flex items-center justify-between gap-1.5 pb-1.5 mb-1.5 border-b border-slate-200/70 dark:border-white/10 px-1">
+            <div className="flex items-center pb-1.5 mb-1.5 border-b border-slate-200/70 dark:border-white/10 px-1.5">
               <span className="text-[11.5px] font-semibold text-slate-800 dark:text-zinc-100 truncate">
                 {definition.title}
               </span>
-              <button
-                type="button"
-                onClick={() => setIsMenuOpen(false)}
-                className={`tahoe-touch-target relative ${styles.widgetTouchPill} w-7 h-7 sm:w-5 sm:h-5 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer shrink-0`}
-                aria-label="Close widget menu"
-              >
-                <X className="w-3 h-3" />
-              </button>
             </div>
 
             <div className="mb-1.5">
@@ -332,7 +387,7 @@ export const WidgetWrapper: React.FC<WidgetWrapperProps> = ({
                       disabled={!opt.enabled}
                       onClick={() => {
                         onSetSize(opt.target);
-                        setIsMenuOpen(false);
+                        closeMenuAndStack();
                       }}
                       className={`tahoe-touch-target relative ${styles.widgetTouchPill} min-h-[36px] py-1.5 rounded-[8px] text-[10.5px] font-semibold transition-colors flex items-center justify-center gap-1 ${
                         !opt.enabled
@@ -363,7 +418,7 @@ export const WidgetWrapper: React.FC<WidgetWrapperProps> = ({
                         disabled={!isSupported}
                         onClick={() => {
                           onSetSize(s);
-                          setIsMenuOpen(false);
+                          closeMenuAndStack();
                         }}
                         className={`tahoe-touch-target relative ${styles.widgetTouchPill} min-h-[36px] sm:min-h-0 py-1.5 sm:py-1 rounded-[8px] text-[10.5px] font-semibold transition-colors flex items-center justify-center gap-0.5 ${
                           !isSupported
@@ -387,7 +442,7 @@ export const WidgetWrapper: React.FC<WidgetWrapperProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    setIsMenuOpen(false);
+                    closeMenuAndStack();
                     onNavigateSubTab(definition.targetSubTab!);
                   }}
                   className={`tahoe-touch-target relative ${styles.widgetTouchAction} w-full flex items-center gap-2 px-2 py-2 sm:py-1 rounded-lg hover:bg-slate-900/5 dark:hover:bg-white/8 font-medium transition-colors cursor-pointer text-left`}
@@ -401,13 +456,20 @@ export const WidgetWrapper: React.FC<WidgetWrapperProps> = ({
                 <button
                   type="button"
                   disabled={isInStack && isStackFull}
+                  aria-expanded={isSmartStackOpen}
                   onClick={() => {
-                    setIsMenuOpen(false);
-                    onAddToStack();
+                    if (isSmartStackOpen) {
+                      onCloseSmartStack?.();
+                      return;
+                    }
+                    const menuRect = snapshotDomRect(menuRef.current);
+                    onAddToStack(menuRect || undefined);
                   }}
                   className={`tahoe-touch-target relative ${styles.widgetTouchAction} w-full flex items-center justify-between gap-1.5 px-2 py-2 sm:py-1 rounded-lg font-medium transition-colors text-left ${
                     isInStack && isStackFull
                       ? 'opacity-45 cursor-not-allowed text-slate-400'
+                      : isSmartStackOpen
+                      ? 'bg-slate-900/[0.08] dark:bg-white/[0.13] text-slate-950 dark:text-white cursor-pointer'
                       : 'hover:bg-slate-900/5 dark:hover:bg-white/8 cursor-pointer'
                   }`}
                 >
@@ -429,7 +491,7 @@ export const WidgetWrapper: React.FC<WidgetWrapperProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    setIsMenuOpen(false);
+                    closeMenuAndStack();
                     onRemoveFromStack();
                   }}
                   className={`tahoe-touch-target relative ${styles.widgetTouchAction} w-full flex items-center gap-2 px-2 py-2 sm:py-1 rounded-lg hover:bg-slate-900/5 dark:hover:bg-white/8 font-medium transition-colors cursor-pointer text-left`}
@@ -443,7 +505,7 @@ export const WidgetWrapper: React.FC<WidgetWrapperProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    setIsMenuOpen(false);
+                    closeMenuAndStack();
                     onOpenLibrary();
                   }}
                   className={`tahoe-touch-target relative ${styles.widgetTouchAction} w-full flex items-center gap-2 px-2 py-2 sm:py-1 rounded-lg hover:bg-slate-900/5 dark:hover:bg-white/8 font-medium transition-colors cursor-pointer text-left`}
@@ -456,7 +518,7 @@ export const WidgetWrapper: React.FC<WidgetWrapperProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  setIsMenuOpen(false);
+                  closeMenuAndStack();
                   onRemove();
                 }}
                 className={`tahoe-touch-target relative ${styles.widgetTouchAction} w-full flex items-center gap-2 px-2 py-2 sm:py-1 rounded-lg hover:bg-rose-500/10 text-rose-600 dark:text-rose-400 font-medium transition-colors cursor-pointer text-left`}

@@ -77,7 +77,7 @@ export const SalonNoticeToast: React.FC<SalonNoticeToastProps> = ({ notice, onDi
             exit={{ opacity: 0, y: -8, scale: 0.97 }}
             transition={{ duration: 0.16 }}
             role="status"
-            className="fixed top-[max(1rem,env(safe-area-inset-top))] left-[max(1rem,env(safe-area-inset-left))] right-[max(1rem,env(safe-area-inset-right))] sm:left-auto z-50 sm:max-w-sm rounded-2xl salon-liquid-glass px-3.5 py-2.5 flex items-center gap-2.5"
+            className="fixed top-[max(1rem,env(safe-area-inset-top))] left-[max(1rem,env(safe-area-inset-left))] right-[max(1rem,env(safe-area-inset-right))] sm:left-auto z-[130] sm:max-w-sm rounded-2xl salon-liquid-glass px-3.5 py-2.5 flex items-center gap-2.5"
           >
             {notice.tone === 'error' ? (
               <AlertCircle className="w-4 h-4 text-rose-500 shrink-0" />

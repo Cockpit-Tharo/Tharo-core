@@ -268,6 +268,23 @@
     height: 386px;
     min-height: 386px;
   }
+
+  /* Foldables & Portrait Tablets (540–919px): wrap-safe Bento height parity */
+  .salonBentoGrid {
+    gap: 14px;
+  }
+
+  .salonBentoGrid .spanSm,
+  .salonBentoGrid .spanMd {
+    height: auto;
+    min-height: 186px;
+  }
+
+  .salonBentoGrid .spanLg,
+  .salonBentoGrid .spanXl {
+    height: auto;
+    min-height: 386px;
+  }
 }
 
 @container widgetgrid (min-width: 920px) {
@@ -385,6 +402,17 @@
 
 /* Coarse-touch hit expansion & 44x44px widget chrome controls (zero desktop shift) */
 @media (hover: none), (pointer: coarse) {
+  .cornerHoverOnly {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .cornerHoverOpen,
+  :global(html[data-widget-edit-mode="true"]) .cornerHoverOnly {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
   .cornerOptionBtn {
     width: 28px;
     height: 28px;

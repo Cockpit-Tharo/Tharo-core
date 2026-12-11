@@ -111,12 +111,11 @@ export function computeWorkspaceLayoutState({
 
   const isRightDocked = isRightInspectorOpen && rightInspectorMode === 'docked';
 
-  const leftFilterMode: LeftFilterMode =
-    safeWidth < 680
-      ? 'mobile'
-      : isPipoOpen || safeWidth < leftDockMinPx
-      ? 'overlay'
-      : 'docked';
+  const leftFilterMode: LeftFilterMode = !isDesktopViewport
+    ? 'mobile'
+    : isPipoOpen || safeWidth < leftDockMinPx
+    ? 'overlay'
+    : 'docked';
 
   const isLeftDocked = isLeftFilterDockedOpen && leftFilterMode === 'docked';
   const effectiveContentWidth = Math.max(

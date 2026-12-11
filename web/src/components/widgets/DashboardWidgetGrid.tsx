@@ -8,6 +8,7 @@ import { WidgetWrapper, getWidgetSpanClass } from './WidgetWrapper';
 import { WidgetCardContent, WidgetInteractionHandlers } from './WidgetCardContent';
 import { WidgetStackDeck } from './WidgetStackDeck';
 import { StackPickerModal } from './StackPickerModal';
+import { AnchoredRectSnapshot, getDashboardSafeBounds } from './widgetMenuPosition';
 import styles from './WidgetGlass.module.css';
 
 const EMPTY_WIDGET_DATA: Record<string, unknown> = {};
@@ -23,7 +24,10 @@ interface MemoizedWidgetTileProps {
   isDarkMode: boolean;
   onSetSize: (widgetId: string, size: WidgetSize) => void;
   onRemove: (widgetId: string) => void;
-  onAddToStack: (widgetId: string) => void;
+  onAddToStack: (widgetId: string, menuRect?: AnchoredRectSnapshot) => void;
+  onCloseSmartStack: () => void;
+  isSmartStackOpen: boolean;
+  menuCloseToken: number;
   onOpenLibrary: () => void;
 }
 
@@ -39,6 +43,9 @@ const MemoizedWidgetTile = memo<MemoizedWidgetTileProps>(({
   onSetSize,
   onRemove,
   onAddToStack,
+  onCloseSmartStack,
+  isSmartStackOpen,
+  menuCloseToken,
   onOpenLibrary
 }) => {
   const handleSetSize = useCallback(
@@ -46,7 +53,10 @@ const MemoizedWidgetTile = memo<MemoizedWidgetTileProps>(({
     [widgetId, onSetSize]
   );
   const handleRemove = useCallback(() => onRemove(widgetId), [widgetId, onRemove]);
-  const handleAddToStack = useCallback(() => onAddToStack(widgetId), [widgetId, onAddToStack]);
+  const handleAddToStack = useCallback(
+    (menuRect?: AnchoredRectSnapshot) => onAddToStack(widgetId, menuRect),
+    [widgetId, onAddToStack]
+  );
 
   return (
     <div className={`${spanCls} relative`}>
@@ -57,6 +67,9 @@ const MemoizedWidgetTile = memo<MemoizedWidgetTileProps>(({
         onSetSize={handleSetSize}
         onRemove={handleRemove}
         onAddToStack={handleAddToStack}
+        onCloseSmartStack={onCloseSmartStack}
+        isSmartStackOpen={isSmartStackOpen}
+        menuCloseToken={menuCloseToken}
         onOpenLibrary={onOpenLibrary}
         onNavigateSubTab={handlers?.onNavigateSubTab}
         isDarkMode={isDarkMode}
@@ -101,7 +114,7 @@ export const DashboardWidgetGrid: React.FC<DashboardWidgetGridProps> = ({
   const [observedDark, setObservedDark] = useState(false);
   const gridContainerRef = useRef<HTMLDivElement>(null);
   const [gridWidth, setGridWidth] = useState<number>(1024);
-  const [stackPickerAnchor, setStackPickerAnchor] = useState<{ left: number; top: number } | null>(null);
+  const [stackPickerAnchor, setStackPickerAnchor] = useState<AnchoredRectSnapshot | null>(null);
 
   useEffect(() => {
     const el = gridContainerRef.current;
@@ -145,6 +158,7 @@ export const DashboardWidgetGrid: React.FC<DashboardWidgetGridProps> = ({
   });
 
   const [stackPickerSourceId, setStackPickerSourceId] = useState<string | null>(null);
+  const [menuCloseToken, setMenuCloseToken] = useState<number>(0);
 
   const handleSetWidgetSizeWithScroll = useCallback(
     (widgetId: string, nextSize: WidgetSize) => {
@@ -164,15 +178,34 @@ export const DashboardWidgetGrid: React.FC<DashboardWidgetGridProps> = ({
     [setWidgetSize]
   );
 
-  const openStackPicker = useCallback((widgetId: string) => {
-    const rect = gridContainerRef.current?.getBoundingClientRect();
-    if (rect) {
-      setStackPickerAnchor({
-        left: Math.max(12, Math.round(rect.left)),
-        top: Math.max(56, Math.round(rect.top))
-      });
+  const openStackPicker = useCallback((widgetId: string, menuRect?: AnchoredRectSnapshot) => {
+    if (menuRect) {
+      setStackPickerAnchor(menuRect);
     } else {
-      setStackPickerAnchor(null);
+      const cardEl =
+        gridContainerRef.current?.querySelector<HTMLElement>(`[data-widget-id="${CSS.escape(widgetId)}"]`) ||
+        gridContainerRef.current?.querySelector<HTMLElement>(`[data-stack-items~="${CSS.escape(widgetId)}"]`);
+      const rect = cardEl?.getBoundingClientRect();
+      if (rect) {
+        setStackPickerAnchor({
+          left: Math.round(rect.right - 192),
+          top: Math.round(rect.top + 28),
+          right: Math.round(rect.right),
+          bottom: Math.round(rect.bottom),
+          width: 192,
+          height: 220,
+        });
+      } else {
+        const bounds = getDashboardSafeBounds(12);
+        setStackPickerAnchor({
+          left: bounds.rightLimit - 192,
+          top: bounds.safeTop + 16,
+          right: bounds.rightLimit,
+          bottom: bounds.safeTop + 236,
+          width: 192,
+          height: 220,
+        });
+      }
     }
     setStackPickerSourceId(widgetId);
   }, []);
@@ -180,11 +213,18 @@ export const DashboardWidgetGrid: React.FC<DashboardWidgetGridProps> = ({
   useEffect(() => {
     if (!stackPickerSourceId) return;
     const syncAnchor = () => {
-      const rect = gridContainerRef.current?.getBoundingClientRect();
-      if (rect) {
+      const activeMenu = document.querySelector<HTMLElement>(
+        `[data-widget-menu-owner="${CSS.escape(stackPickerSourceId)}"]`
+      );
+      if (activeMenu) {
+        const r = activeMenu.getBoundingClientRect();
         setStackPickerAnchor({
-          left: Math.max(12, Math.round(rect.left)),
-          top: Math.max(56, Math.round(rect.top))
+          top: Math.round(r.top),
+          left: Math.round(r.left),
+          right: Math.round(r.right),
+          bottom: Math.round(r.bottom),
+          width: Math.round(r.width),
+          height: Math.round(r.height),
         });
       }
     };
@@ -208,6 +248,7 @@ export const DashboardWidgetGrid: React.FC<DashboardWidgetGridProps> = ({
     (srcId: string, targetId: string) => {
       addToStack(srcId, targetId);
       setStackPickerSourceId(null);
+      setMenuCloseToken((t) => t + 1);
     },
     [addToStack]
   );
@@ -271,6 +312,9 @@ export const DashboardWidgetGrid: React.FC<DashboardWidgetGridProps> = ({
                         ? openStackPicker
                         : undefined
                     }
+                    onCloseSmartStack={handleCloseStackPicker}
+                    activeStackWidgetId={stackPickerSourceId}
+                    menuCloseToken={menuCloseToken}
                     onRemoveFromStack={removeFromStack}
                     onOpenLibrary={handleOpenGallery}
                     compactPhoneMode={isPhoneTwoCol && phoneMode === 'compact'}
@@ -313,6 +357,9 @@ export const DashboardWidgetGrid: React.FC<DashboardWidgetGridProps> = ({
                 onSetSize={handleSetWidgetSizeWithScroll}
                 onRemove={removeWidget}
                 onAddToStack={openStackPicker}
+                onCloseSmartStack={handleCloseStackPicker}
+                isSmartStackOpen={stackPickerSourceId === item.id}
+                menuCloseToken={menuCloseToken}
                 onOpenLibrary={handleOpenGallery}
               />
             );

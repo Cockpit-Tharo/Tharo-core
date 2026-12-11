@@ -396,17 +396,17 @@ export const Header: React.FC<HeaderProps> = ({
     <header
       aria-label="Platform Toolbar"
       data-testid="platform-top-bar"
-      className={`w-full h-[54px] sm:h-[46px] px-2.5 sm:px-3.5 flex items-center justify-between gap-1.5 sm:gap-2 shrink-0 select-none z-30 ${
+      className={`w-full h-[calc(54px+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] lg:pt-0 lg:h-[46px] pl-[max(0.5rem,env(safe-area-inset-left))] sm:pl-3.5 pr-[max(0.5rem,env(safe-area-inset-right))] sm:pr-3.5 flex items-center justify-between gap-1 sm:gap-2 shrink-0 select-none z-30 ${
         isDarkMode ? styles.topBarDark : styles.topBarLight
       }`}
     >
       {/* Leading Group: Mobile Trigger + WhatsApp Collapsible Pill + Partition + Automate / Connectors */}
-      <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden">
+      <div className="flex items-center gap-1 sm:gap-1.5 min-w-0 flex-1 overflow-hidden">
         {/* Mobile & Tablet Features Drawer Trigger */}
         <button
           type="button"
           onClick={() => setIsWorkspaceOpen(true)}
-          className="lg:hidden w-9 h-9 sm:w-8 sm:h-8 rounded-xl sm:rounded-lg flex items-center justify-center text-slate-600 dark:text-zinc-300 hover:bg-slate-900/5 dark:hover:bg-white/10 transition-colors cursor-pointer shrink-0"
+          className="tahoe-touch-target relative lg:hidden w-8 h-8 rounded-xl sm:rounded-lg flex items-center justify-center text-slate-600 dark:text-zinc-300 hover:bg-slate-900/5 dark:hover:bg-white/10 transition-colors cursor-pointer shrink-0"
           title="Open Navigation"
           aria-label="Open Navigation"
         >
@@ -414,7 +414,7 @@ export const Header: React.FC<HeaderProps> = ({
         </button>
 
         {/* WhatsApp Toggle Icon + Inline Collapsible Segmented Capsule */}
-        <div className="flex items-center gap-1.5 min-w-0 shrink-0">
+        <div className="flex items-center gap-1 sm:gap-1.5 min-w-0 shrink-0">
           <button
             type="button"
             onClick={toggleWhatsAppPill}
@@ -422,7 +422,7 @@ export const Header: React.FC<HeaderProps> = ({
             aria-label={isWhatsAppExpanded ? 'Collapse WhatsApp suite' : 'Expand WhatsApp suite'}
             title={isWhatsAppExpanded ? 'Collapse WhatsApp tools' : 'Expand WhatsApp tools'}
             data-testid="whatsapp-pill-toggle"
-            className={`w-[34px] h-[34px] sm:w-[30px] sm:h-[30px] rounded-[9.5px] sm:rounded-[8.5px] flex items-center justify-center shrink-0 transition-all duration-150 cursor-pointer active:scale-95 ${
+            className={`w-[30px] h-[30px] rounded-[8.5px] flex items-center justify-center shrink-0 transition-all duration-150 cursor-pointer active:scale-95 ${
               isDarkMode
                 ? 'shadow-[0_3px_10px_-2px_rgba(0,0,0,0.68)]'
                 : 'shadow-[0_2px_7px_-1px_rgba(20,182,78,0.36)]'
@@ -485,7 +485,7 @@ export const Header: React.FC<HeaderProps> = ({
                           if (!isWeddingOverviewLocked) onTabChange(tab.id);
                         }}
                         data-testid={`top-tab-${tab.id}`}
-                        className={`relative w-9 h-8 sm:w-auto sm:h-auto sm:px-2.5 lg:px-3 sm:py-1 rounded-full text-[12px] font-medium whitespace-nowrap flex items-center justify-center transition-colors duration-150 ${
+                        className={`relative w-8 h-8 sm:w-auto sm:h-auto sm:px-2.5 lg:px-3 sm:py-1 rounded-full text-[12px] font-medium whitespace-nowrap flex items-center justify-center transition-colors duration-150 ${
                           isWeddingOverviewLocked
                             ? 'opacity-40 cursor-not-allowed text-slate-400 dark:text-zinc-500'
                             : isActive
@@ -810,7 +810,7 @@ export const Header: React.FC<HeaderProps> = ({
           {showExpandedSearchInput ? (
             <div
               data-testid="topbar-search-expanded"
-              className={`h-8 w-[165px] sm:w-[220px] xl:w-[270px] px-2.5 rounded-full flex items-center gap-1.5 transition-all duration-200 border ${
+              className={`h-8 w-[150px] md:w-[190px] xl:w-[270px] px-2.5 rounded-full flex items-center gap-1.5 transition-all duration-200 border ${
                 isDarkMode
                   ? 'bg-white/8 border-white/14 text-zinc-100 focus-within:bg-white/12 focus-within:border-white/25'
                   : 'bg-slate-900/5 border-slate-200/90 text-slate-900 focus-within:bg-white focus-within:border-slate-300'
@@ -853,7 +853,7 @@ export const Header: React.FC<HeaderProps> = ({
               aria-expanded={isSearchOpen}
               data-no-tahoe-pill="true"
               data-testid="topbar-search-btn"
-              className={`${actionPillClass(isSearchOpen)} w-9 h-9 sm:w-auto sm:h-8 px-0 sm:px-2 justify-center group`}
+              className={`${actionPillClass(isSearchOpen)} tahoe-touch-target relative w-8 h-8 sm:w-auto sm:h-8 px-0 sm:px-2 justify-center group`}
             >
               <Search className="w-[18px] h-[18px] sm:w-4 sm:h-4 shrink-0" />
               <span className="text-[12px] font-medium whitespace-nowrap overflow-hidden transition-all duration-200 ease-out max-w-0 opacity-0 sm:group-hover:max-w-[76px] sm:group-hover:opacity-100 sm:group-hover:ml-1.5">

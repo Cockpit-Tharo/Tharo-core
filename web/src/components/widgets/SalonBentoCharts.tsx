@@ -3282,10 +3282,10 @@ const UrgencyRunwayChartInner: React.FC<{
               : 'bg-[#F8F9F7] border-[#E6E8E4]'
               }`}
           >
-            <div className="flex items-center justify-between gap-0.5 text-[9px] @[220px]:text-[10px] tabular-nums min-w-0">
-              <span className="text-[#6B7280] dark:text-zinc-400 font-medium truncate">{t.label.replace(' days', 'd')}</span>
+            <div className="flex flex-col @[220px]:flex-row @[220px]:items-center @[220px]:justify-between gap-0.5 text-[9px] @[220px]:text-[10px] tabular-nums min-w-0">
+              <span className="text-[#6B7280] dark:text-zinc-400 font-medium leading-tight">{t.label.replace(' days', 'd')}</span>
               <span
-                className="font-bold text-[11px] @[220px]:text-[12px] shrink-0"
+                className="font-bold text-[11px] @[220px]:text-[12px] leading-tight shrink-0"
                 style={{ color: t.count > 0 ? t.color : isDarkMode ? '#71717A' : '#9CA3AF' }}
               >
                 {t.count}

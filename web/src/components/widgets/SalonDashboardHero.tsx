@@ -1,18 +1,15 @@
 'use client';
 
-import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence, MotionConfig } from 'framer-motion';
 import {
-  Activity,
-  Armchair,
   ArrowDownRight,
   ArrowLeft,
   ArrowRight,
   ArrowUp,
   ArrowDown,
   ArrowUpRight,
-  CalendarClock,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -22,13 +19,18 @@ import {
   Layers,
   MoreHorizontal,
   MoreVertical,
+  Plus,
   RotateCcw,
-  Sparkles,
-  TrendingUp,
   Unlink,
-  Users,
-  X
+  Users
 } from 'lucide-react';
+import {
+  AnchoredMenuPlacement,
+  AnchoredRectSnapshot,
+  computeAnchoredMenuPosition,
+  computeLeftCascadePosition,
+  snapshotDomRect,
+} from './widgetMenuPosition';
 import type { WidgetInteractionHandlers } from './WidgetCardContent';
 import {
   FinanceLinePoint,
@@ -50,7 +52,7 @@ import {
 } from '@/hooks/useSalonHeroLayout';
 import bentoStyles from './SalonBento.module.css';
 import glassStyles from './WidgetGlass.module.css';
-import { getSalonBentoStatusSurface } from '@/components/salon/shared/SalonStatusTheme';
+import { getSalonBentoToneBadgeClass } from '@/components/salon/shared/SalonStatusTheme';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnyRecord = Record<string, any>;
@@ -168,11 +170,15 @@ const HeroSlotUnit: React.FC<HeroSlotUnitProps> = ({
   const [isHovered, setIsHovered] = useState(false);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [showStackTargets, setShowStackTargets] = useState(false);
-  const [menuPosition, setMenuPosition] = useState<{ top: number; left: number }>({ top: 0, left: 0 });
+  const [menuCoords, setMenuCoords] = useState<AnchoredMenuPlacement | null>(null);
+  const [menuSnapshot, setMenuSnapshot] = useState<AnchoredRectSnapshot | null>(null);
+  const [stackMeasuredHeight, setStackMeasuredHeight] = useState<number>(240);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  const stackSheetRef = useRef<HTMLDivElement>(null);
   const lastWheelRef = useRef<number>(0);
-  const touchStartYRef = useRef<number | null>(null);
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const safeIndex = activeIndex < unit.items.length ? activeIndex : 0;
   const activeCard = unit.items[safeIndex] || unit.items[0];
@@ -194,59 +200,120 @@ const HeroSlotUnit: React.FC<HeroSlotUnitProps> = ({
 
   const computeMenuPosition = useCallback(() => {
     if (!triggerRef.current || typeof window === 'undefined') return;
-    const rect = triggerRef.current.getBoundingClientRect();
-    const menuW = 208;
-    const estimatedH = 300;
-    let left = rect.right - menuW;
-    let top = rect.bottom + 6;
-    if (left < 12) left = 12;
-    if (left + menuW > window.innerWidth - 12) left = window.innerWidth - menuW - 12;
-    if (top + estimatedH > window.innerHeight - 12) {
-      top = Math.max(12, rect.top - estimatedH - 6);
-    }
-    setMenuPosition({ top, left });
+    const triggerRect = snapshotDomRect(triggerRef.current);
+    if (!triggerRect) return;
+    const vw = window.visualViewport?.width || window.innerWidth;
+    const fallbackW = vw < 640 ? Math.min(228, vw - 24) : 196;
+    const menuW = menuRef.current?.offsetWidth || fallbackW;
+    const menuH = menuRef.current?.scrollHeight || 260;
+    const next = computeAnchoredMenuPosition(triggerRect, menuW, menuH);
+    setMenuCoords((prev) =>
+      prev &&
+      prev.top === next.top &&
+      prev.left === next.left &&
+      prev.maxHeight === next.maxHeight &&
+      prev.openUp === next.openUp
+        ? prev
+        : next
+    );
+  }, []);
+
+  const closeMenuAndStack = useCallback(() => {
+    setShowStackTargets(false);
+    setIsMenuOpen(false);
   }, []);
 
   const toggleMenu = useCallback(
     (e: React.MouseEvent) => {
       e.stopPropagation();
       if (isMenuOpen) {
-        setIsMenuOpen(false);
+        closeMenuAndStack();
       } else {
         computeMenuPosition();
         setShowStackTargets(false);
         setIsMenuOpen(true);
       }
     },
-    [isMenuOpen, computeMenuPosition]
+    [isMenuOpen, closeMenuAndStack, computeMenuPosition]
   );
+
+  useLayoutEffect(() => {
+    if (!isMenuOpen) return;
+    computeMenuPosition();
+  }, [isMenuOpen, unit.size, isStack, computeMenuPosition]);
+
+  useLayoutEffect(() => {
+    if (!isMenuOpen || !menuRef.current) return;
+    const snap = snapshotDomRect(menuRef.current);
+    if (snap) {
+      setMenuSnapshot((prev) =>
+        prev &&
+        prev.top === snap.top &&
+        prev.left === snap.left &&
+        prev.width === snap.width &&
+        prev.height === snap.height
+          ? prev
+          : snap
+      );
+    }
+    if (showStackTargets && stackSheetRef.current) {
+      const sh = stackSheetRef.current.scrollHeight;
+      if (sh > 0) {
+        setStackMeasuredHeight((prev) => (Math.abs(prev - sh) > 2 ? sh : prev));
+      }
+    }
+  }, [isMenuOpen, showStackTargets, menuCoords]);
 
   useEffect(() => {
     if (!isMenuOpen) return;
     const onDown = (e: MouseEvent) => {
-      const target = e.target as Node;
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
       if (
-        menuRef.current &&
-        !menuRef.current.contains(target) &&
-        triggerRef.current &&
-        !triggerRef.current.contains(target)
+        menuRef.current?.contains(target) ||
+        triggerRef.current?.contains(target) ||
+        stackSheetRef.current?.contains(target)
       ) {
-        setIsMenuOpen(false);
+        return;
       }
+      closeMenuAndStack();
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setIsMenuOpen(false);
+      if (e.key === 'Escape') {
+        if (showStackTargets) {
+          setShowStackTargets(false);
+        } else {
+          closeMenuAndStack();
+        }
+      }
     };
-    const onResize = () => setIsMenuOpen(false);
+    const baseTriggerTop = triggerRef.current ? triggerRef.current.getBoundingClientRect().top : null;
+    const onResize = () => computeMenuPosition();
+    const onScroll = (e: Event) => {
+      const target = e.target as Node | null;
+      if (target && (menuRef.current?.contains(target) || stackSheetRef.current?.contains(target))) {
+        return;
+      }
+      const curTop = triggerRef.current ? triggerRef.current.getBoundingClientRect().top : null;
+      if (baseTriggerTop !== null && curTop !== null && Math.abs(curTop - baseTriggerTop) <= 24) {
+        computeMenuPosition();
+        return;
+      }
+      closeMenuAndStack();
+    };
     document.addEventListener('mousedown', onDown);
     document.addEventListener('keydown', onKey);
     window.addEventListener('resize', onResize);
+    window.visualViewport?.addEventListener('resize', onResize);
+    window.addEventListener('scroll', onScroll, true);
     return () => {
       document.removeEventListener('mousedown', onDown);
       document.removeEventListener('keydown', onKey);
       window.removeEventListener('resize', onResize);
+      window.visualViewport?.removeEventListener('resize', onResize);
+      window.removeEventListener('scroll', onScroll, true);
     };
-  }, [isMenuOpen]);
+  }, [isMenuOpen, showStackTargets, closeMenuAndStack, computeMenuPosition]);
 
   const handleWheel = (e: React.WheelEvent) => {
     if (!isStack || !isHovered) return;
@@ -260,19 +327,54 @@ const HeroSlotUnit: React.FC<HeroSlotUnitProps> = ({
     );
   };
 
+  const clearLongPress = useCallback(() => {
+    if (longPressTimerRef.current) {
+      clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => clearLongPress, [clearLongPress]);
+
   const handleTouchStart = (e: React.TouchEvent) => {
-    touchStartYRef.current = e.touches[0]?.clientY ?? null;
+    const t = e.touches[0];
+    touchStartRef.current = t ? { x: t.clientX, y: t.clientY } : null;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('button, a, input, select, textarea, [role="button"]')) return;
+    clearLongPress();
+    longPressTimerRef.current = setTimeout(() => {
+      computeMenuPosition();
+      setShowStackTargets(false);
+      setIsMenuOpen(true);
+    }, 450);
+  };
+
+  const handleTouchMove = (e: React.TouchEvent) => {
+    const start = touchStartRef.current;
+    const t = e.touches[0];
+    if (!start || !t) {
+      clearLongPress();
+      return;
+    }
+    if (Math.hypot(t.clientX - start.x, t.clientY - start.y) > 8) {
+      clearLongPress();
+    }
   };
 
   const handleTouchEnd = (e: React.TouchEvent) => {
-    if (!isStack || touchStartYRef.current === null) return;
-    const endY = e.changedTouches[0]?.clientY ?? touchStartYRef.current;
-    const diff = touchStartYRef.current - endY;
-    touchStartYRef.current = null;
-    if (Math.abs(diff) > 32) {
-      setDirection(diff > 0 ? 1 : -1);
+    clearLongPress();
+    const start = touchStartRef.current;
+    touchStartRef.current = null;
+    if (!isStack || !start) return;
+    const t = e.changedTouches[0];
+    if (!t) return;
+    const dx = start.x - t.clientX;
+    const dy = start.y - t.clientY;
+    // Horizontal-predominant swipe switches Hero cards cleanly without blocking page scroll
+    if (Math.abs(dx) > 36 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+      setDirection(dx > 0 ? 1 : -1);
       setActiveIndex((p) =>
-        diff > 0 ? (p + 1) % unit.items.length : (p - 1 + unit.items.length) % unit.items.length
+        dx > 0 ? (p + 1) % unit.items.length : (p - 1 + unit.items.length) % unit.items.length
       );
     }
   };
@@ -304,7 +406,12 @@ const HeroSlotUnit: React.FC<HeroSlotUnitProps> = ({
       }}
       onWheel={handleWheel}
       onTouchStart={handleTouchStart}
+      onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
+      onTouchCancel={() => {
+        clearLongPress();
+        touchStartRef.current = null;
+      }}
     >
       {/* Stationary Top-Right Corner Options Trigger (Identical Hover-Only Liquid Glass Pill to Lower Grid) */}
       <button
@@ -360,7 +467,7 @@ const HeroSlotUnit: React.FC<HeroSlotUnitProps> = ({
         {isStack && (
           <div
             onClick={(e) => e.stopPropagation()}
-            className={`absolute -bottom-3 right-3.5 z-30 flex items-center gap-1.5 px-2 py-0.5 rounded-full select-none ${glassStyles.stackPillHoverOnly
+            className={`absolute -bottom-3 right-3.5 z-30 flex items-center gap-1.5 px-2 py-0.5 rounded-lg select-none ${glassStyles.stackPillHoverOnly
               } ${isMenuOpen ? glassStyles.stackPillVisible : ''} ${pillCls}`}
           >
             <button
@@ -414,8 +521,9 @@ const HeroSlotUnit: React.FC<HeroSlotUnitProps> = ({
         )}
       </div>
 
-      {/* Portal-Anchored Liquid Glass Context Menu (Matches WidgetWrapper 1:1) */}
+      {/* Portal-Anchored Liquid Glass Context Menu (Anchored cleanly below '...' trigger, no X close button) */}
       {isMenuOpen &&
+        menuCoords &&
         typeof document !== 'undefined' &&
         createPortal(
           <div
@@ -423,22 +531,21 @@ const HeroSlotUnit: React.FC<HeroSlotUnitProps> = ({
             role="menu"
             aria-label={`${activeCardTitle} options`}
             data-tahoe-popover-child="true"
+            data-widget-menu-owner={activeCardId}
             onClick={(e) => e.stopPropagation()}
-            style={{ position: 'fixed', top: menuPosition.top, left: menuPosition.left, zIndex: 120 }}
-            className={`${glassStyles.widgetMenuSheet} w-[min(228px,calc(100vw-24px))] sm:w-[196px] rounded-[16px] p-2 select-none text-slate-800 dark:text-zinc-100 ${popoverCls}`}
+            style={{
+              position: 'fixed',
+              top: `${menuCoords.top}px`,
+              left: `${menuCoords.left}px`,
+              maxHeight: `${menuCoords.maxHeight}px`,
+              zIndex: 210,
+            }}
+            className={`${glassStyles.widgetMenuSheet} w-[min(228px,calc(100vw-24px))] sm:w-[196px] overflow-y-auto overscroll-contain rounded-[16px] p-2 select-none text-slate-800 dark:text-zinc-100 ${popoverCls}`}
           >
-            <div className="flex items-center justify-between gap-1.5 pb-1.5 mb-1.5 border-b border-slate-200/70 dark:border-white/10 px-1">
+            <div className="flex items-center pb-1.5 mb-1.5 border-b border-slate-200/70 dark:border-white/10 px-1.5">
               <span className="text-[11.5px] font-semibold text-slate-800 dark:text-zinc-100 truncate">
                 {activeCardTitle}
               </span>
-              <button
-                type="button"
-                onClick={() => setIsMenuOpen(false)}
-                className={`tahoe-touch-target relative ${glassStyles.widgetTouchPill} w-7 h-7 sm:w-5 sm:h-5 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer shrink-0`}
-                aria-label="Close menu"
-              >
-                <X className="w-3 h-3" />
-              </button>
             </div>
 
             <div className="mb-1.5">
@@ -454,7 +561,7 @@ const HeroSlotUnit: React.FC<HeroSlotUnitProps> = ({
                       type="button"
                       onClick={() => {
                         onSetSize(activeCardId, sz);
-                        setIsMenuOpen(false);
+                        closeMenuAndStack();
                       }}
                       className={`tahoe-touch-target relative ${glassStyles.widgetTouchPill} min-h-[36px] sm:min-h-0 py-1.5 sm:py-1 rounded-[8px] text-[10.5px] font-semibold transition-colors flex items-center justify-center gap-1 cursor-pointer ${active
                         ? 'bg-white dark:bg-zinc-700 text-[#008069] dark:text-emerald-400 shadow-2xs'
@@ -471,44 +578,26 @@ const HeroSlotUnit: React.FC<HeroSlotUnitProps> = ({
 
             <div className="space-y-0.5 text-[11.5px]">
               {stackableHeroTargets.length > 0 && (
-                <div>
-                  <button
-                    type="button"
-                    onClick={() => setShowStackTargets((v) => !v)}
-                    className={`tahoe-touch-target relative ${glassStyles.widgetTouchAction} w-full flex items-center justify-between gap-1.5 px-2 py-2 sm:py-1 rounded-lg hover:bg-slate-900/5 dark:hover:bg-white/8 font-medium transition-colors text-left cursor-pointer`}
-                  >
-                    <span className="flex items-center gap-2 min-w-0">
-                      <Layers className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
-                      <span className="truncate">Smart Stack</span>
-                    </span>
-                    <ChevronRight className={`w-3 h-3 text-slate-400 transition-transform ${showStackTargets ? 'rotate-90' : ''}`} />
-                  </button>
-                  {showStackTargets && (
-                    <div className="space-y-0.5 pl-3 pr-1 py-1">
-                      {stackableHeroTargets.map((target) => {
-                        const tId = target.items[0].id;
-                        const tMeta = HERO_CARD_REGISTRY[tId];
-                        const tName =
-                          (!isSuperAdmin && tMeta.staffTitle) ||
-                          (isSuperAdmin && tMeta.adminTitle) ||
-                          tMeta.title;
-                        return (
-                          <button
-                            key={target.id}
-                            type="button"
-                            onClick={() => {
-                              onStackWith(activeCardId, tId);
-                              setIsMenuOpen(false);
-                            }}
-                            className="w-full text-left px-2 py-1 rounded-md text-[10.5px] font-medium text-slate-700 dark:text-zinc-200 hover:bg-[#008069] hover:text-white transition-colors truncate cursor-pointer"
-                          >
-                            {target.type === 'stack' ? `Stack: ${tName}` : tName}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
+                <button
+                  type="button"
+                  aria-expanded={showStackTargets}
+                  onClick={() => {
+                    const snap = snapshotDomRect(menuRef.current);
+                    if (snap) setMenuSnapshot(snap);
+                    setShowStackTargets((v) => !v);
+                  }}
+                  className={`tahoe-touch-target relative ${glassStyles.widgetTouchAction} w-full flex items-center justify-between gap-1.5 px-2 py-2 sm:py-1 rounded-lg font-medium transition-colors text-left cursor-pointer ${
+                    showStackTargets
+                      ? 'bg-slate-900/[0.08] dark:bg-white/[0.13] text-slate-950 dark:text-white'
+                      : 'hover:bg-slate-900/5 dark:hover:bg-white/8'
+                  }`}
+                >
+                  <span className="flex items-center gap-2 min-w-0">
+                    <Layers className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
+                    <span className="truncate">Smart Stack</span>
+                  </span>
+                  <ChevronLeft className="w-3 h-3 text-slate-400 shrink-0" />
+                </button>
               )}
 
               {isStack && (
@@ -516,7 +605,7 @@ const HeroSlotUnit: React.FC<HeroSlotUnitProps> = ({
                   type="button"
                   onClick={() => {
                     onUnstack(activeCardId);
-                    setIsMenuOpen(false);
+                    closeMenuAndStack();
                   }}
                   className={`tahoe-touch-target relative ${glassStyles.widgetTouchAction} w-full flex items-center gap-2 px-2 py-2 sm:py-1 rounded-lg hover:bg-slate-900/5 dark:hover:bg-white/8 font-medium transition-colors cursor-pointer text-left`}
                 >
@@ -531,7 +620,7 @@ const HeroSlotUnit: React.FC<HeroSlotUnitProps> = ({
                   disabled={unitIndex === 0}
                   onClick={() => {
                     onMoveUnit(unit.id, 'up');
-                    setIsMenuOpen(false);
+                    closeMenuAndStack();
                   }}
                   className="flex-1 inline-flex items-center justify-center gap-1 py-1 rounded-lg hover:bg-slate-900/5 dark:hover:bg-white/8 disabled:opacity-35 text-[11px] font-medium cursor-pointer disabled:cursor-default"
                 >
@@ -543,7 +632,7 @@ const HeroSlotUnit: React.FC<HeroSlotUnitProps> = ({
                   disabled={unitIndex === totalUnits - 1}
                   onClick={() => {
                     onMoveUnit(unit.id, 'down');
-                    setIsMenuOpen(false);
+                    closeMenuAndStack();
                   }}
                   className="flex-1 inline-flex items-center justify-center gap-1 py-1 rounded-lg hover:bg-slate-900/5 dark:hover:bg-white/8 disabled:opacity-35 text-[11px] font-medium cursor-pointer disabled:cursor-default"
                 >
@@ -557,7 +646,7 @@ const HeroSlotUnit: React.FC<HeroSlotUnitProps> = ({
                   type="button"
                   onClick={() => {
                     onResetDefaults();
-                    setIsMenuOpen(false);
+                    closeMenuAndStack();
                   }}
                   className={`tahoe-touch-target relative ${glassStyles.widgetTouchAction} w-full flex items-center gap-2 px-2 py-2 sm:py-1 rounded-lg hover:bg-slate-900/5 dark:hover:bg-white/8 font-medium transition-colors cursor-pointer text-left`}
                 >
@@ -570,7 +659,7 @@ const HeroSlotUnit: React.FC<HeroSlotUnitProps> = ({
                     type="button"
                     onClick={() => {
                       onToggleVisibility(activeCardId);
-                      setIsMenuOpen(false);
+                      closeMenuAndStack();
                     }}
                     className={`tahoe-touch-target relative ${glassStyles.widgetTouchAction} w-full flex items-center gap-2 px-2 py-2 sm:py-1 rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 font-medium transition-colors cursor-pointer text-left`}
                   >
@@ -583,6 +672,105 @@ const HeroSlotUnit: React.FC<HeroSlotUnitProps> = ({
           </div>,
           document.body
         )}
+
+      {/* Left-Cascading Hero Smart Stack Drawer (Opens cleanly to the LEFT of the Hero '...' drawer, no X button) */}
+      {isMenuOpen &&
+        showStackTargets &&
+        stackableHeroTargets.length > 0 &&
+        typeof document !== 'undefined' &&
+        (() => {
+          const anchorSnap: AnchoredRectSnapshot = menuSnapshot || {
+            top: menuCoords?.top || 72,
+            left: menuCoords?.left || 400,
+            right: (menuCoords?.left || 400) + 196,
+            bottom: (menuCoords?.top || 72) + 260,
+            width: 196,
+            height: 260,
+          };
+          const stackPos = computeLeftCascadePosition(anchorSnap, 288, stackMeasuredHeight);
+          return createPortal(
+            <div
+              ref={stackSheetRef}
+              data-tahoe-smart-stack="true"
+              data-tahoe-popover-child="true"
+              role="dialog"
+              aria-modal="false"
+              aria-label={`Smart Stack for ${activeCardTitle}`}
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                position: 'fixed',
+                top: `${stackPos.top}px`,
+                left: `${stackPos.left}px`,
+                width: `${stackPos.width}px`,
+                maxHeight: `${stackPos.maxHeight}px`,
+                zIndex: 215,
+              }}
+              className={`pointer-events-auto rounded-[18px] p-3.5 flex flex-col overflow-hidden select-none text-slate-900 dark:text-zinc-100 ${
+                isDarkMode ? glassStyles.gallerySheetDark : glassStyles.gallerySheetLight
+              }`}
+            >
+              <div className="flex items-center gap-2.5 pb-2.5 border-b border-slate-200/75 dark:border-white/10 shrink-0">
+                <div className="w-7 h-7 rounded-[9px] bg-slate-900 dark:bg-white text-white dark:text-slate-950 flex items-center justify-center shrink-0">
+                  <Layers className="w-3.5 h-3.5" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-[13px] font-semibold text-slate-900 dark:text-white leading-tight truncate">
+                      Smart Stack
+                    </h3>
+                    <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-slate-900/[0.06] dark:bg-white/[0.1] text-slate-700 dark:text-zinc-200 whitespace-nowrap shrink-0">
+                      Hero Cards
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-zinc-400 truncate mt-0.5">
+                    Combine with {activeCardTitle} (max {MAX_HERO_STACK_CARDS})
+                  </p>
+                </div>
+              </div>
+
+              <div className="pt-2.5 space-y-1.5 overflow-y-auto flex-1 min-h-0 overscroll-contain [scrollbar-width:thin]">
+                {stackableHeroTargets.map((target) => {
+                  const tId = target.items[0].id;
+                  const tMeta = HERO_CARD_REGISTRY[tId];
+                  const tName =
+                    (!isSuperAdmin && tMeta.staffTitle) ||
+                    (isSuperAdmin && tMeta.adminTitle) ||
+                    tMeta.title;
+                  return (
+                    <button
+                      key={target.id}
+                      type="button"
+                      onClick={() => {
+                        onStackWith(activeCardId, tId);
+                        closeMenuAndStack();
+                      }}
+                      className={`w-full min-h-[40px] flex items-center justify-between gap-2.5 p-2 rounded-[12px] transition-colors text-left cursor-pointer group ${
+                        isDarkMode
+                          ? `${glassStyles.subTileDark} hover:bg-white/10`
+                          : `${glassStyles.subTileLight} hover:bg-slate-100/90`
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="text-[12px] font-semibold text-slate-900 dark:text-white truncate">
+                          {target.type === 'stack'
+                            ? `${tName} Stack (${target.items.length}/${MAX_HERO_STACK_CARDS})`
+                            : tName}
+                        </div>
+                        <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 truncate mt-0.5">
+                          {target.type === 'stack' ? 'Hero deck' : 'Hero summary widget'}
+                        </div>
+                      </div>
+                      <span className="w-6 h-6 rounded-lg flex items-center justify-center shrink-0 transition-colors bg-slate-900/[0.07] dark:bg-white/[0.1] text-slate-700 dark:text-zinc-200 group-hover:bg-slate-900 group-hover:text-white dark:group-hover:bg-white dark:group-hover:text-slate-950">
+                        <Plus className="w-3 h-3" />
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>,
+            document.body
+          );
+        })()}
     </div>
   );
 };
@@ -610,6 +798,18 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
   const [rescueSlideIdx, setRescueSlideIdx] = useState(0);
   const [activeTimelineIdx, setActiveTimelineIdx] = useState<number | null>(null);
   const [showFloorMenu, setShowFloorMenu] = useState(false);
+  const floorMenuWrapRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!showFloorMenu) return;
+    const onOutside = (e: PointerEvent) => {
+      if (floorMenuWrapRef.current && !floorMenuWrapRef.current.contains(e.target as Node)) {
+        setShowFloorMenu(false);
+      }
+    };
+    document.addEventListener('pointerdown', onOutside);
+    return () => document.removeEventListener('pointerdown', onOutside);
+  }, [showFloorMenu]);
 
   const bookings = (liveData?.salon_total_bookings || EMPTY_REC) as AnyRecord;
   const gross = (liveData?.salon_gross_earnings || EMPTY_REC) as AnyRecord;
@@ -1020,9 +1220,9 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
                 </p>
               </div>
               <span
-                className={`inline-flex items-center px-2.5 py-0.5 rounded-md border text-[10.5px] font-semibold tabular-nums whitespace-nowrap shrink-0 ${getSalonBentoStatusSurface(
-                  unbilledCount > 0 ? 'pastelYellow' : 'mint',
-                  !isDarkMode
+                className={`tabular-nums leading-4 ${getSalonBentoToneBadgeClass(
+                  unbilledCount > 0 ? 'amber' : 'emerald',
+                  isDarkMode ? 'light' : 'dark'
                 )}`}
               >
                 {unbilledCount > 0 ? `${unbilledCount} unbilled` : `${conversionPct}% billed`}
@@ -1033,9 +1233,6 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
               <div className="@[460px]:col-span-5 @[540px]:col-span-4 flex flex-col justify-end gap-2.5 min-w-0">
                 <div className="flex items-center gap-2 text-[11.5px] text-white/65 dark:text-[#5A5E5A] font-medium">
                   <span>{heroConversionCaption}</span>
-                  <span className="w-6 h-6 rounded-full bg-[#95F29B] text-[#141514] inline-flex items-center justify-center shrink-0">
-                    <ArrowUpRight className="w-3.5 h-3.5 stroke-[2.25]" />
-                  </span>
                 </div>
                 <div className="text-[28px] @[480px]:text-[32px] @[560px]:text-[38px] font-bold tabular-nums tracking-[-0.03em] text-white dark:text-[#141514] leading-none">
                   {heroConversionDisplay}
@@ -1106,58 +1303,48 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
                 return (
                   <div className={`${panelClass} p-4 sm:p-5 flex flex-col justify-between gap-2.5 min-w-0 flex-1`}>
                     <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <span className="w-[34px] h-[34px] rounded-full bg-white text-[#141514] inline-flex items-center justify-center shrink-0">
-                          <TrendingUp className="w-[16px] h-[16px] stroke-[2.2]" />
-                        </span>
-                        <div className="min-w-0">
-                          <div className="flex items-baseline gap-2 flex-wrap">
+                      <div className="min-w-0">
+                        <div className="flex items-baseline gap-2 flex-wrap">
+                          <span
+                            className={`text-[24px] sm:text-[26px] font-bold tabular-nums tracking-[-0.03em] leading-none ${isNeg ? 'text-[#991B1B]' : 'text-[#141514]'
+                              }`}
+                          >
+                            {activeFinance.heroValue}
+                          </span>
+                          <span className="inline-flex items-center gap-1">
                             <span
-                              className={`text-[24px] sm:text-[26px] font-bold tabular-nums tracking-[-0.03em] leading-none ${isNeg ? 'text-[#991B1B]' : 'text-[#141514]'
+                              className={`text-[13px] font-bold tabular-nums leading-none ${gaugeTone === 'negative'
+                                ? 'text-[#B91C1C]'
+                                : gaugeTone === 'positive'
+                                  ? 'text-[#065F46]'
+                                  : 'text-[#141514]'
                                 }`}
                             >
-                              {activeFinance.heroValue}
+                              {activeFinance.badgePct}
                             </span>
-                            <span className="inline-flex items-center gap-1">
-                              <span
-                                className={`text-[13px] font-bold tabular-nums leading-none ${gaugeTone === 'negative'
-                                  ? 'text-[#B91C1C]'
-                                  : gaugeTone === 'positive'
-                                    ? 'text-[#065F46]'
-                                    : 'text-[#141514]'
-                                  }`}
-                              >
-                                {activeFinance.badgePct}
-                              </span>
-                              <span
-                                className={`w-4 h-4 rounded-full inline-flex items-center justify-center shrink-0 ${gaugeTone === 'negative'
-                                  ? 'bg-[#DC2626] text-white'
-                                  : gaugeTone === 'positive'
-                                    ? 'bg-[#059669] text-white'
-                                    : 'bg-white text-[#141514]'
-                                  }`}
-                              >
-                                {isNeg ? (
-                                  <ArrowDownRight className="w-2.5 h-2.5 stroke-[2.5]" />
-                                ) : (
-                                  <ArrowUpRight className="w-2.5 h-2.5 stroke-[2.5]" />
-                                )}
-                              </span>
+                            <span
+                              className={`w-4 h-4 rounded-full inline-flex items-center justify-center shrink-0 ${gaugeTone === 'negative'
+                                ? 'bg-[#DC2626] text-white'
+                                : gaugeTone === 'positive'
+                                  ? 'bg-[#059669] text-white'
+                                  : 'bg-white text-[#141514]'
+                                }`}
+                            >
+                              {isNeg ? (
+                                <ArrowDownRight className="w-2.5 h-2.5 stroke-[2.5]" />
+                              ) : (
+                                <ArrowUpRight className="w-2.5 h-2.5 stroke-[2.5]" />
+                              )}
                             </span>
-                          </div>
-                          <div className="text-[10.5px] font-semibold text-[#141514]/75 uppercase tracking-[0.04em] mt-0.5">
-                            {activeFinance.modeLabel} · {activeFinance.heroCaption}
-                          </div>
+                          </span>
+                        </div>
+                        <div className="text-[10.5px] font-semibold text-[#141514]/75 uppercase tracking-[0.04em] mt-0.5">
+                          {activeFinance.modeLabel} · {activeFinance.heroCaption}
                         </div>
                       </div>
 
                       {'subSummary' in activeFinance && activeFinance.subSummary && (
-                        <div
-                          className={`inline-flex items-center px-2 py-0.5 rounded-md border text-[10.5px] font-semibold tabular-nums max-w-full truncate ${getSalonBentoStatusSurface(
-                            'slate',
-                            false
-                          )}`}
-                        >
+                        <div className="inline-flex items-center px-2 py-0.5 rounded-md bg-[#141514]/[0.08] border border-[#141514]/12 text-[10.5px] font-semibold text-[#141514] tabular-nums max-w-full truncate">
                           {activeFinance.subSummary}
                         </div>
                       )}
@@ -1178,9 +1365,6 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
                 <div className={`${panelClass} p-[20px] sm:p-[22px] flex flex-col sm:flex-row sm:items-center justify-between gap-4 min-w-0 flex-1`}>
                   <div className="flex flex-col justify-between gap-4 sm:max-w-[44%] min-w-0 h-full">
                     <div className="flex items-center gap-2.5">
-                      <span className="w-[38px] h-[38px] rounded-full bg-white text-[#141514] inline-flex items-center justify-center shrink-0">
-                        <Armchair className="w-[18px] h-[18px] stroke-[2.1]" />
-                      </span>
                       <span className="text-[11px] font-semibold text-[#141514]/80 uppercase tracking-[0.04em]">
                         {activeFinance.modeLabel}
                       </span>
@@ -1241,18 +1425,13 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
             className={`${bentoStyles.heroAlabaster} p-4 sm:p-5 flex flex-col justify-between gap-3.5 cursor-pointer min-w-0 relative flex-1 h-full`}
           >
             <div className="flex items-center justify-between gap-3 min-w-0">
-              <div className="flex items-center gap-3 min-w-0">
-                <span className="w-[40px] h-[40px] rounded-full bg-[#1E1F1E] dark:bg-white text-white dark:text-[#141514] inline-flex items-center justify-center shrink-0">
-                  <CalendarClock className="w-[18px] h-[18px]" />
-                </span>
-                <div className="min-w-0">
-                  <h2 className="text-[16px] sm:text-[17px] font-semibold tracking-[-0.02em] leading-tight truncate">
-                    Live Floor &amp; Queue
-                  </h2>
-                  <p className="text-[12px] text-[#5A5E5A] dark:text-zinc-400 tabular-nums truncate mt-0.5">
-                    {waitingCount} waiting · {avgWaitMins}m avg wait · {String(floor.formatted || '0 In Chair')}
-                  </p>
-                </div>
+              <div className="min-w-0">
+                <h2 className="text-[16px] sm:text-[17px] font-semibold tracking-[-0.02em] leading-tight truncate">
+                  Live Floor &amp; Queue
+                </h2>
+                <p className="text-[12px] text-[#5A5E5A] dark:text-zinc-400 tabular-nums truncate mt-0.5">
+                  {waitingCount} waiting · {avgWaitMins}m avg wait · {String(floor.formatted || '0 In Chair')}
+                </p>
               </div>
 
               <div className="flex items-center -space-x-2 shrink-0">
@@ -1307,7 +1486,8 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
                   {nextUpTickets.length > 0 ? (
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 min-w-0">
                       {nextUpTickets.map((tk, idx) => {
-                        const isChair = tk.status === 'In Chair' || tk.status === 'Completed';
+                        const statusNorm = String(tk.status || '').toLowerCase();
+                        const isChair = statusNorm === 'in_chair' || statusNorm === 'in chair' || statusNorm === 'completed';
                         return (
                           <div
                             key={`${tk.id}-${idx}`}
@@ -1370,7 +1550,7 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
               </div>
 
               <div className="flex items-center gap-1.5 shrink-0">
-                <div className="inline-flex items-center p-[2px] rounded-full bg-white/80 dark:bg-[#17181B] border border-[#D8DCD4] dark:border-[#3A3E47] text-[10px] font-semibold">
+                <div className="inline-flex items-center p-[2.5px] rounded-lg bg-slate-900/[0.05] dark:bg-white/[0.08] border border-slate-900/[0.08] dark:border-white/12 text-[10px] font-semibold">
                   {(
                     [
                       { id: 'all', label: 'All' },
@@ -1385,9 +1565,9 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
                         setQueueFilter(tab.id);
                         setTicketCursor(0);
                       }}
-                      className={`tahoe-touch-target relative px-2 py-[2px] rounded-full transition-colors cursor-pointer ${queueFilter === tab.id
-                        ? 'bg-[#1E1F1E] text-white dark:bg-[#95F29B] dark:text-[#141514]'
-                        : 'text-[#5A5E5A] dark:text-zinc-400 hover:text-[#141514] dark:hover:text-white'
+                      className={`tahoe-touch-target relative px-2 py-[2px] rounded-[6px] transition-all duration-150 cursor-pointer border ${queueFilter === tab.id
+                        ? 'bg-white text-[#0f766e] border-slate-200/75 shadow-2xs dark:bg-white/[0.16] dark:text-teal-300 dark:border-white/15 font-semibold'
+                        : 'border-transparent text-[#5A5E5A] dark:text-zinc-400 hover:text-[#141514] dark:hover:text-white'
                         }`}
                     >
                       {tab.label}
@@ -1399,7 +1579,7 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
                   <button
                     type="button"
                     onClick={() => handlers.onNavigateSubTab?.('pos')}
-                    className="tahoe-touch-target relative px-2.5 py-1 rounded-full text-[10px] font-semibold bg-[#1E1F1E] hover:bg-[#323432] dark:bg-[#95F29B] dark:text-[#141514] text-white transition-colors cursor-pointer"
+                    className="tahoe-touch-target relative px-2.5 py-1 rounded-lg text-[10px] font-semibold bg-[#1E1F1E] hover:bg-[#323432] dark:bg-[#95F29B] dark:text-[#141514] text-white transition-colors cursor-pointer"
                   >
                     POS
                   </button>
@@ -1409,27 +1589,30 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
                   <button
                     type="button"
                     onClick={() => handlers.onUpdateSalonApptStatus?.(activeTicket.id, 'in_chair')}
-                    className="tahoe-touch-target relative px-2.5 py-1 rounded-full text-[10px] font-semibold bg-[#95F29B] hover:bg-[#82E489] text-[#141514] transition-colors cursor-pointer"
+                    className="tahoe-touch-target relative px-2.5 py-1 rounded-lg text-[10px] font-semibold bg-[#95F29B] hover:bg-[#82E489] text-[#141514] transition-colors cursor-pointer"
                   >
                     Seat
                   </button>
                 )}
 
-                <div className="relative">
+                {filteredFloorTickets.length > 1 && (
                   <button
                     type="button"
-                    onClick={() => {
-                      if (filteredFloorTickets.length > 1) {
-                        setTicketCursor((c) => (c + 1) % filteredFloorTickets.length);
-                      } else {
-                        setShowFloorMenu((v) => !v);
-                      }
-                    }}
-                    onContextMenu={(e) => {
-                      e.preventDefault();
-                      setShowFloorMenu((v) => !v);
-                    }}
-                    aria-label="Next ticket or floor options"
+                    onClick={() => setTicketCursor((c) => (c + 1) % filteredFloorTickets.length)}
+                    aria-label="Next ticket"
+                    title="Next ticket"
+                    className="tahoe-touch-target relative w-7 h-7 rounded-full hover:bg-black/5 dark:hover:bg-white/10 inline-flex items-center justify-center text-[#141514] dark:text-zinc-200 cursor-pointer transition-colors"
+                  >
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                )}
+
+                <div ref={floorMenuWrapRef} className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setShowFloorMenu((v) => !v)}
+                    aria-label="Floor quick actions"
+                    aria-expanded={showFloorMenu}
                     className="tahoe-touch-target relative w-7 h-7 rounded-full hover:bg-black/5 dark:hover:bg-white/10 inline-flex items-center justify-center text-[#141514] dark:text-zinc-200 cursor-pointer transition-colors"
                   >
                     <MoreVertical className="w-3.5 h-3.5" />
@@ -1480,22 +1663,13 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
         <article className={`@container ${bentoStyles.heroWhiteSplit} p-4 sm:p-5 flex-1 flex flex-col justify-between min-w-0 h-full`}>
           <div className="grid grid-cols-1 @[460px]:grid-cols-12 gap-4 flex-1 min-w-0">
             <div className="@[460px]:col-span-5 @[760px]:col-span-4 flex flex-col justify-between gap-3 min-w-0">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <span className="w-[40px] h-[40px] rounded-full bg-[#95F29B] dark:bg-[#82E489] text-[#141514] inline-flex items-center justify-center shrink-0">
-                  {safeRescueIdx === 0 ? (
-                    <Sparkles className="w-[18px] h-[18px]" />
-                  ) : (
-                    <Activity className="w-[18px] h-[18px]" />
-                  )}
-                </span>
-                <div className="min-w-0">
-                  <h2 className="text-[16px] font-semibold tracking-[-0.02em] leading-snug">
-                    {activeSlide.tag}
-                  </h2>
-                  <p className="text-[10.5px] text-[#6B7280] dark:text-zinc-400">
-                    Slide {safeRescueIdx + 1} of {slides.length}
-                  </p>
-                </div>
+              <div className="min-w-0">
+                <h2 className="text-[16px] font-semibold tracking-[-0.02em] leading-snug">
+                  {activeSlide.tag}
+                </h2>
+                <p className="text-[10.5px] text-[#6B7280] dark:text-zinc-400">
+                  Slide {safeRescueIdx + 1} of {slides.length}
+                </p>
               </div>
 
               <div className="relative pl-5 py-1 space-y-2.5 @[760px]:space-y-3 flex-1 flex flex-col justify-center">
@@ -1615,10 +1789,7 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
                         handlers?.onNavigateSubTab?.(activeSlide.targetSubTab);
                       }
                     }}
-                    className={`tahoe-touch-target relative inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10.5px] font-semibold hover:brightness-95 transition-all cursor-pointer shrink-0 whitespace-nowrap ${getSalonBentoStatusSurface(
-                      'slate',
-                      false
-                    )}`}
+                    className="tahoe-touch-target relative inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10.5px] font-semibold bg-[#141514]/10 hover:bg-[#141514]/16 text-[#141514] transition-colors cursor-pointer shrink-0 whitespace-nowrap"
                   >
                     <span>{activeSlide.ctaLabel || 'Renew Passes'}</span>
                     <ArrowUpRight className="w-3 h-3" />
@@ -1651,7 +1822,7 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
                 className={`${bentoStyles.heroLavenderPanel} p-3.5 @[520px]:p-4 flex flex-col justify-between gap-2.5 cursor-pointer h-full min-w-0`}
               >
                 <div className="flex items-start justify-between gap-2 min-w-0">
-                  <div className="grid grid-cols-2 gap-2 @[480px]:gap-3 flex-1 min-w-0">
+                  <div className="grid grid-cols-1 @[280px]:grid-cols-2 gap-2 @[480px]:gap-3 flex-1 min-w-0">
                     {kpiPair.map((kpi) => {
                       const isLossMetric = /loss|discount|pending|expiring|unbilled|low|allergy/i.test(kpi.label);
                       const isZeroVal = /^₹?0(\s|$)/.test(String(kpi.value || '').trim());
@@ -1666,16 +1837,14 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
                             )}
                             <span className="break-words">{kpi.label}</span>
                           </div>
-                          <div className="text-[14.5px] @[420px]:text-[16px] @[500px]:text-[18px] @[640px]:text-[20px] @[820px]:text-[22px] font-bold tabular-nums tracking-[-0.025em] text-[#141514] leading-tight mt-0.5 whitespace-nowrap">
+                          <div className="text-[14.5px] @[420px]:text-[16px] @[500px]:text-[18px] @[640px]:text-[20px] @[820px]:text-[22px] font-bold tabular-nums tracking-[-0.025em] text-[#141514] leading-tight mt-0.5 break-words @[300px]:whitespace-nowrap">
                             {kpi.value}
                           </div>
                         </div>
                       );
                     })}
                   </div>
-                  <span className="w-6 h-6 rounded-full bg-[#141514]/10 text-[#141514] inline-flex items-center justify-center shrink-0">
-                    <ArrowUpRight className="w-3.5 h-3.5" />
-                  </span>
+                  <ArrowUpRight className="w-4 h-4 text-[#141514]/70 shrink-0" />
                 </div>
 
                 <TactileMiniSparkline items={sparkSeries.items} tone={sparkSeries.tone} />

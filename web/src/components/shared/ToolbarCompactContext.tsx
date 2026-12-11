@@ -9,6 +9,7 @@ export const TAHOE_GLASS_MENU_SURFACE =
 
 interface ToolbarCompactContextValue {
   isCompact: boolean;
+  onSearchExpandedChange?: (expanded: boolean) => void;
 }
 
 const ToolbarCompactContext = createContext<ToolbarCompactContextValue>({ isCompact: false });
@@ -17,6 +18,10 @@ export const ToolbarCompactProvider = ToolbarCompactContext.Provider;
 
 export function useToolbarCompact(): boolean {
   return useContext(ToolbarCompactContext).isCompact;
+}
+
+export function useToolbarCompactContext(): ToolbarCompactContextValue {
+  return useContext(ToolbarCompactContext);
 }
 
 export interface CompactSegmentedOption<T extends string> {

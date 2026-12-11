@@ -512,10 +512,10 @@ export const SalonLandscapeSignaturePad: React.FC<SalonLandscapeSignaturePadProp
                       height: `${viewport.w}px`,
                       transform: 'translate(-50%, -50%) rotate(90deg)',
                       transformOrigin: 'center center',
-                      paddingTop: 'env(safe-area-inset-left, 0px)',
-                      paddingRight: 'env(safe-area-inset-top, 0px)',
-                      paddingBottom: 'env(safe-area-inset-right, 0px)',
-                      paddingLeft: 'env(safe-area-inset-bottom, 0px)',
+                      paddingTop: 'env(safe-area-inset-right, 0px)',
+                      paddingRight: 'env(safe-area-inset-bottom, 0px)',
+                      paddingBottom: 'env(safe-area-inset-left, 0px)',
+                      paddingLeft: 'env(safe-area-inset-top, 0px)',
                     }
                   : {
                       position: 'fixed',
@@ -534,24 +534,24 @@ export const SalonLandscapeSignaturePad: React.FC<SalonLandscapeSignaturePadProp
               }
               className="flex flex-col box-border"
             >
-              <div className="flex flex-col w-full h-full bg-[#f8fafc] text-slate-900 overflow-hidden">
+              <div className="flex flex-col w-full h-full bg-[#f8fafc] dark:bg-[#111216] text-slate-900 dark:text-zinc-100 overflow-hidden">
                 {/* Studio Top Bar */}
-                <div className="px-4 py-2 bg-white border-b border-slate-200/85 flex items-center justify-between gap-3 shrink-0">
+                <div className="px-4 py-2 bg-white dark:bg-[#181920] border-b border-slate-200/85 dark:border-white/10 flex items-center justify-between gap-3 shrink-0">
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="w-8 h-8 rounded-xl bg-teal-50 border border-teal-200/80 text-teal-700 flex items-center justify-center shrink-0">
+                    <div className="w-8 h-8 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/70 text-teal-700 dark:text-teal-300 flex items-center justify-center shrink-0">
                       <PenTool className="w-4 h-4" />
                     </div>
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="text-xs sm:text-sm font-bold text-slate-900 truncate">
+                        <h3 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate">
                           {formTitle}
                         </h3>
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-teal-50 border border-teal-200/80 text-[10px] font-semibold text-teal-700 shrink-0">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/70 text-[10px] font-semibold text-teal-700 dark:text-teal-300 shrink-0">
                           <RotateCw className="w-2.5 h-2.5" />
                           <span>Landscape Mode Only</span>
                         </span>
                       </div>
-                      <p className="text-[11px] text-slate-500 truncate">
+                      <p className="text-[11px] text-slate-500 dark:text-zinc-400 truncate">
                         {signerName?.trim()
                           ? `Signing as ${signerName.trim()} · ${todayLabel}`
                           : `Hold phone horizontally and sign with your finger · ${todayLabel}`}
@@ -563,7 +563,7 @@ export const SalonLandscapeSignaturePad: React.FC<SalonLandscapeSignaturePadProp
                     type="button"
                     onClick={() => setIsStudioOpen(false)}
                     aria-label="Close signature studio"
-                    className="tahoe-touch-target relative w-11 h-11 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 flex items-center justify-center transition cursor-pointer shrink-0"
+                    className="tahoe-touch-target relative w-11 h-11 rounded-xl border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-white/[0.06] hover:bg-slate-100 dark:hover:bg-white/12 text-slate-700 dark:text-zinc-200 flex items-center justify-center transition cursor-pointer shrink-0"
                   >
                     <X className="w-5 h-5" />
                   </button>
@@ -605,13 +605,13 @@ export const SalonLandscapeSignaturePad: React.FC<SalonLandscapeSignaturePadProp
                 </div>
 
                 {/* Studio Bottom Action Bar */}
-                <div className="px-4 py-2.5 bg-white border-t border-slate-200/85 flex flex-wrap items-center justify-between gap-2 shrink-0">
+                <div className="px-4 py-2.5 bg-white dark:bg-[#181920] border-t border-slate-200/85 dark:border-white/10 flex flex-wrap items-center justify-between gap-2 shrink-0">
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
                       onClick={handleUndo}
                       disabled={strokes.length === 0}
-                      className="tahoe-touch-target relative min-h-[44px] min-w-[44px] h-11 px-3.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                      className="tahoe-touch-target relative min-h-[44px] min-w-[44px] h-11 px-3.5 rounded-xl border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-white/[0.06] hover:bg-slate-100 dark:hover:bg-white/12 text-slate-700 dark:text-zinc-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                     >
                       <RotateCcw className="w-3.5 h-3.5" />
                       <span>Undo</span>
@@ -620,7 +620,7 @@ export const SalonLandscapeSignaturePad: React.FC<SalonLandscapeSignaturePadProp
                       type="button"
                       onClick={handleClearCanvas}
                       disabled={strokes.length === 0}
-                      className="tahoe-touch-target relative min-h-[44px] min-w-[44px] h-11 px-3.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-rose-50 hover:border-rose-200 hover:text-rose-700 text-slate-700 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                      className="tahoe-touch-target relative min-h-[44px] min-w-[44px] h-11 px-3.5 rounded-xl border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-white/[0.06] hover:bg-rose-50 dark:hover:bg-rose-950/50 hover:border-rose-200 dark:hover:border-rose-500/40 hover:text-rose-700 dark:hover:text-rose-300 text-slate-700 dark:text-zinc-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                     >
                       <Eraser className="w-3.5 h-3.5" />
                       <span>Clear</span>
@@ -631,7 +631,7 @@ export const SalonLandscapeSignaturePad: React.FC<SalonLandscapeSignaturePadProp
                     <button
                       type="button"
                       onClick={() => setIsStudioOpen(false)}
-                      className="tahoe-touch-target relative min-h-[44px] min-w-[44px] h-11 px-4 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold inline-flex items-center justify-center transition cursor-pointer"
+                      className="tahoe-touch-target relative min-h-[44px] min-w-[44px] h-11 px-4 rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-white/[0.06] hover:bg-slate-50 dark:hover:bg-white/12 text-slate-700 dark:text-zinc-200 text-xs font-semibold inline-flex items-center justify-center transition cursor-pointer"
                     >
                       Cancel
                     </button>
@@ -639,7 +639,7 @@ export const SalonLandscapeSignaturePad: React.FC<SalonLandscapeSignaturePadProp
                       type="button"
                       onClick={handleConfirmSignature}
                       disabled={strokes.length === 0}
-                      className="tahoe-touch-target relative min-h-[44px] min-w-[44px] h-11 px-4 rounded-xl bg-[#008069] hover:bg-[#00725c] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shadow-xs transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                      className="tahoe-touch-target relative min-h-[44px] min-w-[44px] h-11 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shadow-xs transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                     >
                       <Check className="w-4 h-4" />
                       <span>Confirm Signature</span>

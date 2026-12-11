@@ -1137,7 +1137,7 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
       data-testid="pipo-ai-drawer"
       data-tahoe-tooltip-scope="true"
       data-open={isOpen ? 'true' : 'false'}
-      className={`fixed top-[46px] right-0 bottom-0 lg:static flex flex-col shrink-0 h-[calc(100dvh-46px)] lg:h-full select-none z-40 lg:z-20 transition-[width] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+      className={`fixed top-[calc(54px+env(safe-area-inset-top))] lg:top-0 right-0 bottom-[var(--keyboard-inset,0px)] lg:static flex flex-col shrink-0 h-[calc(100dvh-54px-env(safe-area-inset-top)-var(--keyboard-inset,0px))] lg:h-full select-none z-[115] lg:z-20 pb-[env(safe-area-inset-bottom)] lg:pb-0 transition-[width] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
         isOpen
           ? 'w-full sm:w-[348px] xl:w-[368px] opacity-100 pointer-events-auto'
           : 'w-0 opacity-0 border-l-0 overflow-hidden pointer-events-none'

@@ -47,7 +47,6 @@ import {
   useSalonScrollSelectedIntoView,
 } from '../shared/SalonSemanticAtlas';
 import {
-  Sparkles,
   Award,
   Crown,
   Gift,
@@ -1526,7 +1525,6 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
               label="Avg Bundle Discount"
               value={`${templates.length} Bundles`}
               tone="purple"
-              badge="Menu Savings"
               subtext="Avg savings vs à-la-carte value"
               tooltip={`Average built-in package discount across ${templates.length} catalog templates is ${loyaltyPulse.avgDiscountPct}%`}
               microVisual={<MicroGradientRing pct={loyaltyPulse.avgDiscountPct} tone="purple" />}
@@ -1603,7 +1601,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
               label="Active Coupons"
               value={couponStats.active}
               tone="pink"
-              badge={`${couponStats.totalRedemptions} redemptions`}
+              badge={`${couponStats.active}/${couponStats.total} live`}
               subtext="Live promo codes · Tap to filter"
               tooltip={`${couponStats.active} currently active promo coupons out of ${couponStats.total}`}
               microVisual={
@@ -2451,7 +2449,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
             ) : (
             <div ref={loyaltyCanvasRef} data-salon-scroll-canvas="true" className="@container lg:flex-1 lg:min-h-0 flex flex-col lg:overflow-hidden">
             <div className="h-fit max-h-full lg:min-h-0 flex flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
-            <div className="hidden md:block overflow-x-auto flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+            <div className="hidden lg:block overflow-x-auto flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
               <table className="w-full text-left border-collapse text-xs">
                 <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
                   <tr className="bg-slate-50/70 dark:bg-[#181920]/70 border-b border-slate-100 dark:border-white/[0.08] text-slate-500 dark:text-slate-400 font-semibold text-[11px]">
@@ -2595,7 +2593,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
 
             {/* Mobile Cards for Members */}
             {paginatedMembers.length === 0 ? (
-              <div className="md:hidden py-10 text-center text-slate-400">
+              <div className="lg:hidden py-10 text-center text-slate-400">
                 <Award className="w-7 h-7 mx-auto mb-1.5 opacity-30" />
                 <p className="font-semibold text-xs">No client members match your filter.</p>
               </div>
@@ -2652,14 +2650,14 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                     <button
                       type="button"
                       onClick={() => handleToggleAdjustPoints(client)}
-                      className="tahoe-touch-target relative flex-1 min-w-[96px] min-h-[36px] py-1.5 px-2.5 rounded-lg bg-slate-50 hover:bg-slate-100 dark:bg-white/[0.06] dark:hover:bg-white/[0.11] border border-slate-200 dark:border-white/[0.12] text-slate-700 dark:text-zinc-200 text-[11px] font-semibold cursor-pointer"
+                      className="tahoe-touch-target relative flex-1 min-w-[96px] min-h-[40px] lg:min-h-[36px] py-1.5 px-2.5 rounded-lg bg-slate-50 hover:bg-slate-100 dark:bg-white/[0.06] dark:hover:bg-white/[0.11] border border-slate-200 dark:border-white/[0.12] text-slate-700 dark:text-zinc-200 text-[11px] font-semibold cursor-pointer"
                     >
                       Points
                     </button>
                     <button
                       type="button"
                       onClick={() => handleToggleTier(client)}
-                      className="tahoe-touch-target relative flex-1 min-w-[80px] min-h-[36px] py-1.5 px-2.5 rounded-lg bg-slate-50 hover:bg-slate-100 dark:bg-white/[0.06] dark:hover:bg-white/[0.11] border border-slate-200 dark:border-white/[0.12] text-slate-700 dark:text-zinc-200 text-[11px] font-semibold cursor-pointer"
+                      className="tahoe-touch-target relative flex-1 min-w-[80px] min-h-[40px] lg:min-h-[36px] py-1.5 px-2.5 rounded-lg bg-slate-50 hover:bg-slate-100 dark:bg-white/[0.06] dark:hover:bg-white/[0.11] border border-slate-200 dark:border-white/[0.12] text-slate-700 dark:text-zinc-200 text-[11px] font-semibold cursor-pointer"
                     >
                       Tier
                     </button>
@@ -2733,7 +2731,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
         ) : templatesViewMode === 'table' ? (
           <div ref={loyaltyCanvasRef} data-salon-scroll-canvas="true" className="@container lg:flex-1 lg:min-h-0 flex flex-col lg:overflow-hidden">
           <div className="h-fit max-h-full lg:min-h-0 flex flex-col salon-tahoe-table-shell rounded-2xl overflow-hidden">
-            <div className="hidden md:block overflow-x-auto flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+            <div className="hidden lg:block overflow-x-auto flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
               <table className="w-full text-left border-collapse text-xs">
                 <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
                   <tr className="bg-slate-50/70 dark:bg-[#181920]/70 border-b border-slate-100 dark:border-white/[0.08] text-slate-500 dark:text-slate-400 font-semibold text-[11px]">
@@ -3144,7 +3142,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
           ) : (
           <div ref={loyaltyCanvasRef} data-salon-scroll-canvas="true" className="@container lg:flex-1 lg:min-h-0 flex flex-col lg:overflow-hidden">
           <div className="h-fit max-h-full lg:min-h-0 flex flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
-          <div className="hidden md:block overflow-x-auto flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+          <div className="hidden lg:block overflow-x-auto flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
             <table className="w-full text-left border-collapse text-xs">
               <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
                 <tr className="border-b border-slate-100 dark:border-white/[0.08] bg-slate-50/70 dark:bg-[#181920]/70 text-slate-500 dark:text-slate-400 font-semibold text-[11px]">
@@ -3293,7 +3291,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
 
           {/* Mobile View for Active Packages */}
           {paginatedActivePackages.length === 0 ? (
-            <div className="md:hidden py-10 text-center text-slate-400">
+            <div className="lg:hidden py-10 text-center text-slate-400">
               <Layers className="w-7 h-7 mx-auto mb-1.5 opacity-30" />
               <p className="font-semibold text-xs">No matching package enrollments found</p>
             </div>
@@ -3541,14 +3539,13 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
         <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
           <div className="px-4 py-3.5 flex items-center justify-between shrink-0">
             <div className="flex items-center gap-2 min-w-0">
-              <Sparkles className="w-4 h-4 text-amber-500 shrink-0" />
               <h3 className="font-bold text-sm text-slate-900 dark:text-white truncate">Adjust Loyalty Points</h3>
             </div>
             <button
               type="button"
               onClick={closeAllLoyaltyInspectors}
               aria-label="Close points inspector"
-              className="tahoe-touch-target relative p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-white/70 dark:hover:bg-white/[0.08] cursor-pointer shrink-0"
+              className="tahoe-touch-target relative w-9 h-9 lg:w-8 lg:h-8 flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-white/70 dark:hover:bg-white/[0.08] cursor-pointer shrink-0"
             >
               <X className="w-4 h-4" />
             </button>
@@ -3563,7 +3560,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
             isSubmitting={submitting}
             topBanner={
               formError ? (
-                <div className="rounded-xl bg-rose-50/90 dark:bg-rose-950/50 border border-rose-200/80 dark:border-rose-800/60 px-3 py-2 text-[11px] font-medium text-rose-700 dark:text-rose-300">
+                <div className="rounded-xl bg-amber-50/95 dark:bg-amber-950/60 border border-amber-200/90 dark:border-amber-800/60 px-3 py-2 text-[11px] font-medium text-amber-950 dark:text-amber-100">
                   {formError}
                 </div>
               ) : undefined
@@ -3637,7 +3634,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                         required
                         value={pointsReason}
                         onChange={e => setPointsReason(e.target.value)}
-                        className="w-full min-w-0 px-3 py-2 rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-base sm:text-xs text-slate-900 dark:text-white"
+                        className="w-full min-w-0 px-3 py-2 rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 min-h-[42px] lg:min-h-0 text-base lg:text-xs text-slate-900 dark:text-white"
                       />
                     </div>
                   </div>
@@ -3660,7 +3657,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
               type="button"
               onClick={closeAllLoyaltyInspectors}
               aria-label="Close tier inspector"
-              className="tahoe-touch-target relative p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-white/70 dark:hover:bg-white/[0.08] cursor-pointer shrink-0"
+              className="tahoe-touch-target relative w-9 h-9 lg:w-8 lg:h-8 flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-white/70 dark:hover:bg-white/[0.08] cursor-pointer shrink-0"
             >
               <X className="w-4 h-4" />
             </button>
@@ -3675,12 +3672,12 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
             isSubmitting={submitting}
             topBanner={
               formError ? (
-                <div className="rounded-xl bg-rose-50/90 dark:bg-rose-950/50 border border-rose-200/80 dark:border-rose-800/60 px-3 py-2 text-[11px] font-medium text-rose-700 dark:text-rose-300">
+                <div className="rounded-xl bg-amber-50/95 dark:bg-amber-950/60 border border-amber-200/90 dark:border-amber-800/60 px-3 py-2 text-[11px] font-medium text-amber-950 dark:text-amber-100">
                   {formError}
                 </div>
               ) : undefined
             }
-            submitButtonClassName="px-4 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+            submitButtonClassName="px-4 py-1.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
             footerClassName="!bg-transparent !border-t-0"
             blocks={[
               {
@@ -3731,7 +3728,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
               type="button"
               onClick={closeAllLoyaltyInspectors}
               aria-label="Close package template form"
-              className="tahoe-touch-target relative p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-white/70 dark:hover:bg-white/[0.08] cursor-pointer shrink-0"
+              className="tahoe-touch-target relative w-9 h-9 lg:w-8 lg:h-8 flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-white/70 dark:hover:bg-white/[0.08] cursor-pointer shrink-0"
             >
               <X className="w-4 h-4" />
             </button>
@@ -3746,7 +3743,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
             isSubmitting={submitting}
             topBanner={
               formError ? (
-                <div className="rounded-xl bg-rose-50/90 dark:bg-rose-950/50 border border-rose-200/80 dark:border-rose-800/60 px-3 py-2 text-[11px] font-medium text-rose-700 dark:text-rose-300">
+                <div className="rounded-xl bg-amber-50/95 dark:bg-amber-950/60 border border-amber-200/90 dark:border-amber-800/60 px-3 py-2 text-[11px] font-medium text-amber-950 dark:text-amber-100">
                   {formError}
                 </div>
               ) : undefined
@@ -3766,7 +3763,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                       placeholder="e.g. Bridal Glow VIP Pass (5 Sessions)"
                       value={templateForm.name}
                       onChange={e => setTemplateForm({ ...templateForm, name: e.target.value })}
-                      className="w-full min-w-0 px-3 py-2 rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-base sm:text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
+                      className="w-full min-w-0 px-3 py-2 rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 min-h-[42px] lg:min-h-0 text-base lg:text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
                     />
                   </div>
                 ),
@@ -3782,7 +3779,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                       <SalonSelect
                         value={templateForm.category}
                         onChange={e => setTemplateForm({ ...templateForm, category: e.target.value })}
-                        className="w-full min-w-0 px-2.5 py-2 rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-base sm:text-xs text-slate-900 dark:text-white cursor-pointer"
+                        className="w-full min-w-0 px-2.5 py-2 rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 min-h-[42px] lg:min-h-0 text-base lg:text-xs text-slate-900 dark:text-white cursor-pointer"
                       >
                         <option value="Hair Therapy">Hair Therapy</option>
                         <option value="Bridal & Wellness">Bridal &amp; Wellness</option>
@@ -3799,7 +3796,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                         placeholder="e.g. Popular Pass"
                         value={templateForm.badgeText}
                         onChange={e => setTemplateForm({ ...templateForm, badgeText: e.target.value })}
-                        className="w-full min-w-0 px-3 py-2 rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-base sm:text-xs text-slate-900 dark:text-white"
+                        className="w-full min-w-0 px-3 py-2 rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 min-h-[42px] lg:min-h-0 text-base lg:text-xs text-slate-900 dark:text-white"
                       />
                     </div>
                   </div>
@@ -3879,7 +3876,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                     <SalonSelect
                       value={templateForm.serviceName}
                       onChange={e => setTemplateForm({ ...templateForm, serviceName: e.target.value })}
-                      className="w-full min-w-0 px-3 py-2 rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-base sm:text-xs text-slate-900 dark:text-white cursor-pointer"
+                      className="w-full min-w-0 px-3 py-2 rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 min-h-[42px] lg:min-h-0 text-base lg:text-xs text-slate-900 dark:text-white cursor-pointer"
                     >
                       <option value="">Select treatment</option>
                       {templateForm.serviceName &&
@@ -3906,7 +3903,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                       rows={2}
                       value={templateForm.description}
                       onChange={e => setTemplateForm({ ...templateForm, description: e.target.value })}
-                      className="w-full min-w-0 px-3 py-2 rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-base sm:text-xs text-slate-900 dark:text-white resize-none"
+                      className="w-full min-w-0 px-3 py-2 rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 min-h-[42px] lg:min-h-0 text-base lg:text-xs text-slate-900 dark:text-white resize-none"
                     />
                   </div>
                 ),
@@ -3928,7 +3925,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
               type="button"
               onClick={closeAllLoyaltyInspectors}
               aria-label="Close package enrollment"
-              className="tahoe-touch-target relative p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-white/70 dark:hover:bg-white/[0.08] cursor-pointer shrink-0"
+              className="tahoe-touch-target relative w-9 h-9 lg:w-8 lg:h-8 flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-white/70 dark:hover:bg-white/[0.08] cursor-pointer shrink-0"
             >
               <X className="w-4 h-4" />
             </button>
@@ -3943,7 +3940,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
             isSubmitting={submitting}
             topBanner={
               formError ? (
-                <div className="rounded-xl bg-rose-50/90 dark:bg-rose-950/50 border border-rose-200/80 dark:border-rose-800/60 px-3 py-2 text-[11px] font-medium text-rose-700 dark:text-rose-300">
+                <div className="rounded-xl bg-amber-50/95 dark:bg-amber-950/60 border border-amber-200/90 dark:border-amber-800/60 px-3 py-2 text-[11px] font-medium text-amber-950 dark:text-amber-100">
                   {formError}
                 </div>
               ) : undefined
@@ -3965,7 +3962,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                         setAppliedSellCoupon(null);
                         setSellCouponError(null);
                       }}
-                      className="w-full min-w-0 px-3 py-2 rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-base sm:text-xs text-slate-900 dark:text-white cursor-pointer font-bold"
+                      className="w-full min-w-0 px-3 py-2 rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 min-h-[42px] lg:min-h-0 text-base lg:text-xs text-slate-900 dark:text-white cursor-pointer font-bold"
                     >
                       <option value="">Choose Client</option>
                       {(allClientsForEnroll.length > 0 ? allClientsForEnroll : members).map(m => (
@@ -3992,7 +3989,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                         setAppliedSellCoupon(null);
                         setSellCouponError(null);
                       }}
-                      className="w-full min-w-0 px-3 py-2 rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-base sm:text-xs text-slate-900 dark:text-white cursor-pointer font-bold"
+                      className="w-full min-w-0 px-3 py-2 rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 min-h-[42px] lg:min-h-0 text-base lg:text-xs text-slate-900 dark:text-white cursor-pointer font-bold"
                     >
                       <option value="">Choose Package Definition</option>
                       {templates.map(t => (
@@ -4026,7 +4023,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                             if (sellCouponError) setSellCouponError(null);
                           }}
                           disabled={sellForm.paymentMethod === 'Complimentary'}
-                          className="flex-1 min-w-[140px] px-3 py-2 rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-base sm:text-xs text-slate-900 dark:text-white uppercase tabular-nums focus:outline-none disabled:opacity-50"
+                          className="flex-1 min-w-[140px] px-3 py-2 rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 min-h-[42px] lg:min-h-0 text-base lg:text-xs text-slate-900 dark:text-white uppercase tabular-nums focus:outline-none disabled:opacity-50"
                         />
                         <button
                           type="button"
@@ -4085,7 +4082,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                           paymentMethod: e.target.value as 'UPI' | 'Cash' | 'Card' | 'Wallet' | 'Complimentary',
                         })
                       }
-                      className="w-full min-w-0 px-3 py-2 rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-base sm:text-xs text-slate-900 dark:text-white cursor-pointer font-semibold"
+                      className="w-full min-w-0 px-3 py-2 rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 min-h-[42px] lg:min-h-0 text-base lg:text-xs text-slate-900 dark:text-white cursor-pointer font-semibold"
                     >
                       <option value="UPI">UPI / QR Payment</option>
                       <option value="Card">Debit / Credit Card</option>

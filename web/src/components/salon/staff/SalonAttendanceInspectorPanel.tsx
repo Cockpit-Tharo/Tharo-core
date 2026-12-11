@@ -259,7 +259,7 @@ export const SalonAttendanceInspectorPanel: React.FC<SalonAttendanceInspectorPan
                 <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300">
                   Deduct From Staff Leave Ledger
                 </label>
-                <div className="grid grid-cols-1 min-[340px]:grid-cols-2 gap-1.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                   {(
                     [
                       { id: 'CL', label: `Casual (${casualLeft} left)` },
@@ -382,7 +382,7 @@ export const SalonAttendanceInspectorPanel: React.FC<SalonAttendanceInspectorPan
         {/* Body: Sectioned Overview Cards */}
         <div
           data-testid="attendance-overview-body"
-          className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none px-4 pt-1 pb-3 space-y-2.5"
+          className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none px-4 pt-1 pb-4 lg:pb-3 space-y-2.5"
         >
           <SalonInspectorOverviewCard title="Attendance & Shift Overview">
             <SalonInspectorKvRow label="Role" value={record.staffRole || 'Stylist'} />

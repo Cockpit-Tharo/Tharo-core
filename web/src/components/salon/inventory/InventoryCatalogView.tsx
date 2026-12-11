@@ -353,7 +353,7 @@ export const InventoryCatalogView: React.FC<InventoryCatalogViewProps> = ({
   return (
     <div className="@container lg:flex-1 lg:min-h-0 flex flex-col">
       {/* ── MOBILE CARDS (< md) ── */}
-      <div className="md:hidden space-y-2 pb-2">
+      <div className="lg:hidden space-y-2 pb-2">
         <div className="flex items-center justify-between px-1 text-[11px] text-slate-500 dark:text-zinc-400">
           <label className="inline-flex items-center gap-2 cursor-pointer font-semibold py-1 select-none">
             <input
@@ -388,7 +388,7 @@ export const InventoryCatalogView: React.FC<InventoryCatalogViewProps> = ({
 
       {/* ── DESKTOP TABLE VIEW (md+) ── */}
       {viewMode === 'table' ? (
-        <div className="hidden md:flex md:flex-col h-fit max-h-full lg:min-h-0 rounded-2xl salon-tahoe-table-shell overflow-hidden">
+        <div className="hidden lg:flex lg:flex-col h-fit max-h-full lg:min-h-0 rounded-2xl salon-tahoe-table-shell overflow-hidden">
           <div className="overflow-x-auto flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
             <table className="w-full text-left border-collapse text-xs">
               <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
@@ -613,7 +613,7 @@ export const InventoryCatalogView: React.FC<InventoryCatalogViewProps> = ({
         </div>
       ) : (
         /* ── DESKTOP GRID VIEW (md+) ── */
-        <div className="hidden md:flex md:flex-col lg:flex-1 lg:min-h-0 gap-2">
+        <div className="hidden lg:flex lg:flex-col lg:flex-1 lg:min-h-0 gap-2">
           <div className="flex items-center justify-between px-1 text-[11px] text-slate-500 dark:text-zinc-400 shrink-0">
             <div className="flex items-center gap-3">
               <label className="inline-flex items-center gap-2 cursor-pointer font-semibold py-0.5 select-none">

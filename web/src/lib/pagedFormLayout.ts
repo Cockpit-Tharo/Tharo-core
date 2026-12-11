@@ -10,6 +10,7 @@
 
 export const BLOCK_STACK_GAP_PX = 10;
 export const SALON_FORM_STACK_GAP_PX = 8;
+export const SALON_FORM_MOBILE_STACK_GAP_PX = 12;
 
 export interface InspectorBoundingElements {
   inspectorRoot: HTMLElement | null;
@@ -78,10 +79,10 @@ export function resolveInspectorInnerContentWidth(
   }
 
   const { inspectorRoot } = resolveInspectorBoundingElements(formEl);
+  const sheetContent = inspectorRoot?.querySelector<HTMLElement>('[data-salon-sheet-content="true"]') ?? null;
   const innerCard =
-    inspectorRoot?.firstElementChild instanceof HTMLElement
-      ? inspectorRoot.firstElementChild
-      : null;
+    sheetContent ||
+    (inspectorRoot?.firstElementChild instanceof HTMLElement ? inspectorRoot.firstElementChild : null);
 
   const cardW = innerCard ? Math.round(innerCard.offsetWidth || innerCard.getBoundingClientRect().width) : 0;
   if (cardW >= 220) {
@@ -110,33 +111,46 @@ export function resolveInspectorCeilingHeight(
   const { inspectorRoot, workspaceRoot } = resolveInspectorBoundingElements(formEl);
 
   let cssMax: number | null = null;
+  let sheetPaddingY = 0;
   if (inspectorRoot) {
-    const computedMax = window.getComputedStyle(inspectorRoot).maxHeight;
+    const rootStyle = window.getComputedStyle(inspectorRoot);
+    const computedMax = rootStyle.maxHeight;
     if (computedMax && computedMax.endsWith('px')) {
       const parsed = parseFloat(computedMax);
       if (Number.isFinite(parsed) && parsed > 160) {
         cssMax = parsed;
       }
     }
+    const padTop = parseFloat(rootStyle.paddingTop);
+    const padBot = parseFloat(rootStyle.paddingBottom);
+    sheetPaddingY =
+      (Number.isFinite(padTop) ? padTop : 0) + (Number.isFinite(padBot) ? padBot : 0);
   }
 
   let parentCeiling: number | null = null;
-  if (inspectorRoot?.getAttribute('data-adaptive-right-inspector') === 'true') {
+  const vpHeight = window.visualViewport?.height ?? window.innerHeight;
+  if (inspectorRoot?.getAttribute('data-inspector-mode') === 'sheet') {
+    const kbRaw = parseFloat(window.getComputedStyle(document.documentElement).getPropertyValue('--keyboard-inset') || '0');
+    const kbInset = Number.isFinite(kbRaw) ? kbRaw : 0;
+    parentCeiling = Math.max(240, Math.round(vpHeight - kbInset - 28));
+  } else if (inspectorRoot?.getAttribute('data-adaptive-right-inspector') === 'true') {
     parentCeiling =
       workspaceRoot && workspaceRoot.clientHeight > 180
         ? workspaceRoot.clientHeight - 24
-        : window.innerHeight - 140;
+        : vpHeight - 140;
   } else if (inspectorRoot?.parentElement && inspectorRoot.parentElement.clientHeight > 180) {
     parentCeiling = inspectorRoot.parentElement.clientHeight;
   } else if (workspaceRoot && workspaceRoot.clientHeight > 180) {
     parentCeiling = workspaceRoot.clientHeight - 24;
   } else {
-    parentCeiling = window.innerHeight - 152;
+    parentCeiling = vpHeight - 152;
   }
 
-  return cssMax !== null && parentCeiling !== null
-    ? Math.min(cssMax, parentCeiling)
-    : cssMax ?? parentCeiling ?? fallbackCeiling;
+  const rawCeiling =
+    cssMax !== null && parentCeiling !== null
+      ? Math.min(cssMax, parentCeiling)
+      : cssMax ?? parentCeiling ?? fallbackCeiling;
+  return Math.max(200, Math.round(rawCeiling - sheetPaddingY));
 }
 
 /**

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useMemo, useEffect, useRef } from 'react';
-import { motion, AnimatePresence, MotionConfig } from 'framer-motion';
+import { motion, AnimatePresence, MotionConfig, useDragControls } from 'framer-motion';
 import {
   WIDGET_REGISTRY,
   WIDGET_SECTIONS,
@@ -27,7 +27,6 @@ import {
   Lock,
   ShieldCheck,
   Search,
-  Sparkles,
   Layers,
   Unlink,
   ArrowUp,
@@ -39,6 +38,7 @@ import {
 import styles from './WidgetGlass.module.css';
 import { getSalonWidgetSurfaceClass } from './SalonBentoWidgets';
 import { getWeddingWidgetSurfaceClass } from './WeddingBentoWidgets';
+import { useMobileSheetLock } from '@/hooks/useMobileSheetLock';
 
 interface EditWidgetsModalProps {
   isOpen: boolean;
@@ -216,6 +216,7 @@ export const EditWidgetsModal: React.FC<EditWidgetsModalProps> = ({
   onOpenUpgradeModal,
   isDarkMode = false
 }) => {
+  const dragControls = useDragControls();
   const [modalTab, setModalTab] = useState<'gallery' | 'stacks'>('gallery');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -226,13 +227,27 @@ export const EditWidgetsModal: React.FC<EditWidgetsModalProps> = ({
   const [isConfirmingReset, setIsConfirmingReset] = useState(false);
   const [customPlanNotice, setCustomPlanNotice] = useState(false);
   const [isPhoneViewport, setIsPhoneViewport] = useState(false);
+  const [isMobileViewport, setIsMobileViewport] = useState(false);
 
   useEffect(() => {
-    const syncViewport = () => setIsPhoneViewport(window.innerWidth < 540);
+    const syncViewport = () => {
+      setIsPhoneViewport(window.innerWidth < 540);
+      setIsMobileViewport(window.innerWidth < 1024);
+    };
     syncViewport();
     window.addEventListener('resize', syncViewport);
     return () => window.removeEventListener('resize', syncViewport);
   }, []);
+
+  useMobileSheetLock(isOpen && isMobileViewport);
+
+  useEffect(() => {
+    if (!isOpen || typeof document === 'undefined') return;
+    document.documentElement.dataset.widgetEditMode = 'true';
+    return () => {
+      delete document.documentElement.dataset.widgetEditMode;
+    };
+  }, [isOpen]);
 
   const heroLayout = useSalonHeroLayout();
   const hiddenHeroCards = useMemo(
@@ -395,27 +410,66 @@ export const EditWidgetsModal: React.FC<EditWidgetsModalProps> = ({
     <MotionConfig reducedMotion="user">
       <AnimatePresence>
         {isOpen && (
-          <div className="fixed inset-0 z-50 pointer-events-none select-none">
-            {/* Zero-Dimming Click-Outside Backdrop (keeps live dashboard clear on the right) */}
+          <div
+            style={isMobileViewport ? { paddingBottom: 'var(--keyboard-inset, 0px)' } : undefined}
+            className="fixed inset-0 z-[120] lg:z-50 pointer-events-auto lg:pointer-events-none select-none bg-black/[0.20] dark:bg-black/[0.38] lg:bg-transparent flex items-end sm:items-center justify-center p-0 sm:p-4 lg:block"
+            onClick={() => {
+              if (isMobileViewport) onClose();
+            }}
+          >
+            {/* Desktop Zero-Dimming Click-Outside Backdrop (keeps live dashboard clear on the right) */}
             <div
-              className="fixed inset-0 bg-transparent pointer-events-auto"
+              className="hidden lg:block fixed inset-0 bg-transparent pointer-events-auto"
               onClick={onClose}
               aria-hidden="true"
             />
 
-            {/* Flush-Left Compact macOS Tahoe / Golden Gate Split-View Widget Gallery */}
+            {/* Bottom-Slide Sheet (< 1024px) / Compact macOS Tahoe Split-View Widget Gallery (>= 1024px) */}
             <motion.div
               role="dialog"
-              aria-modal="false"
+              aria-modal={isMobileViewport ? true : false}
               aria-label={`${verticalLabel} Widget Gallery`}
               data-testid="edit-widgets-sheet"
+              data-salon-mobile-modal={isMobileViewport ? 'true' : undefined}
               onClick={(e) => e.stopPropagation()}
-              initial={{ opacity: 0, x: -18, scale: 0.97 }}
-              animate={{ opacity: 1, x: 0, scale: 1 }}
-              exit={{ opacity: 0, x: -14, scale: 0.97 }}
+              initial={
+                isMobileViewport
+                  ? { y: '100%', opacity: 0.96 }
+                  : { opacity: 0, x: -18, scale: 0.97 }
+              }
+              animate={
+                isMobileViewport
+                  ? { y: 0, opacity: 1 }
+                  : { opacity: 1, x: 0, scale: 1 }
+              }
+              exit={
+                isMobileViewport
+                  ? { y: '100%', opacity: 0.96 }
+                  : { opacity: 0, x: -14, scale: 0.97 }
+              }
               transition={SHEET_SPRING}
-              className={`pointer-events-auto fixed left-[max(0.75rem,env(safe-area-inset-left))] right-[max(0.75rem,env(safe-area-inset-right))] top-[max(0.75rem,env(safe-area-inset-top))] bottom-[calc(max(1rem,env(safe-area-inset-bottom))+var(--keyboard-inset,0px))] md:inset-x-4 md:top-10 md:bottom-10 lg:inset-auto lg:top-[56px] lg:left-[64px] lg:w-[min(640px,calc(100vw-80px))] lg:h-[min(548px,calc(100dvh-72px))] rounded-[24px] flex overflow-hidden text-slate-900 dark:text-zinc-100 ${sheetClass}`}
+              drag={isMobileViewport ? 'y' : false}
+              dragControls={dragControls}
+              dragListener={false}
+              dragConstraints={{ top: 0, bottom: 0 }}
+              dragElastic={{ top: 0, bottom: 0.45 }}
+              onDragEnd={(_, info) => {
+                if (isMobileViewport && (info.offset.y > 90 || info.velocity.y > 500)) {
+                  onClose();
+                }
+              }}
+              className={`pointer-events-auto w-full sm:max-w-[640px] sm:mx-auto h-[min(75dvh,calc(100dvh-env(safe-area-inset-top)-var(--keyboard-inset,0px)-5.5rem))] sm:h-[min(78dvh,640px)] max-h-full min-h-0 rounded-t-[24px] rounded-b-none sm:rounded-[24px] pb-[max(1.25rem,calc(env(safe-area-inset-bottom)+0.75rem))] sm:pb-0 lg:fixed lg:inset-auto lg:top-[56px] lg:left-[64px] lg:w-[min(640px,calc(100vw-80px))] lg:h-[min(548px,calc(100dvh-72px))] lg:max-h-none lg:rounded-[24px] lg:pb-0 flex flex-col lg:flex-row overflow-hidden text-slate-900 dark:text-zinc-100 ${sheetClass}`}
             >
+              {/* Phone Bottom-Slide Sheet Grabber Handle */}
+              <div
+                onPointerDown={(e) => dragControls.start(e)}
+                className="sm:hidden pt-3 pb-1.5 min-h-[32px] flex justify-center items-center shrink-0 cursor-grab active:cursor-grabbing touch-none"
+                aria-hidden="true"
+              >
+                <div className="w-10 h-1 rounded-full bg-slate-300 dark:bg-white/25" />
+              </div>
+
+              <div className="flex flex-1 min-h-0 overflow-hidden">
               {/* Left Category Rail */}
               <aside className={`hidden md:flex flex-col w-[176px] shrink-0 p-2.5 ${sidebarClass}`}>
                 <div className="salon-tahoe-search-well relative mb-2.5 flex items-center rounded-xl px-2.5 h-8">
@@ -1286,7 +1340,7 @@ export const EditWidgetsModal: React.FC<EditWidgetsModalProps> = ({
                                       onClick={onOpenUpgradeModal}
                                       className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-[11.5px] font-semibold bg-indigo-600 hover:bg-indigo-700 text-white cursor-pointer"
                                     >
-                                      <Sparkles className="w-3.5 h-3.5" />
+                                      <ShieldCheck className="w-3.5 h-3.5" />
                                       <span>Unlock Multi-Branch</span>
                                     </button>
                                   );
@@ -1516,7 +1570,7 @@ export const EditWidgetsModal: React.FC<EditWidgetsModalProps> = ({
                       <button
                         type="button"
                         onClick={() => setIsConfirmingReset(true)}
-                        className="min-h-[38px] md:min-h-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11.5px] font-medium text-slate-600 dark:text-zinc-300 hover:bg-slate-900/5 dark:hover:bg-white/8 transition-colors cursor-pointer"
+                        className="min-h-[44px] lg:min-h-0 inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11.5px] font-medium text-slate-600 dark:text-zinc-300 hover:bg-slate-900/5 dark:hover:bg-white/8 transition-colors cursor-pointer"
                       >
                         <RotateCcw className="w-3.5 h-3.5" />
                         <span>Reset Defaults</span>
@@ -1529,14 +1583,14 @@ export const EditWidgetsModal: React.FC<EditWidgetsModalProps> = ({
                             onResetDefaults();
                             setIsConfirmingReset(false);
                           }}
-                          className="min-h-[38px] md:min-h-0 px-2.5 py-1 rounded-full text-[11.5px] font-semibold bg-rose-600 hover:bg-rose-700 text-white transition-colors cursor-pointer"
+                          className="min-h-[44px] lg:min-h-0 px-3 py-1 rounded-full text-[11.5px] font-semibold bg-rose-600 hover:bg-rose-700 text-white transition-colors cursor-pointer"
                         >
                           Confirm Reset
                         </button>
                         <button
                           type="button"
                           onClick={() => setIsConfirmingReset(false)}
-                          className="min-h-[38px] md:min-h-0 px-2.5 py-1 rounded-full text-[11.5px] font-medium text-slate-600 dark:text-zinc-300 hover:bg-slate-900/5 dark:hover:bg-white/8 transition-colors cursor-pointer"
+                          className="min-h-[44px] lg:min-h-0 px-3 py-1 rounded-full text-[11.5px] font-medium text-slate-600 dark:text-zinc-300 hover:bg-slate-900/5 dark:hover:bg-white/8 transition-colors cursor-pointer"
                         >
                           Cancel
                         </button>
@@ -1547,11 +1601,12 @@ export const EditWidgetsModal: React.FC<EditWidgetsModalProps> = ({
                   <button
                     type="button"
                     onClick={onClose}
-                    className="min-h-[38px] md:min-h-0 px-4 py-1 rounded-full text-[12px] font-semibold bg-[#008069] hover:bg-[#006e5a] text-white transition-colors cursor-pointer ml-auto"
+                    className="min-h-[44px] lg:min-h-0 px-4 py-1 rounded-full text-[12px] font-semibold bg-[#008069] hover:bg-[#006e5a] text-white transition-colors cursor-pointer ml-auto"
                   >
                     Done
                   </button>
                 </div>
+              </div>
               </div>
             </motion.div>
           </div>

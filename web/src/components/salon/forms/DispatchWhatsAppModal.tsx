@@ -170,7 +170,7 @@ export const DispatchWhatsAppModal: React.FC<DispatchWhatsAppModalProps> = ({
           type="button"
           onClick={onClose}
           aria-label="Close WhatsApp form dispatch"
-          className="tahoe-touch-target relative w-8 h-8 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200 flex items-center justify-center hover:bg-white/70 dark:hover:bg-white/10 transition cursor-pointer shrink-0"
+          className="tahoe-touch-target relative w-9 h-9 lg:w-8 lg:h-8 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200 flex items-center justify-center hover:bg-white/70 dark:hover:bg-white/10 transition cursor-pointer shrink-0"
         >
           <X className="w-4 h-4" />
         </button>
@@ -178,7 +178,7 @@ export const DispatchWhatsAppModal: React.FC<DispatchWhatsAppModalProps> = ({
 
       {dispatchedResult ? (
         <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
-          <div className="px-4 py-1.5 space-y-2.5 flex-initial min-h-0">
+          <div className="px-4 py-1.5 space-y-2.5 flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none">
             <div className="px-3 py-2 rounded-xl bg-emerald-50/85 dark:bg-emerald-950/45 border border-emerald-200/80 dark:border-emerald-800/70 flex items-center gap-2.5">
               <div className="w-6 h-6 rounded-full bg-emerald-600 text-white flex items-center justify-center shrink-0">
                 <Check className="w-3.5 h-3.5" />
@@ -224,12 +224,12 @@ export const DispatchWhatsAppModal: React.FC<DispatchWhatsAppModalProps> = ({
             </div>
           </div>
 
-          <div className="shrink-0 px-4 pt-2 pb-3 flex items-center gap-2 bg-transparent">
+          <div className="shrink-0 px-4 pt-2 pb-3 sm:pb-4 lg:pb-3 flex items-center gap-2 bg-transparent">
             <a
               href={dispatchedResult.secureUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="flex-1 h-9 px-3 rounded-xl border border-slate-200/85 dark:border-white/15 bg-white/85 hover:bg-white dark:bg-white/[0.06] dark:hover:bg-white/10 text-slate-700 dark:text-zinc-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition"
+              className="tahoe-touch-target flex-1 min-h-[44px] lg:min-h-0 lg:h-9 px-3 rounded-xl border border-slate-200/85 dark:border-white/15 bg-white/85 hover:bg-white dark:bg-white/[0.06] dark:hover:bg-white/10 text-slate-700 dark:text-zinc-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition"
             >
               <ExternalLink className="w-3.5 h-3.5 shrink-0" />
               <span>Open Link</span>
@@ -237,7 +237,7 @@ export const DispatchWhatsAppModal: React.FC<DispatchWhatsAppModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="flex-1 h-9 px-3 rounded-xl bg-[#008069] hover:bg-[#00725c] text-white text-xs font-semibold inline-flex items-center justify-center transition cursor-pointer shadow-2xs"
+              className="tahoe-touch-target flex-1 min-h-[44px] lg:min-h-0 lg:h-9 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center justify-center transition cursor-pointer shadow-2xs"
             >
               Done
             </button>
@@ -252,7 +252,7 @@ export const DispatchWhatsAppModal: React.FC<DispatchWhatsAppModalProps> = ({
           submittingLabel="Sending Link"
           isSubmitting={isSending}
           submitIcon={<Send className="w-3.5 h-3.5" />}
-          submitButtonClassName="px-4 py-1.5 rounded-xl text-xs font-bold bg-[#008069] hover:bg-[#00725c] text-white transition flex items-center gap-1.5 cursor-pointer shadow-2xs disabled:opacity-50"
+          submitButtonClassName="px-4 py-1.5 rounded-xl text-xs font-bold bg-teal-700 hover:bg-teal-800 text-white transition flex items-center gap-1.5 cursor-pointer shadow-2xs disabled:opacity-50"
           footerClassName="!bg-transparent !border-t-0"
           topBanner={
             errorMsg ? (

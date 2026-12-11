@@ -733,7 +733,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
 
   return (
     <MotionConfig reducedMotion="user">
-    <div className="space-y-3 pb-[calc(4.5rem+env(safe-area-inset-bottom))] lg:pb-0 lg:space-y-0 lg:flex-1 lg:h-full lg:min-h-0 lg:flex lg:flex-col lg:overflow-y-clip lg:overflow-x-visible @container animate-in fade-in duration-200">
+    <div className="space-y-3 pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:pb-0 lg:space-y-0 lg:flex-1 lg:h-full lg:min-h-0 lg:flex lg:flex-col lg:overflow-y-clip lg:overflow-x-visible @container animate-in fade-in duration-200">
       <SalonConfirmDialog
         open={Boolean(deleteTargetExpense)}
         title="Delete Expense Record"
@@ -1340,7 +1340,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
         ) : (
           <div className="h-fit max-h-full lg:min-h-0 flex flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
             {/* Desktop / Tablet Table View */}
-            <div className="hidden md:block overflow-x-auto flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+            <div className="hidden lg:block overflow-x-auto flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
             <table className="w-full text-left text-xs border-collapse">
               <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
                 <tr className="bg-slate-50/70 dark:bg-[#181920]/70 text-slate-500 dark:text-slate-400 font-semibold text-[11px] border-b border-slate-100 dark:border-white/[0.09]">
@@ -1614,7 +1614,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                       </span>
                     </div>
                     {expense.notes && (
-                      <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 whitespace-normal break-words leading-snug max-h-12 overflow-y-auto overscroll-contain scrollbar-none">
+                      <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 whitespace-normal break-words leading-snug line-clamp-2">
                         {expense.notes}
                       </div>
                     )}
@@ -1792,12 +1792,12 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
 
               {/* Single-Row Directly Visible Actions Footer */}
               {!isCancelled && (
-                <div className="shrink-0 px-4 pt-2 pb-3 bg-transparent">
+                <div className="shrink-0 px-4 pt-2 pb-3 sm:pb-4 lg:pb-3 bg-transparent">
                   <div className="grid grid-flow-col auto-cols-fr gap-2">
                     <button
                       type="button"
                       onClick={() => handleToggleStatus(exp)}
-                      className="tahoe-touch-target min-h-[40px] md:min-h-0 md:h-9 px-3 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 shadow-2xs transition cursor-pointer"
+                      className="tahoe-touch-target min-h-[44px] lg:min-h-0 lg:h-9 px-3 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 shadow-2xs transition cursor-pointer"
                     >
                       <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                       <span>{exp.status === 'paid' ? 'Mark Pending' : 'Mark Paid'}</span>
@@ -1826,7 +1826,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                 type="button"
                 onClick={() => setIsModalOpen(false)}
                 aria-label="Close expense drawer"
-                className="tahoe-touch-target w-8 h-8 sm:w-auto sm:h-auto flex items-center justify-center p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-white/70 dark:hover:bg-white/[0.08] transition cursor-pointer shrink-0"
+                className="tahoe-touch-target w-9 h-9 lg:w-8 lg:h-8 flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-white/70 dark:hover:bg-white/[0.08] transition cursor-pointer shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>

@@ -451,9 +451,283 @@ export interface UseSalonGridZoomGestureOptions {
   onZoomIn: () => void;
 }
 
+interface WebKitGestureEvent extends UIEvent {
+  scale?: number;
+  clientX?: number;
+  clientY?: number;
+}
+
+interface PinchTargetSnapshot {
+  clientX: number | null;
+  clientY: number | null;
+  target: EventTarget | null;
+}
+
+type AtlasClusterFocusHandler = (clusterKey?: string | null) => void;
+
+const ATLAS_ZOOM_COOLDOWN_MS = 420;
+const WHEEL_IDLE_RESET_MS = 180;
+const WHEEL_PINCH_THRESHOLD = 32;
+const GESTURE_ZOOM_IN_SCALE = 1.15;
+const GESTURE_ZOOM_OUT_SCALE = 0.85;
+const TOUCH_PINCH_IN_RATIO = 1.16;
+const TOUCH_PINCH_OUT_RATIO = 0.84;
+
+const atlasClusterFocusRegistry = new WeakMap<HTMLElement, AtlasClusterFocusHandler>();
+const handledPinchZoomEvents = new WeakSet<Event>();
+let sharedZoomCooldownUntil = 0;
+
+function readTouchPinchMetrics(touches: TouchList): {
+  distance: number;
+  midX: number;
+  midY: number;
+} | null {
+  if (touches.length !== 2) return null;
+  const t0 = touches[0];
+  const t1 = touches[1];
+  const dx = t1.clientX - t0.clientX;
+  const dy = t1.clientY - t0.clientY;
+  return {
+    distance: Math.hypot(dx, dy),
+    midX: (t0.clientX + t1.clientX) / 2,
+    midY: (t0.clientY + t1.clientY) / 2,
+  };
+}
+
+function triggerAtlasClusterFocus(
+  hostEl: HTMLElement,
+  snapshot: PinchTargetSnapshot
+): boolean {
+  const { clientX, clientY, target } = snapshot;
+  const targetEl =
+    target instanceof Element
+      ? target
+      : target instanceof Node
+      ? target.parentElement
+      : null;
+
+  const hitEl =
+    typeof clientX === 'number' &&
+    typeof clientY === 'number' &&
+    Number.isFinite(clientX) &&
+    Number.isFinite(clientY) &&
+    (clientX > 0 || clientY > 0)
+      ? document.elementFromPoint(clientX, clientY)
+      : targetEl;
+
+  const clusterEl =
+    hitEl?.closest<HTMLElement>('[data-salon-atlas-cluster]') ??
+    targetEl?.closest<HTMLElement>('[data-salon-atlas-cluster]') ??
+    null;
+
+  const atlasEl =
+    hostEl.hasAttribute('data-salon-atlas-root')
+      ? hostEl
+      : hitEl?.closest<HTMLElement>('[data-salon-atlas-root]') ??
+        targetEl?.closest<HTMLElement>('[data-salon-atlas-root]') ??
+        hostEl.querySelector<HTMLElement>('[data-salon-atlas-root]');
+
+  if (!atlasEl) return false;
+  const focusHandler = atlasClusterFocusRegistry.get(atlasEl);
+  if (!focusHandler) return false;
+
+  const clusterKey = clusterEl?.getAttribute('data-salon-atlas-cluster') ?? null;
+  focusHandler(clusterKey);
+  return true;
+}
+
+function attachPinchZoomListeners(
+  el: HTMLElement,
+  options: {
+    isGrid: boolean;
+    isAtlas: boolean;
+    onZoomOut: () => void;
+    onZoomIn: (snapshot: PinchTargetSnapshot) => void;
+  }
+): () => void {
+  let deltaAccum = 0;
+  let lastWheelTs = 0;
+  let wheelAnchor: PinchTargetSnapshot | null = null;
+  let gestureAnchor: PinchTargetSnapshot | null = null;
+  let touchStartDist = 0;
+  let touchAnchor: PinchTargetSnapshot | null = null;
+
+  const performZoomOut = () => {
+    sharedZoomCooldownUntil = Date.now() + ATLAS_ZOOM_COOLDOWN_MS;
+    deltaAccum = 0;
+    wheelAnchor = null;
+    gestureAnchor = null;
+    touchStartDist = 0;
+    touchAnchor = null;
+    options.onZoomOut();
+  };
+
+  const performZoomIn = (snapshot: PinchTargetSnapshot) => {
+    sharedZoomCooldownUntil = Date.now() + ATLAS_ZOOM_COOLDOWN_MS;
+    deltaAccum = 0;
+    wheelAnchor = null;
+    gestureAnchor = null;
+    touchStartDist = 0;
+    touchAnchor = null;
+    options.onZoomIn(snapshot);
+  };
+
+  const handleWheel = (e: WheelEvent) => {
+    // Chromium encodes trackpad pinch-to-zoom as WheelEvent with ctrlKey=true & metaKey=false
+    if (!e.ctrlKey || e.metaKey) return;
+    e.preventDefault();
+    if (handledPinchZoomEvents.has(e)) return;
+    handledPinchZoomEvents.add(e);
+
+    const now = Date.now();
+    if (now < sharedZoomCooldownUntil) return;
+
+    if (
+      now - lastWheelTs > WHEEL_IDLE_RESET_MS ||
+      (deltaAccum > 0 && e.deltaY < 0) ||
+      (deltaAccum < 0 && e.deltaY > 0)
+    ) {
+      deltaAccum = 0;
+      wheelAnchor = null;
+    }
+    lastWheelTs = now;
+
+    if (!wheelAnchor) {
+      wheelAnchor = {
+        clientX: e.clientX,
+        clientY: e.clientY,
+        target: e.target,
+      };
+    }
+
+    deltaAccum += e.deltaY;
+    if (deltaAccum > WHEEL_PINCH_THRESHOLD && options.isGrid) {
+      performZoomOut();
+    } else if (deltaAccum < -WHEEL_PINCH_THRESHOLD && options.isAtlas) {
+      const snap = wheelAnchor ?? {
+        clientX: e.clientX,
+        clientY: e.clientY,
+        target: e.target,
+      };
+      performZoomIn(snap);
+    }
+  };
+
+  const handleGestureStart = (e: Event) => {
+    const ge = e as WebKitGestureEvent;
+    e.preventDefault();
+    if (handledPinchZoomEvents.has(e)) return;
+    handledPinchZoomEvents.add(e);
+    gestureAnchor = {
+      clientX: typeof ge.clientX === 'number' ? ge.clientX : null,
+      clientY: typeof ge.clientY === 'number' ? ge.clientY : null,
+      target: e.target,
+    };
+  };
+
+  const handleGestureChange = (e: Event) => {
+    const ge = e as WebKitGestureEvent;
+    e.preventDefault();
+    if (handledPinchZoomEvents.has(e)) return;
+    handledPinchZoomEvents.add(e);
+
+    const now = Date.now();
+    if (now < sharedZoomCooldownUntil || typeof ge.scale !== 'number') return;
+
+    if (ge.scale < GESTURE_ZOOM_OUT_SCALE && options.isGrid) {
+      performZoomOut();
+    } else if (ge.scale > GESTURE_ZOOM_IN_SCALE && options.isAtlas) {
+      performZoomIn(
+        gestureAnchor ?? {
+          clientX: typeof ge.clientX === 'number' ? ge.clientX : null,
+          clientY: typeof ge.clientY === 'number' ? ge.clientY : null,
+          target: e.target,
+        }
+      );
+    }
+  };
+
+  const handleGestureEnd = () => {
+    gestureAnchor = null;
+  };
+
+  const handleTouchStart = (e: TouchEvent) => {
+    if (e.touches.length !== 2) {
+      touchStartDist = 0;
+      touchAnchor = null;
+      return;
+    }
+    if (handledPinchZoomEvents.has(e)) return;
+    handledPinchZoomEvents.add(e);
+
+    const metrics = readTouchPinchMetrics(e.touches);
+    if (!metrics || metrics.distance <= 8) return;
+    touchStartDist = metrics.distance;
+    touchAnchor = {
+      clientX: metrics.midX,
+      clientY: metrics.midY,
+      target: e.target,
+    };
+  };
+
+  const handleTouchMove = (e: TouchEvent) => {
+    if (e.touches.length !== 2 || touchStartDist <= 8) return;
+    e.preventDefault();
+    if (handledPinchZoomEvents.has(e)) return;
+    handledPinchZoomEvents.add(e);
+
+    const now = Date.now();
+    if (now < sharedZoomCooldownUntil) return;
+
+    const metrics = readTouchPinchMetrics(e.touches);
+    if (!metrics) return;
+    const ratio = metrics.distance / touchStartDist;
+
+    if (ratio < TOUCH_PINCH_OUT_RATIO && options.isGrid) {
+      performZoomOut();
+    } else if (ratio > TOUCH_PINCH_IN_RATIO && options.isAtlas) {
+      performZoomIn(
+        touchAnchor ?? {
+          clientX: metrics.midX,
+          clientY: metrics.midY,
+          target: e.target,
+        }
+      );
+    }
+  };
+
+  const handleTouchEnd = (e: TouchEvent) => {
+    if (e.touches.length < 2) {
+      touchStartDist = 0;
+      touchAnchor = null;
+    }
+  };
+
+  el.addEventListener('wheel', handleWheel, { passive: false });
+  el.addEventListener('gesturestart', handleGestureStart, { passive: false });
+  el.addEventListener('gesturechange', handleGestureChange, { passive: false });
+  el.addEventListener('gestureend', handleGestureEnd, { passive: true });
+  el.addEventListener('touchstart', handleTouchStart, { passive: true });
+  el.addEventListener('touchmove', handleTouchMove, { passive: false });
+  el.addEventListener('touchend', handleTouchEnd, { passive: true });
+  el.addEventListener('touchcancel', handleTouchEnd, { passive: true });
+
+  return () => {
+    el.removeEventListener('wheel', handleWheel);
+    el.removeEventListener('gesturestart', handleGestureStart);
+    el.removeEventListener('gesturechange', handleGestureChange);
+    el.removeEventListener('gestureend', handleGestureEnd);
+    el.removeEventListener('touchstart', handleTouchStart);
+    el.removeEventListener('touchmove', handleTouchMove);
+    el.removeEventListener('touchend', handleTouchEnd);
+    el.removeEventListener('touchcancel', handleTouchEnd);
+  };
+}
+
 /**
- * Connects macOS trackpad pinch gestures (`ctrlKey` wheel inside canvas) and
- * accessible keyboard shortcuts (`Alt + -` to zoom out, `Alt + =` / `Esc` to return to Grid).
+ * Connects macOS trackpad pinch gestures (`ctrlKey` wheel / WebKit `GestureEvent`),
+ * two-finger touch pinch gestures, and accessible keyboard shortcuts (`Alt + -` to zoom out,
+ * `Alt + =` / `Esc` to return to Grid), focusing the targeted Atlas cluster on pinch-in.
  */
 export function useSalonGridZoomGesture({
   containerRef,
@@ -462,39 +736,29 @@ export function useSalonGridZoomGesture({
   onZoomOut,
   onZoomIn,
 }: UseSalonGridZoomGestureOptions): void {
-  const deltaAccumRef = useRef(0);
-  const cooldownUntilRef = useRef(0);
+  const onZoomOutRef = useRef(onZoomOut);
+  const onZoomInRef = useRef(onZoomIn);
+
+  useLayoutEffect(() => {
+    onZoomOutRef.current = onZoomOut;
+    onZoomInRef.current = onZoomIn;
+  });
 
   useEffect(() => {
     const el = containerRef.current;
     if (!el || (!isGrid && !isAtlas)) return;
 
-    const handleWheel = (e: WheelEvent) => {
-      // Chromium encodes trackpad pinch-to-zoom as WheelEvent with ctrlKey=true & metaKey=false
-      if (!e.ctrlKey || e.metaKey) return;
-      e.preventDefault();
-
-      const now = Date.now();
-      if (now < cooldownUntilRef.current) return;
-
-      deltaAccumRef.current += e.deltaY;
-      if (deltaAccumRef.current > 32 && isGrid) {
-        deltaAccumRef.current = 0;
-        cooldownUntilRef.current = now + 420;
-        onZoomOut();
-      } else if (deltaAccumRef.current < -32 && isAtlas) {
-        deltaAccumRef.current = 0;
-        cooldownUntilRef.current = now + 420;
-        onZoomIn();
-      }
-    };
-
-    el.addEventListener('wheel', handleWheel, { passive: false });
-    return () => {
-      el.removeEventListener('wheel', handleWheel);
-      deltaAccumRef.current = 0;
-    };
-  }, [containerRef, isGrid, isAtlas, onZoomOut, onZoomIn]);
+    return attachPinchZoomListeners(el, {
+      isGrid,
+      isAtlas,
+      onZoomOut: () => onZoomOutRef.current(),
+      onZoomIn: (snapshot) => {
+        if (!triggerAtlasClusterFocus(el, snapshot)) {
+          onZoomInRef.current();
+        }
+      },
+    });
+  }, [containerRef, isGrid, isAtlas]);
 
   useEffect(() => {
     if (!isGrid && !isAtlas) return;
@@ -626,6 +890,7 @@ export const SalonSemanticAtlas: React.FC<SalonSemanticAtlasProps> = ({
   gridPageSize,
   onSelectItem,
   onFocusGroup,
+  onExitAtlas,
   defaultGroupBy = 'domain',
   className = '',
 }) => {
@@ -656,25 +921,70 @@ export const SalonSemanticAtlas: React.FC<SalonSemanticAtlasProps> = ({
     };
   }, [layoutId, items.length, clusters.length]);
 
-  const handleClusterHeaderClick = (cluster: SalonAtlasCluster) => {
-    if (effectiveGroupBy === 'page') {
+  const handleClusterHeaderClick = useCallback(
+    (cluster: SalonAtlasCluster) => {
+      if (effectiveGroupBy === 'page') {
+        const firstItem = cluster.items[0];
+        if (firstItem) {
+          onSelectItem(firstItem, computeAtlasTargetPage(firstItem.index, gridPageSize));
+        }
+        return;
+      }
+      if (onFocusGroup && effectiveGroupBy === 'domain') {
+        onFocusGroup(cluster.key, effectiveGroupBy);
+        return;
+      }
       const firstItem = cluster.items[0];
       if (firstItem) {
         onSelectItem(firstItem, computeAtlasTargetPage(firstItem.index, gridPageSize));
       }
-      return;
-    }
-    if (onFocusGroup && effectiveGroupBy === 'domain') {
-      onFocusGroup(cluster.key, effectiveGroupBy);
-      return;
-    }
-    const firstItem = cluster.items[0];
-    if (firstItem) {
-      onSelectItem(firstItem, computeAtlasTargetPage(firstItem.index, gridPageSize));
-    }
-  };
+    },
+    [effectiveGroupBy, gridPageSize, onFocusGroup, onSelectItem]
+  );
 
   const atlasRootRef = useRef<HTMLDivElement>(null);
+  const onExitAtlasRef = useRef(onExitAtlas);
+  const latestPinchFocusRef = useRef<AtlasClusterFocusHandler>(() => {});
+
+  useLayoutEffect(() => {
+    onExitAtlasRef.current = onExitAtlas;
+    latestPinchFocusRef.current = (clusterKey) => {
+      if (clusterKey) {
+        const matched = clusters.find((c) => c.key === clusterKey);
+        if (matched) {
+          handleClusterHeaderClick(matched);
+          return;
+        }
+      }
+      onExitAtlasRef.current();
+    };
+  }, [clusters, handleClusterHeaderClick, onExitAtlas]);
+
+  useEffect(() => {
+    const el = atlasRootRef.current;
+    if (!el) return;
+
+    const focusCallback: AtlasClusterFocusHandler = (clusterKey) => {
+      latestPinchFocusRef.current(clusterKey);
+    };
+    atlasClusterFocusRegistry.set(el, focusCallback);
+
+    const detachPinch = attachPinchZoomListeners(el, {
+      isGrid: false,
+      isAtlas: true,
+      onZoomOut: () => {},
+      onZoomIn: (snapshot) => {
+        if (!triggerAtlasClusterFocus(el, snapshot)) {
+          onExitAtlasRef.current();
+        }
+      },
+    });
+
+    return () => {
+      atlasClusterFocusRegistry.delete(el);
+      detachPinch();
+    };
+  }, []);
   const selectedAtlasItemKey = useMemo(
     () => items.find((it) => it.isSelected)?.id ?? null,
     [items]
@@ -722,6 +1032,7 @@ export const SalonSemanticAtlas: React.FC<SalonSemanticAtlasProps> = ({
     <MotionConfig reducedMotion="user">
       <motion.div
         ref={atlasRootRef}
+        data-salon-atlas-root={layoutId}
         key={`${layoutId}-atlas-canvas`}
         initial={{ opacity: 0, scale: 1.03 }}
         animate={{ opacity: 1, scale: 1 }}
@@ -742,6 +1053,7 @@ export const SalonSemanticAtlas: React.FC<SalonSemanticAtlasProps> = ({
             return (
               <section
                 key={cluster.key}
+                data-salon-atlas-cluster={cluster.key}
                 className="rounded-2xl salon-tahoe-atlas-stack p-3 space-y-2.5 min-w-0"
               >
                 <div className="px-0.5 flex items-center justify-between gap-2">

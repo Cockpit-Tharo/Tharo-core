@@ -1187,6 +1187,76 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
     setIsUPIModalOpen(false);
   };
 
+  /**
+   * Renders either an explicit curved boxed `Add` trigger or an interactive `- / qty / +`
+   * stepper whenever the catalog item is present in `cartItems`.
+   */
+  const renderCatalogCartControl = (
+    item: SalonService | SalonProduct | SalonPackageTemplate,
+    itemType: 'service' | 'product' | 'package',
+    inCart: SalonCartItem | undefined,
+    opts?: { isOutOfStock?: boolean; maxStock?: number; compactOutLabel?: boolean }
+  ) => {
+    if (inCart) {
+      const atMaxStock = opts?.maxStock !== undefined && inCart.quantity >= opts.maxStock;
+      return (
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="inline-flex items-center h-7 rounded-lg border border-teal-500/40 dark:border-teal-400/35 bg-teal-50/90 dark:bg-teal-500/15 shadow-2xs overflow-hidden shrink-0"
+        >
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              handleUpdateQty(inCart.id, -1);
+            }}
+            aria-label={`Decrease ${item.name} quantity`}
+            className="tahoe-touch-target w-7 h-full flex items-center justify-center text-teal-700 dark:text-teal-200 hover:bg-teal-600/15 dark:hover:bg-teal-400/20 transition cursor-pointer"
+          >
+            <Minus className="w-3 h-3 shrink-0" />
+          </button>
+          <span className="min-w-[22px] px-1 text-center text-[11px] font-bold tabular-nums text-teal-900 dark:text-teal-100 select-none">
+            {inCart.quantity}
+          </span>
+          <button
+            type="button"
+            disabled={atMaxStock}
+            onClick={(e) => {
+              e.stopPropagation();
+              handleUpdateQty(inCart.id, 1);
+            }}
+            aria-label={`Increase ${item.name} quantity`}
+            className="tahoe-touch-target w-7 h-full flex items-center justify-center text-teal-700 dark:text-teal-200 hover:bg-teal-600/15 dark:hover:bg-teal-400/20 transition cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
+          >
+            <Plus className="w-3 h-3 shrink-0" />
+          </button>
+        </div>
+      );
+    }
+
+    if (opts?.isOutOfStock) {
+      return (
+        <span className="h-7 px-2.5 rounded-lg border border-slate-200/75 dark:border-white/[0.1] bg-slate-50/75 dark:bg-white/[0.03] text-slate-400 dark:text-zinc-500 text-[10.5px] font-semibold inline-flex items-center justify-center shrink-0 whitespace-nowrap">
+          {opts.compactOutLabel ? 'Out' : 'Out of stock'}
+        </span>
+      );
+    }
+
+    return (
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          handleAddToCart(item, itemType);
+        }}
+        className="tahoe-touch-target h-7 px-2.5 rounded-lg border border-slate-200/85 dark:border-white/[0.12] bg-white/90 dark:bg-white/[0.05] hover:border-teal-300/85 hover:bg-teal-50/85 hover:text-teal-700 dark:hover:border-teal-500/40 dark:hover:bg-teal-500/15 dark:hover:text-teal-300 text-slate-700 dark:text-zinc-200 text-[11px] font-semibold inline-flex items-center justify-center gap-1 transition cursor-pointer shrink-0 whitespace-nowrap"
+      >
+        <Plus className="w-3 h-3 shrink-0" />
+        <span>Add</span>
+      </button>
+    );
+  };
+
   const posPulse = useMemo(() => {
     const unbilledCompleted = todayAppointments.filter(
       (a) => a.status === 'completed' && !a.crmRecordedByInvoice
@@ -1224,10 +1294,10 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
 
   return (
     <MotionConfig reducedMotion="user">
-    <div className="flex-1 min-w-0 space-y-3 pb-[calc(4.5rem+env(safe-area-inset-bottom))] lg:pb-0 lg:space-y-0 lg:h-full lg:flex lg:flex-col lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible @container">
+    <div className="flex-1 min-w-0 space-y-3 pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:pb-0 lg:space-y-0 lg:h-full lg:flex lg:flex-col lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible @container">
       {/* Toast Notification */}
       {actionSuccessMsg && (
-        <div className="fixed top-[max(1.25rem,env(safe-area-inset-top))] right-4 left-4 sm:left-auto sm:right-5 sm:w-auto max-w-sm z-50 bg-emerald-600 text-white px-4 py-2.5 rounded-xl text-xs font-semibold shadow-lg flex items-center gap-2 animate-in fade-in slide-in-from-top-2">
+        <div className="fixed top-[max(1.25rem,env(safe-area-inset-top))] right-4 left-4 sm:left-auto sm:right-5 sm:w-auto max-w-sm z-[130] bg-emerald-600 text-white px-4 py-2.5 rounded-xl text-xs font-semibold shadow-lg flex items-center gap-2 animate-in fade-in slide-in-from-top-2">
           <CheckCircle2 className="w-4 h-4 shrink-0" />
           <span className="min-w-0 break-words">{actionSuccessMsg}</span>
         </div>
@@ -1315,7 +1385,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
           badge={
             selectedClient
               ? `${posPulse.clientActivePasses} pass${posPulse.clientActivePasses === 1 ? '' : 'es'}`
-              : 'Walk-In'
+              : undefined
           }
           subtext={
             selectedClient
@@ -1436,7 +1506,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
             onWidthChange={setPosToolbarWidth}
             className="shrink-0"
           >
-            <div className="flex items-center flex-wrap gap-2 min-w-0 flex-1">
+            <div className="flex items-center gap-2 min-w-0 flex-1">
               <div className="shrink-0 max-w-full">
                 <SalonSegmentedControl
                   layoutId="salon-pos-catalog-tab"
@@ -1463,7 +1533,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                 onChange={setSearchQuery}
                 placeholder="Search catalog"
                 compact={isPosSearchCompact}
-                className="flex-1 min-w-[140px] max-w-[320px]"
+                className="flex-1 min-w-0 max-w-[320px]"
               />
             </div>
 
@@ -1655,7 +1725,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
           ) : catalogViewMode === 'table' ? (
             <div ref={posCanvasRef} data-salon-scroll-canvas="true" className="@container lg:@[820px]/pos:flex-1 lg:@[820px]/pos:min-h-0 flex flex-col lg:@[820px]/pos:overflow-hidden">
               <div className="h-fit max-h-full lg:@[820px]/pos:min-h-0 flex flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
-              <div className="hidden md:block overflow-x-auto flex-initial min-h-0 lg:@[820px]/pos:overflow-y-auto overscroll-contain scrollbar-none">
+              <div className="hidden lg:block overflow-x-auto flex-initial min-h-0 lg:@[820px]/pos:overflow-y-auto overscroll-contain scrollbar-none">
                 <table className="w-full text-left border-collapse text-xs">
                   <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
                     <tr className="bg-slate-50/70 dark:bg-[#181920]/70 border-b border-slate-100 dark:border-white/[0.09] text-slate-500 dark:text-slate-400 font-semibold text-[11px]">
@@ -1689,7 +1759,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                           }}
                         />
                       </th>
-                      <th className="py-2.5 pl-2 pr-3 @[700px]:px-3.5 text-center align-middle whitespace-nowrap">Cart</th>
+                      <th className="py-2.5 pl-2 pr-3 @[700px]:px-3.5 text-center align-middle whitespace-nowrap w-[116px]">Cart</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-white/[0.06]">
@@ -1718,15 +1788,9 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                               ₹{srv.price.toLocaleString('en-IN')}
                             </td>
                             <td className="py-2.5 pl-2 pr-3 @[700px]:px-3.5 text-center align-middle whitespace-nowrap">
-                              {inCart ? (
-                                <span className="inline-block text-[10.5px] font-semibold px-2 py-0.5 rounded-md bg-teal-600 text-white tabular-nums">
-                                  {inCart.quantity} in cart
-                                </span>
-                              ) : (
-                                <span className="text-[11px] font-semibold text-teal-600 dark:text-teal-400">
-                                  + Add
-                                </span>
-                              )}
+                              <div className="inline-flex items-center justify-center">
+                                {renderCatalogCartControl(srv, 'service', inCart)}
+                              </div>
                             </td>
                           </tr>
                         );
@@ -1762,15 +1826,9 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                               )}
                             </td>
                             <td className="py-2.5 pl-2 pr-3 @[700px]:px-3.5 text-center align-middle whitespace-nowrap">
-                              {inCart ? (
-                                <span className="inline-block text-[10.5px] font-semibold px-2 py-0.5 rounded-md bg-teal-700 text-white tabular-nums">
-                                  {inCart.quantity} in cart
-                                </span>
-                              ) : (
-                                <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">
-                                  + Add
-                                </span>
-                              )}
+                              <div className="inline-flex items-center justify-center">
+                                {renderCatalogCartControl(pkg, 'package', inCart)}
+                              </div>
                             </td>
                           </tr>
                         );
@@ -1822,15 +1880,13 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                             )}
                           </td>
                           <td className="py-2.5 pl-2 pr-3 @[700px]:px-3.5 text-center align-middle whitespace-nowrap">
-                            {inCart ? (
-                              <span className="text-[10.5px] font-semibold px-2 py-0.5 rounded-md bg-teal-700 text-white tabular-nums">
-                                {inCart.quantity} in cart
-                              </span>
-                            ) : (
-                              <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">
-                                + Add
-                              </span>
-                            )}
+                            <div className="inline-flex items-center justify-center">
+                              {renderCatalogCartControl(prod, 'product', inCart, {
+                                isOutOfStock,
+                                maxStock: prod.stockLevel,
+                                compactOutLabel: true,
+                              })}
+                            </div>
                           </td>
                         </tr>
                       );
@@ -1841,7 +1897,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
 
               {/* Mobile Catalog Cards */}
               {paginatedCatalogItems.length === 0 ? (
-                <div className="md:hidden py-10 text-center text-slate-400">
+                <div className="lg:hidden py-10 text-center text-slate-400">
                   <ShoppingBag className="w-7 h-7 mx-auto mb-1.5 opacity-30" />
                   <p className="font-semibold text-xs">No matching catalog items</p>
                 </div>
@@ -1852,11 +1908,18 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                       const srv = entry.item;
                       const inCart = cartItemMap.get(`service:${srv._id}`);
                       return (
-                        <button
+                        <div
                           key={`mob_srv_${srv._id}`}
-                          type="button"
+                          role="button"
+                          tabIndex={0}
                           data-salon-selected={inCart ? 'true' : undefined}
                           onClick={() => handleAddToCart(srv, 'service')}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              handleAddToCart(srv, 'service');
+                            }
+                          }}
                           className={`p-2.5 rounded-xl salon-tahoe-grid-card flex flex-col justify-between gap-1.5 text-left cursor-pointer ${
                             inCart ? 'salon-card-selected' : ''
                           }`}
@@ -1876,22 +1939,27 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                           </div>
                           <div className="flex items-center justify-between pt-1 border-t border-slate-100 dark:border-white/[0.07]">
                             <span className="text-[10px] font-semibold text-slate-400">Service</span>
-                            <span className={`text-[10.5px] font-semibold px-2 py-0.5 rounded-md tabular-nums ${inCart ? 'bg-teal-600 text-white' : 'text-teal-700 dark:text-teal-300'}`}>
-                              {inCart ? `${inCart.quantity} in cart` : '+ Add'}
-                            </span>
+                            {renderCatalogCartControl(srv, 'service', inCart)}
                           </div>
-                        </button>
+                        </div>
                       );
                     }
                     if (entry.kind === 'package') {
                       const pkg = entry.item;
                       const inCart = cartItemMap.get(`package:${pkg._id}`);
                       return (
-                        <button
+                        <div
                           key={`mob_pkg_${pkg._id}`}
-                          type="button"
+                          role="button"
+                          tabIndex={0}
                           data-salon-selected={inCart ? 'true' : undefined}
                           onClick={() => handleAddToCart(pkg, 'package')}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              handleAddToCart(pkg, 'package');
+                            }
+                          }}
                           className={`p-2.5 rounded-xl salon-tahoe-grid-card flex flex-col justify-between gap-1.5 text-left cursor-pointer ${
                             inCart ? 'salon-card-selected' : ''
                           }`}
@@ -1911,11 +1979,9 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                           </div>
                           <div className="flex items-center justify-between pt-1 border-t border-slate-100 dark:border-white/[0.07]">
                             <span className="text-[10px] font-semibold text-amber-600 dark:text-amber-400">Pass</span>
-                            <span className={`text-[10.5px] font-semibold px-2 py-0.5 rounded-md tabular-nums ${inCart ? 'bg-teal-700 text-white' : 'text-teal-700 dark:text-teal-300'}`}>
-                              {inCart ? `${inCart.quantity} in cart` : '+ Add'}
-                            </span>
+                            {renderCatalogCartControl(pkg, 'package', inCart)}
                           </div>
-                        </button>
+                        </div>
                       );
                     }
                     const prod = entry.item;
@@ -1923,12 +1989,19 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                     const isOutOfStock = prod.stockLevel <= 0;
                     const sellPrice = Number(prod.sellingPrice || prod.price || 0);
                     return (
-                      <button
+                      <div
                         key={`mob_prod_${prod._id}`}
-                        type="button"
-                        disabled={isOutOfStock}
+                        role="button"
+                        tabIndex={isOutOfStock ? -1 : 0}
+                        aria-disabled={isOutOfStock}
                         data-salon-selected={inCart ? 'true' : undefined}
                         onClick={() => !isOutOfStock && handleAddToCart(prod, 'product')}
+                        onKeyDown={(e) => {
+                          if (!isOutOfStock && (e.key === 'Enter' || e.key === ' ')) {
+                            e.preventDefault();
+                            handleAddToCart(prod, 'product');
+                          }
+                        }}
                         className={`p-2.5 rounded-xl salon-tahoe-grid-card flex flex-col justify-between gap-1.5 text-left ${isOutOfStock ? 'opacity-55 cursor-not-allowed' : 'cursor-pointer'} ${
                           inCart ? 'salon-card-selected' : ''
                         }`}
@@ -1948,11 +2021,12 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                         </div>
                         <div className="flex items-center justify-between pt-1 border-t border-slate-100 dark:border-white/[0.07]">
                           <span className="text-[10px] font-semibold text-slate-400">Retail</span>
-                          <span className={`text-[10.5px] font-semibold px-2 py-0.5 rounded-md tabular-nums ${inCart ? 'bg-teal-700 text-white' : 'text-teal-700 dark:text-teal-300'}`}>
-                            {inCart ? `${inCart.quantity} in cart` : isOutOfStock ? 'Out of stock' : '+ Add'}
-                          </span>
+                          {renderCatalogCartControl(prod, 'product', inCart, {
+                            isOutOfStock,
+                            maxStock: prod.stockLevel,
+                          })}
                         </div>
-                      </button>
+                      </div>
                     );
                   })}
                 </div>
@@ -2003,15 +2077,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                           ₹{srv.price.toLocaleString('en-IN')}
                         </span>
 
-                        {inCart ? (
-                          <span className="h-[28px] px-2.5 rounded-lg bg-teal-700 text-white text-[10.5px] font-bold inline-flex items-center justify-center shrink-0 tabular-nums">
-                            {inCart.quantity} in cart
-                          </span>
-                        ) : (
-                          <span className="h-[28px] px-2.5 rounded-lg bg-white group-hover:bg-slate-50 dark:bg-white/[0.06] dark:group-hover:bg-white/[0.12] border border-slate-200/90 dark:border-white/[0.14] text-slate-700 dark:text-zinc-200 text-[10.5px] font-semibold inline-flex items-center justify-center shrink-0 transition">
-                            + Add
-                          </span>
-                        )}
+                        {renderCatalogCartControl(srv, 'service', inCart)}
                       </div>
                     </div>
                   );
@@ -2073,15 +2139,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                           )}
                         </div>
 
-                        {inCart ? (
-                          <span className="h-[28px] px-2.5 rounded-lg bg-teal-700 text-white text-[10.5px] font-bold inline-flex items-center justify-center shrink-0 tabular-nums">
-                            {inCart.quantity} in cart
-                          </span>
-                        ) : (
-                          <span className="h-[28px] px-2.5 rounded-lg bg-white group-hover:bg-slate-50 dark:bg-white/[0.06] dark:group-hover:bg-white/[0.12] border border-slate-200/90 dark:border-white/[0.14] text-slate-700 dark:text-zinc-200 text-[10.5px] font-semibold inline-flex items-center justify-center shrink-0 transition">
-                            + Add
-                          </span>
-                        )}
+                        {renderCatalogCartControl(pkg, 'package', inCart)}
                       </div>
                     </div>
                   );
@@ -2140,15 +2198,11 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                         </span>
                       </div>
 
-                      {inCart ? (
-                        <span className="h-[28px] px-2.5 rounded-lg bg-teal-700 text-white text-[10.5px] font-bold inline-flex items-center justify-center shrink-0 tabular-nums">
-                          {inCart.quantity} in cart
-                        </span>
-                      ) : (
-                        <span className="h-[28px] px-2.5 rounded-lg bg-white group-hover:bg-slate-50 dark:bg-white/[0.06] dark:group-hover:bg-white/[0.12] border border-slate-200/90 dark:border-white/[0.14] text-slate-700 dark:text-zinc-200 text-[10.5px] font-semibold inline-flex items-center justify-center shrink-0 transition">
-                          {isOutOfStock ? 'Out' : '+ Add'}
-                        </span>
-                      )}
+                      {renderCatalogCartControl(prod, 'product', inCart, {
+                        isOutOfStock,
+                        maxStock: prod.stockLevel,
+                        compactOutLabel: true,
+                      })}
                     </div>
                   </div>
                 );
@@ -2398,7 +2452,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
             </div>
 
             {/* Cart Items List */}
-            <div className="space-y-2 max-h-[260px] overflow-y-auto pr-1">
+            <div className="space-y-2 lg:max-h-[260px] lg:overflow-y-auto lg:pr-1">
               {cartItems.length === 0 ? (
                 <div className="p-8 text-center text-xs text-slate-400 bg-slate-50/50 dark:bg-[#181920]/50 rounded-xl border border-dashed border-slate-200 dark:border-white/[0.09]">
                   <ShoppingBag className="w-6 h-6 mx-auto mb-1.5 text-slate-300 dark:text-slate-600" />
@@ -2408,9 +2462,9 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                 cartItems.map(item => (
                   <div
                     key={item.id}
-                    className="p-2.5 rounded-xl bg-slate-50/70 dark:bg-[#181920]/70 border border-slate-200/60 dark:border-white/[0.09] flex items-start justify-between gap-2"
+                    className="p-2.5 rounded-xl bg-slate-50/70 dark:bg-[#181920]/70 border border-slate-200/60 dark:border-white/[0.09] flex flex-wrap sm:flex-nowrap items-start justify-between gap-2"
                   >
-                    <div className="min-w-0 flex-1">
+                    <div className="min-w-0 flex-1 basis-[180px]">
                       <div className="flex items-center gap-1.5">
                         {item.itemType === 'package' ? (
                           <Gift className="w-3 h-3 text-amber-600 shrink-0" />
@@ -2633,7 +2687,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
               <span className="text-[11px] font-semibold text-slate-500 block">
                 Payment Method
               </span>
-              <div className="grid grid-cols-3 min-[380px]:grid-cols-5 gap-1.5 sm:gap-1">
+              <div className="grid grid-cols-3 sm:grid-cols-5 gap-2 sm:gap-1">
                 {(['upi', 'cash', 'card', 'wallet', 'split'] as const).map(m => (
                   <button
                     key={m}
@@ -2687,7 +2741,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
 
               {/* Split Payment Auto-Balancing Inputs */}
               {paymentMethod === 'split' && (
-                <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-[#181920]/75 border border-slate-200/80 dark:border-white/[0.09] grid grid-cols-1 min-[340px]:grid-cols-2 gap-2 text-xs">
+                <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-[#181920]/75 border border-slate-200/80 dark:border-white/[0.09] grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
                   <div>
                     <label className="block text-[10.5px] font-medium text-slate-500 dark:text-slate-400 mb-1">
                       Cash (₹)
@@ -2764,7 +2818,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
 
       {/* Floating Sticky Bottom Cart Action Bar on Mobile */}
       {mobilePosTab === 'catalog' && totalCartQuantity > 0 && (
-        <div className="@[820px]/pos:hidden [@media(horizontal-viewport-segments:2)]:hidden mobile-keyboard-hide sticky bottom-[calc(4.75rem+env(safe-area-inset-bottom))] md:bottom-3 z-20 mx-auto w-full px-1 animate-in slide-in-from-bottom-2 duration-200">
+        <div className="@[820px]/pos:hidden [@media(horizontal-viewport-segments:2)]:hidden mobile-keyboard-hide sticky bottom-[calc(5.5rem+env(safe-area-inset-bottom))] lg:bottom-3 z-20 mx-auto w-full px-1 animate-in slide-in-from-bottom-2 duration-200">
           <button
             type="button"
             onClick={() => setMobilePosTab('cart')}
@@ -3066,7 +3120,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
               </div>
 
               {/* Visible Borderless Footer Actions: WhatsApp, Print A4 & Thermal Slip */}
-              <div className="px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 space-y-2 shrink-0 !bg-transparent !border-t-0">
+              <div className="px-4 pb-3 sm:pb-4 lg:pb-2.5 pt-2 space-y-2 shrink-0 !bg-transparent !border-t-0">
                 <button
                   type="button"
                   onClick={handleSendWhatsAppReceipt}

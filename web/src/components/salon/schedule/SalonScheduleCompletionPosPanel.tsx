@@ -846,7 +846,7 @@ export const SalonScheduleCompletionPosPanel: React.FC<SalonScheduleCompletionPo
             <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300">
               Payment Method
             </label>
-            <div className="grid grid-cols-3 sm:grid-cols-5 gap-1.5 sm:gap-1">
+            <div className="grid grid-cols-3 sm:grid-cols-5 gap-2 sm:gap-1">
               {(['upi', 'cash', 'card', 'wallet', 'split'] as const).map((m) => (
                 <button
                   key={m}
@@ -858,13 +858,13 @@ export const SalonScheduleCompletionPosPanel: React.FC<SalonScheduleCompletionPo
                       setSplitOnline(Math.max(0, Math.round((grandTotal - Math.round(grandTotal / 2)) * 100) / 100));
                     }
                   }}
-                  className={`min-h-[44px] lg:min-h-0 lg:h-8 rounded-xl text-[11px] font-bold capitalize transition cursor-pointer ${
+                  className={`min-h-[44px] lg:min-h-0 lg:h-8 rounded-xl text-[11px] font-bold transition cursor-pointer ${
                     paymentMethod === m
                       ? 'bg-teal-700 text-white shadow-2xs dark:bg-teal-600'
                       : 'bg-white/80 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 text-slate-700 dark:text-slate-300 hover:bg-white'
                   }`}
                 >
-                  {m}
+                  {m === 'upi' ? 'UPI' : m.charAt(0).toUpperCase() + m.slice(1)}
                 </button>
               ))}
             </div>
@@ -1012,7 +1012,7 @@ export const SalonScheduleCompletionPosPanel: React.FC<SalonScheduleCompletionPo
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 min-[320px]:grid-cols-2 gap-1.5 pt-1">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-1">
                 <button
                   type="button"
                   onClick={handleSendReceiptWhatsApp}
@@ -1058,7 +1058,7 @@ export const SalonScheduleCompletionPosPanel: React.FC<SalonScheduleCompletionPo
                   ₹{Number(generatedInvoice.totalAmount || 0).toLocaleString('en-IN')}
                 </span>
               </div>
-              <div className="grid grid-cols-1 min-[320px]:grid-cols-2 gap-1.5 pt-1">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-1">
                 <button
                   type="button"
                   onClick={handleSendReceiptWhatsApp}

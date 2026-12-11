@@ -942,7 +942,7 @@ export function buildSalonStaffFormBlocks(params: {
     {
       id: 'staff-p4-statutory-tax',
       content: (
-        <div className="grid grid-cols-1 min-[340px]:grid-cols-2 sm:grid-cols-4 gap-2 items-end">
+        <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 items-end">
           <div>
             <label className="block text-[10.5px] font-bold text-slate-700 dark:text-slate-300 mb-1">
               Prof. Tax (₹)

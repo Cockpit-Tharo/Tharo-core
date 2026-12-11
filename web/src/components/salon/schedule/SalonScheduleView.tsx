@@ -553,6 +553,14 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
   });
   const [knownClients, setKnownClients] = useState<Array<{ id: string; name: string; phone: string }>>([]);
   const [activeClientSuggestField, setActiveClientSuggestField] = useState<'dispatch' | 'booking' | null>(null);
+  const dispatchClientInputRef = useRef<HTMLInputElement>(null);
+  const bookingClientInputRef = useRef<HTMLInputElement>(null);
+  const [clientSuggestCoords, setClientSuggestCoords] = useState<{
+    top: number;
+    left: number;
+    width: number;
+    maxHeight: number;
+  } | null>(null);
 
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [noticeToast, setNoticeToast] = useState<{
@@ -1223,17 +1231,23 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     }
   }, []);
 
+  const stylistsRef = useRef(stylists);
+  useEffect(() => {
+    stylistsRef.current = stylists;
+  }, [stylists]);
+
   const fetchServicesCatalog = useCallback(async () => {
     try {
       const res = await apiClient<{ success?: boolean; services?: SalonService[] }>('/api/salon/services');
       if (res?.services && res.services.length > 0) {
         setServicesRecords(res.services);
+        const defaultStylistName = stylistsRef.current[0]?.name || 'Rahul M.';
         const mapped = res.services.map((s) => ({
           id: s._id || s.name,
           name: s.name,
           price: Number(s.price) || 0,
           durationMinutes: Number(s.durationMinutes) || 45,
-          recommendedStylist: stylists[0]?.name || 'Rahul M.',
+          recommendedStylist: defaultStylistName,
           category: s.category || 'Haircuts & Styling',
         }));
         setLiveServices(mapped);
@@ -1241,7 +1255,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     } catch {
       // Fallback retains default catalog
     }
-  }, [stylists]);
+  }, []);
 
   const fetchProductsCatalog = useCallback(async () => {
     try {
@@ -1343,6 +1357,17 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     ]);
   };
 
+  const salonDataSyncHandlersRef = useRef({
+    fetchAppointments,
+    fetchScheduleSettings,
+  });
+  useEffect(() => {
+    salonDataSyncHandlersRef.current = {
+      fetchAppointments,
+      fetchScheduleSettings,
+    };
+  }, [fetchAppointments, fetchScheduleSettings]);
+
   useEffect(() => {
     let active = true;
     Promise.resolve().then(() => {
@@ -1357,12 +1382,12 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
       void fetchProductsCatalog();
     };
     const onSalonDataUpdated = () => {
-      void fetchAppointments();
+      void salonDataSyncHandlersRef.current.fetchAppointments();
       void fetchStylists();
       void fetchServicesCatalog();
       void fetchProductsCatalog();
       void fetchKnownClients();
-      void fetchScheduleSettings();
+      void salonDataSyncHandlersRef.current.fetchScheduleSettings();
     };
     window.addEventListener('salon-staff-updated', onStaffUpdated);
     window.addEventListener('salon-inventory-updated', onInventoryUpdated);
@@ -1376,10 +1401,8 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
       window.removeEventListener('focus', onStaffUpdated);
     };
   }, [
-    fetchAppointments,
     fetchKnownClients,
     fetchProductsCatalog,
-    fetchScheduleSettings,
     fetchServicesCatalog,
     fetchStylists,
   ]);
@@ -2535,14 +2558,58 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     );
   };
 
+  useEffect(() => {
+    if (!activeClientSuggestField || typeof window === 'undefined') {
+      setClientSuggestCoords(null);
+      return;
+    }
+    const syncSuggestCoords = () => {
+      const el =
+        activeClientSuggestField === 'dispatch'
+          ? dispatchClientInputRef.current
+          : bookingClientInputRef.current;
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      const vv = window.visualViewport;
+      const vw = vv?.width || window.innerWidth;
+      const vh = vv?.height || window.innerHeight;
+      const vLeft = vv?.offsetLeft || 0;
+      const vTop = vv?.offsetTop || 0;
+      const width = Math.min(Math.max(r.width, 210), vw - 24);
+      const left = Math.max(vLeft + 12, Math.min(r.left, vLeft + vw - width - 12));
+      const spaceBelow = vTop + vh - r.bottom - 12;
+      const spaceAbove = r.top - (vTop + 12);
+      const openAbove = spaceBelow < 150 && spaceAbove > spaceBelow;
+      const maxHeight = Math.max(110, Math.min(188, openAbove ? spaceAbove : spaceBelow));
+      const top = openAbove ? Math.max(vTop + 12, r.top - maxHeight - 4) : r.bottom + 4;
+      setClientSuggestCoords({
+        top: Math.round(top),
+        left: Math.round(left),
+        width: Math.round(width),
+        maxHeight: Math.round(maxHeight),
+      });
+    };
+    syncSuggestCoords();
+    window.addEventListener('resize', syncSuggestCoords);
+    window.addEventListener('scroll', syncSuggestCoords, true);
+    window.visualViewport?.addEventListener('resize', syncSuggestCoords);
+    window.visualViewport?.addEventListener('scroll', syncSuggestCoords);
+    return () => {
+      window.removeEventListener('resize', syncSuggestCoords);
+      window.removeEventListener('scroll', syncSuggestCoords, true);
+      window.visualViewport?.removeEventListener('resize', syncSuggestCoords);
+      window.visualViewport?.removeEventListener('scroll', syncSuggestCoords);
+    };
+  }, [activeClientSuggestField, quickClientName, bookingForm.clientName]);
+
   // Unified Side Inspector Panel Content (shared by Desktop Right Split Drawer & Mobile Sheet)
   const renderActivePanelContent = () => {
     const headerCloseBtnClass =
-      'tahoe-touch-target relative w-9 h-9 md:w-7 md:h-7 flex items-center justify-center rounded-xl text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white hover:bg-white/70 dark:hover:bg-white/[0.08] transition cursor-pointer shrink-0';
+      'tahoe-touch-target relative w-9 h-9 lg:w-7 lg:h-7 flex items-center justify-center rounded-xl text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white hover:bg-white/70 dark:hover:bg-white/[0.08] transition cursor-pointer shrink-0';
     const fieldClass =
-      'w-full h-10 md:h-8 px-3 md:px-2.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] text-base md:text-xs text-slate-900 dark:text-white placeholder:text-slate-400 shadow-[0_1px_2px_rgba(15,23,42,0.03)] focus:outline-none focus:ring-1 focus:ring-slate-300 dark:focus:ring-white/20 transition-colors';
+      'w-full h-11 lg:h-8 px-3 lg:px-2.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] text-base lg:text-xs text-slate-900 dark:text-white placeholder:text-slate-400 shadow-[0_1px_2px_rgba(15,23,42,0.03)] focus:outline-none focus:ring-1 focus:ring-slate-300 dark:focus:ring-white/20 transition-colors';
     const selectClass =
-      'w-full h-10 md:h-8 px-3 md:px-2.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 hover:bg-white/95 focus:bg-white dark:bg-white/[0.06] dark:hover:bg-white/[0.1] text-base md:text-xs text-slate-900 dark:text-white shadow-[0_1px_2px_rgba(15,23,42,0.03)] focus:outline-none focus:ring-1 focus:ring-slate-300 dark:focus:ring-white/20 cursor-pointer transition-colors';
+      'w-full h-11 lg:h-8 px-3 lg:px-2.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 hover:bg-white/95 focus:bg-white dark:bg-white/[0.06] dark:hover:bg-white/[0.1] text-base lg:text-xs text-slate-900 dark:text-white shadow-[0_1px_2px_rgba(15,23,42,0.03)] focus:outline-none focus:ring-1 focus:ring-slate-300 dark:focus:ring-white/20 cursor-pointer transition-colors';
     const bookingDateHoliday = isDateHoliday(bookingForm.date);
 
     const renderClientSuggestions = (
@@ -2550,14 +2617,22 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
       query: string,
       onSelect: (client: { name: string; phone: string }) => void
     ) => {
-      if (activeClientSuggestField !== field) return null;
+      if (activeClientSuggestField !== field || !clientSuggestCoords || typeof document === 'undefined') return null;
       const matches = getMatchingClients(query);
       if (matches.length === 0) return null;
-      return (
+      return createPortal(
         <div
           role="listbox"
           aria-label="Existing clients"
-          className={`absolute left-0 top-full mt-1 z-30 w-full max-w-full rounded-2xl ${TAHOE_GLASS_MENU_SURFACE} p-1.5 space-y-0.5 select-none animate-in fade-in zoom-in-95 duration-100`}
+          data-tahoe-popover-child="true"
+          style={{
+            position: 'fixed',
+            top: clientSuggestCoords.top,
+            left: clientSuggestCoords.left,
+            width: clientSuggestCoords.width,
+            maxHeight: clientSuggestCoords.maxHeight,
+          }}
+          className={`z-[140] overflow-y-auto overscroll-contain rounded-2xl ${TAHOE_GLASS_MENU_SURFACE} p-1.5 space-y-0.5 shadow-xl select-none animate-in fade-in zoom-in-95 duration-100`}
         >
           {matches.map((client) => {
             const clientTier = resolveClientMembershipTier(clientsRecords, {
@@ -2571,11 +2646,12 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                 role="option"
                 aria-selected={false}
                 onMouseDown={(e) => e.preventDefault()}
+                onPointerDown={(e) => e.preventDefault()}
                 onClick={() => {
                   onSelect(client);
                   setActiveClientSuggestField(null);
                 }}
-                className="group w-full px-2.5 py-1.5 rounded-xl flex flex-col items-start gap-0.5 text-left text-xs text-slate-900 dark:text-white hover:bg-[#80ef80] hover:text-slate-950 dark:hover:bg-[#80ef80] dark:hover:text-slate-950 transition-colors cursor-pointer"
+                className="group w-full min-h-[40px] lg:min-h-0 px-2.5 py-1.5 rounded-xl flex flex-col items-start justify-center gap-0.5 text-left text-xs text-slate-900 dark:text-white hover:bg-[#80ef80] hover:text-slate-950 dark:hover:bg-[#80ef80] dark:hover:text-slate-950 transition-colors cursor-pointer"
               >
                 <span className="max-w-full truncate">
                   <SalonClientTierName name={client.name} tier={clientTier} variant="compact" className="truncate !whitespace-nowrap" />
@@ -2588,7 +2664,8 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
               </button>
             );
           })}
-        </div>
+        </div>,
+        document.body
       );
     };
 
@@ -2630,12 +2707,13 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
               {
                 id: 'dispatch-client',
                 content: (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
                     <div className="relative">
-                      <label className="text-xs md:text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+                      <label className="text-xs lg:text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
                         Client Name
                       </label>
                       <input
+                        ref={dispatchClientInputRef}
                         type="text"
                         placeholder="e.g. Priya Sharma"
                         value={quickClientName}
@@ -2799,12 +2877,13 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
         {
           id: 'booking-client',
           content: (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div className="relative">
-                <label className="text-xs md:text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+                <label className="text-xs lg:text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
                   Client Name *
                 </label>
                 <input
+                  ref={bookingClientInputRef}
                   type="text"
                   required
                   placeholder="Priya Sharma"
@@ -2847,7 +2926,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
           content: (
             <div>
               <div className="flex items-center justify-between mb-1 gap-1">
-                <label className="text-xs md:text-[11px] font-semibold text-slate-700 dark:text-slate-300 truncate">
+                <label className="text-xs md:text-[11px] font-semibold text-slate-700 dark:text-slate-300 lg:truncate">
                   Services *
                 </label>
                 <span className="text-[11px] md:text-[10.5px] text-slate-500 dark:text-slate-400 shrink-0 tabular-nums">
@@ -2916,7 +2995,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
           id: 'booking-stylist',
           content: (
             <div>
-              <label className="text-xs md:text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1 truncate">
+              <label className="text-xs md:text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1 lg:truncate">
                 Stylist *
               </label>
               <SalonSelect
@@ -3540,7 +3619,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
             <>
               <div
                 data-testid="appointment-overview-body"
-                className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none px-4 py-1"
+                className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none px-4 pt-1 pb-3 lg:py-1"
               >
                 <SalonInspectorOverviewCard title="Appointment Overview">
                   <SalonInspectorKvRow
@@ -3649,7 +3728,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                   </button>
                 )}
 
-                <div className="grid grid-flow-col auto-cols-fr gap-1.5">
+                <div className="grid grid-flow-col auto-cols-fr gap-2 lg:gap-1.5">
                   {onNavigateToChats && (
                     <button
                       type="button"
@@ -4200,10 +4279,11 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                   label="Live Chair Flow"
                   value={selectedDayHoliday ? 0 : selectedDayPulse.inChair}
                   tone={selectedDayPulse.unbilledCompleted > 0 ? 'amber' : 'purple'}
+                  badgeTone={selectedDayPulse.unbilledCompleted > 0 ? 'amber' : 'mint'}
                   badge={
                     selectedDayPulse.unbilledCompleted > 0
                       ? `${selectedDayPulse.unbilledCompleted} unbilled`
-                      : `${selectedDayPulse.checkedIn} lobby`
+                      : 'All billed'
                   }
                   subtext={
                     selectedDayHoliday
@@ -4578,6 +4658,20 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                       isActive: activeSidePanel === 'dispatch',
                     },
                     {
+                      id: 'manage-holidays',
+                      label:
+                        activeSidePanel === 'holidays'
+                          ? 'Close Holidays & Offs'
+                          : 'Working Days & Holidays',
+                      title:
+                        activeSidePanel === 'holidays'
+                          ? 'Close Holidays & Offs'
+                          : 'Working Days & Holidays',
+                      icon: <CalendarOff className="w-4 h-4 shrink-0" />,
+                      onClick: () => openHolidayPanel(),
+                      isActive: activeSidePanel === 'holidays',
+                    },
+                    {
                       id: 'refresh-schedule',
                       label: 'Refresh Schedule & Staff',
                       title: 'Refresh Schedule & Staff',
@@ -4631,7 +4725,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                     {calendarScale === 'day' && (
                       <>
                         {/* 1A. DESKTOP DAY VIEW (Stylist Matrix Columns with Sticky Headers & Clean Empty Slots) */}
-                        <div className="hidden md:flex flex-col overflow-auto overscroll-x-contain max-h-[72vh] lg:max-h-none lg:flex-1 lg:min-h-0 scrollbar-none w-full min-w-0">
+                        <div className="hidden lg:flex flex-col overflow-auto overscroll-x-contain max-h-[72vh] lg:max-h-none lg:flex-1 lg:min-h-0 scrollbar-none w-full min-w-0">
                           {/* Desktop Holiday / Half-Day Alert Banner */}
                           {selectedDayClosure && selectedDayIso >= todayIso && (
                             <div className="m-3 p-3 rounded-2xl border border-slate-200 dark:border-white/[0.09] bg-slate-50/95 dark:bg-[#181920]/95 flex flex-wrap items-center justify-between gap-3 shadow-2xs">
@@ -5055,7 +5149,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                         </div>
 
                         {/* 1B. MOBILE DAY VIEW (Zero Horizontal Sliding - Clean Vertical Timeline) */}
-                        <div className="md:hidden p-3 space-y-2.5">
+                        <div className="lg:hidden p-3 space-y-2.5">
                           {/* Mobile Holiday / Half-Day Alert Banner */}
                           {selectedDayClosure && selectedDayIso >= todayIso && (
                             <div className="p-2.5 rounded-xl border border-slate-200 dark:border-white/[0.09] bg-slate-50 dark:bg-[#181920]/95 flex flex-wrap items-center justify-between gap-2 text-xs shadow-2xs">
@@ -5172,7 +5266,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                                   ariaLabel={`Availability for ${targetStylist.name}`}
                                   equalWidth
                                   compact={false}
-                                  className="w-full min-[420px]:w-auto max-w-full shrink-0"
+                                  className="w-full sm:w-auto max-w-full shrink-0"
                                   buttonClassName="h-[30px] px-1.5 min-[340px]:px-2.5 text-[10.5px] tahoe-touch-target"
                                   value={currSt}
                                   onChange={(nextStatus) => {
@@ -5289,7 +5383,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                     {calendarScale === 'week' && (
                       <>
                         {/* 2A. DESKTOP WEEK VIEW (Google Calendar 7-Day Proportional 15-min Time-Grid) */}
-                        <div className="hidden md:flex md:flex-col overflow-auto overscroll-x-contain max-h-[72vh] lg:max-h-none lg:flex-1 lg:min-h-0 scrollbar-none w-full min-w-0">
+                        <div className="hidden lg:flex lg:flex-col overflow-auto overscroll-x-contain max-h-[72vh] lg:max-h-none lg:flex-1 lg:min-h-0 scrollbar-none w-full min-w-0">
                           <div className="min-w-[680px] lg:min-w-[860px] w-full">
                             <div
                               style={{ gridTemplateColumns: '68px repeat(7, minmax(0, 1fr))' }}
@@ -5590,7 +5684,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                         </div>
 
                         {/* 2B. MOBILE WEEK VIEW (7-Day Strip + Vertical Agenda - ZERO SLIDING) */}
-                        <div className="md:hidden p-3 space-y-3">
+                        <div className="lg:hidden p-3 space-y-3">
                           {/* 7-Day Horizontal Date Ribbon */}
                           <div className="grid grid-cols-7 gap-0.5 min-[360px]:gap-1 bg-slate-100 dark:bg-[#181920] p-1.5 rounded-2xl border border-slate-200/80 dark:border-white/[0.09]">
                             {weekDays.map((dayDate, idx) => {
@@ -5696,7 +5790,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                     {calendarScale === 'month' && (
                       <>
                         {/* 3A. DESKTOP FULL MONTH CALENDAR (Contained Tahoe Grid + "+N more" Popover) */}
-                        <div className="hidden md:flex md:flex-col flex-1 min-h-0 overflow-hidden">
+                        <div className="hidden lg:flex lg:flex-col flex-1 min-h-0 overflow-hidden">
                           <CalendarMonthGrid<SalonAppointment>
                             days={monthCalendarGridItems}
                             getId={getScheduleApptId}
@@ -5719,7 +5813,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                         </div>
 
                         {/* 3B. MOBILE MONTH VIEW (Compact Calendar + Day Agenda List - ZERO SLIDING) */}
-                        <div className="md:hidden p-3 space-y-3">
+                        <div className="lg:hidden p-3 space-y-3">
                           {/* 7-Col Compact Header */}
                           <div className="grid grid-cols-7 gap-0.5 min-[360px]:gap-1 px-1.5 text-center py-1 text-[9.5px] min-[360px]:text-[10px] font-bold text-slate-500">
                             <div>Mon</div>
@@ -5837,7 +5931,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
               <div className="h-fit max-h-full lg:min-h-0 flex flex-col salon-tahoe-table-shell rounded-2xl overflow-hidden">
 
                 {/* Desktop Table */}
-                <div className="hidden md:block overflow-x-auto overscroll-x-contain flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+                <div className="hidden lg:block overflow-x-auto overscroll-x-contain flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
                   <table className="w-full text-left text-xs border-collapse">
                     <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
                       <tr className="bg-slate-50/70 dark:bg-[#16171e]/80 border-b border-slate-100 dark:border-white/[0.08] text-[11px] text-slate-500 dark:text-zinc-400 font-semibold">

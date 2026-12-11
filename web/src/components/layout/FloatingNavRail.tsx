@@ -325,24 +325,39 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
     }
   }, [isMobileOpen]);
 
-  // Swipe-to-close gesture for mobile drawer
+  // Swipe-to-close gesture for mobile drawer (horizontal predominance avoids accidental dismiss on vertical scroll)
   const touchStartX = useRef<number | null>(null);
+  const touchStartY = useRef<number | null>(null);
   const touchCurrentX = useRef<number | null>(null);
+  const touchCurrentY = useRef<number | null>(null);
 
   const handleTouchStart = (e: React.TouchEvent) => {
     touchStartX.current = e.touches[0].clientX;
+    touchStartY.current = e.touches[0].clientY;
+    touchCurrentX.current = e.touches[0].clientX;
+    touchCurrentY.current = e.touches[0].clientY;
   };
   const handleTouchMove = (e: React.TouchEvent) => {
     touchCurrentX.current = e.touches[0].clientX;
+    touchCurrentY.current = e.touches[0].clientY;
   };
   const handleTouchEnd = () => {
-    if (touchStartX.current !== null && touchCurrentX.current !== null) {
-      if (touchCurrentX.current - touchStartX.current < -45) {
+    if (
+      touchStartX.current !== null &&
+      touchCurrentX.current !== null &&
+      touchStartY.current !== null &&
+      touchCurrentY.current !== null
+    ) {
+      const dx = touchCurrentX.current - touchStartX.current;
+      const dy = touchCurrentY.current - touchStartY.current;
+      if (dx < -48 && Math.abs(dx) > Math.abs(dy) * 1.2) {
         onCloseMobile();
       }
     }
     touchStartX.current = null;
+    touchStartY.current = null;
     touchCurrentX.current = null;
+    touchCurrentY.current = null;
   };
 
   const handlePageClick = (pageId: string) => {
@@ -458,7 +473,7 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
           <span
             className={`w-5 h-5 flex items-center justify-center shrink-0 transition-colors ${
               isActive
-                ? 'text-slate-950'
+                ? 'text-current'
                 : 'text-slate-500 dark:text-zinc-400 group-hover:text-slate-950 dark:group-hover:text-zinc-100'
             }`}
           >
@@ -475,7 +490,7 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
                   <div
                     className={`text-[0.6875rem] leading-tight whitespace-normal break-words ${
                       isActive
-                        ? 'text-slate-900/80'
+                        ? 'opacity-80'
                         : 'text-slate-500 dark:text-zinc-400'
                     }`}
                   >
@@ -489,7 +504,7 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
                     page.badge === 'Active'
                       ? 'salon-active-shimmer'
                       : isActive
-                      ? 'text-slate-900/80'
+                      ? 'opacity-80'
                       : 'text-slate-500 dark:text-zinc-400'
                   }`}
                 >
@@ -531,7 +546,7 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
           <span
             className={
               isActive
-                ? 'text-slate-950'
+                ? 'text-current'
                 : 'text-slate-500 dark:text-zinc-400 group-hover:text-slate-950 dark:group-hover:text-zinc-100'
             }
           >
@@ -545,7 +560,7 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
               page.badge === 'Active'
                 ? 'salon-active-shimmer'
                 : isActive
-                ? 'text-slate-900/80'
+                ? 'opacity-80'
                 : 'text-slate-500 dark:text-zinc-400'
             }`}
           >
@@ -736,7 +751,7 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
         onTouchStart={handleTouchStart}
         onTouchMove={handleTouchMove}
         onTouchEnd={handleTouchEnd}
-        className={`lg:hidden fixed inset-y-2 left-2 w-[min(320px,calc(100vw-1rem))] bg-white/95 dark:bg-[#121216]/95 backdrop-blur-2xl border border-slate-200/80 dark:border-white/10 rounded-2xl text-slate-900 dark:text-zinc-100 flex flex-col shadow-2xl z-50 overflow-hidden transition-transform duration-250 ease-out ${
+        className={`lg:hidden fixed top-[max(0.5rem,env(safe-area-inset-top))] bottom-[max(0.5rem,env(safe-area-inset-bottom),var(--keyboard-inset,0px))] left-[max(0.5rem,env(safe-area-inset-left))] w-[min(320px,calc(100vw-1rem))] bg-white/95 dark:bg-[#121216]/95 backdrop-blur-2xl border border-slate-200/80 dark:border-white/10 rounded-2xl text-slate-900 dark:text-zinc-100 flex flex-col shadow-2xl z-[125] overflow-hidden transition-transform duration-250 ease-out ${
           isMobileOpen ? 'translate-x-0 pointer-events-auto' : '-translate-x-[112%] pointer-events-none'
         } motion-reduce:transition-none`}
         role="dialog"
@@ -796,219 +811,69 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
               : currentPages.map(renderMobileNavItem)}
           </div>
 
-          {/* Switch OS Verticals (Moved to Settings on desktop; accessible cleanly here on mobile, hidden when locked to weds.* host) */}
-          {!isWeddingHostLocked && (
-          <div className="pt-2 border-t border-slate-200/70 dark:border-white/8 space-y-1.5">
-            <button
-              type="button"
-              onClick={() => setIsMobileSwitcherOpen((prev) => !prev)}
-              className="w-full flex items-center justify-between px-2.5 py-2 rounded-xl bg-slate-100/80 dark:bg-white/5 text-slate-800 dark:text-zinc-200 font-medium cursor-pointer"
-            >
-              <span>Switch Operating System ({activeOSMeta.shortName})</span>
-              <ChevronsUpDown className="w-3.5 h-3.5 text-slate-400" />
-            </button>
-
-            {isMobileSwitcherOpen && (
-              <div className="p-2 rounded-xl bg-slate-50 dark:bg-white/4 border border-slate-200/70 dark:border-white/8 space-y-1.5">
-                <div className="relative">
-                  <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
-                  <input
-                    ref={mobileSearchInputRef}
-                    type="text"
-                    value={mobileSearchQuery}
-                    onChange={(e) => setMobileSearchQuery(e.target.value)}
-                    placeholder="Filter OS..."
-                    className="w-full pl-8 pr-2.5 py-1.5 rounded-lg bg-white dark:bg-[#18181d] border border-slate-200 dark:border-white/10 text-xs focus:outline-none"
-                  />
-                </div>
-                {filteredMobileOS.map((os) => (
-                  <button
-                    key={os.id}
-                    type="button"
-                    onClick={() => {
-                      handleSelectVertical(os);
-                      onCloseMobile();
-                    }}
-                    className={`w-full flex items-center justify-between p-2 rounded-lg text-left ${
-                      activeVertical === os.id
-                        ? 'bg-slate-900/7 dark:bg-white/10 font-semibold'
-                        : 'hover:bg-slate-100 dark:hover:bg-white/5'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2">
-                      <span className={os.accentText}>{os.icon('w-3.5 h-3.5')}</span>
-                      <span className="text-xs">{os.name}</span>
-                    </div>
-                    {activeVertical === os.id && <Check className="w-3.5 h-3.5 text-emerald-500" />}
-                  </button>
-                ))}
-                <div className="pt-1.5 mt-1 border-t border-slate-200/70 dark:border-white/8">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onCloseMobile();
-                      if (typeof window !== 'undefined') {
-                        window.location.href = '/hq';
-                      }
-                    }}
-                    className="w-full flex items-center justify-between p-2 rounded-lg text-left hover:bg-slate-100 dark:hover:bg-white/5"
-                  >
-                    <div className="flex items-center gap-2">
-                      <ShieldCheck className="w-3.5 h-3.5 text-slate-900 dark:text-white" />
-                      <span className="text-xs font-semibold">Owner HQ</span>
-                    </div>
-                    <ArrowRight className="w-3.5 h-3.5 text-slate-400" />
-                  </button>
+          {process.env.NODE_ENV !== 'production' && (
+            <div className="pt-2 border-t border-slate-200/70 dark:border-white/8 space-y-1">
+              <div className="px-2.5 py-1.5 flex items-center justify-between text-[11px] text-slate-500 dark:text-zinc-400">
+                <span>Demo Plan: {demoPlan}</span>
+                <div className="flex gap-1">
+                  {(['BASIC', 'PRO', 'ULTRA'] as DemoPlanTier[]).map((p) => (
+                    <button
+                      key={p}
+                      type="button"
+                      onClick={() => setDemoPlan(p)}
+                      className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                        demoPlan === p
+                          ? 'bg-[#008069] text-white'
+                          : 'bg-slate-100 dark:bg-white/8'
+                      }`}
+                    >
+                      {p}
+                    </button>
+                  ))}
                 </div>
               </div>
-            )}
-          </div>
+
+              {selectedBranchId && (
+                <div className="px-2.5 py-1 flex items-center justify-between text-[11px] text-slate-500 dark:text-zinc-400">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const nextIdx = (DEMO_PERSONAS.findIndex((x) => x.id === selectedPersona.id) + 1) % DEMO_PERSONAS.length;
+                      setSelectedPersona(DEMO_PERSONAS[nextIdx]);
+                    }}
+                    className="underline cursor-pointer"
+                  >
+                    Persona: {selectedPersona.role}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void onSeedDemo();
+                      onCloseMobile();
+                    }}
+                    disabled={isLoadingDemo}
+                    className="underline text-[#008069] dark:text-emerald-400 cursor-pointer"
+                  >
+                    {isLoadingDemo ? 'Seeding...' : 'Seed Demo'}
+                  </button>
+                </div>
+              )}
+            </div>
           )}
-
-          {/* Mobile Quick System Controls */}
-          <div className="pt-2 border-t border-slate-200/70 dark:border-white/8 space-y-1">
-            <button
-              type="button"
-              onClick={() => {
-                onOpenProfile?.();
-                onCloseMobile();
-              }}
-              className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-white/5 text-left"
-            >
-              <User className="w-4 h-4 text-slate-500 dark:text-zinc-400" />
-              <span className="text-[13px] font-medium">Profile</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                onOpenSettings?.({ focusSearch: true });
-                onCloseMobile();
-              }}
-              className="w-full flex items-center gap-2.5 px-2.5 py-2.5 rounded-xl hover:bg-slate-100 dark:hover:bg-white/5 text-left"
-            >
-              <Search className="w-4 h-4 text-[#0f766e] dark:text-teal-400" />
-              <span className="text-[13px] font-medium">Search Settings</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                onOpenSettings?.();
-                onCloseMobile();
-              }}
-              className="w-full flex items-center justify-between px-2.5 py-2.5 rounded-xl hover:bg-slate-100 dark:hover:bg-white/5 text-left"
-            >
-              <span className="flex items-center gap-2.5">
-                <Settings className="w-4 h-4 text-slate-500 dark:text-zinc-400" />
-                <span className="text-[13px] font-medium">Settings</span>
-              </span>
-              <span className="text-xs text-slate-500 dark:text-zinc-400 tabular-nums">
-                {branches.length} {branches.length === 1 ? 'location' : 'locations'}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setLanguage(language === 'en' ? 'hi' : 'en')}
-              className="w-full flex items-center justify-between px-2.5 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-white/5 text-left"
-            >
-              <div className="flex items-center gap-2.5">
-                <Globe className="w-4 h-4 text-slate-500 dark:text-zinc-400" />
-                <span className="text-[13px] font-medium">Language</span>
-              </div>
-              <span className="text-xs text-slate-500 dark:text-zinc-400">
-                {language === 'hi' ? 'हिन्दी' : 'English'}
-              </span>
-            </button>
-
-            {canViewAuditLogs && (
-              <button
-                type="button"
-                onClick={() => {
-                  onOpenSystemLogs?.();
-                  onCloseMobile();
-                }}
-                className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-white/5 text-left"
-              >
-                <Terminal className="w-4 h-4 text-slate-500 dark:text-zinc-400" />
-                <span className="text-[13px] font-medium">Audit & System Logs</span>
-              </button>
-            )}
-
-            {process.env.NODE_ENV !== 'production' && (
-              <>
-                <div className="px-2.5 py-1.5 flex items-center justify-between text-[11px] text-slate-500 dark:text-zinc-400">
-                  <span>Demo Plan: {demoPlan}</span>
-                  <div className="flex gap-1">
-                    {(['BASIC', 'PRO', 'ULTRA'] as DemoPlanTier[]).map((p) => (
-                      <button
-                        key={p}
-                        type="button"
-                        onClick={() => setDemoPlan(p)}
-                        className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${
-                          demoPlan === p
-                            ? 'bg-[#008069] text-white'
-                            : 'bg-slate-100 dark:bg-white/8'
-                        }`}
-                      >
-                        {p}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {selectedBranchId && (
-                  <div className="px-2.5 py-1 flex items-center justify-between text-[11px] text-slate-500 dark:text-zinc-400">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const nextIdx = (DEMO_PERSONAS.findIndex((x) => x.id === selectedPersona.id) + 1) % DEMO_PERSONAS.length;
-                        setSelectedPersona(DEMO_PERSONAS[nextIdx]);
-                      }}
-                      className="underline cursor-pointer"
-                    >
-                      Persona: {selectedPersona.role}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        void onSeedDemo();
-                        onCloseMobile();
-                      }}
-                      disabled={isLoadingDemo}
-                      className="underline text-[#008069] dark:text-emerald-400 cursor-pointer"
-                    >
-                      {isLoadingDemo ? 'Seeding...' : 'Seed Demo'}
-                    </button>
-                  </div>
-                )}
-              </>
-            )}
-          </div>
         </div>
 
-        {/* Mobile Footer: Edit Widgets + Appearance */}
-        <div className="p-2.5 border-t border-slate-200/70 dark:border-white/8 grid grid-cols-2 gap-2 shrink-0">
+        {/* Mobile Footer: Single Edit Widgets CTA (Profile, Settings, Language, Logs, Appearance live in Bottom Profile Tab) */}
+        <div className="p-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-slate-200/70 dark:border-white/8 shrink-0">
           <button
             type="button"
             onClick={() => {
               onOpenEditWidgets?.();
               onCloseMobile();
             }}
-            className="flex items-center justify-center gap-1.5 py-2 rounded-xl bg-slate-100 dark:bg-white/8 text-slate-800 dark:text-zinc-100 text-xs font-medium cursor-pointer"
+            className="w-full flex items-center justify-center gap-2 min-h-[44px] py-2 rounded-xl bg-slate-100 hover:bg-slate-200/80 dark:bg-white/8 dark:hover:bg-white/12 text-slate-800 dark:text-zinc-100 text-xs font-semibold cursor-pointer transition-colors"
           >
-            <LayoutGrid className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400" />
+            <LayoutGrid className="w-4 h-4 text-[#008069] dark:text-emerald-400 shrink-0" />
             <span>Edit Widgets</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={onToggleDarkMode}
-            className="flex items-center justify-center gap-1.5 py-2 rounded-xl bg-slate-100 dark:bg-white/8 text-slate-800 dark:text-zinc-100 text-xs font-medium cursor-pointer"
-          >
-            {isDarkMode ? <Moon className="w-3.5 h-3.5 text-blue-400" /> : <Sun className="w-3.5 h-3.5 text-amber-500" />}
-            <span>{isDarkMode ? 'Dark' : 'Light'}</span>
           </button>
         </div>
       </aside>

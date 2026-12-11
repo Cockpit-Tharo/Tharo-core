@@ -171,7 +171,7 @@ export function SalonSegmentedControl<T extends string>({
             title={opt.title ?? (typeof opt.label === 'string' ? opt.label : undefined)}
             onClick={() => onChange(opt.value)}
             onDoubleClick={opt.onDoubleClick ? () => opt.onDoubleClick?.() : undefined}
-            className={`relative z-10 [@media(pointer:coarse)]:min-h-[44px] ${hasHeightOverride ? '' : 'h-[26px]'} ${
+            className={`relative z-10 ${hasHeightOverride ? '' : 'h-[26px] [@media(pointer:coarse)]:h-[34px] [@media(pointer:coarse)]:min-h-[34px]'} ${
               equalWidth
                 ? hasPaddingOverride
                   ? 'min-w-0 overflow-hidden'

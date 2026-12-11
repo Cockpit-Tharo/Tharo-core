@@ -11,6 +11,13 @@ export const MobilePullToRefresh: React.FC<MobilePullToRefreshProps> = ({ onRefr
   const [pullDistance, setPullDistance] = useState(0);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const touchStartRef = useRef<{ y: number; isEligible: boolean } | null>(null);
+  const pullDistanceRef = useRef(0);
+  const isRefreshingRef = useRef(false);
+  const onRefreshRef = useRef(onRefresh);
+
+  useEffect(() => {
+    onRefreshRef.current = onRefresh;
+  }, [onRefresh]);
 
   useEffect(() => {
     // Only activate on mobile/touch screens
@@ -31,10 +38,30 @@ export const MobilePullToRefresh: React.FC<MobilePullToRefreshProps> = ({ onRefr
       return null;
     };
 
+    const isInsideInteractiveOrSheet = (target: HTMLElement | null): boolean => {
+      if (document.documentElement.dataset.salonSheetOpen === 'true') return true;
+      if (!target) return false;
+      return Boolean(
+        target.closest(
+          'input, textarea, select, [contenteditable="true"], [role="dialog"], [data-inspector-mode="sheet"], [data-salon-mobile-modal="true"], [data-salon-os-sheet="true"]'
+        )
+      );
+    };
+
+    const setDistance = (next: number) => {
+      if (pullDistanceRef.current === next) return;
+      pullDistanceRef.current = next;
+      setPullDistance(next);
+    };
+
     const handleTouchStart = (e: TouchEvent) => {
-      if (isRefreshing) return;
-      const target = e.target as HTMLElement;
-      const scrollParent = findScrollParent(target);
+      if (isRefreshingRef.current || e.touches.length !== 1) return;
+      const target = e.target as HTMLElement | null;
+      if (isInsideInteractiveOrSheet(target)) {
+        touchStartRef.current = null;
+        return;
+      }
+      const scrollParent = target ? findScrollParent(target) : null;
 
       // Only eligible if at the very top of scroll container (or no scroll container)
       const isAtTop = !scrollParent || scrollParent.scrollTop <= 0;
@@ -50,37 +77,43 @@ export const MobilePullToRefresh: React.FC<MobilePullToRefreshProps> = ({ onRefr
     };
 
     const handleTouchMove = (e: TouchEvent) => {
-      if (!touchStartRef.current || !touchStartRef.current.isEligible || isRefreshing) return;
+      if (!touchStartRef.current || !touchStartRef.current.isEligible || isRefreshingRef.current) return;
+      const target = e.target as HTMLElement | null;
+      if (e.touches.length !== 1 || isInsideInteractiveOrSheet(target)) {
+        touchStartRef.current = null;
+        setDistance(0);
+        return;
+      }
       const currentY = e.touches[0].clientY;
       const deltaY = currentY - touchStartRef.current.y;
 
       // Only pull down when dragging downwards from top
       if (deltaY > 10) {
-        const target = e.target as HTMLElement;
-        const scrollParent = findScrollParent(target);
+        const scrollParent = target ? findScrollParent(target) : null;
         if (scrollParent && scrollParent.scrollTop > 0) {
           // Scrolled down, cancel pull
           touchStartRef.current = null;
-          setPullDistance(0);
+          setDistance(0);
           return;
         }
 
         // Apply progressive elastic damping curve
         const damped = Math.min(Math.pow(deltaY - 10, 0.85) * 2.2, 85);
-        setPullDistance(damped);
+        setDistance(damped);
       } else if (deltaY < 0) {
-        setPullDistance(0);
+        setDistance(0);
       }
     };
 
     const handleTouchEnd = async () => {
-      if (!touchStartRef.current || isRefreshing) return;
-      const currentDistance = pullDistance;
+      if (!touchStartRef.current || isRefreshingRef.current) return;
+      const currentDistance = pullDistanceRef.current;
       touchStartRef.current = null;
 
       if (currentDistance >= 50) {
+        isRefreshingRef.current = true;
         setIsRefreshing(true);
-        setPullDistance(55);
+        setDistance(55);
 
         if (typeof navigator !== 'undefined' && navigator.vibrate) {
           try { navigator.vibrate(18); } catch {}
@@ -94,23 +127,25 @@ export const MobilePullToRefresh: React.FC<MobilePullToRefreshProps> = ({ onRefr
           }
 
           // Gentle pull: soft refresh application state
-          await Promise.resolve(onRefresh());
+          await Promise.resolve(onRefreshRef.current());
         } catch (err) {
           console.error('[PullToRefresh] Refresh failed:', err);
         } finally {
           setTimeout(() => {
+            isRefreshingRef.current = false;
             setIsRefreshing(false);
-            setPullDistance(0);
+            setDistance(0);
           }, 600);
         }
       } else {
-        setPullDistance(0);
+        setDistance(0);
       }
     };
 
     const handleTouchCancel = () => {
       touchStartRef.current = null;
-      setPullDistance(0);
+      isRefreshingRef.current = false;
+      setDistance(0);
       setIsRefreshing(false);
     };
 
@@ -125,7 +160,7 @@ export const MobilePullToRefresh: React.FC<MobilePullToRefreshProps> = ({ onRefr
       window.removeEventListener('touchend', handleTouchEnd);
       window.removeEventListener('touchcancel', handleTouchCancel);
     };
-  }, [isRefreshing, pullDistance, onRefresh]);
+  }, []);
 
   if (pullDistance === 0 && !isRefreshing) return null;
 

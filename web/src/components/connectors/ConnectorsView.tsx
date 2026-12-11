@@ -4339,7 +4339,7 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({
             {
               id: 'stripe-test-pair',
               content: (
-                <div className="grid grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <div>
                     <label htmlFor="stripe-test-amount" className={FIELD_LABEL_CLASS}>
                       Amount
@@ -4514,7 +4514,7 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({
             {
               id: 'upi-test-pair',
               content: (
-                <div className="grid grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <div>
                     <label htmlFor="upi-test-payee" className={FIELD_LABEL_CLASS}>
                       Payee Name
@@ -4695,7 +4695,7 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({
             {
               id: 'capi-pair',
               content: (
-                <div className="grid grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <div>
                     <label htmlFor="capi-event-name" className={FIELD_LABEL_CLASS}>
                       Event Name
@@ -5610,7 +5610,7 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({
       <div
         id="connectors-workspace"
         data-tahoe-tooltip-scope="true"
-        className="@container relative flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden salon-tahoe-canvas text-slate-900 dark:text-zinc-100 font-sans"
+        className="@container relative flex-1 min-h-0 min-w-0 flex flex-col overflow-y-auto overflow-x-hidden lg:overflow-hidden scrollbar-none salon-tahoe-canvas text-slate-900 dark:text-zinc-100 font-sans"
       >
         <TahoeDelegatedTooltips />
 
@@ -5636,28 +5636,29 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({
                 compact={isToolbarCompact}
                 className="shrink-0"
               >
-                <div className="flex items-center gap-2 min-w-0">
-                  <SalonSegmentedControl
-                    layoutId="connectors-category-filter"
-                    ariaLabel="Filter connectors by category"
-                    equalWidth={false}
-                    compact={isToolbarCompact}
-                    value={activeCategory}
-                    onChange={(val) => {
-                      setActiveCategory(val as CategoryFilter);
-                      setCurrentPage(1);
-                    }}
-                    options={[
-                      { value: 'all', label: 'All' },
-                      { value: 'payments', label: 'Payments' },
-                      { value: 'marketing', label: 'Marketing & CAPI' },
-                      { value: 'voice', label: 'Telephony' },
-                      { value: 'ecosystem', label: 'Ecosystem' },
-                    ]}
-                  />
-                </div>
+                <div className="flex items-center gap-2 min-w-0 flex-1">
+                  <div className="shrink-0 max-w-full">
+                    <SalonSegmentedControl
+                      layoutId="connectors-category-filter"
+                      ariaLabel="Filter connectors by category"
+                      equalWidth={false}
+                      compact={isToolbarCompact}
+                      buttonClassName="whitespace-nowrap"
+                      value={activeCategory}
+                      onChange={(val) => {
+                        setActiveCategory(val as CategoryFilter);
+                        setCurrentPage(1);
+                      }}
+                      options={[
+                        { value: 'all', label: 'All' },
+                        { value: 'payments', label: 'Payments' },
+                        { value: 'marketing', label: 'Marketing & CAPI' },
+                        { value: 'voice', label: 'Telephony' },
+                        { value: 'ecosystem', label: 'Ecosystem' },
+                      ]}
+                    />
+                  </div>
 
-                <div className="flex-1 flex items-center justify-end gap-1.5 min-w-0 ml-auto">
                   <SalonToolbarSearch
                     value={searchQuery}
                     onChange={(val) => {
@@ -5669,6 +5670,9 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({
                     compact={isToolbarCompact}
                     className="flex-1 min-w-0 max-w-[260px]"
                   />
+                </div>
+
+                <div className="flex items-center justify-end gap-1.5 shrink-0 ml-auto">
                   <SalonListPagination
                     totalItems={filteredConnectors.length}
                     currentPage={safePage}
@@ -5696,7 +5700,7 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({
               <div
                 ref={connectorsCanvasRef}
                 data-salon-scroll-canvas="true"
-                className="@container flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none salon-grid-shadow-canvas pb-20 lg:pb-2 space-y-2.5"
+                className="@container flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none salon-grid-shadow-canvas pb-[calc(5.75rem+env(safe-area-inset-bottom))] lg:pb-2 space-y-2.5"
               >
                 {!isLoading && hasAnyFetchError && (
                   <div className="p-3 rounded-2xl bg-white/85 dark:bg-white/[0.06] border border-amber-300/70 dark:border-amber-500/30 flex flex-wrap items-center justify-between gap-2.5 text-xs">
@@ -5962,7 +5966,7 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({
                       onClick={closePanel}
                       aria-label="Close panel"
                       data-tahoe-tooltip="Close panel"
-                      className="w-7 h-7 rounded-lg inline-flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-900/[0.06] dark:hover:bg-white/[0.08] transition cursor-pointer shrink-0"
+                      className="tahoe-touch-target w-9 h-9 lg:w-7 lg:h-7 rounded-lg inline-flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-900/[0.06] dark:hover:bg-white/[0.08] transition cursor-pointer shrink-0"
                     >
                       <X className="w-4 h-4" />
                     </button>

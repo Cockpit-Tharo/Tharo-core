@@ -199,7 +199,10 @@ export const InventoryAuditView: React.FC<InventoryAuditViewProps> = ({
               <div
                 key={`mob_aud_item_${entry.productId}`}
                 data-salon-selected={isCardSelected ? 'true' : undefined}
-                className={`p-2.5 rounded-xl salon-tahoe-grid-card flex flex-col justify-between gap-2 ${
+                onClick={() => {
+                  if (activeAudit) onInspectAuditEntry(activeAudit, entry);
+                }}
+                className={`p-2.5 rounded-xl salon-tahoe-grid-card flex flex-col justify-between gap-2 cursor-pointer ${
                   isCardSelected ? 'salon-card-selected' : ''
                 }`}
               >
@@ -224,7 +227,10 @@ export const InventoryAuditView: React.FC<InventoryAuditViewProps> = ({
                     {v > 0 ? `+${v}` : v}
                   </span>
                 </div>
-                <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-100 dark:border-white/[0.08]">
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-100 dark:border-white/[0.08]"
+                >
                   <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
                     Physical Count
                   </span>
@@ -267,7 +273,7 @@ export const InventoryAuditView: React.FC<InventoryAuditViewProps> = ({
         </div>
 
         {/* Desktop Interactive Count Sheet */}
-        <div className="hidden md:flex md:flex-col h-fit max-h-full lg:min-h-0 rounded-2xl salon-tahoe-table-shell overflow-hidden">
+        <div className="hidden lg:flex lg:flex-col h-fit max-h-full lg:min-h-0 rounded-2xl salon-tahoe-table-shell overflow-hidden">
           <div className="overflow-x-auto flex-initial min-h-0 overflow-y-auto overscroll-contain scrollbar-none">
             <table className="w-full text-left border-collapse text-xs">
               <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
@@ -549,7 +555,7 @@ export const InventoryAuditView: React.FC<InventoryAuditViewProps> = ({
             })}
           </div>
 
-          <div className="hidden md:flex md:flex-col h-fit max-h-full lg:min-h-0 rounded-2xl salon-tahoe-table-shell overflow-hidden">
+          <div className="hidden lg:flex lg:flex-col h-fit max-h-full lg:min-h-0 rounded-2xl salon-tahoe-table-shell overflow-hidden">
           <div className="overflow-x-auto flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
             <table className="w-full text-left border-collapse text-xs">
               <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">

@@ -8,7 +8,9 @@ import React, {
   useCallback,
   useSyncExternalStore,
 } from 'react';
+import { createPortal } from 'react-dom';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
+import { useMobileSheetLock } from '@/hooks/useMobileSheetLock';
 import { emitWorkspaceAction } from '@/components/suggestions/useSuggestionsEngine';
 import {
   FileText,
@@ -717,6 +719,7 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
 
   // Template Library Sheet State
   const [isLibraryModalOpen, setIsLibraryModalOpen] = useState<boolean>(false);
+  useMobileSheetLock(isLibraryModalOpen);
   const [libraryItems, setLibraryItems] = useState<TemplateLibraryCatalogItem[]>([]);
   const [metaGraphLibraryItems, setMetaGraphLibraryItems] = useState<MetaGraphLibraryItem[]>([]);
   const [isLoadingLibrary, setIsLoadingLibrary] = useState<boolean>(false);
@@ -2165,7 +2168,7 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
       <div
         id="templates-workspace"
         data-tahoe-tooltip-scope="true"
-        className="@container relative flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden salon-tahoe-canvas text-slate-900 dark:text-zinc-100 font-sans select-none"
+        className="@container relative flex-1 min-h-0 min-w-0 flex flex-col overflow-y-auto overflow-x-hidden lg:overflow-hidden scrollbar-none salon-tahoe-canvas text-slate-900 dark:text-zinc-100 font-sans"
       >
         {/* Tahoe Liquid Glass Notice Toasts */}
         <SalonNoticeToast
@@ -2189,7 +2192,7 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
               exit={{ opacity: 0, y: -8, scale: 0.97 }}
               transition={{ duration: 0.16 }}
               role="status"
-              className="fixed top-4 right-4 z-50 max-w-sm rounded-2xl salon-liquid-glass px-3.5 py-2.5 flex items-center gap-2.5"
+              className="fixed top-[max(1rem,env(safe-area-inset-top))] right-[max(1rem,env(safe-area-inset-right))] left-4 sm:left-auto z-[130] max-w-[calc(100vw-2rem)] sm:max-w-sm rounded-2xl salon-liquid-glass px-3.5 py-2.5 flex items-center gap-2.5"
             >
               <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0" />
               <p className="text-xs font-medium text-slate-800 dark:text-slate-100 leading-snug flex-1">
@@ -2230,9 +2233,9 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
         />
 
         {/* ── 1. CLASSIC NON-STICKY UPPER ACTION HEADER ── */}
-        <header className="px-4 sm:px-6 py-2.5 bg-transparent flex flex-col sm:flex-row sm:items-center justify-between gap-2 min-w-0 shrink-0">
-          <div className="min-w-0">
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white leading-tight">
+        <header className="px-3 sm:px-6 py-2.5 bg-transparent flex flex-row items-start sm:items-center justify-between gap-2.5 min-w-0 shrink-0">
+          <div className="min-w-0 flex-1 py-0.5">
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white leading-tight truncate">
               WhatsApp Templates
             </h1>
             <p className="text-xs sm:text-[13px] font-medium text-slate-500 dark:text-zinc-400 mt-0.5 leading-snug whitespace-normal break-words">
@@ -2240,7 +2243,7 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
             </p>
           </div>
 
-          <div className="flex items-center flex-wrap gap-2 shrink-0">
+          <div className="flex items-center flex-wrap justify-end gap-2 shrink-0">
             {isOfflineFallback && (
               <span className={`${SALON_STATUS_BADGE_BASE} ${SALON_BENTO_STATUS_SURFACES.pastelYellow}`}>
                 Offline Sample Mode
@@ -2279,7 +2282,7 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
         </header>
 
         {/* ── MAIN WORKSPACE: COLLAPSIBLE KPI STRIP + 3-COLUMN ADAPTIVE SPLIT ── */}
-        <div className="flex-1 min-h-0 flex flex-col overflow-hidden px-3 sm:px-5 py-2.5">
+        <div className="flex-1 min-h-0 flex flex-col px-3 sm:px-5 pt-2.5 pb-[calc(5.75rem+env(safe-area-inset-bottom))] lg:py-2.5 lg:overflow-hidden">
             {/* Collapsible 4-Card Bento KPI Strip */}
             <SalonKpiStrip visible={showKpiWidgets} columns={4}>
               <SalonKpiCard
@@ -2399,7 +2402,7 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
             </SalonKpiStrip>
 
             {/* Lower Adaptive 3-Column Row */}
-            <div className="relative flex-1 min-h-0 overflow-y-clip overflow-x-visible flex items-start lg:items-stretch">
+            <div className="relative lg:flex-1 lg:min-h-0 lg:overflow-y-clip overflow-x-visible flex items-start lg:items-stretch">
               {/* LEFT: Adaptive Tahoe Filter Drawer */}
               <SalonAdaptiveFilterDrawer
                 mode={filterController.mode}
@@ -2657,7 +2660,7 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
               </SalonAdaptiveFilterDrawer>
 
               {/* CENTER: Detached Toolbar + Templates Grid / Table / Atlas */}
-              <div className="flex-1 min-w-0 flex flex-col min-h-0 overflow-y-clip overflow-x-visible gap-3">
+              <div className="flex-1 min-w-0 flex flex-col lg:min-h-0 lg:overflow-y-clip overflow-x-visible gap-3">
                 {/* Detached macOS 26 Tahoe Toolbar */}
                 <SalonToolbarBar workspaceId="templates-workspace" className="shrink-0">
                   {/* Leading: Filters Toggle + Category Segmented Control + Search */}
@@ -2671,6 +2674,7 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
                       />
                     )}
 
+                    <div className="max-w-full overflow-x-auto scrollbar-none">
                     <SalonSegmentedControl<CategoryTab>
                       layoutId="templates-category-tabs"
                       ariaLabel="Filter templates by category"
@@ -2690,6 +2694,7 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
                         { value: 'AUTHENTICATION', label: 'Auth' },
                       ]}
                     />
+                    </div>
 
                     {filterController.showToolbarSearch && (
                       <SalonToolbarSearch
@@ -2873,7 +2878,7 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
                         onScroll={handleScrollUpdate}
                         data-scroll-top={hasScrollTop}
                         data-scroll-bottom={hasScrollBottom}
-                        className="hidden md:block overflow-x-auto overscroll-contain scrollbar-none flex-initial min-h-0 md:overflow-y-auto"
+                        className="hidden lg:block overflow-x-auto overscroll-contain scrollbar-none flex-initial min-h-0 md:overflow-y-auto"
                       >
                         <table
                           data-tahoe-grid-table="true"
@@ -3275,13 +3280,14 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
                     </div>
 
                     {/* Curved-cornered rectangular Tab Segmented Control: Template | Open Window | Details | Params (N) */}
+                    <div className="max-w-full overflow-x-auto scrollbar-none">
                     <SalonSegmentedControl<InspectorTab>
                       layoutId="templates-simulator-tabs"
                       ariaLabel="Template inspector view"
                       compact={false}
                       shape="rect"
                       equalWidth={false}
-                      className="w-full justify-between"
+                      className="w-max min-w-full justify-between"
                       buttonClassName="px-2 text-[11px] whitespace-nowrap"
                       value={simulatorTab}
                       onChange={setSimulatorTab}
@@ -3295,6 +3301,7 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
                         },
                       ]}
                     />
+                    </div>
                   </div>
 
                   {/* Inspector Body */}
@@ -4108,7 +4115,7 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
                 heightClassName="h-full max-h-full"
                 workspaceId="templates-workspace"
               >
-                <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden select-none">
+                <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
                   <div className="px-4 pt-3.5 pb-2 flex items-center justify-between gap-2 shrink-0">
                     <div className="min-w-0">
                       <h3 className="text-[13.5px] font-semibold text-slate-900 dark:text-white leading-tight whitespace-normal break-words">
@@ -4122,7 +4129,7 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
                       type="button"
                       onClick={() => setIsMigrateModalOpen(false)}
                       aria-label="Close"
-                      className="w-8 h-8 rounded-xl inline-flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white hover:bg-slate-900/[0.06] dark:hover:bg-white/10 transition cursor-pointer shrink-0"
+                      className="tahoe-touch-target w-9 h-9 lg:w-8 lg:h-8 rounded-xl inline-flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white hover:bg-slate-900/[0.06] dark:hover:bg-white/10 transition cursor-pointer shrink-0"
                     >
                       <X className="w-4 h-4" />
                     </button>
@@ -4201,26 +4208,29 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
         )}
 
         {/* Template Library Tahoe Floating Glass Sheet */}
-        <AnimatePresence>
-          {isLibraryModalOpen && (
-            <div
-              className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/[0.08] dark:bg-black/[0.24] select-none"
-              onClick={(e) => {
-                if (e.target === e.currentTarget) setIsLibraryModalOpen(false);
-              }}
-            >
-              <motion.div
-                role="dialog"
-                aria-modal="true"
-                aria-labelledby="template-library-sheet-title"
-                initial={{ opacity: 0, scale: 0.985, y: 6 }}
-                animate={{ opacity: 1, scale: 1, y: 0 }}
-                exit={{ opacity: 0, scale: 0.985, y: 6 }}
-                transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-                className="relative w-full max-w-[940px] max-h-[min(86dvh,760px)] flex flex-col rounded-[24px] salon-liquid-glass overflow-hidden"
-              >
-                {/* Sheet Header */}
-                <div className="px-6 py-4 border-b border-slate-200/75 dark:border-white/10 flex flex-wrap items-center justify-between gap-3 shrink-0">
+        {typeof document !== 'undefined' &&
+          createPortal(
+            <AnimatePresence>
+              {isLibraryModalOpen && (
+                <div
+                  data-salon-mobile-modal="true"
+                  className="fixed inset-0 z-[120] flex items-center justify-center p-2.5 sm:p-5 bg-black/[0.20] dark:bg-black/[0.38]"
+                  onClick={(e) => {
+                    if (e.target === e.currentTarget) setIsLibraryModalOpen(false);
+                  }}
+                >
+                  <motion.div
+                    role="dialog"
+                    aria-modal="true"
+                    aria-labelledby="template-library-sheet-title"
+                    initial={{ opacity: 0, scale: 0.985, y: 6 }}
+                    animate={{ opacity: 1, scale: 1, y: 0 }}
+                    exit={{ opacity: 0, scale: 0.985, y: 6 }}
+                    transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+                    className="relative w-full max-w-[940px] max-h-[calc(100dvh-env(safe-area-inset-top)-max(1.25rem,env(safe-area-inset-bottom))-1rem)] lg:max-h-[min(86dvh,760px)] flex flex-col rounded-[22px] sm:rounded-[24px] salon-liquid-glass overflow-hidden pb-[max(0.5rem,env(safe-area-inset-bottom))] lg:pb-0"
+                  >
+                    {/* Sheet Header */}
+                    <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-200/75 dark:border-white/10 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3 shrink-0">
                   <div className="flex items-center gap-3 min-w-0">
                     <div className="w-9 h-9 rounded-[10px] bg-teal-700 dark:bg-teal-600 text-white flex items-center justify-center shadow-2xs shrink-0">
                       <BookOpen className="w-4 h-4" />
@@ -4262,26 +4272,28 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
                       onClick={() => setIsLibraryModalOpen(false)}
                       aria-label="Close Template Library"
                       data-tahoe-tooltip="Close"
-                      className="h-8 w-8 rounded-xl inline-flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white hover:bg-slate-900/[0.06] dark:hover:bg-white/10 transition cursor-pointer"
+                      className="tahoe-touch-target w-9 h-9 lg:h-8 lg:w-8 rounded-xl inline-flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white hover:bg-slate-900/[0.06] dark:hover:bg-white/10 transition cursor-pointer"
                     >
                       <X className="w-4 h-4" />
                     </button>
                   </div>
                 </div>
 
-                {/* Pack Filter & Search */}
-                <div className="px-6 py-2.5 border-b border-slate-200/70 dark:border-white/10 flex flex-wrap items-center justify-between gap-2.5 shrink-0">
-                  <SalonSegmentedControl<string>
-                    layoutId="template-library-pack-tabs"
-                    ariaLabel="Filter library packs"
-                    compact={false}
-                    equalWidth={false}
-                    className="w-fit"
-                    buttonClassName="px-2.5 text-[11.5px]"
-                    value={libraryPackFilter}
-                    onChange={setLibraryPackFilter}
-                    options={libraryPackTabs}
-                  />
+                    {/* Pack Filter & Search */}
+                    <div className="px-4 sm:px-6 py-2.5 border-b border-slate-200/70 dark:border-white/10 flex flex-wrap items-center justify-between gap-2.5 shrink-0">
+                      <div className="max-w-full overflow-x-auto scrollbar-none">
+                        <SalonSegmentedControl<string>
+                          layoutId="template-library-pack-tabs"
+                          ariaLabel="Filter library packs"
+                          compact={false}
+                          equalWidth={false}
+                          className="w-fit"
+                          buttonClassName="px-2.5 text-[11.5px] whitespace-nowrap"
+                          value={libraryPackFilter}
+                          onChange={setLibraryPackFilter}
+                          options={libraryPackTabs}
+                        />
+                      </div>
 
                   <div className="flex items-center gap-2.5 flex-1 justify-end min-w-[200px]">
                     <SalonToolbarSearch
@@ -4473,11 +4485,13 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
                       )}
                     </>
                   )}
+                    </div>
+                  </motion.div>
                 </div>
-              </motion.div>
-            </div>
+              )}
+            </AnimatePresence>,
+            document.body
           )}
-        </AnimatePresence>
       </div>
     </MotionConfig>
   );

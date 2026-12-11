@@ -920,13 +920,13 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
     const isSending = sendingSubId === sub._id;
     const isCopied = copiedSubId === sub._id;
     const isPending = sub.status === 'pending';
-    const cellHeight = isMobile ? 'min-h-[38px]' : 'h-[30px]';
+    const cellHeight = isMobile ? 'min-h-[40px]' : 'h-[30px]';
     const baseCell = `tahoe-touch-target relative ${cellHeight} px-1.5 rounded-lg border border-slate-200/85 dark:border-white/[0.12] bg-white/90 dark:bg-white/[0.05] flex items-center justify-center gap-1 text-[10.5px] font-semibold transition cursor-pointer min-w-0 whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed`;
     const iconCls = 'w-3 h-3 shrink-0';
 
     return (
       <div
-        className="mt-auto pt-2.5 border-t border-slate-100 dark:border-white/[0.06] grid grid-cols-3 gap-1.5"
+        className="mt-auto pt-2.5 border-t border-slate-100 dark:border-white/[0.06] grid grid-cols-3 gap-2 lg:gap-1.5"
         onClick={(e) => e.stopPropagation()}
       >
         <button
@@ -1480,7 +1480,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
             />
           ) : viewMode === 'table' ? (
             <div className="@container h-fit max-h-full flex flex-col salon-tahoe-table-shell rounded-2xl overflow-hidden">
-              <div className="hidden md:block overflow-x-auto overscroll-x-contain flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+              <div className="hidden lg:block overflow-x-auto overscroll-x-contain flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
                 <table className="w-full text-left border-collapse text-xs">
                   <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
                     <tr className="bg-slate-50/70 dark:bg-[#181920]/70 border-b border-slate-100 dark:border-white/[0.09] text-slate-500 dark:text-slate-400 font-semibold text-[11px]">
@@ -1638,14 +1638,14 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                                 onClick={() => void handleRemindOrSendSub(sub)}
                                 title={sub.status === 'pending' ? 'Send Reminder via WhatsApp' : 'Send Signed Copy via WhatsApp'}
                                 aria-label={`${sub.status === 'pending' ? 'Remind' : 'Send'} ${sub.clientName}`}
-                                className="tahoe-touch-target relative h-7 min-w-[28px] px-1.5 @[860px]:px-2 rounded-lg border border-slate-200/85 dark:border-white/[0.12] bg-white/90 dark:bg-white/[0.05] hover:border-emerald-300/85 hover:bg-emerald-50/85 hover:text-emerald-800 dark:hover:border-emerald-500/40 dark:hover:bg-emerald-500/15 dark:hover:text-emerald-300 text-slate-700 dark:text-zinc-200 text-[11px] font-semibold inline-flex items-center justify-center gap-1 transition cursor-pointer disabled:opacity-45 shrink-0"
+                                className="tahoe-touch-target relative h-7 min-w-[28px] px-1.5 @[1060px]:px-2 rounded-lg border border-slate-200/85 dark:border-white/[0.12] bg-white/90 dark:bg-white/[0.05] hover:border-emerald-300/85 hover:bg-emerald-50/85 hover:text-emerald-800 dark:hover:border-emerald-500/40 dark:hover:bg-emerald-500/15 dark:hover:text-emerald-300 text-slate-700 dark:text-zinc-200 text-[11px] font-semibold inline-flex items-center justify-center gap-1 transition cursor-pointer disabled:opacity-45 shrink-0"
                               >
                                 {sendingSubId === sub._id ? (
                                   <RefreshCw className="w-3 h-3 animate-spin shrink-0" />
                                 ) : (
                                   <Share2 className="w-3 h-3 shrink-0" />
                                 )}
-                                <span className="hidden @[860px]:inline">
+                                <span className="hidden @[1060px]:inline">
                                   {sendingSubId === sub._id ? '...' : sub.status === 'pending' ? 'Remind' : 'Send'}
                                 </span>
                               </button>
@@ -1654,14 +1654,14 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                                 onClick={() => handleCopySubLink(sub)}
                                 title="Copy Phone Signing Link"
                                 aria-label={`Copy link for ${sub.clientName}`}
-                                className="tahoe-touch-target relative h-7 min-w-[28px] px-1.5 @[860px]:px-2 rounded-lg border border-slate-200/85 dark:border-white/[0.12] bg-white/90 dark:bg-white/[0.05] hover:border-teal-300/85 hover:bg-teal-50/85 hover:text-teal-700 dark:hover:border-teal-500/40 dark:hover:bg-teal-500/15 dark:hover:text-teal-300 text-slate-700 dark:text-zinc-200 text-[11px] font-semibold inline-flex items-center justify-center gap-1 transition cursor-pointer shrink-0"
+                                className="tahoe-touch-target relative h-7 min-w-[28px] px-1.5 @[1060px]:px-2 rounded-lg border border-slate-200/85 dark:border-white/[0.12] bg-white/90 dark:bg-white/[0.05] hover:border-teal-300/85 hover:bg-teal-50/85 hover:text-teal-700 dark:hover:border-teal-500/40 dark:hover:bg-teal-500/15 dark:hover:text-teal-300 text-slate-700 dark:text-zinc-200 text-[11px] font-semibold inline-flex items-center justify-center gap-1 transition cursor-pointer shrink-0"
                               >
                                 {copiedSubId === sub._id ? (
                                   <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400 shrink-0" />
                                 ) : (
                                   <Copy className="w-3 h-3 shrink-0" />
                                 )}
-                                <span className="hidden @[860px]:inline">
+                                <span className="hidden @[1060px]:inline">
                                   {copiedSubId === sub._id ? 'Copied' : 'Copy Link'}
                                 </span>
                               </button>
@@ -1671,14 +1671,14 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                                 onClick={() => void handlePrintSub(sub)}
                                 title="Print Record"
                                 aria-label={`Print record for ${sub.clientName}`}
-                                className="tahoe-touch-target relative h-7 min-w-[28px] px-1.5 @[860px]:px-2 rounded-lg border border-slate-200/85 dark:border-white/[0.12] bg-white/90 dark:bg-white/[0.05] hover:border-sky-300/85 hover:bg-sky-50/85 hover:text-sky-700 dark:hover:border-sky-500/40 dark:hover:bg-sky-500/15 dark:hover:text-sky-300 text-slate-700 dark:text-zinc-200 text-[11px] font-semibold inline-flex items-center justify-center gap-1 transition cursor-pointer disabled:opacity-45 shrink-0"
+                                className="tahoe-touch-target relative h-7 min-w-[28px] px-1.5 @[1060px]:px-2 rounded-lg border border-slate-200/85 dark:border-white/[0.12] bg-white/90 dark:bg-white/[0.05] hover:border-sky-300/85 hover:bg-sky-50/85 hover:text-sky-700 dark:hover:border-sky-500/40 dark:hover:bg-sky-500/15 dark:hover:text-sky-300 text-slate-700 dark:text-zinc-200 text-[11px] font-semibold inline-flex items-center justify-center gap-1 transition cursor-pointer disabled:opacity-45 shrink-0"
                               >
                                 {printingSubId === sub._id ? (
                                   <RefreshCw className="w-3 h-3 animate-spin shrink-0" />
                                 ) : (
                                   <Printer className="w-3 h-3 shrink-0" />
                                 )}
-                                <span className="hidden @[860px]:inline">Print</span>
+                                <span className="hidden @[1060px]:inline">Print</span>
                               </button>
                               <button
                                 type="button"
@@ -1692,10 +1692,10 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                                 }}
                                 title="Delete Record"
                                 aria-label={`Delete submission for ${sub.clientName}`}
-                                className="tahoe-touch-target relative h-7 min-w-[28px] px-1.5 @[860px]:px-2 rounded-lg border border-slate-200/85 dark:border-white/[0.12] bg-white/90 dark:bg-white/[0.05] hover:border-rose-300/85 hover:bg-rose-50/90 hover:text-rose-600 dark:hover:border-rose-500/40 dark:hover:bg-rose-500/15 dark:hover:text-rose-300 text-rose-500 dark:text-rose-400 text-[11px] font-semibold inline-flex items-center justify-center gap-1 transition cursor-pointer shrink-0"
+                                className="tahoe-touch-target relative h-7 min-w-[28px] px-1.5 @[1060px]:px-2 rounded-lg border border-slate-200/85 dark:border-white/[0.12] bg-white/90 dark:bg-white/[0.05] hover:border-rose-300/85 hover:bg-rose-50/90 hover:text-rose-600 dark:hover:border-rose-500/40 dark:hover:bg-rose-500/15 dark:hover:text-rose-300 text-rose-500 dark:text-rose-400 text-[11px] font-semibold inline-flex items-center justify-center gap-1 transition cursor-pointer shrink-0"
                               >
                                 <Trash2 className="w-3 h-3 shrink-0" />
-                                <span className="hidden @[860px]:inline">Delete</span>
+                                <span className="hidden @[1060px]:inline">Delete</span>
                               </button>
                             </div>
                           </td>
@@ -1932,7 +1932,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
             </div>
           ) : (
             <div className="@container h-fit max-h-full flex flex-col salon-tahoe-table-shell rounded-2xl overflow-hidden">
-            <div className="hidden md:block overflow-x-auto overscroll-x-contain flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+            <div className="hidden lg:block overflow-x-auto overscroll-x-contain flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
               <table className="w-full text-left border-collapse text-xs">
                 <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
                   <tr className="bg-slate-50/70 dark:bg-[#181920]/70 border-b border-slate-100 dark:border-white/[0.09] text-slate-500 dark:text-slate-400 font-semibold text-[11px]">
@@ -2218,7 +2218,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
             </div>
           ) : (
             <div className="@container h-fit max-h-full flex flex-col salon-tahoe-table-shell rounded-2xl overflow-hidden">
-              <div className="hidden md:block overflow-x-auto overscroll-x-contain flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+              <div className="hidden lg:block overflow-x-auto overscroll-x-contain flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
                 <table className="w-full text-left border-collapse text-xs">
                   <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
                     <tr className="bg-slate-50/70 dark:bg-[#181920]/70 border-b border-slate-100 dark:border-white/[0.09] text-slate-500 dark:text-slate-400 font-semibold text-[11px]">

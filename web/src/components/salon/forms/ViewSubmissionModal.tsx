@@ -282,7 +282,7 @@ export const ViewSubmissionModal: React.FC<ViewSubmissionModalProps> = ({
           type="button"
           onClick={onClose}
           aria-label="Close submission modal"
-          className="tahoe-touch-target relative w-9 h-9 md:w-8 md:h-8 rounded-xl flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-white/70 dark:text-zinc-400 dark:hover:text-zinc-200 dark:hover:bg-white/10 transition shrink-0 cursor-pointer"
+          className="tahoe-touch-target relative w-9 h-9 lg:w-8 lg:h-8 rounded-xl flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-white/70 dark:text-zinc-400 dark:hover:text-zinc-200 dark:hover:bg-white/10 transition shrink-0 cursor-pointer"
         >
           <X className="w-4 h-4" />
         </button>
@@ -297,7 +297,7 @@ export const ViewSubmissionModal: React.FC<ViewSubmissionModalProps> = ({
           shape="rect"
           equalWidth={true}
           className="w-full"
-          buttonClassName="text-[11px] min-h-[38px] sm:min-h-0 whitespace-nowrap"
+          buttonClassName="text-[10.5px] sm:text-[11px] min-h-[38px] lg:min-h-0 truncate"
           value={detailsPage}
           onChange={(nextPage) => {
             if (nextPage === 'declarations') setDeclarationsPage(1);
@@ -459,7 +459,7 @@ export const ViewSubmissionModal: React.FC<ViewSubmissionModalProps> = ({
               {/* Page 1 Body: Overview Card + Encrypted Vault Notice */}
               <div
                 data-testid="submission-overview-body"
-                className="salon-print-sheet flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none px-4 py-1 space-y-2"
+                className="salon-print-sheet flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none px-4 pt-1 pb-4 lg:py-1 space-y-2"
               >
                 <SalonInspectorOverviewCard title="Submission Overview">
                   <SalonInspectorKvRow label="Client Name" value={activeSub.clientName} emphasis />
@@ -542,7 +542,7 @@ export const ViewSubmissionModal: React.FC<ViewSubmissionModalProps> = ({
 
               {/* Resolve Footer (Only shown for Flagged records requiring sign-off approval) */}
               {canResolveFlagged && (
-                <div className="shrink-0 px-4 pt-2 pb-3 bg-transparent no-print">
+                <div className="shrink-0 px-4 pt-2 pb-3 sm:pb-4 lg:pb-3 bg-transparent no-print">
                   <button
                     type="button"
                     disabled={isUpdatingStatus}

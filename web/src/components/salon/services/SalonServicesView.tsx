@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { MotionConfig } from 'framer-motion';
 import { TahoeSwitchRow } from '@/components/shared/TahoeSwitch';
 import { SalonSelect } from '../shared/SalonSelect';
@@ -72,6 +73,7 @@ import {
   Scissors,
   Plus,
   CheckCircle2,
+  AlertCircle,
   X,
   Edit2,
   Trash2,
@@ -896,9 +898,9 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
       return <ArrowUpDown className="w-3 h-3 text-slate-400 dark:text-zinc-500" />;
     }
     return sortState.direction === 'asc' ? (
-      <ArrowUp className="w-3 h-3 text-teal-600 dark:text-teal-400" />
+      <ArrowUp className="w-3 h-3 opacity-100" />
     ) : (
-      <ArrowDown className="w-3 h-3 text-teal-600 dark:text-teal-400" />
+      <ArrowDown className="w-3 h-3 opacity-100" />
     );
   };
 
@@ -1177,7 +1179,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div className="min-w-0">
               <div className="flex items-center justify-between mb-1 gap-1">
-                <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 truncate">
+                <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 lg:truncate">
                   Services *
                 </label>
                 <span className="text-[10px] text-slate-400 font-medium shrink-0 tabular-nums">
@@ -1232,7 +1234,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
             </div>
 
             <div className="min-w-0">
-              <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1 truncate">
+              <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1 lg:truncate">
                 Stylist *
               </label>
               <SalonSelect
@@ -1414,9 +1416,9 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
       {
         id: 'srv-category-buffer',
         content: (
-          <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div className="min-w-0">
-              <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 truncate">
+              <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 lg:truncate">
                 Category *
               </label>
               <SalonSelect
@@ -1437,7 +1439,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
               </SalonSelect>
             </div>
             <div className="min-w-0">
-              <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 truncate">
+              <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 lg:truncate">
                 Buffer (Mins)
               </label>
               <input
@@ -1459,9 +1461,9 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
       {
         id: 'srv-duration-price',
         content: (
-          <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div className="min-w-0">
-              <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 truncate">
+              <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 lg:truncate">
                 Duration (Mins) *
               </label>
               <input
@@ -1479,7 +1481,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
               />
             </div>
             <div className="min-w-0">
-              <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 truncate">
+              <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 lg:truncate">
                 Price (₹) *
               </label>
               <input
@@ -1501,9 +1503,9 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
       {
         id: 'srv-cost-commission',
         content: (
-          <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div className="min-w-0">
-              <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 truncate">
+              <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 lg:truncate">
                 Cost Price (₹)
               </label>
               <input
@@ -1519,7 +1521,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
               />
             </div>
             <div className="min-w-0">
-              <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 truncate">
+              <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 lg:truncate">
                 Commission (%)
               </label>
               <input
@@ -1692,10 +1694,14 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
     <MotionConfig reducedMotion="user">
     <div className="space-y-3 lg:space-y-0 lg:flex-1 lg:h-full lg:min-h-0 lg:flex lg:flex-col lg:overflow-y-clip lg:overflow-x-visible @container animate-in fade-in duration-200 relative">
       {/* ── RICH TOAST NOTIFICATION WITH SCHEDULE & CHATS CTA ── */}
-      {toastMessage && (
-        <div className="fixed top-[max(1rem,env(safe-area-inset-top))] right-[max(1rem,env(safe-area-inset-right))] left-4 sm:left-auto z-50 max-w-[calc(100vw-2rem)] sm:max-w-md p-3.5 rounded-2xl bg-slate-900 text-white text-xs shadow-2xl border border-slate-700/80 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 animate-in fade-in slide-in-from-top-3 duration-200">
+      {toastMessage && typeof document !== 'undefined' && createPortal(
+        <div className="fixed top-[max(1rem,env(safe-area-inset-top))] right-[max(1rem,env(safe-area-inset-right))] left-4 sm:left-auto z-[135] max-w-[calc(100vw-2rem)] sm:max-w-md p-3.5 rounded-2xl bg-slate-900 text-white text-xs shadow-2xl border border-slate-700/80 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 animate-in fade-in slide-in-from-top-3 duration-200">
           <div className="flex items-start sm:items-center gap-2.5 min-w-0 flex-1">
-            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5 sm:mt-0" />
+            {toastMessage.isError ? (
+              <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5 sm:mt-0" />
+            ) : (
+              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5 sm:mt-0" />
+            )}
             <p className="whitespace-normal break-words sm:truncate font-medium leading-snug">{toastMessage.text}</p>
           </div>
           <div className="flex items-center gap-1.5 shrink-0 ml-auto">
@@ -1728,12 +1734,14 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
             <button
               type="button"
               onClick={() => setToastMessage(null)}
+              aria-label="Dismiss notification"
               className="tahoe-touch-target relative w-8 h-8 sm:w-7 sm:h-7 flex items-center justify-center rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white transition cursor-pointer"
             >
               <X className="w-3.5 h-3.5" />
             </button>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* ── SERVICES MENU BENTO KPI STRIP (Chair Yield, Net Margin, Duration Mix & Catalog) ── */}
@@ -2157,7 +2165,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
               />
             ) : viewMode === 'table' ? (
               <div className="@container h-fit max-h-full flex flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
-                <div className="hidden md:block overflow-x-auto overscroll-x-contain flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+                <div className="hidden lg:block overflow-x-auto overscroll-x-contain flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
                   <table className="w-full text-left text-xs border-collapse">
                     <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
                       <tr className="bg-slate-50/70 dark:bg-[#181920]/70 border-b border-slate-100 dark:border-white/[0.09] text-slate-500 dark:text-slate-400 font-semibold text-[11px]">
@@ -2641,6 +2649,42 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                   tabular
                 />
               </SalonInspectorOverviewCard>
+            </div>
+
+            {/* Mobile Sheet Compact Action Footer (Desktop uses adjacent list/grid actions) */}
+            <div className="lg:hidden shrink-0 px-4 pt-2 pb-3 sm:pb-4 grid grid-cols-2 sm:grid-cols-4 gap-2 border-t border-slate-200/70 dark:border-white/[0.08]">
+              <button
+                type="button"
+                onClick={() => handleOpenDirectBook(srv)}
+                className="tahoe-touch-target min-h-[42px] px-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Calendar className="w-3.5 h-3.5 shrink-0" />
+                <span>Book</span>
+              </button>
+              <button
+                type="button"
+                onClick={(e) => handleCopyShareLink(srv, e)}
+                className="tahoe-touch-target min-h-[42px] px-2.5 rounded-xl border border-slate-200/85 dark:border-white/[0.12] bg-white/85 dark:bg-white/[0.06] text-slate-700 dark:text-zinc-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Share2 className="w-3.5 h-3.5 shrink-0" />
+                <span>Share</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleOpenEdit(srv)}
+                className="tahoe-touch-target min-h-[42px] px-2.5 rounded-xl border border-slate-200/85 dark:border-white/[0.12] bg-white/85 dark:bg-white/[0.06] text-slate-700 dark:text-zinc-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Edit2 className="w-3.5 h-3.5 shrink-0" />
+                <span>Edit</span>
+              </button>
+              <button
+                type="button"
+                onClick={(e) => handleDeleteService(srv._id, e)}
+                className="tahoe-touch-target min-h-[42px] px-2.5 rounded-xl border border-rose-200/85 dark:border-rose-500/35 bg-rose-50/75 dark:bg-rose-950/40 text-rose-600 dark:text-rose-300 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                <span>Delete</span>
+              </button>
             </div>
           </div>
         );

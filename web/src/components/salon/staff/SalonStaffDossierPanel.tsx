@@ -175,7 +175,7 @@ export const SalonStaffDossierPanel: React.FC<SalonStaffDossierPanelProps> = ({
       </div>
 
       {/* Scrollable Dossier Body */}
-      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none px-4 pb-3 space-y-2.5">
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none px-4 pb-4 lg:pb-3 space-y-2.5">
         {tab === 'overview' && (
           <>
             <SalonInspectorOverviewCard title="Shift & Roster Schedule">

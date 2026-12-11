@@ -879,7 +879,7 @@ export const DispatchTemplateForm: React.FC<DispatchTemplateFormProps> = ({
             onClick={onClose}
             aria-label="Close"
             data-tahoe-tooltip="Close"
-            className="w-8 h-8 rounded-xl inline-flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white hover:bg-slate-900/[0.06] dark:hover:bg-white/10 transition cursor-pointer shrink-0"
+            className="tahoe-touch-target w-9 h-9 lg:w-8 lg:h-8 rounded-xl inline-flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white hover:bg-slate-900/[0.06] dark:hover:bg-white/10 transition cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
           </button>

@@ -48,7 +48,7 @@ interface SalonViewActionButtonProps {
 }
 
 export const SALON_TABLE_ACTION_GROUP_CLASS =
-  'inline-flex flex-nowrap items-center justify-center gap-1.5 whitespace-nowrap';
+  'inline-flex flex-nowrap items-center justify-center gap-2 lg:gap-1.5 whitespace-nowrap';
 
 export type SalonTableIconTone = 'default' | 'teal' | 'sky' | 'emerald' | 'amber' | 'rose';
 
@@ -163,7 +163,7 @@ export const SalonDrawerActionsMenu: React.FC<SalonDrawerActionsMenuProps> = ({
 
   useEffect(() => {
     if (!isOpen) return;
-    const handlePointerDown = (e: MouseEvent) => {
+    const handlePointerDown = (e: PointerEvent) => {
       const target = e.target as Node | null;
       if (btnRef.current?.contains(target) || popoverRef.current?.contains(target)) {
         return;
@@ -176,12 +176,16 @@ export const SalonDrawerActionsMenu: React.FC<SalonDrawerActionsMenuProps> = ({
         setIsOpen(false);
       }
     };
-    const handleScroll = () => setIsOpen(false);
-    document.addEventListener('mousedown', handlePointerDown, true);
+    const handleScroll = (e: Event) => {
+      const t = e.target as Node | null;
+      if (t && popoverRef.current?.contains(t)) return;
+      setIsOpen(false);
+    };
+    document.addEventListener('pointerdown', handlePointerDown, true);
     window.addEventListener('keydown', handleKey, true);
     window.addEventListener('scroll', handleScroll, true);
     return () => {
-      document.removeEventListener('mousedown', handlePointerDown, true);
+      document.removeEventListener('pointerdown', handlePointerDown, true);
       window.removeEventListener('keydown', handleKey, true);
       window.removeEventListener('scroll', handleScroll, true);
     };
@@ -197,10 +201,12 @@ export const SalonDrawerActionsMenu: React.FC<SalonDrawerActionsMenuProps> = ({
     const btn = btnRef.current;
     if (!btn) return;
     const rect = btn.getBoundingClientRect();
+    const vpHeight = window.visualViewport?.height ?? window.innerHeight;
+    const dockReserve = window.innerWidth < 1024 ? 86 : 12;
     const menuW = 184;
-    const estHeight = Math.max(88, visibleActions.length * 36 + 16);
+    const estHeight = Math.max(88, visibleActions.length * 44 + 16);
     const left = Math.max(12, Math.min(rect.left, window.innerWidth - menuW - 12));
-    const top = Math.min(rect.bottom + 6, window.innerHeight - estHeight - 12);
+    const top = Math.max(12, Math.min(rect.bottom + 6, vpHeight - estHeight - dockReserve));
     const isDark =
       Boolean(btn.closest('.dark')) || document.documentElement.classList.contains('dark');
     setCoords({ top, left, isDark });
@@ -250,7 +256,7 @@ export const SalonDrawerActionsMenu: React.FC<SalonDrawerActionsMenuProps> = ({
                     setIsOpen(false);
                     act.onSelect(anchorRect);
                   }}
-                  className={`w-full px-2.5 py-2 rounded-xl text-left text-xs font-medium flex items-center gap-2 transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                  className={`w-full px-2.5 py-2 [@media(pointer:coarse)]:min-h-[44px] rounded-xl text-left text-xs font-medium flex items-center gap-2 transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
                     act.tone === 'danger'
                       ? 'text-rose-600 dark:text-rose-400 hover:bg-rose-500/10'
                       : 'text-slate-700 dark:text-zinc-200 hover:bg-slate-900/[0.06] dark:hover:bg-white/[0.09]'
@@ -353,7 +359,7 @@ export const SalonInspectorDisclosureRow: React.FC<SalonInspectorDisclosureRowPr
     type="button"
     data-testid={testId}
     onClick={onClick}
-    className="w-full -mx-1.5 px-1.5 py-1.5 rounded-xl flex items-center justify-between gap-2 text-xs font-semibold text-slate-900 dark:text-white hover:bg-slate-100/80 dark:hover:bg-white/[0.07] transition cursor-pointer"
+    className="w-full -mx-1.5 px-1.5 py-1.5 [@media(pointer:coarse)]:min-h-[44px] rounded-xl flex items-center justify-between gap-2 text-xs font-semibold text-slate-900 dark:text-white hover:bg-slate-100/80 dark:hover:bg-white/[0.07] transition cursor-pointer"
   >
     <span className="truncate">{label}</span>
     <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 dark:text-zinc-400 tabular-nums shrink-0">
@@ -411,7 +417,7 @@ export const SalonInspectorPage2Footer: React.FC<SalonInspectorPage2FooterProps>
                 disabled={safePage <= 1}
                 onClick={() => onPageChange(Math.max(1, safePage - 1))}
                 aria-label="Previous sub-page"
-                className="w-7 h-7 rounded-lg border border-slate-200/85 dark:border-white/15 bg-white/80 dark:bg-white/[0.06] flex items-center justify-center text-slate-600 dark:text-zinc-300 hover:bg-white dark:hover:bg-white/10 disabled:opacity-40 disabled:cursor-not-allowed transition cursor-pointer"
+                className="tahoe-touch-target relative w-7 h-7 rounded-lg border border-slate-200/85 dark:border-white/15 bg-white/80 dark:bg-white/[0.06] flex items-center justify-center text-slate-600 dark:text-zinc-300 hover:bg-white dark:hover:bg-white/10 disabled:opacity-40 disabled:cursor-not-allowed transition cursor-pointer"
               >
                 <ChevronLeft className="w-3.5 h-3.5" />
               </button>
@@ -420,7 +426,7 @@ export const SalonInspectorPage2Footer: React.FC<SalonInspectorPage2FooterProps>
                 disabled={safePage >= totalPages}
                 onClick={() => onPageChange(Math.min(totalPages, safePage + 1))}
                 aria-label="Next sub-page"
-                className="w-7 h-7 rounded-lg border border-slate-200/85 dark:border-white/15 bg-white/80 dark:bg-white/[0.06] flex items-center justify-center text-slate-600 dark:text-zinc-300 hover:bg-white dark:hover:bg-white/10 disabled:opacity-40 disabled:cursor-not-allowed transition cursor-pointer"
+                className="tahoe-touch-target relative w-7 h-7 rounded-lg border border-slate-200/85 dark:border-white/15 bg-white/80 dark:bg-white/[0.06] flex items-center justify-center text-slate-600 dark:text-zinc-300 hover:bg-white dark:hover:bg-white/10 disabled:opacity-40 disabled:cursor-not-allowed transition cursor-pointer"
               >
                 <ChevronRight className="w-3.5 h-3.5" />
               </button>
@@ -449,7 +455,14 @@ export function useInspectorSubpageSize(
   useEffect(() => {
     if (!active) return;
     const recompute = () => {
-      const bodyH = bodyRef.current?.clientHeight || 380;
+      if (document.documentElement.dataset.keyboardOpen === 'true') return;
+      const el = bodyRef.current;
+      const isSheet = Boolean(el?.closest('[data-inspector-mode="sheet"]'));
+      const rawBodyH = el?.clientHeight || 380;
+      const vpH = window.visualViewport?.height ?? window.innerHeight;
+      // Avoid h-fit sheet shrink feedback loops on mobile/tablet sheets by deriving ceiling from visualViewport
+      const ceilingH = isSheet ? Math.max(220, Math.round(vpH * 0.62) - 120) : rawBodyH;
+      const bodyH = isSheet ? Math.max(rawBodyH, ceilingH) : rawBodyH;
       const next = Math.max(
         minItems,
         Math.min(maxItems, Math.floor((bodyH + 8) / Math.max(44, cardPitch)))
@@ -463,10 +476,12 @@ export function useInspectorSubpageSize(
         : null;
     if (ro && bodyRef.current) ro.observe(bodyRef.current);
     window.addEventListener('resize', recompute);
+    window.visualViewport?.addEventListener('resize', recompute);
     return () => {
       window.cancelAnimationFrame(rafId);
       ro?.disconnect();
       window.removeEventListener('resize', recompute);
+      window.visualViewport?.removeEventListener('resize', recompute);
     };
   }, [active, bodyRef, cardPitch, minItems, maxItems]);
 

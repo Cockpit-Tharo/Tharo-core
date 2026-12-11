@@ -1123,7 +1123,7 @@ function HomeContent() {
   }
 
   return (
-    <div className={`flex h-[calc(100dvh-var(--keyboard-inset,0px))] w-full overflow-hidden ${isDarkMode
+    <div className={`salon-app-viewport-root flex h-[calc(100dvh-var(--keyboard-inset,0px))] w-full overflow-hidden ${isDarkMode
       ? 'dark bg-[#0a0a0c] text-zinc-100'
       : 'bg-[#f8fafc] text-[#111b21]'
       } font-sans antialiased transition-colors duration-150 relative`}>
@@ -1688,7 +1688,7 @@ function HomeContent() {
           return (
             <nav
               aria-label="Mobile Navigation"
-              className="fixed lg:hidden left-3 right-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] h-[62px] p-[5px] rounded-full tahoe-golden-gate-dock z-30 select-none"
+              className="fixed lg:hidden left-3 right-3 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:w-full sm:max-w-[420px] bottom-[max(0.75rem,env(safe-area-inset-bottom))] h-[62px] p-[5px] rounded-full tahoe-golden-gate-dock salon-mobile-dock-shell z-30 select-none"
             >
               <div className="relative grid grid-cols-4 w-full h-full">
                 {showDockPill && (

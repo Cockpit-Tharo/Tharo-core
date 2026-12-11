@@ -4,7 +4,7 @@ import React from 'react';
 import { AnimatePresence, motion, MotionConfig } from 'framer-motion';
 import { ArrowUpRight } from 'lucide-react';
 import bentoStyles from '@/components/widgets/SalonBento.module.css';
-import { SALON_BENTO_STATUS_SURFACES } from './SalonStatusTheme';
+import { getSalonBentoToneBadgeClass } from './SalonStatusTheme';
 
 export type SalonKpiTone =
   | 'blue'
@@ -97,23 +97,10 @@ const TONE_SURFACE: Record<SalonKpiTone, string> = {
   indigo: bentoStyles.kpiTonePurple,
 };
 
-const TONE_BADGE_SURFACE: Record<SalonKpiTone, string> = {
-  neutral: SALON_BENTO_STATUS_SURFACES.slate,
-  blue: SALON_BENTO_STATUS_SURFACES.cerulean,
-  purple: SALON_BENTO_STATUS_SURFACES.lavender,
-  pink: SALON_BENTO_STATUS_SURFACES.lavender,
-  teal: SALON_BENTO_STATUS_SURFACES.teal,
-  sky: SALON_BENTO_STATUS_SURFACES.cerulean,
-  coral: SALON_BENTO_STATUS_SURFACES.cancelled,
-  amber: SALON_BENTO_STATUS_SURFACES.pastelYellow,
-  mint: SALON_BENTO_STATUS_SURFACES.mint,
-  rose: SALON_BENTO_STATUS_SURFACES.cancelled,
-  indigo: SALON_BENTO_STATUS_SURFACES.lavender,
-};
 
 /**
  * Compact 60fps Bento Micro-Visual KPI card with Domain Colour Parity,
- * calm neutral monochrome pills (subtle 5px domain dot — zero clashing neon pills),
+ * dotless translucent Bento status pills matching status badges,
  * crisp tabular typography, micro-chart slot, and instant hover telemetry.
  */
 export const SalonKpiCard: React.FC<SalonKpiCardProps> = ({
@@ -136,7 +123,7 @@ export const SalonKpiCard: React.FC<SalonKpiCardProps> = ({
   valueClassName = 'text-slate-950 dark:text-white',
   subtextClassName = 'text-slate-500 dark:text-zinc-400',
 }) => {
-  const badgeSurface = TONE_BADGE_SURFACE[badgeTone || tone];
+  const badgeClass = getSalonBentoToneBadgeClass(badgeTone || tone, 'adaptive');
   const surfaceClass = TONE_SURFACE[tone];
 
   const baseClass = `@container/kpi ${bentoStyles.salonBentoSurface} ${surfaceClass} px-2.5 py-2 @[230px]/kpi:px-3.5 @[230px]/kpi:py-2.5 rounded-[18px] border flex flex-col justify-between min-h-[82px] @[230px]/kpi:min-h-[88px] text-left min-w-0 ${isActive
@@ -146,26 +133,17 @@ export const SalonKpiCard: React.FC<SalonKpiCardProps> = ({
 
   const content = (
     <div className="relative z-10 flex flex-col justify-between h-full min-w-0 gap-1">
-      {/* Row 1: Editorial title + standardized translucent Bento status pill */}
-      <div className="flex items-start justify-between gap-1.5 min-w-0">
+      {/* Row 1: Editorial title + calm neutral monochrome pill with subtle 5px domain dot */}
+      <div className="flex flex-col items-start gap-1 lg:flex-row lg:items-center lg:justify-between lg:gap-1.5 min-w-0">
         <span
           title={label}
-          className={`text-[10.5px] @[220px]/kpi:text-[11px] @[260px]/kpi:text-[11.5px] font-medium leading-tight whitespace-normal break-words tracking-[-0.005em] ${labelClassName}`}
+          className={`text-[11px] @[680px]:text-[11.5px] font-medium truncate max-w-full tracking-[-0.005em] ${labelClassName}`}
         >
           {label}
         </span>
         {badge ? (
-          <span
-            className={`shrink-0 inline-flex items-center px-1.5 @[240px]/kpi:px-2 py-[1px] rounded-md border text-[9.5px] @[240px]/kpi:text-[10px] font-semibold tabular-nums leading-4 whitespace-nowrap ${badgeSurface}`}
-          >
+          <span className={`tabular-nums leading-4 ${badgeClass}`}>
             {badge}
-          </span>
-        ) : !hideIcon && icon ? (
-          <span
-            className={`shrink-0 flex items-center justify-center dark:opacity-80 ${iconContainerClassName || 'w-4 h-4'
-              }`}
-          >
-            {icon}
           </span>
         ) : null}
       </div>

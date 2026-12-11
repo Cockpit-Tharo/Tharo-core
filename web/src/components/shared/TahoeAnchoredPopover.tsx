@@ -277,7 +277,7 @@ export const TahoeAnchoredPopover: React.FC<TahoeAnchoredPopoverProps> = ({
                 transition={{ duration: 0.14 }}
                 style={{ zIndex }}
                 onClick={() => closeOnOutsideClick && onClose()}
-                className="fixed inset-0 bg-black/[0.08] flex items-end justify-center p-0"
+                className="fixed inset-0 bg-black/[0.20] dark:bg-black/[0.38] flex items-end justify-center p-0"
               >
                 <motion.div
                   ref={popoverRef}
@@ -293,7 +293,7 @@ export const TahoeAnchoredPopover: React.FC<TahoeAnchoredPopoverProps> = ({
                   dragElastic={{ top: 0, bottom: 0.45 }}
                   onDragEnd={handleDragEnd}
                   onClick={(e) => e.stopPropagation()}
-                  className={`w-full max-h-[84dvh] flex flex-col rounded-t-[24px] rounded-b-none salon-liquid-glass shadow-2xl overflow-hidden pb-[env(safe-area-inset-bottom)] ${className}`}
+                  className={`w-full max-h-[84dvh] flex flex-col rounded-t-[24px] rounded-b-none salon-liquid-glass shadow-2xl overflow-hidden pb-[max(1.25rem,calc(env(safe-area-inset-bottom)+0.75rem))] ${className}`}
                 >
                   <div className="flex justify-center pt-2.5 pb-1 shrink-0 cursor-grab active:cursor-grabbing">
                     <span className="w-9 h-1 rounded-full bg-slate-300/90 dark:bg-white/25" />

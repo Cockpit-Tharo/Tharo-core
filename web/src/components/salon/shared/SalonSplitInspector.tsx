@@ -8,6 +8,7 @@ import {
   useAdaptiveWorkspaceLayout,
   type WorkspaceId,
 } from '@/hooks/useAdaptiveWorkspaceLayout';
+import { useMobileSheetLock } from '@/hooks/useMobileSheetLock';
 
 export const SALON_INSPECTOR_SPRING = {
   type: 'spring',
@@ -113,6 +114,8 @@ export const SalonSplitInspector: React.FC<SalonSplitInspectorProps> = ({
     }
   }, [isOpen, rightInspectorMode, workspaceId]);
 
+  useMobileSheetLock(isOpen && rightInspectorMode === 'sheet');
+
   // MODE 1: Spacious desktop docked split (Unified Adaptive Regular Liquid Glass)
   if (rightInspectorMode === 'docked') {
     void surface;
@@ -212,11 +215,11 @@ export const SalonSplitInspector: React.FC<SalonSplitInspectorProps> = ({
     );
   }
 
-  // MODE 3: Mobile / < 1024px swipe-to-dismiss Apple HIG bottom sheet
+  // MODE 3: Mobile / < 1024px swipe-to-dismiss Apple HIG bottom sheet / iPadOS form sheet
   if (!isMounted || typeof document === 'undefined') {
     return <span ref={anchorRef} className="hidden" aria-hidden="true" />;
   }
-  const portalTarget = document.getElementById('tharo-bento-viewport') || document.body;
+  const portalTarget = document.body;
 
   return (
     <>
@@ -232,17 +235,21 @@ export const SalonSplitInspector: React.FC<SalonSplitInspectorProps> = ({
                 exit={{ opacity: 0 }}
                 transition={{ duration: 0.16 }}
                 onClick={onClose}
-                className={`${isDark ? 'dark' : ''
-                  } fixed inset-0 z-[100] lg:hidden bg-black/[0.08] flex items-end justify-center p-0`}
+                style={{ paddingBottom: 'var(--keyboard-inset, 0px)' }}
+                className={`${isDark ? 'dark' : ''} fixed inset-0 z-[120] lg:hidden bg-black/[0.20] dark:bg-black/[0.38] touch-none flex items-end sm:items-center justify-center p-0 sm:p-4`}
               >
                 <motion.div
+                  role="dialog"
+                  aria-modal="true"
+                  aria-label={ariaLabel}
                   data-adaptive-right-inspector="true"
                   data-inspector-mode="sheet"
+                  data-salon-mobile-modal="true"
                   data-salon-os-sheet={workspaceId === 'salon-os-workspace' ? 'true' : undefined}
                   data-paged-form-root="true"
-                  initial={{ y: '100%' }}
-                  animate={{ y: 0 }}
-                  exit={{ y: '100%' }}
+                  initial={{ y: '100%', opacity: 0.96 }}
+                  animate={{ y: 0, opacity: 1 }}
+                  exit={{ y: '100%', opacity: 0.96 }}
                   transition={SALON_INSPECTOR_SPRING}
                   drag="y"
                   dragControls={dragControls}
@@ -255,18 +262,32 @@ export const SalonSplitInspector: React.FC<SalonSplitInspectorProps> = ({
                     }
                   }}
                   onClick={(e) => e.stopPropagation()}
-                  className="w-full md:max-w-[540px] md:mx-auto h-fit max-h-[calc(100dvh-env(safe-area-inset-top)-var(--keyboard-inset,0px)-1rem)] min-h-0 flex flex-col rounded-t-[24px] rounded-b-none salon-tahoe-drawer-glass-floating overflow-hidden pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)]"
+                  className="w-full sm:max-w-[560px] sm:mx-auto h-fit max-h-[calc(100dvh-env(safe-area-inset-top)-var(--keyboard-inset,0px)-0.75rem)] sm:max-h-[calc(100dvh-env(safe-area-inset-top)-var(--keyboard-inset,0px)-2rem)] min-h-0 flex flex-col rounded-t-[24px] rounded-b-none sm:rounded-[24px] salon-tahoe-drawer-glass-floating overflow-hidden pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] pb-[max(1.25rem,calc(env(safe-area-inset-bottom)+0.75rem))] sm:pb-0 text-slate-900 dark:text-zinc-100"
                 >
-                  {/* Apple HIG Sheet Grabber */}
+                  {/* Apple HIG Sheet Grabber (phones only; centered sheet uses X + Esc/backdrop) */}
                   <div
                     onPointerDown={(e) => dragControls.start(e)}
-                    className="pt-2.5 pb-1 flex justify-center shrink-0 cursor-grab active:cursor-grabbing touch-none"
+                    className="sm:hidden pt-3 pb-2 min-h-[36px] flex justify-center items-center shrink-0 cursor-grab active:cursor-grabbing touch-none"
                     aria-hidden="true"
                   >
-                    <div className="w-9 h-1 rounded-full bg-slate-300 dark:bg-white/25" />
+                    <div className="w-10 h-1 rounded-full bg-slate-300 dark:bg-white/25" />
                   </div>
-                  <div className="flex flex-col flex-initial min-h-0 max-h-[calc(100dvh-env(safe-area-inset-top)-var(--keyboard-inset,0px)-2.75rem)] overflow-hidden">
-                    {children}
+                  <div
+                    data-salon-sheet-content="true"
+                    className="flex flex-col flex-1 min-h-0 overflow-hidden overscroll-contain"
+                  >
+                    <AnimatePresence mode="wait" initial={false}>
+                      <motion.div
+                        key={panelKey || 'empty'}
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        exit={{ opacity: 0 }}
+                        transition={{ duration: 0.12 }}
+                        className="flex flex-col flex-1 w-full min-w-0 min-h-0 overflow-hidden"
+                      >
+                        {children}
+                      </motion.div>
+                    </AnimatePresence>
                   </div>
                 </motion.div>
               </motion.div>

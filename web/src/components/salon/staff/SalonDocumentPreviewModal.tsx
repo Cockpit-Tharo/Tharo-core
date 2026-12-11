@@ -251,7 +251,7 @@ export const SalonDocumentPreviewModal: React.FC<SalonDocumentPreviewModalProps>
               </div>
 
               {/* Footer Actions */}
-              <div className="px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] flex items-center flex-wrap justify-between gap-2 border-t border-slate-200/80 dark:border-white/10 shrink-0">
+              <div className="px-4 py-3 pb-[max(1rem,env(safe-area-inset-bottom))] lg:pb-3 flex items-center flex-wrap justify-between gap-2 border-t border-slate-200/80 dark:border-white/10 shrink-0">
                 <div className="flex items-center gap-2 flex-wrap">
                   {onReplaceFile && (
                     <label className="tahoe-touch-target min-h-[44px] sm:min-h-0 h-auto py-2 sm:py-0 sm:h-8 px-3 rounded-xl bg-white dark:bg-white/[0.06] hover:bg-slate-100 dark:hover:bg-white/[0.12] border border-slate-200/85 dark:border-white/10 text-slate-700 dark:text-slate-200 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition">

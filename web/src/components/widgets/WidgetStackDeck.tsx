@@ -6,6 +6,7 @@ import { UserWidgetConfig, WIDGET_REGISTRY, WidgetSize } from './WidgetRegistry'
 import { MAX_SMART_STACK_WIDGETS } from '@/hooks/useDashboardWidgets';
 import { WidgetWrapper } from './WidgetWrapper';
 import { WidgetCardContent, WidgetInteractionHandlers } from './WidgetCardContent';
+import type { AnchoredRectSnapshot } from './widgetMenuPosition';
 import { ChevronUp, ChevronDown } from 'lucide-react';
 import styles from './WidgetGlass.module.css';
 
@@ -17,7 +18,10 @@ interface WidgetStackDeckProps {
   handlers?: WidgetInteractionHandlers;
   onSetSize: (widgetId: string, size: WidgetSize) => void;
   onRemove: (widgetId: string) => void;
-  onAddToStack?: (widgetId: string) => void;
+  onAddToStack?: (widgetId: string, menuRect?: AnchoredRectSnapshot) => void;
+  onCloseSmartStack?: () => void;
+  activeStackWidgetId?: string | null;
+  menuCloseToken?: number;
   onRemoveFromStack: (widgetId: string) => void;
   onOpenLibrary?: () => void;
   compactPhoneMode?: boolean;
@@ -60,6 +64,9 @@ const WidgetStackDeckInner: React.FC<WidgetStackDeckProps> = ({
   onSetSize,
   onRemove,
   onAddToStack,
+  onCloseSmartStack,
+  activeStackWidgetId = null,
+  menuCloseToken = 0,
   onRemoveFromStack,
   onOpenLibrary,
   compactPhoneMode = false,
@@ -71,7 +78,7 @@ const WidgetStackDeckInner: React.FC<WidgetStackDeckProps> = ({
   const [direction, setDirection] = useState<1 | -1>(1);
   const [isHovered, setIsHovered] = useState(false);
   const lastWheelTsRef = useRef<number>(0);
-  const touchStartYRef = useRef<number | null>(null);
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
 
   useEffect(() => {
     if (isHovered || visibleItems.length <= 1) return;
@@ -109,9 +116,12 @@ const WidgetStackDeckInner: React.FC<WidgetStackDeckProps> = ({
     if (currentItemId) onRemove(currentItemId);
   }, [currentItemId, onRemove]);
 
-  const handleAddCurrentToStack = useCallback(() => {
-    if (currentItemId && onAddToStack) onAddToStack(currentItemId);
-  }, [currentItemId, onAddToStack]);
+  const handleAddCurrentToStack = useCallback(
+    (menuRect?: AnchoredRectSnapshot) => {
+      if (currentItemId && onAddToStack) onAddToStack(currentItemId, menuRect);
+    },
+    [currentItemId, onAddToStack]
+  );
 
   const handleRemoveCurrentFromStack = useCallback(() => {
     if (currentItemId) onRemoveFromStack(currentItemId);
@@ -162,16 +172,21 @@ const WidgetStackDeckInner: React.FC<WidgetStackDeckProps> = ({
   };
 
   const handleTouchStart = (e: React.TouchEvent) => {
-    touchStartYRef.current = e.touches[0]?.clientY ?? null;
+    const t = e.touches[0];
+    touchStartRef.current = t ? { x: t.clientX, y: t.clientY } : null;
   };
 
   const handleTouchEnd = (e: React.TouchEvent) => {
-    if (touchStartYRef.current === null || visibleItems.length <= 1) return;
-    const endY = e.changedTouches[0]?.clientY ?? touchStartYRef.current;
-    const diff = touchStartYRef.current - endY;
-    touchStartYRef.current = null;
-    if (Math.abs(diff) > 32) {
-      if (diff > 0) {
+    const start = touchStartRef.current;
+    touchStartRef.current = null;
+    if (!start || visibleItems.length <= 1) return;
+    const t = e.changedTouches[0];
+    if (!t) return;
+    const dx = start.x - t.clientX;
+    const dy = start.y - t.clientY;
+    // Horizontal-predominant swipe flips the stack without hijacking vertical scroll
+    if (Math.abs(dx) > 36 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+      if (dx > 0) {
         setDirection(1);
         setActiveIndex((prev) => (prev + 1) % visibleItems.length);
       } else {
@@ -208,6 +223,9 @@ const WidgetStackDeckInner: React.FC<WidgetStackDeckProps> = ({
           onSetSize={handleSetCurrentSize}
           onRemove={handleRemoveCurrent}
           onAddToStack={onAddToStack ? handleAddCurrentToStack : undefined}
+          onCloseSmartStack={onCloseSmartStack}
+          isSmartStackOpen={activeStackWidgetId === currentItemId}
+          menuCloseToken={menuCloseToken}
           onRemoveFromStack={handleRemoveCurrentFromStack}
           onOpenLibrary={onOpenLibrary}
           onNavigateSubTab={handlers?.onNavigateSubTab}
@@ -244,7 +262,7 @@ const WidgetStackDeckInner: React.FC<WidgetStackDeckProps> = ({
         {visibleItems.length > 1 && (
           <div
             onClick={(e) => e.stopPropagation()}
-            className={`absolute -bottom-3 right-3.5 z-30 flex items-center gap-1.5 px-2 py-0.5 rounded-full select-none transition-opacity duration-150 ${
+            className={`absolute -bottom-3 right-3.5 z-30 flex items-center gap-1.5 px-2 py-0.5 rounded-lg select-none transition-opacity duration-150 ${
               styles.stackPillHoverOnly
             } ${isHovered ? styles.stackPillVisible : ''} ${
               isDarkMode

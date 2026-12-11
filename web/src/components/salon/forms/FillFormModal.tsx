@@ -87,6 +87,19 @@ export const FillFormModal: React.FC<FillFormModalProps> = ({
   const [isSendingToPhone, setIsSendingToPhone] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [localValidationError, setLocalValidationError] = useState<SalonValidationError | null>(null);
+  const [canSignOnDevice, setCanSignOnDevice] = useState<boolean>(() => isPhoneOrTabletDevice());
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const syncDevice = () => setCanSignOnDevice(isPhoneOrTabletDevice());
+    syncDevice();
+    window.addEventListener('resize', syncDevice);
+    window.addEventListener('orientationchange', syncDevice);
+    return () => {
+      window.removeEventListener('resize', syncDevice);
+      window.removeEventListener('orientationchange', syncDevice);
+    };
+  }, []);
 
   const formContainerRef = useRef<HTMLDivElement | null>(null);
   const hasSignature = Boolean(signatureDataUrl && signatureDataUrl.startsWith('data:image/'));
@@ -271,7 +284,7 @@ export const FillFormModal: React.FC<FillFormModalProps> = ({
           type="button"
           onClick={onClose}
           aria-label="Close consultation form"
-          className="tahoe-touch-target relative w-7 h-7 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 flex items-center justify-center hover:bg-white/70 dark:hover:bg-white/[0.08] transition cursor-pointer shrink-0"
+          className="tahoe-touch-target relative w-9 h-9 lg:w-7 lg:h-7 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 flex items-center justify-center hover:bg-white/70 dark:hover:bg-white/[0.08] transition cursor-pointer shrink-0"
         >
           <X className="w-4 h-4" />
         </button>
@@ -287,7 +300,7 @@ export const FillFormModal: React.FC<FillFormModalProps> = ({
         isSubmitting={isSubmitting}
         submitDisabled={!hasSignature}
         submitIcon={<Check className="w-3.5 h-3.5" />}
-        submitButtonClassName="px-4 py-1.5 rounded-xl text-xs font-bold bg-[#008069] hover:bg-[#00725c] text-white transition flex items-center gap-1.5 cursor-pointer shadow-2xs disabled:opacity-50"
+        submitButtonClassName="px-4 py-1.5 rounded-xl text-xs font-bold bg-teal-700 hover:bg-teal-800 text-white transition flex items-center gap-1.5 cursor-pointer shadow-2xs disabled:opacity-50"
         footerClassName="!bg-transparent !border-t-0"
         topBanner={
           errorMsg ? (
@@ -422,7 +435,7 @@ export const FillFormModal: React.FC<FillFormModalProps> = ({
                       : 'bg-white/75 dark:bg-white/[0.05] border-slate-200/80 dark:border-white/10'
                   }`}
                 >
-                  <div className="flex flex-col min-[420px]:flex-row min-[420px]:items-start justify-between gap-2 min-w-0">
+                  <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2 min-w-0">
                     <div className="min-w-0 flex-1">
                       <label className="block text-xs font-bold text-slate-900 dark:text-white break-words leading-snug">
                         {f.label}
@@ -525,7 +538,7 @@ export const FillFormModal: React.FC<FillFormModalProps> = ({
                           setAnswers((prev) => ({ ...prev, [f.id]: e.target.value }));
                           if (errorMsg) setErrorMsg(null);
                         }}
-                        className="px-2.5 py-1 text-base md:text-xs rounded-lg bg-white/85 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white shrink-0 cursor-pointer w-full min-[420px]:w-auto min-[420px]:max-w-[160px] min-w-0"
+                        className="px-2.5 py-1 min-h-[42px] lg:min-h-0 text-base lg:text-xs rounded-lg bg-white/85 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white shrink-0 cursor-pointer w-full sm:w-auto sm:max-w-[160px] min-w-0"
                       >
                         {f.options.map((opt) => (
                           <option key={opt} value={opt}>
@@ -545,7 +558,7 @@ export const FillFormModal: React.FC<FillFormModalProps> = ({
                           if (errorMsg) setErrorMsg(null);
                         }}
                         align="right"
-                        className="px-2.5 py-1 text-base md:text-xs rounded-lg bg-white/85 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white shrink-0 tabular-nums cursor-pointer w-full min-[420px]:w-auto min-w-0"
+                        className="px-2.5 py-1 min-h-[42px] lg:min-h-0 text-base lg:text-xs rounded-lg bg-white/85 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white shrink-0 tabular-nums cursor-pointer w-full sm:w-auto min-w-0"
                       />
                     )}
 
@@ -560,7 +573,7 @@ export const FillFormModal: React.FC<FillFormModalProps> = ({
                           if (errorMsg) setErrorMsg(null);
                         }}
                         placeholder="Type response"
-                        className="px-2.5 py-1 min-h-[38px] md:min-h-[30px] text-base md:text-xs rounded-lg bg-white/85 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white w-full min-[420px]:flex-1 min-[420px]:max-w-[180px] min-w-0"
+                        className="px-2.5 py-1 min-h-[42px] lg:min-h-[30px] text-base lg:text-xs rounded-lg bg-white/85 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white w-full sm:flex-1 sm:max-w-[180px] min-w-0"
                       />
                     )}
                   </div>
@@ -576,7 +589,7 @@ export const FillFormModal: React.FC<FillFormModalProps> = ({
                         if (errorMsg) setErrorMsg(null);
                       }}
                       placeholder="Enter response"
-                      className="mt-2 w-full min-w-0 px-2.5 py-1.5 text-base md:text-xs rounded-lg bg-white/85 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white resize-none"
+                      className="mt-2 w-full min-w-0 px-2.5 py-1.5 text-base lg:text-xs rounded-lg bg-white/85 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white resize-none"
                     />
                   )}
                 </div>
@@ -616,12 +629,12 @@ export const FillFormModal: React.FC<FillFormModalProps> = ({
                   compact
                   required
                   desktopFallbackAction={
-                    !isPhoneOrTabletDevice() ? (
+                    !canSignOnDevice ? (
                       <button
                         type="button"
                         disabled={isSendingToPhone}
                         onClick={handleSendLinkToPhone}
-                        className="tahoe-touch-target relative min-h-[40px] sm:min-h-0 w-full py-2 px-3 rounded-xl bg-[#008069] hover:bg-[#00725c] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition cursor-pointer disabled:opacity-55"
+                        className="tahoe-touch-target relative min-h-[44px] lg:min-h-0 w-full py-2 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition cursor-pointer disabled:opacity-55"
                       >
                         {isSendingToPhone ? (
                           <Loader2 className="w-3.5 h-3.5 animate-spin" />

@@ -11,6 +11,7 @@ import React, {
 import { AnimatePresence, motion, MotionConfig } from 'framer-motion';
 import { ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react';
 import {
+  SALON_FORM_MOBILE_STACK_GAP_PX,
   SALON_FORM_STACK_GAP_PX,
   computeInspectorBodyBudget,
   packPagedFormBlocks,
@@ -176,13 +177,16 @@ export const SalonPagedForm: React.FC<SalonPagedFormProps> = ({
       setMeasureWidth(settledWidth);
     }
 
+    const isMobileSheet = Boolean(form.closest('[data-inspector-mode="sheet"]')) || (typeof window !== 'undefined' && window.innerWidth < 1024);
+    const activeStackGap = isMobileSheet ? SALON_FORM_MOBILE_STACK_GAP_PX : SALON_FORM_STACK_GAP_PX;
+
     const availableBudget = computeInspectorBodyBudget({
       formEl: form,
       viewportEl: viewport,
       hostEl: host,
       bannerSelector: '[data-salon-paged-banner="true"]',
       fallbackBudget: DEFAULT_MAX_BODY_BUDGET,
-      stackGapPx: SALON_FORM_STACK_GAP_PX,
+      stackGapPx: activeStackGap,
       slackPx: 8,
     });
 
@@ -199,7 +203,7 @@ export const SalonPagedForm: React.FC<SalonPagedFormProps> = ({
     const sections = buildStrictSections(currentBlocks);
     const nextPages: number[][] = sections.flatMap((sectionIndices) => {
       const sectionHeights = sectionIndices.map((idx) => heights[idx]);
-      const packed = packPagedFormBlocks(sectionHeights, availableBudget, SALON_FORM_STACK_GAP_PX);
+      const packed = packPagedFormBlocks(sectionHeights, availableBudget, activeStackGap);
       return packed.map((localIdxs) => localIdxs.map((localIdx) => sectionIndices[localIdx]));
     });
 
@@ -233,10 +237,13 @@ export const SalonPagedForm: React.FC<SalonPagedFormProps> = ({
     };
 
     const { inspectorRoot, workspaceRoot } = resolveInspectorBoundingElements(formRef.current);
+    const sheetContentEl =
+      inspectorRoot?.querySelector<HTMLElement>('[data-salon-sheet-content="true"]') ?? null;
     const observedSet = new Set<HTMLElement>();
     [
       inspectorRoot?.parentElement ?? null,
       workspaceRoot,
+      sheetContentEl,
       inspectorRoot?.firstElementChild instanceof HTMLElement ? inspectorRoot.firstElementChild : null,
     ].forEach((el) => {
       if (el) observedSet.add(el);
@@ -251,12 +258,16 @@ export const SalonPagedForm: React.FC<SalonPagedFormProps> = ({
       observedSet.forEach((el) => ro.observe(el));
     }
     window.addEventListener('resize', scheduleResizeRecompute);
+    window.addEventListener('orientationchange', scheduleResizeRecompute);
+    window.visualViewport?.addEventListener('resize', scheduleResizeRecompute);
 
     return () => {
       if (debounceTimer !== null) window.clearTimeout(debounceTimer);
       if (settleTimer !== null) window.clearTimeout(settleTimer);
       ro?.disconnect();
       window.removeEventListener('resize', scheduleResizeRecompute);
+      window.removeEventListener('orientationchange', scheduleResizeRecompute);
+      window.visualViewport?.removeEventListener('resize', scheduleResizeRecompute);
     };
   }, [recomputePages, structureKey, resetKey]);
 
@@ -358,7 +369,7 @@ export const SalonPagedForm: React.FC<SalonPagedFormProps> = ({
         aria-hidden="true"
         tabIndex={-1}
         style={{ width: measureWidth }}
-        className="fixed -left-[9999px] top-0 pointer-events-none opacity-0 select-none flex flex-col gap-2 [&_.grid>*]:min-w-0"
+        className="fixed -left-[9999px] top-0 pointer-events-none opacity-0 select-none flex flex-col gap-3 lg:gap-2 [&_.grid>*]:min-w-0"
       >
         {topBanner && <div data-salon-paged-banner="true">{topBanner}</div>}
         {blocks.map((block) => (
@@ -371,7 +382,7 @@ export const SalonPagedForm: React.FC<SalonPagedFormProps> = ({
       {/* Active Page Viewport */}
       <div
         ref={bodyViewportRef}
-        className={`flex-initial min-h-0 w-full min-w-0 overflow-y-auto overflow-x-hidden overscroll-contain scrollbar-none px-3.5 py-3 ${
+        className={`flex-initial min-h-0 w-full min-w-0 overflow-y-auto overflow-x-hidden overscroll-contain scrollbar-none px-4 py-3.5 lg:px-3.5 lg:py-3 ${
           isLayoutReady ? 'opacity-100' : 'opacity-0'
         } ${bodyClassName}`}
       >
@@ -384,7 +395,7 @@ export const SalonPagedForm: React.FC<SalonPagedFormProps> = ({
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.12 }}
-              className="w-full min-w-0 space-y-2 [&_.grid>*]:min-w-0"
+              className="w-full min-w-0 space-y-3 lg:space-y-2 [&_.grid>*]:min-w-0"
             >
               {topBanner}
               {activeIndices.map((blockIdx) => {
@@ -404,7 +415,7 @@ export const SalonPagedForm: React.FC<SalonPagedFormProps> = ({
       {/* Pinned Footer */}
       <div
         data-paged-form-footer="true"
-        className={`px-3.5 sm:px-4 py-2.5 rounded-b-2xl border-t border-slate-200/80 dark:border-white/10 bg-white/60 dark:bg-transparent flex flex-wrap items-center justify-between gap-2 shrink-0 ${footerClassName}`}
+        className={`px-4 py-3 lg:py-2.5 sm:rounded-b-2xl border-t border-slate-200/80 dark:border-white/10 bg-white/60 dark:bg-transparent flex flex-wrap items-center justify-between gap-2 shrink-0 ${footerClassName}`}
       >
         <div className="min-w-0">
           {totalPages > 1 && (
@@ -421,7 +432,7 @@ export const SalonPagedForm: React.FC<SalonPagedFormProps> = ({
               key="pager-cancel"
               type="button"
               onClick={onCancel}
-              className="min-h-[44px] sm:min-h-0 h-auto sm:h-9 px-3.5 rounded-xl text-xs font-semibold border border-slate-200 dark:border-white/[0.12] bg-white dark:bg-[#22242c] text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/[0.12] transition cursor-pointer"
+              className="min-h-[44px] lg:min-h-0 h-auto lg:h-9 px-4 lg:px-3.5 rounded-xl text-xs font-semibold border border-slate-200 dark:border-white/[0.12] bg-white dark:bg-[#22242c] text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/[0.12] transition cursor-pointer"
             >
               {cancelLabel}
             </button>
@@ -430,7 +441,7 @@ export const SalonPagedForm: React.FC<SalonPagedFormProps> = ({
               key="pager-back"
               type="button"
               onClick={handlePrevPage}
-              className="min-h-[44px] sm:min-h-0 h-auto sm:h-9 px-3.5 rounded-xl text-xs font-semibold border border-slate-200 dark:border-white/[0.12] bg-white dark:bg-[#22242c] text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/[0.12] transition cursor-pointer inline-flex items-center gap-1"
+              className="min-h-[44px] lg:min-h-0 h-auto lg:h-9 px-4 lg:px-3.5 rounded-xl text-xs font-semibold border border-slate-200 dark:border-white/[0.12] bg-white dark:bg-[#22242c] text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/[0.12] transition cursor-pointer inline-flex items-center gap-1"
             >
               <ChevronLeft className="w-3.5 h-3.5" />
               <span>Back</span>
@@ -442,7 +453,7 @@ export const SalonPagedForm: React.FC<SalonPagedFormProps> = ({
               key="pager-next"
               type="button"
               onClick={handleNextPage}
-              className={`min-h-[44px] sm:min-h-0 h-auto sm:h-9 px-4 rounded-xl text-xs font-bold shadow-2xs transition cursor-pointer inline-flex items-center gap-1 ${submitButtonClassName}`}
+              className={`min-h-[44px] lg:min-h-0 h-auto lg:h-9 px-4 rounded-xl text-xs font-bold shadow-2xs transition cursor-pointer inline-flex items-center gap-1 ${submitButtonClassName}`}
             >
               <span>Next</span>
               <ChevronRight className="w-3.5 h-3.5" />
@@ -452,7 +463,7 @@ export const SalonPagedForm: React.FC<SalonPagedFormProps> = ({
               key="pager-submit"
               type="submit"
               disabled={isSubmitting || submitDisabled}
-              className={`min-h-[44px] sm:min-h-0 h-auto sm:h-9 px-4 rounded-xl text-xs font-bold shadow-2xs transition cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-50 ${submitButtonClassName}`}
+              className={`min-h-[44px] lg:min-h-0 h-auto lg:h-9 px-4 rounded-xl text-xs font-bold shadow-2xs transition cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-50 ${submitButtonClassName}`}
             >
               {isSubmitting ? (
                 <>

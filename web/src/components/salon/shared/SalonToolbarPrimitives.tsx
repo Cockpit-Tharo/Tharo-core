@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
-import { AnimatePresence, motion, useDragControls } from 'framer-motion';
+import { AnimatePresence, motion, MotionConfig, useDragControls } from 'framer-motion';
 import {
   ArrowDown,
   ArrowUp,
@@ -25,6 +25,7 @@ import {
   TAHOE_GLASS_MENU_SURFACE,
   ToolbarCompactProvider,
   useToolbarCompact,
+  useToolbarCompactContext,
 } from '@/components/shared/ToolbarCompactContext';
 import {
   FLOATING_INSPECTOR_OPENED_EVENT,
@@ -32,6 +33,7 @@ import {
   useAdaptiveWorkspaceLayout,
   type WorkspaceId,
 } from '@/hooks/useAdaptiveWorkspaceLayout';
+import { useMobileSheetLock } from '@/hooks/useMobileSheetLock';
 
 export type SalonWorkspaceMode = 'docked' | 'overlay' | 'mobile';
 
@@ -285,6 +287,20 @@ export const SalonAdaptiveFilterDrawer: React.FC<SalonAdaptiveFilterDrawerProps>
   const overlayRef = useRef<HTMLDivElement>(null);
   const isMounted = useSyncExternalStore(emptySubscribe, () => true, () => false);
   const dragControls = useDragControls();
+  const [isDark, setIsDark] = useState(false);
+
+  useMobileSheetLock(mode === 'mobile' && isOverlayOpen);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const syncDark = () => {
+      setIsDark(document.documentElement.classList.contains('dark'));
+    };
+    syncDark();
+    const obs = new MutationObserver(syncDark);
+    obs.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+    return () => obs.disconnect();
+  }, []);
 
   useEffect(() => {
     if (mode === 'docked' || !isOverlayOpen) return;
@@ -293,6 +309,13 @@ export const SalonAdaptiveFilterDrawer: React.FC<SalonAdaptiveFilterDrawerProps>
       if (!target) return;
       if (target.closest('[data-salon-filters-toggle="true"]')) return;
       if (target.closest('[data-adaptive-right-inspector="true"]')) return;
+      if (
+        target.closest(
+          '[data-tahoe-popover-child="true"], [data-salon-validation-popover="true"], [role="listbox"]'
+        )
+      ) {
+        return;
+      }
       if (overlayRef.current && overlayRef.current.contains(target)) return;
       onCloseOverlay();
     };
@@ -356,56 +379,64 @@ export const SalonAdaptiveFilterDrawer: React.FC<SalonAdaptiveFilterDrawerProps>
   }
 
   if (!isMounted || typeof document === 'undefined') return null;
-  const portalTarget = document.getElementById('tharo-bento-viewport') || document.body;
 
   return createPortal(
-    <AnimatePresence>
-      {isOverlayOpen && (
-        <motion.div
-          key="salon-mobile-filter-sheet"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.16 }}
-          onClick={onCloseOverlay}
-          className="fixed inset-0 z-[100] bg-black/[0.08] flex items-end justify-center p-0"
-        >
+    <MotionConfig reducedMotion="user">
+      <AnimatePresence>
+        {isOverlayOpen && (
           <motion.div
-            ref={overlayRef}
-            role="dialog"
-            aria-label={ariaLabel}
-            initial={{ y: '100%' }}
-            animate={{ y: 0 }}
-            exit={{ y: '100%' }}
-            transition={SALON_FILTER_RAIL_SPRING}
-            drag="y"
-            dragControls={dragControls}
-            dragListener={false}
-            dragConstraints={{ top: 0, bottom: 0 }}
-            dragElastic={{ top: 0, bottom: 0.45 }}
-            onDragEnd={(_, info) => {
-              if (info.offset.y > 90 || info.velocity.y > 500) {
-                onCloseOverlay();
-              }
-            }}
-            onClick={(e) => e.stopPropagation()}
-            className="w-full h-fit max-h-[calc(100dvh-env(safe-area-inset-top)-var(--keyboard-inset,0px)-1rem)] min-h-0 flex flex-col rounded-t-[24px] salon-tahoe-drawer-glass-floating overflow-hidden pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)]"
+            key="salon-mobile-filter-sheet"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.16 }}
+            onClick={onCloseOverlay}
+            style={{ paddingBottom: 'var(--keyboard-inset, 0px)' }}
+            className={`${isDark ? 'dark' : ''} lg:hidden fixed inset-0 z-[120] bg-black/[0.20] dark:bg-black/[0.38] touch-none flex items-end sm:items-center justify-center p-0 sm:p-4`}
           >
-            <div
-              onPointerDown={(e) => dragControls.start(e)}
-              className="pt-2.5 pb-1 flex justify-center shrink-0 cursor-grab active:cursor-grabbing touch-none"
-              aria-hidden="true"
+            <motion.div
+              ref={overlayRef}
+              role="dialog"
+              aria-modal="true"
+              aria-label={ariaLabel}
+              data-salon-mobile-modal="true"
+              data-paged-form-root="true"
+              initial={{ y: '100%', opacity: 0.96 }}
+              animate={{ y: 0, opacity: 1 }}
+              exit={{ y: '100%', opacity: 0.96 }}
+              transition={SALON_FILTER_RAIL_SPRING}
+              drag="y"
+              dragControls={dragControls}
+              dragListener={false}
+              dragConstraints={{ top: 0, bottom: 0 }}
+              dragElastic={{ top: 0, bottom: 0.45 }}
+              onDragEnd={(_, info) => {
+                if (info.offset.y > 90 || info.velocity.y > 500) {
+                  onCloseOverlay();
+                }
+              }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full sm:max-w-[420px] sm:mx-auto h-fit max-h-[calc(100dvh-env(safe-area-inset-top)-var(--keyboard-inset,0px)-0.75rem)] sm:max-h-[calc(100dvh-env(safe-area-inset-top)-var(--keyboard-inset,0px)-2rem)] min-h-0 flex flex-col rounded-t-[24px] rounded-b-none sm:rounded-[24px] salon-tahoe-drawer-glass-floating overflow-hidden pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] pb-[max(1.25rem,calc(env(safe-area-inset-bottom)+0.75rem))] sm:pb-0 text-slate-900 dark:text-zinc-100"
             >
-              <div className="w-9 h-1 rounded-full bg-slate-300 dark:bg-white/25" />
-            </div>
-            <div className="flex flex-col flex-1 min-h-0 max-h-[calc(100dvh-env(safe-area-inset-top)-var(--keyboard-inset,0px)-2.75rem)] overflow-y-auto overscroll-contain">
-              {children}
-            </div>
+              <div
+                onPointerDown={(e) => dragControls.start(e)}
+                className="sm:hidden pt-3 pb-2 min-h-[36px] flex justify-center items-center shrink-0 cursor-grab active:cursor-grabbing touch-none"
+                aria-hidden="true"
+              >
+                <div className="w-10 h-1 rounded-full bg-slate-300 dark:bg-white/25" />
+              </div>
+              <div
+                data-salon-sheet-content="true"
+                className="flex flex-col flex-1 min-h-0 overflow-hidden overscroll-contain"
+              >
+                {children}
+              </div>
+            </motion.div>
           </motion.div>
-        </motion.div>
-      )}
-    </AnimatePresence>,
-    portalTarget
+        )}
+      </AnimatePresence>
+    </MotionConfig>,
+    document.body
   );
 };
 
@@ -436,6 +467,7 @@ export const SalonToolbarBar: React.FC<SalonToolbarBarProps> = ({
   const barRef = useRef<HTMLDivElement>(null);
   const onWidthChangeRef = useRef(onWidthChange);
   const [measuredWidth, setMeasuredWidth] = useState<number>(1280);
+  const [isSearchExpanded, setIsSearchExpanded] = useState(false);
   const layout = useAdaptiveWorkspaceLayout(workspaceId);
 
   useEffect(() => {
@@ -463,17 +495,20 @@ export const SalonToolbarBar: React.FC<SalonToolbarBarProps> = ({
   );
 
   return (
-    <ToolbarCompactProvider value={{ isCompact: isBarCompact }}>
+    <ToolbarCompactProvider value={{ isCompact: isBarCompact, onSearchExpandedChange: setIsSearchExpanded }}>
       <div
         ref={barRef}
         data-toolbar-compact={isBarCompact ? 'true' : 'false'}
+        data-toolbar-search-open={isSearchExpanded ? 'true' : 'false'}
         className="@container relative z-30 w-full min-w-0 shrink-0"
       >
         <div
-          className={`p-2 rounded-2xl salon-tahoe-toolbar flex ${
-            (isBarCompact && measuredWidth >= 460) || nowrap
-              ? 'flex-nowrap'
-              : 'flex-wrap @[680px]:flex-nowrap'
+          className={`salon-toolbar-track p-2 rounded-2xl salon-tahoe-toolbar flex ${
+            isSearchExpanded && measuredWidth > 0 && measuredWidth < 640
+              ? 'flex-wrap'
+              : (isBarCompact && measuredWidth >= 680) || nowrap
+                ? 'flex-nowrap'
+                : 'flex-wrap @[680px]:flex-nowrap'
           } items-center justify-between gap-2 min-w-0 max-w-full ${sanitized}`}
         >
           {children}
@@ -507,13 +542,18 @@ export const SalonToolbarSearch: React.FC<SalonToolbarSearchProps> = ({
   enableSlashShortcut = true,
   ariaLabel,
 }) => {
-  const toolbarCompact = useToolbarCompact();
+  const { isCompact: toolbarCompact, onSearchExpandedChange } = useToolbarCompactContext();
   const isCompact = compact ?? toolbarCompact;
   const cleanPlaceholder = placeholder.replace(/\.{2,}$/, '').trim();
   const inputRef = useRef<HTMLInputElement>(null);
   const [isCompactExpanded, setIsCompactExpanded] = useState(false);
 
   const showCollapsedTrigger = isCompact && !isCompactExpanded && value.trim() === '';
+
+  useEffect(() => {
+    onSearchExpandedChange?.(isCompact && !showCollapsedTrigger);
+    return () => onSearchExpandedChange?.(false);
+  }, [isCompact, showCollapsedTrigger, onSearchExpandedChange]);
 
   useEffect(() => {
     if (!isCompactExpanded) return;
@@ -572,7 +612,7 @@ export const SalonToolbarSearch: React.FC<SalonToolbarSearchProps> = ({
     <div
       className={`group/search relative flex items-center h-8 rounded-xl salon-tahoe-search-well transition-all duration-150 min-w-0 ${
         isCompact
-          ? 'w-44 @[520px]:w-56 max-w-full shrink'
+          ? 'flex-1 @[520px]:flex-initial @[520px]:w-56 max-w-full'
           : className || 'flex-1 min-w-0 max-w-[320px]'
       }`}
     >
@@ -597,7 +637,7 @@ export const SalonToolbarSearch: React.FC<SalonToolbarSearchProps> = ({
         placeholder={cleanPlaceholder}
         aria-label={ariaLabel || cleanPlaceholder}
         className={`w-full h-full pl-8 ${
-          value || isCompact ? 'pr-7' : 'pr-3'
+          value || isCompact ? 'pr-8' : 'pr-3'
         } rounded-xl bg-transparent border-0 text-base md:text-xs font-medium text-slate-800 dark:text-zinc-100 placeholder:font-normal placeholder:text-slate-400/95 dark:placeholder:text-zinc-400/80 focus:outline-none font-sans`}
       />
       {(value || isCompact) && (
@@ -611,7 +651,7 @@ export const SalonToolbarSearch: React.FC<SalonToolbarSearchProps> = ({
             }}
             aria-label={value ? 'Clear search' : 'Close search'}
             data-tahoe-tooltip={value ? 'Clear search' : 'Close search'}
-            className="tahoe-touch-target relative w-4 h-4 rounded-full bg-slate-300/75 hover:bg-slate-400/90 dark:bg-white/16 dark:hover:bg-white/28 text-slate-700 dark:text-zinc-200 inline-flex items-center justify-center transition-colors cursor-pointer"
+            className="relative w-5 h-5 rounded-full bg-slate-300/75 hover:bg-slate-400/90 dark:bg-white/16 dark:hover:bg-white/28 text-slate-700 dark:text-zinc-200 inline-flex items-center justify-center transition-colors cursor-pointer"
           >
             <X className="w-2.5 h-2.5 stroke-[2.5]" />
           </button>
@@ -848,9 +888,11 @@ export const SalonToolbarOverflowMenu: React.FC<SalonToolbarOverflowMenuProps> =
     const isDark = Boolean(
       btnRef.current.closest('.dark') || document.documentElement.classList.contains('dark')
     );
+    const vpHeight = window.visualViewport?.height ?? window.innerHeight;
+    const dockReserve = window.innerWidth < 1024 ? 86 : 12;
     const estWidth = 216;
     const left = Math.max(8, Math.min(rect.right - estWidth, window.innerWidth - estWidth - 8));
-    const top = Math.min(window.innerHeight - 220, rect.bottom + 6);
+    const top = Math.max(8, Math.min(vpHeight - 220 - dockReserve, rect.bottom + 6));
     setCoords({ left, top, isDark });
     setIsOpen(true);
   };
@@ -870,7 +912,7 @@ export const SalonToolbarOverflowMenu: React.FC<SalonToolbarOverflowMenuProps> =
         aria-expanded={isOpen}
         data-tahoe-tooltip={label}
         data-toolbar-overflow-trigger="true"
-        className={`relative h-8 w-8 rounded-xl border inline-flex items-center justify-center transition-colors duration-150 select-none cursor-pointer shrink-0 ${
+        className={`tahoe-touch-target relative h-8 w-8 rounded-xl border inline-flex items-center justify-center transition-colors duration-150 select-none cursor-pointer shrink-0 ${
           isOpen
             ? 'bg-[#eef1f6] dark:bg-white/[0.15] border-slate-300/95 dark:border-white/25 text-slate-900 dark:text-white shadow-2xs'
             : 'bg-slate-50/85 hover:bg-slate-100 dark:bg-white/[0.07] dark:hover:bg-white/[0.12] border-slate-200/80 dark:border-white/12 text-slate-700 dark:text-zinc-200'
@@ -893,7 +935,7 @@ export const SalonToolbarOverflowMenu: React.FC<SalonToolbarOverflowMenuProps> =
                 top: `${coords.top}px`,
                 zIndex: 260,
               }}
-              className={`min-w-[208px] max-w-[260px] rounded-2xl p-1.5 ${TAHOE_GLASS_MENU_SURFACE} text-xs space-y-0.5 select-none animate-in fade-in zoom-in-95 duration-120`}
+              className={`min-w-[208px] max-w-[min(260px,calc(100vw-1rem))] max-h-[calc(100dvh-6.5rem)] overflow-y-auto overscroll-contain rounded-2xl p-1.5 ${TAHOE_GLASS_MENU_SURFACE} text-xs space-y-0.5 select-none animate-in fade-in zoom-in-95 duration-120`}
             >
               {viewToggle && (
                 <>
@@ -909,7 +951,7 @@ export const SalonToolbarOverflowMenu: React.FC<SalonToolbarOverflowMenuProps> =
                           viewToggle.onChange(opt.value);
                           setIsOpen(false);
                         }}
-                        className={`group w-full px-2.5 py-2 rounded-xl flex items-center justify-between gap-2.5 text-left transition-colors cursor-pointer ${
+                        className={`group w-full px-2.5 py-2 [@media(pointer:coarse)]:min-h-[44px] rounded-xl flex items-center justify-between gap-2.5 text-left transition-colors cursor-pointer ${
                           active
                             ? `bg-slate-900/[0.055] dark:bg-white/[0.1] font-semibold text-[#0f766e] dark:text-teal-300 ${menuHoverClass}`
                             : `font-medium text-slate-700 dark:text-zinc-200 ${menuHoverClass}`
@@ -937,7 +979,7 @@ export const SalonToolbarOverflowMenu: React.FC<SalonToolbarOverflowMenuProps> =
                           viewToggle.onChange('atlas');
                           setIsOpen(false);
                         }}
-                        className={`group w-full px-2.5 py-2 rounded-xl flex items-center justify-between gap-2.5 text-left transition-colors cursor-pointer ${
+                        className={`group w-full px-2.5 py-2 [@media(pointer:coarse)]:min-h-[44px] rounded-xl flex items-center justify-between gap-2.5 text-left transition-colors cursor-pointer ${
                           viewToggle.value === 'atlas'
                             ? `bg-slate-900/[0.055] dark:bg-white/[0.1] font-semibold text-[#0f766e] dark:text-teal-300 ${menuHoverClass}`
                             : `font-medium text-slate-700 dark:text-zinc-200 ${menuHoverClass}`
@@ -970,7 +1012,7 @@ export const SalonToolbarOverflowMenu: React.FC<SalonToolbarOverflowMenuProps> =
                     item.onClick();
                     setIsOpen(false);
                   }}
-                  className={`group w-full px-2.5 py-2 rounded-xl flex items-center justify-between gap-2.5 text-left transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                  className={`group w-full px-2.5 py-2 [@media(pointer:coarse)]:min-h-[44px] rounded-xl flex items-center justify-between gap-2.5 text-left transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
                     item.isActive
                       ? `bg-slate-900/[0.055] dark:bg-white/[0.1] font-semibold text-[#0f766e] dark:text-teal-300 ${menuHoverClass}`
                       : `font-medium text-slate-700 dark:text-zinc-200 ${menuHoverClass}`
@@ -1020,8 +1062,10 @@ export const SalonFilterPopover: React.FC<SalonFilterPopoverProps> = ({
 
   useEffect(() => {
     if (!isOpen) return;
-    const handlePointerDown = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+    const handlePointerDown = (e: PointerEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('[data-tahoe-popover-child="true"], [role="listbox"]')) return;
+      if (containerRef.current && !containerRef.current.contains(target as Node)) {
         setIsOpen(false);
       }
     };
@@ -1030,10 +1074,10 @@ export const SalonFilterPopover: React.FC<SalonFilterPopoverProps> = ({
         setIsOpen(false);
       }
     };
-    window.addEventListener('mousedown', handlePointerDown);
+    window.addEventListener('pointerdown', handlePointerDown);
     window.addEventListener('keydown', handleKeyDown);
     return () => {
-      window.removeEventListener('mousedown', handlePointerDown);
+      window.removeEventListener('pointerdown', handlePointerDown);
       window.removeEventListener('keydown', handleKeyDown);
     };
   }, [isOpen]);
@@ -1124,7 +1168,7 @@ export const SalonToolbarPrimaryButton: React.FC<SalonToolbarPrimaryButtonProps>
       disabled={disabled}
       data-tahoe-tooltip={title || label}
       aria-label={title || label}
-      className={`h-8 ${
+      className={`tahoe-touch-target relative h-8 ${
         isCompact && icon ? 'w-8 px-0' : isCompact ? 'min-w-[32px] px-2.5' : 'px-3'
       } rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center justify-center shadow-2xs transition-colors duration-150 cursor-pointer shrink-0 disabled:opacity-50 disabled:cursor-not-allowed ${
         isActive ? 'ring-2 ring-teal-500/35 ring-offset-1 dark:ring-offset-[#14161c]' : ''
@@ -1165,9 +1209,9 @@ export const SALON_STANDARD_GRID_BREAKPOINTS: readonly SalonGridBreakpointRule[]
 export const SALON_STANDARD_GRID_COLS_CLASS =
   'grid grid-cols-1 @[460px]:grid-cols-2 @[700px]:grid-cols-3 @[1060px]:grid-cols-4 gap-2.5 px-0.5 pt-1 pb-2.5';
 
-/** Compact `< md` mobile stack grid stepping from 1 column on phones to 2 columns at `>= 500px`. */
+/** Roomy `< lg` mobile & portrait-tablet stack grid stepping from 1 column on phones to 2 columns at `>= 500px`. */
 export const SALON_MOBILE_CARD_GRID_CLASS =
-  'md:hidden grid grid-cols-1 min-[500px]:grid-cols-2 gap-2';
+  'lg:hidden grid grid-cols-1 min-[500px]:grid-cols-2 gap-2';
 
 export interface SalonDynamicPageSizeOptions {
   viewMode?: 'table' | 'grid' | 'list' | 'atlas';
@@ -1402,10 +1446,13 @@ function sampleCanvasDomMetrics(
     window.innerWidth >= 1024
       ? Math.max(0, rect.top)
       : Math.min(Math.max(110, topRelativeToVp), Math.round(viewportHeight * 0.56));
+  const mobileDockClearance = window.innerWidth >= 1024 ? 0 : 86;
   const boundedVpHeight = Math.max(
     220,
     Math.round(
-      (window.innerWidth >= 1024 ? shellBottom : window.innerHeight) - effectiveTopOffset - footerReserve
+      (window.innerWidth >= 1024 ? shellBottom : window.innerHeight - mobileDockClearance) -
+        effectiveTopOffset -
+        footerReserve
     )
   );
   const isBoundedFlexScroller =
@@ -2129,7 +2176,7 @@ export function useSalonDynamicPageSize({
   const itemHeight = isSameLayoutSig ? (rawItemHeight ?? cachedItemHeight) : cachedItemHeight;
 
   const isMobileListViewport =
-    containerWidth !== null ? viewportWidth < 768 : effectiveWidth < 540;
+    containerWidth !== null ? viewportWidth < 1024 : effectiveWidth < 540;
   if (isMobileListViewport) {
     const mobileCols =
       actualGridCols !== null && actualGridCols >= 1 && actualGridCols <= 3
@@ -2305,8 +2352,10 @@ export const SalonListPagination: React.FC<SalonListPaginationProps> = ({
       triggerRef.current.closest('.dark') || document.documentElement.classList.contains('dark')
     );
     const estWidth = 256;
+    const vpHeight = window.visualViewport?.height ?? window.innerHeight;
+    const dockReserve = window.innerWidth < 1024 ? 86 : 12;
     const left = Math.max(8, Math.min(rect.left, window.innerWidth - estWidth - 8));
-    const top = Math.min(window.innerHeight - 280, rect.bottom + 6);
+    const top = Math.max(8, Math.min(vpHeight - 280 - dockReserve, rect.bottom + 6));
     setCoords({ left, top, isDark });
     setPageInput(String(safePage));
     setJumpOpen(true);
@@ -2374,7 +2423,7 @@ export const SalonListPagination: React.FC<SalonListPaginationProps> = ({
         onClick={() => handleStepPage(safePage - 1)}
         aria-label="Previous page"
         title="Previous page"
-        className="relative w-7 h-7 rounded-full inline-flex items-center justify-center text-slate-600 dark:text-zinc-300 hover:bg-slate-900/6 dark:hover:bg-white/10 transition cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed disabled:hover:bg-transparent after:content-[''] after:absolute after:-inset-1.5 md:after:hidden"
+        className="relative w-7 h-7 rounded-full inline-flex items-center justify-center text-slate-600 dark:text-zinc-300 hover:bg-slate-900/6 dark:hover:bg-white/10 transition cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed disabled:hover:bg-transparent after:content-[''] after:absolute after:-inset-2 lg:after:hidden"
       >
         <ChevronLeft className="w-4 h-4" />
       </button>
@@ -2384,7 +2433,7 @@ export const SalonListPagination: React.FC<SalonListPaginationProps> = ({
         onClick={() => handleStepPage(safePage + 1)}
         aria-label="Next page"
         title="Next page"
-        className="relative w-7 h-7 rounded-full inline-flex items-center justify-center text-slate-600 dark:text-zinc-300 hover:bg-slate-900/6 dark:hover:bg-white/10 transition cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed disabled:hover:bg-transparent after:content-[''] after:absolute after:-inset-1.5 md:after:hidden"
+        className="relative w-7 h-7 rounded-full inline-flex items-center justify-center text-slate-600 dark:text-zinc-300 hover:bg-slate-900/6 dark:hover:bg-white/10 transition cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed disabled:hover:bg-transparent after:content-[''] after:absolute after:-inset-2 lg:after:hidden"
       >
         <ChevronRight className="w-4 h-4" />
       </button>
@@ -2396,6 +2445,7 @@ export const SalonListPagination: React.FC<SalonListPaginationProps> = ({
             <div
               ref={popoverRef}
               role="dialog"
+              data-salon-mobile-modal="true"
               aria-label="Jump to page"
               style={{
                 position: 'fixed',
@@ -2695,7 +2745,7 @@ export const SalonSortIndicator: React.FC<SalonSortIndicatorProps> = ({
     return (
       <ArrowUp
         aria-hidden="true"
-        className={`w-3 h-3 shrink-0 text-[#0f766e] dark:text-teal-300 ${className}`}
+        className={`w-3 h-3 shrink-0 opacity-100 ${className}`}
       />
     );
   }
@@ -2703,7 +2753,7 @@ export const SalonSortIndicator: React.FC<SalonSortIndicatorProps> = ({
     return (
       <ArrowDown
         aria-hidden="true"
-        className={`w-3 h-3 shrink-0 text-[#0f766e] dark:text-teal-300 ${className}`}
+        className={`w-3 h-3 shrink-0 opacity-100 ${className}`}
       />
     );
   }
@@ -2711,9 +2761,7 @@ export const SalonSortIndicator: React.FC<SalonSortIndicatorProps> = ({
     <ArrowUpDown
       aria-hidden="true"
       className={`w-3 h-3 shrink-0 transition-opacity ${
-        active
-          ? 'text-[#0f766e] dark:text-teal-300 opacity-100'
-          : 'text-slate-400 dark:text-slate-500 opacity-75'
+        active ? 'opacity-100' : 'opacity-75'
       } ${className}`}
     />
   );
@@ -2746,7 +2794,7 @@ export const SalonSortableHeader: React.FC<SalonSortableHeaderProps> = ({
       onClick={onClick}
       title={title}
       className={`inline-flex items-center justify-center gap-1 mx-auto hover:text-slate-900 dark:hover:text-white transition cursor-pointer whitespace-nowrap select-none ${
-        isSorted ? 'text-[#0f766e] dark:text-teal-300 font-semibold' : ''
+        isSorted ? 'font-semibold' : ''
       } ${className}`}
     >
       <span>{label}</span>

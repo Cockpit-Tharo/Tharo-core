@@ -1978,7 +1978,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
   );
 
   return (
-    <div className="flex flex-col h-full min-h-0 gap-2.5">
+    <div className="flex flex-col lg:h-full min-h-0 gap-2.5">
       {/* ── 1. Collapsible Bento KPI Strip (4 Operational Cards) ─────────── */}
       <SalonKpiStrip visible={showKpiWidgets} columns={4}>
         <SalonKpiCard
@@ -2828,7 +2828,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
 
           {/* Single Floating Bulk Selection Bar (Catalog only) */}
           {activeSubPage === 'catalog' && selectedProductIds.length > 0 && (
-            <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-40 salon-liquid-glass rounded-2xl px-3.5 py-2 flex items-center gap-2.5 shadow-lg">
+            <div className="fixed bottom-[calc(5.5rem+env(safe-area-inset-bottom))] lg:bottom-5 left-1/2 -translate-x-1/2 z-[110] lg:z-40 max-w-[calc(100vw-1.5rem)] salon-liquid-glass rounded-2xl px-3.5 py-2 flex items-center gap-2.5 shadow-lg mobile-keyboard-hide">
               <span className="text-xs font-semibold text-slate-900 dark:text-white tabular-nums">
                 {selectedProductIds.length} selected
               </span>
@@ -2836,7 +2836,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
               <button
                 type="button"
                 onClick={() => setDrawer({ kind: 'bulk_update' })}
-                className="h-7 px-2.5 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                className="tahoe-touch-target min-h-[36px] lg:min-h-0 h-9 lg:h-7 px-2.5 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
               >
                 <SlidersHorizontal className="w-3.5 h-3.5" />
                 Bulk Update
@@ -2844,7 +2844,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
               <button
                 type="button"
                 onClick={(e) => requestBulkDelete(e.currentTarget)}
-                className="h-7 px-2.5 rounded-lg bg-rose-50 hover:bg-rose-100 dark:bg-rose-500/15 dark:hover:bg-rose-500/25 text-rose-600 dark:text-rose-300 text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                className="tahoe-touch-target min-h-[36px] lg:min-h-0 h-9 lg:h-7 px-2.5 rounded-lg bg-rose-50 hover:bg-rose-100 dark:bg-rose-500/15 dark:hover:bg-rose-500/25 text-rose-600 dark:text-rose-300 text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
               >
                 <Trash2 className="w-3.5 h-3.5" />
                 Remove

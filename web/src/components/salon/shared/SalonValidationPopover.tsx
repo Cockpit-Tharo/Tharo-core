@@ -181,7 +181,7 @@ export const SalonValidationPopover: React.FC<SalonValidationPopoverProps> = ({ 
       if (ev.key === 'Escape') onDismiss();
     };
     const handleFieldEdit = () => onDismiss();
-    const handlePointerDown = (ev: MouseEvent) => {
+    const handlePointerDown = (ev: PointerEvent) => {
       const target = ev.target as Node | null;
       if (!target) return;
       if (anchor.contains(target)) return;
@@ -193,6 +193,8 @@ export const SalonValidationPopover: React.FC<SalonValidationPopoverProps> = ({ 
 
     window.addEventListener('resize', updatePosition);
     window.addEventListener('scroll', updatePosition, true);
+    window.visualViewport?.addEventListener('resize', updatePosition);
+    window.visualViewport?.addEventListener('scroll', updatePosition);
     window.addEventListener('keydown', handleKey);
     anchor.addEventListener('input', handleFieldEdit);
     anchor.addEventListener('change', handleFieldEdit);
@@ -201,7 +203,7 @@ export const SalonValidationPopover: React.FC<SalonValidationPopoverProps> = ({ 
     };
     anchor.addEventListener('click', handleTriggerClick);
     const timer = window.setTimeout(() => {
-      document.addEventListener('mousedown', handlePointerDown);
+      document.addEventListener('pointerdown', handlePointerDown);
     }, 60);
 
     return () => {
@@ -209,11 +211,13 @@ export const SalonValidationPopover: React.FC<SalonValidationPopoverProps> = ({ 
       window.clearTimeout(timer);
       window.removeEventListener('resize', updatePosition);
       window.removeEventListener('scroll', updatePosition, true);
+      window.visualViewport?.removeEventListener('resize', updatePosition);
+      window.visualViewport?.removeEventListener('scroll', updatePosition);
       window.removeEventListener('keydown', handleKey);
       anchor.removeEventListener('input', handleFieldEdit);
       anchor.removeEventListener('change', handleFieldEdit);
       anchor.removeEventListener('click', handleTriggerClick);
-      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('pointerdown', handlePointerDown);
     };
   }, [error, onDismiss]);
 
