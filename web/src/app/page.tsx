@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { MotionConfig, motion } from 'framer-motion';
 import { TabType, Tenant, Customer } from '@/types';
 import { apiClient, getAuthToken, getStoredTenantId, setStoredTenantId, storeAuthSession } from '@/lib/api';
@@ -20,7 +20,9 @@ import { BroadcastView } from '@/components/broadcast/BroadcastView';
 import { ConnectorsView } from '@/components/connectors/ConnectorsView';
 import { AutomationView } from '@/components/automation/AutomationView';
 import { SuggestionsView } from '@/components/suggestions/SuggestionsView';
-import { NextStepPopup } from '@/components/suggestions/NextStepPopup';
+import { NextStepPopup, SuggestionNavigationTarget } from '@/components/suggestions/NextStepPopup';
+import { resolvePageGuidance } from '@/components/suggestions/pageGuidanceCatalog';
+import { usePageFrictionDetector } from '@/components/suggestions/usePageFrictionDetector';
 import {
   dispatchStudioCommand,
   StudioCommandPayload,
@@ -370,8 +372,21 @@ function HomeContent() {
     });
   };
 
+  const [suggestionOrigin, setSuggestionOrigin] = useState<{
+    tab: TabType;
+    vertical: IndustryVerticalId;
+    subTab: string;
+  } | null>(null);
+
   const handleNavigateTab = (newTab: TabType, explicitDir?: -1 | 0 | 1) => {
     if (newTab === 'suggestions') {
+      if (activeTab !== 'suggestions') {
+        setSuggestionOrigin({
+          tab: activeTab,
+          vertical: activeVertical,
+          subTab: getSubTabForVertical(activeVertical),
+        });
+      }
       suggestionsEngine.resetPopupSuppression();
       setIsNextStepDismissed(false);
     }
@@ -1046,7 +1061,83 @@ function HomeContent() {
     tenant,
     activeTab,
     activeVertical,
+    currentSubTab,
+    currentBranchId: currentBranch?.id,
   });
+
+  const isGuideOverlayBlocked =
+    activeTab === 'suggestions' ||
+    activeTab === 'profile' ||
+    isNotificationOpen ||
+    isProfileOpen ||
+    isSettingsOpen ||
+    isSystemLogsOpen ||
+    isEditWidgetsOpen ||
+    isPipoOpen ||
+    isHoldingZeroAccess;
+
+  const { frictionSignal, clearFrictionSignal } = usePageFrictionDetector({
+    tenantId: tenant?.id,
+    activeTab,
+    activeVertical,
+    currentSubTab,
+    isBlocked: isGuideOverlayBlocked,
+    engine: suggestionsEngine,
+  });
+
+  const originPageGuide = useMemo(() => {
+    if (!suggestionOrigin) return undefined;
+    return resolvePageGuidance({
+      activeTab: suggestionOrigin.tab,
+      activeVertical: suggestionOrigin.vertical,
+      currentSubTab: suggestionOrigin.subTab,
+    });
+  }, [suggestionOrigin]);
+
+  const handleExecuteSuggestionTarget = (target: SuggestionNavigationTarget) => {
+    if (target.externalUrl && /^https?:\/\//i.test(target.externalUrl) && typeof window !== 'undefined') {
+      window.open(target.externalUrl, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    if (target.customer) {
+      setActiveCustomer(target.customer);
+    }
+    if (target.studioCommand) {
+      dispatchStudioCommand(target.studioCommand);
+    }
+    if (target.openSettingsSection) {
+      setSettingsInitialSection(target.openSettingsSection);
+      setSettingsInitialAnchorId(
+        target.openSettingsSection === 'integrations' ? 'integrations-routing-channels' : null
+      );
+      setSettingsSearchFocus(false);
+      setIsSettingsOpen(true);
+      return;
+    }
+    if (target.weddingSubTab) {
+      handleNavigateWeddingSubTab(target.weddingSubTab);
+      return;
+    }
+    if (target.verticalSubTab) {
+      const explicitVerticals: IndustryVerticalId[] = [
+        'salon',
+        'dental',
+        'developer_os',
+        'broker_os',
+        'real_estate',
+        'wedding_os',
+      ];
+      const targetVert =
+        target.targetTab && explicitVerticals.includes(target.targetTab as IndustryVerticalId)
+          ? (target.targetTab as IndustryVerticalId)
+          : activeVertical;
+      navigateVerticalSubTab(targetVert, target.verticalSubTab);
+      return;
+    }
+    if (target.targetTab) {
+      handleNavigateTab(target.targetTab);
+    }
+  };
 
   // Automatically resurface floating guide after a milestone action when Auto-Show is active and popup wasn't suppressed
   useEffect(() => {
@@ -1561,6 +1652,9 @@ function HomeContent() {
                 onNavigateTab={(tab) => handleNavigateTab(tab as TabType)}
                 isPopupDismissed={isNextStepDismissed}
                 onSetPopupDismissed={setIsNextStepDismissed}
+                engine={suggestionsEngine}
+                originPageGuide={originPageGuide}
+                onExecuteTarget={handleExecuteSuggestionTarget}
               />
             ) : (
               <SuggestionsView
@@ -1572,6 +1666,9 @@ function HomeContent() {
                 isPopupDismissed={isNextStepDismissed}
                 onSetPopupDismissed={setIsNextStepDismissed}
                 isDarkMode={isDarkMode}
+                engine={suggestionsEngine}
+                originPageGuide={originPageGuide}
+                onExecuteTarget={handleExecuteSuggestionTarget}
               />
             )
           )}
@@ -1782,17 +1879,9 @@ function HomeContent() {
       {/* Cross-Page Optical Liquid Glass Next-Step Guide Popup */}
       <NextStepPopup
         isVisible={
-          suggestionsEngine.isReady &&
-          !suggestionsEngine.isPopupSuppressed &&
-          !isNextStepDismissed &&
-          activeTab !== 'suggestions' &&
-          activeTab !== 'profile' &&
-          !isNotificationOpen &&
-          !isProfileOpen &&
-          !isSettingsOpen &&
-          !isSystemLogsOpen &&
-          !isEditWidgetsOpen &&
-          !isPipoOpen
+          !isGuideOverlayBlocked &&
+          ((suggestionsEngine.isReady && !suggestionsEngine.isPopupSuppressed && !isNextStepDismissed) ||
+            Boolean(frictionSignal))
         }
         isDarkMode={isDarkMode}
         activeTab={activeTab}
@@ -1801,6 +1890,10 @@ function HomeContent() {
           (activeCustomer !== null || (activeVertical === 'wedding_os' && weddingMobileChatOpen))
         }
         suggestions={suggestionsEngine.popupQueue}
+        pageGuide={suggestionsEngine.currentPageGuide}
+        frictionSignal={frictionSignal}
+        onDismissFriction={() => clearFrictionSignal()}
+        onMutePageGuide={(key) => suggestionsEngine.muteGuideForPage(key)}
         onDismissPopup={(dismissedItem) => {
           setIsNextStepDismissed(true);
           suggestionsEngine.dismissSuggestion(dismissedItem.id);
@@ -1831,8 +1924,10 @@ function HomeContent() {
           );
         }}
         onMarkStepDone={(id) => suggestionsEngine.markSuggestionDone(id)}
+        onSnoozeStep={(id, durationMs) => suggestionsEngine.snoozeSuggestion(id, durationMs)}
         onNavigateTab={handleNavigateTab}
         onSelectCustomer={setActiveCustomer}
+        onExecuteTarget={handleExecuteSuggestionTarget}
       />
 
       {/* ── Root-Level Floating Overlays & Side-Anchored Tahoe Panels (Above Features Drawer & Workspace) ── */}

@@ -14,6 +14,7 @@ import {
   EyeOff,
   FileText,
   Globe,
+  HelpCircle,
   Info,
   Key,
   Layers,
@@ -77,7 +78,10 @@ import {
 import {
   useSuggestionsEngine,
   type SuggestionItem,
+  type SuggestionsEngineResult,
 } from '@/components/suggestions/useSuggestionsEngine';
+import type { SuggestionNavigationTarget } from '@/components/suggestions/NextStepPopup';
+import type { PageGuideEntry } from '@/components/suggestions/pageGuidanceCatalog';
 import { weddingApiFetch } from '@/weds/lib/apiClient';
 import {
   getWeddingMetaCategoryRate,
@@ -3749,6 +3753,9 @@ export function WeddingSuggestionsView({
   onNavigateTab,
   isPopupDismissed = false,
   onSetPopupDismissed,
+  engine,
+  originPageGuide,
+  onExecuteTarget,
 }: {
   tenant?: Tenant | null;
   isDarkMode?: boolean;
@@ -3756,16 +3763,25 @@ export function WeddingSuggestionsView({
   onNavigateTab: (tab: string) => void;
   isPopupDismissed?: boolean;
   onSetPopupDismissed?: (dismissed: boolean) => void;
+  engine?: SuggestionsEngineResult;
+  originPageGuide?: PageGuideEntry;
+  onExecuteTarget?: (target: SuggestionNavigationTarget) => void;
 }) {
   const { wedding, loading: bundleLoading, reload } = useActiveWeddingBundle();
   const [queueFilter, setQueueFilter] = useState<'recommended' | 'done' | 'dismissed'>('recommended');
-  const [selectedPlaybookId, setSelectedPlaybookId] = useState<
-    'lead_flow' | 'broadcast_cycle' | 'automation_cycle' | 'delivery_health'
-  >('lead_flow');
+  const [selectedPlaybookId, setSelectedPlaybookId] = useState<string>('lead_flow');
+
+  const fallbackEngine = useSuggestionsEngine({
+    tenant: engine ? null : (tenant ?? null),
+    activeTab: 'suggestions',
+    activeVertical: 'wedding_os',
+  });
 
   const {
     isLoading,
+    isReady,
     hadPartialError,
+    currentPageGuide,
     readinessItems,
     activeSuggestions,
     completedSuggestions,
@@ -3778,18 +3794,26 @@ export function WeddingSuggestionsView({
     restoreSuggestion,
     restoreAllDismissed,
     toggleAutoSurfaceAfterActions,
-  } = useSuggestionsEngine({
-    tenant: tenant ?? null,
-    activeTab: 'suggestions',
-    activeVertical: 'wedding_os',
-  });
+  } = engine ?? fallbackEngine;
 
-  const handleOpenTarget = (targetTab: string, weddingSubTab?: string) => {
-    if (weddingSubTab) {
-      onNavigateWeddingSubTab(weddingSubTab);
+  const resolvedPageGuide = originPageGuide ?? currentPageGuide;
+
+  const handleExecute = (target: SuggestionNavigationTarget) => {
+    if (onExecuteTarget) {
+      onExecuteTarget(target);
       return;
     }
-    onNavigateTab(targetTab);
+    if (target.externalUrl) {
+      window.open(target.externalUrl, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    if (target.weddingSubTab) {
+      onNavigateWeddingSubTab(target.weddingSubTab);
+      return;
+    }
+    if (target.targetTab) {
+      onNavigateTab(target.targetTab);
+    }
   };
 
   const activePlaybook = playbooks.find((pb) => pb.id === selectedPlaybookId) ?? playbooks[0];
@@ -3880,6 +3904,96 @@ export function WeddingSuggestionsView({
         </div>
       </header>
 
+      {/* Contextual Page Guide Banner */}
+      {resolvedPageGuide && (
+        <section
+          aria-label="Contextual wedding page guidance"
+          className="rounded-3xl salon-tahoe-grid-card p-5 space-y-4"
+        >
+          <div className="flex flex-col md:flex-row md:items-start justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <div className="w-9 h-9 rounded-[10px] salon-tahoe-inset-well text-teal-700 dark:text-teal-400 flex items-center justify-center shrink-0">
+                <HelpCircle className="w-4.5 h-4.5" />
+              </div>
+              <div className="space-y-1">
+                <div className="text-[12px] font-semibold text-teal-700 dark:text-teal-300">
+                  Right Now on {resolvedPageGuide.pageLabel}
+                </div>
+                <h2 className="text-sm font-semibold text-slate-900 dark:text-white leading-snug">
+                  {resolvedPageGuide.headline}
+                </h2>
+                <p className="text-xs leading-relaxed text-slate-600 dark:text-zinc-300">
+                  {resolvedPageGuide.summary}
+                </p>
+              </div>
+            </div>
+            <div className="rounded-xl bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200/75 dark:border-amber-500/20 px-3 py-2 text-xs text-amber-900 dark:text-amber-200 md:max-w-[300px] shrink-0">
+              <span className="font-semibold">Tip: </span>
+              {resolvedPageGuide.whenStuckHint}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            {resolvedPageGuide.steps.map((step, idx) => {
+              const hasTarget = Boolean(
+                step.targetTab || step.weddingSubTab || step.openSettingsSection || step.studioCommand
+              );
+              return (
+                <div
+                  key={step.id}
+                  className="rounded-2xl salon-tahoe-inset-well p-3.5 flex flex-col justify-between gap-3"
+                >
+                  <div className="space-y-1.5">
+                    <span className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400 tabular-nums">
+                      Step {idx + 1}
+                    </span>
+                    <h3 className="text-xs font-semibold text-slate-900 dark:text-white leading-snug">
+                      {step.title}
+                    </h3>
+                    <p className="text-xs leading-relaxed text-slate-600 dark:text-zinc-300">
+                      {step.detail}
+                    </p>
+                  </div>
+                  {hasTarget && step.actionLabel && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleExecute({
+                          targetTab: step.targetTab,
+                          verticalSubTab: step.verticalSubTab,
+                          weddingSubTab: step.weddingSubTab,
+                          openSettingsSection: step.openSettingsSection,
+                          studioCommand: step.studioCommand,
+                        })
+                      }
+                      className="h-8 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center justify-between cursor-pointer"
+                    >
+                      <span>{step.actionLabel}</span>
+                      <ArrowRight className="w-3.5 h-3.5 text-slate-400" />
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* Calm Initial Loading Skeleton */}
+      {isRefreshing && !isReady && (
+        <section aria-label="Loading live telemetry" className="space-y-3">
+          <div className="h-4 w-44 rounded-lg bg-slate-200/80 dark:bg-white/[0.08] animate-pulse" />
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+            {[0, 1, 2, 3, 4].map((idx) => (
+              <div
+                key={idx}
+                className="h-20 rounded-2xl salon-tahoe-grid-card animate-pulse p-3.5"
+              />
+            ))}
+          </div>
+        </section>
+      )}
+
       {/* 1. Workspace Readiness 5-Card Grid */}
       <section className="space-y-3">
         <div className="flex items-center justify-between gap-2">
@@ -3894,7 +4008,13 @@ export function WeddingSuggestionsView({
             <button
               key={check.id}
               type="button"
-              onClick={() => handleOpenTarget(check.targetTab)}
+              onClick={() =>
+                handleExecute({
+                  targetTab: check.targetTab,
+                  verticalSubTab: check.verticalSubTab,
+                  openSettingsSection: check.openSettingsSection,
+                })
+              }
               className="text-left p-3.5 rounded-2xl salon-tahoe-grid-card cursor-pointer flex flex-col justify-between gap-2"
             >
               <div className="flex items-center justify-between gap-2">
@@ -3997,7 +4117,17 @@ export function WeddingSuggestionsView({
                   <div className="mt-auto pt-2.5 border-t border-slate-200/70 dark:border-white/[0.07] flex flex-wrap items-center gap-1.5">
                     <button
                       type="button"
-                      onClick={() => handleOpenTarget(item.targetTab, item.weddingSubTab)}
+                      onClick={() =>
+                        handleExecute({
+                          targetTab: item.targetTab,
+                          verticalSubTab: item.verticalSubTab,
+                          weddingSubTab: item.weddingSubTab,
+                          openSettingsSection: item.openSettingsSection,
+                          externalUrl: item.externalUrl,
+                          customer: item.customer,
+                          studioCommand: item.studioCommand,
+                        })
+                      }
                       className="h-8 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                     >
                       <span>{item.actionLabel}</span>
@@ -4107,7 +4237,15 @@ export function WeddingSuggestionsView({
 
                 <button
                   type="button"
-                  onClick={() => handleOpenTarget(step.targetTab, step.weddingSubTab)}
+                  onClick={() =>
+                    handleExecute({
+                      targetTab: step.targetTab,
+                      verticalSubTab: step.verticalSubTab,
+                      weddingSubTab: step.weddingSubTab,
+                      openSettingsSection: step.openSettingsSection,
+                      studioCommand: step.studioCommand,
+                    })
+                  }
                   className="h-8 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center justify-between cursor-pointer"
                 >
                   <span>{step.actionLabel}</span>

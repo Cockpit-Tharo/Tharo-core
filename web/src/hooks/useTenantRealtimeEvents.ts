@@ -20,6 +20,12 @@ const STREAM_EVENTS_TO_BROADCAST = new Set([
   'template:category_updated',
   'workflow:run_updated',
   'channel:quality_updated',
+  'channel:health_updated',
+  'channel:coex_health_warning',
+  'channel:circuit_breaker_tripped',
+  'channel:circuit_breaker_reset',
+  'appointment:created',
+  'appointment:updated',
   'customer:sla_breached',
   'flow:submitted'
 ]);

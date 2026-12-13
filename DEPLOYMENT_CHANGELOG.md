@@ -15,6 +15,33 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+## Release: v3.7.0-dev (13 December 2026)
+
+### Real-Time Cross-Vertical Suggestions Telemetry, Contextual Page Guides & Behavioral Stuck-on-Page Detector (`kernel-os/` + `web/`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 13 December 2026
+* **Feature / Modification**:
+  1. **Unified Real-Time Suggestions Telemetry Backend (`kernel-os/src/core/suggestions/`):**
+     * **`suggestionsCache.ts` & `suggestionsRouter.ts` (`GET /api/suggestions/telemetry`):** Added a single `requireAuth` + `enforceTenantScope` telemetry endpoint backed by a zero-dependency `8s` TTL cache (`500` key cap) auto-invalidated on non-presence events inside `pusherService.ts` (`broadcastRealtimeEvent`).
+     * **Role-Scoped & Multi-Vertical Signals:** Scopes awaiting/SLA customers via `buildVisibilityFilterForUser` + `resolvePodUserIds`, aggregates Meta CoEx & billing health (`131042`, `190` `needs_reauth`, `RED` quality, `11d`/`14d` inactivity, 24h `historySyncStatus`), computes team invite/`canSelfConnectOwnLine` status, workflow failures/drafts, templates/campaigns, and deep live operational metrics across **Salon OS** (unconfirmed/in-chair/overdue appointments, completed unbilled visits, waitlist, low/out-of-stock SKUs, open POs, pending GST invoices, draft payrolls, flagged/pending forms), **Dental OS**, and **Real Estate** (`developerRegistrations.status: 'Submitted'`, site visits, delayed milestones).
+  2. **Real-Time SSE + Universal `apiClient` Action & Error Telemetry (`web/src/`):**
+     * **SSE & Wedding Fix (`useTenantRealtimeEvents.ts`, `useSuggestionsEngine.ts`):** Forwarded `channel:health_updated`, `channel:coex_health_warning`, `channel:circuit_breaker_tripped`, `channel:circuit_breaker_reset`, `appointment:created`, and `appointment:updated` into `tharo:realtime` with `400ms` debounced silent telemetry refresh; fixed Wedding OS relative telemetry fetch using `weddingApiFetch(...)`; aligned copy to **Meta Direct Billing**.
+     * **Zero-Salon-Edit Action/Error Classifier (`web/src/lib/api.ts`):** Added `classifyApiMutation(method, path)` inside `apiClient` to automatically emit semantic `tharo:action_completed` milestones across Salon, Dental, Real Estate, Team Invites, and WhatsApp Channels plus sanitized `tharo:mutation_error` events on `4xx` failures—keeping `web/src/components/salon/**` completely untouched.
+  3. **Contextual Page Guidance & Calm Behavioral Stuck-on-Page Detector (`web/src/components/suggestions/`, `web/src/app/page.tsx`, `WeddingTopBarViews.tsx`):**
+     * **`pageGuidanceCatalog.ts`:** Added `resolvePageGuidance({ activeTab, activeVertical, currentSubTab })` covering core WhatsApp tabs, all 13 Salon OS pages, and Dental/Real Estate/Wedding sub-tabs.
+     * **`usePageFrictionDetector.ts`:** Built a 100%-local 4-signal behavioral friction detector (`error_friction` `>= 2` errors in `60s`, `tab_bouncing` `>= 4` hops across `<= 3` views in `25s`, `empty_prerequisite` after `12s`, and `idle_on_task_page` after `60s` of active presence on operational sub-tabs) gated by typing protection, `15m` global cooldown, `2h` per-page cooldown, and `Mute page` / `Auto-Guide When Stuck` controls.
+     * **Lifted Shared Engine & Radar UI (`SuggestionsView.tsx`, `NextStepPopup.tsx`, `WeddingTopBarViews.tsx`, `page.tsx`):** Lifted a single shared `useSuggestionsEngine` instance into `page.tsx`, added `Right Now on <Page>` origin guidance + 8-card **Salon Live Floor & Operations Radar** to `SuggestionsView`, and added inline `Guide` view + `2h` snooze + adaptive friction surfacing to `NextStepPopup`.
+* **Verification**:
+  * **New Backend Integration Test:** Added `kernel-os/src/scripts/testSuggestionsTelemetry.ts` (registered in `kernel-os/package.json`).
+  * **Backend Build & Full Tests:** `cd kernel-os && npx tsc --noEmit && npm run build && npm test` (all 24 suites) + `npx ts-node src/wedding/scripts/stressTestWeddingBackend.ts` passed (`exit 0`).
+  * **Friction & Classifier Unit Checks:** `npx ts-node --transpile-only ... scratch/test_friction.ts` passed (`exit 0`).
+  * **Frontend Lint, Typecheck & Build:** `cd web && npx eslint src/components/suggestions/ src/hooks/useTenantRealtimeEvents.ts src/lib/api.ts --quiet && npx next typegen && npx tsc --noEmit && npm run build` passed (`exit 0`).
+  * **Salon Isolation Preserved:** `git status --short` verified zero edits under `web/src/components/salon/**`.
+* **Why Added / Business Necessity**: Replaces static/empty suggestions with live, role-scoped next actions across every vertical and gives users calm, non-repetitive contextual guidance the moment they hit form errors, navigation confusion, or unconfigured prerequisites.
+* **Decision Rationale & Architecture**: Centralizing telemetry in one cached `GET /api/suggestions/telemetry` endpoint, classifying mutations inside `apiClient`, and detecting friction locally in the browser delivers instant updates across all verticals with zero extra server polling and zero risk to existing Salon UI components.
+
+---
+
 ## Release: v3.6.0-dev (11 December 2026)
 
 ### Multi-Number Self-Serve Invites, Rep/Host Meta Embedded Signup v5 (Coex QR) & Core Settings Unification (`kernel-os/` + `web/`)

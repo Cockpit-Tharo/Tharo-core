@@ -157,6 +157,63 @@ export function getStoredTenantId(): string | null {
   return null;
 }
 
+export function classifyApiMutation(
+  method: string,
+  path: string
+): { actionType: string; targetName?: string } | null {
+  const m = method.toUpperCase();
+  if (m === 'GET' || m === 'HEAD' || m === 'OPTIONS') return null;
+
+  const normalized = path.split('?')[0].toLowerCase();
+  // Skip noisy background/chat/auth endpoints
+  if (
+    normalized.includes('/api/auth/') ||
+    normalized.includes('/api/dev/') ||
+    normalized.includes('/api/pipo/') ||
+    normalized.includes('/api/widgets/') ||
+    normalized.includes('/api/suggestions/')
+  ) {
+    return null;
+  }
+
+  if (normalized.startsWith('/api/salon/appointments')) {
+    return {
+      actionType: m === 'POST' ? 'salon_appointment_booked' : 'salon_appointment_updated',
+    };
+  }
+  if (normalized.startsWith('/api/salon/invoices')) {
+    return { actionType: 'salon_invoice_settled' };
+  }
+  if (normalized.startsWith('/api/salon/inventory/purchase-orders')) {
+    return {
+      actionType: normalized.includes('/receive') ? 'salon_po_received' : 'salon_po_created',
+    };
+  }
+  if (normalized.startsWith('/api/salon/payroll')) {
+    return { actionType: 'salon_payroll_updated' };
+  }
+  if (normalized.startsWith('/api/salon/forms')) {
+    return { actionType: 'salon_form_submitted' };
+  }
+  if (normalized.startsWith('/api/salon/services')) {
+    return { actionType: 'salon_service_saved' };
+  }
+  if (normalized.startsWith('/api/team/invites') && m === 'POST') {
+    return { actionType: 'team_invite_sent' };
+  }
+  if (normalized.startsWith('/api/channels') && (normalized.includes('embedded-signup') || normalized.includes('connect') || m === 'POST')) {
+    return { actionType: 'whatsapp_channel_linked' };
+  }
+  if (
+    (normalized.startsWith('/api/dental/') || normalized.startsWith('/api/real-estate/')) &&
+    (m === 'POST' || m === 'PUT' || m === 'PATCH')
+  ) {
+    return { actionType: 'vertical_record_saved' };
+  }
+  return null;
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function apiClient<T = any>(path: string, options: RequestInit = {}): Promise<T> {
   let token = await getAuthToken();
   const tenantId = getStoredTenantId();
@@ -220,7 +277,7 @@ export async function apiClient<T = any>(path: string, options: RequestInit = {}
   }
 
   const contentType = res.headers.get('content-type') || '';
-  let data: any;
+  let data: unknown;
   if (contentType.includes('text/csv') || contentType.includes('text/plain')) {
     data = await res.text().catch(() => '');
   } else {
@@ -231,11 +288,12 @@ export async function apiClient<T = any>(path: string, options: RequestInit = {}
     if (res.status === 401) {
       redirectToLoginIfProtected();
     }
-    const isProxyOrServerDown = res.status === 500 && (!data || !data.error);
+    const dataObj = typeof data === 'object' && data !== null ? (data as Record<string, unknown>) : null;
+    const isProxyOrServerDown = res.status === 500 && (!dataObj || !dataObj.error);
     const fallbackMsg = isProxyOrServerDown
       ? 'Backend service is starting up or temporarily unreachable (HTTP 500). Please retry in a moment.'
       : `HTTP error ${res.status}`;
-    const rawError = typeof data === 'object' && data !== null ? (data.error ?? data.message) : data;
+    const rawError = dataObj ? (dataObj.error ?? dataObj.message) : data;
     let errorMsg = fallbackMsg;
     if (typeof rawError === 'string' && rawError.trim()) {
       errorMsg = rawError;
@@ -261,7 +319,55 @@ export async function apiClient<T = any>(path: string, options: RequestInit = {}
     if (typeof data === 'object' && data !== null && typeof (data as { code?: unknown }).code === 'string') {
       err.code = (data as { code: string }).code;
     }
+
+    // Dispatch sanitized mutation failure signal for smart page-friction guidance
+    const methodName = (options.method || 'GET').toUpperCase();
+    if (
+      typeof window !== 'undefined' &&
+      methodName !== 'GET' &&
+      methodName !== 'HEAD' &&
+      res.status >= 400 &&
+      res.status < 500 &&
+      res.status !== 401
+    ) {
+      try {
+        window.dispatchEvent(
+          new CustomEvent('tharo:mutation_error', {
+            detail: {
+              path: path.split('?')[0],
+              status: res.status,
+              message: errorMsg.slice(0, 180),
+              timestamp: Date.now(),
+            },
+          })
+        );
+      } catch {
+        // Non-blocking
+      }
+    }
+
     throw err;
+  }
+
+  // Classify non-CRM / vertical mutations automatically without touching vertical UI files
+  if (typeof window !== 'undefined') {
+    try {
+      const classified = classifyApiMutation(options.method || 'GET', path);
+      if (classified) {
+        window.dispatchEvent(
+          new CustomEvent('tharo:action_completed', {
+            detail: {
+              type: classified.actionType,
+              timestamp: Date.now(),
+              source: 'api_client',
+              detail: classified.targetName ? { targetName: classified.targetName } : undefined,
+            },
+          })
+        );
+      }
+    } catch {
+      // Non-blocking
+    }
   }
 
   return data as T;

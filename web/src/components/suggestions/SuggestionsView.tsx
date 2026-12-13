@@ -13,12 +13,14 @@ import {
   Eye,
   EyeOff,
   FileText,
+  HelpCircle,
   Layers,
   Megaphone,
   MessageSquare,
   RefreshCw,
   RotateCcw,
   ShieldCheck,
+  Sparkles,
   Users,
   Workflow,
   X,
@@ -27,10 +29,14 @@ import { Customer, TabType, Tenant } from '@/types';
 import { IndustryVerticalId } from '@/config/verticals/types';
 import {
   dispatchStudioCommand,
+  SalonVerticalTelemetry,
   SuggestionCategory,
   SuggestionItem,
+  SuggestionsEngineResult,
   useSuggestionsEngine,
 } from './useSuggestionsEngine';
+import type { SuggestionNavigationTarget } from './NextStepPopup';
+import type { PageGuideEntry } from './pageGuidanceCatalog';
 
 export interface SuggestionsViewProps {
   tenant: Tenant | null;
@@ -41,6 +47,9 @@ export interface SuggestionsViewProps {
   isPopupDismissed?: boolean;
   onSetPopupDismissed?: (dismissed: boolean) => void;
   isDarkMode?: boolean;
+  engine?: SuggestionsEngineResult;
+  originPageGuide?: PageGuideEntry;
+  onExecuteTarget?: (target: SuggestionNavigationTarget) => void;
 }
 
 type QueueFilter = 'recommended' | 'done' | 'dismissed';
@@ -98,16 +107,25 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
   activeVertical,
   isPopupDismissed = false,
   onSetPopupDismissed,
+  engine,
+  originPageGuide,
+  onExecuteTarget,
 }) => {
   const [queueFilter, setQueueFilter] = useState<QueueFilter>('recommended');
-  const [selectedPlaybookId, setSelectedPlaybookId] = useState<
-    'lead_flow' | 'broadcast_cycle' | 'automation_cycle' | 'delivery_health'
-  >('lead_flow');
+  const [selectedPlaybookId, setSelectedPlaybookId] = useState<string>('lead_flow');
+
+  const fallbackEngine = useSuggestionsEngine({
+    tenant: engine ? null : tenant,
+    activeTab: 'suggestions',
+    activeVertical: activeVertical || tenant?.vertical,
+  });
 
   const {
     isLoading,
+    isReady,
     hadPartialError,
     metrics,
+    currentPageGuide,
     readinessItems,
     activeSuggestions,
     completedSuggestions,
@@ -115,26 +133,53 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
     playbooks,
     domainCopy,
     autoSurfaceAfterActions,
+    autoGuideWhenStuck,
     refreshTelemetry,
     dismissSuggestion,
     markSuggestionDone,
     restoreSuggestion,
     restoreAllDismissed,
     toggleAutoSurfaceAfterActions,
-  } = useSuggestionsEngine({
-    tenant,
-    activeTab: 'suggestions',
-    activeVertical: activeVertical || tenant?.vertical,
-  });
+    toggleAutoGuideWhenStuck,
+  } = engine ?? fallbackEngine;
+
+  const effectiveVertical = activeVertical || tenant?.vertical || 'salon';
+  const resolvedPageGuide = originPageGuide ?? currentPageGuide;
+  const salonMetrics: SalonVerticalTelemetry | null =
+    effectiveVertical === 'salon' && metrics.verticalMetrics?.vertical === 'salon'
+      ? (metrics.verticalMetrics as SalonVerticalTelemetry)
+      : null;
+
+  const executeNavigationTarget = (target: SuggestionNavigationTarget) => {
+    if (onExecuteTarget) {
+      onExecuteTarget(target);
+      return;
+    }
+    if (target.externalUrl) {
+      window.open(target.externalUrl, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    if (target.customer && onSelectCustomer) {
+      onSelectCustomer(target.customer);
+    }
+    if (target.studioCommand) {
+      dispatchStudioCommand(target.studioCommand);
+    }
+    if (target.targetTab) {
+      onTabChange(target.targetTab);
+    }
+  };
 
   const handleOpenSuggestionTarget = (item: SuggestionItem) => {
-    if (item.customer && onSelectCustomer) {
-      onSelectCustomer(item.customer);
-    }
-    if (item.studioCommand) {
-      dispatchStudioCommand(item.studioCommand);
-    }
-    onTabChange(item.targetTab);
+    executeNavigationTarget({
+      targetTab: item.targetTab,
+      verticalSubTab: item.verticalSubTab,
+      weddingSubTab: item.weddingSubTab,
+      openSettingsSection: item.openSettingsSection,
+      externalUrl: item.externalUrl,
+      customer: item.customer,
+      studioCommand: item.studioCommand,
+    });
   };
 
   const activePlaybook =
@@ -207,6 +252,21 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
               />
             </div>
 
+            <div
+              onClick={toggleAutoGuideWhenStuck}
+              title="Calmly offer a page guide on repeated errors, tab bouncing, or setup blockers (max once per 2h per page)"
+              className="h-9 px-3 rounded-xl text-[12.5px] font-medium inline-flex items-center gap-2.5 transition-colors cursor-pointer select-none bg-white dark:bg-[#1c1c22] text-slate-700 dark:text-zinc-200 border border-slate-200/90 dark:border-white/[0.08] hover:bg-slate-50 dark:hover:bg-[#24242b]"
+            >
+              <span>Auto-Guide When Stuck</span>
+              <TahoeSwitch
+                checked={autoGuideWhenStuck}
+                onChange={toggleAutoGuideWhenStuck}
+                label="Auto-Guide When Stuck"
+                size="mini"
+                accent="emerald"
+              />
+            </div>
+
             <button
               type="button"
               onClick={() => void refreshTelemetry()}
@@ -239,6 +299,215 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
           </div>
         )}
 
+        {/* Contextual Page Guide Banner ("Confused on this page?") */}
+        {resolvedPageGuide && (
+          <section
+            aria-label="Contextual page guidance"
+            className="rounded-3xl bg-white dark:bg-[#1c1c22] border border-slate-200/90 dark:border-white/[0.08] p-5 sm:p-6 space-y-4"
+          >
+            <div className="flex flex-col md:flex-row md:items-start justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <div className="w-9 h-9 rounded-[10px] bg-slate-100 dark:bg-[#24242b] text-[#008069] dark:text-[#00a884] flex items-center justify-center shrink-0">
+                  <HelpCircle className="w-4.5 h-4.5" />
+                </div>
+                <div className="space-y-1">
+                  <div className="text-[12px] font-medium text-[#008069] dark:text-[#00a884]">
+                    Right Now on {resolvedPageGuide.pageLabel}
+                  </div>
+                  <h2 className="text-[15.5px] font-semibold text-slate-900 dark:text-zinc-50 leading-snug">
+                    {resolvedPageGuide.headline}
+                  </h2>
+                  <p className="text-[13px] leading-relaxed text-slate-600 dark:text-zinc-300">
+                    {resolvedPageGuide.summary}
+                  </p>
+                </div>
+              </div>
+              <div className="rounded-xl bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200/75 dark:border-amber-500/20 px-3 py-2 text-[12px] text-amber-900 dark:text-amber-200 md:max-w-[300px] shrink-0">
+                <span className="font-semibold">Tip: </span>
+                {resolvedPageGuide.whenStuckHint}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              {resolvedPageGuide.steps.map((step, idx) => {
+                const hasTarget = Boolean(
+                  step.targetTab || step.verticalSubTab || step.weddingSubTab || step.openSettingsSection || step.studioCommand
+                );
+                return (
+                  <div
+                    key={step.id}
+                    className="rounded-2xl bg-slate-50/90 dark:bg-[#24242b] border border-slate-200/75 dark:border-white/[0.06] p-3.5 flex flex-col justify-between gap-3"
+                  >
+                    <div className="space-y-1.5">
+                      <span className="text-[11.5px] font-medium text-slate-500 dark:text-zinc-400 tabular-nums">
+                        Step {idx + 1}
+                      </span>
+                      <h3 className="text-[13.5px] font-semibold text-slate-900 dark:text-zinc-50 leading-snug">
+                        {step.title}
+                      </h3>
+                      <p className="text-[12.5px] leading-relaxed text-slate-600 dark:text-zinc-300">
+                        {step.detail}
+                      </p>
+                    </div>
+                    {hasTarget && step.actionLabel && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          executeNavigationTarget({
+                            targetTab: step.targetTab,
+                            verticalSubTab: step.verticalSubTab,
+                            weddingSubTab: step.weddingSubTab,
+                            openSettingsSection: step.openSettingsSection,
+                            studioCommand: step.studioCommand,
+                          })
+                        }
+                        className="h-8 px-3 rounded-lg bg-white dark:bg-[#1c1c22] hover:bg-slate-100 dark:hover:bg-[#2c2c34] border border-slate-200/90 dark:border-white/[0.08] text-slate-800 dark:text-zinc-100 text-[12px] font-medium inline-flex items-center justify-between transition-colors cursor-pointer"
+                      >
+                        <span>{step.actionLabel}</span>
+                        <ArrowRight className="w-3.5 h-3.5 text-slate-400" />
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        {/* Calm Initial Loading Skeleton */}
+        {isLoading && !isReady && (
+          <section aria-label="Loading live telemetry" className="space-y-3">
+            <div className="h-4 w-44 rounded-lg bg-slate-200/80 dark:bg-white/[0.08] animate-pulse" />
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+              {[0, 1, 2, 3, 4].map((idx) => (
+                <div
+                  key={idx}
+                  className="h-20 rounded-2xl bg-white dark:bg-[#1c1c22] border border-slate-200/80 dark:border-white/[0.06] animate-pulse p-3.5"
+                />
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* Salon Live Floor & Operations Radar */}
+        {salonMetrics && (
+          <section aria-label="Salon live floor radar" className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Sparkles className="w-4 h-4 text-[#008069] dark:text-[#00a884]" />
+                <h2 className="text-[14px] font-semibold text-slate-900 dark:text-zinc-100">
+                  Salon Live Floor & Operations Radar
+                </h2>
+              </div>
+              <span className="text-[12px] text-slate-500 dark:text-zinc-400">
+                Click any counter to open that register
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              {(
+                [
+                  {
+                    id: 'unconfirmed',
+                    label: 'Unconfirmed Today',
+                    value: salonMetrics.todayUnconfirmedAppointments,
+                    caption: `${salonMetrics.overdueAppointmentsCount} overdue · ${salonMetrics.todayInChairCount} in chair`,
+                    highlight: salonMetrics.todayUnconfirmedAppointments > 0 || salonMetrics.overdueAppointmentsCount > 0,
+                    target: { targetTab: 'verticals' as TabType, verticalSubTab: 'schedule' },
+                  },
+                  {
+                    id: 'unbilled',
+                    label: 'Completed Unbilled',
+                    value: salonMetrics.completedUnbilledCount,
+                    caption: 'Ready for POS billing',
+                    highlight: salonMetrics.completedUnbilledCount > 0,
+                    target: { targetTab: 'verticals' as TabType, verticalSubTab: 'pos' },
+                  },
+                  {
+                    id: 'low_stock',
+                    label: 'Low Stock SKUs',
+                    value: salonMetrics.lowStockCount,
+                    caption:
+                      salonMetrics.lowStockTopNames.length > 0
+                        ? `${salonMetrics.outOfStockCount} out · ${salonMetrics.lowStockTopNames.slice(0, 2).join(', ')}`
+                        : `${salonMetrics.outOfStockCount} out of stock`,
+                    highlight: salonMetrics.lowStockCount > 0 || salonMetrics.outOfStockCount > 0,
+                    target: { targetTab: 'verticals' as TabType, verticalSubTab: 'inventory' },
+                  },
+                  {
+                    id: 'open_pos',
+                    label: 'Open Purchase Orders',
+                    value: salonMetrics.openPurchaseOrdersCount,
+                    caption: 'Draft or Sent vendor POs',
+                    highlight: salonMetrics.openPurchaseOrdersCount > 0,
+                    target: { targetTab: 'verticals' as TabType, verticalSubTab: 'inventory' },
+                  },
+                  {
+                    id: 'waitlist',
+                    label: 'Walk-In Waitlist',
+                    value: salonMetrics.waitingWaitlistCount,
+                    caption: 'Guests waiting for a chair',
+                    highlight: salonMetrics.waitingWaitlistCount > 0,
+                    target: { targetTab: 'verticals' as TabType, verticalSubTab: 'waitlist' },
+                  },
+                  {
+                    id: 'forms',
+                    label: 'Pending Forms',
+                    value: salonMetrics.flaggedOrPendingFormsCount,
+                    caption: 'Allergy & consent reviews',
+                    highlight: salonMetrics.flaggedOrPendingFormsCount > 0,
+                    target: { targetTab: 'verticals' as TabType, verticalSubTab: 'forms' },
+                  },
+                  {
+                    id: 'payroll',
+                    label: 'Draft Payrolls',
+                    value: salonMetrics.draftPayrollsCount,
+                    caption: 'Monthly payout drafts pending',
+                    highlight: salonMetrics.draftPayrollsCount > 0,
+                    target: { targetTab: 'verticals' as TabType, verticalSubTab: 'payroll' },
+                  },
+                  {
+                    id: 'invoices',
+                    label: 'Pending Invoices',
+                    value: salonMetrics.pendingInvoicesCount,
+                    caption: 'Unpaid GST or online bills',
+                    highlight: salonMetrics.pendingInvoicesCount > 0,
+                    target: { targetTab: 'verticals' as TabType, verticalSubTab: 'invoices' },
+                  },
+                ]
+              ).map((card) => (
+                <button
+                  key={card.id}
+                  type="button"
+                  onClick={() => executeNavigationTarget(card.target)}
+                  className="text-left p-3.5 rounded-2xl bg-white dark:bg-[#1c1c22] border border-slate-200/90 dark:border-white/[0.08] hover:border-[#008069]/50 dark:hover:border-[#00a884]/50 transition-colors cursor-pointer flex flex-col justify-between gap-2"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[12px] font-medium text-slate-500 dark:text-zinc-400">
+                      {card.label}
+                    </span>
+                    <ArrowRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                  </div>
+                  <div>
+                    <div
+                      className={`text-[20px] font-semibold tabular-nums leading-tight ${
+                        card.highlight
+                          ? 'text-amber-600 dark:text-amber-400'
+                          : 'text-slate-900 dark:text-zinc-50'
+                      }`}
+                    >
+                      {card.value}
+                    </div>
+                    <p className="text-[11.5px] text-slate-500 dark:text-zinc-400 mt-0.5 leading-snug">
+                      {card.caption}
+                    </p>
+                  </div>
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+
         {/* 2. Live Workspace Readiness Overview */}
         <section aria-label="Workspace readiness" className="space-y-3">
           <div className="flex items-center justify-between gap-2">
@@ -255,7 +524,13 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
               <button
                 key={check.id}
                 type="button"
-                onClick={() => onTabChange(check.targetTab)}
+                onClick={() =>
+                  executeNavigationTarget({
+                    targetTab: check.targetTab,
+                    verticalSubTab: check.verticalSubTab,
+                    openSettingsSection: check.openSettingsSection,
+                  })
+                }
                 className="text-left p-3.5 rounded-2xl bg-white dark:bg-[#1c1c22] border border-slate-200/90 dark:border-white/[0.08] hover:border-[#008069]/50 dark:hover:border-[#00a884]/50 transition-colors cursor-pointer flex flex-col justify-between gap-2"
               >
                 <div className="flex items-center justify-between gap-2">
@@ -609,12 +884,15 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
 
                 <button
                   type="button"
-                  onClick={() => {
-                    if (step.studioCommand) {
-                      dispatchStudioCommand(step.studioCommand);
-                    }
-                    onTabChange(step.targetTab);
-                  }}
+                  onClick={() =>
+                    executeNavigationTarget({
+                      targetTab: step.targetTab,
+                      verticalSubTab: step.verticalSubTab,
+                      weddingSubTab: step.weddingSubTab,
+                      openSettingsSection: step.openSettingsSection,
+                      studioCommand: step.studioCommand,
+                    })
+                  }
                   className="h-8 px-3 rounded-lg bg-white dark:bg-[#1c1c22] hover:bg-slate-100 dark:hover:bg-[#2c2c34] border border-slate-200/90 dark:border-white/[0.08] text-slate-800 dark:text-zinc-100 text-[12px] font-medium inline-flex items-center justify-between transition-colors cursor-pointer"
                 >
                   <span>{step.actionLabel}</span>
@@ -668,10 +946,10 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
             <div className="p-4 rounded-2xl bg-slate-50/90 dark:bg-[#24242b] border border-slate-200/75 dark:border-white/[0.06] space-y-1.5">
               <div className="flex items-center gap-2 text-[13px] font-semibold text-slate-900 dark:text-zinc-100">
                 <CreditCard className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400" />
-                <span>Prepaid Wallet Buffer</span>
+                <span>Meta Direct Billing</span>
               </div>
               <p className="text-[12.5px] leading-relaxed text-slate-600 dark:text-zinc-300">
-                Maintain at least ₹500 in Meta Wallet so scheduled templates never pause midway.
+                Link a payment card in Meta Business Manager so approved templates never stall; Tharo charges zero markup.
               </p>
             </div>
           </div>

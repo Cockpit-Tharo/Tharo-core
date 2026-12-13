@@ -74,6 +74,7 @@ import User from './core/auth/User';
 import { backfillExistingUsersMemberships } from './core/auth/Membership';
 import agentRouter from './core/auth/agentRouter';
 import analyticsRouter from './core/analytics/analyticsRouter';
+import suggestionsRouter from './core/suggestions/suggestionsRouter';
 import devRouter from './core/dev/devRouter';
 import { developerPortalRouter, publicV1Router } from './core/dev/developerApiRouter';
 import { testPipoAiBrain } from './core/ai/aiReplyEngine';
@@ -306,6 +307,7 @@ app.use('/api/payments', tenantApiLimiter, paymentsRouter);
 // ── 17. VISUAL WORKFLOW AUTOMATION (Bot Studio) ──────────────────────────────
 app.use('/api/workflows', tenantApiLimiter, workflowRouter);
 app.use('/api/custom-events', tenantApiLimiter, customEventsRouter);
+app.use('/api/suggestions', tenantApiLimiter, suggestionsRouter);
 
 // ── 17B. PIPO AI SILENT VOICE-TO-ACTION COPILOT & AI AGENTS BYOK ─────────────
 app.use('/api/ai', tenantApiLimiter, aiAgentsRouter);

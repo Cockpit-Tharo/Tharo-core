@@ -3152,7 +3152,12 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
   // Compute 24-hour window status + 72-hour CTWA free-entry countdown
   const get24HourStatus = () => {
     if (!activeCustomer || !activeCustomer.lastMessageReceivedAt) {
-      return { isOpen: false, text: '24h Window Closed: Template Required', hoursLeft: 0 };
+      return {
+        isOpen: false,
+        text: '24h Window Closed: Template Required',
+        shortText: '24h Closed · Template',
+        hoursLeft: 0,
+      };
     }
     const lastReceived = new Date(activeCustomer.lastMessageReceivedAt).getTime();
     const diffHours = (nowMs - lastReceived) / (1000 * 60 * 60);
@@ -3162,10 +3167,16 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
       return {
         isOpen: true,
         text: `24h Window Active (${remaining}h remaining)`,
+        shortText: `24h Active · ${remaining}h left`,
         hoursLeft: remaining,
       };
     } else {
-      return { isOpen: false, text: '24h Window Expired: Template Required', hoursLeft: 0 };
+      return {
+        isOpen: false,
+        text: '24h Window Expired: Template Required',
+        shortText: '24h Expired · Template',
+        hoursLeft: 0,
+      };
     }
   };
 
@@ -5195,12 +5206,12 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
         >
           {/* Floating Specular Liquid Glass Thread Header (Overlaying scroll viewport) */}
           <div
-            className={`absolute top-0 inset-x-0 z-20 h-[56px] px-3 md:px-4 flex items-center justify-between shrink-0 select-none ${
+            className={`absolute top-0 inset-x-0 z-20 h-[56px] px-3 md:px-4 flex items-center justify-between gap-2 shrink-0 select-none ${
               isDark ? styles.floatingHeaderDark : styles.floatingHeaderLight
             }`}
           >
             {/* Customer Info & Mobile Back Button */}
-            <div className="flex items-center gap-2.5 min-w-0">
+            <div className="flex items-center gap-2 sm:gap-2.5 flex-1 min-w-0">
               <button
                 type="button"
                 onClick={() => onSelectCustomer(null)}
@@ -5215,7 +5226,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
 
               <div
                 onClick={() => setIsDrawerOpen(true)}
-                className="flex items-center gap-2.5 min-w-0 cursor-pointer hover:opacity-90 transition"
+                className="flex items-center gap-2 sm:gap-2.5 flex-1 min-w-0 cursor-pointer hover:opacity-90 transition"
                 title={`View ${verticalProfile.contactNoun.toLowerCase()} details`}
               >
                 <div className="w-9 h-9 rounded-full bg-[#008069] text-white flex items-center justify-center font-semibold text-xs shrink-0 shadow-xs">
@@ -5247,8 +5258,9 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                         </button>
                       )}
                   </div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400 font-medium truncate flex items-center gap-2">
-                    <span>{windowStatus.text}</span>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400 font-medium flex items-center gap-1.5 min-w-0 overflow-hidden">
+                    <span className="sm:hidden truncate min-w-0 tabular-nums">{windowStatus.shortText}</span>
+                    <span className="hidden sm:inline truncate min-w-0 tabular-nums">{windowStatus.text}</span>
                     {ctwaFreeHoursLeft > 0 && (
                       <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 text-[10.5px] font-semibold tabular-nums">
                         CTWA 72h Free · {ctwaFreeHoursLeft}h
@@ -5370,7 +5382,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
               <button
                 type="button"
                 onClick={() => setSelectedCallCustomer(activeCustomer)}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold text-[#008069] dark:text-emerald-400 transition cursor-pointer ${
+                className={`w-8 h-8 sm:w-auto sm:px-3 sm:py-1.5 flex items-center justify-center gap-1.5 rounded-full text-xs font-semibold text-[#008069] dark:text-emerald-400 transition cursor-pointer shrink-0 ${
                   isDark ? styles.specularPillDark : styles.specularPillLight
                 }`}
                 title="Call Customer (Twilio Voice or WhatsApp)"
