@@ -99,6 +99,13 @@ import {
 } from './salonMessagingWorkflows';
 import ScheduledMessage from '../queue/ScheduledMessage';
 import { buildTimeScopeWindow, isDateInRange, normalizeWidgetTimeScope } from '../analytics/timeScopeBuckets';
+import { normalizeReportScope } from '../analytics/reportTimeWindows';
+import { SalonReportSectionId } from '../analytics/reportTypes';
+import {
+  ALL_SALON_REPORT_SECTIONS,
+  generateSalonReport,
+  verifySalonReportAccess,
+} from './salonReportService';
 import User from '../auth/User';
 import { buildSalonGreetingBenchmarks } from './salonGreetingBenchmarks';
 
@@ -2470,6 +2477,63 @@ router.get('/dashboard', async (req: Request, res: Response) => {
     });
   } catch (err: any) {
     return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * GET /api/salon/reports/summary
+ * Consolidated yesterday-anchored rolling period report (week | month | quarter | year) for Super Admins & Managers.
+ */
+router.get('/reports/summary', async (req: Request, res: Response) => {
+  try {
+    const scope = normalizeReportScope(req.query.scope);
+    if (!scope) {
+      return res.status(400).json({
+        success: false,
+        code: 'INVALID_REPORT_SCOPE',
+        error: 'Reporting is available for week, month, quarter, or year scopes (day is excluded).',
+      });
+    }
+
+    const tenantId = getTenantId(req);
+    const branchId = extractBranchId(req);
+    const access = await verifySalonReportAccess({
+      tenantId,
+      user: (req as any).user,
+    });
+    if (!access.allowed || access.roleScope === 'denied') {
+      return res.status(403).json({
+        success: false,
+        code: 'REPORT_ACCESS_DENIED',
+        error: 'Reports are restricted to Super Admins and Salon Managers.',
+      });
+    }
+
+    const rawSections = typeof req.query.sections === 'string' ? req.query.sections.trim() : 'all';
+    const requestedSections: SalonReportSectionId[] =
+      !rawSections || rawSections === 'all'
+        ? ALL_SALON_REPORT_SECTIONS
+        : rawSections
+            .split(',')
+            .map((s) => s.trim())
+            .filter((s): s is SalonReportSectionId =>
+              ALL_SALON_REPORT_SECTIONS.includes(s as SalonReportSectionId)
+            );
+
+    const report = await generateSalonReport({
+      tenantId,
+      branchId,
+      businessName: typeof req.query.businessName === 'string' ? req.query.businessName.trim() : undefined,
+      scope,
+      anchorDate: typeof req.query.anchorDate === 'string' ? req.query.anchorDate.trim() : undefined,
+      requestedSections: requestedSections.length > 0 ? requestedSections : ALL_SALON_REPORT_SECTIONS,
+      roleScope: access.roleScope,
+    });
+
+    return res.status(200).json({ success: true, report });
+  } catch (err: any) {
+    console.error('[SalonRouter] GET /reports/summary error:', err);
+    return res.status(500).json({ success: false, error: err.message || 'Failed to generate Salon report.' });
   }
 });
 

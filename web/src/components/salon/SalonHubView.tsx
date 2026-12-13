@@ -40,7 +40,8 @@ import {
   ChevronRight,
   ChevronUp,
   ChevronDown,
-  LayoutGrid
+  LayoutGrid,
+  FileDown
 } from 'lucide-react';
 import { SalonServicesView } from './services/SalonServicesView';
 import { SalonSplitInspector } from './shared/SalonSplitInspector';
@@ -59,6 +60,7 @@ import { SalonExpensesView } from './expenses/SalonExpensesView';
 import { SalonWaitlistView } from './waitlist/SalonWaitlistView';
 import { SalonLoyaltyView } from './loyalty/SalonLoyaltyView';
 import { SalonFormsView } from './forms/SalonFormsView';
+import { VerticalReportModal } from '@/components/reports/VerticalReportModal';
 
 interface SalonHubViewProps {
   tenant: Tenant | null;
@@ -240,6 +242,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
 
   // Time Horizon State (Salon Dashboard)
   const [timeScope, setTimeScope] = useState<SalonTimeScope>('day');
+  const [isReportModalOpen, setIsReportModalOpen] = useState(false);
 
   // Dynamic Metrics and Comparative Chart Telemetry by Time Horizon
   const currentScopeData: SalonScopeData = useMemo(() => {
@@ -975,6 +978,10 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
   ]);
 
   const isDemoTenant = tenant?.id === 'tharo-demo';
+  const canAccessSalonReports =
+    isSuperAdmin ||
+    resolvedIdentity.roleScope === 'super_admin' ||
+    resolvedIdentity.roleScope === 'branch_manager';
 
   // Pure live MongoDB telemetry — zero hardcoded demo fallback arrays so no_data renders honest empty charts
   const salonLiveData = useMemo(() => {
@@ -1493,6 +1500,38 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
           </div>
           )}
 
+          {/* Dashboard Period Report CTA (Super Admins & Managers only; exclusively on Dashboard Week/Month/Quarter/Year; omitted on Day) */}
+          {currentSubTab === 'dashboard' && timeScope !== 'day' && canAccessSalonReports && (
+            <button
+              type="button"
+              onClick={() => setIsReportModalOpen(true)}
+              data-tahoe-tooltip={
+                timeScope === 'week'
+                  ? 'Download Weekly Report'
+                  : timeScope === 'month'
+                    ? 'Download Monthly Report'
+                    : timeScope === 'quarter'
+                      ? 'Download Quarterly Report'
+                      : 'Download Annual Report'
+              }
+              aria-label="Open Period Report"
+              className="tahoe-touch-target relative h-8 px-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-2xs transition cursor-pointer shrink-0"
+            >
+              <FileDown className="w-3.5 h-3.5 shrink-0" />
+              {!isPipoOpen && (
+                <span className="hidden md:inline whitespace-nowrap">
+                  {timeScope === 'week'
+                    ? 'Weekly Report'
+                    : timeScope === 'month'
+                      ? 'Monthly Report'
+                      : timeScope === 'quarter'
+                        ? 'Quarterly Report'
+                        : 'Annual Report'}
+                </span>
+              )}
+            </button>
+          )}
+
           {/* Contextual Action (Widgets Toggle when on sub-modules) */}
           {currentSubTab !== 'dashboard' && (() => {
             const tabHasKpiWidgets = [
@@ -1993,6 +2032,19 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
             )}
         </div>
       </div>
+
+      {canAccessSalonReports && (
+        <VerticalReportModal
+          isOpen={isReportModalOpen}
+          onClose={() => setIsReportModalOpen(false)}
+          endpointPath="/api/salon/reports/summary"
+          initialScope={timeScope !== 'day' ? timeScope : 'week'}
+          anchorDate={effectiveHeaderDate}
+          branchId={currentBranch?.id}
+          branchName={currentBranch?.name || tenant?.name}
+          isDarkMode={isDarkMode}
+        />
+      )}
     </div>
   );
 };
