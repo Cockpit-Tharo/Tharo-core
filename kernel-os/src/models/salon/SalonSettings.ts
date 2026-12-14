@@ -32,6 +32,16 @@ export interface ISalonSettings extends Document {
   tenantId: string;
   branchId: string;
   branchName: string;
+  code?: string;
+  type?: 'Flagship' | 'Satellite' | 'Specialist' | 'Express';
+  city?: string;
+  state?: string;
+  pincode?: string;
+  branchManager?: string;
+  chairsCount?: number;
+  stationsCount?: number;
+  isPrimary?: boolean;
+  isActive?: boolean;
   gstin: string;
   address: string;
   phone: string;
@@ -79,6 +89,16 @@ const SalonSettingsSchema = new Schema<ISalonSettings>(
     tenantId: { type: String, required: true, index: true },
     branchId: { type: String, trim: true, default: 'main', index: true },
     branchName: { type: String, trim: true, default: 'Main Studio' },
+    code: { type: String, trim: true, default: '' },
+    type: { type: String, enum: ['Flagship', 'Satellite', 'Specialist', 'Express'], default: 'Satellite' },
+    city: { type: String, trim: true, default: '' },
+    state: { type: String, trim: true, default: '' },
+    pincode: { type: String, trim: true, default: '' },
+    branchManager: { type: String, trim: true, default: '' },
+    chairsCount: { type: Number },
+    stationsCount: { type: Number },
+    isPrimary: { type: Boolean, default: false },
+    isActive: { type: Boolean, default: true, index: true },
     gstin: { type: String, trim: true, default: '' },
     address: { type: String, trim: true, default: '' },
     phone: { type: String, trim: true, default: '' },

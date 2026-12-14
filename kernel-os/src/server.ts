@@ -85,7 +85,7 @@ import { triggerWorkflowsForEvent } from './core/automation/workflowEngine';
 import pipoRouter from './core/pipo/pipoRouter';
 import dentalRouter from './core/dental/dentalRouter';
 import salonRouter from './core/salon/salonRouter';
-import { getOrCreateSalonSettings, isPrimarySalonBranchId, normalizeHolidaysInput, normalizeSalonBranchId } from './core/salon/salonHelpers';
+import { findInvertedHalfDayHoliday, getOrCreateSalonSettings, isPrimarySalonBranchId, normalizeHolidaysInput, normalizeSalonBranchId } from './core/salon/salonHelpers';
 import realEstateRouter from './core/real_estate/realEstateRouter';
 import siteVisitRouter from './core/pipo/siteVisitRouter';
 import realtimeEventRouter, { subscribeTenantEvents, closeRealtimeEventHub } from './core/events/realtimeEventHub';
@@ -2092,7 +2092,15 @@ app.get('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
           dentalBranch?.chairsCount ??
           tenant.settings?.defaultCapacityCount ??
           3,
-        businessHours: effectiveBusinessHours
+        businessHours: effectiveBusinessHours,
+        reviewUrl:
+          salonFallback?.googleProfile?.reviewUrl ||
+          (tenant as any).ecosystemConnectors?.googleReviews?.reviewUrl ||
+          '',
+        googleProfile: salonFallback?.googleProfile || {
+          reviewUrl: (tenant as any).ecosystemConnectors?.googleReviews?.reviewUrl || '',
+          placeId: (tenant as any).ecosystemConnectors?.googleReviews?.placeId || '',
+        },
       },
       widgetConfig: {
         enabled: Boolean(tenant.widgetConfig?.enabled),
@@ -2144,7 +2152,7 @@ app.put('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
       return res.status(403).json({ error: 'Access denied.' });
     }
 
-    const { settings, aiConfig, paymentGateways, invoicing, widgetConfig, branchId } = req.body || {};
+    const { settings, aiConfig, paymentGateways, invoicing, widgetConfig, branchId, googleProfile: bodyGoogleProfile, reviewUrl: bodyReviewUrl, ecosystemConnectors: bodyEcosystem } = req.body || {};
 
     const isAdminOrSuper = req.user!.role === 'SUPER_ADMIN' || req.user!.role === 'TENANT_ADMIN';
     if (!isAdminOrSuper) {
@@ -2196,6 +2204,15 @@ app.put('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
     const normalizedWeeklyOffs = Array.isArray(settings?.weeklyOffDays)
       ? settings.weeklyOffDays.map((d: any) => Number(d)).filter((d: number) => Number.isInteger(d) && d >= 0 && d <= 6)
       : undefined;
+    if (Array.isArray(settings?.holidays)) {
+      const inverted = findInvertedHalfDayHoliday(settings.holidays);
+      if (inverted) {
+        return res.status(400).json({
+          error: `Half-day closure end time (${inverted.closedTo}) must be after start time (${inverted.closedFrom}) for ${inverted.name || inverted.date}.`,
+          code: 'INVALID_HALF_DAY_RANGE',
+        });
+      }
+    }
     const normalizedHolidays = Array.isArray(settings?.holidays)
       ? normalizeHolidaysInput(settings.holidays)
       : undefined;
@@ -2401,6 +2418,20 @@ app.put('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
         }
       }
 
+      const incomingGoogleProfile = settings?.googleProfile || bodyGoogleProfile;
+      const incomingReviewUrl =
+        incomingGoogleProfile?.reviewUrl ??
+        settings?.reviewUrl ??
+        bodyReviewUrl ??
+        bodyEcosystem?.googleReviews?.reviewUrl;
+      const incomingMapsUrl = incomingGoogleProfile?.mapsUrl ?? settings?.mapsUrl;
+      const incomingPlaceId = incomingGoogleProfile?.placeId ?? bodyEcosystem?.googleReviews?.placeId;
+      const hasGoogleReviewUpdate =
+        incomingReviewUrl !== undefined ||
+        incomingMapsUrl !== undefined ||
+        incomingPlaceId !== undefined ||
+        incomingGoogleProfile !== undefined;
+
       if (
         invoicing?.gstin !== undefined ||
         invoicing?.legalName !== undefined ||
@@ -2413,7 +2444,8 @@ app.put('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
         normalizedHolidays !== undefined ||
         settings?.businessHours !== undefined ||
         settings?.defaultSlotDurationMinutes !== undefined ||
-        settings?.defaultCapacityCount !== undefined
+        settings?.defaultCapacityCount !== undefined ||
+        hasGoogleReviewUpdate
       ) {
         const effectiveSalonBranch = !branchId || branchId === 'all' ? 'main' : normalizedReqBranch;
         const targetIds = tenant.slug === 'tharo-demo' ? [tenantIdStr, 'tharo-demo'] : [tenantIdStr];
@@ -2451,7 +2483,62 @@ app.put('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
           if (settings?.defaultCapacityCount !== undefined) {
             salonSettingsDoc.defaultCapacityCount = Math.max(1, Math.min(50, Number(settings.defaultCapacityCount) || 3));
           }
+          if (hasGoogleReviewUpdate) {
+            salonSettingsDoc.googleProfile = {
+              businessName:
+                incomingGoogleProfile?.businessName !== undefined
+                  ? String(incomingGoogleProfile.businessName).trim()
+                  : salonSettingsDoc.googleProfile?.businessName || salonSettingsDoc.branchName || tenant.name,
+              placeId:
+                incomingPlaceId !== undefined
+                  ? String(incomingPlaceId).trim()
+                  : salonSettingsDoc.googleProfile?.placeId || '',
+              rating:
+                incomingGoogleProfile?.rating !== undefined
+                  ? Number(incomingGoogleProfile.rating)
+                  : salonSettingsDoc.googleProfile?.rating ?? 0,
+              reviewCount:
+                incomingGoogleProfile?.reviewCount !== undefined
+                  ? Number(incomingGoogleProfile.reviewCount)
+                  : salonSettingsDoc.googleProfile?.reviewCount ?? 0,
+              directCount:
+                incomingGoogleProfile?.directCount !== undefined
+                  ? Number(incomingGoogleProfile.directCount)
+                  : salonSettingsDoc.googleProfile?.directCount ?? 0,
+              mapsUrl:
+                incomingMapsUrl !== undefined
+                  ? String(incomingMapsUrl).trim()
+                  : salonSettingsDoc.googleProfile?.mapsUrl || '',
+              reviewUrl:
+                incomingReviewUrl !== undefined
+                  ? String(incomingReviewUrl).trim()
+                  : salonSettingsDoc.googleProfile?.reviewUrl || '',
+              lastSyncedAt: new Date(),
+            };
+          }
           await salonSettingsDoc.save();
+        }
+        if (hasGoogleReviewUpdate && isPrimaryBranch) {
+          const prevEc = (tenant as any).ecosystemConnectors || {};
+          const nextReviewUrl =
+            incomingReviewUrl !== undefined
+              ? String(incomingReviewUrl).trim()
+              : prevEc.googleReviews?.reviewUrl || '';
+          const nextPlaceId =
+            incomingPlaceId !== undefined
+              ? String(incomingPlaceId).trim()
+              : prevEc.googleReviews?.placeId || '';
+          (tenant as any).ecosystemConnectors = {
+            ...prevEc,
+            googleReviews: {
+              enabled: Boolean(nextReviewUrl || nextPlaceId || prevEc.googleReviews?.enabled),
+              placeId: nextPlaceId,
+              reviewUrl: nextReviewUrl,
+            },
+          };
+          tenant.markModified('ecosystemConnectors');
+          await tenant.save();
+          await invalidateTenantCache(tenant);
         }
       }
     } catch {

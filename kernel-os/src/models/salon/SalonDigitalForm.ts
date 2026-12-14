@@ -1,10 +1,11 @@
 import mongoose, { Schema, Document } from 'mongoose';
 import { tenantQueryPlugin } from '../../core/auth/tenantQueryPlugin';
+import { signPublicLinkToken } from '../../core/security/publicLinkToken';
 
 export interface ISalonFormField {
   id: string;
   label: string;
-  type: 'text' | 'select' | 'checkbox' | 'radio' | 'textarea' | 'boolean';
+  type: 'text' | 'select' | 'checkbox' | 'radio' | 'textarea' | 'boolean' | 'date';
   options?: string[];
   required: boolean;
   isAllergyTrigger?: boolean;
@@ -23,6 +24,7 @@ export interface ISalonFormTemplate extends Document {
   fields: ISalonFormField[];
   activeSubmissionsCount: number;
   isPopular?: boolean;
+  publicToken?: string;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -58,7 +60,7 @@ const SalonFormFieldSchema = new Schema(
     label: { type: String, required: true },
     type: {
       type: String,
-      enum: ['text', 'select', 'checkbox', 'radio', 'textarea', 'boolean'],
+      enum: ['text', 'select', 'checkbox', 'radio', 'textarea', 'boolean', 'date'],
       required: true
     },
     options: [{ type: String }],
@@ -86,10 +88,26 @@ const SalonFormTemplateSchema = new Schema<ISalonFormTemplate>(
     requiredForServices: [{ type: String }],
     fields: [SalonFormFieldSchema],
     activeSubmissionsCount: { type: Number, default: 0 },
-    isPopular: { type: Boolean, default: false }
+    isPopular: { type: Boolean, default: false },
+    publicToken: { type: String, trim: true, index: true }
   },
   { timestamps: true }
 );
+
+SalonFormTemplateSchema.pre('save', function (next) {
+  if (!this.publicToken && this._id) {
+    try {
+      this.publicToken = signPublicLinkToken({
+        scope: 'salon_form',
+        resourceId: String(this._id),
+        tenantId: this.tenantId && this.tenantId !== 'default' ? String(this.tenantId) : undefined,
+      });
+    } catch {
+      // Non-blocking in isolated test setups without signing secret
+    }
+  }
+  next();
+});
 
 const SalonFormSubmissionSchema = new Schema<ISalonFormSubmission>(
   {

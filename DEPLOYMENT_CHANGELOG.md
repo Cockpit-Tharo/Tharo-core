@@ -17,6 +17,29 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ## Release: v3.9.0-dev (14 December 2026)
 
+### Salon OS Phase A3 — Bidirectional Customer Sync, Schedule Conflict Guards, Branches CRUD, Staff Session Revocation & IST Analytics (`kernel-os/`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 14 December 2026
+* **Feature / Modification**:
+  1. **Bidirectional `Customer` <-> `SalonClient` Sync & Contact Hardening (`salonCustomerSyncService.ts`, `customerRouter.ts`, `salonRouter.ts`, `salonInvoiceSettlement.ts`):**
+     * Created `salonCustomerSyncService.ts` (`syncSalonClientToCustomer`, `syncCustomerToSalonClient`, `findSalonClientByPhoneOrId`, `findCustomerByPhoneOrIdForSalon`, `mergeSalonClientsForCustomerMerge`, `isSalonCustomerSyncTenant`) to mirror Salon CRM, POS settlement, public booking, waitlist, loyalty, and Contacts CRM mutations bidirectionally by normalized E.164 phone and `tenantId`.
+     * Normalized phone numbers on `PUT /api/salon/clients/:id` (`normalizeIndianPhone`), returning HTTP `400` on invalid numbers.
+     * Updated `applyVerticalCustomerFilter` and `listTenantTagCounts` in `customerRouter.ts` so `vertical=salon` includes inbound WhatsApp leads where `customFields.vertical` is unset or `null`.
+     * Hardened `POST /api/customers/import` to enforce caller `canUserViewCustomer` visibility scope per row, avoid overwriting non-empty `Customer.name` values with phone fallbacks, and preserve `optOut: true` unless explicit re-opt-in proof (`reOptInProof`/`optInProof` + confirmation/timestamp) is supplied.
+  2. **Schedule Double-Booking Validation & Digital Forms (`salonRouter.ts`, `SalonDigitalForm.ts`):**
+     * Added `checkSalonClientDoubleBooking` across `POST /api/salon/appointments`, `PUT/PATCH /api/salon/appointments/:id`, and `POST /api/salon/public/book`, rejecting overlapping client appointments across stylists with `409 CLIENT_DOUBLE_BOOKING`.
+     * Added `'date'` to `SalonFormFieldSchema` `type` enum and `publicToken` + `pre('save')` signing on `SalonFormTemplateSchema` (returned on `POST /api/salon/forms/templates`).
+  3. **Salon Branches CRUD, Staff Session Revocation & Settings Sync (`SalonSettings.ts`, `salonRouter.ts`, `server.ts`, `ecosystemConnectorsRouter.ts`):**
+     * Extended `SalonSettingsSchema` with branch metadata fields (`code`, `type`, `city`, `state`, `pincode`, `branchManager`, `chairsCount`, `stationsCount`, `isPrimary`, `isActive`) and added `GET/POST/PUT/DELETE /api/salon/branches`.
+     * Added `revokeSalonStaffUserAccess` on `PUT /api/salon/staff/:id` (on `isActive: false` or `status: 'suspended'`) and `DELETE /api/salon/staff/:id` to revoke active `Membership`, `UserSession`s, SSE streams (`terminateUserTenantStreams`), and `authMiddleware` caches (`invalidateAuthStatusCache`).
+     * Bidirectionally synced `googleProfile.reviewUrl` / `placeId` across `GET/PUT /api/tenants/:slug/settings`, `PUT /api/salon/schedule/settings`, `PUT /api/ecosystem/google-reviews`, and `SalonSettings`.
+  4. **Timezone (`Asia/Kolkata`), Half-Day Closures & Benchmark Accuracy (`salonHelpers.ts`, `timeScopeBuckets.ts`, `salonGreetingBenchmarks.ts`, `salonRouter.ts`):**
+     * Added `findInvertedHalfDayHoliday` rejection (`400 INVALID_HALF_DAY_RANGE`) on settings writes and fixed `normalizeHolidaysInput` and `checkSalonDateClosure` so inverted/malformed half-day ranges never become full-day closures and evaluate strictly in `Asia/Kolkata`.
+     * Updated `buildTimeScopeWindow` (`getIstComponents`, `makeIstDate`), `buildSalonGreetingBenchmarks`, and Salon dashboard/telemetry buckets (`hourlySlots`, `dailyIntensity`, `todayIso`) to compute strictly in `Asia/Kolkata`, divided 30-day averages by `30` calendar days instead of active days only, removed fabricated Google Review ratio math, and replaced retroactive lifetime-visit cohort painting with chronological point-in-time classification.
+  5. **Verification (`testSalonSyncAndSettings.ts`, `package.json`):** Added `testSalonSyncAndSettings.ts` and verified `npx tsc --noEmit`, `npm run build`, and all 28 `npm test` scripts pass cleanly.
+* **Why Added / Business Necessity**: Eliminates Salon CRM <-> WhatsApp Contacts drift, cross-stylist client double-bookings, missing branch CRUD and staff offboarding session revocation, UTC/local server timezone bucket skew, inflated active-day-only 30-day averages, inverted half-day full-day lockouts, and synthetic review/cohort metrics.
+* **Decision Rationale & Architecture**: Mirrors `developerClientSyncService.ts` in `salonCustomerSyncService.ts` for clean vertical decoupling and centralizes `Asia/Kolkata` (`UTC+05:30`) date/bucket helpers in `timeScopeBuckets.ts` so analytics behave identically on UTC production containers and local dev machines.
+
 ### Salon OS Phase B2 — POS Cart & Split Tender Parity, Invoice Tax/KPI Accuracy, Dynamic Payroll Statutory Labels, Live Public Gateway Checkout & Vector PDF Report Wrapping (`web/`)
 * **Author / Contributor**: Ronak Rathod
 * **Date**: 14 December 2026

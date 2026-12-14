@@ -13,6 +13,7 @@ import {
 import { depleteProductBatches, getResolvedInventorySettings, round2 } from './salonInventoryAccounting';
 import { reconcileSalonPayrollForMonth } from './salonStaffPayrollEngine';
 import { invalidateSalonReportCache } from './salonReportService';
+import { syncSalonClientToCustomer } from './salonCustomerSyncService';
 
 const escapeRegex = (val: string) => val.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -286,6 +287,7 @@ export async function settleSalonInvoiceSideEffects(params: {
         }
 
         await client.save();
+        await syncSalonClientToCustomer(client, { branchId: effectiveBranch }).catch(() => null);
       }
     } catch (clientErr) {
       console.warn('[SalonSettlement] Could not update client CRM/packages after settlement:', clientErr);
