@@ -262,8 +262,56 @@ interface CampaignDomainFilters {
   hasPendingBalance?: boolean;
   salonServices?: string[];
   membershipExpiring?: boolean;
+  salonMembershipTier?: string;
+  salonMinSpend?: string;
+  salonMinVisits?: string;
+  salonLastVisitDays?: string;
   propertyTags?: string[];
   budgetTier?: string;
+}
+
+function mergeSalonSegmentRules(
+  baseSegment: SmartSegmentRuleSet,
+  activeDomain: string,
+  salonMembershipTier: string,
+  salonMinSpend: string,
+  salonMinVisits: string
+): SmartSegmentRuleSet {
+  if (activeDomain !== 'salon') {
+    return baseSegment;
+  }
+  const extraConditions: SmartSegmentRuleSet['conditions'] = [];
+  if (salonMembershipTier.trim()) {
+    extraConditions.push({
+      field: 'customFields.membershipTier',
+      operator: 'equals',
+      value: salonMembershipTier.trim(),
+    });
+  }
+  const parsedMinSpend = Number(salonMinSpend);
+  if (Number.isFinite(parsedMinSpend) && parsedMinSpend > 0) {
+    extraConditions.push({
+      field: 'customFields.totalSpent',
+      operator: 'gt',
+      value: String(Math.max(0, parsedMinSpend - 1)),
+    });
+  }
+  const parsedMinVisits = Number(salonMinVisits);
+  if (Number.isFinite(parsedMinVisits) && parsedMinVisits > 0) {
+    extraConditions.push({
+      field: 'customFields.totalVisits',
+      operator: 'gt',
+      value: String(Math.max(0, parsedMinVisits - 1)),
+    });
+  }
+  if (extraConditions.length === 0) {
+    return baseSegment;
+  }
+  const baseConditions = baseSegment.conditions || [];
+  return {
+    logic: 'AND',
+    conditions: [...baseConditions, ...extraConditions],
+  };
 }
 
 interface CampaignLiveStats {
@@ -1179,6 +1227,10 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
   // Salon-specific filter extensions
   const [salonServices, setSalonServices] = useState<string[]>([]);
   const [membershipExpiring, setMembershipExpiring] = useState<boolean>(false);
+  const [salonMembershipTier, setSalonMembershipTier] = useState<string>('');
+  const [salonMinSpend, setSalonMinSpend] = useState<string>('');
+  const [salonMinVisits, setSalonMinVisits] = useState<string>('');
+  const [salonLastVisitDays, setSalonLastVisitDays] = useState<string>('');
 
   // Real estate / developer / broker filter extensions
   const [propertyTags, setPropertyTags] = useState<string[]>([]);
@@ -1529,7 +1581,22 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
       setIsCalculatingAudience(true);
       try {
         const parsedInactiveDays = targetInactiveDays ? parseInt(targetInactiveDays, 10) : NaN;
-        const hasDynamicRules = dynamicSegment.conditions.length > 0;
+        const parsedSalonLastVisit =
+          activeDomain === 'salon' && salonLastVisitDays ? parseInt(salonLastVisitDays, 10) : NaN;
+        const resolvedInactiveDays =
+          Number.isFinite(parsedSalonLastVisit) && parsedSalonLastVisit > 0
+            ? parsedSalonLastVisit
+            : Number.isFinite(parsedInactiveDays) && parsedInactiveDays > 0
+              ? parsedInactiveDays
+              : undefined;
+        const effectiveDynamicRules = mergeSalonSegmentRules(
+          dynamicSegment,
+          activeDomain,
+          salonMembershipTier,
+          salonMinSpend,
+          salonMinVisits
+        );
+        const hasDynamicRules = effectiveDynamicRules.conditions.length > 0;
         const payload: {
           tenantId: string;
           templateName?: string;
@@ -1551,7 +1618,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
             ? { broadcastGroupId: selectedBroadcastGroupId }
             : {}),
           ...(csvRecipients.length === 0 && hasDynamicRules
-            ? { dynamicRules: dynamicSegment }
+            ? { dynamicRules: effectiveDynamicRules }
             : {}),
           domainContext: {
             industry: activeDomain,
@@ -1561,6 +1628,10 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
               hasPendingBalance,
               salonServices,
               membershipExpiring,
+              salonMembershipTier,
+              salonMinSpend,
+              salonMinVisits,
+              salonLastVisitDays,
               propertyTags,
               budgetTier,
             },
@@ -1574,11 +1645,8 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                   tags: targetTags.length > 0 ? targetTags : undefined,
                   leadStages: targetLeadStages.length > 0 ? targetLeadStages : undefined,
                   excludeOptedOut: true,
-                  lastInteractionBeforeDays:
-                    Number.isFinite(parsedInactiveDays) && parsedInactiveDays > 0
-                      ? parsedInactiveDays
-                      : undefined,
-                  ...(hasDynamicRules ? { dynamicRules: dynamicSegment } : {}),
+                  lastInteractionBeforeDays: resolvedInactiveDays,
+                  ...(hasDynamicRules ? { dynamicRules: effectiveDynamicRules } : {}),
                 },
           ...(csvRecipients.length > 0 ? { csvRecipients } : {}),
         };
@@ -1631,6 +1699,10 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
     hasPendingBalance,
     salonServices,
     membershipExpiring,
+    salonMembershipTier,
+    salonMinSpend,
+    salonMinVisits,
+    salonLastVisitDays,
     propertyTags,
     budgetTier,
     pushNotice,
@@ -2291,6 +2363,10 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
     setHasPendingBalance(Boolean(domainFilters?.hasPendingBalance));
     setSalonServices(domainFilters?.salonServices || []);
     setMembershipExpiring(Boolean(domainFilters?.membershipExpiring));
+    setSalonMembershipTier(domainFilters?.salonMembershipTier || '');
+    setSalonMinSpend(domainFilters?.salonMinSpend || '');
+    setSalonMinVisits(domainFilters?.salonMinVisits || '');
+    setSalonLastVisitDays(domainFilters?.salonLastVisitDays || '');
     setPropertyTags(domainFilters?.propertyTags || []);
     setBudgetTier(domainFilters?.budgetTier || '');
 
@@ -2453,6 +2529,21 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
       }
 
       const parsedInactiveDays = targetInactiveDays ? parseInt(targetInactiveDays, 10) : NaN;
+      const parsedSalonLastVisit =
+        activeDomain === 'salon' && salonLastVisitDays ? parseInt(salonLastVisitDays, 10) : NaN;
+      const resolvedInactiveDays =
+        Number.isFinite(parsedSalonLastVisit) && parsedSalonLastVisit > 0
+          ? parsedSalonLastVisit
+          : Number.isFinite(parsedInactiveDays) && parsedInactiveDays > 0
+            ? parsedInactiveDays
+            : undefined;
+      const effectiveDynamicRules = mergeSalonSegmentRules(
+        dynamicSegment,
+        activeDomain,
+        salonMembershipTier,
+        salonMinSpend,
+        salonMinVisits
+      );
       const finalName =
         campaignTitle.trim() ||
         (channelMode === 'ai_voice_broadcast'
@@ -2465,10 +2556,14 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
         : isContactLastLine
           ? 'contact_last_channel'
           : 'single_channel';
+      const primaryChannel =
+        tenant?.channels?.find((ch) => ch.isDefault) || tenant?.channels?.[0] || null;
       const resolvedChannelPhoneId =
         senderSelection !== 'default' && !isAdvisorMatched && !isContactLastLine
           ? senderSelection
-          : undefined;
+          : !isAdvisorMatched && !isContactLastLine
+            ? primaryChannel?.phoneNumberId || primaryChannel?.channelId || undefined
+            : undefined;
 
       const res = await apiClient<{
         message?: string;
@@ -2501,6 +2596,10 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
               hasPendingBalance,
               salonServices,
               membershipExpiring,
+              salonMembershipTier,
+              salonMinSpend,
+              salonMinVisits,
+              salonLastVisitDays,
               propertyTags,
               budgetTier,
             },
@@ -2521,11 +2620,10 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                   tags: targetTags.length > 0 ? targetTags : undefined,
                   leadStages: targetLeadStages.length > 0 ? targetLeadStages : undefined,
                   excludeOptedOut: true,
-                  lastInteractionBeforeDays:
-                    Number.isFinite(parsedInactiveDays) && parsedInactiveDays > 0
-                      ? parsedInactiveDays
-                      : undefined,
-                  ...(dynamicSegment.conditions.length > 0 ? { dynamicRules: dynamicSegment } : {}),
+                  lastInteractionBeforeDays: resolvedInactiveDays,
+                  ...(effectiveDynamicRules.conditions.length > 0
+                    ? { dynamicRules: effectiveDynamicRules }
+                    : {}),
                 },
           csvRecipients: csvRecipients.length > 0 ? csvRecipients : undefined,
           ...(Object.keys(csvVariableMap).length > 0 ? { csvVariableMap } : {}),
@@ -6568,6 +6666,18 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                                   inspectedCampaign.domainContext.filters.membershipExpiring
                                     ? 'Membership Expiring'
                                     : '',
+                                  inspectedCampaign.domainContext.filters.salonMembershipTier
+                                    ? `Tier: ${inspectedCampaign.domainContext.filters.salonMembershipTier}`
+                                    : '',
+                                  inspectedCampaign.domainContext.filters.salonMinSpend
+                                    ? `LTV ≥ ₹${inspectedCampaign.domainContext.filters.salonMinSpend}`
+                                    : '',
+                                  inspectedCampaign.domainContext.filters.salonMinVisits
+                                    ? `Visits ≥ ${inspectedCampaign.domainContext.filters.salonMinVisits}`
+                                    : '',
+                                  inspectedCampaign.domainContext.filters.salonLastVisitDays
+                                    ? `Last Visit ${inspectedCampaign.domainContext.filters.salonLastVisitDays}d+`
+                                    : '',
                                   inspectedCampaign.domainContext.filters.hasPendingBalance
                                     ? 'Pending Balance'
                                     : '',
@@ -7370,6 +7480,75 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                                       </option>
                                     </SalonSelect>
                                   </div>
+                                  <div className="flex flex-col justify-end">
+                                    <label className="block text-[10.5px] font-medium text-slate-500 dark:text-zinc-400 mb-1">
+                                      Membership Tier
+                                    </label>
+                                    <SalonSelect
+                                      value={salonMembershipTier}
+                                      onChange={(e) => setSalonMembershipTier(e.target.value)}
+                                      hoverHighlightTone="default"
+                                      aria-label="Salon membership tier filter"
+                                      className={SELECT_CLASS}
+                                    >
+                                      <option value="">All Membership Tiers</option>
+                                      <option value="Bronze">Bronze</option>
+                                      <option value="Silver">Silver</option>
+                                      <option value="Gold">Gold</option>
+                                      <option value="Platinum">Platinum</option>
+                                    </SalonSelect>
+                                  </div>
+                                  <div className="flex flex-col justify-end">
+                                    <label
+                                      htmlFor="broadcast-salon-min-ltv"
+                                      className="block text-[10.5px] font-medium text-slate-500 dark:text-zinc-400 mb-1"
+                                    >
+                                      Minimum LTV Spend (₹)
+                                    </label>
+                                    <input
+                                      id="broadcast-salon-min-ltv"
+                                      type="number"
+                                      min={0}
+                                      placeholder="e.g. 10000"
+                                      value={salonMinSpend}
+                                      onChange={(e) => setSalonMinSpend(e.target.value)}
+                                      className={`${INPUT_CLASS} tabular-nums`}
+                                    />
+                                  </div>
+                                  <div className="flex flex-col justify-end">
+                                    <label
+                                      htmlFor="broadcast-salon-min-visits"
+                                      className="block text-[10.5px] font-medium text-slate-500 dark:text-zinc-400 mb-1"
+                                    >
+                                      Minimum Visits
+                                    </label>
+                                    <input
+                                      id="broadcast-salon-min-visits"
+                                      type="number"
+                                      min={0}
+                                      placeholder="e.g. 3"
+                                      value={salonMinVisits}
+                                      onChange={(e) => setSalonMinVisits(e.target.value)}
+                                      className={`${INPUT_CLASS} tabular-nums`}
+                                    />
+                                  </div>
+                                  <div className="flex flex-col justify-end">
+                                    <label
+                                      htmlFor="broadcast-salon-last-visit"
+                                      className="block text-[10.5px] font-medium text-slate-500 dark:text-zinc-400 mb-1"
+                                    >
+                                      Last Visit (Days+ Ago)
+                                    </label>
+                                    <input
+                                      id="broadcast-salon-last-visit"
+                                      type="number"
+                                      min={1}
+                                      placeholder="e.g. 45"
+                                      value={salonLastVisitDays}
+                                      onChange={(e) => setSalonLastVisitDays(e.target.value)}
+                                      className={`${INPUT_CLASS} tabular-nums`}
+                                    />
+                                  </div>
                                   <div className="pb-1">
                                     <TahoeSwitchRow
                                       checked={membershipExpiring}
@@ -7858,8 +8037,10 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                 <div className="p-3 rounded-xl bg-teal-500/[0.07] dark:bg-teal-400/[0.08] border border-teal-500/20 dark:border-teal-400/20 text-[11px] text-teal-900 dark:text-teal-200 flex items-start gap-2">
                   <ShieldCheck className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0 mt-0.5" />
                   <span className="tabular-nums leading-snug">
-                    Dispatch guard paces traffic at <strong>{pacingRate} msg/sec</strong> with
-                    automatic pause if delivery errors exceed 2%
+                    Dispatch guard paces traffic at <strong>{pacingRate} msg/sec</strong>
+                    {quietHoursEnabled
+                      ? ' and enforces quiet hours (10 PM–8 AM IST) prior to dispatch'
+                      : ' for compliant Meta throughput'}
                   </span>
                 </div>
               </div>

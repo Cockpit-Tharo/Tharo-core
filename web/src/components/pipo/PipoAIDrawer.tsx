@@ -249,7 +249,8 @@ function makeInitialThread(vertical?: string, branchId?: string): PipoThread {
 
 function getActiveBranchId(): string {
   if (typeof window === 'undefined') return '';
-  return localStorage.getItem('tharo_active_branch_id') || '';
+  const stored = localStorage.getItem('tharo_active_branch_id') || '';
+  return stored && stored !== 'all' ? stored : '';
 }
 
 function dispatchVerticalDataUpdated(vertical?: string): void {
@@ -304,7 +305,11 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
   const effectiveBranchId =
     selectedBranchId && selectedBranchId !== 'all'
       ? selectedBranchId
-      : getActiveBranchId() || 'main';
+      : (currentBranch?.branchId && currentBranch.branchId !== 'all'
+          ? currentBranch.branchId
+          : currentBranch?.id && currentBranch.id !== 'all'
+          ? currentBranch.id
+          : getActiveBranchId()) || 'main';
   const resolvedTenantKey = tenantId || getStoredTenantId() || 'default';
   const storageKey = getThreadStorageKey(resolvedTenantKey, vertical, effectiveBranchId);
 
@@ -320,6 +325,7 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
   const [undoingMsgId, setUndoingMsgId] = useState<string | null>(null);
   const [undoingStepToken, setUndoingStepToken] = useState<string | null>(null);
   const [confirmingMsgId, setConfirmingMsgId] = useState<string | null>(null);
+  const [confirmErrorsByMsg, setConfirmErrorsByMsg] = useState<Record<string, string>>({});
   const [quota, setQuota] = useState<PipoQuotaState | null>(null);
   const [showTopUpStrip, setShowTopUpStrip] = useState(false);
   const [topUpLoadingPack, setTopUpLoadingPack] = useState<string | null>(null);
@@ -333,7 +339,6 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
       const headers: Record<string, string> = {};
       if (resolvedTenantKey && resolvedTenantKey !== 'default') headers['x-tenant-id'] = resolvedTenantKey;
       if (vertical) headers['x-vertical'] = vertical;
-      if (effectiveBranchId) headers['x-branch-id'] = effectiveBranchId;
       if (effectiveBranchId) headers['x-branch-id'] = effectiveBranchId;
       const res = await apiClient<PipoQuotaState>('/api/pipo/quota', { headers });
       if (res?.pipoCredits) {
@@ -379,7 +384,7 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
 
     const activeTenantId = tenantId || getStoredTenantId();
     let response = await fetch(url, { ...init, headers: buildHeaders(token, activeTenantId) });
-    if (response.status === 401 || response.status === 404) {
+    if (response.status === 401) {
       const fresh = await getAuthToken(true);
       const refreshedTid = tenantId || getStoredTenantId();
       response = await fetch(url, { ...init, headers: buildHeaders(fresh, refreshedTid) });
@@ -853,6 +858,12 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
   ) => {
     if (!msg.v2StagedAction || confirmingMsgId) return;
     setConfirmingMsgId(msg.id);
+    setConfirmErrorsByMsg((prev) => {
+      if (!prev[msg.id]) return prev;
+      const next = { ...prev };
+      delete next[msg.id];
+      return next;
+    });
     try {
       const response = await pipoAuthedFetch('/api/pipo/confirm-action', {
         method: 'POST',
@@ -860,10 +871,11 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
         body: JSON.stringify({
           stagedActionId: msg.v2StagedAction.stagedActionId,
           enabledStepIds,
-          inlineOverrides
+          inlineOverrides,
+          branchId: effectiveBranchId
         })
       });
-      const data = await response.json();
+      const data = await response.json().catch(() => ({}));
       if (typeof data.walletBalanceAfter === 'number') {
         setQuota((prev) =>
           prev?.pipoCredits
@@ -879,7 +891,7 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
             : prev
         );
       }
-      if (data.executionResults || data.success) {
+      if (response.ok && data?.success === true) {
         const nextThreads = threads.map((t) =>
           t.id !== activeThread.id
             ? t
@@ -891,7 +903,7 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
                         ...m,
                         text: data.message || m.text,
                         v2StagedStatus: 'EXECUTED' as const,
-                        v2ExecutionResults: data.executionResults || [],
+                        v2ExecutionResults: Array.isArray(data.executionResults) ? data.executionResults : [],
                         creditsCharged: data.creditsCharged ?? m.creditsCharged
                       }
                     : m
@@ -902,9 +914,22 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
         void refreshQuota();
         dispatchVerticalDataUpdated(vertical);
         onActionComplete?.();
+      } else {
+        setConfirmErrorsByMsg((prev) => ({
+          ...prev,
+          [msg.id]:
+            typeof data?.error === 'string' && data.error.trim()
+              ? data.error
+              : typeof data?.message === 'string' && data.message.trim()
+              ? data.message
+              : 'Could not execute this action. Review parameters and retry.'
+        }));
       }
     } catch {
-      // Keep preview card actionable on transient error
+      setConfirmErrorsByMsg((prev) => ({
+        ...prev,
+        [msg.id]: 'Network error while confirming action. Please retry.'
+      }));
     } finally {
       setConfirmingMsgId(null);
     }
@@ -1561,6 +1586,7 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
                             status={msg.v2StagedStatus || 'PENDING'}
                             executionResults={msg.v2ExecutionResults}
                             isExecuting={confirmingMsgId === msg.id}
+                            errorMessage={confirmErrorsByMsg[msg.id] || null}
                             undoingStepToken={undoingStepToken}
                             vertical={vertical}
                             onConfirm={(enabledStepIds, inlineOverrides) =>

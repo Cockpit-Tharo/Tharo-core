@@ -120,6 +120,7 @@ type ConnectorStatusTone =
   | 'disabled'
   | 'opt_in_off'
   | 'not_configured'
+  | 'coming_soon'
   | 'unavailable';
 type InspectorPanelKey =
   | `view-${ConnectorSlug}`
@@ -441,6 +442,10 @@ const STATUS_META: Record<
   not_configured: {
     label: 'Not Configured',
     badgeClass: `${SALON_STATUS_BADGE_BASE} ${SALON_BENTO_STATUS_SURFACES.pastelYellow}`,
+  },
+  coming_soon: {
+    label: 'Coming Soon',
+    badgeClass: `${SALON_STATUS_BADGE_BASE} ${SALON_BENTO_STATUS_SURFACES.slate}`,
   },
   unavailable: {
     label: 'Unavailable',
@@ -1090,18 +1095,30 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({
       setGsTestLoading(true);
       setGsTestResult(null);
       try {
-        const res = await apiClient<{ ok: boolean; operation: string; sheetName: string }>(
-          '/api/connectors/ecosystem/google-sheets/test',
-          {
-            method: 'POST',
-            body: JSON.stringify({
-              operation: gsTestOp,
-              row: { phone: gsTestPhone, name: gsTestName, source: 'Connectors Hub Test' },
-            }),
-          }
+        const res = await apiClient<{
+          ok?: boolean;
+          spreadsheetId?: string | null;
+          hasPrivateKey?: boolean;
+          error?: string;
+          message?: string;
+        }>('/api/connectors/ecosystem/google-sheets/test', {
+          method: 'POST',
+          body: JSON.stringify({
+            operation: gsTestOp,
+            row: { phone: gsTestPhone, name: gsTestName, source: 'Connectors Hub Test' },
+          }),
+        });
+        if (!res?.ok) {
+          const failMsg = res?.error || res?.message || 'Google Sheets verification failed';
+          setGsTestResult(failMsg);
+          showNotice(failMsg, 'error');
+          return;
+        }
+        const sheetRef = res.spreadsheetId ? ` · Sheet ${res.spreadsheetId}` : '';
+        setGsTestResult(
+          `Verified (${gsTestOp}) on tab "${gsSheetName || 'Leads'}"${sheetRef}`
         );
-        setGsTestResult(`Synced (${res.operation}) into tab "${res.sheetName}"`);
-        showNotice('Google Sheets test row verified', 'success');
+        showNotice('Google Sheets connection verified', 'success');
       } catch (err) {
         setGsTestResult(getErrorMessage(err, 'Google Sheets test failed'));
       } finally {
@@ -1109,7 +1126,7 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({
         setTestResultFocusToken((n) => n + 1);
       }
     },
-    [gsTestName, gsTestOp, gsTestPhone, showNotice]
+    [gsSheetName, gsTestName, gsTestOp, gsTestPhone, showNotice]
   );
 
   const handleDownloadTallyXml = useCallback(async () => {
@@ -2224,21 +2241,17 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({
         provider: 'Meta Commerce',
         category: 'ecosystem',
         categoryLabel: 'Ecosystem',
-        status: fetchErrors.ecosystem
-          ? 'unavailable'
-          : ecosystemStatus?.metaCatalog?.enabled && ecosystemStatus.metaCatalog.catalogId
-          ? 'connected'
-          : 'not_configured',
+        status: 'coming_soon',
         statusDetail: ecosystemStatus?.metaCatalog?.catalogId
-          ? `Catalog ${ecosystemStatus.metaCatalog.catalogId}`
-          : undefined,
+          ? `Catalog ${ecosystemStatus.metaCatalog.catalogId} (Saved)`
+          : 'Live runtime sync coming soon',
         icon: CONNECTOR_VISUALS.meta_catalog.renderIcon('w-3.5 h-3.5'),
         iconBg: CONNECTOR_VISUALS.meta_catalog.iconBg,
         tagline:
-          'Send Multi-Product & Single-Product native WhatsApp catalog cards directly inside chats and workflows.',
-        specs: ['Native Carts', 'MPM / SPM Cards', 'WhatsApp Shop'],
+          'Save your Meta Commerce catalog ID ahead of upcoming Multi-Product & Single-Product WhatsApp card sync.',
+        specs: ['Coming Soon', 'MPM / SPM Cards', 'WhatsApp Shop'],
         hasDistinctTest: false,
-        testLabel: 'Configure',
+        testLabel: 'Preview Config',
         configPanelKey: 'config-meta-catalog',
         testPanelKey: 'config-meta-catalog',
       },
@@ -2272,19 +2285,17 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({
         provider: 'Google Workspace',
         category: 'ecosystem',
         categoryLabel: 'Ecosystem',
-        status: fetchErrors.ecosystem
-          ? 'unavailable'
-          : ecosystemStatus?.googleCalendar?.enabled && ecosystemStatus.googleCalendar.calendarId
-          ? 'connected'
-          : 'not_configured',
-        statusDetail: ecosystemStatus?.googleCalendar?.calendarId || undefined,
+        status: 'coming_soon',
+        statusDetail: ecosystemStatus?.googleCalendar?.calendarId
+          ? `${ecosystemStatus.googleCalendar.calendarId} (Saved)`
+          : '2-way calendar sync coming soon',
         icon: CONNECTOR_VISUALS.google_calendar.renderIcon('w-3.5 h-3.5'),
         iconBg: CONNECTOR_VISUALS.google_calendar.iconBg,
         tagline:
-          'Mirror confirmed appointments and site visits to your team calendar with automatic conflict checks.',
-        specs: ['2-Way Slot Sync', 'IST Reminders', 'Zero Double-Book'],
+          'Pre-save team calendar settings for upcoming two-way appointment mirroring and conflict checks.',
+        specs: ['Coming Soon', 'IST Reminders', 'Calendar Bridge'],
         hasDistinctTest: false,
-        testLabel: 'Configure',
+        testLabel: 'Preview Config',
         configPanelKey: 'config-google-calendar',
         testPanelKey: 'config-google-calendar',
       },
@@ -2357,24 +2368,18 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({
         provider: 'Shopify',
         category: 'ecosystem',
         categoryLabel: 'Ecosystem',
-        status: fetchErrors.ecosystem
-          ? 'unavailable'
-          : !ecosystemStatus?.shopify?.optInEnabled
-          ? 'opt_in_off'
-          : ecosystemStatus.shopify.shopDomain
-          ? 'connected'
-          : 'not_configured',
+        status: 'coming_soon',
         statusDetail:
           ecosystemStatus?.shopify?.optInEnabled && ecosystemStatus.shopify.shopDomain
-            ? ecosystemStatus.shopify.shopDomain
-            : undefined,
+            ? `${ecosystemStatus.shopify.shopDomain} (Saved)`
+            : 'Storefront sync coming soon',
         icon: CONNECTOR_VISUALS.shopify.renderIcon('w-3.5 h-3.5'),
         iconBg: CONNECTOR_VISUALS.shopify.iconBg,
         tagline:
-          'Optional two-way order, catalog, and checkout status sync for D2C retail storefronts.',
-        specs: ['Opt-In Only', 'Admin API Sync', 'Order Hooks'],
+          'Pre-register store credentials ahead of upcoming two-way Shopify order, catalog, and checkout sync.',
+        specs: ['Coming Soon', 'Admin API Sync', 'Order Hooks'],
         hasDistinctTest: false,
-        testLabel: 'Configure',
+        testLabel: 'Preview Config',
         configPanelKey: 'config-shopify',
         testPanelKey: 'config-shopify',
       },
@@ -2384,24 +2389,18 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({
         provider: 'WordPress',
         category: 'ecosystem',
         categoryLabel: 'Ecosystem',
-        status: fetchErrors.ecosystem
-          ? 'unavailable'
-          : !ecosystemStatus?.woocommerce?.optInEnabled
-          ? 'opt_in_off'
-          : ecosystemStatus.woocommerce.storeUrl
-          ? 'connected'
-          : 'not_configured',
+        status: 'coming_soon',
         statusDetail:
           ecosystemStatus?.woocommerce?.optInEnabled && ecosystemStatus.woocommerce.storeUrl
-            ? ecosystemStatus.woocommerce.storeUrl
-            : undefined,
+            ? `${ecosystemStatus.woocommerce.storeUrl} (Saved)`
+            : 'WooCommerce sync coming soon',
         icon: CONNECTOR_VISUALS.woocommerce.renderIcon('w-3.5 h-3.5'),
         iconBg: CONNECTOR_VISUALS.woocommerce.iconBg,
         tagline:
-          'Optional REST bridge for WordPress product catalogs and post-checkout WhatsApp notifications.',
-        specs: ['Opt-In Only', 'REST API v3', 'Order Sync'],
+          'Pre-register store keys ahead of upcoming WordPress product catalog and checkout WhatsApp notifications.',
+        specs: ['Coming Soon', 'REST API v3', 'Order Sync'],
         hasDistinctTest: false,
-        testLabel: 'Configure',
+        testLabel: 'Preview Config',
         configPanelKey: 'config-woocommerce',
         testPanelKey: 'config-woocommerce',
       },

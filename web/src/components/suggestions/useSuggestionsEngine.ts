@@ -599,10 +599,19 @@ async function fetchTenantTelemetry(
   }
   const verticalKey = activeVertical || tenant.vertical || 'general';
   const branchKey = branchId || 'main';
+  const userScope =
+    typeof window !== 'undefined'
+      ? ((window.localStorage.getItem('tharo_user_email') ||
+          window.localStorage.getItem('tharo_user_name') ||
+          window.localStorage.getItem('tharo_user_role') ||
+          'anon')
+          .trim()
+          .toLowerCase() || 'anon')
+      : 'anon';
   const cacheKey =
     verticalKey === 'wedding_os'
-      ? `${tenant.id}:wedding_os${weddingSuffix}`
-      : `${tenant.id}:${verticalKey}:${branchKey}`;
+      ? `${tenant.id}:wedding_os:${userScope}${weddingSuffix}`
+      : `${tenant.id}:${verticalKey}:${branchKey}:${userScope}`;
 
   const cached = telemetryCache.get(cacheKey);
   if (!force && cached && Date.now() - cached.fetchedAt < TELEMETRY_TTL_MS) {
@@ -784,7 +793,7 @@ function getVerticalDomainCopy(vertical: IndustryVerticalId | string | undefined
         bookingNoun: 'appointment booking',
         verticalTab: 'salon',
         verticalTabLabel: 'Salon & Spa',
-        starterLeadTemplateId: 'starter_salon_rebooking',
+        starterLeadTemplateId: 'starter_salon_booking_intake',
       };
     case 'developer_os':
       return {
@@ -1157,10 +1166,46 @@ export function useSuggestionsEngine({
   const tenantId = tenant?.id;
   const effectiveVertical = activeVertical || tenant?.vertical || 'general';
   const branchScope = currentBranchId || 'main';
+  const [userScope, setUserScope] = useState<string>(() => {
+    if (typeof window === 'undefined') return 'anon';
+    try {
+      return (
+        (
+          window.localStorage.getItem('tharo_user_email') ||
+          window.localStorage.getItem('tharo_user_name') ||
+          window.localStorage.getItem('tharo_user_role') ||
+          'anon'
+        )
+          .trim()
+          .toLowerCase() || 'anon'
+      );
+    } catch {
+      return 'anon';
+    }
+  });
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const syncUser = () => {
+      try {
+        const nextScope =
+          (
+            window.localStorage.getItem('tharo_user_email') ||
+            window.localStorage.getItem('tharo_user_name') ||
+            window.localStorage.getItem('tharo_user_role') ||
+            'anon'
+          )
+            .trim()
+            .toLowerCase() || 'anon';
+        setUserScope(nextScope);
+      } catch {}
+    };
+    window.addEventListener('tharo:auth_changed', syncUser);
+    return () => window.removeEventListener('tharo:auth_changed', syncUser);
+  }, []);
   const cacheKey = tenantId
     ? effectiveVertical === 'wedding_os'
-      ? `${tenantId}:wedding_os`
-      : `${tenantId}:${effectiveVertical}:${branchScope}`
+      ? `${tenantId}:wedding_os:${userScope}`
+      : `${tenantId}:${effectiveVertical}:${branchScope}:${userScope}`
     : undefined;
 
   const [telemetryState, setTelemetryState] = useState<{
@@ -1645,7 +1690,7 @@ export function useSuggestionsEngine({
 
       if (wm.audioPending + wm.textPending + wm.unlinkedNums > 0) {
         wedItems.push({
-          id: `wed_triage_${wm.audioPending}_${wm.textPending}_${wm.unlinkedNums}`,
+          id: 'wed_triage',
           phase: 'urgent',
           contextLabel: 'Inbound Guest Replies Waiting',
           category: 'Chats',
@@ -1662,7 +1707,7 @@ export function useSuggestionsEngine({
 
       if (wm.draftRooms > 0) {
         wedItems.push({
-          id: `wed_rooms_lock_${wm.draftRooms}`,
+          id: 'wed_rooms_lock',
           phase: 'before',
           contextLabel: 'Reveal Lock Active',
           category: 'Contacts',
@@ -1696,7 +1741,7 @@ export function useSuggestionsEngine({
 
       if (wm.pendingRsvp > 0) {
         wedItems.push({
-          id: `wed_nudge_pending_${wm.pendingRsvp}`,
+          id: 'wed_nudge_pending',
           phase: 'opportunity',
           contextLabel: 'RSVP Follow-Up Opportunity',
           category: 'Campaigns',
@@ -1766,7 +1811,7 @@ export function useSuggestionsEngine({
     ).toLowerCase();
     if (['past_due', 'cancelled', 'paused'].includes(subStatus)) {
       items.push({
-        id: `workspace_sub_lapsed_${subStatus}`,
+        id: 'workspace_sub_lapsed',
         phase: 'urgent',
         contextLabel: 'Subscription Attention Required',
         category: 'Account',
@@ -1887,7 +1932,7 @@ export function useSuggestionsEngine({
     } else if ((metrics.teamSummary?.membersWithoutLineCount ?? 0) > 0 && metrics.workspaceStatus?.isAdminCaller) {
       const cnt = metrics.teamSummary!.membersWithoutLineCount;
       items.push({
-        id: `team_members_without_line_${cnt}`,
+        id: 'team_members_without_line',
         phase: 'before',
         contextLabel: 'Team Multi-Number Onboarding',
         category: 'Account',
@@ -1917,7 +1962,7 @@ export function useSuggestionsEngine({
       const salonVm = vm as SalonVerticalTelemetry;
       if (salonVm.completedUnbilledCount > 0) {
         items.push({
-          id: `salon_completed_unbilled_${salonVm.completedUnbilledCount}`,
+          id: 'salon_completed_unbilled',
           phase: 'urgent',
           contextLabel: 'Salon Revenue Leakage Check',
           category: 'Account',
@@ -1934,7 +1979,7 @@ export function useSuggestionsEngine({
 
       if (salonVm.todayUnconfirmedAppointments > 0) {
         items.push({
-          id: `salon_unconfirmed_today_${salonVm.todayUnconfirmedAppointments}`,
+          id: 'salon_unconfirmed_today',
           phase: 'urgent',
           contextLabel: 'Today’s Salon Chair Schedule',
           category: 'Chats',
@@ -1954,7 +1999,7 @@ export function useSuggestionsEngine({
 
       if (salonVm.flaggedOrPendingFormsCount > 0) {
         items.push({
-          id: `salon_forms_attention_${salonVm.flaggedOrPendingFormsCount}`,
+          id: 'salon_forms_attention',
           phase: 'before',
           contextLabel: 'Consultation & Patch-Test Safety',
           category: 'Contacts',
@@ -1975,7 +2020,7 @@ export function useSuggestionsEngine({
             ? ` (${salonVm.lowStockTopNames.slice(0, 2).join(', ')})`
             : '';
         items.push({
-          id: `salon_low_stock_${salonVm.lowStockCount}`,
+          id: 'salon_low_stock',
           phase: salonVm.outOfStockCount > 0 ? 'urgent' : 'before',
           contextLabel: salonVm.outOfStockCount > 0 ? `${salonVm.outOfStockCount} SKU Out of Stock` : 'Below Par Level',
           category: 'Account',
@@ -1992,7 +2037,7 @@ export function useSuggestionsEngine({
 
       if (salonVm.openPurchaseOrdersCount > 0) {
         items.push({
-          id: `salon_open_pos_${salonVm.openPurchaseOrdersCount}`,
+          id: 'salon_open_pos',
           phase: 'before',
           contextLabel: 'Supplier Orders Pending Receipt',
           category: 'Account',
@@ -2009,7 +2054,7 @@ export function useSuggestionsEngine({
 
       if (salonVm.waitingWaitlistCount > 0) {
         items.push({
-          id: `salon_waitlist_${salonVm.waitingWaitlistCount}`,
+          id: 'salon_waitlist',
           phase: 'opportunity',
           contextLabel: 'Walk-In & Cancellation Recovery',
           category: 'Chats',
@@ -2026,7 +2071,7 @@ export function useSuggestionsEngine({
 
       if (salonVm.draftPayrollsCount > 0) {
         items.push({
-          id: `salon_draft_payroll_${salonVm.draftPayrollsCount}`,
+          id: 'salon_draft_payroll',
           phase: 'before',
           contextLabel: 'Payroll Pending Approval',
           category: 'Account',
@@ -2043,7 +2088,7 @@ export function useSuggestionsEngine({
 
       if (salonVm.pendingInvoicesCount > 0) {
         items.push({
-          id: `salon_pending_invoices_${salonVm.pendingInvoicesCount}`,
+          id: 'salon_pending_invoices',
           phase: 'opportunity',
           contextLabel: 'Pending Online / Unpaid Bills',
           category: 'Account',
@@ -2061,7 +2106,7 @@ export function useSuggestionsEngine({
       const denVm = vm as DentalVerticalTelemetry;
       if (denVm.todayUnconfirmedAppointments > 0) {
         items.push({
-          id: `dental_unconfirmed_${denVm.todayUnconfirmedAppointments}`,
+          id: 'dental_unconfirmed',
           phase: 'urgent',
           contextLabel: 'Today’s Clinic Chairs',
           category: 'Chats',
@@ -2077,7 +2122,7 @@ export function useSuggestionsEngine({
       }
       if (denVm.pendingLabOrdersCount > 0) {
         items.push({
-          id: `dental_lab_${denVm.pendingLabOrdersCount}`,
+          id: 'dental_lab',
           phase: 'before',
           contextLabel: 'Prosthetics & Aligners',
           category: 'Account',
@@ -2093,7 +2138,7 @@ export function useSuggestionsEngine({
       }
       if (denVm.pendingInvoicesCount > 0) {
         items.push({
-          id: `dental_inv_${denVm.pendingInvoicesCount}`,
+          id: 'dental_inv',
           phase: 'opportunity',
           contextLabel: 'Patient Collections',
           category: 'Account',
@@ -2115,7 +2160,7 @@ export function useSuggestionsEngine({
       const reVm = vm as RealEstateVerticalTelemetry;
       if (reVm.overdueOrTodaySiteVisits > 0) {
         items.push({
-          id: `re_site_visits_${reVm.overdueOrTodaySiteVisits}`,
+          id: 're_site_visits',
           phase: 'urgent',
           contextLabel: 'Site Visit Pipeline',
           category: 'Chats',
@@ -2131,7 +2176,7 @@ export function useSuggestionsEngine({
       }
       if (reVm.submittedLeadsCount > 0) {
         items.push({
-          id: `re_submitted_leads_${reVm.submittedLeadsCount}`,
+          id: 're_submitted_leads',
           phase: 'urgent',
           contextLabel: 'New Buyer Inquiries',
           category: 'Contacts',
@@ -2147,7 +2192,7 @@ export function useSuggestionsEngine({
       }
       if ((reVm.delayedMilestonesCount ?? 0) > 0) {
         items.push({
-          id: `dev_delayed_milestones_${reVm.delayedMilestonesCount}`,
+          id: 'dev_delayed_milestones',
           phase: 'before',
           contextLabel: 'Construction Schedule Alert',
           category: 'Account',
@@ -2190,7 +2235,7 @@ export function useSuggestionsEngine({
     if (metrics.invalidWorkflows.length > 0) {
       const broken = metrics.invalidWorkflows[0];
       items.push({
-        id: `fix_validator_${broken._id}_${broken.validatorErrorCount}`,
+        id: `fix_validator_${broken._id}`,
         phase: 'before',
         contextLabel: 'Workflow validation error',
         category: 'Automate',
@@ -2780,39 +2825,79 @@ export function useSuggestionsEngine({
     ];
   }, [effectiveVertical, telemetry?.weddingMetrics, domainCopy, metrics, recentAction]);
 
-  return {
-    isLoading,
-    isReady,
-    hadPartialError: telemetry?.hadPartialError ?? false,
-    metrics,
-    currentPageGuide,
-    readinessItems,
-    allSuggestions,
-    activeSuggestions,
-    completedSuggestions,
-    dismissedSuggestions,
-    popupQueue,
-    playbooks,
-    domainCopy,
-    recentAction,
-    actionRevision,
-    autoSurfaceAfterActions: persistedState.autoSurfaceAfterActions,
-    isPopupSuppressed: persistedState.popupSuppressed,
-    autoGuideWhenStuck: persistedState.autoGuideWhenStuck,
-    mutedGuidePages: persistedState.mutedGuidePages,
-    refreshTelemetry: () => refreshTelemetry(true, false),
-    dismissSuggestion,
-    snoozeSuggestion,
-    markSuggestionDone,
-    restoreSuggestion,
-    restoreAllDismissed,
-    toggleAutoSurfaceAfterActions,
-    suppressPopup,
-    resetPopupSuppression,
-    toggleAutoGuideWhenStuck,
-    muteGuideForPage,
-    resetMutedGuidePages,
-  };
+  const triggerRefreshTelemetry = useCallback(
+    () => refreshTelemetry(true, false),
+    [refreshTelemetry]
+  );
+
+  return useMemo(
+    () => ({
+      isLoading,
+      isReady,
+      hadPartialError: telemetry?.hadPartialError ?? false,
+      metrics,
+      currentPageGuide,
+      readinessItems,
+      allSuggestions,
+      activeSuggestions,
+      completedSuggestions,
+      dismissedSuggestions,
+      popupQueue,
+      playbooks,
+      domainCopy,
+      recentAction,
+      actionRevision,
+      autoSurfaceAfterActions: persistedState.autoSurfaceAfterActions,
+      isPopupSuppressed: persistedState.popupSuppressed,
+      autoGuideWhenStuck: persistedState.autoGuideWhenStuck,
+      mutedGuidePages: persistedState.mutedGuidePages,
+      refreshTelemetry: triggerRefreshTelemetry,
+      dismissSuggestion,
+      snoozeSuggestion,
+      markSuggestionDone,
+      restoreSuggestion,
+      restoreAllDismissed,
+      toggleAutoSurfaceAfterActions,
+      suppressPopup,
+      resetPopupSuppression,
+      toggleAutoGuideWhenStuck,
+      muteGuideForPage,
+      resetMutedGuidePages,
+    }),
+    [
+      isLoading,
+      isReady,
+      telemetry?.hadPartialError,
+      metrics,
+      currentPageGuide,
+      readinessItems,
+      allSuggestions,
+      activeSuggestions,
+      completedSuggestions,
+      dismissedSuggestions,
+      popupQueue,
+      playbooks,
+      domainCopy,
+      recentAction,
+      actionRevision,
+      persistedState.autoSurfaceAfterActions,
+      persistedState.popupSuppressed,
+      persistedState.autoGuideWhenStuck,
+      persistedState.mutedGuidePages,
+      triggerRefreshTelemetry,
+      dismissSuggestion,
+      snoozeSuggestion,
+      markSuggestionDone,
+      restoreSuggestion,
+      restoreAllDismissed,
+      toggleAutoSurfaceAfterActions,
+      suppressPopup,
+      resetPopupSuppression,
+      toggleAutoGuideWhenStuck,
+      muteGuideForPage,
+      resetMutedGuidePages,
+    ]
+  );
 }
 
 export type SuggestionsEngineResult = ReturnType<typeof useSuggestionsEngine>;
