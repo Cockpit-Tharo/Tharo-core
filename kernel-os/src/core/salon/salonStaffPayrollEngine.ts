@@ -406,7 +406,8 @@ export async function ensureStaffStatutoryFields(staffDocs: any[]): Promise<void
         Object.assign(st, patch);
         await st.save().catch(() => {});
       } else if (st._id) {
-        await SalonStaff.updateOne({ _id: st._id }, { $set: patch }).catch(() => {});
+        const stTenantFilter = st.tenantId ? { tenantId: st.tenantId } : {};
+        await SalonStaff.updateOne({ _id: st._id, ...stTenantFilter }, { $set: patch }).catch(() => {});
       }
     }
   }
@@ -525,7 +526,7 @@ export async function reconcileStaffLeaveLedger(params: {
     lopDays,
   };
 
-  await SalonStaff.updateOne({ _id: (staffDoc as any)._id }, { $set: { leaveLedger: nextLedger } });
+  await SalonStaff.updateOne({ _id: (staffDoc as any)._id, tenantId: (staffDoc as any).tenantId || tenantId }, { $set: { leaveLedger: nextLedger } });
   return nextLedger;
 }
 
@@ -610,7 +611,6 @@ export async function reconcileSalonPayrollForMonth(params: {
   ]);
 
   const staffDocs = await SalonStaff.find(staffFilter).sort({ name: 1 });
-  await ensureStaffStatutoryFields(staffDocs);
 
   const [attendanceDocs, appointments, invoices, serviceCatalogDocs, productCatalogDocs, existingPayrolls, inventorySettings] =
     await Promise.all([
@@ -973,7 +973,7 @@ export async function reconcileSalonPayrollForMonth(params: {
 
     const saved = await SalonPayroll.findOneAndUpdate(
       existing
-        ? { _id: existing._id }
+        ? { _id: existing._id, tenantId: existing.tenantId || st.tenantId || tenantId }
         : { tenantId: st.tenantId || tenantId, branchId: staffBranch, staffId: staffIdStr, month: normalizedMonth },
       { $set: updatePayload },
       { upsert: true, new: true }
@@ -1090,8 +1090,8 @@ export async function settleSalonPayrollPayout(params: {
 
   let expenseDoc: any = null;
   if (payrollDoc.linkedExpenseId && mongoose.Types.ObjectId.isValid(payrollDoc.linkedExpenseId)) {
-    expenseDoc = await SalonExpense.findByIdAndUpdate(
-      payrollDoc.linkedExpenseId,
+    expenseDoc = await SalonExpense.findOneAndUpdate(
+      { _id: payrollDoc.linkedExpenseId, tenantId: payrollDoc.tenantId || tenantId },
       {
         $set: {
           title: expTitle,

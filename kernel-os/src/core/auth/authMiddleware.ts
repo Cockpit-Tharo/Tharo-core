@@ -64,7 +64,7 @@ export function isIpAllowedByCidrs(clientIp: string, allowedCidrs: string[]): bo
   return false;
 }
 
-export type UserRole = 'SUPER_ADMIN' | 'TENANT_ADMIN' | 'AGENT' | 'VIEWER';
+export type UserRole = 'SUPER_ADMIN' | 'TENANT_ADMIN' | 'MANAGER' | 'AGENT' | 'VIEWER';
 
 // Augment Express Request to carry JWT payload
 declare global {

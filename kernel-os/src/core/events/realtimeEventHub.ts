@@ -8,6 +8,7 @@ import UserSession from '../auth/UserSession';
 import User from '../auth/User';
 import Membership from '../auth/Membership';
 import Tenant from '../tenant/Tenant';
+import { applyCustomerPrivacyMask } from '../messaging/leadRoutingService';
 import { getRedisClient } from '../resilience/redisClient';
 
 export interface TenantRealtimePayload {
@@ -30,11 +31,14 @@ let pubSubSubscriber: Redis | null = null;
 let pubSubInitialized = false;
 
 interface ISseVisibilityScope {
+  userId?: string;
   isAdmin: boolean;
   mode: 'all_team' | 'assigned_and_collaborating' | 'assigned_and_unassigned' | 'channel_only';
   boundPhoneIds: string[];
   allowedUserIds: string[];
   assignedQueues: string[];
+  maskPhoneNumbers?: boolean;
+  maskPiiFields?: boolean;
 }
 
 interface ISseTicketRecord {
@@ -53,16 +57,34 @@ async function resolveSseVisibilityScope(
 ): Promise<ISseVisibilityScope> {
   const effectiveRole = String(jwtRole || '').toUpperCase();
   if (effectiveRole === 'SUPER_ADMIN' || effectiveRole === 'TENANT_ADMIN') {
-    return { isAdmin: true, mode: 'all_team', boundPhoneIds: [], allowedUserIds: [], assignedQueues: [] };
+    return {
+      userId,
+      isAdmin: true,
+      mode: 'all_team',
+      boundPhoneIds: [],
+      allowedUserIds: [],
+      assignedQueues: [],
+      maskPhoneNumbers: false,
+      maskPiiFields: false,
+    };
   }
   if (!userId || !tenantId) {
-    return { isAdmin: false, mode: 'assigned_and_collaborating', boundPhoneIds: [], allowedUserIds: [], assignedQueues: [] };
+    return {
+      userId,
+      isAdmin: false,
+      mode: 'assigned_and_collaborating',
+      boundPhoneIds: [],
+      allowedUserIds: [],
+      assignedQueues: [],
+      maskPhoneNumbers: true,
+      maskPiiFields: false,
+    };
   }
   try {
     const [tenant, dbUser, membership] = await Promise.all([
       Tenant.findById(tenantId).select('channels settings').lean(),
       User.findById(userId)
-        .select('_id role assignedChannelId chatVisibilityOverride assignedQueues')
+        .select('_id role assignedChannelId chatVisibilityOverride assignedQueues maskPhoneNumbers maskPiiFields')
         .lean(),
       Membership.findOne({ userId, tenantId, status: 'active' })
         .select('role assignedChannelIds')
@@ -70,7 +92,16 @@ async function resolveSseVisibilityScope(
     ]);
     const finalRole = String(jwtRole || dbUser?.role || '').toUpperCase();
     if (finalRole === 'SUPER_ADMIN' || finalRole === 'TENANT_ADMIN') {
-      return { isAdmin: true, mode: 'all_team', boundPhoneIds: [], allowedUserIds: [], assignedQueues: [] };
+      return {
+        userId,
+        isAdmin: true,
+        mode: 'all_team',
+        boundPhoneIds: [],
+        allowedUserIds: [],
+        assignedQueues: [],
+        maskPhoneNumbers: false,
+        maskPiiFields: false,
+      };
     }
 
     const explicitIds = new Set<string>(
@@ -122,50 +153,168 @@ async function resolveSseVisibilityScope(
     }
 
     return {
+      userId: String(userId),
       isAdmin: false,
       mode,
       boundPhoneIds: Array.from(new Set(boundPhoneIds)),
       allowedUserIds: Array.from(allowedUserIds),
       assignedQueues: Array.isArray(dbUser?.assignedQueues) ? dbUser!.assignedQueues : [],
+      maskPhoneNumbers: dbUser ? (dbUser as any).maskPhoneNumbers !== false : true,
+      maskPiiFields: Boolean((dbUser as any)?.maskPiiFields),
     };
   } catch {
     return {
+      userId: String(userId || ''),
       isAdmin: false,
       mode: 'assigned_and_collaborating',
       boundPhoneIds: [],
       allowedUserIds: userId ? [String(userId)] : [],
       assignedQueues: [],
+      maskPhoneNumbers: true,
+      maskPiiFields: false,
     };
   }
 }
 
-function shouldDeliverRealtimeEvent(scope: ISseVisibilityScope | undefined, payload: TenantRealtimePayload): boolean {
-  if (!scope || scope.isAdmin || scope.mode === 'all_team') return true;
-  if (!['message:new', 'customer:updated', 'customer:assigned', 'cx:risk_flagged'].includes(payload.eventName)) {
+const WORKSPACE_SYSTEM_SSE_EVENTS = new Set([
+  'channel:health_updated',
+  'channel:quality_updated',
+  'channel:circuit_breaker_tripped',
+  'channel:circuit_breaker_reset',
+  'channel:tier_capacity_warning',
+  'template:status_updated',
+  'template:category_updated',
+  'campaign:completed',
+  'agent:status_changed',
+  'appointment:created',
+  'clients:updated',
+]);
+
+export function shouldDeliverRealtimeEvent(scope: ISseVisibilityScope | undefined, payload: TenantRealtimePayload): boolean {
+  if (!scope || scope.isAdmin) return true;
+
+  const ev = payload.eventName;
+  if (ev === 'notification:mention') {
+    const targetId = payload.data?.targetUserId ? String(payload.data.targetUserId) : '';
+    return Boolean(targetId && scope.userId && targetId === String(scope.userId));
+  }
+
+  if (WORKSPACE_SYSTEM_SSE_EVENTS.has(ev)) {
     return true;
   }
-  const c = payload.data?.customer || payload.data;
-  if (!c) return false;
-  const assignedRaw = typeof c.assignedTo === 'object' ? c.assignedTo?._id || c.assignedTo?.id : c.assignedTo;
-  const assignedId = assignedRaw ? String(assignedRaw) : '';
-  const isAssigned = Boolean(assignedId && scope.allowedUserIds.includes(assignedId));
-  const isCollab =
-    Array.isArray(c.collaborators) &&
-    c.collaborators.some((x: any) => scope.allowedUserIds.includes(String(x?._id || x?.id || x)));
 
-  if (scope.assignedQueues.length > 0 && !isAssigned && !isCollab) {
-    if (!scope.assignedQueues.includes(String(c.chatQueue || 'General'))) {
+  if (ev === 'group:updated' || ev === 'group:message') {
+    if (scope.mode === 'channel_only') {
+      const grpPhoneId = String(
+        payload.data?.group?.phoneNumberId ||
+          payload.data?.phoneNumberId ||
+          payload.data?.message?.phoneNumberId ||
+          ''
+      ).trim();
+      return Boolean(grpPhoneId && scope.boundPhoneIds.includes(grpPhoneId));
+    }
+    return scope.mode === 'all_team';
+  }
+
+  if (scope.mode === 'all_team') {
+    return true;
+  }
+
+  const c = payload.data?.customer || payload.data;
+  if (!c || typeof c !== 'object') return false;
+
+  const assignedCandidates = [
+    typeof c.assignedTo === 'object' ? c.assignedTo?._id || c.assignedTo?.id : c.assignedTo,
+    payload.data?.assignedTo,
+    payload.data?.newAgentId,
+    payload.data?.previousAgentId,
+  ]
+    .filter(Boolean)
+    .map(String);
+
+  const isAssigned = assignedCandidates.some((id) => scope.allowedUserIds.includes(id));
+  const collabs = Array.isArray(c.collaborators)
+    ? c.collaborators
+    : Array.isArray(payload.data?.collaborators)
+      ? payload.data.collaborators
+      : [];
+  const isCollab = collabs.some((x: any) => scope.allowedUserIds.includes(String(x?._id || x?.id || x)));
+
+  const queueName = c.chatQueue || payload.data?.chatQueue;
+  if (scope.assignedQueues.length > 0 && !isAssigned && !isCollab && queueName) {
+    if (!scope.assignedQueues.includes(String(queueName))) {
       return false;
     }
   }
 
   if (isAssigned || isCollab) return true;
-  if (scope.mode === 'assigned_and_unassigned') return !assignedId;
+
+  if (scope.mode === 'assigned_and_unassigned') {
+    const hasScopeMeta =
+      assignedCandidates.length > 0 ||
+      'assignedTo' in c ||
+      'lastChannelPhoneNumberId' in c ||
+      Boolean(payload.data?.lastChannelPhoneNumberId || payload.data?.phoneNumberId);
+    return hasScopeMeta && assignedCandidates.length === 0;
+  }
+
   if (scope.mode === 'channel_only') {
-    const phoneId = String(c.lastChannelPhoneNumberId || payload.data?.message?.phoneNumberId || '').trim();
+    const phoneId = String(
+      c.lastChannelPhoneNumberId ||
+        payload.data?.lastChannelPhoneNumberId ||
+        payload.data?.message?.phoneNumberId ||
+        payload.data?.phoneNumberId ||
+        ''
+    ).trim();
     return Boolean(phoneId && scope.boundPhoneIds.includes(phoneId));
   }
+
   return false;
+}
+
+export function maskRealtimePayloadForScope(
+  scope: ISseVisibilityScope | undefined,
+  payload: TenantRealtimePayload
+): TenantRealtimePayload {
+  if (!scope || scope.isAdmin || (!scope.maskPhoneNumbers && !scope.maskPiiFields)) {
+    return payload;
+  }
+  const maskActor = {
+    role: 'AGENT' as const,
+    maskPhoneNumbers: Boolean(scope.maskPhoneNumbers),
+    maskPiiFields: Boolean(scope.maskPiiFields),
+  };
+  const d = payload.data;
+  if (!d || typeof d !== 'object') return payload;
+
+  const clonedData: Record<string, any> = { ...d };
+  if (clonedData.customer && typeof clonedData.customer === 'object') {
+    clonedData.customer = applyCustomerPrivacyMask(clonedData.customer, maskActor);
+  }
+  if (
+    typeof clonedData.phone === 'string' ||
+    typeof clonedData.email === 'string' ||
+    typeof clonedData.customerPhone === 'string'
+  ) {
+    const maskedTop: Record<string, any> = applyCustomerPrivacyMask(
+      {
+        ...clonedData,
+        phone: clonedData.phone ?? clonedData.customerPhone,
+      } as Record<string, any>,
+      maskActor
+    );
+    if (clonedData.phone !== undefined && maskedTop.phone !== undefined) clonedData.phone = maskedTop.phone;
+    if (clonedData.customerPhone !== undefined) {
+      const maskedCustomerPhone: Record<string, any> = applyCustomerPrivacyMask(
+        { phone: clonedData.customerPhone } as Record<string, any>,
+        maskActor
+      );
+      if (maskedCustomerPhone.phone !== undefined) clonedData.customerPhone = maskedCustomerPhone.phone;
+    }
+    if (maskedTop.email !== undefined) clonedData.email = maskedTop.email;
+    if (maskedTop.isPhoneMasked) clonedData.isPhoneMasked = true;
+  }
+  return { ...payload, data: clonedData };
 }
 
 const memorySseTickets = new Map<string, ISseTicketRecord>();
@@ -573,7 +722,8 @@ router.get('/stream', async (req: Request, res: Response) => {
       if (!shouldDeliverRealtimeEvent(sseScope, payload)) {
         return;
       }
-      res.write(`event: ${payload.eventName}\ndata: ${JSON.stringify(payload)}\n\n`);
+      const safePayload = maskRealtimePayloadForScope(sseScope, payload);
+      res.write(`event: ${safePayload.eventName}\ndata: ${JSON.stringify(safePayload)}\n\n`);
     } catch {
       cleanup();
     }

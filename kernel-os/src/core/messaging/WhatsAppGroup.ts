@@ -1,4 +1,5 @@
 import mongoose, { Schema, Document } from 'mongoose';
+import { tenantQueryPlugin } from '../auth/tenantQueryPlugin';
 
 export interface IWhatsAppGroupParticipant {
   customerId?: mongoose.Types.ObjectId;
@@ -100,6 +101,7 @@ const WhatsAppGroupSchema = new Schema<IWhatsAppGroup>(
 
 WhatsAppGroupSchema.index({ tenantId: 1, lastInteraction: -1 });
 WhatsAppGroupSchema.index({ tenantId: 1, metaGroupId: 1 });
+WhatsAppGroupSchema.plugin(tenantQueryPlugin);
 
 export default mongoose.models.WhatsAppGroup ||
   mongoose.model<IWhatsAppGroup>('WhatsAppGroup', WhatsAppGroupSchema);

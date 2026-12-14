@@ -1,4 +1,5 @@
 import mongoose, { Schema, Document } from 'mongoose';
+import { tenantQueryPlugin } from '../auth/tenantQueryPlugin';
 
 export interface ISnippet extends Document {
   tenantId: mongoose.Types.ObjectId;
@@ -31,5 +32,6 @@ const SnippetSchema = new Schema<ISnippet>({
 // Ensure unique shortcode per tenant/scope/creator
 SnippetSchema.index({ tenantId: 1, code: 1, scope: 1, createdBy: 1 }, { unique: true });
 SnippetSchema.index({ tenantId: 1, code: 1 });
+SnippetSchema.plugin(tenantQueryPlugin);
 
 export default mongoose.model<ISnippet>('Snippet', SnippetSchema);

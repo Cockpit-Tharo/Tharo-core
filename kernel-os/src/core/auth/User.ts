@@ -1,7 +1,7 @@
 import mongoose, { Schema, Document } from 'mongoose';
 import { invalidateAuthStatusCache, clearUserAuthStatusCache } from './authStatusCache';
 
-export type UserRole = 'SUPER_ADMIN' | 'TENANT_ADMIN' | 'AGENT' | 'VIEWER';
+export type UserRole = 'SUPER_ADMIN' | 'TENANT_ADMIN' | 'MANAGER' | 'AGENT' | 'VIEWER';
 
 export interface IUser extends Document {
   // Identity
@@ -63,7 +63,7 @@ const UserSchema = new Schema<IUser>({
   
   role: {
     type: String,
-    enum: ['SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT', 'VIEWER'],
+    enum: ['SUPER_ADMIN', 'TENANT_ADMIN', 'MANAGER', 'AGENT', 'VIEWER'],
     default: 'AGENT'
   },
   assignedQueues: [{ type: String }],
@@ -74,9 +74,21 @@ const UserSchema = new Schema<IUser>({
     default: 'inherit'
   },
   managerId: { type: Schema.Types.ObjectId, ref: 'User', default: null, index: true },
-  maskPhoneNumbers: { type: Boolean, default: false },
+  maskPhoneNumbers: {
+    type: Boolean,
+    default: function (this: any) {
+      const r = String(this?.role || 'AGENT').toUpperCase();
+      return r !== 'SUPER_ADMIN' && r !== 'TENANT_ADMIN';
+    },
+  },
   maskPiiFields: { type: Boolean, default: false },
-  canExportCsv: { type: Boolean, default: true },
+  canExportCsv: {
+    type: Boolean,
+    default: function (this: any) {
+      const r = String(this?.role || 'AGENT').toUpperCase();
+      return r === 'SUPER_ADMIN' || r === 'TENANT_ADMIN';
+    },
+  },
   
   isActive: { type: Boolean, default: true },
   isOnline: { type: Boolean, default: false },

@@ -226,7 +226,7 @@ router.put('/tally', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req: Req
   }
 });
 
-router.get('/tally/export', async (req: Request, res: Response) => {
+router.get('/tally/export', requireRole('TENANT_ADMIN', 'MANAGER', 'SUPER_ADMIN'), async (req: Request, res: Response) => {
   try {
     const tenant = await resolveTenant(req);
     if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });

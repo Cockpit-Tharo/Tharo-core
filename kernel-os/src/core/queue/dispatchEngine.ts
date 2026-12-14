@@ -464,7 +464,7 @@ async function fetchFairShareDueJobs(now: Date, batchSize: number): Promise<ISch
     { $match: { status: 'pending', scheduledAt: { $lte: now } } },
     { $group: { _id: '$tenantId' } },
     { $limit: 50 },
-  ]);
+  ]).option({ controlPlaneBypass: true } as any);
 
   if (tenantBuckets.length === 0) return [];
 
@@ -1379,6 +1379,9 @@ export async function runSlaBreachScan(
               customerId: customer._id.toString(),
               assignedTo: nextAgent._id.toString(),
               assignedToName: nextAgent.name,
+              collaborators: (customer as any).collaborators,
+              lastChannelPhoneNumberId: (customer as any).lastChannelPhoneNumberId,
+              chatQueue: (customer as any).chatQueue,
               reason: 'sla_auto_reassign',
             }),
             broadcastRealtimeEvent(tenant._id.toString(), 'sla:reassigned', {
@@ -1389,6 +1392,10 @@ export async function runSlaBreachScan(
               previousAgentName: prevAgent?.name || null,
               newAgentId: nextAgent._id.toString(),
               newAgentName: nextAgent.name,
+              assignedTo: nextAgent._id.toString(),
+              collaborators: (customer as any).collaborators,
+              lastChannelPhoneNumberId: (customer as any).lastChannelPhoneNumberId,
+              chatQueue: (customer as any).chatQueue,
               managerId: prevAgent?.managerId ? prevAgent.managerId.toString() : null,
               waitMinutes,
               thresholdMinutes: reassignMins,

@@ -1,4 +1,5 @@
 import mongoose, { Schema, Document } from 'mongoose';
+import { tenantQueryPlugin } from '../../core/auth/tenantQueryPlugin';
 
 export interface ISalonStockAuditEntry {
   productId: string;
@@ -83,6 +84,7 @@ const SalonStockAuditSchema = new Schema<ISalonStockAudit>(
 
 SalonStockAuditSchema.index({ tenantId: 1, auditCode: 1 }, { unique: true });
 SalonStockAuditSchema.index({ tenantId: 1, branchId: 1, createdAt: -1 });
+SalonStockAuditSchema.plugin(tenantQueryPlugin);
 
 const SalonStockAudit =
   mongoose.models.SalonStockAudit ||

@@ -330,3 +330,68 @@ export async function safeAxiosRequest<T = any>(
   }
   return res;
 }
+
+/**
+ * Executes a GET request following up to `maxHops` HTTP redirects while running full
+ * SSRF URL + DNS private-IP + IP-pinning checks on every single hop.
+ */
+export async function safeFollowGet(
+  rawUrl: string,
+  config: SafeAxiosOptions & { maxHops?: number } = {}
+): Promise<{ finalUrl: string; status: number; headers: Record<string, any>; text: string }> {
+  const {
+    allowHttp,
+    allowedHosts,
+    dnsLookup,
+    maxResponseBytes = 2 * 1024 * 1024,
+    maxHops = 5,
+    ...axiosCfg
+  } = config;
+
+  let currentUrl = rawUrl;
+  for (let hop = 0; hop <= maxHops; hop++) {
+    const validated = await assertSafeOutboundUrl(currentUrl, {
+      allowHttp,
+      allowedHosts,
+      dnsLookup,
+    });
+    const { httpAgent, httpsAgent } = createPinnedAgents(validated);
+    const res = await axios.request<string>({
+      ...axiosCfg,
+      method: 'GET',
+      url: validated.url.toString(),
+      httpAgent,
+      httpsAgent,
+      maxRedirects: 0,
+      maxContentLength: maxResponseBytes,
+      maxBodyLength: maxResponseBytes,
+      timeout: axiosCfg.timeout ?? 8000,
+      responseType: 'text',
+      transformResponse: [(d) => (typeof d === 'string' ? d : String(d ?? ''))],
+      validateStatus: (status) => status >= 200 && status < 400,
+    });
+
+    if (res.status >= 300 && res.status < 400) {
+      const location = res.headers?.location;
+      if (!location || typeof location !== 'string') {
+        return {
+          finalUrl: validated.url.toString(),
+          status: res.status,
+          headers: res.headers as Record<string, any>,
+          text: typeof res.data === 'string' ? res.data : '',
+        };
+      }
+      currentUrl = new URL(location, validated.url).toString();
+      continue;
+    }
+
+    return {
+      finalUrl: validated.url.toString(),
+      status: res.status,
+      headers: res.headers as Record<string, any>,
+      text: typeof res.data === 'string' ? res.data : '',
+    };
+  }
+
+  throw new SsrfBlockedError('Too many redirects when resolving external URL.');
+}

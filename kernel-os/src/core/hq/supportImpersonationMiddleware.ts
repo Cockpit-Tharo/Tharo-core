@@ -41,6 +41,19 @@ const MASKED_CLINICAL_OR_KYC_KEY_PATTERNS = [
   /kycdoc/i,
   /bankaccount/i,
   /ifsc/i,
+  /salarybase/i,
+  /netpayable/i,
+  /grossearnings/i,
+  /totaldeductions/i,
+  /tdsamount/i,
+  /epfemployee/i,
+  /esicemployee/i,
+  /overtimepay/i,
+  /^bonus$/i,
+  /advancededuction/i,
+  /lopdeduction/i,
+  /salarystructure/i,
+  /^upiid$/i,
 ];
 
 const EMAIL_KEY_PATTERN = /email/i;

@@ -1,4 +1,5 @@
 import mongoose, { Schema, Document } from 'mongoose';
+import { tenantQueryPlugin } from '../../core/auth/tenantQueryPlugin';
 
 export type SalonBatchStatus = 'active' | 'depleted' | 'expired' | 'quarantined';
 export type SalonContentUnit = 'ml' | 'g' | 'pcs';
@@ -93,6 +94,7 @@ SalonInventoryBatchSchema.index({
   expiryDate: 1,
   receivedAt: 1,
 });
+SalonInventoryBatchSchema.plugin(tenantQueryPlugin);
 
 export const SalonInventoryBatch =
   mongoose.models.SalonInventoryBatch ||

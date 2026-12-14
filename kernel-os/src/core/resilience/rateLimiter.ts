@@ -305,6 +305,38 @@ export const registerLimiter = rateLimit({
   },
 });
 
+/**
+ * Rate limiter for refresh token rotation (`POST /api/auth/refresh`).
+ */
+export const authRefreshLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  store: new HybridRedisRateLimitStore('auth_refresh'),
+  max: () => (process.env.NODE_ENV === 'production' ? 30 : 300),
+  keyGenerator: (req: Request) => `refresh:${normalizeRateLimitIp(req.ip)}`,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    error: 'Too many token refresh attempts. Please sign in again later.',
+    code: 'AUTH_REFRESH_RATE_LIMIT',
+  },
+});
+
+/**
+ * Rate limiter for public unauthenticated endpoints (storefront, widget config/embed, short links).
+ */
+export const publicEndpointLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  store: new HybridRedisRateLimitStore('public_endpoint'),
+  max: () => (process.env.NODE_ENV === 'production' ? 60 : 600),
+  keyGenerator: (req: Request) => `public:${normalizeRateLimitIp(req.ip)}`,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    error: 'Too many public requests. Please try again shortly.',
+    code: 'PUBLIC_RATE_LIMIT',
+  },
+});
+
 // ── 4. AUDIO / GROQ WHISPER TRANSCRIPTION RATE GUARD ────────────────────────
 
 interface IAudioCounter {

@@ -96,6 +96,9 @@ export async function verifySalonReportAccess(params: {
   if (roleUpper === 'SUPER_ADMIN' || roleUpper === 'TENANT_ADMIN') {
     return { allowed: true, roleScope: 'admin' };
   }
+  if (roleUpper === 'MANAGER') {
+    return { allowed: true, roleScope: 'manager' };
+  }
   if (roleUpper === 'VIEWER') {
     return { allowed: false, roleScope: 'denied' };
   }

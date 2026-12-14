@@ -7,7 +7,7 @@ import Membership, { mapMembershipRoleToLegacyRole, upsertMembershipWithSafeUser
 import Invite, { normalizeInviteEmail } from './Invite';
 import Tenant, { invalidateTenantCache } from '../tenant/Tenant';
 import { resolveVerticalAppUrl } from '../tenant/verticalConfig';
-import { registerLimiter } from '../resilience/rateLimiter';
+import { registerLimiter, authRefreshLimiter } from '../resilience/rateLimiter';
 import {
   hashPassword,
   verifyPassword,
@@ -419,7 +419,7 @@ router.post('/login', async (req: Request, res: Response) => {
 });
 
 // ── POST /api/auth/refresh ─────────────────────────────────────────────────
-router.post('/refresh', async (req: Request, res: Response) => {
+router.post('/refresh', authRefreshLimiter, async (req: Request, res: Response) => {
   const refreshToken = req.cookies?.refreshToken;
   if (!refreshToken) {
     return res.status(401).json({ error: 'No refresh token provided.' });

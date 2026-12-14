@@ -1,4 +1,5 @@
 import mongoose, { Schema, Document } from 'mongoose';
+import { tenantQueryPlugin } from '../../core/auth/tenantQueryPlugin';
 
 export interface ISalonPackageTemplate extends Document {
   tenantId: string;
@@ -41,6 +42,7 @@ const SalonPackageTemplateSchema = new Schema<ISalonPackageTemplate>(
   },
   { timestamps: true }
 );
+SalonPackageTemplateSchema.plugin(tenantQueryPlugin);
 
 export default mongoose.models.SalonPackageTemplate ||
   mongoose.model<ISalonPackageTemplate>('SalonPackageTemplate', SalonPackageTemplateSchema);

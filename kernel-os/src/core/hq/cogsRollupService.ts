@@ -105,7 +105,7 @@ export async function runDailyCogsRollup(targetDateKey?: string): Promise<DailyR
           outboundMessages: { $sum: 1 },
         },
       },
-    ]),
+    ]).option({ controlPlaneBypass: true } as any),
   ]);
 
   const aiLlmByTenant = new Map<string, any>();

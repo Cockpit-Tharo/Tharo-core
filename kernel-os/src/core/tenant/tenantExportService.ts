@@ -11,6 +11,23 @@ import WalletTransaction from '../wallet/WalletTransaction';
 import SalonClient from '../../models/salon/SalonClient';
 import SalonAppointment from '../../models/salon/SalonAppointment';
 import SalonInvoice from '../../models/salon/SalonInvoice';
+import SalonAttendance from '../../models/salon/SalonAttendance';
+import SalonCoupon from '../../models/salon/SalonCoupon';
+import { SalonFormTemplate, SalonFormSubmission } from '../../models/salon/SalonDigitalForm';
+import SalonExpense from '../../models/salon/SalonExpense';
+import SalonInventoryBatch from '../../models/salon/SalonInventoryBatch';
+import SalonInventorySettings from '../../models/salon/SalonInventorySettings';
+import SalonPackageTemplate from '../../models/salon/SalonPackage';
+import SalonPayroll from '../../models/salon/SalonPayroll';
+import SalonProduct from '../../models/salon/SalonProduct';
+import SalonPurchaseOrder from '../../models/salon/SalonPurchaseOrder';
+import SalonService from '../../models/salon/SalonService';
+import SalonSettings from '../../models/salon/SalonSettings';
+import SalonStaff from '../../models/salon/SalonStaff';
+import SalonStockAudit from '../../models/salon/SalonStockAudit';
+import SalonStockMovement from '../../models/salon/SalonStockMovement';
+import SalonSupplier from '../../models/salon/SalonSupplier';
+import SalonWaitlist from '../../models/salon/SalonWaitlist';
 import DentalAppointment from '../../models/dental/DentalAppointment';
 import DentalInvoice from '../../models/dental/DentalInvoice';
 import RealEstateLead from '../../models/real_estate/RealEstateLead';
@@ -102,6 +119,24 @@ export async function exportTenantDataArchive(
     ['salonClients', SalonClient.find(stringOrObjScope).lean()],
     ['salonAppointments', SalonAppointment.find(stringOrObjScope).lean()],
     ['salonInvoices', SalonInvoice.find(stringOrObjScope).lean()],
+    ['salonAttendances', SalonAttendance.find(stringOrObjScope).lean()],
+    ['salonCoupons', SalonCoupon.find(stringOrObjScope).lean()],
+    ['salonFormTemplates', SalonFormTemplate.find(stringOrObjScope).lean()],
+    ['salonFormSubmissions', SalonFormSubmission.find(stringOrObjScope).lean()],
+    ['salonExpenses', SalonExpense.find(stringOrObjScope).lean()],
+    ['salonInventoryBatches', SalonInventoryBatch.find(stringOrObjScope).lean()],
+    ['salonInventorySettings', SalonInventorySettings.find(stringOrObjScope).lean()],
+    ['salonPackageTemplates', SalonPackageTemplate.find(stringOrObjScope).lean()],
+    ['salonPayrolls', SalonPayroll.find(stringOrObjScope).lean()],
+    ['salonProducts', SalonProduct.find(stringOrObjScope).lean()],
+    ['salonPurchaseOrders', SalonPurchaseOrder.find(stringOrObjScope).lean()],
+    ['salonServices', SalonService.find(stringOrObjScope).lean()],
+    ['salonSettings', SalonSettings.find(stringOrObjScope).lean()],
+    ['salonStaff', SalonStaff.find(stringOrObjScope).lean()],
+    ['salonStockAudits', SalonStockAudit.find(stringOrObjScope).lean()],
+    ['salonStockMovements', SalonStockMovement.find(stringOrObjScope).lean()],
+    ['salonSuppliers', SalonSupplier.find(stringOrObjScope).lean()],
+    ['salonWaitlists', SalonWaitlist.find(stringOrObjScope).lean()],
     ['dentalAppointments', DentalAppointment.find(stringOrObjScope).lean()],
     ['dentalInvoices', DentalInvoice.find(stringOrObjScope).lean()],
     ['realEstateLeads', RealEstateLead.find(stringOrObjScope).lean()],

@@ -1,4 +1,5 @@
 import mongoose, { Schema, Document } from 'mongoose';
+import { tenantQueryPlugin } from '../auth/tenantQueryPlugin';
 
 export interface ISavedInboxView extends Document {
   tenantId: mongoose.Types.ObjectId;
@@ -22,6 +23,7 @@ const SavedInboxViewSchema = new Schema<ISavedInboxView>(
 );
 
 SavedInboxViewSchema.index({ tenantId: 1, isShared: 1, createdBy: 1 });
+SavedInboxViewSchema.plugin(tenantQueryPlugin);
 
 const SavedInboxView =
   mongoose.models.SavedInboxView ||

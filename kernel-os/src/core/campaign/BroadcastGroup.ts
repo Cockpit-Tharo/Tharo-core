@@ -1,4 +1,5 @@
 import mongoose, { Schema, Document } from 'mongoose';
+import { tenantQueryPlugin } from '../auth/tenantQueryPlugin';
 
 export type BroadcastGroupType = 'static' | 'dynamic';
 export type DynamicRuleMatch = 'all' | 'any';
@@ -72,6 +73,7 @@ const BroadcastGroupSchema = new Schema<IBroadcastGroup>(
 
 BroadcastGroupSchema.index({ tenantId: 1, createdAt: -1 });
 BroadcastGroupSchema.index({ tenantId: 1, name: 1 });
+BroadcastGroupSchema.plugin(tenantQueryPlugin);
 
 export default (mongoose.models.BroadcastGroup as mongoose.Model<IBroadcastGroup>) ||
   mongoose.model<IBroadcastGroup>('BroadcastGroup', BroadcastGroupSchema);

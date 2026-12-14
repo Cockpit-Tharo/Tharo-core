@@ -1,4 +1,5 @@
 import mongoose, { Schema, Document } from 'mongoose';
+import { tenantQueryPlugin } from '../../core/auth/tenantQueryPlugin';
 
 export interface ISalonInvoiceLineItem {
   itemId: string;
@@ -167,6 +168,7 @@ const SalonInvoiceSchema = new Schema<ISalonInvoice>(
 
 SalonInvoiceSchema.index({ tenantId: 1, invoiceId: 1 }, { unique: true });
 SalonInvoiceSchema.index({ tenantId: 1, createdAt: -1 });
+SalonInvoiceSchema.plugin(tenantQueryPlugin);
 
 const SalonInvoice =
   mongoose.models.SalonInvoice ||

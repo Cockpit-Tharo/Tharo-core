@@ -19,6 +19,10 @@ export async function transcribeAudioWithGroq(
     return result.text;
   }
 
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('Speech-to-text transcription unavailable in production');
+  }
+
   // Offline local sandbox fallback when neither SONIOX_API_KEY nor GROQ_API_KEY is configured
   if (vertical === 'salon') {
     return 'Book Keratin Hair Spa for Kavita Sundaram tomorrow at 4 PM';

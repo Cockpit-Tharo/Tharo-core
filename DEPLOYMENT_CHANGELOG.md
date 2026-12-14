@@ -17,6 +17,19 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ## Release: v3.9.0-dev (14 December 2026)
 
+### Salon OS Phase A1 — Backend Security, Multi-Tenant Isolation, RBAC & PII Hardening (`kernel-os/`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 14 December 2026
+* **Feature / Modification**:
+  1. **Public Storefront & Form Hardening (`salonRouter.ts`):** Removed duplicate shadowed `/public/info` and `/public/book` handlers; tightened `resolvePublicTenantBySlugOrId` to require an explicit `slug` or signed `publicToken` (removing `x-tenant-id` header acceptance and first-tenant fallback); restricted `GET /public/info` staff projection to `name role chairNumber specialties status avatarUrl`; stripped `SalonClient` from `POST /public/book` HTTP `201` responses.
+  2. **Multi-Tenant & Branch Isolation (`tenantQueryPlugin.ts`, 20 Salon models + 7 core models, `salonHelpers.ts`, `salonInventoryRoutes.ts`):** Extended `tenantQueryPlugin` to hook `distinct` and `aggregate` (requiring a leading `$match` `tenantId` filter unless `controlPlaneBypass: true` is set) and registered it across all 21 Salon schemas plus `BroadcastGroup`, `ShortLink`, `SavedInboxView`, `Snippet`, `WhatsAppFlow`, `WhatsAppGroup`, and `CustomEvent`. Removed `demoTenantIdCache` pooling and gated Calicut demo brand/GSTIN/coupon defaults strictly behind `isDemo === true`. Made branch middleware fail closed (`500`) and enforced `branchId` alongside `tenantId` (`buildSalonFilter`) across `:id` reads/mutations.
+  3. **Zero `GET` DB Mutations (`salonStaffPayrollEngine.ts`, `salonRouter.ts`):** Removed `ensureStaffStatutoryFields` calls from `GET /staff`, `GET /payroll`, `GET /staff/commissions`, `getAllMonthsSalonPayroll`, and `settleSalonInvoiceSideEffects`, keeping it restricted to `salonSeed.ts`.
+  4. **RBAC, PII Masking & SSE Scoping (`User.ts`, `Membership.ts`, `customerRouter.ts`, `realtimeEventHub.ts`, `suggestionsRouter.ts`, `ecosystemConnectorsRouter.ts`):** Defaulted non-admin `User` records to `canExportCsv: false` and `maskPhoneNumbers: true`, and mapped `manager` memberships to `'MANAGER'` rather than `'TENANT_ADMIN'`. Added admin/manager RBAC gates on Salon financial/staff/payroll/attendance/expense/coupon/loyalty/inventory routes and Tally export. Redacted `VIEWER` financial metrics in `/api/suggestions/telemetry`, enforced SSE visibility/channel scoping and `customerPhone` masking across all event types, blocked `isInternalNote` forwarding and partial phone-search probing (`PHONE_SEARCH_MASKED`), and escaped CSV formula prefixes (`=`, `+`, `-`, `@`, `\t`, `\r`).
+  5. **SSRF, XSS, Webhook, Invite & Admin Hardening (`safeHttpClient.ts`, `upiConnector.ts`, `workflowRouter.ts`, `omnichannelRouter.ts`, `pipoTranscriber.ts`, `invitesRouter.ts`, `supportImpersonationMiddleware.ts`, `tenantExportService.ts`, `adminRouter.ts`, `rateLimiter.ts`, `server.ts`):** Routed `/reputation/resolve-link` through `safeFollowGet`/`safeAxiosRequest`; validated `merchantVpa` format; returned HTTP `400` on missing webhook `phone`; enforced IG HMAC & `/api/messages/media/:filename` auth when `NODE_ENV !== 'test'` and non-localhost; guarded Pipo offline fallback behind `NODE_ENV !== 'production'`; rejected inactive users (`USER_INACTIVE` `403`) on invite accept; masked salary/compensation fields in JIT support impersonation; expanded `exportTenantDataArchive` to all 21 Salon collections; sanitized `accentColor` in `/embed.js`, required production `getWidgetSigningSecret`, and added `authRefreshLimiter` + `publicEndpointLimiter`.
+  6. **Verification (`testSalonSecurityHardening.ts`, `package.json`):** Added `testSalonSecurityHardening.ts` and verified `npx tsc --noEmit`, `npm run build`, and all 26 `npm test` scripts pass cleanly.
+* **Why Added / Business Necessity**: Eliminates cross-tenant/cross-branch IDOR, public PII leakage, GET-path DB mutations, CSV/XSS/SSRF vectors, and privilege escalation identified in the Salon OS security audits.
+* **Decision Rationale & Architecture**: Enforces tenant and branch scoping at both Mongoose query-plugin and route-filter layers while preserving `tharo-demo` seeding compatibility.
+
 ### Salon OS Phase B1 — Frontend Server-Verified RBAC, URL Sanitization, Print Safety & Auth Redirect Hardening (`web/`)
 * **Author / Contributor**: Ronak Rathod
 * **Date**: 14 December 2026
@@ -45,6 +58,33 @@ All team members contributing to Tharo Core must append their entries adhering t
   * **Scope Isolation:** Verified zero modifications to `kernel-os/`, CSS files, or Tailwind layout/visual styling.
 * **Why Added / Business Necessity**: Eliminates client-side privilege escalation via mutable `localStorage`, prevents XSS via untrusted URLs and receipt HTML interpolation, fixes blank/unformatted prints across payroll and digital forms, and prevents open-redirect or broken cross-subdomain session handoffs.
 * **Decision Rationale & Architecture**: Resolving roles in-memory from `/api/auth/workspaces` via `useSyncExternalStore` keeps React state reactive without touching `localStorage` for authorization decisions, while centralizing `sanitizeHref` and iframe print fallbacks keeps security and UX guarantees consistent across modules.
+
+---
+
+## Release: v3.8.0-dev (13 December 2026)
+
+### Cross-Vertical Reporting Architecture & Salon OS Consolidated Period Reports (`kernel-os/` + `web/`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 13 December 2026
+* **Feature / Modification**:
+  1. **Pluggable Cross-Vertical Reporting Contract & Rolling Time Windows (`kernel-os/src/core/analytics/`):**
+     * **`reportTypes.ts`:** Added vertical-agnostic report schemas (`ReportScope`, `ReportKpiDelta`, `ReportChartSeries`, `ReportSubsection`, `ReportSection`, `VerticalReportPayload`) reusable across future verticals.
+     * **`reportTimeWindows.ts`:** Implemented IST (`Asia/Kolkata`) trailing windows anchored strictly at `min(selectedDate, yesterday)` across `week` (`7d`), `month` (`30d`), `quarter` (`90d`), and `year` (`365d`) compared against the immediately preceding equal window, rejecting `day` (`400 INVALID_REPORT_SCOPE`) so incomplete intraday figures never skew trends.
+     * **`narrativeHelpers.ts`:** Added deterministic comparative narrative formatters ("what was more, what was less") with division-by-zero / empty-period safety (`deltaPct: null` instead of `NaN%`/`Infinity%`) and zero prescriptive advice.
+  2. **Atlas M0-Safe Salon Report Engine & Strict Admin/Manager RBAC (`kernel-os/src/core/salon/`):**
+     * **`salonReportService.ts` & `salonRouter.ts` (`GET /api/salon/reports/summary`):** Built pure MongoDB `$match` + `$group` / `$facet` aggregation pipelines across `SalonInvoice`, `SalonAppointment`, `SalonWaitlist`, `SalonExpense`, `SalonPayroll`, `SalonProduct`, `SalonStockMovement`, `SalonPurchaseOrder`, and `SalonStockAudit` (zero raw multi-month `.find()` arrays in Node RAM) backed by a 10-minute Redis + 200-key in-memory cache.
+     * **Accounting & Snapshot Honesty:** Excludes `draft`/`cancelled` invoices from Settled Revenue & GST; reconciles PO inventory asset purchases against movement COGS without double counting; labels **Inventory Subsection 5A** (`Current Valuation & Shelf Split`) explicitly as `Current Snapshot` while **5B** (`Stock Movements & Consumption`) and **5C** (`Purchase Orders, Expiry Risk & Audits`) compute true period-over-period deltas.
+     * **RBAC & Branch Lock:** Enforces `verifySalonReportAccess` restricting reports strictly to Super Admins and Salon Managers (`403 REPORT_ACCESS_DENIED` for junior stylists / `AGENT` / `VIEWER`) alongside P0.3 branch lock (`403 BRANCH_ACCESS_DENIED`).
+  3. **Interactive Report Preview Modal, Pure Vector `jsPDF` Chart Exporter & Dashboard-Only Trigger (`web/src/`):**
+     * **`VerticalReportModal.tsx` & `reportClientTypes.ts`:** Built a macOS 26 Tahoe-styled report preview modal with `Week | Month | Quarter | Year` switching, section filters (`All Sections`, `Revenue`, `Schedule`, `Expenses`, `Salaries`, `Inventory` with `5A`/`5B`/`5C` consolidated in one view), comparative KPI cards, factual narrative bullets, and `recharts` charts.
+     * **`pdfReportExporter.ts`:** Built a multi-page vector `jsPDF` exporter rendering grouped/vertical and horizontal bar charts directly via vector `jsPDF` primitives from `chart.data` & `chart.seriesKeys` (zero `html2canvas`, zero DOM/SVG CSS distortion, crisp white-background rendering regardless of dark mode, and ASCII-safe `INR ` currency formatting).
+     * **`SalonHubView.tsx`:** Wired the Period Report CTA exclusively in the Salon Dashboard top header for `Week | Month | Quarter | Year` when `canAccessSalonReports` is true (`isSuperAdmin || super_admin || branch_manager`), hidden on `Day` and omitted from all sub-pages.
+* **Verification**:
+  * **New Backend Integration Test:** Added `kernel-os/src/scripts/testSalonReportsEngine.ts` (registered in `kernel-os/package.json`).
+  * **Backend Build & Full Tests:** `cd kernel-os && npx tsc --noEmit && npm run build && npm test` (all 25 suites) + `npx ts-node src/wedding/scripts/stressTestWeddingBackend.ts` passed (`exit 0`).
+  * **Frontend Lint, Typecheck & Build:** `cd web && npx eslint src/components/reports/ --quiet && npx next typegen && npx tsc --noEmit && npm run build` passed (`exit 0`).
+* **Why Added / Business Necessity**: Gives Salon owners and branch managers instant, downloadable period-over-period financial, chair schedule, expense, payroll, and multi-subsection inventory reports right from the Dashboard without partial-day noise or costly server-side headless browsers.
+* **Decision Rationale & Architecture**: Pre-aggregating metrics on MongoDB via `$facet` + 10-minute Redis/LRU caching protects Atlas M0 and Render 512 MB RAM, while pure vector `jsPDF` chart drawing guarantees razor-sharp, theme-independent PDFs across all devices.
 
 ---
 

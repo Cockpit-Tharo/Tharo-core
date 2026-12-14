@@ -188,7 +188,7 @@ const UpdateAuditLogSchema = z.object({
 const CreateTenantSchema = z.object({
   name: z.string().min(2).max(100),
   slug: z.string().min(2).max(50).regex(/^[a-z0-9_-]+$/, 'Slug must be lowercase alphanumeric with hyphens/underscores'),
-  vertical: z.enum(['dental', 'salon', 'clinic', 'real_estate', 'retail', 'general']),
+  vertical: z.enum(['dental', 'salon', 'clinic', 'real_estate', 'developer_os', 'broker_os', 'wedding', 'retail', 'general']),
   planTier: z.enum(['standard_pro', 'enterprise']).default('standard_pro'),
   adminEmail: z.string().email(),
   adminName: z.string().min(2),
@@ -403,12 +403,15 @@ router.post('/tenants/:tenantId/channels', requireSuperAdmin, async (req: Reques
 
     // Trigger immediate template sync & auto-submit fixed Salon workflow templates for Meta approval
     syncTenantTemplates(tenant._id.toString())
-      .then(() =>
-        ensureAndSubmitSalonFixedTemplates(tenant._id.toString(), {
-          trigger: 'channel_added',
-          submitToMeta: true,
-        })
-      )
+      .then(() => {
+        if (tenant.vertical === 'salon') {
+          return ensureAndSubmitSalonFixedTemplates(tenant._id.toString(), {
+            trigger: 'channel_added',
+            submitToMeta: true,
+          });
+        }
+        return undefined;
+      })
       .catch(err => {
         console.warn(`[Admin] Template sync/submit notice for new channel: ${err.message}`);
       });

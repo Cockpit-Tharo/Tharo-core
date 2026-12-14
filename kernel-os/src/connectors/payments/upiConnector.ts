@@ -22,13 +22,19 @@ export interface IUPIPaymentResult {
 
 export function generateUPIPaymentLink(request: IUPIPaymentRequest): IUPIPaymentResult {
   const { merchantVpa, merchantName, amount, transactionRef, note = 'Service Payment' } = request;
+  const trimmedVpa = String(merchantVpa || '').trim();
+  if (!/^[a-zA-Z0-9._-]{2,}@[a-zA-Z0-9._-]{2,}$/.test(trimmedVpa)) {
+    throw new Error('Invalid merchantVpa format for UPI payment link');
+  }
 
+  const encodedVpa = encodeURIComponent(trimmedVpa);
   const encodedName = encodeURIComponent(merchantName);
   const encodedNote = encodeURIComponent(note);
+  const encodedRef = encodeURIComponent(String(transactionRef || '').trim());
   const formattedAmount = amount.toFixed(2);
 
   // Standard NPCI UPI URI Specification
-  const baseUpiParams = `pa=${merchantVpa}&pn=${encodedName}&am=${formattedAmount}&cu=INR&tn=${encodedNote}&tr=${transactionRef}`;
+  const baseUpiParams = `pa=${encodedVpa}&pn=${encodedName}&am=${formattedAmount}&cu=INR&tn=${encodedNote}&tr=${encodedRef}`;
   const intentUrl = `upi://pay?${baseUpiParams}`;
 
   // App-specific deep links

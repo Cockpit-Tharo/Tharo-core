@@ -1,4 +1,5 @@
 import mongoose, { Schema, Document } from 'mongoose';
+import { tenantQueryPlugin } from '../../core/auth/tenantQueryPlugin';
 
 export interface ISalonServiceConsumable {
   productId: string;
@@ -60,5 +61,6 @@ const SalonServiceSchema = new Schema<ISalonService>(
 
 SalonServiceSchema.index({ tenantId: 1, category: 1, isActive: 1 });
 SalonServiceSchema.index({ tenantId: 1, name: 'text', description: 'text' });
+SalonServiceSchema.plugin(tenantQueryPlugin);
 
 export default mongoose.models.SalonService || mongoose.model<ISalonService>('SalonService', SalonServiceSchema);

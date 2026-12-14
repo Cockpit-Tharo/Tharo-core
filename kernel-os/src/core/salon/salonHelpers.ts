@@ -7,8 +7,6 @@ import { sendWhatsAppSmartMessage } from '../messaging/smartInterceptor';
 import { broadcastRealtimeEvent } from '../events/pusherService';
 import SalonSettings, { ISalonHoliday } from '../../models/salon/SalonSettings';
 
-const demoTenantIdCache = new Set<string>(['tharo-demo']);
-
 export function normalizeIndianPhone(rawPhone: string): string {
   let clean = String(rawPhone || '').replace(/[^0-9+]/g, '').trim();
   if (!clean) return '';
@@ -21,36 +19,28 @@ export function normalizeIndianPhone(rawPhone: string): string {
   return clean;
 }
 
+async function resolveActiveDemoTenantId(): Promise<string | null> {
+  const activeDemo = await Tenant.findOne({ slug: 'tharo-demo' }).select('_id').lean();
+  return (activeDemo as any)?._id ? String((activeDemo as any)._id) : null;
+}
+
 export async function isDemoTenantId(tenantId: string): Promise<boolean> {
   if (!tenantId) return false;
-  if (demoTenantIdCache.has(tenantId)) {
-    const activeDemo = await Tenant.findOne({ slug: 'tharo-demo' }).select('_id').lean();
-    if ((activeDemo as any)?._id) {
-      demoTenantIdCache.add(String((activeDemo as any)._id));
-    }
-    return true;
-  }
+  if (tenantId === 'tharo-demo') return true;
   if (/^[0-9a-fA-F]{24}$/.test(tenantId)) {
     const t = await Tenant.findById(tenantId).select('slug').lean();
-    if ((t as any)?.slug === 'tharo-demo') {
-      demoTenantIdCache.add(tenantId);
-      return true;
-    }
-    if (!t && process.env.NODE_ENV !== 'production') {
-      const activeDemo = await Tenant.findOne({ slug: 'tharo-demo' }).select('_id').lean();
-      if ((activeDemo as any)?._id) {
-        demoTenantIdCache.add(tenantId);
-        demoTenantIdCache.add(String((activeDemo as any)._id));
-        return true;
-      }
-    }
+    return (t as any)?.slug === 'tharo-demo';
   }
   return false;
 }
 
 export async function getTenantQueryValue(tenantId: string): Promise<string | { $in: string[] }> {
   const demo = await isDemoTenantId(tenantId);
-  return demo ? { $in: Array.from(new Set([tenantId, 'tharo-demo', ...Array.from(demoTenantIdCache)])) } : tenantId;
+  if (!demo) return tenantId;
+  const activeDemoId = await resolveActiveDemoTenantId();
+  return {
+    $in: Array.from(new Set([tenantId, 'tharo-demo', ...(activeDemoId ? [activeDemoId] : [])])),
+  };
 }
 
 export async function resolveMongoTenantId(tenantId: string): Promise<{ mongoTenantId: string | null; tenantName: string; tenantSlug: string }> {
@@ -131,8 +121,16 @@ export async function buildSalonFilter(
   options?: { branchId?: string; extra?: Record<string, any>; searchOr?: any[]; includeDefaultFormTemplates?: boolean }
 ): Promise<Record<string, any>> {
   const demo = await isDemoTenantId(tenantId);
+  const activeDemoId = demo ? await resolveActiveDemoTenantId() : null;
   const tenantIds = demo
-    ? Array.from(new Set([tenantId, 'tharo-demo', ...Array.from(demoTenantIdCache), ...(options?.includeDefaultFormTemplates ? ['default'] : [])]))
+    ? Array.from(
+        new Set([
+          tenantId,
+          'tharo-demo',
+          ...(activeDemoId ? [activeDemoId] : []),
+          ...(options?.includeDefaultFormTemplates ? ['default'] : []),
+        ])
+      )
     : options?.includeDefaultFormTemplates
       ? [tenantId, 'default']
       : [tenantId];
@@ -287,23 +285,26 @@ export function checkSalonDateClosure(params: {
 }
 
 export async function getOrCreateSalonSettings(tenantId: string, branchId: string = 'main') {
-  const effectiveBranch = branchId === 'all' || !branchId ? 'main' : branchId;
-  const branchLookup = isPrimarySalonBranchId(effectiveBranch)
-    ? { $in: Array.from(new Set([effectiveBranch, 'branch_sal_calicut', 'main'])) }
-    : effectiveBranch;
+  const effectiveBranch = branchId === 'all' || !branchId ? 'main' : normalizeSalonBranchId(branchId);
+  const isDemo = await isDemoTenantId(tenantId);
+  const branchLookup =
+    isDemo && isPrimarySalonBranchId(effectiveBranch)
+      ? { $in: Array.from(new Set([effectiveBranch, 'branch_sal_calicut', 'main'])) }
+      : effectiveBranch;
   let settings = await SalonSettings.findOne({ tenantId, branchId: branchLookup });
   if (!settings) {
     const { mongoTenantId, tenantName } = await resolveMongoTenantId(tenantId);
     const tenantDoc: any = mongoTenantId
-      ? await Tenant.findById(mongoTenantId).select('settings.holidays settings.weeklyOffDays').lean()
+      ? await Tenant.findById(mongoTenantId).select('name settings.holidays settings.weeklyOffDays').lean()
       : null;
-    const catalogDefault = SALON_CATALOG_BRANCH_DEFAULTS[effectiveBranch];
+    const catalogDefault = isDemo ? SALON_CATALOG_BRANCH_DEFAULTS[effectiveBranch] : undefined;
+    const resolvedName = (tenantDoc as any)?.name || tenantName || 'Salon Studio';
     settings = await SalonSettings.create({
       tenantId,
       branchId: effectiveBranch,
       branchName:
         catalogDefault?.branchName ||
-        (effectiveBranch === 'main' ? tenantName : `${tenantName} (${effectiveBranch})`),
+        (effectiveBranch === 'main' ? resolvedName : `${resolvedName} (${effectiveBranch})`),
       gstin: catalogDefault?.gstin || '',
       address: catalogDefault?.address || '',
       phone: catalogDefault?.phone || '',
@@ -311,11 +312,13 @@ export async function getOrCreateSalonSettings(tenantId: string, branchId: strin
       holidays: normalizeHolidaysInput(tenantDoc?.settings?.holidays || []),
       weeklyOffDays: Array.isArray(tenantDoc?.settings?.weeklyOffDays) ? tenantDoc.settings.weeklyOffDays : [],
       holidayWorkOverrides: [],
-      coupons: [
-        { code: 'WELCOME10', type: 'percentage', value: 10, minSubtotal: 0, active: true },
-        { code: 'THARO500', type: 'fixed', value: 500, minSubtotal: 1500, active: true },
-        { code: 'VIP20', type: 'percentage', value: 20, minSubtotal: 1000, active: true },
-      ],
+      coupons: isDemo
+        ? [
+            { code: 'WELCOME10', type: 'percentage', value: 10, minSubtotal: 0, active: true },
+            { code: 'THARO500', type: 'fixed', value: 500, minSubtotal: 1500, active: true },
+            { code: 'VIP20', type: 'percentage', value: 20, minSubtotal: 1000, active: true },
+          ]
+        : [],
     });
   }
   return settings;

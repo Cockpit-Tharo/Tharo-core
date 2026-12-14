@@ -1,4 +1,5 @@
 import mongoose, { Schema, Document } from 'mongoose';
+import { tenantQueryPlugin } from '../../core/auth/tenantQueryPlugin';
 
 export interface ISalonStockMovement {
   date: Date;
@@ -133,6 +134,7 @@ SalonProductSchema.index({ tenantId: 1, branchId: 1, sku: 1 });
 SalonProductSchema.index({ tenantId: 1, branchId: 1, barcode: 1 });
 SalonProductSchema.index({ tenantId: 1, category: 1, isActive: 1 });
 SalonProductSchema.index({ tenantId: 1, subCategory: 1, isActive: 1 });
+SalonProductSchema.plugin(tenantQueryPlugin);
 
 const SalonProduct =
   mongoose.models.SalonProduct ||

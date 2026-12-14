@@ -13,6 +13,7 @@ import Workflow from '../automation/Workflow';
 import WorkflowRun from '../automation/WorkflowRun';
 import { validateWorkflowGraph } from '../automation/workflowValidator';
 import {
+  applyCustomerPrivacyMask,
   buildVisibilityFilterForUser,
   resolvePodUserIds,
 } from '../messaging/leadRoutingService';
@@ -188,7 +189,7 @@ router.get('/telemetry', async (req: Request, res: Response) => {
     const [dbUser, membership] = await Promise.all([
       req.user?.userId
         ? User.findById(req.user.userId)
-            .select('_id name role assignedChannelId chatVisibilityOverride assignedQueues managerId')
+            .select('_id name role assignedChannelId chatVisibilityOverride assignedQueues managerId maskPhoneNumbers maskPiiFields')
             .lean()
         : Promise.resolve(null),
       req.user?.userId
@@ -200,6 +201,12 @@ router.get('/telemetry', async (req: Request, res: Response) => {
 
     const effectiveRole = req.user?.role || (dbUser as any)?.role || 'AGENT';
     const isAdminCaller = effectiveRole === 'SUPER_ADMIN' || effectiveRole === 'TENANT_ADMIN';
+    const isViewerCaller = String(effectiveRole).toUpperCase() === 'VIEWER';
+    const maskUser = {
+      role: effectiveRole as any,
+      maskPhoneNumbers: dbUser ? Boolean((dbUser as any).maskPhoneNumbers) : !isAdminCaller,
+      maskPiiFields: Boolean((dbUser as any)?.maskPiiFields),
+    };
 
     const enrichedUser = dbUser
       ? {
@@ -550,9 +557,9 @@ router.get('/telemetry', async (req: Request, res: Response) => {
         lowStockCount: lowStockTotalCount,
         lowStockTopNames: lowStockProducts.map((p: any) => p.name).filter(Boolean),
         outOfStockCount,
-        openPurchaseOrdersCount,
-        pendingInvoicesCount,
-        draftPayrollsCount,
+        openPurchaseOrdersCount: isViewerCaller ? null : openPurchaseOrdersCount,
+        pendingInvoicesCount: isViewerCaller ? null : pendingInvoicesCount,
+        draftPayrollsCount: isViewerCaller ? null : draftPayrollsCount,
         flaggedOrPendingFormsCount,
         servicesCount,
         staffCount,
@@ -578,7 +585,7 @@ router.get('/telemetry', async (req: Request, res: Response) => {
         vertical: 'dental',
         todayUnconfirmedAppointments,
         pendingLabOrdersCount,
-        pendingInvoicesCount,
+        pendingInvoicesCount: isViewerCaller ? null : pendingInvoicesCount,
       };
     } else if (activeVertical === 'broker_os' || activeVertical === 'real_estate') {
       const [overdueOrTodaySiteVisits, submittedLeadsCount, openRequirementsCount] = await Promise.all([
@@ -639,14 +646,14 @@ router.get('/telemetry', async (req: Request, res: Response) => {
         canSelfConnectOwnLine,
         isAdminCaller,
         role: effectiveRole,
-        walletBalance: Number(tenant.walletBalance || 0),
+        walletBalance: isViewerCaller ? null : Number(tenant.walletBalance || 0),
       },
       channels: channelSummary,
       team: {
         pendingInvitesCount,
         membersWithoutLineCount,
       },
-      customers: awaitingCustomers,
+      customers: (awaitingCustomers || []).map((c: any) => applyCustomerPrivacyMask(c, maskUser)),
       customersSummary,
       workflowHealth,
       workflowSummary,

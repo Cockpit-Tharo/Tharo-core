@@ -43,6 +43,37 @@ import {
   polishAgentDraft,
   PolishTone,
 } from '../ai/aiCopilotService';
+
+/**
+ * Neutralizes Excel/Google Sheets CSV formula injection (=, +, -, @, tab, CR).
+ */
+function sanitizeCsvCell(value: unknown): string {
+  if (value === null || value === undefined) return '';
+  const str = String(value);
+  if (/^[=+\-@\t\r]/.test(str)) {
+    return `'${str}`;
+  }
+  return str;
+}
+
+function sanitizeCsvRecord<T extends Record<string, any>>(row: T): Record<string, any> {
+  const out: Record<string, any> = {};
+  for (const [k, v] of Object.entries(row)) {
+    out[k] = typeof v === 'number' || typeof v === 'boolean' ? v : sanitizeCsvCell(v);
+  }
+  return out;
+}
+
+function isMaskedPhoneProbeQuery(rawSearch: string, user?: { role?: string; maskPhoneNumbers?: boolean } | null): boolean {
+  if (!user || isAdminRole(user.role) || !user.maskPhoneNumbers) return false;
+  const trimmed = rawSearch.trim();
+  if (!trimmed) return false;
+  const digitsCount = trimmed.replace(/\D/g, '').length;
+  // Reject numeric/phone-pattern searches or regex metacharacter probes when phone masking is enabled
+  if (digitsCount >= 2 && !/[a-zA-Z]/.test(trimmed)) return true;
+  if (/[*+?^${}()|[\]\\]/.test(trimmed) && digitsCount >= 1) return true;
+  return false;
+}
 import { CreditExhaustedError } from '../wallet/walletService';
 import { dispatchOutboundWebhook } from '../webhook/outboundWebhookService';
 import { getRedisClient } from '../resilience/redisClient';
@@ -621,8 +652,18 @@ router.get('/', async (req: Request, res: Response) => {
     const tenantObjId = new mongoose.Types.ObjectId(tenantId);
 
     if (typeof req.query.search === 'string' && req.query.search.trim()) {
-      const searchRegex = new RegExp(escapeRegex(req.query.search.trim()), 'i');
-      const searchOr: any[] = [{ name: searchRegex }, { phone: searchRegex }];
+      const trimmedSearch = req.query.search.trim();
+      if (isMaskedPhoneProbeQuery(trimmedSearch, visCtx.user)) {
+        return res.status(403).json({
+          error: 'Partial or regex phone number search is disabled while phone masking is active.',
+          code: 'PHONE_SEARCH_MASKED',
+        });
+      }
+      const searchRegex = new RegExp(escapeRegex(trimmedSearch), 'i');
+      const allowPhoneSearch = !visCtx.user?.maskPhoneNumbers || isAdminRole(visCtx.user?.role);
+      const searchOr: any[] = allowPhoneSearch
+        ? [{ name: searchRegex }, { phone: searchRegex }]
+        : [{ name: searchRegex }];
       if (req.query.searchMessages === 'true') {
         const msgCustomerAgg = await Message.aggregate([
           {
@@ -2164,12 +2205,14 @@ router.put('/:id', async (req: Request, res: Response) => {
       }
     }
 
+    const maskedCustomer = applyCustomerPrivacyMask(customer, visCtx.user);
+
     await broadcastRealtimeEvent(tenantId, 'customer:updated', {
       customerId: customer._id,
       customer
     });
 
-    return res.status(200).json({ message: 'Customer updated successfully.', customer });
+    return res.status(200).json({ message: 'Customer updated successfully.', customer: maskedCustomer });
   } catch (err: any) {
     if (err?.code === 11000 || (typeof err?.message === 'string' && err.message.includes('E11000'))) {
       return res.status(409).json({
@@ -2456,7 +2499,7 @@ router.put('/:id/read-state', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT'
       success: true,
       unread,
       manualUnreadBy: updated?.manualUnreadBy || [],
-      customer: updated,
+      customer: updated ? applyCustomerPrivacyMask(updated, visCtx.user) : updated,
     });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
@@ -2739,6 +2782,10 @@ router.post('/:id/export-chats', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'AGE
     if (!customer) return res.status(404).json({ error: 'Customer not found.' });
 
     const visCtx = await resolveVisibilityContext(req, tenantId);
+    const isAdmin = req.user?.role === 'TENANT_ADMIN' || req.user?.role === 'SUPER_ADMIN';
+    if ((isAdmin && visCtx.user?.canExportCsv === false) || (!isAdmin && visCtx.user?.canExportCsv !== true)) {
+      return res.status(403).json({ error: 'Access denied: CSV export permission is disabled for your account.' });
+    }
     if (!canUserViewCustomer({ user: visCtx.user, tenant: visCtx.tenant, customer, podUserIds: visCtx.podUserIds })) {
       return res.status(403).json({ error: 'Access denied: conversation is outside your visibility scope.' });
     }
@@ -2756,22 +2803,24 @@ router.post('/:id/export-chats', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'AGE
       .sort({ createdAt: 1 })
       .lean();
 
-    const rows = messages.map((m: any) => ({
-      Timestamp: m.createdAt ? new Date(m.createdAt).toISOString() : '',
-      Direction: m.direction || '',
-      SenderType: m.senderType || '',
-      SenderName: m.senderName || '',
-      MessageType: m.messageType || 'text',
-      Status: m.status || '',
-      InternalNote: m.isInternalNote ? 'YES' : 'NO',
-      Content: m.content || '',
-      MediaUrl: m.mediaUrl || '',
-      WhatsAppMessageId: m.whatsappMessageId || '',
-    }));
+    const rows = messages.map((m: any) =>
+      sanitizeCsvRecord({
+        Timestamp: m.createdAt ? new Date(m.createdAt).toISOString() : '',
+        Direction: m.direction || '',
+        SenderType: m.senderType || '',
+        SenderName: m.senderName || '',
+        MessageType: m.messageType || 'text',
+        Status: m.status || '',
+        InternalNote: m.isInternalNote ? 'YES' : 'NO',
+        Content: m.content || '',
+        MediaUrl: m.mediaUrl || '',
+        WhatsAppMessageId: m.whatsappMessageId || '',
+      })
+    );
 
     const safeName = String(maskedCustomer.name || maskedCustomer.phone || 'chat').replace(/[^a-z0-9_-]+/gi, '_');
     const fileName = `${safeName}_chats_30d_${Date.now()}.csv`;
-    const csvContent = '\uFEFF' + csvStringify(rows, { header: true });
+    const csvContent = '\uFEFF' + csvStringify(rows.map(sanitizeCsvRecord), { header: true });
 
     if (String(req.query.format || req.body?.format || '').toLowerCase() === 'csv') {
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');
@@ -3121,7 +3170,11 @@ router.delete('/:id/messages/:messageId', requireRole('SUPER_ADMIN', 'TENANT_ADM
 
     await broadcastRealtimeEvent(tenantId, 'message:deleted', {
       customerId: req.params.id,
-      messageId: deleted._id
+      messageId: deleted._id,
+      assignedTo: customer.assignedTo,
+      collaborators: customer.collaborators,
+      lastChannelPhoneNumberId: customer.lastChannelPhoneNumberId,
+      chatQueue: customer.chatQueue,
     });
 
     return res.status(200).json({ success: true, messageId: deleted._id });
@@ -3131,7 +3184,7 @@ router.delete('/:id/messages/:messageId', requireRole('SUPER_ADMIN', 'TENANT_ADM
 });
 
 // ── 5d. POST /api/customers/:id/messages/:messageId/forward : Forward Message ─
-router.post('/:id/messages/:messageId/forward', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT'), async (req: Request, res: Response) => {
+router.post('/:id/messages/:messageId/forward', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'MANAGER', 'AGENT'), async (req: Request, res: Response) => {
   const tenantId = await getTenantId(req, res);
   if (!tenantId) {
     if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
@@ -3139,6 +3192,18 @@ router.post('/:id/messages/:messageId/forward', requireRole('SUPER_ADMIN', 'TENA
   }
 
   try {
+    const sourceCustomer = await Customer.findOne({
+      _id: req.params.id,
+      tenantId,
+      isDeleted: { $ne: true },
+    }).lean();
+    if (!sourceCustomer) return res.status(404).json({ error: 'Customer not found.' });
+
+    const visCtx = await resolveVisibilityContext(req, tenantId);
+    if (!canUserViewCustomer({ user: visCtx.user, tenant: visCtx.tenant, customer: sourceCustomer, podUserIds: visCtx.podUserIds })) {
+      return res.status(403).json({ error: 'Access denied: conversation is outside your visibility scope.' });
+    }
+
     const sourceMsg = await Message.findOne({
       _id: req.params.messageId,
       customerId: req.params.id,
@@ -3146,6 +3211,9 @@ router.post('/:id/messages/:messageId/forward', requireRole('SUPER_ADMIN', 'TENA
       isDeleted: { $ne: true },
     }).lean();
     if (!sourceMsg) return res.status(404).json({ error: 'Source message not found.' });
+    if (sourceMsg.isInternalNote) {
+      return res.status(403).json({ error: 'Internal team notes cannot be forwarded externally.' });
+    }
 
     const targetIds: string[] = Array.isArray(req.body?.targetCustomerIds)
       ? req.body.targetCustomerIds.map(String).filter((id: string) => mongoose.Types.ObjectId.isValid(id))
@@ -3165,6 +3233,10 @@ router.post('/:id/messages/:messageId/forward', requireRole('SUPER_ADMIN', 'TENA
 
     const results: Array<{ customerId: string; ok: boolean; error?: string }> = [];
     for (const target of targets) {
+      if (!canUserViewCustomer({ user: visCtx.user, tenant: visCtx.tenant, customer: target, podUserIds: visCtx.podUserIds })) {
+        results.push({ customerId: target._id.toString(), ok: false, error: 'Access denied: target conversation is outside your visibility scope.' });
+        continue;
+      }
       try {
         const mt = String(sourceMsg.messageType || 'text');
         const dispatchMediaType = ['image', 'video', 'document', 'audio'].includes(mt)
@@ -3575,9 +3647,19 @@ router.get('/export/csv', async (req: Request, res: Response) => {
     }
 
     if (typeof req.query.search === 'string' && req.query.search.trim()) {
-      const searchRegex = new RegExp(escapeRegex(req.query.search.trim()), 'i');
+      const trimmedCsvSearch = req.query.search.trim();
+      if (isMaskedPhoneProbeQuery(trimmedCsvSearch, visCtx.user)) {
+        return res.status(403).json({
+          error: 'Partial or regex phone number search is disabled while phone masking is active.',
+          code: 'PHONE_SEARCH_MASKED',
+        });
+      }
+      const searchRegex = new RegExp(escapeRegex(trimmedCsvSearch), 'i');
+      const allowPhoneSearch = !visCtx.user?.maskPhoneNumbers || isAdminRole(visCtx.user?.role);
       andClauses.push({
-        $or: [{ name: searchRegex }, { phone: searchRegex }, { email: searchRegex }]
+        $or: allowPhoneSearch
+          ? [{ name: searchRegex }, { phone: searchRegex }, { email: searchRegex }]
+          : [{ name: searchRegex }]
       });
     }
 
@@ -3705,7 +3787,7 @@ router.get('/export/csv', async (req: Request, res: Response) => {
       };
     });
 
-    const csvContent = '\uFEFF' + csvStringify(rows, { header: true });
+    const csvContent = '\uFEFF' + csvStringify(rows.map(sanitizeCsvRecord), { header: true });
 
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="customers_${Date.now()}.csv"`);
@@ -3906,7 +3988,7 @@ router.get('/:id/export', async (req: Request, res: Response) => {
     }
 
     const safeName = String(customer.name || customer.phone || 'client').replace(/[^a-z0-9_-]+/gi, '_');
-    const csvContent = '\uFEFF' + csvStringify(lines);
+    const csvContent = '\uFEFF' + csvStringify(lines.map((row) => row.map(sanitizeCsvCell)));
 
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="${safeName}_full_dossier_${Date.now()}.csv"`);
@@ -4120,7 +4202,15 @@ router.post('/:id/notes', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT'), a
     });
 
     await broadcastRealtimeEvent(tenantId, 'message:new', {
-      customer: { id: customer._id, name: customer.name, phone: customer.phone },
+      customer: {
+        id: customer._id,
+        name: customer.name,
+        phone: customer.phone,
+        assignedTo: customer.assignedTo,
+        collaborators: customer.collaborators,
+        lastChannelPhoneNumberId: customer.lastChannelPhoneNumberId,
+        chatQueue: customer.chatQueue,
+      },
       message: msg
     });
     void dispatchOutboundWebhook(tenantId, 'note:created', {
@@ -5198,9 +5288,19 @@ async function handleContactsQuery(req: Request, res: Response) {
     }
 
     if (typeof search === 'string' && search.trim()) {
-      const searchRegex = new RegExp(escapeRegex(search.trim()), 'i');
+      const trimmedContactSearch = search.trim();
+      if (isMaskedPhoneProbeQuery(trimmedContactSearch, visCtx.user)) {
+        return res.status(403).json({
+          error: 'Partial or regex phone number search is disabled while phone masking is active.',
+          code: 'PHONE_SEARCH_MASKED',
+        });
+      }
+      const searchRegex = new RegExp(escapeRegex(trimmedContactSearch), 'i');
+      const allowPhoneSearch = !visCtx.user?.maskPhoneNumbers || isAdminRole(visCtx.user?.role);
       andClauses.push({
-        $or: [{ name: searchRegex }, { phone: searchRegex }, { email: searchRegex }]
+        $or: allowPhoneSearch
+          ? [{ name: searchRegex }, { phone: searchRegex }, { email: searchRegex }]
+          : [{ name: searchRegex }]
       });
     }
 

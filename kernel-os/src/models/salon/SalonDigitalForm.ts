@@ -1,4 +1,5 @@
 import mongoose, { Schema, Document } from 'mongoose';
+import { tenantQueryPlugin } from '../../core/auth/tenantQueryPlugin';
 
 export interface ISalonFormField {
   id: string;
@@ -125,6 +126,9 @@ const SalonFormSubmissionSchema = new Schema<ISalonFormSubmission>(
   },
   { timestamps: true }
 );
+
+SalonFormTemplateSchema.plugin(tenantQueryPlugin);
+SalonFormSubmissionSchema.plugin(tenantQueryPlugin);
 
 export const SalonFormTemplate =
   mongoose.models.SalonFormTemplate ||

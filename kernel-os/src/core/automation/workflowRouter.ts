@@ -71,8 +71,6 @@ router.post('/hook/:workflowId/:hookSecret', async (req: Request, res: Response)
         optInStatus: 'opted_in',
         sourceChannel: 'api_webhook',
       });
-    } else if (!customer) {
-      customer = await Customer.findOne({ tenantId: wf.tenantId, isDeleted: { $ne: true } });
     }
 
     if (!customer) {

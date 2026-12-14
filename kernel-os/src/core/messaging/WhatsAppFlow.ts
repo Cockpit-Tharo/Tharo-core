@@ -1,4 +1,5 @@
 import mongoose, { Schema, Document } from 'mongoose';
+import { tenantQueryPlugin } from '../auth/tenantQueryPlugin';
 
 export type FlowFieldType = 'text' | 'textarea' | 'select' | 'date' | 'phone' | 'number';
 
@@ -87,6 +88,7 @@ const WhatsAppFlowSchema = new Schema<IWhatsAppFlow>(
 );
 
 WhatsAppFlowSchema.index({ tenantId: 1, vertical: 1, isDeleted: 1 });
+WhatsAppFlowSchema.plugin(tenantQueryPlugin);
 
 export default mongoose.models.WhatsAppFlow ||
   mongoose.model<IWhatsAppFlow>('WhatsAppFlow', WhatsAppFlowSchema);

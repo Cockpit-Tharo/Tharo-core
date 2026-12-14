@@ -78,7 +78,7 @@ router.get('/', async (req: Request, res: Response) => {
       User.find({
         tenantId,
         isActive: true,
-        role: { $in: ['SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT', 'VIEWER'] },
+        role: { $in: ['SUPER_ADMIN', 'TENANT_ADMIN', 'MANAGER', 'AGENT', 'VIEWER'] },
       })
         .select('name email role assignedQueues assignedChannelId chatVisibilityOverride managerId maskPhoneNumbers maskPiiFields canExportCsv isOnline presenceStatus avatarBadge lastLogin createdAt')
         .sort({ name: 1 })
@@ -341,7 +341,10 @@ router.patch('/:id/routing', requireRole('SUPER_ADMIN', 'TENANT_ADMIN'), async (
         managerId: agent.managerId ? String(agent.managerId) : null,
         maskPhoneNumbers: Boolean(agent.maskPhoneNumbers),
         maskPiiFields: Boolean(agent.maskPiiFields),
-        canExportCsv: agent.canExportCsv !== false,
+        canExportCsv:
+          agent.role === 'SUPER_ADMIN' || agent.role === 'TENANT_ADMIN'
+            ? agent.canExportCsv !== false
+            : Boolean(agent.canExportCsv),
       },
     });
   } catch (err: any) {

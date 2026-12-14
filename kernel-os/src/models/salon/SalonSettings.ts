@@ -1,4 +1,5 @@
 import mongoose, { Schema, Document } from 'mongoose';
+import { tenantQueryPlugin } from '../../core/auth/tenantQueryPlugin';
 
 export interface ISalonHoliday {
   date: string; // YYYY-MM-DD
@@ -123,6 +124,7 @@ const SalonSettingsSchema = new Schema<ISalonSettings>(
 );
 
 SalonSettingsSchema.index({ tenantId: 1, branchId: 1 }, { unique: true });
+SalonSettingsSchema.plugin(tenantQueryPlugin);
 
 export const SalonSettings =
   mongoose.models.SalonSettings ||

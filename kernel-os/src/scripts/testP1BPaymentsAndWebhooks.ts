@@ -274,7 +274,9 @@ async function runTests() {
       }
     );
     assert.equal(salonSubmitRes.status, 201);
-    const createdSub: any = await SalonFormSubmission.findById(salonSubmitRes.data.submission._id).lean();
+    const createdSub: any = await SalonFormSubmission.findOne({ _id: salonSubmitRes.data.submission._id })
+      .setOptions({ controlPlaneBypass: true } as any)
+      .lean();
     assert.equal(String(createdSub.tenantId), tenantA._id.toString());
 
     // Signed Dental consent form cannot be overwritten

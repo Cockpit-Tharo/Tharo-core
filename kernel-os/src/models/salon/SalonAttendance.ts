@@ -1,4 +1,5 @@
 import mongoose, { Schema, Document } from 'mongoose';
+import { tenantQueryPlugin } from '../../core/auth/tenantQueryPlugin';
 
 export type SalonAttendanceStatus =
   | 'Present'
@@ -67,6 +68,7 @@ const SalonAttendanceSchema = new Schema<ISalonAttendance>(
 );
 
 SalonAttendanceSchema.index({ tenantId: 1, date: 1, staffId: 1 }, { unique: true });
+SalonAttendanceSchema.plugin(tenantQueryPlugin);
 
 const SalonAttendance =
   mongoose.models.SalonAttendance ||

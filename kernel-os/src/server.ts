@@ -60,7 +60,7 @@ import saasCheckoutRouter from './core/billing/saasCheckoutRouter';
 import metaLegalRouter from './core/meta/metaLegalRouter';
 import { requireAuth, requireRole, requireActiveBilling } from './core/auth/authMiddleware';
 import { encryptSecret, resolveChannelAccessToken } from './core/security/secretCrypto';
-import { tenantApiLimiter, leakyBucketPacer } from './core/resilience/rateLimiter';
+import { tenantApiLimiter, leakyBucketPacer, authRefreshLimiter, publicEndpointLimiter } from './core/resilience/rateLimiter';
 
 // Feature Routers
 import adminRouter from './core/admin/adminRouter';
@@ -250,6 +250,7 @@ app.get('/health', (_req, res) => {
 
 // ── 5. AUTHENTICATION, INVITES & SAAS PROVISIONING ROUTES ──────────────────────
 app.use('/api/auth/login', authLimiter);
+app.use('/api/auth/refresh', authRefreshLimiter);
 app.use('/api/auth', authRouter);
 app.use('/api/team', tenantApiLimiter, teamRouter);
 app.use('/api/invites', tenantApiLimiter, smartMatchInvitesRouter);
@@ -272,7 +273,7 @@ app.use('/api/meta', metaLegalRouter);
 app.post('/api/cron/dispatch', handleCronDispatch);
 
 // ── 8. PUBLIC REPUTATION REDIRECT PROXY ───────────────────────────────────────
-app.get('/r/:tenantId/:customerId', handleReviewRedirectProxy);
+app.get('/r/:tenantId/:customerId', publicEndpointLimiter, handleReviewRedirectProxy);
 
 // ── 9. SUPER-ADMIN & TENANT PROVISIONING ROUTES ───────────────────────────────
 app.use('/api/admin/support', supportAccessRouter);
@@ -318,6 +319,7 @@ app.use('/api/pipo', tenantApiLimiter, pipoRouter);
 app.use('/api/dental', tenantApiLimiter, dentalRouter);
 
 // ── 17D. SALON & WELLNESS OPERATING ENGINE & PRACTICE ERP ──────────────────────
+app.use('/api/salon/public', publicEndpointLimiter);
 app.use('/api/salon', tenantApiLimiter, salonRouter);
 
 // ── 17E. REAL ESTATE OPERATING SYSTEM & ENTERPRISE ERP ────────────────────────
@@ -693,7 +695,17 @@ const voiceNoteUpload = multer({
   },
 });
 
-app.get('/api/messages/media/:filename', (req, res) => {
+app.get(
+  '/api/messages/media/:filename',
+  (req, res, next) => {
+    const host = String(req.hostname || req.header('host') || '').toLowerCase();
+    const isLocalhost = host.startsWith('localhost') || host.startsWith('127.0.0.1') || host === '::1';
+    if (process.env.NODE_ENV !== 'test' && !isLocalhost) {
+      return requireAuth(req, res, next);
+    }
+    return next();
+  },
+  (req, res) => {
   if (process.env.NODE_ENV === 'production') {
     return res.status(404).json({ error: 'Audio file not found.' });
   }
@@ -2897,6 +2909,11 @@ const widgetLeadLimiter = rateLimit({
   message: { error: 'Too many widget requests. Please try again in a minute.' },
 });
 
+function sanitizeWidgetAccentColor(raw: unknown): string {
+  const trimmed = String(raw || '').trim();
+  return /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(trimmed) ? trimmed : '#25D366';
+}
+
 function buildSafeWidgetConfigPayload(tenant: any) {
   const primaryChannel =
     tenant.channels?.find((c: any) => c.isDefault) || tenant.channels?.[0];
@@ -2909,14 +2926,14 @@ function buildSafeWidgetConfigPayload(tenant: any) {
     whatsappDigits,
     widgetConfig: {
       enabled: Boolean(tenant.widgetConfig?.enabled),
-      accentColor: tenant.widgetConfig?.accentColor || '#25D366',
+      accentColor: sanitizeWidgetAccentColor(tenant.widgetConfig?.accentColor),
       welcomeText: tenant.widgetConfig?.welcomeText || 'Hi! Chat with us on WhatsApp.',
       position: tenant.widgetConfig?.position === 'bottom-left' ? 'bottom-left' : 'bottom-right',
     },
   };
 }
 
-app.get('/api/widget/:slug/config', async (req, res) => {
+app.get('/api/widget/:slug/config', publicEndpointLimiter, async (req, res) => {
   try {
     const tenant = await Tenant.findOne({
       slug: String(req.params.slug || '').toLowerCase(),
@@ -2932,7 +2949,7 @@ app.get('/api/widget/:slug/config', async (req, res) => {
   }
 });
 
-app.get('/api/widget/:slug/embed.js', async (req, res) => {
+app.get('/api/widget/:slug/embed.js', publicEndpointLimiter, async (req, res) => {
   try {
     const tenant = await Tenant.findOne({
       slug: String(req.params.slug || '').toLowerCase(),
@@ -2954,7 +2971,8 @@ app.get('/api/widget/:slug/embed.js', async (req, res) => {
   if (!cfg.widgetConfig || !cfg.widgetConfig.enabled) return;
   if (document.getElementById('tharo-wa-widget-root')) return;
   var pos = cfg.widgetConfig.position === 'bottom-left' ? 'left:20px;' : 'right:20px;';
-  var accent = cfg.widgetConfig.accentColor || '#25D366';
+  var rawAccent = String((cfg.widgetConfig && cfg.widgetConfig.accentColor) || '').trim();
+  var accent = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(rawAccent) ? rawAccent : '#25D366';
   var root = document.createElement('div');
   root.id = 'tharo-wa-widget-root';
   root.style.cssText = 'position:fixed;bottom:20px;' + pos + 'z-index:2147483000;font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;';
@@ -3191,7 +3209,12 @@ app.post('/api/widget/:slug/lead', widgetLeadLimiter, async (req, res) => {
 
 // ── WEB CHAT WIDGET V2 (Two-Way Live Visitor Chat + WhatsApp Handoff) ───────
 function getWidgetSigningSecret(): string {
-  return process.env.JWT_SECRET || process.env.META_APP_SECRET || 'tharo-widget-dev-secret';
+  const secret = (process.env.JWT_SECRET || process.env.META_APP_SECRET || '').trim();
+  if (secret) return secret;
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('JWT_SECRET or META_APP_SECRET must be set in production for widget signing');
+  }
+  return 'tharo-widget-dev-secret';
 }
 
 function signWidgetVisitorToken(payload: { tenantId: string; customerId: string; slug: string }): string {
@@ -3453,16 +3476,16 @@ app.get('/api/widget/:slug/stream', (req, res) => {
 });
 
 // ── PUBLIC SHORT LINK REDIRECT & CLICK ATTRIBUTION (/r/:shortCode) ─────────
-app.get('/r/:shortCode', async (req, res) => {
+app.get('/r/:shortCode', publicEndpointLimiter, async (req, res) => {
   try {
     const code = String(req.params.shortCode || '').trim();
     if (!code) return res.status(404).json({ error: 'Short link not found.' });
     const now = new Date();
-    const link = await ShortLink.findOneAndUpdate(
+    const link: any = await ShortLink.findOneAndUpdate(
       { shortCode: code },
       { $inc: { clickCount: 1 }, $push: { clickedAtList: now }, $set: { lastClickedAt: now } },
       { new: true }
-    );
+    ).setOptions({ controlPlaneBypass: true } as any);
     if (!link || !isSafeExternalWebhookUrl(link.targetUrl)) {
       return res.status(404).json({ error: 'Short link not found or unsafe target.' });
     }

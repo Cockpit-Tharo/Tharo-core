@@ -485,7 +485,14 @@ export async function processWebhookPayload(payload: any) {
         const val = change.value || {};
         const metaGroupId = val.group_id || val.id;
         if (metaGroupId) {
-          const groupDoc = await WhatsAppGroup.findOne({ metaGroupId: String(metaGroupId) });
+          const groupQuery = WhatsAppGroup.findOne({
+            metaGroupId: String(metaGroupId),
+            ...(wabaTenant?._id ? { tenantId: wabaTenant._id } : {}),
+          });
+          if (!wabaTenant?._id) {
+            groupQuery.setOptions({ controlPlaneBypass: true } as any);
+          }
+          const groupDoc = await groupQuery;
           if (groupDoc) {
             if (val.invite_link) groupDoc.inviteLink = String(val.invite_link);
             if (val.subject) groupDoc.subject = String(val.subject);
@@ -1398,7 +1405,11 @@ export async function processWebhookPayload(payload: any) {
               await broadcastRealtimeEvent(tenant._id.toString(), 'message:reaction', {
                 customerId: customer._id,
                 messageId: updated._id,
-                customerReaction: updated.customerReaction
+                customerReaction: updated.customerReaction,
+                assignedTo: customer.assignedTo,
+                collaborators: customer.collaborators,
+                lastChannelPhoneNumberId: customer.lastChannelPhoneNumberId,
+                chatQueue: customer.chatQueue,
               });
             }
           }
@@ -1591,6 +1602,10 @@ export async function processWebhookPayload(payload: any) {
               void broadcastRealtimeEvent(tenant._id.toString(), 'flow:submitted', {
                 customerId: customer._id.toString(),
                 flowId: matchedFlowId,
+                assignedTo: customer.assignedTo,
+                collaborators: customer.collaborators,
+                lastChannelPhoneNumberId: customer.lastChannelPhoneNumberId,
+                chatQueue: customer.chatQueue,
               });
               if (matchedFlowId) {
                 await WhatsAppFlow.findOneAndUpdate(
@@ -1604,6 +1619,10 @@ export async function processWebhookPayload(payload: any) {
                 customerName: customer.name,
                 phone: customer.phone,
                 responses: flowData,
+                assignedTo: customer.assignedTo,
+                collaborators: customer.collaborators,
+                lastChannelPhoneNumberId: customer.lastChannelPhoneNumberId,
+                chatQueue: customer.chatQueue,
               });
             } catch {
               interactiveData = { rawPayload: inter };

@@ -409,7 +409,10 @@ teamRouter.post('/invites/accept', async (req: Request, res: Response) => {
         }
       }
       if (!user.isActive) {
-        user.isActive = true;
+        return res.status(403).json({
+          error: 'Your user account is disabled. Please contact workspace support.',
+          code: 'USER_INACTIVE',
+        });
       }
     }
 

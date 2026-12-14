@@ -1,4 +1,5 @@
 import mongoose, { Schema, Document } from 'mongoose';
+import { tenantQueryPlugin } from '../auth/tenantQueryPlugin';
 
 export interface IShortLink extends Document {
   shortCode: string;
@@ -37,5 +38,6 @@ ShortLinkSchema.pre('save', function (next) {
   }
   next();
 });
+ShortLinkSchema.plugin(tenantQueryPlugin);
 
 export default mongoose.model<IShortLink>('ShortLink', ShortLinkSchema);

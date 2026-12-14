@@ -80,10 +80,13 @@ export async function syncTwoHourAppointmentReminder(params: {
 
   const windowCheck = evaluateTwoHourReminderWindow(appointment.scheduledTime);
   if (!windowCheck.shouldSchedule || !windowCheck.reminderScheduledAt) {
-    await SalonAppointment.findByIdAndUpdate(appointment._id, {
-      $set: { reminderSkippedReason: windowCheck.skippedReason || 'booked_within_5h_window' },
-      $unset: { reminderScheduledAt: 1 },
-    });
+    await SalonAppointment.findOneAndUpdate(
+      { _id: appointment._id, tenantId: appointment.tenantId || mongoTenantId },
+      {
+        $set: { reminderSkippedReason: windowCheck.skippedReason || 'booked_within_5h_window' },
+        $unset: { reminderScheduledAt: 1 },
+      }
+    );
     return { scheduled: false, skippedReason: windowCheck.skippedReason };
   }
 
@@ -121,10 +124,13 @@ export async function syncTwoHourAppointmentReminder(params: {
     },
   });
 
-  await SalonAppointment.findByIdAndUpdate(appointment._id, {
-    $set: { reminderScheduledAt: windowCheck.reminderScheduledAt },
-    $unset: { reminderSkippedReason: 1 },
-  });
+  await SalonAppointment.findOneAndUpdate(
+    { _id: appointment._id, tenantId: appointment.tenantId || mongoTenantId },
+    {
+      $set: { reminderScheduledAt: windowCheck.reminderScheduledAt },
+      $unset: { reminderSkippedReason: 1 },
+    }
+  );
 
   return { scheduled: true, reminderScheduledAt: windowCheck.reminderScheduledAt };
 }
@@ -172,9 +178,12 @@ export async function dispatchSalonBookingConfirmationAndReminder(params: {
     sourceTag: 'Appointment Confirmation',
   });
 
-  await SalonAppointment.findByIdAndUpdate(appointment._id, {
-    $set: { confirmationSentAt: new Date() },
-  });
+  await SalonAppointment.findOneAndUpdate(
+    { _id: appointment._id, tenantId: appointment.tenantId || mongoTenantId || tenantId },
+    {
+      $set: { confirmationSentAt: new Date() },
+    }
+  );
 
   let reminderResult: { scheduled: boolean; reminderScheduledAt?: Date; skippedReason?: string } = {
     scheduled: false,

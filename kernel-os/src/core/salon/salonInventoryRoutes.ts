@@ -396,7 +396,7 @@ export async function deductServiceRecipeConsumables(params: {
     }
 
     const deltaPieces = -round4(depleted.actualPiecesDeducted);
-    const updatedProd = await SalonProduct.findById(prod._id);
+    const updatedProd = await SalonProduct.findOne({ _id: prod._id, tenantId: prod.tenantId || tenantId });
     if (updatedProd) {
       const hist = Array.isArray(updatedProd.stockHistory) ? updatedProd.stockHistory : [];
       updatedProd.stockHistory = [
@@ -471,7 +471,7 @@ export async function deductAppointmentBackbarConsumables(params: {
   });
 
   await SalonAppointment.updateOne(
-    { _id: appointment._id },
+    { _id: appointment._id, tenantId: appointment.tenantId || tenantId },
     { $set: { backbarDeducted: true } }
   ).catch(() => {});
 
@@ -482,22 +482,25 @@ export function registerSalonInventorySubRoutes(
   router: Router,
   getTenantId: (req: Request) => string
 ) {
+  const requireSalonInventoryManager = requireRole('TENANT_ADMIN', 'MANAGER', 'SUPER_ADMIN');
   const getActorName = (req: Request): string => {
     const user: any = (req as any).user;
     return String(user?.name || user?.email || 'Salon Manager').trim();
   };
 
   // ── 0. MULTI-BATCH LOTS CRUD, ECONOMICS & FORECASTING ─────────────────────
-  router.get('/inventory/products/:id/batches', async (req: Request, res: Response) => {
+  router.get('/inventory/products/:id/batches', requireSalonInventoryManager, async (req: Request, res: Response) => {
     try {
       const tenantId = getTenantId(req);
+      const tenantScope = await getTenantQueryValue(tenantId);
       const branchId = extractBranchId(req);
       const { id } = req.params;
       if (!mongoose.Types.ObjectId.isValid(id)) {
         return res.status(404).json({ success: false, error: 'Product not found.' });
       }
-      const tenantScope = await getTenantQueryValue(tenantId);
-      const prod: any = await SalonProduct.findOne({ _id: id, tenantId: tenantScope });
+      const prod: any = await SalonProduct.findOne(
+        await buildSalonFilter(tenantId, { branchId, extra: { _id: id } })
+      );
       if (!prod) {
         return res.status(404).json({ success: false, error: 'Product not found.' });
       }
@@ -558,7 +561,7 @@ export function registerSalonInventorySubRoutes(
         commissionBasis: settings.commissionBasis,
       });
 
-      const refreshedProd: any = await SalonProduct.findById(prod._id).lean();
+      const refreshedProd: any = await SalonProduct.findOne({ _id: prod._id, tenantId: prod.tenantId || tenantId }).lean();
       const activeBatches = batches.filter((b: any) => b.status === 'active' || b.status === 'expired');
       const totalRemainingPieces = round4(
         activeBatches.reduce((sum: number, b: any) => sum + Number(b.remainingPieces || 0), 0)
@@ -586,7 +589,7 @@ export function registerSalonInventorySubRoutes(
     }
   });
 
-  router.post('/inventory/products/:id/batches', async (req: Request, res: Response) => {
+  router.post('/inventory/products/:id/batches', requireSalonInventoryManager, async (req: Request, res: Response) => {
     try {
       const tenantId = getTenantId(req);
       const branchId = extractBranchId(req);
@@ -594,8 +597,9 @@ export function registerSalonInventorySubRoutes(
       if (!mongoose.Types.ObjectId.isValid(id)) {
         return res.status(404).json({ success: false, error: 'Product not found.' });
       }
-      const tenantScope = await getTenantQueryValue(tenantId);
-      const prod: any = await SalonProduct.findOne({ _id: id, tenantId: tenantScope, isActive: true });
+      const prod: any = await SalonProduct.findOne(
+        await buildSalonFilter(tenantId, { branchId, extra: { _id: id, isActive: true } })
+      );
       if (!prod) {
         return res.status(404).json({ success: false, error: 'Product not found.' });
       }
@@ -767,15 +771,17 @@ export function registerSalonInventorySubRoutes(
     }
   });
 
-  router.patch('/inventory/batches/:batchId', async (req: Request, res: Response) => {
+  router.patch('/inventory/batches/:batchId', requireSalonInventoryManager, async (req: Request, res: Response) => {
     try {
       const tenantId = getTenantId(req);
+      const branchId = extractBranchId(req);
       const { batchId } = req.params;
       if (!mongoose.Types.ObjectId.isValid(batchId)) {
         return res.status(404).json({ success: false, error: 'Batch lot not found.' });
       }
-      const tenantScope = await getTenantQueryValue(tenantId);
-      const batch: any = await SalonInventoryBatch.findOne({ _id: batchId, tenantId: tenantScope });
+      const batch: any = await SalonInventoryBatch.findOne(
+        await buildSalonFilter(tenantId, { branchId, extra: { _id: batchId } })
+      );
       if (!batch) {
         return res.status(404).json({ success: false, error: 'Batch lot not found.' });
       }
@@ -939,11 +945,11 @@ export function registerSalonInventorySubRoutes(
   router.put('/inventory/suppliers/:id', async (req: Request, res: Response) => {
     try {
       const tenantId = getTenantId(req);
+      const branchId = extractBranchId(req);
       const { id } = req.params;
       if (!mongoose.Types.ObjectId.isValid(id)) {
         return res.status(404).json({ success: false, error: 'Supplier not found.' });
       }
-      const tenantScope = await getTenantQueryValue(tenantId);
       const name = req.body?.name !== undefined ? String(req.body.name).trim() : undefined;
       if (name !== undefined && !name) {
         return res.status(400).json({ success: false, error: 'Supplier name cannot be empty.' });
@@ -967,7 +973,7 @@ export function registerSalonInventorySubRoutes(
       if (req.body?.notes !== undefined) update.notes = String(req.body.notes).trim();
 
       const supplier = await SalonSupplier.findOneAndUpdate(
-        { _id: id, tenantId: tenantScope },
+        await buildSalonFilter(tenantId, { branchId, extra: { _id: id } }),
         { $set: update },
         { new: true, runValidators: true }
       );
@@ -983,13 +989,13 @@ export function registerSalonInventorySubRoutes(
   router.delete('/inventory/suppliers/:id', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req: Request, res: Response) => {
     try {
       const tenantId = getTenantId(req);
+      const branchId = extractBranchId(req);
       const { id } = req.params;
       if (!mongoose.Types.ObjectId.isValid(id)) {
         return res.status(404).json({ success: false, error: 'Supplier not found.' });
       }
-      const tenantScope = await getTenantQueryValue(tenantId);
       const removed = await SalonSupplier.findOneAndUpdate(
-        { _id: id, tenantId: tenantScope },
+        await buildSalonFilter(tenantId, { branchId, extra: { _id: id } }),
         { $set: { isActive: false } },
         { new: true }
       );
@@ -1003,7 +1009,7 @@ export function registerSalonInventorySubRoutes(
   });
 
   // ── 3. PURCHASE ORDERS & GRN RECEIVING ─────────────────────────────────────
-  router.get('/inventory/purchase-orders', async (req: Request, res: Response) => {
+  router.get('/inventory/purchase-orders', requireSalonInventoryManager, async (req: Request, res: Response) => {
     try {
       const tenantId = getTenantId(req);
       const branchId = extractBranchId(req);
@@ -1182,7 +1188,7 @@ export function registerSalonInventorySubRoutes(
     };
   }
 
-  router.post('/inventory/purchase-orders', async (req: Request, res: Response) => {
+  router.post('/inventory/purchase-orders', requireSalonInventoryManager, async (req: Request, res: Response) => {
     try {
       const tenantId = getTenantId(req);
       const branchId = extractBranchId(req);
@@ -1312,15 +1318,18 @@ export function registerSalonInventorySubRoutes(
   });
 
   // Update PO (allows editing supplier, ETA, notes, and items while draft or sent/ordered)
-  router.put('/inventory/purchase-orders/:id', async (req: Request, res: Response) => {
+  router.put('/inventory/purchase-orders/:id', requireSalonInventoryManager, async (req: Request, res: Response) => {
     try {
       const tenantId = getTenantId(req);
+      const branchId = extractBranchId(req);
       const { id } = req.params;
       if (!mongoose.Types.ObjectId.isValid(id)) {
         return res.status(404).json({ success: false, error: 'Purchase order not found.' });
       }
       const tenantScope = await getTenantQueryValue(tenantId);
-      const po: any = await SalonPurchaseOrder.findOne({ _id: id, tenantId: tenantScope });
+      const po: any = await SalonPurchaseOrder.findOne(
+        await buildSalonFilter(tenantId, { branchId, extra: { _id: id } })
+      );
       if (!po) {
         return res.status(404).json({ success: false, error: 'Purchase order not found.' });
       }
@@ -1446,15 +1455,18 @@ export function registerSalonInventorySubRoutes(
   });
 
   // Stream quantity-only PO PDF or completion GRN PDF directly to browser
-  router.get('/inventory/purchase-orders/:id/pdf', async (req: Request, res: Response) => {
+  router.get('/inventory/purchase-orders/:id/pdf', requireSalonInventoryManager, async (req: Request, res: Response) => {
     try {
       const tenantId = getTenantId(req);
+      const branchId = extractBranchId(req);
       const { id } = req.params;
       if (!mongoose.Types.ObjectId.isValid(id)) {
         return res.status(404).json({ success: false, error: 'Purchase order not found.' });
       }
       const tenantScope = await getTenantQueryValue(tenantId);
-      const po: any = await SalonPurchaseOrder.findOne({ _id: id, tenantId: tenantScope }).lean();
+      const po: any = await SalonPurchaseOrder.findOne(
+        await buildSalonFilter(tenantId, { branchId, extra: { _id: id } })
+      ).lean();
       if (!po) {
         return res.status(404).json({ success: false, error: 'Purchase order not found.' });
       }
@@ -1482,15 +1494,18 @@ export function registerSalonInventorySubRoutes(
   });
 
   // Explicit Send / Resend PO PDF to Supplier on WhatsApp (also advances draft -> ordered)
-  router.post('/inventory/purchase-orders/:id/send-whatsapp', async (req: Request, res: Response) => {
+  router.post('/inventory/purchase-orders/:id/send-whatsapp', requireSalonInventoryManager, async (req: Request, res: Response) => {
     try {
       const tenantId = getTenantId(req);
+      const branchId = extractBranchId(req);
       const { id } = req.params;
       if (!mongoose.Types.ObjectId.isValid(id)) {
         return res.status(404).json({ success: false, error: 'Purchase order not found.' });
       }
       const tenantScope = await getTenantQueryValue(tenantId);
-      const po: any = await SalonPurchaseOrder.findOne({ _id: id, tenantId: tenantScope });
+      const po: any = await SalonPurchaseOrder.findOne(
+        await buildSalonFilter(tenantId, { branchId, extra: { _id: id } })
+      );
       if (!po) {
         return res.status(404).json({ success: false, error: 'Purchase order not found.' });
       }
@@ -1523,12 +1538,13 @@ export function registerSalonInventorySubRoutes(
   router.delete('/inventory/purchase-orders/:id', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req: Request, res: Response) => {
     try {
       const tenantId = getTenantId(req);
+      const branchId = extractBranchId(req);
       const { id } = req.params;
       if (!mongoose.Types.ObjectId.isValid(id)) {
         return res.status(404).json({ success: false, error: 'Purchase order not found.' });
       }
-      const tenantScope = await getTenantQueryValue(tenantId);
-      const po: any = await SalonPurchaseOrder.findOne({ _id: id, tenantId: tenantScope });
+      const poFilter = await buildSalonFilter(tenantId, { branchId, extra: { _id: id } });
+      const po: any = await SalonPurchaseOrder.findOne(poFilter);
       if (!po) {
         return res.status(404).json({ success: false, error: 'Purchase order not found.' });
       }
@@ -1538,7 +1554,7 @@ export function registerSalonInventorySubRoutes(
           error: `Only Draft or Cancelled POs can be deleted (current status: ${po.status}). Cancel the PO first.`,
         });
       }
-      await SalonPurchaseOrder.deleteOne({ _id: id, tenantId: tenantScope });
+      await SalonPurchaseOrder.deleteOne(poFilter);
       return res.status(200).json({ success: true, deletedId: id });
     } catch (err: any) {
       return res.status(500).json({ success: false, error: err.message });
@@ -1546,7 +1562,7 @@ export function registerSalonInventorySubRoutes(
   });
 
   // GRN Stock Receiving: verifies delivered units, creates SalonInventoryBatch lots (landed cost w/ ITC, discount & freight), logs ledger & Expense
-  router.post('/inventory/purchase-orders/:id/receive', async (req: Request, res: Response) => {
+  router.post('/inventory/purchase-orders/:id/receive', requireSalonInventoryManager, async (req: Request, res: Response) => {
     try {
       const tenantId = getTenantId(req);
       const branchId = extractBranchId(req);
@@ -1555,7 +1571,9 @@ export function registerSalonInventorySubRoutes(
         return res.status(404).json({ success: false, error: 'Purchase order not found.' });
       }
       const tenantScope = await getTenantQueryValue(tenantId);
-      const po: any = await SalonPurchaseOrder.findOne({ _id: id, tenantId: tenantScope });
+      const po: any = await SalonPurchaseOrder.findOne(
+        await buildSalonFilter(tenantId, { branchId, extra: { _id: id } })
+      );
       if (!po) {
         return res.status(404).json({ success: false, error: 'Purchase order not found.' });
       }
@@ -2100,7 +2118,7 @@ export function registerSalonInventorySubRoutes(
       const actualDelta = -round4(depleted.actualPiecesDeducted);
       const movementType: SalonStockMovementType = type === 'wastage' ? 'wastage' : 'backbar_usage';
 
-      const updatedProd = await SalonProduct.findById(prod._id);
+      const updatedProd = await SalonProduct.findOne({ _id: prod._id, tenantId: prod.tenantId || tenantId });
       if (updatedProd) {
         const hist = Array.isArray(updatedProd.stockHistory) ? updatedProd.stockHistory : [];
         updatedProd.stockHistory = [
@@ -2176,7 +2194,9 @@ export function registerSalonInventorySubRoutes(
       const prodIds = rawConsumables
         .map((c: any) => String(c.productId || ''))
         .filter((id: string) => mongoose.Types.ObjectId.isValid(id));
-      const prods = await SalonProduct.find({ _id: { $in: prodIds }, tenantId: tenantScope }).lean();
+      const prods = await SalonProduct.find(
+        await buildSalonFilter(tenantId, { branchId, extra: { _id: { $in: prodIds } } })
+      ).lean();
       const prodMap = new Map<string, any>();
       prods.forEach((p: any) => prodMap.set(String(p._id), p));
 
@@ -2210,7 +2230,7 @@ export function registerSalonInventorySubRoutes(
         .filter(Boolean);
 
       const updated = await SalonService.findOneAndUpdate(
-        { _id: serviceId, tenantId: tenantScope },
+        await buildSalonFilter(tenantId, { branchId, extra: { _id: serviceId } }),
         { $set: { consumables: cleaned, productLoadCost: computedProductLoad, costPrice: computedProductLoad } },
         { new: true }
       )
@@ -2228,7 +2248,7 @@ export function registerSalonInventorySubRoutes(
   });
 
   // ── 6. PHYSICAL STOCK AUDIT / STOCKTAKE SESSIONS ───────────────────────────
-  router.get('/inventory/audits', async (req: Request, res: Response) => {
+  router.get('/inventory/audits', requireSalonInventoryManager, async (req: Request, res: Response) => {
     try {
       const tenantId = getTenantId(req);
       const branchId = extractBranchId(req);
@@ -2240,7 +2260,7 @@ export function registerSalonInventorySubRoutes(
     }
   });
 
-  router.post('/inventory/audits', async (req: Request, res: Response) => {
+  router.post('/inventory/audits', requireSalonInventoryManager, async (req: Request, res: Response) => {
     try {
       const tenantId = getTenantId(req);
       const branchId = extractBranchId(req);
@@ -2299,15 +2319,17 @@ export function registerSalonInventorySubRoutes(
     }
   });
 
-  router.patch('/inventory/audits/:id', async (req: Request, res: Response) => {
+  router.patch('/inventory/audits/:id', requireSalonInventoryManager, async (req: Request, res: Response) => {
     try {
       const tenantId = getTenantId(req);
+      const branchId = extractBranchId(req);
       const { id } = req.params;
       if (!mongoose.Types.ObjectId.isValid(id)) {
         return res.status(404).json({ success: false, error: 'Audit session not found.' });
       }
-      const tenantScope = await getTenantQueryValue(tenantId);
-      const audit: any = await SalonStockAudit.findOne({ _id: id, tenantId: tenantScope });
+      const audit: any = await SalonStockAudit.findOne(
+        await buildSalonFilter(tenantId, { branchId, extra: { _id: id } })
+      );
       if (!audit) {
         return res.status(404).json({ success: false, error: 'Audit session not found.' });
       }
@@ -2353,16 +2375,18 @@ export function registerSalonInventorySubRoutes(
     }
   });
 
-  router.post('/inventory/audits/:id/finalize', async (req: Request, res: Response) => {
+  router.post('/inventory/audits/:id/finalize', requireSalonInventoryManager, async (req: Request, res: Response) => {
     try {
       const tenantId = getTenantId(req);
+      const tenantScope = await getTenantQueryValue(tenantId);
       const branchId = extractBranchId(req);
       const { id } = req.params;
       if (!mongoose.Types.ObjectId.isValid(id)) {
         return res.status(404).json({ success: false, error: 'Audit session not found.' });
       }
-      const tenantScope = await getTenantQueryValue(tenantId);
-      const audit: any = await SalonStockAudit.findOne({ _id: id, tenantId: tenantScope });
+      const audit: any = await SalonStockAudit.findOne(
+        await buildSalonFilter(tenantId, { branchId, extra: { _id: id } })
+      );
       if (!audit) {
         return res.status(404).json({ success: false, error: 'Audit session not found.' });
       }
@@ -2478,7 +2502,7 @@ export function registerSalonInventorySubRoutes(
             await syncProductRollupFromBatches(String(prod._id), tenantId, prodBranch);
           }
 
-          const refreshed = await SalonProduct.findById(prod._id);
+          const refreshed = await SalonProduct.findOne({ _id: prod._id, tenantId: prod.tenantId || tenantId });
           const nextStock = Number(refreshed?.stockLevel ?? entry.countedQty);
           if (refreshed) {
             refreshed.lastAuditedAt = now;
