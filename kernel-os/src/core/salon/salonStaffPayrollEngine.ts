@@ -24,6 +24,7 @@ import {
   getResolvedInventorySettings,
   round2,
 } from './salonInventoryAccounting';
+import { invalidateSalonReportCache } from './salonReportService';
 
 const INDIAN_FATHERS_OR_SPOUSE = [
   'Farhan Khan',
@@ -216,7 +217,7 @@ export function buildNormalizedSalaryStructure(
   const epfEnabled =
     override?.epfEnabled !== undefined ? Boolean(override.epfEnabled) : employmentType === 'Full-Time' && safeBase >= 12000;
   const esicEnabled =
-    override?.esicEnabled !== undefined ? Boolean(override.esicEnabled) : employmentType === 'Full-Time' && safeBase <= 21000 && safeBase > 0;
+    override?.esicEnabled !== undefined ? Boolean(override.esicEnabled) : employmentType === 'Full-Time' && safeBase <= 21000;
 
   return {
     basicWage,
@@ -248,7 +249,7 @@ export async function ensureStaffStatutoryFields(staffDocs: any[]): Promise<void
 
     const patch: Record<string, any> = {};
     const empType = (st.employmentType as 'Full-Time' | 'Part-Time' | 'Consultant') || 'Full-Time';
-    const salaryBase = Number(st.salaryBase || 22000);
+    const salaryBase = Number(st.salaryBase ?? 22000);
 
     if (!st.employeeCode) {
       patch.employeeCode = `EMP-SLN-${String((seed % 899) + 100)}`;
@@ -643,6 +644,22 @@ export async function reconcileSalonPayrollForMonth(params: {
   invoices.forEach((inv: any) => {
     if (inv.appointmentId) invoicedAppointmentIds.add(String(inv.appointmentId));
   });
+  const completedApptIdsForCrossMonthCheck = appointments
+    .filter((a: any) => a.status === 'completed' && !invoicedAppointmentIds.has(String(a._id)))
+    .map((a: any) => String(a._id));
+  if (completedApptIdsForCrossMonthCheck.length > 0) {
+    const priorOrLaterPaid = await SalonInvoice.find(
+      await buildSalonFilter(tenantId, {
+        branchId: effectiveBranch,
+        extra: { status: 'paid', appointmentId: { $in: completedApptIdsForCrossMonthCheck } },
+      })
+    )
+      .select('appointmentId')
+      .lean();
+    priorOrLaterPaid.forEach((ci: any) => {
+      if (ci.appointmentId) invoicedAppointmentIds.add(String(ci.appointmentId));
+    });
+  }
 
   const existingByStaffId = new Map<string, any>();
   existingPayrolls.forEach((p: any) => {
@@ -768,7 +785,12 @@ export async function reconcileSalonPayrollForMonth(params: {
               itemName: li.name,
               category: resolvedCategory,
             });
-            const netExTax = extractTaxBreakdown(afterDisc, invTaxRate, true).netExTax;
+            const pkgGst = Number(li.gstRate ?? invTaxRate);
+            const pkgIncl = Boolean(li.taxInclusive);
+            const netExTax =
+              li.netTaxableAmount !== undefined && Number.isFinite(Number(li.netTaxableAmount))
+                ? Number(li.netTaxableAmount)
+                : extractTaxBreakdown(afterDisc, pkgGst, pkgIncl).netExTax;
             const commBase =
               inventorySettings.commissionBasis === 'gross_selling'
                 ? liTotal
@@ -798,7 +820,12 @@ export async function reconcileSalonPayrollForMonth(params: {
               itemName: li.name,
               category: resolvedCategory,
             });
-            const netExTax = extractTaxBreakdown(afterDisc, invTaxRate, true).netExTax;
+            const svcGst = Number(li.gstRate ?? invTaxRate);
+            const svcIncl = Boolean(li.taxInclusive);
+            const netExTax =
+              li.netTaxableAmount !== undefined && Number.isFinite(Number(li.netTaxableAmount))
+                ? Number(li.netTaxableAmount)
+                : extractTaxBreakdown(afterDisc, svcGst, svcIncl).netExTax;
             let commBase =
               inventorySettings.commissionBasis === 'gross_selling'
                 ? liTotal
@@ -838,7 +865,8 @@ export async function reconcileSalonPayrollForMonth(params: {
         a.status === 'completed'
     );
     matchingCompletedAppts.forEach((a: any) => {
-      if (invoicedAppointmentIds.has(String(a._id))) return;
+      if (a.crmRecordedByInvoice === true || invoicedAppointmentIds.has(String(a._id))) return;
+      if (String(a.notes || '').includes('Package Redemption:')) return;
       const apptDateIso = a.scheduledTime
         ? new Date(a.scheduledTime).toISOString().slice(0, 10)
         : normalizedMonth + '-01';
@@ -878,10 +906,11 @@ export async function reconcileSalonPayrollForMonth(params: {
         : 0;
 
     const empType = ((st as any).employmentType as 'Full-Time' | 'Part-Time' | 'Consultant') || 'Full-Time';
-    const salaryBase = Number(st.salaryBase || 22000);
+    const salaryBase = Number(st.salaryBase ?? 22000);
     const salStruct = buildNormalizedSalaryStructure(salaryBase, (st as any).salaryStructure, empType);
 
-    const hourlyWage = salaryBase > 0 ? salaryBase / (workingDaysInMonth * 9) : 0;
+    const dailyWage = salaryBase > 0 ? salaryBase / workingDaysInMonth : 0;
+    const hourlyWage = dailyWage / 9;
     // India Code on Wages mandates 2x overtime wage rate
     const computedOvertimePay = Math.round(overtimeHours * hourlyWage * 2);
     const overtimePay =
@@ -889,15 +918,28 @@ export async function reconcileSalonPayrollForMonth(params: {
     const bonus = existing ? Number(existing.bonus || 0) : 0;
     const advanceDeduction = existing ? Number(existing.advanceDeduction || 0) : 0;
 
-    // LOP deduction proportional to days in month (also counts unpaid half-day remainder when applicable)
-    const lopDeduction = salaryBase > 0 && lopDays > 0 ? Math.round((salaryBase / daysInMonth) * lopDays) : 0;
+    // LOP deduction uses aligned dailyWage denominator and counts halfDays * 0.5
+    const effectiveLopDays = Math.round((lopDays + halfDays * 0.5) * 10) / 10;
+    const lopDeduction = salaryBase > 0 && effectiveLopDays > 0 ? Math.round(dailyWage * effectiveLopDays) : 0;
 
-    // Statutory Employee & Employer PF (12% on capped ₹15,000 Basic) and ESIC (0.75% / 3.25% <= ₹21,000)
+    // Statutory Employee & Employer PF (12% on capped ₹15,000 Basic) and ESIC (0.75% / 3.25% evaluated against gross earned wages <= ₹21,000)
     const epfBase = Math.min(salStruct.basicWage, 15000);
     const epfEmployee = salStruct.epfEnabled ? Math.round(epfBase * 0.12) : 0;
     const epfEmployer = salStruct.epfEnabled ? Math.round(epfBase * 0.12) : 0;
-    const esicEmployee = salStruct.esicEnabled && salaryBase <= 21000 ? Math.round(salaryBase * 0.0075) : 0;
-    const esicEmployer = salStruct.esicEnabled && salaryBase <= 21000 ? Math.round(salaryBase * 0.0325) : 0;
+    const grossEarnedWages = Math.max(
+      0,
+      Math.round(
+        salaryBase +
+          overtimePay +
+          bonus +
+          serviceCommissionEarned +
+          productCommissionEarned -
+          lopDeduction
+      )
+    );
+    const esicEligible = salStruct.esicEnabled && grossEarnedWages > 0 && grossEarnedWages <= 21000;
+    const esicEmployee = esicEligible ? Math.round(grossEarnedWages * 0.0075) : 0;
+    const esicEmployer = esicEligible ? Math.round(grossEarnedWages * 0.0325) : 0;
 
     const tdsRate =
       existing && existing.notes?.includes('[tds_override]') && existing.tdsRate !== undefined
@@ -936,7 +978,7 @@ export async function reconcileSalonPayrollForMonth(params: {
       paidLeaveDays,
       weeklyOffDays,
       absentDays,
-      lopDays,
+      lopDays: effectiveLopDays,
       totalWorkedHours,
       overtimeHours,
       salaryBase,
@@ -980,6 +1022,8 @@ export async function reconcileSalonPayrollForMonth(params: {
     );
     if (saved) persistedRecords.push(saved);
   }
+
+  invalidateSalonReportCache(tenantId);
 
   const staffIdTrimmed = staffId.trim();
   const q = search.trim().toLowerCase();
@@ -1085,18 +1129,27 @@ export async function settleSalonPayrollPayout(params: {
   const { payrollDoc, tenantId, paymentMode, transactionRef, notes } = params;
   const effectivePaidAt = params.paidAt || new Date();
   const expenseMethod = mapPayrollModeToExpenseMethod(paymentMode);
+  const effectiveTenantId = payrollDoc.tenantId || tenantId;
+  const tenantScope = await getTenantQueryValue(effectiveTenantId);
+  const netGrossEarned = Math.max(
+    0,
+    round2(Number(payrollDoc.grossEarnings || 0) - Number(payrollDoc.lopDeduction || 0))
+  );
+  const employerCostTotal = round2(
+    netGrossEarned + Number(payrollDoc.epfEmployer || 0) + Number(payrollDoc.esicEmployer || 0)
+  );
   const expTitle = `Salary & Commission Payout — ${payrollDoc.staffName} (${payrollDoc.month})`;
-  const expNotes = `Auto-logged from Payroll (${payrollDoc.employeeCode || payrollDoc.staffId}) · Fixed ₹${payrollDoc.salaryBase} + Comm ₹${payrollDoc.serviceCommissionEarned + payrollDoc.productCommissionEarned} - Ded ₹${payrollDoc.totalDeductions}${notes ? ` · ${notes}` : ''}`;
+  const expNotes = `Auto-logged from Payroll (${payrollDoc.employeeCode || payrollDoc.staffId}) · Gross Earned ₹${netGrossEarned} + Employer EPF/ESIC ₹${round2(Number(payrollDoc.epfEmployer || 0) + Number(payrollDoc.esicEmployer || 0))} (Net Paid ₹${payrollDoc.netPayable})${notes ? ` · ${notes}` : ''}`;
 
   let expenseDoc: any = null;
   if (payrollDoc.linkedExpenseId && mongoose.Types.ObjectId.isValid(payrollDoc.linkedExpenseId)) {
     expenseDoc = await SalonExpense.findOneAndUpdate(
-      { _id: payrollDoc.linkedExpenseId, tenantId: payrollDoc.tenantId || tenantId },
+      { _id: payrollDoc.linkedExpenseId, tenantId: tenantScope },
       {
         $set: {
           title: expTitle,
           category: 'Staff Payroll & Commissions',
-          amount: payrollDoc.netPayable,
+          amount: employerCostTotal,
           paymentMethod: expenseMethod,
           paidTo: payrollDoc.staffName,
           invoiceRefNumber: transactionRef || '',
@@ -1111,12 +1164,12 @@ export async function settleSalonPayrollPayout(params: {
 
   if (!expenseDoc) {
     expenseDoc = await SalonExpense.create({
-      tenantId: payrollDoc.tenantId || tenantId,
+      tenantId: effectiveTenantId,
       branchId: payrollDoc.branchId || 'main',
       expenseId: generateSalonCode('EXP-SLN'),
       title: expTitle,
       category: 'Staff Payroll & Commissions',
-      amount: payrollDoc.netPayable,
+      amount: employerCostTotal,
       paymentMethod: expenseMethod,
       paidTo: payrollDoc.staffName,
       invoiceRefNumber: transactionRef || '',
@@ -1134,5 +1187,6 @@ export async function settleSalonPayrollPayout(params: {
   if (notes !== undefined) payrollDoc.notes = notes;
   await payrollDoc.save();
 
+  invalidateSalonReportCache(tenantId);
   return { payroll: payrollDoc, expense: expenseDoc };
 }

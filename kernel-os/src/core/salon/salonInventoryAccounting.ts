@@ -9,6 +9,7 @@ import SalonInventorySettings, {
 } from '../../models/salon/SalonInventorySettings';
 import SalonProduct, { ISalonProduct } from '../../models/salon/SalonProduct';
 import SalonService from '../../models/salon/SalonService';
+import { getTenantQueryValue } from './salonHelpers';
 
 export function round2(value: number): number {
   const num = Number(value);
@@ -527,13 +528,15 @@ export async function ensureOpeningBatchForProduct(
 export async function syncProductRollupFromBatches(
   productId: string,
   tenantId: string,
-  branchId: string
+  branchId: string,
+  options?: { valuationMethod?: SalonValuationMethod }
 ): Promise<ISalonProduct | null> {
-  const product = await SalonProduct.findOne({ _id: productId, tenantId, branchId });
+  const tenantScope = await getTenantQueryValue(tenantId);
+  const product = await SalonProduct.findOne({ _id: productId, tenantId: tenantScope, branchId });
   if (!product) return null;
 
   const allBatches = await SalonInventoryBatch.find({
-    tenantId,
+    tenantId: tenantScope,
     branchId,
     productId: String(product._id),
   }).sort({ expiryDate: 1, receivedAt: 1 });
@@ -570,7 +573,12 @@ export async function syncProductRollupFromBatches(
         ? 'expired'
         : 'active';
 
-    const expectedRemVal = round2(remPieces * Number(batch.landedCostPerPiece || 0));
+    const expectedRemVal =
+      remPieces <= 0.0001
+        ? 0
+        : options?.valuationMethod === 'wac' && Number.isFinite(Number(batch.remainingValue))
+        ? round2(Math.max(0, Number(batch.remainingValue)))
+        : round2(remPieces * Number(batch.landedCostPerPiece || 0));
     if (batch.status !== desiredStatus || Math.abs(batch.remainingValue - expectedRemVal) > 0.01) {
       batch.status = desiredStatus;
       batch.remainingValue = expectedRemVal;
@@ -680,9 +688,10 @@ export async function depleteProductBatches(params: {
     };
   }
 
-  const candidateStatuses = params.allowExpiredFallback ? ['active', 'expired'] : ['active', 'expired'];
+  const tenantScope = await getTenantQueryValue(tenantId);
+  const candidateStatuses = params.allowExpiredFallback ? ['active', 'expired'] : ['active'];
   const batches = await SalonInventoryBatch.find({
-    tenantId,
+    tenantId: tenantScope,
     branchId,
     productId: String(product._id),
     status: { $in: candidateStatuses },
@@ -698,6 +707,18 @@ export async function depleteProductBatches(params: {
     }
     return new Date(a.receivedAt).getTime() - new Date(b.receivedAt).getTime();
   });
+
+  const prevPortfolioValue = round2(
+    batches.reduce(
+      (sum, b) =>
+        sum +
+        (Number.isFinite(Number(b.remainingValue)) && Number(b.remainingValue) >= 0
+          ? Number(b.remainingValue)
+          : round2(Number(b.remainingPieces || 0) * Number(b.landedCostPerPiece || 0))),
+      0
+    )
+  );
+  const wacCostBaseline = Number(product.costPrice || 0);
 
   let actualContentDeducted = 0;
   let actualPiecesDeducted = 0;
@@ -718,8 +739,10 @@ export async function depleteProductBatches(params: {
     const takePieces = round4(takeContent / batchContentPerPiece);
     const effectiveUnitCost =
       method === 'wac'
-        ? Number(product.costPrice || batch.landedCostPerPiece || 0)
-        : Number(batch.landedCostPerPiece || product.costPrice || 0);
+        ? wacCostBaseline > 0
+          ? wacCostBaseline
+          : Number(batch.landedCostPerPiece || 0)
+        : Number(batch.landedCostPerPiece || wacCostBaseline || 0);
     const takeCost = round2(takePieces * effectiveUnitCost);
 
     const nextRemContent = round4(Math.max(0, availContent - takeContent));
@@ -727,7 +750,12 @@ export async function depleteProductBatches(params: {
 
     batch.remainingContent = nextRemContent;
     batch.remainingPieces = nextRemPieces < 0.0005 ? 0 : nextRemPieces;
-    batch.remainingValue = round2(batch.remainingPieces * Number(batch.landedCostPerPiece || 0));
+    batch.remainingValue =
+      batch.remainingPieces <= 0
+        ? 0
+        : method === 'wac'
+        ? round2(batch.remainingPieces * effectiveUnitCost)
+        : round2(batch.remainingPieces * Number(batch.landedCostPerPiece || 0));
     batch.status = batch.remainingPieces <= 0.0001 ? 'depleted' : batch.status;
     await batch.save();
 
@@ -740,7 +768,32 @@ export async function depleteProductBatches(params: {
     }
   }
 
-  const updatedProduct = await syncProductRollupFromBatches(String(product._id), tenantId, branchId);
+  if (method === 'wac' && totalCostImpact > 0) {
+    const remainingLots = batches.filter((b) => Number(b.remainingPieces || 0) > 0.0001);
+    const targetRemPortfolio = round2(Math.max(0, prevPortfolioValue - totalCostImpact));
+    const remTotalPieces = round4(
+      remainingLots.reduce((s, b) => s + Number(b.remainingPieces || 0), 0)
+    );
+    if (remTotalPieces > 0.0001 && remainingLots.length > 0) {
+      let runningVal = targetRemPortfolio;
+      for (let i = 0; i < remainingLots.length; i++) {
+        const b = remainingLots[i];
+        const shareVal =
+          i === remainingLots.length - 1
+            ? round2(Math.max(0, runningVal))
+            : round2((targetRemPortfolio * Number(b.remainingPieces || 0)) / remTotalPieces);
+        runningVal = round2(Math.max(0, runningVal - shareVal));
+        if (Math.abs(Number(b.remainingValue || 0) - shareVal) > 0.01) {
+          b.remainingValue = shareVal;
+          await b.save();
+        }
+      }
+    }
+  }
+
+  const updatedProduct = await syncProductRollupFromBatches(String(product._id), tenantId, branchId, {
+    valuationMethod: method,
+  });
   const newStock = updatedProduct ? Number(updatedProduct.stockLevel || 0) : Math.max(0, prevStock - actualPiecesDeducted);
   const weightedUnitCost =
     actualPiecesDeducted > 0

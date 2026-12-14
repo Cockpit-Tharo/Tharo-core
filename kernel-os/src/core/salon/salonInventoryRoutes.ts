@@ -1708,15 +1708,24 @@ export function registerSalonInventorySubRoutes(
       }
 
       // Optional receipt-level freight & discount override or proportional allocation from PO
-      const poSubtotalRef = Math.max(1, Number(po.subtotal || grnSubtotalExTax || 1));
+      // When po.subtotal === 0 (e.g. simplified PO without pre-filled vendor pricing), prorate by received units vs total PO ordered units
+      const totalPoOrderedQty = Math.max(
+        1,
+        (po.items || []).reduce((sum: number, it: any) => sum + Math.max(0, Number(it.orderedQty || 0)), 0)
+      );
+      const poSubtotalNum = Number(po.subtotal || 0);
+      const poAllocRatio =
+        poSubtotalNum > 0
+          ? Math.min(1, Math.max(0, grnSubtotalExTax / poSubtotalNum))
+          : Math.min(1, Math.max(0, grnGoodUnits / totalPoOrderedQty));
       const grnDiscountAmount =
         req.body?.discountAmount !== undefined && req.body.discountAmount !== ''
           ? Math.max(0, round2(Number(req.body.discountAmount) || 0))
-          : round2(Number(po.discountAmount || 0) * (grnSubtotalExTax / poSubtotalRef));
+          : round2(Number(po.discountAmount || 0) * poAllocRatio);
       const grnFreightCharges =
         req.body?.freightCharges !== undefined && req.body.freightCharges !== ''
           ? Math.max(0, round2(Number(req.body.freightCharges) || 0))
-          : round2(Number(po.freightCharges || 0) * (grnSubtotalExTax / poSubtotalRef));
+          : round2(Number(po.freightCharges || 0) * poAllocRatio);
 
       const grnCode = generateSalonCode('GRN');
       const actor = getActorName(req);

@@ -19,6 +19,7 @@ export interface ISalonAppointment extends Document {
   price: number;
   status: 'pending' | 'booked' | 'confirmed' | 'checked_in' | 'in_chair' | 'completed' | 'cancelled' | 'no_show';
   completionProcessed?: boolean;
+  crmRecordedByAppointment?: boolean;
   crmRecordedByInvoice?: boolean;
   backbarDeducted?: boolean;
   completionAction?:
@@ -68,6 +69,7 @@ const SalonAppointmentSchema = new Schema<ISalonAppointment>(
       index: true
     },
     completionProcessed: { type: Boolean, default: false },
+    crmRecordedByAppointment: { type: Boolean, default: false },
     crmRecordedByInvoice: { type: Boolean, default: false },
     backbarDeducted: { type: Boolean, default: false },
     completionAction: {

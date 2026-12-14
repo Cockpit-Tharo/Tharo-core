@@ -19,6 +19,7 @@ export interface ISalonInvoiceLineItem {
   netTaxableAmount?: number;
   cgstAmount?: number;
   sgstAmount?: number;
+  igstAmount?: number;
   unitCostSnapshot?: number;
   cogsAmount?: number;
   sessionsCount?: number;
@@ -56,6 +57,7 @@ export interface ISalonInvoice extends Document {
   taxPercentage: number;
   cgstAmount: number;
   sgstAmount: number;
+  igstAmount: number;
   totalAmount: number;
   paymentMethod: 'cash' | 'card' | 'upi' | 'wallet' | 'split' | 'online_link';
   splitDetails?: {
@@ -69,6 +71,7 @@ export interface ISalonInvoice extends Document {
   paymentLinkUrl?: string;
   paymentReference?: string;
   packagesProvisioned?: boolean;
+  crmSettled?: boolean;
   inventoryDeducted?: boolean;
   inventoryRestockedOnRefund?: boolean;
   notes?: string;
@@ -96,6 +99,7 @@ const SalonInvoiceLineItemSchema = new Schema<ISalonInvoiceLineItem>(
     netTaxableAmount: { type: Number },
     cgstAmount: { type: Number },
     sgstAmount: { type: Number },
+    igstAmount: { type: Number },
     unitCostSnapshot: { type: Number },
     cogsAmount: { type: Number },
     sessionsCount: { type: Number },
@@ -134,6 +138,7 @@ const SalonInvoiceSchema = new Schema<ISalonInvoice>(
     taxPercentage: { type: Number, default: 18 },
     cgstAmount: { type: Number, default: 0 },
     sgstAmount: { type: Number, default: 0 },
+    igstAmount: { type: Number, default: 0 },
     totalAmount: { type: Number, required: true, default: 0 },
     paymentMethod: {
       type: String,
@@ -156,6 +161,7 @@ const SalonInvoiceSchema = new Schema<ISalonInvoice>(
     paymentLinkUrl: { type: String, trim: true },
     paymentReference: { type: String, trim: true },
     packagesProvisioned: { type: Boolean, default: false },
+    crmSettled: { type: Boolean, default: false },
     inventoryDeducted: { type: Boolean, default: false },
     inventoryRestockedOnRefund: { type: Boolean, default: false },
     notes: { type: String, trim: true },

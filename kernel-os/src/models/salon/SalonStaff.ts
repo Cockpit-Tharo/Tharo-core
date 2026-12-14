@@ -239,7 +239,7 @@ const SalonStaffSchema = new Schema<ISalonStaff>(
       professionalTax: { type: Number, default: 200 },
       tdsRate: { type: Number, default: 0 },
       epfEnabled: { type: Boolean, default: true },
-      esicEnabled: { type: Boolean, default: false }
+      esicEnabled: { type: Boolean }
     }
   },
   {

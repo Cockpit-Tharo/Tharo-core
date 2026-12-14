@@ -8,7 +8,9 @@ import { sendWhatsAppSmartMessage } from '../../core/messaging/smartInterceptor'
 import { sendMetaCAPIEvent } from '../meta-ads/capiConnector';
 import { generateAndStorePdfDocument } from '../documents/pdfConnector';
 import DentalInvoice from '../../models/dental/DentalInvoice';
+import SalonInvoice from '../../models/salon/SalonInvoice';
 import { decryptSecret } from '../../core/security/secretCrypto';
+import { settleSalonInvoiceSideEffects } from '../../core/salon/salonInvoiceSettlement';
 
 const RAZORPAY_API_BASE = 'https://api.razorpay.com/v1';
 
@@ -37,7 +39,7 @@ export interface IRazorpayLinkResponse {
 /**
  * Resolve tenant Razorpay credentials or fallback to environment variables
  */
-async function getRazorpayCredentials(tenantId: string) {
+export async function getRazorpayCredentials(tenantId: string) {
   const tenant = await Tenant.findById(tenantId);
   const keyId = tenant?.paymentGateways?.razorpay?.keyId || process.env.RAZORPAY_KEY_ID;
   const keySecret =
@@ -430,6 +432,53 @@ export async function processRazorpayWebhook(
       } catch (pdfErr: any) {
         console.warn('[Razorpay Webhook] Dental PDF generation warning:', pdfErr.message);
       }
+    }
+  }
+
+  // Reconcile Salon Invoice if matched via notes.invoiceId or referenceId
+  let settledSalonInvoice: any = null;
+  if (!settledDentalInvoice) {
+    const rzpExplicitSalonId = String(notes.invoiceId || '').trim();
+    const salonRefCandidate =
+      refCandidates.find((c) => /INV-SLN-/i.test(c)) ||
+      (rzpExplicitSalonId && !mongoose.Types.ObjectId.isValid(rzpExplicitSalonId) ? rzpExplicitSalonId : '');
+    let salonInv: any = null;
+    if (mongoose.Types.ObjectId.isValid(rzpExplicitSalonId)) {
+      const q = SalonInvoice.findOne({
+        _id: rzpExplicitSalonId,
+        ...(tenantId ? { tenantId } : {}),
+      });
+      if (!tenantId) q.setOptions({ controlPlaneBypass: true } as any);
+      salonInv = await q;
+    } else if (salonRefCandidate) {
+      const q = SalonInvoice.findOne({
+        invoiceId: salonRefCandidate.trim(),
+        ...(tenantId ? { tenantId } : {}),
+      });
+      if (!tenantId) q.setOptions({ controlPlaneBypass: true } as any);
+      salonInv = await q;
+    }
+    if (salonInv) {
+      if (!tenantId) tenantId = String(salonInv.tenantId);
+      if (salonInv.status !== 'paid' && amountInRupees + 0.01 >= Number(salonInv.totalAmount || 0)) {
+        salonInv.status = 'paid';
+        salonInv.paidAt = salonInv.paidAt || new Date();
+        salonInv.paymentMethod = 'online_link';
+        salonInv.paymentReference = paymentId;
+        await salonInv.save();
+        await settleSalonInvoiceSideEffects({
+          invoice: salonInv,
+          tenantId: String(salonInv.tenantId),
+          branchId: String(salonInv.branchId || 'main'),
+        });
+      } else if (salonInv.status === 'paid' && !salonInv.crmSettled) {
+        await settleSalonInvoiceSideEffects({
+          invoice: salonInv,
+          tenantId: String(salonInv.tenantId),
+          branchId: String(salonInv.branchId || 'main'),
+        });
+      }
+      settledSalonInvoice = salonInv;
     }
   }
 

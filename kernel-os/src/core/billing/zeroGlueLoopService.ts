@@ -3,6 +3,7 @@ import Tenant, { invalidateTenantCache } from '../tenant/Tenant';
 import Customer from '../messaging/Customer';
 import SalonAppointment from '../../models/salon/SalonAppointment';
 import SalonInvoice from '../../models/salon/SalonInvoice';
+import { settleSalonInvoiceSideEffects } from '../salon/salonInvoiceSettlement';
 import { generateAndStorePdfDocument } from '../../connectors/documents/pdfConnector';
 import { sendWhatsAppSmartMessage } from '../messaging/smartInterceptor';
 import { sendMetaCAPIEvent } from '../../connectors/meta-ads/capiConnector';
@@ -84,9 +85,15 @@ export async function onPaymentConfirmed(
       if (inv.status !== 'paid') {
         inv.status = 'paid';
         inv.paidAt = inv.paidAt || new Date();
+        inv.paymentMethod = inv.paymentMethod || 'online_link';
         inv.paymentReference = inv.paymentReference || input.paymentRef;
         await inv.save();
       }
+      await settleSalonInvoiceSideEffects({
+        invoice: inv,
+        tenantId,
+        branchId: String(inv.branchId || 'main'),
+      });
       invoiceSettled = true;
     }
   }

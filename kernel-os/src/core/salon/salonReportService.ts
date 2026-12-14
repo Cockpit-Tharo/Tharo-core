@@ -226,8 +226,15 @@ export async function generateSalonReport(params: {
   const apptBucketExpr = buildBucketIndexExpr('$scheduledTime', win.buckets);
   const movBucketExpr = buildBucketIndexExpr('$createdAt', win.buckets);
 
-  const curMonths = enumerateIsoMonths(win.currentStart, win.currentEnd);
-  const prevMonths = enumerateIsoMonths(win.prevStart, win.prevEnd);
+  const rawCurMonths = enumerateIsoMonths(win.currentStart, win.currentEnd);
+  const rawPrevMonths = enumerateIsoMonths(win.prevStart, win.prevEnd);
+  const curMonths = win.scope === 'week' ? [rawCurMonths[rawCurMonths.length - 1]] : rawCurMonths;
+  let prevMonths = rawPrevMonths;
+  if (win.scope === 'week') {
+    const [cy, cm] = curMonths[0].split('-').map(Number);
+    const prevCycle = new Date(Date.UTC(cy, cm - 2, 15));
+    prevMonths = [`${prevCycle.getUTCFullYear()}-${String(prevCycle.getUTCMonth() + 1).padStart(2, '0')}`];
+  }
   const allMonths = Array.from(new Set([...curMonths, ...prevMonths]));
 
   const istNow = params.wallNow || new Date();
@@ -288,7 +295,7 @@ export async function generateSalonReport(params: {
           ],
           tenders: [
             { $match: { status: 'paid', effectiveDate: { $gte: win.currentStart, $lte: win.currentEnd } } },
-            { $group: { _id: { $ifNull: ['$paymentMode', 'cash'] }, amount: { $sum: { $ifNull: ['$totalAmount', 0] } }, count: { $sum: 1 } } },
+            { $group: { _id: { $ifNull: ['$paymentMethod', 'cash'] }, amount: { $sum: { $ifNull: ['$totalAmount', 0] } }, count: { $sum: 1 } } },
             { $sort: { amount: -1 } },
           ],
         },
@@ -406,7 +413,13 @@ export async function generateSalonReport(params: {
                   },
                 },
                 salaryExpense: {
-                  $sum: { $cond: [{ $eq: ['$category', 'Salaries'] }, { $ifNull: ['$amount', 0] }, 0] },
+                  $sum: {
+                    $cond: [
+                      { $in: ['$category', ['Salaries', 'Staff Payroll & Commissions']] },
+                      { $ifNull: ['$amount', 0] },
+                      0,
+                    ],
+                  },
                 },
               },
             },
@@ -603,7 +616,12 @@ export async function generateSalonReport(params: {
                 shrinkageCost: {
                   $sum: {
                     $cond: [
-                      { $in: ['$type', ['audit_adjustment', 'wastage', 'manual_deduct']] },
+                      {
+                        $and: [
+                          { $in: ['$type', ['audit_adjustment', 'wastage', 'manual_deduct']] },
+                          { $lt: ['$totalCostImpact', 0] },
+                        ],
+                      },
                       { $abs: { $ifNull: ['$totalCostImpact', 0] } },
                       0,
                     ],
@@ -748,13 +766,9 @@ export async function generateSalonReport(params: {
   const curExpensesTotal = Number(expCur.total || 0);
   const prevExpensesTotal = Number(expPrev.total || 0);
   const curEffectiveOpEx =
-    Number(expCur.invAssetOutlay || 0) > 0 && movCurCogs > 0
-      ? Math.max(0, curExpensesTotal - Number(expCur.invAssetOutlay || 0)) + movCurCogs
-      : curExpensesTotal;
+    Math.max(0, curExpensesTotal - Number(expCur.invAssetOutlay || 0)) + movCurCogs;
   const prevEffectiveOpEx =
-    Number(expPrev.invAssetOutlay || 0) > 0 && movPrevCogs > 0
-      ? Math.max(0, prevExpensesTotal - Number(expPrev.invAssetOutlay || 0)) + movPrevCogs
-      : prevExpensesTotal;
+    Math.max(0, prevExpensesTotal - Number(expPrev.invAssetOutlay || 0)) + movPrevCogs;
 
   const curRevenue = Number(invCur.paidRevenue || 0);
   const prevRevenue = Number(invPrev.paidRevenue || 0);
