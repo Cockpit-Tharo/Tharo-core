@@ -64,6 +64,7 @@ import { SalonClient, SalonClientTreatment, SalonStaff } from '@/types/salon';
 import { apiClient } from '@/lib/api';
 import { SALON_STYLISTS } from '@/components/salon/schedule/SalonScheduleView';
 import {
+  AlertCircle,
   ArrowDown,
   ArrowLeft,
   ArrowUp,
@@ -326,7 +327,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
 
   const [formError, setFormError] = useState<string>('');
   const [liveStylists, setLiveStylists] = useState<string[]>(() => SALON_STYLISTS.map((s) => s.name));
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [toastMessage, setToastMessage] = useState<{ text: string; isError?: boolean } | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const todayIso = useMemo(() => getTodayIsoLocal(), []);
 
@@ -346,36 +347,13 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
     tagsInput: '',
   });
 
-  const showToast = (message: string) => {
-    setToastMessage(message);
+  const showToast = (message: string, isError = false) => {
+    setToastMessage({ text: message, isError });
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = setTimeout(() => setToastMessage(null), 2800);
+    toastTimerRef.current = setTimeout(() => setToastMessage(null), 3200);
   };
 
-  useEffect(() => {
-    const loadCatalog = async () => {
-      try {
-        const stfRes = await apiClient<{ staff?: SalonStaff[] }>('/api/salon/staff');
-        if (stfRes?.staff?.length) {
-          setLiveStylists(stfRes.staff.filter((st) => st.isActive !== false).map((st) => st.name));
-        }
-      } catch {
-        // Fallback retains defaults
-      }
-    };
-    loadCatalog();
-    const onUpdated = () => {
-      fetchClients();
-      loadCatalog();
-    };
-    window.addEventListener('salon-data-updated', onUpdated);
-    return () => {
-      window.removeEventListener('salon-data-updated', onUpdated);
-      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-    };
-  }, []);
-
-  const fetchClients = async () => {
+  const fetchClients = useCallback(async () => {
     setIsLoading(true);
     try {
       const res = await apiClient<{ clients: SalonClient[] }>('/api/salon/clients');
@@ -385,33 +363,39 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
           prev ? res.clients.find((c) => c._id === prev._id) || prev : null
         );
       }
-    } catch {
-      // Fallback gracefully when offline
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : 'Could not load client directory', true);
     } finally {
       setIsLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    let active = true;
-    (async () => {
+    const loadCatalog = async () => {
       try {
-        const res = await apiClient<{ clients: SalonClient[] }>('/api/salon/clients');
-        if (!active) return;
-        if (res && Array.isArray(res.clients)) {
-          setClients(res.clients);
-          setSelectedClient((prev) =>
-            prev ? res.clients.find((c) => c._id === prev._id) || prev : null
-          );
+        const stfRes = await apiClient<{ staff?: SalonStaff[] }>('/api/salon/staff');
+        if (stfRes?.staff?.length) {
+          setLiveStylists(stfRes.staff.filter((st) => st.isActive !== false).map((st) => st.name));
         }
       } catch {
-        // Fallback gracefully when offline
+        // Retain current stylist catalog if staff endpoint is temporarily unavailable
       }
-    })();
-    return () => {
-      active = false;
     };
-  }, []);
+    const bootTimer = window.setTimeout(() => {
+      void fetchClients();
+      void loadCatalog();
+    }, 0);
+    const onUpdated = () => {
+      void fetchClients();
+      void loadCatalog();
+    };
+    window.addEventListener('salon-data-updated', onUpdated);
+    return () => {
+      window.clearTimeout(bootTimer);
+      window.removeEventListener('salon-data-updated', onUpdated);
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, [fetchClients]);
 
   const loadClientHistory = useCallback(async (client: SalonClient) => {
     setClientHistoryItems(client.treatmentHistory || []);
@@ -645,69 +629,52 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
 
     try {
       if (editingClient) {
-        const updatedClient: SalonClient = {
-          ...editingClient,
-          ...payload,
-          updatedAt: new Date().toISOString(),
-        };
-
-        try {
-          const res = await apiClient<{ client?: SalonClient }>(
-            `/api/salon/clients/${editingClient._id}`,
-            {
-              method: 'PUT',
-              body: JSON.stringify(payload),
-            }
-          );
-          const merged = res?.client ? { ...updatedClient, ...res.client } : updatedClient;
-          setClients((prev) => prev.map((c) => (c._id === editingClient._id ? merged : c)));
-          setSelectedClient(merged);
-        } catch {
-          setClients((prev) =>
-            prev.map((c) => (c._id === editingClient._id ? updatedClient : c))
-          );
-          setSelectedClient(updatedClient);
-        }
-
+        const res = await apiClient<{ client?: SalonClient }>(
+          `/api/salon/clients/${editingClient._id}`,
+          {
+            method: 'PUT',
+            body: JSON.stringify(payload),
+          }
+        );
+        const merged: SalonClient = res?.client
+          ? { ...editingClient, ...payload, ...res.client }
+          : {
+              ...editingClient,
+              ...payload,
+              updatedAt: new Date().toISOString(),
+            };
+        setClients((prev) => prev.map((c) => (c._id === editingClient._id ? merged : c)));
+        setSelectedClient(merged);
         setEditingClient(null);
         setPanelMode('details');
         showToast(`${cleanName} updated`);
+        window.dispatchEvent(new CustomEvent('salon-data-updated'));
       } else {
-        const tempId = `cli-${Date.now()}`;
-        const localClient: SalonClient = {
-          _id: tempId,
-          tenantId: tenant?.id || 'salon-1',
-          ...payload,
-          loyaltyPoints: 0,
-          walletBalance: 0,
-          totalVisits: 0,
-          totalSpent: 0,
-          packages: [],
-          treatmentHistory: [],
-        };
-
-        try {
-          const res = await apiClient<{ client?: SalonClient }>('/api/salon/clients', {
-            method: 'POST',
-            body: JSON.stringify(payload),
-          });
-          const created = res?.client || localClient;
-          setClients((prev) => [created, ...prev]);
-          setSelectedClient(created);
-        } catch {
-          setClients((prev) => [localClient, ...prev]);
-          setSelectedClient(localClient);
+        const res = await apiClient<{ client?: SalonClient }>('/api/salon/clients', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+        if (!res?.client) {
+          throw new Error('Server did not return a saved client record.');
         }
-
+        const created = res.client;
+        setClients((prev) => [created, ...prev]);
+        setSelectedClient(created);
         setPanelMode('details');
         showToast(`${cleanName} added to CRM`);
+        window.dispatchEvent(new CustomEvent('salon-data-updated'));
       }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Unable to save client profile.';
+      setFormError(msg);
+      showToast(msg, true);
     } finally {
       setIsSaving(false);
     }
   };
 
   const handleConfirmDeleteClient = async (client: SalonClient) => {
+    const prevClients = clients;
     setClients((prev) => prev.filter((c) => c._id !== client._id));
     setSelectedClient(null);
     setEditingClient(null);
@@ -715,14 +682,16 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
     setIsHeaderMenuOpen(false);
     setDetailsPage('overview');
     setPanelMode(null);
-    showToast(`${client.name} removed`);
 
     try {
       await apiClient(`/api/salon/clients/${client._id}`, {
         method: 'DELETE',
       });
-    } catch {
-      // Removed optimistically
+      showToast(`${client.name} removed`);
+      window.dispatchEvent(new CustomEvent('salon-data-updated'));
+    } catch (err: unknown) {
+      setClients(prevClients);
+      showToast(err instanceof Error ? err.message : `Could not delete ${client.name}`, true);
     }
   };
 
@@ -1771,10 +1740,18 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                   initial={{ opacity: 0, y: -8 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -8 }}
-                  className="fixed top-[max(1rem,env(safe-area-inset-top))] right-[max(1rem,env(safe-area-inset-right))] left-4 sm:left-auto z-[135] max-w-[calc(100vw-2rem)] sm:max-w-sm px-3.5 py-2 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-medium shadow-lg flex items-center gap-2"
+                  className={`fixed top-[max(1rem,env(safe-area-inset-top))] right-[max(1rem,env(safe-area-inset-right))] left-4 sm:left-auto z-[135] max-w-[calc(100vw-2rem)] sm:max-w-sm px-3.5 py-2 rounded-xl text-xs font-medium shadow-lg flex items-center gap-2 ${
+                    toastMessage.isError
+                      ? 'bg-rose-600 text-white'
+                      : 'bg-slate-900 dark:bg-white text-white dark:text-slate-900'
+                  }`}
                 >
-                  <CheckCircle2 className="w-3.5 h-3.5 text-teal-400 dark:text-teal-600 shrink-0" />
-                  <span>{toastMessage}</span>
+                  {toastMessage.isError ? (
+                    <AlertCircle className="w-3.5 h-3.5 text-white shrink-0" />
+                  ) : (
+                    <CheckCircle2 className="w-3.5 h-3.5 text-teal-400 dark:text-teal-600 shrink-0" />
+                  )}
+                  <span>{toastMessage.text}</span>
                 </motion.div>
               )}
             </AnimatePresence>,

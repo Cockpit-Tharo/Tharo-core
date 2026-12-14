@@ -3,8 +3,8 @@ import { dentalConfig } from './dentalConfig';
 import { salonConfig } from './salonConfig';
 import { developerConfig } from './developerConfig';
 import { brokerConfig } from './brokerConfig';
-import { realEstateConfig } from './realEstateConfig';
 import { weddingConfig } from './weddingConfig';
+import { normalizeFrontendVertical, resolveVerticalFromHostname } from '@/lib/verticalHostConfig';
 
 export * from './types';
 export { dentalConfig } from './dentalConfig';
@@ -34,6 +34,16 @@ export const AVAILABLE_VERTICALS: IndustryVerticalId[] = [
 export function getVerticalConfig(verticalId?: string | null): VerticalConfig {
   if (verticalId && verticalId in VERTICAL_REGISTRY) {
     return VERTICAL_REGISTRY[verticalId as IndustryVerticalId];
+  }
+  const normalized = normalizeFrontendVertical(verticalId);
+  if (normalized && normalized in VERTICAL_REGISTRY) {
+    return VERTICAL_REGISTRY[normalized as IndustryVerticalId];
+  }
+  if (!verticalId && typeof window !== 'undefined') {
+    const hostVertical = resolveVerticalFromHostname(window.location.hostname);
+    if (hostVertical && hostVertical in VERTICAL_REGISTRY) {
+      return VERTICAL_REGISTRY[hostVertical as IndustryVerticalId];
+    }
   }
   return dentalConfig;
 }

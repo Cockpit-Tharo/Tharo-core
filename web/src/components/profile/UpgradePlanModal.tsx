@@ -28,7 +28,8 @@ export const UpgradePlanModal: React.FC<UpgradePlanModalProps> = ({
   onClose,
   reason = 'Multi-branch management and branch switching require an eligible subscription tier (Pro or Enterprise).'
 }) => {
-  const { planTier, simulateUpgrade } = useBranch();
+  const { planTier, simulateUpgrade, activeVertical, terminology } = useBranch();
+  const isSalon = activeVertical === 'salon';
   const [selectedPlan, setSelectedPlan] = useState<'PRO' | 'ENTERPRISE'>('PRO');
   const [isProcessing, setIsProcessing] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
@@ -68,19 +69,23 @@ export const UpgradePlanModal: React.FC<UpgradePlanModalProps> = ({
       badge: 'Current Basic',
       highlight: false,
       branchLimit: 1,
-      description: 'Ideal for solo clinics & single-chair dental practices.',
+      description: isSalon
+        ? 'Ideal for boutique salons & single-location studios.'
+        : `Ideal for single-location ${terminology.orgLabel.toLowerCase()} practices.`,
       features: [
-        '1 Primary Clinic Branch (Solo)',
+        `1 Primary ${terminology.orgLabel} Branch (Solo)`,
         '3 Staff Seats Included',
-        '1,500 Active Patient Contacts',
+        `1,500 Active ${terminology.customerLabelPlural}`,
         'Single WhatsApp Business Number',
-        'Standard Dental EMR & Tooth Charting',
+        isSalon
+          ? 'Standard Salon POS, Schedule & Client CRM'
+          : `Standard ${terminology.orgLabel} Operations & Billing`,
         'Standard Email Support'
       ],
       notIncluded: [
         'Multi-Branch Routing & Topology',
         'Global Branch Switcher Context',
-        'Branch-Wise Financial & EMR Isolation'
+        'Branch-Wise Financial & Record Isolation'
       ]
     },
     {
@@ -91,16 +96,18 @@ export const UpgradePlanModal: React.FC<UpgradePlanModalProps> = ({
       badge: 'RECOMMENDED FOR MULTI-BRANCH',
       highlight: true,
       branchLimit: 3,
-      description: 'Built for growing dental clinic chains with up to 3 locations.',
+      description: isSalon
+        ? 'Built for growing salon & wellness chains with up to 3 locations.'
+        : `Built for growing ${terminology.orgLabel.toLowerCase()} chains with up to 3 locations.`,
       features: [
-        'Up to 3 Active Clinic Branches',
+        `Up to 3 Active ${terminology.orgLabel} Branches`,
         'Global Branch Switcher in Top Navigation',
-        '6 Staff / Doctor Seats Included',
-        '10,000 Active Patient Contacts',
+        `6 ${terminology.staffLabelPlural} Seats Included`,
+        `10,000 Active ${terminology.customerLabelPlural}`,
         'Multi-Number WABA Routing (Up to 3 numbers)',
-        'Branch-Scoped Patient Records & Invoices',
+        `Branch-Scoped ${terminology.customerLabel} Records & Invoices`,
         'Instant <5s Meta Lead Sync & CTWA Bot',
-        'Priority Healthcare SLA (12×7)'
+        'Priority Workspace SLA (12×7)'
       ],
       notIncluded: []
     },
@@ -109,17 +116,19 @@ export const UpgradePlanModal: React.FC<UpgradePlanModalProps> = ({
       name: 'Enterprise Network',
       price: '₹19,999',
       billing: '/ month',
-      badge: 'HOSPITAL NETWORKS',
+      badge: 'ENTERPRISE NETWORKS',
       highlight: false,
       branchLimit: 15,
-      description: 'Complete multi-specialty dental hospital groups & franchise networks.',
+      description: isSalon
+        ? 'Complete multi-branch salon groups, academy chains & franchise networks.'
+        : `Complete multi-branch ${terminology.orgLabel.toLowerCase()} groups & franchise networks.`,
       features: [
-        'Up to 15 Clinic Branches (Expandable)',
-        'Unlimited Staff & Specialist Doctor Seats',
-        'Unlimited Patient Contacts & Inquiries',
+        `Up to 15 ${terminology.orgLabel} Branches (Expandable)`,
+        `Unlimited Staff & ${terminology.staffLabel} Seats`,
+        `Unlimited ${terminology.customerLabelPlural} & Inquiries`,
         'Dedicated WABA Lines per Department & Branch',
         'Central HQ Consolidated Analytics & P&L',
-        'Custom Hospital ERP & Lab Connectors',
+        'Custom Enterprise & ERP Connectors',
         'Enterprise Single Sign-On (SSO / SAML)',
         '24×7 Dedicated Technical Account Lead'
       ],

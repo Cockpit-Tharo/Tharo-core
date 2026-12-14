@@ -103,7 +103,7 @@ import {
 interface SalonLoyaltyViewProps {
   tenant: Tenant | null;
   isDarkMode: boolean;
-  onNavigateToPOS?: () => void;
+  onNavigateToPOS?: (packageTemplateId?: string) => void;
   onNavigateToChats?: () => void;
   showKpiWidgets?: boolean;
 }
@@ -825,6 +825,10 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
       setFormError('Discount value must be greater than zero.');
       return;
     }
+    if (couponForm.type === 'percentage' && couponForm.value > 100) {
+      setFormError('Percentage discount cannot exceed 100%.');
+      return;
+    }
     try {
       setSubmitting(true);
       const payload = { ...couponForm, code: cleanCode };
@@ -858,17 +862,27 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
   >(new Map());
 
   useEffect(() => {
-    const pendingMap = pendingCouponTogglesRef.current;
-    return () => {
+    const flushPendingCouponToggles = () => {
+      const pendingMap = pendingCouponTogglesRef.current;
+      if (pendingMap.size === 0) return;
       pendingMap.forEach((entry, couponId) => {
         window.clearTimeout(entry.timer);
         void apiClient(`/api/salon/coupons/${couponId}`, {
           method: 'PUT',
           keepalive: true,
           body: JSON.stringify({ active: entry.nextActive }),
-        }).catch(() => {});
+        })
+          .then(() => {
+            window.dispatchEvent(new CustomEvent('salon-data-updated'));
+          })
+          .catch(() => {});
       });
       pendingMap.clear();
+    };
+    window.addEventListener('pagehide', flushPendingCouponToggles);
+    return () => {
+      window.removeEventListener('pagehide', flushPendingCouponToggles);
+      flushPendingCouponToggles();
     };
   }, []);
 
@@ -1076,13 +1090,6 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
 
   const handleOpenSellPackageForTemplate = (templateId: string) => {
     closeAllLoyaltyInspectors();
-    if (onNavigateToPOS) {
-      try {
-        window.sessionStorage.setItem('tharo_salon_pos_preselect_package', templateId);
-      } catch {}
-      onNavigateToPOS();
-      return;
-    }
     setSellForm({ clientId: '', templateId, paymentMethod: 'UPI' });
     setIsSellPackageModalOpen(true);
   };
@@ -1111,14 +1118,6 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
   };
 
   const handleToggleSellPackage = () => {
-    if (onNavigateToPOS) {
-      closeAllLoyaltyInspectors();
-      try {
-        window.sessionStorage.setItem('tharo_salon_pos_preselect_package', '__packages_tab__');
-      } catch {}
-      onNavigateToPOS();
-      return;
-    }
     const next = !isSellPackageModalOpen;
     closeAllLoyaltyInspectors();
     if (next) {
@@ -3921,14 +3920,25 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
               <Gift className="w-4 h-4 text-amber-500 shrink-0" />
               <h3 className="font-bold text-sm text-slate-900 dark:text-white truncate">Enroll Client in Package Pass</h3>
             </div>
-            <button
-              type="button"
-              onClick={closeAllLoyaltyInspectors}
-              aria-label="Close package enrollment"
-              className="tahoe-touch-target relative w-9 h-9 lg:w-8 lg:h-8 flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-white/70 dark:hover:bg-white/[0.08] cursor-pointer shrink-0"
-            >
-              <X className="w-4 h-4" />
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {onNavigateToPOS && (
+                <button
+                  type="button"
+                  onClick={() => onNavigateToPOS(sellForm.templateId || '__packages_tab__')}
+                  className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-slate-700 dark:text-zinc-200 text-[11px] font-semibold cursor-pointer transition whitespace-nowrap"
+                >
+                  Open in POS
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={closeAllLoyaltyInspectors}
+                aria-label="Close package enrollment"
+                className="tahoe-touch-target relative w-9 h-9 lg:w-8 lg:h-8 flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-white/70 dark:hover:bg-white/[0.08] cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
           </div>
 
           <SalonPagedForm

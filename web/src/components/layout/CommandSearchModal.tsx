@@ -51,7 +51,9 @@ import {
   Truck,
   Package,
   UserCheck,
-  Receipt
+  Receipt,
+  Scissors,
+  ClipboardList
 } from 'lucide-react';
 
 export interface CommandSearchModalProps {
@@ -294,34 +296,43 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
     }
   }, [tenant, activeVertical]);
 
+  const lastFetchKeyRef = useRef<string | null>(null);
+
   // Focus input and reset state on open
   useEffect(() => {
     if (isOpen) {
+      const initialQuery = externalQuery ?? '';
+      lastFetchKeyRef.current = `${tenant?.id || ''}:${activeVertical}:${initialQuery}`;
       const focusTimer = !hideInternalInput ? setTimeout(() => inputRef.current?.focus(), 50) : null;
       void Promise.resolve().then(() => {
         if (externalQuery === undefined) {
           setInternalQuery('');
         }
         setSelectedIndex(0);
-        loadCustomers(externalQuery || '', false);
+        loadCustomers(initialQuery, false);
       });
       return () => {
         if (focusTimer) clearTimeout(focusTimer);
       };
+    } else {
+      lastFetchKeyRef.current = null;
     }
-  }, [isOpen, hideInternalInput, externalQuery, loadCustomers]);
+  }, [isOpen, hideInternalInput, externalQuery, tenant?.id, activeVertical, loadCustomers]);
 
   // Trigger customer search when externalQuery changes while open
   useEffect(() => {
     if (!isOpen || externalQuery === undefined) return;
+    const fetchKey = `${tenant?.id || ''}:${activeVertical}:${externalQuery}`;
+    if (lastFetchKeyRef.current === fetchKey) return;
     if (debounceRef.current) clearTimeout(debounceRef.current);
     debounceRef.current = setTimeout(() => {
+      lastFetchKeyRef.current = fetchKey;
       loadCustomers(externalQuery);
     }, 200);
     return () => {
       if (debounceRef.current) clearTimeout(debounceRef.current);
     };
-  }, [externalQuery, isOpen, loadCustomers]);
+  }, [externalQuery, isOpen, tenant?.id, activeVertical, loadCustomers]);
 
   // Handle typing with debounce
   const handleQueryChange = (val: string) => {
@@ -348,8 +359,155 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
   };
 
   const isDental = activeVertical === 'dental';
+  const isSalon = activeVertical === 'salon';
   const isBroker = activeVertical === 'broker_os';
   const isWedding = activeVertical === 'wedding_os';
+
+  const salonFeatures: SearchItem[] = useMemo(() => [
+    {
+      id: 'salon-dashboard',
+      category: 'Navigation & Tools',
+      title: 'Dashboard',
+      badge: 'Salon OS',
+      subtitle: 'Cockpit, chair pulse, daily collections & retention KPIs',
+      icon: <TrendingUp className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
+      iconContainerClass: 'bg-teal-500/10',
+      tags: ['dashboard', 'cockpit', 'overview', 'kpi', 'pulse', 'salon'],
+      action: () => navigateToView('salon', 'dashboard')
+    },
+    {
+      id: 'salon-schedule',
+      category: 'Navigation & Tools',
+      title: 'Schedule & Chairs',
+      badge: 'Salon OS',
+      subtitle: 'Stylist bookings, walk-ins, check-ins & station calendar',
+      icon: <Calendar className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
+      iconContainerClass: 'bg-teal-500/10',
+      tags: ['schedule', 'appointments', 'calendar', 'booking', 'chair', 'stylist', 'slot'],
+      action: () => navigateToView('salon', 'schedule')
+    },
+    {
+      id: 'salon-waitlist',
+      category: 'Navigation & Tools',
+      title: 'Waitlist & Queue',
+      badge: 'Salon OS',
+      subtitle: 'Live walk-in waitlist & instant chair seating',
+      icon: <Clock className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
+      iconContainerClass: 'bg-teal-500/10',
+      tags: ['waitlist', 'queue', 'walkin', 'priority', 'seat'],
+      action: () => navigateToView('salon', 'waitlist')
+    },
+    {
+      id: 'salon-clients',
+      category: 'Navigation & Tools',
+      title: 'Clients & CRM',
+      badge: 'Salon OS',
+      subtitle: 'Client profiles, color formulas, allergies & visit history',
+      icon: <Users className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
+      iconContainerClass: 'bg-teal-500/10',
+      tags: ['clients', 'customers', 'crm', 'formula', 'history', 'profile'],
+      action: () => navigateToView('salon', 'clients')
+    },
+    {
+      id: 'salon-loyalty',
+      category: 'Navigation & Tools',
+      title: 'Loyalty & Packages',
+      badge: 'Salon OS',
+      subtitle: 'Memberships, prepaid session packs, coupons & reward points',
+      icon: <Sparkles className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
+      iconContainerClass: 'bg-teal-500/10',
+      tags: ['loyalty', 'packages', 'membership', 'points', 'coupons', 'vouchers'],
+      action: () => navigateToView('salon', 'loyalty')
+    },
+    {
+      id: 'salon-forms',
+      category: 'Navigation & Tools',
+      title: 'Digital Forms & Consent',
+      badge: 'Salon OS',
+      subtitle: 'Client consultations, patch tests & digital consent signatures',
+      icon: <ClipboardList className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
+      iconContainerClass: 'bg-teal-500/10',
+      tags: ['forms', 'consent', 'consultation', 'patch test', 'allergy', 'intake'],
+      action: () => navigateToView('salon', 'forms')
+    },
+    {
+      id: 'salon-services',
+      category: 'Navigation & Tools',
+      title: 'Service Menu',
+      badge: 'Salon OS',
+      subtitle: 'Treatments, duration pricing, GST slabs & add-on services',
+      icon: <Scissors className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
+      iconContainerClass: 'bg-teal-500/10',
+      tags: ['services', 'menu', 'treatments', 'pricing', 'hair', 'spa', 'facial'],
+      action: () => navigateToView('salon', 'services')
+    },
+    {
+      id: 'salon-pos',
+      category: 'Navigation & Tools',
+      title: 'Point of Sale (POS)',
+      badge: 'Salon OS',
+      subtitle: 'Fast billing, split tenders, packages, retail items & WhatsApp receipts',
+      icon: <CreditCard className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
+      iconContainerClass: 'bg-teal-500/10',
+      tags: ['pos', 'checkout', 'billing', 'payment', 'cart', 'upi', 'cash'],
+      action: () => navigateToView('salon', 'pos')
+    },
+    {
+      id: 'salon-invoices',
+      category: 'Navigation & Tools',
+      title: 'Invoices & Ledgers',
+      badge: 'Salon OS',
+      subtitle: 'Tax invoices, refunds, pending collections & GST ledger',
+      icon: <FileText className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
+      iconContainerClass: 'bg-teal-500/10',
+      tags: ['invoices', 'bills', 'gst', 'tax', 'receipts', 'refund', 'ledger'],
+      action: () => navigateToView('salon', 'invoices')
+    },
+    {
+      id: 'salon-expenses',
+      category: 'Navigation & Tools',
+      title: 'Expenses',
+      badge: 'Salon OS',
+      subtitle: 'Track rent, backbar supplies, utilities & vendor payouts',
+      icon: <Receipt className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
+      iconContainerClass: 'bg-teal-500/10',
+      tags: ['expenses', 'vendors', 'bills', 'expenditure', 'costs'],
+      action: () => navigateToView('salon', 'expenses')
+    },
+    {
+      id: 'salon-staff',
+      category: 'Navigation & Tools',
+      title: 'Staff & Shifts',
+      badge: 'Salon OS',
+      subtitle: 'Stylist rosters, attendance clock-in & commission rules',
+      icon: <UserCheck className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
+      iconContainerClass: 'bg-teal-500/10',
+      tags: ['staff', 'stylists', 'shifts', 'attendance', 'roster', 'commission'],
+      action: () => navigateToView('salon', 'staff')
+    },
+    {
+      id: 'salon-payroll',
+      category: 'Navigation & Tools',
+      title: 'Payroll & Payslips',
+      badge: 'Salon OS',
+      subtitle: 'Monthly salary runs, commissions, PF/ESI & printable payslips',
+      icon: <Wallet className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
+      iconContainerClass: 'bg-teal-500/10',
+      tags: ['payroll', 'salary', 'payslip', 'commissions', 'payouts'],
+      action: () => navigateToView('salon', 'payroll')
+    },
+    {
+      id: 'salon-inventory',
+      category: 'Navigation & Tools',
+      title: 'Inventory & Stock',
+      badge: 'Salon OS',
+      subtitle: 'Retail SKUs, backbar consumption, purchase orders & stock audits',
+      icon: <Package className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
+      iconContainerClass: 'bg-teal-500/10',
+      tags: ['inventory', 'stock', 'products', 'retail', 'suppliers', 'audit', 'po'],
+      action: () => navigateToView('salon', 'inventory')
+    }
+  ], [onClose, onTabChange, onNavigateSubTab]);
 
   const weddingFeatures: SearchItem[] = useMemo(() => [
     {
@@ -776,10 +934,11 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
   // 1. ALL SYSTEM FEATURES & NAVIGATION MODULES
   const systemFeatures: SearchItem[] = useMemo(() => [
     ...(isDental ? dentalFeatures : []),
+    ...(isSalon ? salonFeatures : []),
     ...(isBroker ? brokerFeatures : []),
     ...(isWedding ? weddingFeatures : []),
     // ── Developer OS Features (shown only in Developer OS) ──
-    ...(!isDental && !isBroker && !isWedding ? [
+    ...(!isDental && !isSalon && !isBroker && !isWedding ? [
     {
       id: 'feat-dev-cockpit',
       category: 'Navigation & Tools',
@@ -1075,9 +1234,9 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
         onOpenSettings?.(entry.sectionId, { anchorId: entry.anchorId });
       }
     })),
-    {
+    ...(process.env.NEXT_PUBLIC_ENABLE_DEMO_MODE === 'true' ? [{
       id: 'tool-action-seed-demo',
-      category: 'System & Settings',
+      category: 'System & Settings' as const,
       title: 'Load / Reset Demo Data',
       badge: 'Developer',
       subtitle: 'Seed realistic sample records, bookings & conversations',
@@ -1088,7 +1247,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
         onClose();
         await onSeedDemo();
       }
-    },
+    }] : []),
     {
       id: 'tool-action-workspace-hub',
       category: 'System & Settings',
@@ -1117,10 +1276,10 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
         onClose();
       }
     }
-  ], [isDental, isBroker, isWedding, dentalFeatures, brokerFeatures, weddingFeatures, terminology, verticalConfig, onClose, onTabChange, onNavigateSubTab, onOpenProfile, onOpenSettings, onOpenBilling, onSeedDemo, onToggleWorkspace, onToggleDarkMode, isDarkMode]);
+  ], [isDental, isSalon, isBroker, isWedding, dentalFeatures, salonFeatures, brokerFeatures, weddingFeatures, terminology, verticalConfig, onClose, onTabChange, onNavigateSubTab, onOpenProfile, onOpenSettings, onOpenBilling, onSeedDemo, onToggleWorkspace, onToggleDarkMode, isDarkMode]);
 
-  // 2. REAL ESTATE DATA RECORDS (omitted in Dental OS, Channel Partner OS & Wedding OS)
-  const realEstateDataRecords: SearchItem[] = useMemo(() => (isDental || isBroker || isWedding ? [] : [
+  // 2. REAL ESTATE DATA RECORDS (omitted in Dental OS, Salon OS, Channel Partner OS & Wedding OS)
+  const realEstateDataRecords: SearchItem[] = useMemo(() => (isDental || isSalon || isBroker || isWedding ? [] : [
     {
       id: 'data-proj-skyline',
       category: 'Projects & Inventory',
@@ -1184,7 +1343,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
       id: `customer-${c._id}`,
       category: 'Patients & Contacts',
       title: c.name || c.whatsappName || c.phone,
-      subtitle: c.lastMessagePreview?.content || c.phone || (isWedding ? 'Wedding household' : 'Patient record'),
+      subtitle: c.lastMessagePreview?.content || c.phone || (isWedding ? 'Wedding household' : isSalon ? 'Client record' : 'Patient record'),
       tags: c.tags || [],
       iconContainerClass: 'bg-emerald-500/10',
       icon: (
@@ -1206,16 +1365,31 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
         }
         if (isDental) {
           navigateToView('dental', 'patients');
+        } else if (isSalon) {
+          navigateToView('salon', 'clients');
         } else {
           onTabChange('chats');
           onClose();
         }
       }
     }));
-  }, [customers, isDental, isWedding, onSelectCustomer, onTabChange, onClose]);
+  }, [customers, isDental, isSalon, isWedding, onSelectCustomer, onTabChange, onClose]);
 
   // 4. RECOMMENDED FREQUENT NAVIGATION & INITIAL SUGGESTIONS
   const recommendedItems: SearchItem[] = useMemo(() => {
+    if (isSalon) {
+      return [
+        salonFeatures[1],
+        salonFeatures[3],
+        salonFeatures[7],
+        salonFeatures[5],
+        salonFeatures[12]
+      ].map((item) => ({
+        ...item,
+        id: `rec-${item.id}`,
+        category: 'Recommended Features' as const,
+      }));
+    }
     if (isWedding) {
       return weddingFeatures.slice(0, 5).map((item) => ({
         ...item,
@@ -1361,7 +1535,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
         action: () => navigateToView('chats')
       }
     ];
-  }, [isDental, isBroker, isWedding, weddingFeatures, onClose, onTabChange, onNavigateSubTab]);
+  }, [isDental, isSalon, isBroker, isWedding, salonFeatures, weddingFeatures, onClose, onTabChange, onNavigateSubTab]);
 
   // Deep Search Query Filtering
   const filteredItems = useMemo(() => {

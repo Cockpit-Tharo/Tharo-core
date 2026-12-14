@@ -60,6 +60,7 @@ import {
 import { Tenant } from '@/types';
 import {
   SalonClient,
+  SalonFormField,
   SalonFormTemplate,
   SalonFormSubmission,
   SalonFormsStats
@@ -296,8 +297,8 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
     requiresPatchTest: false,
     description: '',
     fields: [
-      { id: 'f_1', label: 'Any known skin, scalp, or product allergies?', type: 'boolean' as 'boolean' | 'text' | 'select', required: true, isAllergyTrigger: true, options: '' },
-      { id: 'f_2', label: 'Recent chemical / color treatments in last 6 months', type: 'text' as 'boolean' | 'text' | 'select', required: false, isAllergyTrigger: false, options: '' },
+      { id: 'f_1', label: 'Any known skin, scalp, or product allergies?', type: 'boolean' as SalonFormField['type'], required: true, isAllergyTrigger: true, options: '' },
+      { id: 'f_2', label: 'Recent chemical / color treatments in last 6 months', type: 'text' as SalonFormField['type'], required: false, isAllergyTrigger: false, options: '' },
     ],
   });
   const [toastMsg, setToastMsg] = useState<{ message: string; tone: 'info' | 'success' | 'error' } | null>(null);
@@ -374,13 +375,15 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
           ? tpl.fields.map((f) => ({
               id: f.id,
               label: f.label,
-              type: (['boolean', 'text', 'select'].includes(f.type) ? f.type : 'text') as 'boolean' | 'text' | 'select',
+              type: (['boolean', 'text', 'textarea', 'select', 'radio', 'checkbox', 'date'].includes(f.type)
+                ? f.type
+                : 'text') as SalonFormField['type'],
               required: Boolean(f.required),
               isAllergyTrigger: Boolean(f.isAllergyTrigger),
               options: Array.isArray(f.options) ? f.options.join(', ') : '',
             }))
           : [
-              { id: 'f_1', label: 'Any known skin, scalp, or product allergies?', type: 'boolean', required: true, isAllergyTrigger: true, options: '' },
+              { id: 'f_1', label: 'Any known skin, scalp, or product allergies?', type: 'boolean' as SalonFormField['type'], required: true, isAllergyTrigger: true, options: '' },
             ],
     });
     setIsCreateTemplateOpen(true);
@@ -464,7 +467,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
           required: f.required,
           isAllergyTrigger: Boolean(f.isAllergyTrigger),
           options:
-            f.type === 'select'
+            f.type === 'select' || f.type === 'radio'
               ? f.options
                   .split(',')
                   .map(o => o.trim())
@@ -601,10 +604,6 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
     prevTabForSyncRef.current = activeTab;
     prevStatusForSyncRef.current = selectedStatus;
     const isSilentTabSwitch = tabChangedOnly && hasLoadedOnceRef.current;
-    if (isSilentTabSwitch && selectedStatus === 'all') {
-      // Switching tabs when no status filter is active reuses loaded data with zero flash
-      return;
-    }
     const timer = window.setTimeout(() => {
       void fetchFormsData(isSilentTabSwitch);
     }, 0);
@@ -2643,7 +2642,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                                   ...d,
                                   fields: d.fields.map((item, i) =>
                                     i === idx
-                                      ? { ...item, type: e.target.value as 'boolean' | 'text' | 'select' }
+                                      ? { ...item, type: e.target.value as SalonFormField['type'] }
                                       : item
                                   ),
                                 }))
@@ -2652,10 +2651,14 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                             >
                               <option value="boolean">Yes / No Toggle</option>
                               <option value="text">Text Response</option>
+                              <option value="textarea">Long Text</option>
                               <option value="select">Multiple Choice</option>
+                              <option value="radio">Radio Group</option>
+                              <option value="checkbox">Consent Checkbox</option>
+                              <option value="date">Date Picker</option>
                             </SalonSelect>
                             <div className="flex flex-wrap items-center gap-3">
-                              {field.type === 'boolean' && (
+                              {field.type !== 'date' && (
                                 <label className="tahoe-touch-target relative min-h-[36px] sm:min-h-0 flex items-center gap-1.5 text-[11px] text-amber-700 dark:text-amber-300 cursor-pointer">
                                   <input
                                     type="checkbox"
@@ -2691,7 +2694,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                               </label>
                             </div>
                           </div>
-                          {field.type === 'select' && (
+                          {(field.type === 'select' || field.type === 'radio') && (
                             <div className="space-y-1 min-w-0">
                               <label className="block text-[10.5px] font-medium text-slate-600 dark:text-zinc-400">
                                 Choice Options
@@ -2726,6 +2729,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
         {/* 1. Fill Form Modal (Tablet) */}
         {activeFillTemplate && (
           <FillFormModal
+            key={activeFillTemplate._id}
             template={activeFillTemplate}
             onClose={closeAllFormInspectors}
             onSuccess={handleFormSubmitted}
@@ -2736,16 +2740,19 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
         {/* 2. View Submission Document Modal */}
         {activeViewSubmission && (
           <ViewSubmissionModal
+            key={activeViewSubmission._id}
             submission={activeViewSubmission}
             membershipTier={getSubmissionTier(activeViewSubmission)}
             template={templates.find(t => t._id === activeViewSubmission.templateId) || null}
             onClose={closeAllFormInspectors}
-            onStatusChange={(updated) => {
+            onStatusChange={(updated, silent) => {
               setActiveViewSubmission(updated);
               setSubmissions(prev => prev.map(s => (s._id === updated._id ? updated : s)));
-              fetchFormsData();
-              showToast('Consultation record status updated', 'success');
-              window.dispatchEvent(new CustomEvent('salon-data-updated'));
+              if (!silent) {
+                fetchFormsData(true);
+                showToast('Consultation record status updated', 'success');
+                window.dispatchEvent(new CustomEvent('salon-data-updated'));
+              }
             }}
           />
         )}
@@ -2753,6 +2760,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
         {/* 3. New Consultation Form / Send Phone Signing Link */}
         {(isNewFormOpen || activeDispatchTemplate) && (
           <DispatchWhatsAppModal
+            key={activeDispatchTemplate?._id || 'new-dispatch'}
             template={activeDispatchTemplate}
             templates={templates}
             onClose={closeAllFormInspectors}
@@ -2765,6 +2773,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
         {/* 4. In-Salon QR Scan Modal */}
         {activeQrTemplate && (
           <FormQrModal
+            key={activeQrTemplate._id}
             template={activeQrTemplate}
             tenantSlug={tenant?.slug}
             onClose={closeAllFormInspectors}

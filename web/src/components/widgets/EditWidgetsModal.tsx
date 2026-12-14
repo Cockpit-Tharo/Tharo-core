@@ -12,7 +12,7 @@ import {
   UserWidgetConfig
 } from './WidgetRegistry';
 import { WidgetCardContent, renderWidgetIcon } from './WidgetCardContent';
-import { MAX_SMART_STACK_WIDGETS } from '@/hooks/useDashboardWidgets';
+import { MAX_SMART_STACK_WIDGETS, useDashboardWidgets } from '@/hooks/useDashboardWidgets';
 import {
   HERO_CARD_REGISTRY,
   MAX_HERO_STACK_CARDS,
@@ -1613,5 +1613,58 @@ export const EditWidgetsModal: React.FC<EditWidgetsModalProps> = ({
         )}
       </AnimatePresence>
     </MotionConfig>
+  );
+};
+
+interface ConnectedEditWidgetsModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  vertical: IndustryVerticalId;
+  branchId?: string;
+  isSuperAdmin?: boolean;
+  isMultiBranch?: boolean;
+  onOpenUpgradeModal?: () => void;
+  isDarkMode?: boolean;
+}
+
+export const ConnectedEditWidgetsModal: React.FC<ConnectedEditWidgetsModalProps> = ({
+  isOpen,
+  onClose,
+  vertical,
+  branchId,
+  isSuperAdmin = false,
+  isMultiBranch = false,
+  onOpenUpgradeModal,
+  isDarkMode,
+}) => {
+  const widgetEngine = useDashboardWidgets({
+    vertical,
+    isSuperAdmin,
+    branchId,
+    isMultiBranch,
+    skipTelemetryFetch: !isOpen,
+  });
+
+  return (
+    <EditWidgetsModal
+      isOpen={isOpen}
+      onClose={onClose}
+      vertical={vertical}
+      activeWidgets={widgetEngine.widgets}
+      telemetry={widgetEngine.telemetry}
+      onAddWidget={widgetEngine.addWidget}
+      onRemoveWidget={widgetEngine.removeWidget}
+      onSetWidgetSize={widgetEngine.setWidgetSize}
+      onAddToStack={widgetEngine.addToStack}
+      onRemoveFromStack={widgetEngine.removeFromStack}
+      onMoveRenderUnit={widgetEngine.moveRenderUnit}
+      onApplySmartStackPreset={widgetEngine.applySmartStackPreset}
+      onApplyLayoutPreset={widgetEngine.applyLayoutPreset}
+      onResetDefaults={widgetEngine.resetToDefaults}
+      isSuperAdmin={isSuperAdmin}
+      isMultiBranch={isMultiBranch}
+      onOpenUpgradeModal={onOpenUpgradeModal}
+      isDarkMode={isDarkMode}
+    />
   );
 };

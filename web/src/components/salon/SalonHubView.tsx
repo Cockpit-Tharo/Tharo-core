@@ -41,7 +41,8 @@ import {
   ChevronUp,
   ChevronDown,
   LayoutGrid,
-  FileDown
+  FileDown,
+  AlertCircle
 } from 'lucide-react';
 import { SalonServicesView } from './services/SalonServicesView';
 import { SalonSplitInspector } from './shared/SalonSplitInspector';
@@ -449,14 +450,14 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
 
   useEffect(() => {
     const handleWidgetDrilldown = (event: Event) => {
-      const detail = (
-        event as CustomEvent<{
-          vertical?: string;
-          widgetId?: string;
-          targetSubTab?: string;
-        }>
-      ).detail;
+      const customEvent = event as CustomEvent<{
+        vertical?: string;
+        widgetId?: string;
+        targetSubTab?: string;
+      }>;
+      const detail = customEvent.detail;
       if (!detail || (detail.vertical && detail.vertical !== 'salon')) return;
+      customEvent.preventDefault();
 
       if (detail.widgetId === 'salon_google_reputation' || detail.targetSubTab === 'reviews') {
         setIsGoogleConfigOpen(true);
@@ -505,7 +506,15 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
   const [directReviewsCount, setDirectReviewsCount] = useState('0');
   const [isSyncing, setIsSyncing] = useState(false);
   const [isFetchingGoogle, setIsFetchingGoogle] = useState(false);
-  const [syncSuccessMsg, setSyncSuccessMsg] = useState<string | null>(null);
+  const [syncSuccessMsg, setSyncSuccessMsg] = useState<{ text: string; isError?: boolean } | null>(null);
+  const googleAutoFetchTimerRef = useRef<number | null>(null);
+  useEffect(() => {
+    return () => {
+      if (googleAutoFetchTimerRef.current !== null) {
+        window.clearTimeout(googleAutoFetchTimerRef.current);
+      }
+    };
+  }, []);
   const [fetchedPlaceInfo, setFetchedPlaceInfo] = useState<{
     placeId?: string;
     businessName?: string;
@@ -514,68 +523,83 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
     directCount?: number;
   } | null>(null);
 
-  // Live Salon Operations Cockpit State
-  const [stationQueue, setStationQueue] = useState([
-    {
-      id: 'appt_1',
-      clientName: 'Kavita Sundaram',
-      clientPhone: '+91 98201 11223',
-      service: 'French Balayage & Hair Spa',
-      stylist: 'Simran K.',
-      station: 'Station 2',
-      time: '11:30 AM',
-      price: 4500,
-      status: 'in_chair',
-      isVip: true
-    },
-    {
-      id: 'appt_2',
-      clientName: 'Rohan Deshmukh',
-      clientPhone: '+91 98192 33445',
-      service: 'Beard Sculpt & Charcoal Steam',
-      stylist: 'Rahul M.',
-      station: 'Station 1',
-      time: '12:00 PM',
-      price: 850,
-      status: 'checked_in',
-      isVip: false
-    },
-    {
-      id: 'appt_3',
-      clientName: 'Ananya Sharma',
-      clientPhone: '+91 98334 55667',
-      service: 'Hydra-Oxygen Glow Facial',
-      stylist: 'Priya N.',
-      station: 'Spa Room 1',
-      time: '12:30 PM',
-      price: 2800,
-      status: 'confirmed',
-      isVip: true
-    },
-    {
-      id: 'appt_4',
-      clientName: 'Vikram Malhotra',
-      clientPhone: '+91 98920 44556',
-      service: 'Precision Hair Cut & Style',
-      stylist: 'Rahul M.',
-      station: 'Station 1',
-      time: '10:00 AM',
-      price: 650,
-      status: 'completed',
-      isVip: false
-    }
-  ]);
+  // Live Salon Operations Cockpit State (demo seed items gated strictly behind tharo-demo)
+  const [stationQueue, setStationQueue] = useState(() =>
+    tenant?.slug === 'tharo-demo'
+      ? [
+          {
+            id: 'appt_1',
+            clientName: 'Kavita Sundaram',
+            clientPhone: '+91 98201 11223',
+            service: 'French Balayage & Hair Spa',
+            stylist: 'Simran K.',
+            station: 'Station 2',
+            time: '11:30 AM',
+            price: 4500,
+            status: 'in_chair',
+            isVip: true
+          },
+          {
+            id: 'appt_2',
+            clientName: 'Rohan Deshmukh',
+            clientPhone: '+91 98192 33445',
+            service: 'Beard Sculpt & Charcoal Steam',
+            stylist: 'Rahul M.',
+            station: 'Station 1',
+            time: '12:00 PM',
+            price: 850,
+            status: 'checked_in',
+            isVip: false
+          },
+          {
+            id: 'appt_3',
+            clientName: 'Ananya Sharma',
+            clientPhone: '+91 98334 55667',
+            service: 'Hydra-Oxygen Glow Facial',
+            stylist: 'Priya N.',
+            station: 'Spa Room 1',
+            time: '12:30 PM',
+            price: 2800,
+            status: 'confirmed',
+            isVip: true
+          },
+          {
+            id: 'appt_4',
+            clientName: 'Vikram Malhotra',
+            clientPhone: '+91 98920 44556',
+            service: 'Precision Hair Cut & Style',
+            stylist: 'Rahul M.',
+            station: 'Station 1',
+            time: '10:00 AM',
+            price: 650,
+            status: 'completed',
+            isVip: false
+          }
+        ]
+      : []
+  );
 
-  const [stylists] = useState([
-    { id: 'sty_1', name: 'Rahul M.', role: 'Senior Stylist', station: 'Station 1', status: 'in_chair', rating: 4.9, completedToday: 4, revenue: '₹3,400' },
-    { id: 'sty_2', name: 'Simran K.', role: 'Color Specialist', station: 'Station 2', status: 'in_chair', rating: 4.95, completedToday: 3, revenue: '₹6,800' },
-    { id: 'sty_3', name: 'Priya N.', role: 'Skin Aesthetician', station: 'Spa Room 1', status: 'available', rating: 4.9, completedToday: 2, revenue: '₹4,500' },
-    { id: 'sty_4', name: 'Arjun P.', role: 'Stylist & Grooming', station: 'Station 3', status: 'available', rating: 4.8, completedToday: 3, revenue: '₹2,100' },
-    { id: 'sty_5', name: 'Meera T.', role: 'Keratin & Blowout', station: 'Station 4', status: 'break', rating: 4.85, completedToday: 2, revenue: '₹1,650' }
-  ]);
+  const [stylists] = useState(() =>
+    tenant?.slug === 'tharo-demo'
+      ? [
+          { id: 'sty_1', name: 'Rahul M.', role: 'Senior Stylist', station: 'Station 1', status: 'in_chair', rating: 4.9, completedToday: 4, revenue: '₹3,400' },
+          { id: 'sty_2', name: 'Simran K.', role: 'Color Specialist', station: 'Station 2', status: 'in_chair', rating: 4.95, completedToday: 3, revenue: '₹6,800' },
+          { id: 'sty_3', name: 'Priya N.', role: 'Skin Aesthetician', station: 'Spa Room 1', status: 'available', rating: 4.9, completedToday: 2, revenue: '₹4,500' },
+          { id: 'sty_4', name: 'Arjun P.', role: 'Stylist & Grooming', station: 'Station 3', status: 'available', rating: 4.8, completedToday: 3, revenue: '₹2,100' },
+          { id: 'sty_5', name: 'Meera T.', role: 'Keratin & Blowout', station: 'Station 4', status: 'break', rating: 4.85, completedToday: 2, revenue: '₹1,650' }
+        ]
+      : []
+  );
+
+  const [hubActionError, setHubActionError] = useState<string | null>(null);
 
   const handleUpdateApptStatus = async (id: string, newStatus: string) => {
-    setStationQueue(prev => prev.map(item => (item.id === id ? { ...item, status: newStatus } : item)));
+    const normalizedStatus = newStatus.toLowerCase();
+    const prevQueue = stationQueue;
+    const prevWidgets = liveSalonWidgets;
+
+    setHubActionError(null);
+    setStationQueue(prev => prev.map(item => (item.id === id ? { ...item, status: normalizedStatus } : item)));
     setLiveSalonWidgets(prev => {
       if (!prev?.salon_live_floor_queue) return prev;
       const items = (prev.salon_live_floor_queue.items as Array<Record<string, unknown>> | undefined) || [];
@@ -583,31 +607,23 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
         ...prev,
         salon_live_floor_queue: {
           ...prev.salon_live_floor_queue,
-          items: items.map(it => (it.id === id ? { ...it, status: newStatus } : it)),
+          items: items.map(it => (it.id === id ? { ...it, status: normalizedStatus } : it)),
         },
       };
     });
 
-    const statusMap: Record<string, string> = {
-      confirmed: 'Confirmed',
-      checked_in: 'Checked_In',
-      in_chair: 'In_Chair',
-      completed: 'Completed',
-      cancelled: 'Cancelled',
-      no_show: 'No_Show',
-    };
-    const apiStatus = statusMap[newStatus.toLowerCase()] || newStatus;
-
-    // Persist real Mongo ObjectIds to backend
+    // Persist real Mongo ObjectIds to backend with lowercase canonical statuses
     if (/^[0-9a-fA-F]{24}$/.test(id)) {
       try {
         await apiClient(`/api/salon/appointments/${id}/status`, {
           method: 'PATCH',
-          body: JSON.stringify({ status: apiStatus }),
+          body: JSON.stringify({ status: normalizedStatus }),
         });
         window.dispatchEvent(new CustomEvent('salon-data-updated'));
-      } catch (err) {
-        console.warn('Could not persist dashboard appointment status:', err);
+      } catch (err: unknown) {
+        setStationQueue(prevQueue);
+        setLiveSalonWidgets(prevWidgets);
+        setHubActionError(err instanceof Error ? err.message : 'Failed to update appointment status');
       }
     }
   };
@@ -623,6 +639,9 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
   }>>([]);
 
   const handleSeatWaitlistClient = async (item: typeof activeWaitlist[0]) => {
+    const prevWaitlist = activeWaitlist;
+    const prevWidgets = liveSalonWidgets;
+    setHubActionError(null);
     setActiveWaitlist(prev => prev.filter(w => w.id !== item.id));
     setLiveSalonWidgets(prev => {
       if (!prev?.salon_walkin_waitlist) return prev;
@@ -641,9 +660,6 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
 
     if (/^[0-9a-fA-F]{24}$/.test(item.id)) {
       try {
-        const now = new Date();
-        const hh = String(now.getHours()).padStart(2, '0');
-        const mm = String(now.getMinutes()).padStart(2, '0');
         const apptRes = await apiClient<{ success: boolean; appointment?: { _id: string } }>(
           '/api/salon/appointments',
           {
@@ -653,9 +669,8 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
               clientPhone: item.clientPhone,
               serviceName: item.service,
               stylistName: item.stylist.includes('(') ? item.stylist.split('(')[0].trim() : item.stylist,
-              appointmentDate: localTodayIso,
-              startTime: `${hh}:${mm}`,
-              status: 'In_Chair',
+              scheduledTime: new Date().toISOString(),
+              status: 'in_chair',
               notes: 'Seated from live lobby waitlist',
             }),
           }
@@ -668,8 +683,10 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
           }),
         });
         window.dispatchEvent(new CustomEvent('salon-data-updated'));
-      } catch (err) {
-        console.warn('Could not seat waitlist client via API:', err);
+      } catch (err: unknown) {
+        setActiveWaitlist(prevWaitlist);
+        setLiveSalonWidgets(prevWidgets);
+        setHubActionError(err instanceof Error ? err.message : 'Could not seat waitlist client');
       }
     }
   };
@@ -814,14 +831,17 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
         }),
       });
       if (trimmedReview) setGoogleReviewUrl(trimmedReview);
-      setSyncSuccessMsg('Google Business Profile saved and synced');
+      setSyncSuccessMsg({ text: 'Google Business Profile saved and synced', isError: false });
       window.dispatchEvent(new CustomEvent('salon-data-updated'));
       setTimeout(() => {
         setSyncSuccessMsg(null);
         setIsGoogleConfigOpen(false);
       }, 1100);
-    } catch (err: any) {
-      setSyncSuccessMsg(err?.message || 'Could not save Google profile');
+    } catch (err: unknown) {
+      setSyncSuccessMsg({
+        text: err instanceof Error ? err.message : 'Could not save Google profile',
+        isError: true,
+      });
     } finally {
       setIsSyncing(false);
     }
@@ -977,7 +997,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
     activeDemoSize,
   ]);
 
-  const isDemoTenant = tenant?.id === 'tharo-demo';
+  const isDemoTenant = tenant?.slug === 'tharo-demo';
   const canAccessSalonReports =
     isSuperAdmin ||
     resolvedIdentity.roleScope === 'super_admin' ||
@@ -1678,10 +1698,36 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
 
                   {/* Modal Body */}
                   <div className="p-4 space-y-4 overflow-y-auto overscroll-contain scrollbar-none flex-1">
+                    {hubActionError && (
+                      <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200 text-xs font-semibold flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
+                          <span className="truncate">{hubActionError}</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setHubActionError(null)}
+                          className="text-rose-500 hover:text-rose-700 cursor-pointer shrink-0"
+                          aria-label="Dismiss error"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    )}
                     {syncSuccessMsg && (
-                      <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 text-xs font-semibold flex items-center gap-2 animate-in fade-in">
-                        <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                        <span>{syncSuccessMsg}</span>
+                      <div
+                        className={`p-3 rounded-xl border text-xs font-semibold flex items-center gap-2 animate-in fade-in ${
+                          syncSuccessMsg.isError
+                            ? 'bg-rose-50 dark:bg-rose-950/60 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200'
+                            : 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
+                        }`}
+                      >
+                        {syncSuccessMsg.isError ? (
+                          <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
+                        ) : (
+                          <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                        )}
+                        <span>{syncSuccessMsg.text}</span>
                       </div>
                     )}
 
@@ -1703,8 +1749,15 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
                           onChange={(e) => {
                             const val = e.target.value;
                             setGoogleMapsUrl(val);
+                            if (syncSuccessMsg?.isError) setSyncSuccessMsg(null);
+                            if (googleAutoFetchTimerRef.current !== null) {
+                              window.clearTimeout(googleAutoFetchTimerRef.current);
+                              googleAutoFetchTimerRef.current = null;
+                            }
                             if (val.trim().length > 15) {
-                              handleAutoFetchGoogleData(val);
+                              googleAutoFetchTimerRef.current = window.setTimeout(() => {
+                                void handleAutoFetchGoogleData(val);
+                              }, 500);
                             }
                           }}
                           placeholder="Paste link here (e.g. https://maps.app.goo.gl/... or https://g.page/r/...)"
@@ -1927,7 +1980,14 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
               tenant={tenant}
               isDarkMode={isDarkMode}
               showKpiWidgets={showKpiWidgets}
-              onNavigateToPOS={() => onSubTabChange?.('pos')}
+              onNavigateToPOS={(packageId?: string) => {
+                if (packageId) {
+                  try {
+                    sessionStorage.setItem('tharo_salon_pos_preselect_package', packageId);
+                  } catch { }
+                }
+                onSubTabChange?.('pos');
+              }}
               onNavigateToChats={onNavigateToChats}
             />
           )}
@@ -1980,7 +2040,14 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
               tenant={tenant}
               isDarkMode={isDarkMode}
               showKpiWidgets={showKpiWidgets}
-              onNavigateToPOS={() => onSubTabChange?.('pos')}
+              onNavigateToPOS={(packageId?: string) => {
+                if (packageId) {
+                  try {
+                    sessionStorage.setItem('tharo_salon_pos_preselect_package', packageId);
+                  } catch { }
+                }
+                onSubTabChange?.('pos');
+              }}
               onNavigateToChats={onNavigateToChats}
             />
           )}

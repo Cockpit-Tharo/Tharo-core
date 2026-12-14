@@ -97,7 +97,7 @@ export const SalonPublicFormPage: React.FC = () => {
   const [clientPhone, setClientPhone] = useState('+91 ');
   const [clientEmail, setClientEmail] = useState('');
   const [patchTestDate, setPatchTestDate] = useState(
-    () => new Date().toISOString().split('T')[0]
+    () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date())
   );
   const [answers, setAnswers] = useState<Record<string, string | boolean>>({});
   const [signatureData, setSignatureData] = useState('');
@@ -247,12 +247,16 @@ export const SalonPublicFormPage: React.FC = () => {
     setErrorMsg(null);
 
     try {
-      const qs = tokenParam ? `?token=${encodeURIComponent(tokenParam)}` : '';
-      const res = await fetch(`/api/salon/public/forms/${encodeURIComponent(targetId)}/submit${qs}`, {
+      const qsParams = new URLSearchParams();
+      if (tenantSlug) qsParams.set('tenant', tenantSlug);
+      if (tokenParam) qsParams.set('token', tokenParam);
+      const qsStr = qsParams.toString();
+      const res = await fetch(`/api/salon/public/forms/${encodeURIComponent(targetId)}/submit${qsStr ? `?${qsStr}` : ''}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           ...(tokenParam ? { token: tokenParam } : {}),
+          ...(tenantSlug ? { tenant: tenantSlug, tenantSlug } : {}),
           clientName: clientName.trim(),
           clientPhone: clientPhone.trim(),
           clientEmail: clientEmail.trim() || undefined,
@@ -399,7 +403,16 @@ export const SalonPublicFormPage: React.FC = () => {
     );
   }
 
-  const flaggedCount = fields.filter((f) => f.isAllergyTrigger && answers[f.id] === true).length;
+  const flaggedCount = fields.filter((f) => {
+    if (!f.isAllergyTrigger) return false;
+    const val = answers[f.id];
+    return (
+      val === true ||
+      (typeof val === 'string' &&
+        val.trim() !== '' &&
+        !/^(no|none|nil|n\/a|na|false|negative)$/i.test(val.trim()))
+    );
+  }).length;
 
   return (
     <div className="public-scroll-page min-h-[100dvh] bg-slate-50 pt-[max(1rem,env(safe-area-inset-top))] pb-[calc(max(1.25rem,env(safe-area-inset-bottom))+var(--keyboard-inset,0px))] pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] sm:py-6 sm:px-6">
@@ -493,11 +506,20 @@ export const SalonPublicFormPage: React.FC = () => {
             )}
 
             <div className="space-y-3 pt-1">
-              {fields.map((field) => (
+              {fields.map((field) => {
+                const fVal = answers[field.id];
+                const isFieldFlagged = Boolean(
+                  field.isAllergyTrigger &&
+                    (fVal === true ||
+                      (typeof fVal === 'string' &&
+                        fVal.trim() !== '' &&
+                        !/^(no|none|nil|n\/a|na|false|negative)$/i.test(fVal.trim())))
+                );
+                return (
                 <div
                   key={field.id}
                   className={`p-3.5 rounded-xl border space-y-2 transition ${
-                    field.isAllergyTrigger && answers[field.id] === true
+                    isFieldFlagged
                       ? 'border-rose-200 bg-rose-50/60'
                       : 'border-slate-200/80 bg-slate-50/70'
                   }`}
@@ -617,7 +639,8 @@ export const SalonPublicFormPage: React.FC = () => {
                     />
                   )}
                 </div>
-              ))}
+              );
+              })}
             </div>
 
             <div className="min-w-0">

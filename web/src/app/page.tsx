@@ -53,8 +53,7 @@ import { ClientResolutionAlertBanner } from '@/components/notifications/ClientRe
 import { useMobileKeyboardViewport } from '@/hooks/useMobileKeyboardViewport';
 import { BranchProvider, useBranch, DemoDatasetSize } from '@/context/BranchContext';
 import { UpgradePlanModal } from '@/components/profile/UpgradePlanModal';
-import { EditWidgetsModal } from '@/components/widgets/EditWidgetsModal';
-import { useDashboardWidgets } from '@/hooks/useDashboardWidgets';
+import { ConnectedEditWidgetsModal } from '@/components/widgets/EditWidgetsModal';
 import { MobilePullToRefresh } from '@/components/layout/MobilePullToRefresh';
 import { MobileProfileView } from '@/components/layout/MobileProfileView';
 import { getVerticalConfig } from '@/config/verticals';
@@ -182,14 +181,6 @@ function HomeContent() {
     window.addEventListener('tharo:open-edit-widgets', handleOpenEditWidgets);
     return () => window.removeEventListener('tharo:open-edit-widgets', handleOpenEditWidgets);
   }, []);
-
-  // Modular Widget Engine State
-  const widgetEngine = useDashboardWidgets({
-    vertical: activeVertical,
-    isSuperAdmin,
-    branchId: currentBranch?.id,
-    isMultiBranch: isMultiBranch
-  });
 
   // Native back navigation handling (Android back gesture & browser back button)
   useEffect(() => {
@@ -2031,11 +2022,25 @@ function HomeContent() {
             });
             return;
           }
+          if (activeVertical === 'salon') {
+            notificationManager.pushNotification({
+              type: 'message',
+              sourceApp: 'salon',
+              title: 'New Salon WhatsApp Message',
+              body: 'Ananya Rao: "Can we schedule my Keratin & Scalp Spa appointment for tomorrow at 4:30 PM?"',
+              customerName: 'Ananya Rao',
+              phone: '+919876543211',
+              actionTab: 'salon',
+              actionSubTab: 'schedule',
+              priority: 'high'
+            });
+            return;
+          }
           notificationManager.pushNotification({
             type: 'message',
             title: 'New WhatsApp Message',
-            body: 'Dr. Priya Mehta: "Can we schedule the dental consultation for tomorrow at 4:30 PM?"',
-            customerName: 'Dr. Priya Mehta',
+            body: 'Riya Kapoor: "Can we schedule my consultation for tomorrow at 4:30 PM?"',
+            customerName: 'Riya Kapoor',
             phone: '+919876543211',
             priority: 'high'
           });
@@ -2088,26 +2093,18 @@ function HomeContent() {
         }}
       />
 
-      <EditWidgetsModal
-        isOpen={isEditWidgetsOpen}
-        onClose={() => setIsEditWidgetsOpen(false)}
-        vertical={activeVertical}
-        activeWidgets={widgetEngine.widgets}
-        telemetry={widgetEngine.telemetry}
-        onAddWidget={widgetEngine.addWidget}
-        onRemoveWidget={widgetEngine.removeWidget}
-        onSetWidgetSize={widgetEngine.setWidgetSize}
-        onAddToStack={widgetEngine.addToStack}
-        onRemoveFromStack={widgetEngine.removeFromStack}
-        onMoveRenderUnit={widgetEngine.moveRenderUnit}
-        onApplySmartStackPreset={widgetEngine.applySmartStackPreset}
-        onApplyLayoutPreset={widgetEngine.applyLayoutPreset}
-        onResetDefaults={widgetEngine.resetToDefaults}
-        isSuperAdmin={isSuperAdmin}
-        isMultiBranch={isMultiBranch}
-        onOpenUpgradeModal={openUpgradeModal}
-        isDarkMode={isDarkMode}
-      />
+      {isEditWidgetsOpen && (
+        <ConnectedEditWidgetsModal
+          isOpen={isEditWidgetsOpen}
+          onClose={() => setIsEditWidgetsOpen(false)}
+          vertical={activeVertical}
+          branchId={currentBranch?.id}
+          isSuperAdmin={isSuperAdmin}
+          isMultiBranch={isMultiBranch}
+          onOpenUpgradeModal={openUpgradeModal}
+          isDarkMode={isDarkMode}
+        />
+      )}
 
       <UtilitySidePanels
         activePanel={activeUtilityPanel}

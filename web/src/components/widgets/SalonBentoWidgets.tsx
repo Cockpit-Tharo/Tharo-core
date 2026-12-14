@@ -1477,6 +1477,12 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
     const waiting = Number(d.currentlyWaiting || 0);
     const breaches = Number(d.slaBreachCount || 0);
     const dotBuckets: DotBucketDatum[] = Array.isArray(d.dotBuckets) ? d.dotBuckets : [];
+    const activePeakBucket = dotBuckets.find((b) => b.isPeak && b.count > 0);
+    const peakSlotLabel = activePeakBucket
+      ? `${activePeakBucket.label} (${activePeakBucket.count})`
+      : typeof d.peakSlotLabel === 'string' && d.peakSlotLabel.trim() && d.peakSlotLabel !== 'Peak'
+      ? String(d.peakSlotLabel)
+      : 'None';
     const isSlaBreach = breaches > 0 || mins > 15;
     const activeTone: SalonChartTone = isSlaBreach ? 'coral' : mins > 0 ? 'amber' : 'emerald';
 
@@ -1525,7 +1531,7 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
               </div>
             </div>
             <div className="flex items-center gap-2 text-[10px] tabular-nums text-[#6B7280] dark:text-zinc-400">
-              <span>Peak: <strong className="text-[#141514] dark:text-white">{String(d.peakSlotLabel || '3 PM')}</strong></span>
+              <span>Peak: <strong className="text-[#141514] dark:text-white">{peakSlotLabel}</strong></span>
               <span className="opacity-35">·</span>
               <span>vs prev <strong className="text-[#141514] dark:text-white">{String(d.vsPrevDelta || '+0')}</strong></span>
             </div>
@@ -1536,7 +1542,7 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
               buckets={dotBuckets}
               tone="amber"
               slaBreach={isSlaBreach}
-              peakBadge={`Peak: ${String(d.peakSlotLabel || '3 PM')}`}
+              peakBadge={`Peak: ${peakSlotLabel}`}
               isDarkMode={isDarkMode}
             />
           </div>
@@ -3316,21 +3322,31 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
   // ───────────────────────────────────────────────────────────────────────────
   const outlets: Array<{ name: string; bookings?: number; occupancy?: string; revenue?: number }> =
     Array.isArray(d.outlets) ? d.outlets : [];
-  const outletItems: HorizontalRankedItem[] = outlets.slice(0, 5).map((o, idx) => ({
-    id: `${o.name}-${idx}`,
-    label: o.name,
-    sublabel: `${o.bookings || 0} bookings · ${o.occupancy || '0%'} occ`,
-    initials: getInitials(o.name),
-    value: Number(o.revenue || 0),
-    valueText: fmtCompactInr(Number(o.revenue || 0)),
-    tone: idx === 0 ? 'charcoal' : idx === 1 ? 'mint' : 'lavender'
-  }));
+  const outletCountNum = Number(d.outletCount || outlets.length || 1);
+  const outletItems: HorizontalRankedItem[] = outlets.slice(0, 5).map((o, idx) => {
+    const bCount = Number(o.bookings || 0);
+    return {
+      id: `${o.name}-${idx}`,
+      label: o.name,
+      sublabel: `${bCount} ${bCount === 1 ? 'booking' : 'bookings'} · ${o.occupancy || '0%'} occ`,
+      initials: getInitials(o.name),
+      value: Number(o.revenue || 0),
+      valueText: fmtCompactInr(Number(o.revenue || 0)),
+      tone: idx === 0 ? 'charcoal' : idx === 1 ? 'mint' : 'lavender'
+    };
+  });
 
   return (
     <div className="relative z-10 h-full w-full flex flex-col justify-between min-w-0 gap-2">
       <BentoHeader
         title="Multi-Branch Yield Benchmark"
-        right={<DeltaChip text={`${outlets.length || 1} outlets`} dotTone="charcoal" isDarkMode={isDarkMode} />}
+        right={
+          <DeltaChip
+            text={`${outletCountNum} ${outletCountNum === 1 ? 'outlet' : 'outlets'}`}
+            dotTone="charcoal"
+            isDarkMode={isDarkMode}
+          />
+        }
       />
       <HorizontalRankedBars
         items={outletItems}

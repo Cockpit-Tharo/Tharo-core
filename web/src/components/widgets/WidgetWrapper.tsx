@@ -285,18 +285,21 @@ export const WidgetWrapper: React.FC<WidgetWrapperProps> = ({
     ) {
       return;
     }
+    let dispatchedHandled = false;
     if (typeof window !== 'undefined') {
-      window.dispatchEvent(
-        new CustomEvent('tharo:widget-drilldown', {
-          detail: {
-            vertical: definition.vertical,
-            widgetId: definition.id,
-            targetSubTab: definition.targetSubTab,
-          },
-        })
-      );
+      const drillEvent = new CustomEvent('tharo:widget-drilldown', {
+        cancelable: true,
+        detail: {
+          vertical: definition.vertical,
+          widgetId: definition.id,
+          targetSubTab: definition.targetSubTab,
+        },
+      });
+      dispatchedHandled = !window.dispatchEvent(drillEvent);
     }
-    onNavigateSubTab?.(definition.targetSubTab!);
+    if (!dispatchedHandled) {
+      onNavigateSubTab?.(definition.targetSubTab!);
+    }
   };
 
   return (

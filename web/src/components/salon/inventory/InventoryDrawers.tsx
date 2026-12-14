@@ -5123,6 +5123,9 @@ export const SupplierInspectorDrawer: React.FC<SupplierInspectorDrawerProps> = (
   ordersCount,
   totalOrderSpend,
   onClose,
+  onCreatePo,
+  onEdit,
+  onDelete,
 }) => {
   const paymentTermsLabel = supplier.paymentTerms
     .replace('_', ' ')
@@ -5217,6 +5220,43 @@ export const SupplierInspectorDrawer: React.FC<SupplierInspectorDrawerProps> = (
           />
         </SalonInspectorOverviewCard>
       </div>
+
+      {(onCreatePo || onEdit || onDelete) && (
+        <div className="shrink-0 px-4 py-3 flex flex-wrap items-center justify-end gap-2 !bg-transparent !border-t-0">
+          {onDelete && (
+            <RoleGuard allowed={['TENANT_ADMIN', 'SUPER_ADMIN']}>
+              <button
+                type="button"
+                onClick={(e) => onDelete(supplier, e.currentTarget)}
+                className="min-h-[44px] lg:min-h-[34px] px-3 rounded-xl border border-rose-200 dark:border-rose-500/30 bg-rose-50/70 dark:bg-rose-500/10 text-rose-600 dark:text-rose-300 text-xs font-semibold inline-flex items-center justify-center gap-1.5 hover:bg-rose-100/80 dark:hover:bg-rose-500/20 transition cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Delete</span>
+              </button>
+            </RoleGuard>
+          )}
+          {onEdit && (
+            <button
+              type="button"
+              onClick={() => onEdit(supplier)}
+              className="min-h-[44px] lg:min-h-[34px] px-3 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/85 dark:bg-white/[0.08] text-slate-800 dark:text-zinc-100 text-xs font-semibold inline-flex items-center justify-center gap-1.5 hover:bg-white dark:hover:bg-white/[0.12] transition cursor-pointer"
+            >
+              <Edit2 className="w-3.5 h-3.5" />
+              <span>Edit</span>
+            </button>
+          )}
+          {onCreatePo && (
+            <button
+              type="button"
+              onClick={() => onCreatePo(supplier)}
+              className="flex-1 min-h-[44px] lg:min-h-[34px] px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 shadow-2xs transition cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>New PO</span>
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 };
@@ -5376,6 +5416,7 @@ export const ServiceRecipeInspectorDrawer: React.FC<ServiceRecipeInspectorDrawer
   recipe,
   products,
   onClose,
+  onEditRecipe,
 }) => {
   const consumables = useMemo(() => recipe.consumables || [], [recipe.consumables]);
   const consumablesBodyRef = useRef<HTMLDivElement>(null);
@@ -5530,6 +5571,19 @@ export const ServiceRecipeInspectorDrawer: React.FC<ServiceRecipeInspectorDrawer
           )}
         </SalonInspectorOverviewCard>
       </div>
+
+      {onEditRecipe && (
+        <div className="shrink-0 px-4 py-3 flex items-center justify-end gap-2 !bg-transparent !border-t-0">
+          <button
+            type="button"
+            onClick={() => onEditRecipe(recipe)}
+            className="w-full min-h-[44px] lg:min-h-[34px] px-4 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 shadow-2xs transition cursor-pointer"
+          >
+            <Edit2 className="w-3.5 h-3.5" />
+            <span>Edit Recipe Consumables</span>
+          </button>
+        </div>
+      )}
     </div>
   );
 };
@@ -5546,6 +5600,7 @@ interface AuditSessionInspectorDrawerProps {
 export const AuditSessionInspectorDrawer: React.FC<AuditSessionInspectorDrawerProps> = ({
   audit,
   onClose,
+  onOpenCountSheet,
 }) => {
   const statusMeta = getInventoryAuditStatusMeta(audit.status);
   const scopeLabel =
@@ -5624,6 +5679,19 @@ export const AuditSessionInspectorDrawer: React.FC<AuditSessionInspectorDrawerPr
           />
         </SalonInspectorOverviewCard>
       </div>
+
+      {onOpenCountSheet && (
+        <div className="shrink-0 px-4 py-3 flex items-center justify-end gap-2 !bg-transparent !border-t-0">
+          <button
+            type="button"
+            onClick={() => onOpenCountSheet(audit)}
+            className="w-full min-h-[44px] lg:min-h-[34px] px-4 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 shadow-2xs transition cursor-pointer"
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5" />
+            <span>Open Count Sheet</span>
+          </button>
+        </div>
+      )}
     </div>
   );
 };

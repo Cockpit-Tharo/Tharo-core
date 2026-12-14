@@ -28,7 +28,7 @@ interface ViewSubmissionModalProps {
   membershipTier?: MembershipTierValue;
   template?: SalonFormTemplate | null;
   onClose: () => void;
-  onStatusChange?: (updated: SalonFormSubmission) => void;
+  onStatusChange?: (updated: SalonFormSubmission, silent?: boolean) => void;
 }
 
 const formatCaptureDevice = (ua?: string): string => {
@@ -112,7 +112,7 @@ export const ViewSubmissionModal: React.FC<ViewSubmissionModalProps> = ({
             res.submission.status !== submission.status ||
             res.submission.signatureData !== submission.signatureData
           ) {
-            onStatusChangeRef.current?.(res.submission);
+            onStatusChangeRef.current?.(res.submission, true);
           }
         }
       })
@@ -395,7 +395,13 @@ export const ViewSubmissionModal: React.FC<ViewSubmissionModalProps> = ({
                   <div className="space-y-1.5">
                     {pagedAnswers.map(([key, val], idx) => {
                       const meta = fieldMetaMap.get(key);
-                      const isAllergyYes = Boolean(meta?.isAllergyTrigger && val === true);
+                      const isAllergyYes = Boolean(
+                        meta?.isAllergyTrigger &&
+                          (val === true ||
+                            (typeof val === 'string' &&
+                              val.trim() !== '' &&
+                              !/^(no|none|nil|n\/a|na|false|negative)$/i.test(val.trim())))
+                      );
                       const questionNumber = declStart + idx + 1;
                       return (
                         <div
