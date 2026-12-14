@@ -1,8 +1,9 @@
 import mongoose, { Schema, Document } from 'mongoose';
+import { tenantQueryPlugin } from '../auth/tenantQueryPlugin';
 
 export type BroadcastGroupType = 'static' | 'dynamic';
 export type DynamicRuleMatch = 'all' | 'any';
-export type DynamicRuleOperator = 'equals' | 'contains' | 'in' | 'exists';
+export type DynamicRuleOperator = 'equals' | 'not_equals' | 'contains' | 'in' | 'exists' | 'gt' | 'lt';
 
 export interface IDynamicRuleCondition {
   field: string;
@@ -32,7 +33,7 @@ const DynamicRuleConditionSchema = new Schema<IDynamicRuleCondition>(
     field: { type: String, required: true, trim: true },
     operator: {
       type: String,
-      enum: ['equals', 'contains', 'in', 'exists'],
+      enum: ['equals', 'not_equals', 'contains', 'in', 'exists', 'gt', 'lt'],
       required: true,
     },
     value: { type: Schema.Types.Mixed },
@@ -72,6 +73,7 @@ const BroadcastGroupSchema = new Schema<IBroadcastGroup>(
 
 BroadcastGroupSchema.index({ tenantId: 1, createdAt: -1 });
 BroadcastGroupSchema.index({ tenantId: 1, name: 1 });
+BroadcastGroupSchema.plugin(tenantQueryPlugin);
 
 export default (mongoose.models.BroadcastGroup as mongoose.Model<IBroadcastGroup>) ||
   mongoose.model<IBroadcastGroup>('BroadcastGroup', BroadcastGroupSchema);

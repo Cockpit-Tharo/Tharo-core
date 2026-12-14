@@ -24,6 +24,11 @@ import { triggerWorkflowsForEvent } from '../automation/workflowEngine';
 import RealEstateLead from '../../models/real_estate/RealEstateLead';
 import { syncCustomerToDeveloperDatabase } from '../real_estate/developerClientSyncService';
 import {
+  syncCustomerToSalonClient,
+  mergeSalonClientsForCustomerMerge,
+  isSalonCustomerSyncTenant,
+} from '../salon/salonCustomerSyncService';
+import {
   buildCustomerOperationalAnalyticsMap,
   formatInrCurrency,
 } from './customerAnalyticsEnricher';
@@ -43,6 +48,37 @@ import {
   polishAgentDraft,
   PolishTone,
 } from '../ai/aiCopilotService';
+
+/**
+ * Neutralizes Excel/Google Sheets CSV formula injection (=, +, -, @, tab, CR).
+ */
+function sanitizeCsvCell(value: unknown): string {
+  if (value === null || value === undefined) return '';
+  const str = String(value);
+  if (/^[=+\-@\t\r]/.test(str)) {
+    return `'${str}`;
+  }
+  return str;
+}
+
+function sanitizeCsvRecord<T extends Record<string, any>>(row: T): Record<string, any> {
+  const out: Record<string, any> = {};
+  for (const [k, v] of Object.entries(row)) {
+    out[k] = typeof v === 'number' || typeof v === 'boolean' ? v : sanitizeCsvCell(v);
+  }
+  return out;
+}
+
+function isMaskedPhoneProbeQuery(rawSearch: string, user?: { role?: string; maskPhoneNumbers?: boolean } | null): boolean {
+  if (!user || isAdminRole(user.role) || !user.maskPhoneNumbers) return false;
+  const trimmed = rawSearch.trim();
+  if (!trimmed) return false;
+  const digitsCount = trimmed.replace(/\D/g, '').length;
+  // Reject numeric/phone-pattern searches or regex metacharacter probes when phone masking is enabled
+  if (digitsCount >= 2 && !/[a-zA-Z]/.test(trimmed)) return true;
+  if (/[*+?^${}()|[\]\\]/.test(trimmed) && digitsCount >= 1) return true;
+  return false;
+}
 import { CreditExhaustedError } from '../wallet/walletService';
 import { dispatchOutboundWebhook } from '../webhook/outboundWebhookService';
 import { getRedisClient } from '../resilience/redisClient';
@@ -498,22 +534,32 @@ async function applyVerticalCustomerFilter(req: Request, query: Record<string, a
   const rawVert = req.query.vertical ?? req.headers['x-active-vertical'];
   if (typeof rawVert !== 'string' || !rawVert.trim() || rawVert.trim() === 'all') return;
   const v = rawVert.trim().toLowerCase();
-  if (v === 'salon' || v === 'developer_os' || v === 'broker_os') {
+  if (v === 'developer_os' || v === 'broker_os') {
     query['customFields.vertical'] = v;
-  } else if (v === 'dental') {
+  } else if (v === 'salon' || v === 'dental') {
     query.$and = [
       ...(Array.isArray(query.$and) ? query.$and : []),
-      { $or: [{ 'customFields.vertical': 'dental' }, { 'customFields.vertical': { $exists: false } }] }
+      {
+        $or: [
+          { 'customFields.vertical': v },
+          { 'customFields.vertical': { $exists: false } },
+          { 'customFields.vertical': null },
+        ],
+      },
     ];
   }
 }
 
 async function listTenantTagCounts(tenantObjectId: mongoose.Types.ObjectId, vertical?: string) {
   const matchStage: Record<string, any> = { tenantId: tenantObjectId, isDeleted: { $ne: true } };
-  if (vertical === 'salon' || vertical === 'developer_os' || vertical === 'broker_os') {
+  if (vertical === 'developer_os' || vertical === 'broker_os') {
     matchStage['customFields.vertical'] = vertical;
-  } else if (vertical === 'dental') {
-    matchStage.$or = [{ 'customFields.vertical': 'dental' }, { 'customFields.vertical': { $exists: false } }];
+  } else if (vertical === 'salon' || vertical === 'dental') {
+    matchStage.$or = [
+      { 'customFields.vertical': vertical },
+      { 'customFields.vertical': { $exists: false } },
+      { 'customFields.vertical': null },
+    ];
   }
   const tagsAgg = await Customer.aggregate([
     { $match: matchStage },
@@ -621,8 +667,18 @@ router.get('/', async (req: Request, res: Response) => {
     const tenantObjId = new mongoose.Types.ObjectId(tenantId);
 
     if (typeof req.query.search === 'string' && req.query.search.trim()) {
-      const searchRegex = new RegExp(escapeRegex(req.query.search.trim()), 'i');
-      const searchOr: any[] = [{ name: searchRegex }, { phone: searchRegex }];
+      const trimmedSearch = req.query.search.trim();
+      if (isMaskedPhoneProbeQuery(trimmedSearch, visCtx.user)) {
+        return res.status(403).json({
+          error: 'Partial or regex phone number search is disabled while phone masking is active.',
+          code: 'PHONE_SEARCH_MASKED',
+        });
+      }
+      const searchRegex = new RegExp(escapeRegex(trimmedSearch), 'i');
+      const allowPhoneSearch = !visCtx.user?.maskPhoneNumbers || isAdminRole(visCtx.user?.role);
+      const searchOr: any[] = allowPhoneSearch
+        ? [{ name: searchRegex }, { phone: searchRegex }]
+        : [{ name: searchRegex }];
       if (req.query.searchMessages === 'true') {
         const msgCustomerAgg = await Message.aggregate([
           {
@@ -831,6 +887,11 @@ router.post('/', async (req: Request, res: Response) => {
       req.headers['x-active-vertical'] ?? req.body?.vertical ?? req.query?.vertical
     );
     const isReClientsOs = activeVertical === 'developer_os' || activeVertical === 'broker_os';
+    const isSalonOs = await isSalonCustomerSyncTenant(tenantId, activeVertical);
+    const activeBranchId =
+      typeof req.headers['x-branch-id'] === 'string' && req.headers['x-branch-id'].trim()
+        ? req.headers['x-branch-id'].trim()
+        : 'main';
     const reClientsVert: 'developer_os' | 'broker_os' =
       activeVertical === 'broker_os' ? 'broker_os' : 'developer_os';
 
@@ -853,6 +914,8 @@ router.post('/', async (req: Request, res: Response) => {
             vertical: reClientsVert
           }).catch(() => null);
           await broadcastRealtimeEvent(tenantId, 'clients:updated', { action: 'contact_restored' });
+        } else if (isSalonOs) {
+          await syncCustomerToSalonClient(existing, { branchId: activeBranchId }).catch(() => null);
         }
         await broadcastRealtimeEvent(tenantId, 'customer:updated', { customerId: existing._id, customer: existing });
         return res.status(200).json({ message: 'Contact restored.', customer: existing });
@@ -886,6 +949,8 @@ router.post('/', async (req: Request, res: Response) => {
         vertical: reClientsVert
       }).catch(() => null);
       await broadcastRealtimeEvent(tenantId, 'clients:updated', { action: 'contact_created' });
+    } else if (isSalonOs) {
+      await syncCustomerToSalonClient(customer, { branchId: activeBranchId }).catch(() => null);
     }
 
     await broadcastRealtimeEvent(tenantId, 'customer:updated', { customerId: customer._id, customer });
@@ -1672,6 +1737,15 @@ router.post('/merge', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req: Re
     primary.customFields = customMap;
     await primary.save();
 
+    const mergeVertHint = req.headers['x-active-vertical'] ?? primary.customFields?.get('vertical');
+    const shouldSyncSalonMerge =
+      (await isSalonCustomerSyncTenant(tenantId, mergeVertHint)) ||
+      Boolean(primary.customFields?.get('salonClientId')) ||
+      secondaries.some((s) => Boolean(s.customFields?.get('salonClientId')));
+    if (shouldSyncSalonMerge) {
+      await mergeSalonClientsForCustomerMerge(tenantId, primary, secondaries).catch(() => null);
+    }
+
     const secObjectIds = secondaries.map((s) => s._id);
     const deletedAt = new Date();
     await Promise.all([
@@ -2164,12 +2238,24 @@ router.put('/:id', async (req: Request, res: Response) => {
       }
     }
 
+    const custVert = req.headers['x-active-vertical'] ?? customer.customFields?.get('vertical');
+    if (
+      customer.customFields?.get('salonClientId') ||
+      (await isSalonCustomerSyncTenant(tenantId, custVert))
+    ) {
+      await syncCustomerToSalonClient(customer, {
+        createIfMissing: Boolean(customer.customFields?.get('salonClientId')),
+      }).catch(() => null);
+    }
+
+    const maskedCustomer = applyCustomerPrivacyMask(customer, visCtx.user);
+
     await broadcastRealtimeEvent(tenantId, 'customer:updated', {
       customerId: customer._id,
       customer
     });
 
-    return res.status(200).json({ message: 'Customer updated successfully.', customer });
+    return res.status(200).json({ message: 'Customer updated successfully.', customer: maskedCustomer });
   } catch (err: any) {
     if (err?.code === 11000 || (typeof err?.message === 'string' && err.message.includes('E11000'))) {
       return res.status(409).json({
@@ -2456,7 +2542,7 @@ router.put('/:id/read-state', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT'
       success: true,
       unread,
       manualUnreadBy: updated?.manualUnreadBy || [],
-      customer: updated,
+      customer: updated ? applyCustomerPrivacyMask(updated, visCtx.user) : updated,
     });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
@@ -2739,6 +2825,10 @@ router.post('/:id/export-chats', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'AGE
     if (!customer) return res.status(404).json({ error: 'Customer not found.' });
 
     const visCtx = await resolveVisibilityContext(req, tenantId);
+    const isAdmin = req.user?.role === 'TENANT_ADMIN' || req.user?.role === 'SUPER_ADMIN';
+    if ((isAdmin && visCtx.user?.canExportCsv === false) || (!isAdmin && visCtx.user?.canExportCsv !== true)) {
+      return res.status(403).json({ error: 'Access denied: CSV export permission is disabled for your account.' });
+    }
     if (!canUserViewCustomer({ user: visCtx.user, tenant: visCtx.tenant, customer, podUserIds: visCtx.podUserIds })) {
       return res.status(403).json({ error: 'Access denied: conversation is outside your visibility scope.' });
     }
@@ -2756,22 +2846,24 @@ router.post('/:id/export-chats', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'AGE
       .sort({ createdAt: 1 })
       .lean();
 
-    const rows = messages.map((m: any) => ({
-      Timestamp: m.createdAt ? new Date(m.createdAt).toISOString() : '',
-      Direction: m.direction || '',
-      SenderType: m.senderType || '',
-      SenderName: m.senderName || '',
-      MessageType: m.messageType || 'text',
-      Status: m.status || '',
-      InternalNote: m.isInternalNote ? 'YES' : 'NO',
-      Content: m.content || '',
-      MediaUrl: m.mediaUrl || '',
-      WhatsAppMessageId: m.whatsappMessageId || '',
-    }));
+    const rows = messages.map((m: any) =>
+      sanitizeCsvRecord({
+        Timestamp: m.createdAt ? new Date(m.createdAt).toISOString() : '',
+        Direction: m.direction || '',
+        SenderType: m.senderType || '',
+        SenderName: m.senderName || '',
+        MessageType: m.messageType || 'text',
+        Status: m.status || '',
+        InternalNote: m.isInternalNote ? 'YES' : 'NO',
+        Content: m.content || '',
+        MediaUrl: m.mediaUrl || '',
+        WhatsAppMessageId: m.whatsappMessageId || '',
+      })
+    );
 
     const safeName = String(maskedCustomer.name || maskedCustomer.phone || 'chat').replace(/[^a-z0-9_-]+/gi, '_');
     const fileName = `${safeName}_chats_30d_${Date.now()}.csv`;
-    const csvContent = '\uFEFF' + csvStringify(rows, { header: true });
+    const csvContent = '\uFEFF' + csvStringify(rows.map(sanitizeCsvRecord), { header: true });
 
     if (String(req.query.format || req.body?.format || '').toLowerCase() === 'csv') {
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');
@@ -3121,7 +3213,11 @@ router.delete('/:id/messages/:messageId', requireRole('SUPER_ADMIN', 'TENANT_ADM
 
     await broadcastRealtimeEvent(tenantId, 'message:deleted', {
       customerId: req.params.id,
-      messageId: deleted._id
+      messageId: deleted._id,
+      assignedTo: customer.assignedTo,
+      collaborators: customer.collaborators,
+      lastChannelPhoneNumberId: customer.lastChannelPhoneNumberId,
+      chatQueue: customer.chatQueue,
     });
 
     return res.status(200).json({ success: true, messageId: deleted._id });
@@ -3131,7 +3227,7 @@ router.delete('/:id/messages/:messageId', requireRole('SUPER_ADMIN', 'TENANT_ADM
 });
 
 // ── 5d. POST /api/customers/:id/messages/:messageId/forward : Forward Message ─
-router.post('/:id/messages/:messageId/forward', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT'), async (req: Request, res: Response) => {
+router.post('/:id/messages/:messageId/forward', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'MANAGER', 'AGENT'), async (req: Request, res: Response) => {
   const tenantId = await getTenantId(req, res);
   if (!tenantId) {
     if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
@@ -3139,6 +3235,18 @@ router.post('/:id/messages/:messageId/forward', requireRole('SUPER_ADMIN', 'TENA
   }
 
   try {
+    const sourceCustomer = await Customer.findOne({
+      _id: req.params.id,
+      tenantId,
+      isDeleted: { $ne: true },
+    }).lean();
+    if (!sourceCustomer) return res.status(404).json({ error: 'Customer not found.' });
+
+    const visCtx = await resolveVisibilityContext(req, tenantId);
+    if (!canUserViewCustomer({ user: visCtx.user, tenant: visCtx.tenant, customer: sourceCustomer, podUserIds: visCtx.podUserIds })) {
+      return res.status(403).json({ error: 'Access denied: conversation is outside your visibility scope.' });
+    }
+
     const sourceMsg = await Message.findOne({
       _id: req.params.messageId,
       customerId: req.params.id,
@@ -3146,6 +3254,9 @@ router.post('/:id/messages/:messageId/forward', requireRole('SUPER_ADMIN', 'TENA
       isDeleted: { $ne: true },
     }).lean();
     if (!sourceMsg) return res.status(404).json({ error: 'Source message not found.' });
+    if (sourceMsg.isInternalNote) {
+      return res.status(403).json({ error: 'Internal team notes cannot be forwarded externally.' });
+    }
 
     const targetIds: string[] = Array.isArray(req.body?.targetCustomerIds)
       ? req.body.targetCustomerIds.map(String).filter((id: string) => mongoose.Types.ObjectId.isValid(id))
@@ -3165,6 +3276,10 @@ router.post('/:id/messages/:messageId/forward', requireRole('SUPER_ADMIN', 'TENA
 
     const results: Array<{ customerId: string; ok: boolean; error?: string }> = [];
     for (const target of targets) {
+      if (!canUserViewCustomer({ user: visCtx.user, tenant: visCtx.tenant, customer: target, podUserIds: visCtx.podUserIds })) {
+        results.push({ customerId: target._id.toString(), ok: false, error: 'Access denied: target conversation is outside your visibility scope.' });
+        continue;
+      }
       try {
         const mt = String(sourceMsg.messageType || 'text');
         const dispatchMediaType = ['image', 'video', 'document', 'audio'].includes(mt)
@@ -3290,13 +3405,21 @@ router.post('/import', async (req: Request, res: Response) => {
     );
     const isReClientsImport =
       activeImportVertical === 'developer_os' || activeImportVertical === 'broker_os';
+    const isSalonImport = await isSalonCustomerSyncTenant(tenantId, activeImportVertical);
+    const importBranchId =
+      typeof req.headers['x-branch-id'] === 'string' && req.headers['x-branch-id'].trim()
+        ? req.headers['x-branch-id'].trim()
+        : 'main';
     const importClientsVert: 'developer_os' | 'broker_os' =
       activeImportVertical === 'broker_os' ? 'broker_os' : 'developer_os';
+
+    const visCtx = await resolveVisibilityContext(req, tenantId);
 
     let createdCount = 0;
     let updatedCount = 0;
     const errors: any[] = [];
     const devCustomersToSync: any[] = [];
+    const salonCustomersToSync: any[] = [];
 
     for (let i = 0; i < records.length; i++) {
       const row = records[i];
@@ -3307,7 +3430,8 @@ router.post('/import', async (req: Request, res: Response) => {
         continue;
       }
 
-      const name = (row.name || row.Name || row.fullName || phone).toString().trim();
+      const explicitName = (row.name || row.Name || row.fullName || '').toString().trim();
+      const nameForNew = explicitName || phone;
       const email = (row.email || row.Email || '').toString().trim();
       const rowTags = normalizeTagsList(row.tags ?? row.Tags);
       const tags = Array.from(new Set([...rowTags, ...batchDefaultTags]));
@@ -3325,7 +3449,48 @@ router.post('/import', async (req: Request, res: Response) => {
       try {
         const existing = await Customer.findOne({ tenantId, phone });
         if (existing) {
-          existing.name = name;
+          if (
+            !canUserViewCustomer({
+              user: visCtx.user,
+              tenant: visCtx.tenant,
+              customer: existing,
+              podUserIds: visCtx.podUserIds,
+            })
+          ) {
+            errors.push({ row: i + 1, phone, error: 'Access denied: contact is outside your visibility scope.' });
+            continue;
+          }
+
+          const existingDigits = String(existing.name || '').replace(/[^0-9]/g, '');
+          const phoneDigits = phone.replace(/[^0-9]/g, '');
+          const hasNonPhoneName =
+            Boolean(existing.name && existing.name.trim()) &&
+            existing.name.trim() !== existing.phone &&
+            existingDigits !== phoneDigits;
+          const importedIsPhoneFallback =
+            !explicitName ||
+            explicitName === phone ||
+            explicitName.replace(/[^0-9]/g, '') === phoneDigits;
+          if (explicitName && (!hasNonPhoneName || !importedIsPhoneFallback)) {
+            existing.name = explicitName;
+          } else if (!existing.name || !existing.name.trim()) {
+            existing.name = nameForNew;
+          }
+
+          const rowOptOutRaw = row.optOut ?? row.opt_out ?? row.OptOut;
+          const rowWantsOptOut = rowOptOutRaw === true || String(rowOptOutRaw || '').toLowerCase() === 'true';
+          const rowWantsOptIn = rowOptOutRaw === false || String(rowOptOutRaw || '').toLowerCase() === 'false';
+          const hasReOptInProof =
+            Boolean((row.reOptInProof || row.optInProof || '').toString().trim()) &&
+            (row.optInConfirmed === true ||
+              String(row.optInConfirmed || '').toLowerCase() === 'true' ||
+              Boolean((row.optInTimestamp || row.reOptInTimestamp || '').toString().trim()));
+          if (rowWantsOptOut) {
+            existing.optOut = true;
+          } else if (existing.optOut && rowWantsOptIn && hasReOptInProof) {
+            existing.optOut = false;
+          }
+
           if (email) existing.email = email;
           if (tags.length > 0) {
             existing.tags = Array.from(new Set([...existing.tags, ...tags]));
@@ -3346,6 +3511,7 @@ router.post('/import', async (req: Request, res: Response) => {
           }
           await existing.save();
           if (isReClientsImport) devCustomersToSync.push(existing);
+          if (isSalonImport) salonCustomersToSync.push(existing);
           updatedCount++;
         } else {
           const rowCustomFields = new Map<string, any>();
@@ -3361,15 +3527,17 @@ router.post('/import', async (req: Request, res: Response) => {
           const createdDoc = await Customer.create({
             tenantId,
             phone,
-            name,
+            name: nameForNew,
             email: email || undefined,
             tags,
+            optOut: row.optOut === true || String(row.optOut || '').toLowerCase() === 'true',
             chatStatus: 'open',
             leadStage: 'new_lead',
             lastInteraction: new Date(),
             ...(rowCustomFields.size > 0 ? { customFields: rowCustomFields } : {})
           });
           if (isReClientsImport) devCustomersToSync.push(createdDoc);
+          if (isSalonImport) salonCustomersToSync.push(createdDoc);
           createdCount++;
         }
       } catch (rowErr: any) {
@@ -3391,6 +3559,22 @@ router.post('/import', async (req: Request, res: Response) => {
         );
       }
       await broadcastRealtimeEvent(tenantId, 'clients:updated', { action: 'contacts_csv_import' });
+    }
+
+    if (isSalonImport && salonCustomersToSync.length > 0) {
+      for (let i = 0; i < salonCustomersToSync.length; i += 20) {
+        await Promise.all(
+          salonCustomersToSync
+            .slice(i, i + 20)
+            .map((c) =>
+              syncCustomerToSalonClient(c, {
+                branchId: importBranchId,
+                skipBroadcast: true,
+              }).catch(() => null)
+            )
+        );
+      }
+      await broadcastRealtimeEvent(tenantId, 'salon:clients_updated', { action: 'contacts_csv_import' });
     }
 
     await broadcastRealtimeEvent(tenantId, 'customer:updated', { bulk: true });
@@ -3575,9 +3759,19 @@ router.get('/export/csv', async (req: Request, res: Response) => {
     }
 
     if (typeof req.query.search === 'string' && req.query.search.trim()) {
-      const searchRegex = new RegExp(escapeRegex(req.query.search.trim()), 'i');
+      const trimmedCsvSearch = req.query.search.trim();
+      if (isMaskedPhoneProbeQuery(trimmedCsvSearch, visCtx.user)) {
+        return res.status(403).json({
+          error: 'Partial or regex phone number search is disabled while phone masking is active.',
+          code: 'PHONE_SEARCH_MASKED',
+        });
+      }
+      const searchRegex = new RegExp(escapeRegex(trimmedCsvSearch), 'i');
+      const allowPhoneSearch = !visCtx.user?.maskPhoneNumbers || isAdminRole(visCtx.user?.role);
       andClauses.push({
-        $or: [{ name: searchRegex }, { phone: searchRegex }, { email: searchRegex }]
+        $or: allowPhoneSearch
+          ? [{ name: searchRegex }, { phone: searchRegex }, { email: searchRegex }]
+          : [{ name: searchRegex }]
       });
     }
 
@@ -3705,7 +3899,7 @@ router.get('/export/csv', async (req: Request, res: Response) => {
       };
     });
 
-    const csvContent = '\uFEFF' + csvStringify(rows, { header: true });
+    const csvContent = '\uFEFF' + csvStringify(rows.map(sanitizeCsvRecord), { header: true });
 
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="customers_${Date.now()}.csv"`);
@@ -3906,7 +4100,7 @@ router.get('/:id/export', async (req: Request, res: Response) => {
     }
 
     const safeName = String(customer.name || customer.phone || 'client').replace(/[^a-z0-9_-]+/gi, '_');
-    const csvContent = '\uFEFF' + csvStringify(lines);
+    const csvContent = '\uFEFF' + csvStringify(lines.map((row) => row.map(sanitizeCsvCell)));
 
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="${safeName}_full_dossier_${Date.now()}.csv"`);
@@ -4120,7 +4314,15 @@ router.post('/:id/notes', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT'), a
     });
 
     await broadcastRealtimeEvent(tenantId, 'message:new', {
-      customer: { id: customer._id, name: customer.name, phone: customer.phone },
+      customer: {
+        id: customer._id,
+        name: customer.name,
+        phone: customer.phone,
+        assignedTo: customer.assignedTo,
+        collaborators: customer.collaborators,
+        lastChannelPhoneNumberId: customer.lastChannelPhoneNumberId,
+        chatQueue: customer.chatQueue,
+      },
       message: msg
     });
     void dispatchOutboundWebhook(tenantId, 'note:created', {
@@ -5198,9 +5400,19 @@ async function handleContactsQuery(req: Request, res: Response) {
     }
 
     if (typeof search === 'string' && search.trim()) {
-      const searchRegex = new RegExp(escapeRegex(search.trim()), 'i');
+      const trimmedContactSearch = search.trim();
+      if (isMaskedPhoneProbeQuery(trimmedContactSearch, visCtx.user)) {
+        return res.status(403).json({
+          error: 'Partial or regex phone number search is disabled while phone masking is active.',
+          code: 'PHONE_SEARCH_MASKED',
+        });
+      }
+      const searchRegex = new RegExp(escapeRegex(trimmedContactSearch), 'i');
+      const allowPhoneSearch = !visCtx.user?.maskPhoneNumbers || isAdminRole(visCtx.user?.role);
       andClauses.push({
-        $or: [{ name: searchRegex }, { phone: searchRegex }, { email: searchRegex }]
+        $or: allowPhoneSearch
+          ? [{ name: searchRegex }, { phone: searchRegex }, { email: searchRegex }]
+          : [{ name: searchRegex }]
       });
     }
 

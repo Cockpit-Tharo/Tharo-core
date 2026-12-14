@@ -13,13 +13,13 @@ import {
   SwitchRouteConfig,
   CustomEventDefinition,
   CATEGORY_SINGULAR,
-  PALETTE_NODES,
+  getPaletteNodesForVertical,
   getPaletteDef
 } from './AutomationTypes';
 import { WorkflowDiagnosticIssue } from './AutomationValidator';
 import { NodeIconBadge } from './NodeIconBadge';
 import { VariablePickerPopover } from './VariablePickerPopover';
-import { AlertCircle, X, Copy, Trash2, Plus } from 'lucide-react';
+import { AlertCircle, Check, X, Copy, Trash2, Plus } from 'lucide-react';
 import styles from './AutomationStudio.module.css';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { SalonTimePicker } from '@/components/salon/shared/SalonTimePicker';
@@ -48,6 +48,7 @@ export interface BroadcastGroupOption {
 interface NodeInspectorPanelProps {
   node: WorkflowNodeData;
   tenant: Tenant | null;
+  activeWorkflow?: { id?: string | null; hookSecret?: string | null } | null;
   nodeDiagnostic?: WorkflowDiagnosticIssue;
   templates?: ApprovedTemplateOption[];
   tenantTags?: string[];
@@ -65,6 +66,7 @@ const INSPECTOR_SPRING = { type: 'spring' as const, stiffness: 440, damping: 38,
 export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
   node,
   tenant,
+  activeWorkflow,
   nodeDiagnostic,
   templates: templatesProp,
   tenantTags: tenantTagsProp,
@@ -210,7 +212,12 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
     setConfig({ [fieldKey]: `${existing}${existing && !existing.endsWith(' ') ? ' ' : ''}${token}` });
   };
 
-  const def = getPaletteDef(node.type);
+  const [copiedHookField, setCopiedHookField] = useState<'secret' | 'url' | null>(null);
+  const def = getPaletteDef(node.type, tenant?.vertical);
+  const isSalonVertical = tenant?.vertical === 'salon';
+  const verticalTriggers = getPaletteNodesForVertical(tenant?.vertical).filter(
+    (p) => p.category === 'trigger'
+  );
   const cfg = node.config || {};
   const inputCls =
     'w-full px-3 py-2 text-[12.5px] rounded-xl bg-white/90 dark:bg-[#141418]/90 border border-slate-200/90 dark:border-white/[0.12] text-slate-900 dark:text-zinc-100 outline-none focus:border-slate-400 dark:focus:border-white/25 transition';
@@ -286,7 +293,7 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
               aria-label="Trigger Type"
               value={node.type}
               onValueChange={(nextType) => {
-                const nextDef = getPaletteDef(nextType);
+                const nextDef = getPaletteDef(nextType, tenant?.vertical);
                 onChangeNode({
                   ...node,
                   type: nextDef.type,
@@ -297,7 +304,7 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
               }}
               className={inputCls}
             >
-              {PALETTE_NODES.filter((p) => p.category === 'trigger').map((tDef) => (
+              {verticalTriggers.map((tDef) => (
                 <option key={tDef.type} value={tDef.type}>
                   {tDef.label}
                 </option>
@@ -786,12 +793,20 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
               node.type === 'appointment_completed') && (
               <>
                 <div>
-                  <label className={labelCls}>Doctor / Specialist Filter (optional)</label>
+                  <label className={labelCls}>
+                    {isSalonVertical
+                      ? 'Stylist / Therapist Filter (optional)'
+                      : 'Doctor / Specialist Filter (optional)'}
+                  </label>
                   <input
                     type="text"
                     value={cfg.doctorName || ''}
                     onChange={(e) => setConfig({ doctorName: e.target.value })}
-                    placeholder="e.g. Dr. Mehta (blank for any)"
+                    placeholder={
+                      isSalonVertical
+                        ? 'e.g. Zoya Khan (blank for any)'
+                        : 'e.g. Dr. Mehta (blank for any)'
+                    }
                     className={inputCls}
                   />
                 </div>
@@ -801,7 +816,11 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
                     type="text"
                     value={cfg.serviceCategory || ''}
                     onChange={(e) => setConfig({ serviceCategory: e.target.value })}
-                    placeholder="e.g. Root Canal, Consultation"
+                    placeholder={
+                      isSalonVertical
+                        ? 'e.g. Hair Color, Keratin'
+                        : 'e.g. Root Canal, Consultation'
+                    }
                     className={inputCls}
                   />
                 </div>
@@ -2175,7 +2194,7 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
                 type="text"
                 value={cfg.description || ''}
                 onChange={(e) => setConfig({ description: e.target.value })}
-                placeholder="Consultation Advance"
+                placeholder={isSalonVertical ? 'Booking Advance' : 'Consultation Advance'}
                 className={inputCls}
               />
             </div>
@@ -2236,12 +2255,14 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
               </div>
             </div>
             <div>
-              <label className={labelCls}>Content / Treatment Name (optional)</label>
+              <label className={labelCls}>
+                {isSalonVertical ? 'Service / Package Name (optional)' : 'Content / Treatment Name (optional)'}
+              </label>
               <input
                 type="text"
                 value={cfg.contentName || ''}
                 onChange={(e) => setConfig({ contentName: e.target.value })}
-                placeholder="e.g. Implant Consultation"
+                placeholder={isSalonVertical ? 'e.g. Keratin & Hair Spa' : 'e.g. Implant Consultation'}
                 className={inputCls}
               />
             </div>
@@ -2406,14 +2427,88 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
           </div>
         )}
 
-        {node.type === 'trigger_inbound_webhook' && (
-          <div className="p-2.5 rounded-xl bg-black/[0.03] dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/10 space-y-1.5 text-[11px]">
-            <div className="font-semibold text-slate-800 dark:text-zinc-200">Inbound Webhook Secret Trigger</div>
-            <p className="text-slate-600 dark:text-zinc-400 leading-relaxed">
-              Save workflow to auto-generate a constant-time <span className="font-mono">hookSecret</span>. External callers POST JSON with <span className="font-mono">phone</span> to <span className="font-mono">/api/workflows/hook/&lt;workflowId&gt;/&lt;hookSecret&gt;</span>.
-            </p>
-          </div>
-        )}
+        {node.type === 'trigger_inbound_webhook' && (() => {
+          const resolvedHookSecret =
+            typeof cfg.hookSecret === 'string' && cfg.hookSecret.trim()
+              ? cfg.hookSecret.trim()
+              : activeWorkflow?.hookSecret || '';
+          const resolvedWorkflowId = activeWorkflow?.id || '';
+          const hookPath =
+            resolvedWorkflowId && resolvedHookSecret
+              ? `/api/workflows/hook/${resolvedWorkflowId}/${resolvedHookSecret}`
+              : '';
+          const handleCopyHook = (field: 'secret' | 'url', text: string) => {
+            if (!text || typeof navigator === 'undefined' || !navigator.clipboard) return;
+            void navigator.clipboard.writeText(text).then(() => {
+              setCopiedHookField(field);
+              window.setTimeout(() => {
+                setCopiedHookField((curr) => (curr === field ? null : curr));
+              }, 1600);
+            });
+          };
+          return (
+            <div className="p-2.5 rounded-xl bg-black/[0.03] dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/10 space-y-2 text-[11px]">
+              <div className="font-semibold text-slate-800 dark:text-zinc-200">
+                Inbound Webhook Secret Trigger
+              </div>
+              {hookPath ? (
+                <>
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10.5px] font-medium text-slate-500 dark:text-zinc-400">
+                        Server-Generated hookSecret
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleCopyHook('secret', resolvedHookSecret)}
+                        className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-teal-700 dark:text-teal-300 hover:underline cursor-pointer"
+                      >
+                        {copiedHookField === 'secret' ? (
+                          <Check className="w-3 h-3" />
+                        ) : (
+                          <Copy className="w-3 h-3" />
+                        )}
+                        <span>{copiedHookField === 'secret' ? 'Copied' : 'Copy secret'}</span>
+                      </button>
+                    </div>
+                    <div className="px-2 py-1 rounded-lg bg-white/80 dark:bg-black/30 border border-slate-200/70 dark:border-white/10 font-mono text-[10.5px] text-slate-800 dark:text-zinc-200 break-all select-all">
+                      {resolvedHookSecret}
+                    </div>
+                  </div>
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10.5px] font-medium text-slate-500 dark:text-zinc-400">
+                        POST Endpoint
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleCopyHook('url', hookPath)}
+                        className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-teal-700 dark:text-teal-300 hover:underline cursor-pointer"
+                      >
+                        {copiedHookField === 'url' ? (
+                          <Check className="w-3 h-3" />
+                        ) : (
+                          <Copy className="w-3 h-3" />
+                        )}
+                        <span>{copiedHookField === 'url' ? 'Copied' : 'Copy path'}</span>
+                      </button>
+                    </div>
+                    <div className="px-2 py-1 rounded-lg bg-white/80 dark:bg-black/30 border border-slate-200/70 dark:border-white/10 font-mono text-[10px] text-slate-700 dark:text-zinc-300 break-all select-all">
+                      {hookPath}
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <p className="text-slate-600 dark:text-zinc-400 leading-relaxed">
+                  Save workflow to auto-generate a constant-time{' '}
+                  <span className="font-mono">hookSecret</span>. External callers POST JSON with{' '}
+                  <span className="font-mono">phone</span> to{' '}
+                  <span className="font-mono">/api/workflows/hook/&lt;workflowId&gt;/&lt;hookSecret&gt;</span>.
+                </p>
+              )}
+            </div>
+          );
+        })()}
 
         {/* Phase 5 WhatsApp Rich Messaging & Utilities */}
         {node.type === 'send_whatsapp_flow' && (

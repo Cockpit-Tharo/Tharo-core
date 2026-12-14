@@ -1,4 +1,5 @@
 import mongoose, { Schema, Document } from 'mongoose';
+import { tenantQueryPlugin } from '../../core/auth/tenantQueryPlugin';
 
 export type SalonStockMovementType =
   | 'opening'
@@ -95,6 +96,7 @@ const SalonStockMovementRecordSchema = new Schema<ISalonStockMovementRecord>(
 SalonStockMovementRecordSchema.index({ tenantId: 1, branchId: 1, createdAt: -1 });
 SalonStockMovementRecordSchema.index({ tenantId: 1, productId: 1, createdAt: -1 });
 SalonStockMovementRecordSchema.index({ tenantId: 1, branchId: 1, type: 1, createdAt: -1 });
+SalonStockMovementRecordSchema.plugin(tenantQueryPlugin);
 
 const SalonStockMovement =
   mongoose.models.SalonStockMovement ||

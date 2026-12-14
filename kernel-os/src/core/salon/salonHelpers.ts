@@ -6,8 +6,7 @@ import Message from '../messaging/Message';
 import { sendWhatsAppSmartMessage } from '../messaging/smartInterceptor';
 import { broadcastRealtimeEvent } from '../events/pusherService';
 import SalonSettings, { ISalonHoliday } from '../../models/salon/SalonSettings';
-
-const demoTenantIdCache = new Set<string>(['tharo-demo']);
+import { getIstComponents } from '../analytics/timeScopeBuckets';
 
 export function normalizeIndianPhone(rawPhone: string): string {
   let clean = String(rawPhone || '').replace(/[^0-9+]/g, '').trim();
@@ -21,36 +20,28 @@ export function normalizeIndianPhone(rawPhone: string): string {
   return clean;
 }
 
+async function resolveActiveDemoTenantId(): Promise<string | null> {
+  const activeDemo = await Tenant.findOne({ slug: 'tharo-demo' }).select('_id').lean();
+  return (activeDemo as any)?._id ? String((activeDemo as any)._id) : null;
+}
+
 export async function isDemoTenantId(tenantId: string): Promise<boolean> {
   if (!tenantId) return false;
-  if (demoTenantIdCache.has(tenantId)) {
-    const activeDemo = await Tenant.findOne({ slug: 'tharo-demo' }).select('_id').lean();
-    if ((activeDemo as any)?._id) {
-      demoTenantIdCache.add(String((activeDemo as any)._id));
-    }
-    return true;
-  }
+  if (tenantId === 'tharo-demo') return true;
   if (/^[0-9a-fA-F]{24}$/.test(tenantId)) {
     const t = await Tenant.findById(tenantId).select('slug').lean();
-    if ((t as any)?.slug === 'tharo-demo') {
-      demoTenantIdCache.add(tenantId);
-      return true;
-    }
-    if (!t && process.env.NODE_ENV !== 'production') {
-      const activeDemo = await Tenant.findOne({ slug: 'tharo-demo' }).select('_id').lean();
-      if ((activeDemo as any)?._id) {
-        demoTenantIdCache.add(tenantId);
-        demoTenantIdCache.add(String((activeDemo as any)._id));
-        return true;
-      }
-    }
+    return (t as any)?.slug === 'tharo-demo';
   }
   return false;
 }
 
 export async function getTenantQueryValue(tenantId: string): Promise<string | { $in: string[] }> {
   const demo = await isDemoTenantId(tenantId);
-  return demo ? { $in: Array.from(new Set([tenantId, 'tharo-demo', ...Array.from(demoTenantIdCache)])) } : tenantId;
+  if (!demo) return tenantId;
+  const activeDemoId = await resolveActiveDemoTenantId();
+  return {
+    $in: Array.from(new Set([tenantId, 'tharo-demo', ...(activeDemoId ? [activeDemoId] : [])])),
+  };
 }
 
 export async function resolveMongoTenantId(tenantId: string): Promise<{ mongoTenantId: string | null; tenantName: string; tenantSlug: string }> {
@@ -131,8 +122,16 @@ export async function buildSalonFilter(
   options?: { branchId?: string; extra?: Record<string, any>; searchOr?: any[]; includeDefaultFormTemplates?: boolean }
 ): Promise<Record<string, any>> {
   const demo = await isDemoTenantId(tenantId);
+  const activeDemoId = demo ? await resolveActiveDemoTenantId() : null;
   const tenantIds = demo
-    ? Array.from(new Set([tenantId, 'tharo-demo', ...Array.from(demoTenantIdCache), ...(options?.includeDefaultFormTemplates ? ['default'] : [])]))
+    ? Array.from(
+        new Set([
+          tenantId,
+          'tharo-demo',
+          ...(activeDemoId ? [activeDemoId] : []),
+          ...(options?.includeDefaultFormTemplates ? ['default'] : []),
+        ])
+      )
     : options?.includeDefaultFormTemplates
       ? [tenantId, 'default']
       : [tenantId];
@@ -214,6 +213,24 @@ export function parseHHMMToMinutes(hhmm?: string): number | null {
   return Number(m[1]) * 60 + Number(m[2]);
 }
 
+export function findInvertedHalfDayHoliday(holidays: any[]): { date: string; name: string; closedFrom: string; closedTo: string } | null {
+  if (!Array.isArray(holidays)) return null;
+  for (const h of holidays) {
+    if (!h || h.isFullDay !== false) continue;
+    const fromMin = parseHHMMToMinutes(h.closedFrom);
+    const toMin = parseHHMMToMinutes(h.closedTo);
+    if (fromMin === null || toMin === null || toMin <= fromMin) {
+      return {
+        date: String(h.date || '').slice(0, 10),
+        name: String(h.name || 'Half-Day Closure').trim(),
+        closedFrom: String(h.closedFrom || '').trim(),
+        closedTo: String(h.closedTo || '').trim(),
+      };
+    }
+  }
+  return null;
+}
+
 export function normalizeHolidaysInput(holidays: any[]): ISalonHoliday[] {
   if (!Array.isArray(holidays)) return [];
   return holidays
@@ -221,20 +238,26 @@ export function normalizeHolidaysInput(holidays: any[]): ISalonHoliday[] {
     .map((h: any) => {
       const date = String(h.date).slice(0, 10);
       const name = String(h.name).trim().slice(0, 80);
-      const fromMin = parseHHMMToMinutes(h.closedFrom);
-      const toMin = parseHHMMToMinutes(h.closedTo);
-      const hasValidPartial =
-        h.isFullDay === false &&
-        fromMin !== null &&
-        toMin !== null &&
-        toMin > fromMin;
-      if (hasValidPartial) {
+      if (h.isFullDay === false) {
+        const fromMin = parseHHMMToMinutes(h.closedFrom);
+        const toMin = parseHHMMToMinutes(h.closedTo);
+        if (fromMin !== null && toMin !== null && fromMin !== toMin) {
+          const fromStr = String(h.closedFrom).trim();
+          const toStr = String(h.closedTo).trim();
+          return {
+            date,
+            name,
+            isFullDay: false,
+            closedFrom: toMin > fromMin ? fromStr : toStr,
+            closedTo: toMin > fromMin ? toStr : fromStr,
+          };
+        }
         return {
           date,
           name,
           isFullDay: false,
-          closedFrom: String(h.closedFrom).trim(),
-          closedTo: String(h.closedTo).trim(),
+          closedFrom: typeof h.closedFrom === 'string' ? h.closedFrom.trim() : undefined,
+          closedTo: typeof h.closedTo === 'string' ? h.closedTo.trim() : undefined,
         };
       }
       return { date, name, isFullDay: true };
@@ -249,26 +272,35 @@ export function checkSalonDateClosure(params: {
   endDt: Date;
 }): { closed: boolean; error?: string } {
   const { holidays = [], weeklyOffDays = [], holidayWorkOverrides = [], startDt, endDt } = params;
-  const dateStr = `${startDt.getFullYear()}-${String(startDt.getMonth() + 1).padStart(2, '0')}-${String(startDt.getDate()).padStart(2, '0')}`;
+  const startIst = getIstComponents(startDt);
+  const endIst = getIstComponents(endDt);
+  const dateStr = startIst.isoDate;
   const isOverrideOpen = holidayWorkOverrides.includes(dateStr);
   if (isOverrideOpen) return { closed: false };
 
   const holidayMatch = holidays.find((h) => h.date === dateStr);
   if (holidayMatch) {
-    if (holidayMatch.isFullDay === false && holidayMatch.closedFrom && holidayMatch.closedTo) {
-      const closedStart = parseHHMMToMinutes(holidayMatch.closedFrom);
-      const closedEnd = parseHHMMToMinutes(holidayMatch.closedTo);
-      if (closedStart !== null && closedEnd !== null && closedEnd > closedStart) {
-        const apptStartMin = startDt.getHours() * 60 + startDt.getMinutes();
-        const apptEndMin = Math.max(apptStartMin + 1, endDt.getHours() * 60 + endDt.getMinutes());
+    if (holidayMatch.isFullDay === false) {
+      const parsedStart = parseHHMMToMinutes(holidayMatch.closedFrom);
+      const parsedEnd = parseHHMMToMinutes(holidayMatch.closedTo);
+      if (parsedStart !== null && parsedEnd !== null && parsedStart !== parsedEnd) {
+        const closedStart = Math.min(parsedStart, parsedEnd);
+        const closedEnd = Math.max(parsedStart, parsedEnd);
+        const apptStartMin = startIst.hours * 60 + startIst.minutes;
+        const apptEndMin =
+          endIst.isoDate === startIst.isoDate
+            ? Math.max(apptStartMin + 1, endIst.hours * 60 + endIst.minutes)
+            : 24 * 60;
         if (apptStartMin < closedEnd && apptEndMin > closedStart) {
+          const fromLabel = parsedEnd > parsedStart ? holidayMatch.closedFrom : holidayMatch.closedTo;
+          const toLabel = parsedEnd > parsedStart ? holidayMatch.closedTo : holidayMatch.closedFrom;
           return {
             closed: true,
-            error: `Salon is closed ${holidayMatch.closedFrom}–${holidayMatch.closedTo} on ${dateStr} (${holidayMatch.name}).`,
+            error: `Salon is closed ${fromLabel}–${toLabel} on ${dateStr} (${holidayMatch.name}).`,
           };
         }
-        return { closed: false };
       }
+      return { closed: false };
     }
     return {
       closed: true,
@@ -276,7 +308,7 @@ export function checkSalonDateClosure(params: {
     };
   }
 
-  if (weeklyOffDays.includes(startDt.getDay())) {
+  if (weeklyOffDays.includes(startIst.dayOfWeek)) {
     return {
       closed: true,
       error: `${dateStr} falls on a configured weekly off day.`,
@@ -287,23 +319,26 @@ export function checkSalonDateClosure(params: {
 }
 
 export async function getOrCreateSalonSettings(tenantId: string, branchId: string = 'main') {
-  const effectiveBranch = branchId === 'all' || !branchId ? 'main' : branchId;
-  const branchLookup = isPrimarySalonBranchId(effectiveBranch)
-    ? { $in: Array.from(new Set([effectiveBranch, 'branch_sal_calicut', 'main'])) }
-    : effectiveBranch;
+  const effectiveBranch = branchId === 'all' || !branchId ? 'main' : normalizeSalonBranchId(branchId);
+  const isDemo = await isDemoTenantId(tenantId);
+  const branchLookup =
+    isDemo && isPrimarySalonBranchId(effectiveBranch)
+      ? { $in: Array.from(new Set([effectiveBranch, 'branch_sal_calicut', 'main'])) }
+      : effectiveBranch;
   let settings = await SalonSettings.findOne({ tenantId, branchId: branchLookup });
   if (!settings) {
     const { mongoTenantId, tenantName } = await resolveMongoTenantId(tenantId);
     const tenantDoc: any = mongoTenantId
-      ? await Tenant.findById(mongoTenantId).select('settings.holidays settings.weeklyOffDays').lean()
+      ? await Tenant.findById(mongoTenantId).select('name settings.holidays settings.weeklyOffDays').lean()
       : null;
-    const catalogDefault = SALON_CATALOG_BRANCH_DEFAULTS[effectiveBranch];
+    const catalogDefault = isDemo ? SALON_CATALOG_BRANCH_DEFAULTS[effectiveBranch] : undefined;
+    const resolvedName = (tenantDoc as any)?.name || tenantName || 'Salon Studio';
     settings = await SalonSettings.create({
       tenantId,
       branchId: effectiveBranch,
       branchName:
         catalogDefault?.branchName ||
-        (effectiveBranch === 'main' ? tenantName : `${tenantName} (${effectiveBranch})`),
+        (effectiveBranch === 'main' ? resolvedName : `${resolvedName} (${effectiveBranch})`),
       gstin: catalogDefault?.gstin || '',
       address: catalogDefault?.address || '',
       phone: catalogDefault?.phone || '',
@@ -311,11 +346,13 @@ export async function getOrCreateSalonSettings(tenantId: string, branchId: strin
       holidays: normalizeHolidaysInput(tenantDoc?.settings?.holidays || []),
       weeklyOffDays: Array.isArray(tenantDoc?.settings?.weeklyOffDays) ? tenantDoc.settings.weeklyOffDays : [],
       holidayWorkOverrides: [],
-      coupons: [
-        { code: 'WELCOME10', type: 'percentage', value: 10, minSubtotal: 0, active: true },
-        { code: 'THARO500', type: 'fixed', value: 500, minSubtotal: 1500, active: true },
-        { code: 'VIP20', type: 'percentage', value: 20, minSubtotal: 1000, active: true },
-      ],
+      coupons: isDemo
+        ? [
+            { code: 'WELCOME10', type: 'percentage', value: 10, minSubtotal: 0, active: true },
+            { code: 'THARO500', type: 'fixed', value: 500, minSubtotal: 1500, active: true },
+            { code: 'VIP20', type: 'percentage', value: 20, minSubtotal: 1000, active: true },
+          ]
+        : [],
     });
   }
   return settings;

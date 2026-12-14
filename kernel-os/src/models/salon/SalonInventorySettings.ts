@@ -1,4 +1,5 @@
 import mongoose, { Schema, Document } from 'mongoose';
+import { tenantQueryPlugin } from '../../core/auth/tenantQueryPlugin';
 
 export type SalonValuationMethod = 'fefo' | 'fifo' | 'wac';
 export type SalonCommissionBasis = 'net_ex_gst' | 'net_after_discount' | 'gross_selling';
@@ -70,6 +71,7 @@ const SalonInventorySettingsSchema = new Schema<ISalonInventorySettings>(
 );
 
 SalonInventorySettingsSchema.index({ tenantId: 1, branchId: 1 }, { unique: true });
+SalonInventorySettingsSchema.plugin(tenantQueryPlugin);
 
 export const SalonInventorySettings =
   mongoose.models.SalonInventorySettings ||

@@ -424,13 +424,21 @@ export const FillFormModal: React.FC<FillFormModalProps> = ({
                 } satisfies SalonPagedFormBlock,
               ]
             : []),
-          ...template.fields.map(
-            (f): SalonPagedFormBlock => ({
+          ...template.fields.map((f): SalonPagedFormBlock => {
+            const val = answers[f.id];
+            const isAllergyFlagged = Boolean(
+              f.isAllergyTrigger &&
+                (val === true ||
+                  (typeof val === 'string' &&
+                    val.trim() !== '' &&
+                    !/^(no|none|nil|n\/a|na|false|negative)$/i.test(val.trim())))
+            );
+            return {
               id: `fill-field-${f.id}`,
               content: (
                 <div
                   className={`p-3 rounded-xl border transition ${
-                    f.isAllergyTrigger && answers[f.id] === true
+                    isAllergyFlagged
                       ? 'bg-rose-50/70 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800'
                       : 'bg-white/75 dark:bg-white/[0.05] border-slate-200/80 dark:border-white/10'
                   }`}
@@ -594,8 +602,8 @@ export const FillFormModal: React.FC<FillFormModalProps> = ({
                   )}
                 </div>
               ),
-            })
-          ),
+            };
+          }),
           {
             id: 'fill-notes',
             content: (

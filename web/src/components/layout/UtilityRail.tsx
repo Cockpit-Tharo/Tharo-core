@@ -28,7 +28,19 @@ export const UtilityRail: React.FC<UtilityRailProps> = ({
   canGoBack = false,
   onGoBack
 }) => {
-  const { selectedPersona, presenceStatus } = useBranch();
+  const { selectedPersona, presenceStatus, authUserProfile } = useBranch();
+  const displayName =
+    authUserProfile?.name?.trim() ||
+    (selectedPersona.id === 'super_admin' ? 'Workspace Account' : selectedPersona.name);
+  const displayInitials =
+    displayName
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((part) => part[0]?.toUpperCase() || '')
+      .join('') ||
+    selectedPersona.avatarInitials ||
+    'U';
 
   const tooltipClass = isDarkMode ? styles.railTooltipPillDark : styles.railTooltipPillLight;
 
@@ -96,7 +108,7 @@ export const UtilityRail: React.FC<UtilityRailProps> = ({
           <button
             type="button"
             onClick={() => onTogglePanel('profile')}
-            aria-label={`Profile (${selectedPersona.name})`}
+            aria-label={`Profile (${displayName})`}
             aria-expanded={activePanel === 'profile'}
             data-no-tahoe-pill="true"
             data-testid="utility-profile-btn"
@@ -108,10 +120,10 @@ export const UtilityRail: React.FC<UtilityRailProps> = ({
                 : 'bg-slate-200/80 text-slate-900 hover:bg-slate-300/80'
             }`}
           >
-            {selectedPersona.avatarInitials}
+            {displayInitials}
           </button>
           <span role="tooltip" className={tooltipClass}>
-            {selectedPersona.name} · Profile
+            {displayName} · Profile
           </span>
         </div>
       </div>

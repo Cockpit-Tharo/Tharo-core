@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { MotionConfig, motion } from 'framer-motion';
 import { TabType, Tenant, Customer } from '@/types';
 import { apiClient, getAuthToken, getStoredTenantId, setStoredTenantId, storeAuthSession } from '@/lib/api';
@@ -20,7 +20,9 @@ import { BroadcastView } from '@/components/broadcast/BroadcastView';
 import { ConnectorsView } from '@/components/connectors/ConnectorsView';
 import { AutomationView } from '@/components/automation/AutomationView';
 import { SuggestionsView } from '@/components/suggestions/SuggestionsView';
-import { NextStepPopup } from '@/components/suggestions/NextStepPopup';
+import { NextStepPopup, SuggestionNavigationTarget } from '@/components/suggestions/NextStepPopup';
+import { resolvePageGuidance } from '@/components/suggestions/pageGuidanceCatalog';
+import { usePageFrictionDetector } from '@/components/suggestions/usePageFrictionDetector';
 import {
   dispatchStudioCommand,
   StudioCommandPayload,
@@ -51,8 +53,7 @@ import { ClientResolutionAlertBanner } from '@/components/notifications/ClientRe
 import { useMobileKeyboardViewport } from '@/hooks/useMobileKeyboardViewport';
 import { BranchProvider, useBranch, DemoDatasetSize } from '@/context/BranchContext';
 import { UpgradePlanModal } from '@/components/profile/UpgradePlanModal';
-import { EditWidgetsModal } from '@/components/widgets/EditWidgetsModal';
-import { useDashboardWidgets } from '@/hooks/useDashboardWidgets';
+import { ConnectedEditWidgetsModal } from '@/components/widgets/EditWidgetsModal';
 import { MobilePullToRefresh } from '@/components/layout/MobilePullToRefresh';
 import { MobileProfileView } from '@/components/layout/MobileProfileView';
 import { getVerticalConfig } from '@/config/verticals';
@@ -180,14 +181,6 @@ function HomeContent() {
     window.addEventListener('tharo:open-edit-widgets', handleOpenEditWidgets);
     return () => window.removeEventListener('tharo:open-edit-widgets', handleOpenEditWidgets);
   }, []);
-
-  // Modular Widget Engine State
-  const widgetEngine = useDashboardWidgets({
-    vertical: activeVertical,
-    isSuperAdmin,
-    branchId: currentBranch?.id,
-    isMultiBranch: isMultiBranch
-  });
 
   // Native back navigation handling (Android back gesture & browser back button)
   useEffect(() => {
@@ -370,8 +363,21 @@ function HomeContent() {
     });
   };
 
+  const [suggestionOrigin, setSuggestionOrigin] = useState<{
+    tab: TabType;
+    vertical: IndustryVerticalId;
+    subTab: string;
+  } | null>(null);
+
   const handleNavigateTab = (newTab: TabType, explicitDir?: -1 | 0 | 1) => {
     if (newTab === 'suggestions') {
+      if (activeTab !== 'suggestions') {
+        setSuggestionOrigin({
+          tab: activeTab,
+          vertical: activeVertical,
+          subTab: getSubTabForVertical(activeVertical),
+        });
+      }
       suggestionsEngine.resetPopupSuppression();
       setIsNextStepDismissed(false);
     }
@@ -1046,7 +1052,83 @@ function HomeContent() {
     tenant,
     activeTab,
     activeVertical,
+    currentSubTab,
+    currentBranchId: currentBranch?.id,
   });
+
+  const isGuideOverlayBlocked =
+    activeTab === 'suggestions' ||
+    activeTab === 'profile' ||
+    isNotificationOpen ||
+    isProfileOpen ||
+    isSettingsOpen ||
+    isSystemLogsOpen ||
+    isEditWidgetsOpen ||
+    isPipoOpen ||
+    isHoldingZeroAccess;
+
+  const { frictionSignal, clearFrictionSignal } = usePageFrictionDetector({
+    tenantId: tenant?.id,
+    activeTab,
+    activeVertical,
+    currentSubTab,
+    isBlocked: isGuideOverlayBlocked,
+    engine: suggestionsEngine,
+  });
+
+  const originPageGuide = useMemo(() => {
+    if (!suggestionOrigin) return undefined;
+    return resolvePageGuidance({
+      activeTab: suggestionOrigin.tab,
+      activeVertical: suggestionOrigin.vertical,
+      currentSubTab: suggestionOrigin.subTab,
+    });
+  }, [suggestionOrigin]);
+
+  const handleExecuteSuggestionTarget = (target: SuggestionNavigationTarget) => {
+    if (target.externalUrl && /^https?:\/\//i.test(target.externalUrl) && typeof window !== 'undefined') {
+      window.open(target.externalUrl, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    if (target.customer) {
+      setActiveCustomer(target.customer);
+    }
+    if (target.studioCommand) {
+      dispatchStudioCommand(target.studioCommand);
+    }
+    if (target.openSettingsSection) {
+      setSettingsInitialSection(target.openSettingsSection);
+      setSettingsInitialAnchorId(
+        target.openSettingsSection === 'integrations' ? 'integrations-routing-channels' : null
+      );
+      setSettingsSearchFocus(false);
+      setIsSettingsOpen(true);
+      return;
+    }
+    if (target.weddingSubTab) {
+      handleNavigateWeddingSubTab(target.weddingSubTab);
+      return;
+    }
+    if (target.verticalSubTab) {
+      const explicitVerticals: IndustryVerticalId[] = [
+        'salon',
+        'dental',
+        'developer_os',
+        'broker_os',
+        'real_estate',
+        'wedding_os',
+      ];
+      const targetVert =
+        target.targetTab && explicitVerticals.includes(target.targetTab as IndustryVerticalId)
+          ? (target.targetTab as IndustryVerticalId)
+          : activeVertical;
+      navigateVerticalSubTab(targetVert, target.verticalSubTab);
+      return;
+    }
+    if (target.targetTab) {
+      handleNavigateTab(target.targetTab);
+    }
+  };
 
   // Automatically resurface floating guide after a milestone action when Auto-Show is active and popup wasn't suppressed
   useEffect(() => {
@@ -1561,6 +1643,9 @@ function HomeContent() {
                 onNavigateTab={(tab) => handleNavigateTab(tab as TabType)}
                 isPopupDismissed={isNextStepDismissed}
                 onSetPopupDismissed={setIsNextStepDismissed}
+                engine={suggestionsEngine}
+                originPageGuide={originPageGuide}
+                onExecuteTarget={handleExecuteSuggestionTarget}
               />
             ) : (
               <SuggestionsView
@@ -1572,6 +1657,9 @@ function HomeContent() {
                 isPopupDismissed={isNextStepDismissed}
                 onSetPopupDismissed={setIsNextStepDismissed}
                 isDarkMode={isDarkMode}
+                engine={suggestionsEngine}
+                originPageGuide={originPageGuide}
+                onExecuteTarget={handleExecuteSuggestionTarget}
               />
             )
           )}
@@ -1782,17 +1870,9 @@ function HomeContent() {
       {/* Cross-Page Optical Liquid Glass Next-Step Guide Popup */}
       <NextStepPopup
         isVisible={
-          suggestionsEngine.isReady &&
-          !suggestionsEngine.isPopupSuppressed &&
-          !isNextStepDismissed &&
-          activeTab !== 'suggestions' &&
-          activeTab !== 'profile' &&
-          !isNotificationOpen &&
-          !isProfileOpen &&
-          !isSettingsOpen &&
-          !isSystemLogsOpen &&
-          !isEditWidgetsOpen &&
-          !isPipoOpen
+          !isGuideOverlayBlocked &&
+          ((suggestionsEngine.isReady && !suggestionsEngine.isPopupSuppressed && !isNextStepDismissed) ||
+            Boolean(frictionSignal))
         }
         isDarkMode={isDarkMode}
         activeTab={activeTab}
@@ -1801,6 +1881,10 @@ function HomeContent() {
           (activeCustomer !== null || (activeVertical === 'wedding_os' && weddingMobileChatOpen))
         }
         suggestions={suggestionsEngine.popupQueue}
+        pageGuide={suggestionsEngine.currentPageGuide}
+        frictionSignal={frictionSignal}
+        onDismissFriction={() => clearFrictionSignal()}
+        onMutePageGuide={(key) => suggestionsEngine.muteGuideForPage(key)}
         onDismissPopup={(dismissedItem) => {
           setIsNextStepDismissed(true);
           suggestionsEngine.dismissSuggestion(dismissedItem.id);
@@ -1831,8 +1915,10 @@ function HomeContent() {
           );
         }}
         onMarkStepDone={(id) => suggestionsEngine.markSuggestionDone(id)}
+        onSnoozeStep={(id, durationMs) => suggestionsEngine.snoozeSuggestion(id, durationMs)}
         onNavigateTab={handleNavigateTab}
         onSelectCustomer={setActiveCustomer}
+        onExecuteTarget={handleExecuteSuggestionTarget}
       />
 
       {/* ── Root-Level Floating Overlays & Side-Anchored Tahoe Panels (Above Features Drawer & Workspace) ── */}
@@ -1936,11 +2022,25 @@ function HomeContent() {
             });
             return;
           }
+          if (activeVertical === 'salon') {
+            notificationManager.pushNotification({
+              type: 'message',
+              sourceApp: 'salon',
+              title: 'New Salon WhatsApp Message',
+              body: 'Ananya Rao: "Can we schedule my Keratin & Scalp Spa appointment for tomorrow at 4:30 PM?"',
+              customerName: 'Ananya Rao',
+              phone: '+919876543211',
+              actionTab: 'salon',
+              actionSubTab: 'schedule',
+              priority: 'high'
+            });
+            return;
+          }
           notificationManager.pushNotification({
             type: 'message',
             title: 'New WhatsApp Message',
-            body: 'Dr. Priya Mehta: "Can we schedule the dental consultation for tomorrow at 4:30 PM?"',
-            customerName: 'Dr. Priya Mehta',
+            body: 'Riya Kapoor: "Can we schedule my consultation for tomorrow at 4:30 PM?"',
+            customerName: 'Riya Kapoor',
             phone: '+919876543211',
             priority: 'high'
           });
@@ -1993,26 +2093,18 @@ function HomeContent() {
         }}
       />
 
-      <EditWidgetsModal
-        isOpen={isEditWidgetsOpen}
-        onClose={() => setIsEditWidgetsOpen(false)}
-        vertical={activeVertical}
-        activeWidgets={widgetEngine.widgets}
-        telemetry={widgetEngine.telemetry}
-        onAddWidget={widgetEngine.addWidget}
-        onRemoveWidget={widgetEngine.removeWidget}
-        onSetWidgetSize={widgetEngine.setWidgetSize}
-        onAddToStack={widgetEngine.addToStack}
-        onRemoveFromStack={widgetEngine.removeFromStack}
-        onMoveRenderUnit={widgetEngine.moveRenderUnit}
-        onApplySmartStackPreset={widgetEngine.applySmartStackPreset}
-        onApplyLayoutPreset={widgetEngine.applyLayoutPreset}
-        onResetDefaults={widgetEngine.resetToDefaults}
-        isSuperAdmin={isSuperAdmin}
-        isMultiBranch={isMultiBranch}
-        onOpenUpgradeModal={openUpgradeModal}
-        isDarkMode={isDarkMode}
-      />
+      {isEditWidgetsOpen && (
+        <ConnectedEditWidgetsModal
+          isOpen={isEditWidgetsOpen}
+          onClose={() => setIsEditWidgetsOpen(false)}
+          vertical={activeVertical}
+          branchId={currentBranch?.id}
+          isSuperAdmin={isSuperAdmin}
+          isMultiBranch={isMultiBranch}
+          onOpenUpgradeModal={openUpgradeModal}
+          isDarkMode={isDarkMode}
+        />
+      )}
 
       <UtilitySidePanels
         activePanel={activeUtilityPanel}

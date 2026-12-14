@@ -11,15 +11,19 @@ import {
   Eye,
   HeartPulse,
   Home,
+  Info,
   LogOut,
   MessageCircle,
   Palette,
   Phone,
   ShieldCheck,
+  Smartphone,
   Sparkles,
   UserPlus,
 } from 'lucide-react';
 import { GuestBottomSheet } from '../guest/GuestBottomSheet';
+import { launchMetaEmbeddedSignupV5 } from '@/lib/metaEmbeddedSignup';
+import { weddingApiFetch } from '@/weds/lib/apiClient';
 import { WeddingQrCode } from '@/weds/lib/qrSvg';
 import { buildWeddingAbsoluteUrl, buildWeddingHref, buildWeddingPlannerHref } from '@/weds/lib/routing';
 import {
@@ -159,8 +163,20 @@ interface HostMyPassSheetProps {
   onClose: () => void;
   slug: string;
   host: string;
+  weddingId?: string | null;
   wedding: any;
   ceremonies: any[];
+  senderStatus?: {
+    mode?: string;
+    label?: string;
+    brandName?: string;
+    displayPhoneNumber?: string | null;
+    connectionMode?: string;
+    coExEnabled?: boolean;
+    metaAppId?: string | null;
+    metaConfigId?: string | null;
+  } | null;
+  onRefreshDashboard?: () => Promise<void> | void;
   isPlannerPreview: boolean;
   onSignOut: () => Promise<void>;
 }
@@ -170,15 +186,61 @@ export function HostMyPassSheet({
   onClose,
   slug,
   host,
+  weddingId,
   wedding,
   ceremonies,
+  senderStatus,
+  onRefreshDashboard,
   isPlannerPreview,
   onSignOut,
 }: HostMyPassSheetProps) {
   const [signingOut, setSigningOut] = useState(false);
+  const [connectingWa, setConnectingWa] = useState(false);
+  const [waNotice, setWaNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const venueTz = wedding?.venueTimezone || 'Asia/Kolkata';
   const coupleTitle = `${wedding?.coupleNames?.partner1 || ''} & ${wedding?.coupleNames?.partner2 || ''}`.trim();
+  const [senderLabel, setSenderLabel] = useState(() => coupleTitle || wedding?.title || 'Wedding Host');
   const qrValue = buildWeddingAbsoluteUrl(slug, 'host', host);
+
+  const handleConnectHostWhatsapp = async () => {
+    if (!weddingId || isPlannerPreview) return;
+    if (!senderStatus?.metaAppId || !senderStatus?.metaConfigId) {
+      setWaNotice({
+        type: 'error',
+        text: 'Meta Embedded Signup is not configured yet on this server. Ask your wedding planner to connect or enable Meta keys.',
+      });
+      return;
+    }
+    setConnectingWa(true);
+    setWaNotice(null);
+    try {
+      const { code, sessionMeta } = await launchMetaEmbeddedSignupV5({
+        metaAppId: senderStatus.metaAppId,
+        metaConfigId: senderStatus.metaConfigId,
+      });
+      await weddingApiFetch(`/host/weddings/${encodeURIComponent(weddingId)}/embedded-signup`, {
+        method: 'POST',
+        body: JSON.stringify({
+          code,
+          label: senderLabel.trim() || coupleTitle || wedding?.title || 'Wedding Host',
+          brandName: senderLabel.trim() || coupleTitle || wedding?.title || 'Wedding Host',
+          sessionMeta,
+        }),
+      });
+      await onRefreshDashboard?.();
+      setWaNotice({
+        type: 'success',
+        text: 'Your WhatsApp Business App number is now linked for this wedding. Update your Display Name or DP anytime directly inside WhatsApp Business on your phone.',
+      });
+    } catch (err: unknown) {
+      setWaNotice({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Unable to connect WhatsApp number',
+      });
+    } finally {
+      setConnectingWa(false);
+    }
+  };
 
   const upcoming = ceremonies.slice(0, 3);
 
@@ -244,6 +306,71 @@ export function HostMyPassSheet({
           </div>
         </section>
       )}
+
+      {/* WhatsApp Sender Number (Host Own Name & DP via CoEx) */}
+      <section className="rounded-[22px] bg-[color:var(--wed-surface)] border border-[color:var(--wed-accent)]/25 p-4 space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-[color:var(--wed-primary)]">
+            <Smartphone className="w-4 h-4 shrink-0" />
+            <span>WhatsApp Sender (Own Name &amp; DP)</span>
+          </div>
+          {senderStatus?.displayPhoneNumber && (
+            <span className="text-[11px] font-mono text-[color:var(--wed-muted-ink)] weds-tabular">
+              {senderStatus.displayPhoneNumber}
+            </span>
+          )}
+        </div>
+
+        <p className="text-xs text-[color:var(--wed-muted-ink)]">
+          {senderStatus?.displayPhoneNumber
+            ? `Invites currently send from "${senderStatus.label || senderStatus.brandName || coupleTitle}" (${senderStatus.displayPhoneNumber}). With CoEx, edit your Display Name & DP directly inside WhatsApp Business App on your phone.`
+            : 'Scan QR with your WhatsApp Business App so automated invites and reminders come from your own phone number, Name & DP.'}
+        </p>
+
+        {waNotice && (
+          <div
+            className={`px-3 py-2 rounded-xl text-xs border ${
+              waNotice.type === 'success'
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                : 'bg-rose-50 border-rose-200 text-rose-800'
+            }`}
+          >
+            {waNotice.text}
+          </div>
+        )}
+
+        {!isPlannerPreview && weddingId && (
+          <div className="space-y-2 pt-1">
+            <div className="rounded-xl bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/20 p-2.5 text-[11px] text-[color:var(--wed-muted-ink)] space-y-0.5">
+              <div className="font-semibold text-[color:var(--wed-ink)] flex items-center gap-1.5">
+                <Info className="w-3.5 h-3.5 shrink-0 text-[color:var(--wed-primary)]" />
+                <span>Before scanning the Meta QR</span>
+              </div>
+              <ul className="list-disc pl-4 space-y-0.5">
+                <li>Use an updated, active WhatsApp Business App on your phone.</li>
+                <li>Ensure <strong>Settings &gt; Account &gt; Business Platform</strong> is not linked elsewhere.</li>
+              </ul>
+            </div>
+
+            <input
+              type="text"
+              value={senderLabel}
+              onChange={(e) => setSenderLabel(e.target.value)}
+              placeholder="Display Label (e.g. Ananya & Kabir)"
+              className="w-full h-9 px-3 rounded-xl border border-[color:var(--wed-accent)]/30 bg-[color:var(--wed-bg)] text-xs text-[color:var(--wed-ink)]"
+            />
+            <button
+              type="button"
+              disabled={connectingWa || !senderStatus?.metaAppId || !senderStatus?.metaConfigId}
+              onClick={() => void handleConnectHostWhatsapp()}
+              className="w-full min-h-[42px] px-4 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-xs font-semibold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+            >
+              <Smartphone className="w-3.5 h-3.5 shrink-0" />
+              <span>{connectingWa ? 'Connecting WhatsApp...' : senderStatus?.displayPhoneNumber ? 'Switch / Re-link Own WhatsApp (QR)' : 'Connect Own WhatsApp (QR)'}</span>
+            </button>
+          </div>
+        )}
+      </section>
 
       {/* Calm Quick Views & Sign Out */}
       <div className="space-y-2.5 pt-1">

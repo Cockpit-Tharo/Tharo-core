@@ -81,6 +81,17 @@ export function proxy(request: NextRequest) {
     const headers = new Headers(request.headers);
     headers.set('x-vertical-host', hostname || 'app.tharo.tech');
     headers.set('x-resolved-vertical', resolvedVertical);
+    if (
+      resolvedVertical === 'salon' &&
+      pathname.startsWith('/pay/') &&
+      !pathname.startsWith('/pay/salon/') &&
+      !BYPASS_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`))
+    ) {
+      const rewrittenUrl = request.nextUrl.clone();
+      rewrittenUrl.pathname = `/pay/salon${pathname.slice('/pay'.length)}`;
+      rewrittenUrl.search = search;
+      return NextResponse.rewrite(rewrittenUrl, { request: { headers } });
+    }
     return NextResponse.next({ request: { headers } });
   }
 

@@ -17,12 +17,24 @@ export interface ResilientTranscriptionResult {
   providerUsed: 'soniox' | 'groq_whisper' | 'dev_fallback';
 }
 
+export function buildWhisperVocabularyPrompt(vertical?: string): string {
+  const v = String(vertical || '').trim().toLowerCase();
+  if (v === 'salon') {
+    return 'Indian English and Hinglish Salon & Spa voice command (Roman Latin or Devanagari Hindi script ONLY — never Arabic or Urdu script). Examples: Book Keratin Hair Spa, French Balayage, HydraFacial, Mani-Pedi, Gel Polish, Bridal Makeup for Ananya Sharma 9820001001 with stylist Priya, aaj shaam 4 baje, kal subah 11 baje, VIP client, loyalty points, restock shampoo inventory, POS invoice.';
+  }
+  if (v === 'dental' || v === 'clinic') {
+    return 'Indian English and Hinglish Dental Clinic voice command (Roman Latin or Devanagari Hindi script ONLY — never Arabic or Urdu script). Examples: Book root canal, scaling and polishing, dental implant consultation for Ramesh 9820001001 with Dr. Sneha tomorrow 4 PM, aaj shaam 5 baje.';
+  }
+  return 'Indian English and Hinglish real estate brokerage voice command (Roman Latin or Devanagari Hindi script ONLY — never Arabic or Urdu script). Examples: Add client Himank Lalani 9167672850, book site visit at Mumbai apartment in Worli or Bandra, 2BHK, 3BHK, 4BHK, budget 3 Cr, 85 Lakhs, aaj shaam 4 baje, kal subah 11 baje, CP tag, follow-up callback task.';
+}
+
 /**
  * Backup Transcription via Groq Whisper-large-v3 (Preserved cleanly as automatic failover).
  */
 export async function transcribeWithGroqWhisperBackup(
   audioBuffer: Buffer,
-  filename: string = 'voice_note.ogg'
+  filename: string = 'voice_note.ogg',
+  vertical?: string
 ): Promise<{ text: string; durationSeconds: number }> {
   const apiKey = process.env.GROQ_API_KEY || GROQ_API_KEY;
   if (!apiKey || !apiKey.trim() || apiKey === 'your_groq_api_key') {
@@ -46,10 +58,7 @@ export async function transcribeWithGroqWhisperBackup(
   formData.append('model', 'whisper-large-v3');
   formData.append('response_format', 'verbose_json');
   formData.append('temperature', '0.0');
-  formData.append(
-    'prompt',
-    'Indian English and Hinglish real estate brokerage voice command (Roman Latin or Devanagari Hindi script ONLY — never Arabic or Urdu script). Examples: Add client Himank Lalani 9167672850, book site visit at Mumbai apartment in Worli or Bandra, 2BHK, 3BHK, 4BHK, budget 3 Cr, 85 Lakhs, aaj shaam 4 baje, kal subah 11 baje, CP tag, follow-up callback task.'
-  );
+  formData.append('prompt', buildWhisperVocabularyPrompt(vertical));
 
   const response = await axios.post('https://api.groq.com/openai/v1/audio/transcriptions', formData, {
     headers: {
@@ -76,7 +85,7 @@ export async function transcribeWithGroqWhisperBackup(
 export async function transcribeAudioResilient(
   audioBuffer: Buffer,
   filename: string = 'voice_note.ogg',
-  options: { diarize?: boolean; languageHints?: string[]; maxDurationSeconds?: number; tenantId?: string } = {}
+  options: { diarize?: boolean; languageHints?: string[]; maxDurationSeconds?: number; tenantId?: string; vertical?: string } = {}
 ): Promise<ResilientTranscriptionResult> {
   const estimatedDuration = estimateAudioDurationSeconds(audioBuffer, filename);
   const sttStartedAt = Date.now();
@@ -135,7 +144,7 @@ export async function transcribeAudioResilient(
 
   const groqStartedAt = Date.now();
   try {
-    const groqRes = await transcribeWithGroqWhisperBackup(audioBuffer, filename);
+    const groqRes = await transcribeWithGroqWhisperBackup(audioBuffer, filename, options.vertical);
     if (options.tenantId) {
       void logAiUsage({
         tenantId: options.tenantId,

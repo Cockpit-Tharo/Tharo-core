@@ -160,10 +160,11 @@ export const SalonTimePicker: React.FC<SalonTimePickerProps> = ({
     const rect = trigger.getBoundingClientRect();
     const vvW = window.visualViewport?.width || window.innerWidth;
     const vvH = window.visualViewport?.height || window.innerHeight;
+    const vvOffsetTop = window.visualViewport?.offsetTop || 0;
     const popWidth = Math.min(212, vvW - 24);
     const estHeight = 236;
-    const spaceBelow = vvH - rect.bottom - 12;
-    const spaceAbove = rect.top - 12;
+    const spaceBelow = vvH + vvOffsetTop - rect.bottom - 12;
+    const spaceAbove = rect.top - vvOffsetTop - 12;
 
     let rawLeft = rect.left;
     if (align === 'right') {
@@ -214,11 +215,23 @@ export const SalonTimePicker: React.FC<SalonTimePickerProps> = ({
     scrollSelected(minListRef.current, 'data-selected-min');
   }, [isOpen, updatePopoverPosition]);
 
+  const commitTime = useCallback(
+    (hour12: number, minute: number, period: 'AM' | 'PM') => {
+      const next = toTime24(hour12, minute, period);
+      if (value === undefined) {
+        setInternalValue(next);
+      }
+      onChange?.({ target: { value: next } });
+      onValueChange?.(next);
+    },
+    [value, onChange, onValueChange]
+  );
+
   useEffect(() => {
     if (!isOpen) return;
 
-    const handleOutsideClick = (event: MouseEvent) => {
-      const target = event.target as Node;
+    const handleOutsideClick = (event: MouseEvent | PointerEvent | TouchEvent) => {
+      const target = event.target as Node | null;
       if (
         triggerRef.current?.contains(target) ||
         popoverRef.current?.contains(target)
@@ -241,13 +254,28 @@ export const SalonTimePicker: React.FC<SalonTimePickerProps> = ({
     };
 
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' || event.key === 'Enter') {
+      if (event.key === 'Escape') {
         event.preventDefault();
+        setIsOpen(false);
+        triggerRef.current?.focus();
+      } else if (event.key === 'Enter') {
+        const targetEl = event.target as HTMLElement | null;
+        if (popoverRef.current?.contains(targetEl) && targetEl?.tagName === 'BUTTON') {
+          // Let focused option button's click fire if needed, or confirm current selection if on period/container
+          return;
+        }
+        event.preventDefault();
+        const candidate24 = toTime24(parsed.hour12, parsed.minute, parsed.period);
+        if (!isTimeDisabled?.(candidate24)) {
+          commitTime(parsed.hour12, parsed.minute, parsed.period);
+        }
         setIsOpen(false);
         triggerRef.current?.focus();
       }
     };
 
+    document.addEventListener('pointerdown', handleOutsideClick, true);
+    document.addEventListener('touchstart', handleOutsideClick, { capture: true, passive: true });
     document.addEventListener('mousedown', handleOutsideClick, true);
     window.addEventListener('resize', handleScrollOrResize);
     window.addEventListener('scroll', handleScrollOrResize, true);
@@ -256,6 +284,8 @@ export const SalonTimePicker: React.FC<SalonTimePickerProps> = ({
     document.addEventListener('keydown', handleKeyDown);
 
     return () => {
+      document.removeEventListener('pointerdown', handleOutsideClick, true);
+      document.removeEventListener('touchstart', handleOutsideClick, true);
       document.removeEventListener('mousedown', handleOutsideClick, true);
       window.removeEventListener('resize', handleScrollOrResize);
       window.removeEventListener('scroll', handleScrollOrResize, true);
@@ -263,19 +293,7 @@ export const SalonTimePicker: React.FC<SalonTimePickerProps> = ({
       window.visualViewport?.removeEventListener('scroll', handleScrollOrResize);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [isOpen, updatePopoverPosition]);
-
-  const commitTime = useCallback(
-    (hour12: number, minute: number, period: 'AM' | 'PM') => {
-      const next = toTime24(hour12, minute, period);
-      if (value === undefined) {
-        setInternalValue(next);
-      }
-      onChange?.({ target: { value: next } });
-      onValueChange?.(next);
-    },
-    [value, onChange, onValueChange]
-  );
+  }, [isOpen, updatePopoverPosition, commitTime, parsed.hour12, parsed.minute, parsed.period, isTimeDisabled]);
 
   const displayText = formatDisplayTime(activeValue, placeholder);
   const isEmpty = !activeValue || !/^\d{1,2}:\d{2}$/.test(activeValue.trim());

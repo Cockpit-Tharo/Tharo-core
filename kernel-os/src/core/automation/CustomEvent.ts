@@ -1,4 +1,5 @@
 import mongoose, { Schema, Document } from 'mongoose';
+import { tenantQueryPlugin } from '../auth/tenantQueryPlugin';
 
 export interface ICustomEvent extends Document {
   tenantId: mongoose.Types.ObjectId;
@@ -27,6 +28,7 @@ const CustomEventSchema = new Schema<ICustomEvent>(
 
 CustomEventSchema.index({ tenantId: 1, key: 1 }, { unique: true });
 CustomEventSchema.index({ tenantId: 1, createdAt: -1 });
+CustomEventSchema.plugin(tenantQueryPlugin);
 
 export default (mongoose.models.CustomEvent as mongoose.Model<ICustomEvent>) ||
   mongoose.model<ICustomEvent>('CustomEvent', CustomEventSchema);

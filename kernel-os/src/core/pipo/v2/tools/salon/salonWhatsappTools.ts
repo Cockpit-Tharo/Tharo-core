@@ -3,10 +3,10 @@ import { z } from 'zod';
 import MetaTemplate from '../../../../templates/MetaTemplate';
 import Customer from '../../../../messaging/Customer';
 import { sendWhatsAppSmartMessage } from '../../../../messaging/smartInterceptor';
-import { buildSalonFilter } from '../../../../salon/salonHelpers';
+import { buildSalonFilter, resolveMongoTenantId } from '../../../../salon/salonHelpers';
 import { BrokerToolDefinition } from '../../types';
 import { isValidIndianPhoneInput, normalizeIndianPhone } from '../../formatters';
-import { resolveApprovedMetaTemplate } from '../../entityResolver';
+import { isStepRef, resolveApprovedMetaTemplate } from '../../entityResolver';
 import { resolveSalonClient } from '../../salonEntityResolver';
 import SalonClient from '../../../../../models/salon/SalonClient';
 
@@ -24,7 +24,8 @@ export const salonWhatsappTools: BrokerToolDefinition[] = [
     handbookHint: '{}',
     inputSchema: z.object({}),
     execute: async (_args, ctx) => {
-      if (!ctx.tenantId || !mongoose.Types.ObjectId.isValid(ctx.tenantId)) {
+      const { mongoTenantId } = await resolveMongoTenantId(ctx.tenantId);
+      if (!mongoTenantId || !mongoose.Types.ObjectId.isValid(mongoTenantId)) {
         return {
           success: true,
           summary: 'No APPROVED Meta WhatsApp templates found for this salon workspace.',
@@ -34,7 +35,7 @@ export const salonWhatsappTools: BrokerToolDefinition[] = [
         };
       }
       const list = await MetaTemplate.find({
-        tenantId: new mongoose.Types.ObjectId(ctx.tenantId),
+        tenantId: new mongoose.Types.ObjectId(mongoTenantId),
         status: 'APPROVED'
       })
         .select('name category language')
@@ -69,19 +70,25 @@ export const salonWhatsappTools: BrokerToolDefinition[] = [
     minRole: 'advisor',
     undoSupported: false,
     deepLinkTab: 'clients',
-    handbookHint: '{ clientQuery: string, templateName?: string }',
+    handbookHint: '{ clientQuery: string, templateName?: string, templateParams?: string[] }',
     inputSchema: z.object({
       clientQuery: z.string().min(1),
-      templateName: z.string().optional()
+      templateName: z.string().optional(),
+      templateParams: z.array(z.string()).optional()
     }),
     prepare: async (args, ctx) => {
+      const { mongoTenantId } = await resolveMongoTenantId(ctx.tenantId);
+      const effectiveTenantId = mongoTenantId || ctx.tenantId;
       let clientName = args.clientQuery;
       let phone = isValidIndianPhoneInput(args.clientQuery) ? normalizeIndianPhone(args.clientQuery) : '';
       let clientId: string | undefined;
+      let deferredClientRef = isStepRef(args.clientQuery);
 
-      if (!phone) {
+      if (!phone && !deferredClientRef) {
         const cRes = await resolveSalonClient(ctx.tenantId, ctx.branchId, args.clientQuery);
-        if (cRes.status === 'AMBIGUOUS') {
+        if (cRes.status === 'DEFERRED_REF') {
+          deferredClientRef = true;
+        } else if (cRes.status === 'AMBIGUOUS') {
           return {
             resolvedArgs: args,
             previewFields: [],
@@ -89,25 +96,25 @@ export const salonWhatsappTools: BrokerToolDefinition[] = [
             disambiguation: {
               fieldKey: 'clientQuery',
               entityType: 'salon_client',
-              prompt: `Multiple salon clients matched "${args.clientQuery}". Which client should receive WhatsApp?`,
+              prompt: `Multiple clients matched "${args.clientQuery}". Which client should receive WhatsApp?`,
               candidates: cRes.candidates!
             }
           };
-        }
-        if (cRes.status === 'NOT_FOUND') {
+        } else if (cRes.status === 'NOT_FOUND') {
           return {
             resolvedArgs: args,
             previewFields: [],
             preFlightWarnings: [],
             missingInfoPrompt: `Could not find a salon client matching "${args.clientQuery}" to message.`
           };
+        } else if (cRes.doc) {
+          clientId = String(cRes.doc._id);
+          clientName = cRes.doc.name;
+          phone = normalizeIndianPhone(cRes.doc.phone);
         }
-        clientId = String(cRes.doc._id);
-        clientName = cRes.doc.name;
-        phone = normalizeIndianPhone(cRes.doc.phone);
       }
 
-      const tplRes = await resolveApprovedMetaTemplate(ctx.tenantId, args.templateName);
+      const tplRes = await resolveApprovedMetaTemplate(effectiveTenantId, args.templateName);
       if (tplRes.status === 'AMBIGUOUS') {
         return {
           resolvedArgs: args,
@@ -132,36 +139,48 @@ export const salonWhatsappTools: BrokerToolDefinition[] = [
       }
 
       const tpl: any = tplRes.doc;
+      const recipientPreview = deferredClientRef
+        ? `Linked from previous step (${args.clientQuery})`
+        : `${clientName} (${phone})`;
       return {
         resolvedArgs: {
           ...args,
           resolvedClientId: clientId,
-          resolvedClientName: clientName,
-          resolvedPhone: phone,
+          resolvedClientName: deferredClientRef ? undefined : clientName,
+          resolvedPhone: phone || undefined,
           templateName: tpl.name,
           templateLanguage: tpl.language || 'en'
         },
         previewFields: [
-          { key: 'clientName', label: 'Recipient', value: `${clientName} (${phone})` },
+          { key: 'clientName', label: 'Recipient', value: recipientPreview },
           { key: 'templateName', label: 'Approved Template', value: tpl.name },
-          { key: 'language', label: 'Language', value: tpl.language || 'en' }
+          { key: 'language', label: 'Language', value: tpl.language || 'en' },
+          ...(Array.isArray(args.templateParams) && args.templateParams.length > 0
+            ? [{ key: 'templateParams', label: 'Variables', value: args.templateParams.join(', ') }]
+            : [])
         ],
         preFlightWarnings: [
           'Outbound WhatsApp sends cannot be undone once dispatched via Meta Cloud API.'
         ],
-        title: `Send WhatsApp: ${tpl.name} -> ${clientName}`,
+        title: `Send WhatsApp: ${tpl.name} -> ${deferredClientRef ? 'New Client' : clientName}`,
         deepLinkTab: 'clients'
       };
     },
     execute: async (args, ctx) => {
-      if (!mongoose.Types.ObjectId.isValid(ctx.tenantId)) {
+      const { mongoTenantId } = await resolveMongoTenantId(ctx.tenantId);
+      const effectiveTenantId = mongoTenantId || ctx.tenantId;
+      if (!effectiveTenantId || !mongoose.Types.ObjectId.isValid(effectiveTenantId)) {
         return { success: false, summary: 'Invalid workspace tenant ID for Meta Cloud API dispatch.' };
       }
       let phone = args.resolvedPhone;
       let name = args.resolvedClientName || args.clientQuery;
-      if (!phone && args.resolvedClientId) {
+      const lookupClientId =
+        args.resolvedClientId ||
+        (mongoose.Types.ObjectId.isValid(String(args.clientQuery || '')) ? String(args.clientQuery) : undefined);
+
+      if (!phone && lookupClientId) {
         const sc = (await SalonClient.findOne(
-          await buildSalonFilter(ctx.tenantId, { extra: { _id: args.resolvedClientId } })
+          await buildSalonFilter(ctx.tenantId, { extra: { _id: lookupClientId } })
         ).lean()) as any;
         if (sc) {
           phone = normalizeIndianPhone(sc.phone);
@@ -170,10 +189,10 @@ export const salonWhatsappTools: BrokerToolDefinition[] = [
       }
       if (!phone) return { success: false, summary: 'Verified +91 phone number is required.' };
 
-      let customer = await Customer.findOne({ tenantId: ctx.tenantId, phone });
+      let customer = await Customer.findOne({ tenantId: effectiveTenantId, phone });
       if (!customer) {
         customer = await Customer.create({
-          tenantId: new mongoose.Types.ObjectId(ctx.tenantId),
+          tenantId: new mongoose.Types.ObjectId(effectiveTenantId),
           phone,
           name,
           chatStatus: 'open',
@@ -182,10 +201,11 @@ export const salonWhatsappTools: BrokerToolDefinition[] = [
       }
 
       await sendWhatsAppSmartMessage({
-        tenantId: ctx.tenantId,
+        tenantId: effectiveTenantId,
         customerId: String(customer._id),
         templateName: args.templateName,
-        templateLanguage: args.templateLanguage || 'en'
+        templateLanguage: args.templateLanguage || 'en',
+        templateParams: Array.isArray(args.templateParams) ? args.templateParams : undefined
       });
 
       return {

@@ -1,4 +1,5 @@
 import mongoose, { Schema, Document } from 'mongoose';
+import { tenantQueryPlugin } from '../../core/auth/tenantQueryPlugin';
 
 export interface ISalonWaitlist extends Document {
   tenantId: string;
@@ -47,6 +48,7 @@ const SalonWaitlistSchema = new Schema<ISalonWaitlist>(
   },
   { timestamps: true }
 );
+SalonWaitlistSchema.plugin(tenantQueryPlugin);
 
 export default mongoose.models.SalonWaitlist ||
   mongoose.model<ISalonWaitlist>('SalonWaitlist', SalonWaitlistSchema);

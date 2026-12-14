@@ -48,21 +48,6 @@ export async function printSalonFormSubmission(
     if (f.id && f.label) fieldMetaMap.set(f.id, f.label);
   });
 
-  const win = window.open('', '_blank', 'width=820,height=920');
-  if (!win) {
-    document.body.classList.add('salon-printing');
-    const cleanup = () => {
-      document.body.classList.remove('salon-printing');
-      window.removeEventListener('afterprint', cleanup);
-    };
-    window.addEventListener('afterprint', cleanup);
-    window.requestAnimationFrame(() => {
-      window.print();
-      window.setTimeout(cleanup, 1500);
-    });
-    return;
-  }
-
   const answerRows =
     subToPrint.answers && Object.keys(subToPrint.answers).length > 0
       ? Object.entries(subToPrint.answers)
@@ -75,8 +60,13 @@ export async function printSalonFormSubmission(
           .join('')
       : `<tr><td colspan="2" style="padding:12px;color:#64748b;text-align:center;">${subToPrint.status === 'pending' ? 'Awaiting client responses via phone link.' : 'Standard consent declarations acknowledged by client.'}</td></tr>`;
 
-  const signatureBlock = subToPrint.signatureData?.startsWith('data:image/')
-    ? `<img id="sig-img" src="${subToPrint.signatureData}" alt="Client Signature" style="display:block;margin:0 auto;max-height:110px;max-width:100%;object-fit:contain;" />`
+  const safeSignatureImg =
+    subToPrint.signatureData && /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(subToPrint.signatureData.trim())
+      ? subToPrint.signatureData.trim()
+      : null;
+
+  const signatureBlock = safeSignatureImg
+    ? `<img id="sig-img" src="${safeSignatureImg}" alt="Client Signature" style="display:block;margin:0 auto;max-height:110px;max-width:100%;object-fit:contain;" />`
     : subToPrint.signatureData
     ? `<div style="font-family:Georgia,serif;font-style:italic;font-size:20px;font-weight:700;color:#0f766e;">${escapeHtml(subToPrint.signatureData)}</div>`
     : `<div style="padding:14px 0;font-size:12.5px;color:#64748b;">Awaiting Client E-Signature</div>`;
@@ -86,7 +76,7 @@ export async function printSalonFormSubmission(
       ? `<div style="margin:14px 0;padding:12px 14px;border-radius:10px;background:#fff1f2;border:1px solid #fecdd3;color:#9f1239;"><strong>Allergy / Sensitivity Declarations:</strong> ${escapeHtml(subToPrint.allergyDetails.join(', '))}</div>`
       : '';
 
-  win.document.write(`<!doctype html>
+  const htmlDoc = `<!doctype html>
 <html>
   <head>
     <meta charset="utf-8" />
@@ -126,18 +116,69 @@ export async function printSalonFormSubmission(
         ${signatureBlock}
       </div>
     </div>
-    <script>
-      window.onload = () => {
-        const img = document.getElementById('sig-img');
-        if (img && !img.complete) {
-          img.onload = () => window.print();
-          img.onerror = () => window.print();
-        } else {
-          window.print();
-        }
-      };
-    </script>
   </body>
-</html>`);
+</html>`;
+
+  const printTargetDocument = (docWin: Window, onCleanup?: () => void) => {
+    let printed = false;
+    const executePrint = () => {
+      if (printed) return;
+      printed = true;
+      if (onCleanup) {
+        docWin.addEventListener('afterprint', onCleanup, { once: true });
+      }
+      docWin.focus();
+      docWin.print();
+      if (onCleanup) {
+        window.setTimeout(onCleanup, 2000);
+      }
+    };
+    const img = docWin.document.getElementById('sig-img') as HTMLImageElement | null;
+    if (img && !img.complete) {
+      img.addEventListener('load', executePrint, { once: true });
+      img.addEventListener('error', executePrint, { once: true });
+      window.setTimeout(executePrint, 800);
+    } else {
+      docWin.requestAnimationFrame(() => {
+        docWin.requestAnimationFrame(executePrint);
+      });
+    }
+  };
+
+  const win = window.open('', '_blank', 'width=820,height=920');
+  if (!win) {
+    // Popup blocked: print formatted submission record via an inline hidden iframe instead of blank host window
+    const existingFrame = document.getElementById('salon-print-submission-frame');
+    if (existingFrame && existingFrame.parentNode) {
+      existingFrame.parentNode.removeChild(existingFrame);
+    }
+    const iframe = document.createElement('iframe');
+    iframe.id = 'salon-print-submission-frame';
+    iframe.setAttribute('aria-hidden', 'true');
+    iframe.style.position = 'fixed';
+    iframe.style.right = '0';
+    iframe.style.bottom = '0';
+    iframe.style.width = '0';
+    iframe.style.height = '0';
+    iframe.style.border = '0';
+    document.body.appendChild(iframe);
+
+    const frameWin = iframe.contentWindow;
+    const frameDoc = iframe.contentDocument || frameWin?.document;
+    if (frameWin && frameDoc) {
+      frameDoc.open();
+      frameDoc.write(htmlDoc);
+      frameDoc.close();
+      const removeFrame = () => {
+        if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
+      };
+      printTargetDocument(frameWin, removeFrame);
+    }
+    return;
+  }
+
+  win.document.open();
+  win.document.write(htmlDoc);
   win.document.close();
+  printTargetDocument(win);
 }

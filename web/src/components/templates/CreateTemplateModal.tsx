@@ -1437,7 +1437,7 @@ export const CreateTemplateModal: React.FC<CreateTemplateModalProps> = ({
               key={idx}
               className="space-y-1.5 p-2.5 rounded-xl bg-slate-900/[0.025] dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/[0.07]"
             >
-              <div className="grid grid-cols-[136px_1fr] gap-2 items-center">
+              <div className="grid grid-cols-1 sm:grid-cols-[136px_1fr] gap-2 items-center">
                 <SalonSelect
                   aria-label={`Button ${idx + 1} type`}
                   hoverHighlightTone="default"

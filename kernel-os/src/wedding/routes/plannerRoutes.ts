@@ -20,6 +20,11 @@ import {
   syncAgencyToCoreTenant,
   syncWeddingUserToCoreMembership,
 } from '../services/coreBridgeService';
+import { connectEmbeddedSignupChannelToTenant } from '../../core/messaging/channelRouter';
+import { createOrReplacePendingInvite, normalizeInviteEmail } from '../../core/auth/Invite';
+import User from '../../core/auth/User';
+import Membership from '../../core/auth/Membership';
+import { resolveVerticalAppUrl } from '../../core/tenant/verticalConfig';
 import getWeddingModelDef, {
   DEFAULT_HOST_PERMISSIONS,
   WeddingCommunity,
@@ -3015,6 +3020,12 @@ function formatSafeWabaConfig(agency: { name?: string; wabaConfig?: any; wabaPoo
     accessTokenMask: decryptedToken ? `••••${decryptedToken.slice(-4)}` : '',
     coExEnabled: wc.coExEnabled !== false,
     wabaPool: pool,
+    metaAppId: process.env.META_APP_ID || null,
+    metaConfigId:
+      process.env.META_EMBEDDED_SIGNUP_CONFIG_ID ||
+      process.env.NEXT_PUBLIC_META_EMBEDDED_SIGNUP_CONFIG_ID ||
+      null,
+    metaAppIdConfigured: Boolean(process.env.META_APP_ID && process.env.META_APP_SECRET),
   };
 }
 
@@ -3697,6 +3708,155 @@ router.delete('/waba-pool/:entryId', requireWeddingSuperAdmin, async (req: Reque
     return res.json(formatSafeWabaConfig(agency));
   } catch (err: any) {
     return res.status(400).json({ error: err.message });
+  }
+});
+
+router.post('/embedded-signup', requireWeddingSuperAdmin, async (req: Request, res: Response) => {
+  try {
+    const code = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
+    const label = typeof req.body?.label === 'string' ? req.body.label.trim() : '';
+    const weddingId = typeof req.body?.weddingId === 'string' ? req.body.weddingId.trim() : '';
+    const isDefault = Boolean(req.body?.isDefault || req.body?.setAsPrimary);
+    if (code.length < 5 || !label) {
+      return res.status(400).json({ error: 'Valid authorization code and channel label are required.' });
+    }
+
+    const agency = await getAgencyModel().findById(req.weddingUser!.agencyId);
+    if (!agency) return res.status(404).json({ error: 'Agency not found.' });
+
+    const coreTenant = await syncAgencyToCoreTenant(agency);
+    if (!coreTenant) {
+      return res.status(503).json({ error: 'Core workspace synchronization unavailable.' });
+    }
+
+    const result = await connectEmbeddedSignupChannelToTenant({
+      tenant: coreTenant,
+      code,
+      label,
+      isDefault,
+      sessionMeta: req.body?.sessionMeta,
+    });
+
+    if (weddingId && Types.ObjectId.isValid(weddingId)) {
+      const Wedding = getWeddingModelDef();
+      const targetWedding = await Wedding.findOne({ _id: weddingId, agencyId: agency._id });
+      if (targetWedding) {
+        const prevPid = targetWedding.wabaOverride?.phoneNumberId;
+        targetWedding.wabaOverride = {
+          useAgencyDefault: false,
+          wabaEntryId: result.channel.channelId,
+          label: result.channel.label,
+          displayPhoneNumber: result.channel.displayPhoneNumber,
+          phoneNumberId: result.channel.phoneNumberId,
+          wabaId: result.channel.wabaId,
+          coExEnabled: result.detectedMode === 'coex',
+        };
+        targetWedding.markModified('wabaOverride');
+        await targetWedding.save();
+        await Promise.all([
+          invalidateWeddingPhoneCache(prevPid),
+          invalidateWeddingPhoneCache(result.channel.phoneNumberId),
+          cacheDel(`wed:slug:${targetWedding.subdomainSlug}`),
+        ]);
+      }
+    }
+
+    const refreshedAgency = await getAgencyModel().findById(agency._id).lean();
+    return res.status(result.reauthenticated ? 200 : 201).json({
+      channel: result.channel,
+      detectedMode: result.detectedMode,
+      wabaConfig: refreshedAgency ? formatSafeWabaConfig(refreshedAgency) : formatSafeWabaConfig(agency),
+    });
+  } catch (err: any) {
+    const status = Number(err?.status) || Number(err?.response?.status) || 400;
+    const metaMessage = err?.response?.data?.error?.message;
+    return res.status(status >= 400 && status < 600 ? status : 400).json({
+      error: metaMessage || err.message || 'Wedding Embedded Signup failed.',
+    });
+  }
+});
+
+/**
+ * Planner-scoped Host Invite endpoint (`POST /api/wedding/planner/host-invites`):
+ * Works seamlessly with `wed_planner_sid` cookie OR Core SSO so planners on `weds.tharo.tech`
+ * can invite a couple/family host to connect their own WhatsApp Business App number.
+ */
+router.post('/host-invites', requireWeddingSuperAdmin, async (req: Request, res: Response) => {
+  try {
+    const rawEmail = typeof req.body?.email === 'string' ? req.body.email : '';
+    const cleanEmail = normalizeInviteEmail(rawEmail);
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return res.status(400).json({ error: 'Valid host email address is required.' });
+    }
+
+    const name = typeof req.body?.name === 'string' ? req.body.name.trim().slice(0, 100) : undefined;
+    const weddingId = typeof req.body?.weddingId === 'string' ? req.body.weddingId.trim() : '';
+
+    const agency = await getAgencyModel().findById(req.weddingUser!.agencyId);
+    if (!agency) return res.status(404).json({ error: 'Agency not found.' });
+
+    const coreTenant = await syncAgencyToCoreTenant(agency);
+    if (!coreTenant) {
+      return res.status(503).json({ error: 'Core workspace synchronization unavailable.' });
+    }
+
+    if (weddingId && Types.ObjectId.isValid(weddingId)) {
+      const targetWedding = await getWeddingModelDef()
+        .findOne({ _id: weddingId, agencyId: agency._id })
+        .select('_id')
+        .lean();
+      if (!targetWedding) {
+        return res.status(404).json({ error: 'Wedding not found for this agency.' });
+      }
+    }
+
+    const existingMemberUser = await User.findOne({ email: cleanEmail }).select('_id').lean();
+    if (existingMemberUser) {
+      const activeMembership = await Membership.findOne({
+        userId: existingMemberUser._id,
+        tenantId: coreTenant._id,
+        status: 'active',
+      }).lean();
+      if (activeMembership) {
+        return res.status(409).json({
+          error: 'This host is already an active member of your workspace.',
+          code: 'ALREADY_WORKSPACE_MEMBER',
+        });
+      }
+    }
+
+    const { invite, rawToken, replacedCount } = await createOrReplacePendingInvite({
+      tenantId: coreTenant._id,
+      email: cleanEmail,
+      name,
+      role: 'event_host',
+      subEntityId: weddingId || undefined,
+      invitedBy: Types.ObjectId.isValid(String(req.weddingUser?.userId || ''))
+        ? String(req.weddingUser!.userId)
+        : undefined,
+    });
+
+    const inviteUrl = resolveVerticalAppUrl(
+      coreTenant.vertical,
+      `/accept-invite?token=${encodeURIComponent(rawToken)}`
+    );
+
+    return res.status(201).json({
+      success: true,
+      replacedPreviousCount: replacedCount,
+      invite: {
+        id: invite._id.toString(),
+        email: invite.email,
+        name: invite.name,
+        role: invite.role,
+        status: invite.status,
+        subEntityId: invite.subEntityId || null,
+        expiresAt: invite.expiresAt,
+      },
+      inviteUrl,
+    });
+  } catch (err: any) {
+    return res.status(err?.status || 500).json({ error: err?.message || 'Unable to create host invite.' });
   }
 });
 

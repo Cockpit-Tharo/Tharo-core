@@ -2,6 +2,8 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MotionConfig } from 'framer-motion';
+import { RoleGuard } from '@/components/auth/RoleGuard';
+import { escapeCsvCell } from '@/lib/sanitizeCsv';
 import { apiClient } from '@/lib/api';
 import { Tenant } from '@/types';
 import {
@@ -427,6 +429,15 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
     const roleHtml = escapeHtml(rec.role);
     const panHtml = escapeHtml(rec.panNumber || 'N/A');
     const refHtml = rec.transactionRef ? ` · Ref: ${escapeHtml(rec.transactionRef)}` : '';
+    const basicPct = rec.salaryBase > 0 ? Math.round((rec.basicWage / rec.salaryBase) * 100) : 0;
+    const epfPctLabel =
+      rec.epfEmployee > 0 && rec.basicWage > 0
+        ? `${Math.round((rec.epfEmployee / Math.max(Math.min(rec.basicWage, 15000), 1)) * 1000) / 10}%`
+        : 'Exempt';
+    const esicPctLabel =
+      rec.esicEmployee > 0 && rec.salaryBase > 0
+        ? `${Math.round((rec.esicEmployee / rec.salaryBase) * 10000) / 100}%`
+        : 'Exempt';
     win.document.write(`
       <!doctype html>
       <html>
@@ -461,9 +472,9 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
         <table>
           <thead><tr><th>Earnings</th><th class="num">Amount (₹)</th><th>Deductions</th><th class="num">Amount (₹)</th></tr></thead>
           <tbody>
-            <tr><td>Basic Wage (50% Rule)</td><td class="num">${rec.basicWage.toLocaleString('en-IN')}</td><td>Professional Tax (PT)</td><td class="num">${rec.professionalTax.toLocaleString('en-IN')}</td></tr>
-            <tr><td>HRA Allowance</td><td class="num">${rec.hraAllowance.toLocaleString('en-IN')}</td><td>Employee EPF (12%)</td><td class="num">${rec.epfEmployee.toLocaleString('en-IN')}</td></tr>
-            <tr><td>Special &amp; Other Allowances</td><td class="num">${rec.otherAllowance.toLocaleString('en-IN')}</td><td>Employee ESIC (0.75%)</td><td class="num">${rec.esicEmployee.toLocaleString('en-IN')}</td></tr>
+            <tr><td>Basic Wage (${basicPct}% Rule)</td><td class="num">${rec.basicWage.toLocaleString('en-IN')}</td><td>Professional Tax (PT)</td><td class="num">${rec.professionalTax.toLocaleString('en-IN')}</td></tr>
+            <tr><td>HRA Allowance</td><td class="num">${rec.hraAllowance.toLocaleString('en-IN')}</td><td>Employee EPF (${epfPctLabel})</td><td class="num">${rec.epfEmployee.toLocaleString('en-IN')}</td></tr>
+            <tr><td>Special &amp; Other Allowances</td><td class="num">${rec.otherAllowance.toLocaleString('en-IN')}</td><td>Employee ESIC (${esicPctLabel})</td><td class="num">${rec.esicEmployee.toLocaleString('en-IN')}</td></tr>
             <tr><td>Service Commission (${rec.serviceCommissionRate}%)</td><td class="num">${rec.serviceCommissionEarned.toLocaleString('en-IN')}</td><td>TDS (${rec.tdsRate}%)</td><td class="num">${rec.tdsAmount.toLocaleString('en-IN')}</td></tr>
             <tr><td>Retail Product Comm (${rec.productCommissionRate > 0 ? `${rec.productCommissionRate}%` : 'Inventory Fixed'})</td><td class="num">${rec.productCommissionEarned.toLocaleString('en-IN')}</td><td>LOP Deduction (${rec.lopDays}d)</td><td class="num">${rec.lopDeduction.toLocaleString('en-IN')}</td></tr>
             <tr><td>Overtime &amp; Bonus</td><td class="num">${(rec.overtimePay + rec.bonus).toLocaleString('en-IN')}</td><td>Advance Recovery</td><td class="num">${rec.advanceDeduction.toLocaleString('en-IN')}</td></tr>
@@ -475,7 +486,48 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
       </html>
     `);
     win.document.close();
-    win.print();
+    let printed = false;
+    const triggerPrint = () => {
+      if (printed || win.closed) return;
+      printed = true;
+      win.focus();
+      win.print();
+    };
+    const waitForPrintAssets = async () => {
+      try {
+        const links = Array.from(
+          win.document.querySelectorAll('link[rel="stylesheet"]')
+        ) as HTMLLinkElement[];
+        await Promise.all(
+          links.map((link) => {
+            if (link.sheet) return Promise.resolve();
+            return new Promise<void>((resolve) => {
+              link.addEventListener('load', () => resolve(), { once: true });
+              link.addEventListener('error', () => resolve(), { once: true });
+              window.setTimeout(resolve, 500);
+            });
+          })
+        );
+        const fontsReady = (win.document as Document & { fonts?: { ready: Promise<unknown> } }).fonts?.ready;
+        if (fontsReady) {
+          await Promise.race([
+            fontsReady,
+            new Promise<void>((resolve) => window.setTimeout(resolve, 500)),
+          ]);
+        }
+      } catch {
+        // Proceed cleanly to print
+      }
+      win.requestAnimationFrame(() => {
+        win.requestAnimationFrame(triggerPrint);
+      });
+    };
+    if (win.document.readyState === 'complete') {
+      void waitForPrintAssets();
+    } else {
+      win.addEventListener('load', () => void waitForPrintAssets(), { once: true });
+      window.setTimeout(() => void waitForPrintAssets(), 250);
+    }
   };
 
   const staffOptions = useMemo(() => {
@@ -591,45 +643,47 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
     const headers = [
       'Month', 'Emp Code', 'Staff Name', 'Role', 'PAN', 'Bank', 'Account', 'IFSC',
       'Present Days', 'Paid Leave', 'LOP Days', 'OT Hours',
-      'Basic Wage (50%)', 'HRA', 'Other Allow', 'Overtime Pay', 'Bonus',
+      'Basic Wage', 'HRA', 'Other Allow', 'Overtime Pay', 'Bonus',
       'Service Sales', 'Service Comm', 'Retail Sales', 'Retail Comm',
       'PT', 'EPF (Emp)', 'ESIC (Emp)', 'TDS', 'LOP Ded', 'Advance Ded',
       'Net Payable', 'Status', 'Payment Mode', 'UTR / Ref',
     ];
-    const rows = filteredRecords.map((r) => [
-      r.month,
-      r.employeeCode || '',
-      `"${r.staffName.replace(/"/g, '""')}"`,
-      `"${r.role.replace(/"/g, '""')}"`,
-      r.panNumber || '',
-      `"${r.bankDetails?.bankName || ''}"`,
-      r.bankDetails?.accountNumber || '',
-      r.bankDetails?.ifscCode || '',
-      r.presentDays + r.lateDays,
-      r.paidLeaveDays,
-      r.lopDays,
-      r.overtimeHours,
-      r.basicWage,
-      r.hraAllowance,
-      r.otherAllowance,
-      r.overtimePay,
-      r.bonus,
-      r.serviceRevenue,
-      r.serviceCommissionEarned,
-      r.productRevenue,
-      r.productCommissionEarned,
-      r.professionalTax,
-      r.epfEmployee,
-      r.esicEmployee,
-      r.tdsAmount,
-      r.lopDeduction,
-      r.advanceDeduction,
-      r.netPayable,
-      r.status,
-      r.paymentMode,
-      r.transactionRef || '',
-    ]);
-    const csv = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
+    const rows = filteredRecords.map((r) =>
+      [
+        r.month,
+        r.employeeCode || '',
+        r.staffName,
+        r.role,
+        r.panNumber || '',
+        r.bankDetails?.bankName || '',
+        r.bankDetails?.accountNumber || '',
+        r.bankDetails?.ifscCode || '',
+        r.presentDays + r.lateDays,
+        r.paidLeaveDays,
+        r.lopDays,
+        r.overtimeHours,
+        r.basicWage,
+        r.hraAllowance,
+        r.otherAllowance,
+        r.overtimePay,
+        r.bonus,
+        r.serviceRevenue,
+        r.serviceCommissionEarned,
+        r.productRevenue,
+        r.productCommissionEarned,
+        r.professionalTax,
+        r.epfEmployee,
+        r.esicEmployee,
+        r.tdsAmount,
+        r.lopDeduction,
+        r.advanceDeduction,
+        r.netPayable,
+        r.status,
+        r.paymentMode,
+        r.transactionRef || '',
+      ].map(escapeCsvCell)
+    );
+    const csv = [headers.map(escapeCsvCell).join(','), ...rows.map((r) => r.join(','))].join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -826,14 +880,16 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
               </div>
             )}
             {!isLockedPaid && (
-              <button
-                type="button"
-                disabled={isBusy}
-                onClick={() => void handleSaveAdjustments('approved')}
-                className="w-full min-h-[44px] sm:min-h-[34px] rounded-xl bg-white/85 hover:bg-white dark:bg-white/[0.08] border border-slate-200/85 dark:border-white/10 text-xs font-semibold text-slate-800 dark:text-slate-200 transition cursor-pointer disabled:opacity-60"
-              >
-                Save Adjustments &amp; Approve
-              </button>
+              <RoleGuard allowed={['TENANT_ADMIN', 'SUPER_ADMIN']}>
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={() => void handleSaveAdjustments('approved')}
+                  className="w-full min-h-[44px] sm:min-h-[34px] rounded-xl bg-white/85 hover:bg-white dark:bg-white/[0.08] border border-slate-200/85 dark:border-white/10 text-xs font-semibold text-slate-800 dark:text-slate-200 transition cursor-pointer disabled:opacity-60"
+                >
+                  Save Adjustments &amp; Approve
+                </button>
+              </RoleGuard>
             )}
           </div>
         ),
@@ -1021,12 +1077,12 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
           }
         />
         <SalonKpiCard
-          label="Statutory Burden (50% Basic)"
+          label={`Statutory Burden (${(effectiveSummary?.totalFixedBase ?? 0) > 0 ? Math.round(((effectiveSummary?.totalBasicWage ?? 0) / Math.max(effectiveSummary?.totalFixedBase ?? 1, 1)) * 100) : 0}% Basic)`}
           value={`₹${(effectiveSummary?.totalDeductions ?? 0).toLocaleString('en-IN')}`}
           tone="blue"
           badge={`+₹${payrollPulse.employerBurden.toLocaleString('en-IN')} emp`}
           subtext={`Base ₹${(effectiveSummary?.totalFixedBase ?? 0).toLocaleString('en-IN')} · EPF · ESIC · PT · TDS`}
-          tooltip={`Employee deductions (EPF/ESIC/PT/TDS/LOP): ₹${(effectiveSummary?.totalDeductions ?? 0).toLocaleString('en-IN')} · Employer EPF+ESIC contribution: ₹${payrollPulse.employerBurden.toLocaleString('en-IN')} · Statutory 50% Basic: ₹${(effectiveSummary?.totalBasicWage ?? 0).toLocaleString('en-IN')}`}
+          tooltip={`Employee deductions (EPF/ESIC/PT/TDS/LOP): ₹${(effectiveSummary?.totalDeductions ?? 0).toLocaleString('en-IN')} · Employer EPF+ESIC contribution: ₹${payrollPulse.employerBurden.toLocaleString('en-IN')} · Statutory ${(effectiveSummary?.totalFixedBase ?? 0) > 0 ? Math.round(((effectiveSummary?.totalBasicWage ?? 0) / Math.max(effectiveSummary?.totalFixedBase ?? 1, 1)) * 100) : 0}% Basic: ₹${(effectiveSummary?.totalBasicWage ?? 0).toLocaleString('en-IN')}`}
           microVisual={<MicroStepDots filled={5} tone="blue" />}
         />
       </SalonKpiStrip>
@@ -1394,14 +1450,16 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                   }}
                 />
                 {(effectiveSummary?.draftCount ?? 0) > 0 && (
-                  <SalonToolbarPrimaryButton
-                    icon={<Check className="w-3.5 h-3.5" />}
-                    label={`Approve Drafts (${effectiveSummary?.draftCount})`}
-                    mobileLabel="Approve"
-                    compact={filterController.isToolbarCompact || isRightInspectorOpen}
-                    onClick={handleApproveAllDrafts}
-                    disabled={isBusy}
-                  />
+                  <RoleGuard allowed={['TENANT_ADMIN', 'SUPER_ADMIN']}>
+                    <SalonToolbarPrimaryButton
+                      icon={<Check className="w-3.5 h-3.5" />}
+                      label={`Approve Drafts (${effectiveSummary?.draftCount})`}
+                      mobileLabel="Approve"
+                      compact={filterController.isToolbarCompact || isRightInspectorOpen}
+                      onClick={handleApproveAllDrafts}
+                      disabled={isBusy}
+                    />
+                  </RoleGuard>
                 )}
               </div>
             </SalonToolbarBar>
@@ -1569,7 +1627,7 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                         </th>
                         <th className="hidden @[760px]:table-cell px-2.5 py-2.5 text-center align-middle whitespace-nowrap">
                           <SalonSortableHeader
-                            label="Fixed (50% Basic + HRA)"
+                            label="Fixed (Basic + HRA)"
                             direction={payrollSort.field === 'fixed' ? payrollSort.direction : null}
                             onClick={() => setPayrollSort((prev) => toggleSalonSortState(prev, 'fixed', 'desc'))}
                           />
@@ -1624,7 +1682,10 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                                 {rec.bankDetails?.bankName || 'UPI'} · {rec.panNumber || rec.employeeCode}
                               </div>
                               <div className="text-[10.5px] text-slate-500 tabular-nums leading-snug mt-0.5 @[760px]:hidden">
-                                <span className="font-semibold text-slate-600 dark:text-slate-300">Fixed (50% Basic):</span> ₹{rec.salaryBase.toLocaleString('en-IN')}
+                                <span className="font-semibold text-slate-600 dark:text-slate-300">
+                                  Fixed ({rec.salaryBase > 0 ? Math.round((rec.basicWage / rec.salaryBase) * 100) : 0}% Basic):
+                                </span>{' '}
+                                ₹{rec.salaryBase.toLocaleString('en-IN')}
                               </div>
                               <div className="text-[10.5px] text-slate-600 dark:text-zinc-400 tabular-nums leading-snug mt-0.5 @[640px]:hidden">
                                 <span className="font-semibold text-slate-600 dark:text-zinc-300">Commissions:</span> ₹{totalComm.toLocaleString('en-IN')} ({rec.serviceCount} Svc · {rec.productCount} Retail)
@@ -1767,7 +1828,9 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                           <div className="flex-1 flex flex-col justify-between rounded-xl border border-slate-200/80 dark:border-white/[0.1] bg-slate-50/50 dark:bg-white/[0.025] overflow-hidden tabular-nums">
                             <div className="px-2.5 py-2 space-y-1 text-[11px]">
                               <div className="flex items-center justify-between gap-2">
-                                <span className="text-slate-500 dark:text-zinc-400">Fixed (50% Basic)</span>
+                                <span className="text-slate-500 dark:text-zinc-400">
+                                  Fixed ({rec.salaryBase > 0 ? Math.round((rec.basicWage / rec.salaryBase) * 100) : 0}% Basic)
+                                </span>
                                 <span className="font-semibold text-slate-800 dark:text-zinc-200">
                                   ₹{rec.salaryBase.toLocaleString('en-IN')}
                                 </span>
@@ -1889,7 +1952,7 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                           tabular
                         />
                         <SalonInspectorKvRow
-                          label="Basic Wage (50%)"
+                          label={`Basic Wage (${selectedRecord.salaryBase > 0 ? Math.round((selectedRecord.basicWage / selectedRecord.salaryBase) * 100) : 0}%)`}
                           value={`₹${selectedRecord.basicWage.toLocaleString('en-IN')}`}
                           tabular
                         />
@@ -2056,15 +2119,17 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                       } gap-2 shrink-0 !bg-transparent !border-t-0`}
                     >
                       {selectedRecord.status === 'draft' && (
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() => void handleSaveAdjustments('approved')}
-                          className="tahoe-touch-target w-full min-h-[44px] lg:min-h-[36px] px-3 rounded-xl bg-white/85 hover:bg-white dark:bg-white/[0.08] dark:hover:bg-white/[0.14] border border-slate-200/85 dark:border-white/12 text-xs font-semibold text-slate-800 dark:text-slate-100 inline-flex items-center justify-center gap-1.5 transition cursor-pointer disabled:opacity-55 whitespace-nowrap"
-                        >
-                          <Check className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
-                          <span>Approve</span>
-                        </button>
+                        <RoleGuard allowed={['TENANT_ADMIN', 'SUPER_ADMIN']}>
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => void handleSaveAdjustments('approved')}
+                            className="tahoe-touch-target w-full min-h-[44px] lg:min-h-[36px] px-3 rounded-xl bg-white/85 hover:bg-white dark:bg-white/[0.08] dark:hover:bg-white/[0.14] border border-slate-200/85 dark:border-white/12 text-xs font-semibold text-slate-800 dark:text-slate-100 inline-flex items-center justify-center gap-1.5 transition cursor-pointer disabled:opacity-55 whitespace-nowrap"
+                          >
+                            <Check className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+                            <span>Approve</span>
+                          </button>
+                        </RoleGuard>
                       )}
                       {selectedRecord.status === 'paid' && (
                         <button

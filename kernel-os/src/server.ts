@@ -60,7 +60,8 @@ import saasCheckoutRouter from './core/billing/saasCheckoutRouter';
 import metaLegalRouter from './core/meta/metaLegalRouter';
 import { requireAuth, requireRole, requireActiveBilling } from './core/auth/authMiddleware';
 import { encryptSecret, resolveChannelAccessToken } from './core/security/secretCrypto';
-import { tenantApiLimiter, leakyBucketPacer } from './core/resilience/rateLimiter';
+import { assertSafeOutboundUrlSyntax } from './core/security/safeHttpClient';
+import { tenantApiLimiter, leakyBucketPacer, authRefreshLimiter, publicEndpointLimiter } from './core/resilience/rateLimiter';
 
 // Feature Routers
 import adminRouter from './core/admin/adminRouter';
@@ -74,6 +75,7 @@ import User from './core/auth/User';
 import { backfillExistingUsersMemberships } from './core/auth/Membership';
 import agentRouter from './core/auth/agentRouter';
 import analyticsRouter from './core/analytics/analyticsRouter';
+import suggestionsRouter from './core/suggestions/suggestionsRouter';
 import devRouter from './core/dev/devRouter';
 import { developerPortalRouter, publicV1Router } from './core/dev/developerApiRouter';
 import { testPipoAiBrain } from './core/ai/aiReplyEngine';
@@ -84,7 +86,7 @@ import { triggerWorkflowsForEvent } from './core/automation/workflowEngine';
 import pipoRouter from './core/pipo/pipoRouter';
 import dentalRouter from './core/dental/dentalRouter';
 import salonRouter from './core/salon/salonRouter';
-import { getOrCreateSalonSettings, isPrimarySalonBranchId, normalizeHolidaysInput, normalizeSalonBranchId } from './core/salon/salonHelpers';
+import { findInvertedHalfDayHoliday, getOrCreateSalonSettings, isPrimarySalonBranchId, normalizeHolidaysInput, normalizeSalonBranchId } from './core/salon/salonHelpers';
 import realEstateRouter from './core/real_estate/realEstateRouter';
 import siteVisitRouter from './core/pipo/siteVisitRouter';
 import realtimeEventRouter, { subscribeTenantEvents, closeRealtimeEventHub } from './core/events/realtimeEventHub';
@@ -249,6 +251,7 @@ app.get('/health', (_req, res) => {
 
 // ── 5. AUTHENTICATION, INVITES & SAAS PROVISIONING ROUTES ──────────────────────
 app.use('/api/auth/login', authLimiter);
+app.use('/api/auth/refresh', authRefreshLimiter);
 app.use('/api/auth', authRouter);
 app.use('/api/team', tenantApiLimiter, teamRouter);
 app.use('/api/invites', tenantApiLimiter, smartMatchInvitesRouter);
@@ -271,7 +274,7 @@ app.use('/api/meta', metaLegalRouter);
 app.post('/api/cron/dispatch', handleCronDispatch);
 
 // ── 8. PUBLIC REPUTATION REDIRECT PROXY ───────────────────────────────────────
-app.get('/r/:tenantId/:customerId', handleReviewRedirectProxy);
+app.get('/r/:tenantId/:customerId', publicEndpointLimiter, handleReviewRedirectProxy);
 
 // ── 9. SUPER-ADMIN & TENANT PROVISIONING ROUTES ───────────────────────────────
 app.use('/api/admin/support', supportAccessRouter);
@@ -306,6 +309,7 @@ app.use('/api/payments', tenantApiLimiter, paymentsRouter);
 // ── 17. VISUAL WORKFLOW AUTOMATION (Bot Studio) ──────────────────────────────
 app.use('/api/workflows', tenantApiLimiter, workflowRouter);
 app.use('/api/custom-events', tenantApiLimiter, customEventsRouter);
+app.use('/api/suggestions', tenantApiLimiter, suggestionsRouter);
 
 // ── 17B. PIPO AI SILENT VOICE-TO-ACTION COPILOT & AI AGENTS BYOK ─────────────
 app.use('/api/ai', tenantApiLimiter, aiAgentsRouter);
@@ -316,6 +320,7 @@ app.use('/api/pipo', tenantApiLimiter, pipoRouter);
 app.use('/api/dental', tenantApiLimiter, dentalRouter);
 
 // ── 17D. SALON & WELLNESS OPERATING ENGINE & PRACTICE ERP ──────────────────────
+app.use('/api/salon/public', publicEndpointLimiter);
 app.use('/api/salon', tenantApiLimiter, salonRouter);
 
 // ── 17E. REAL ESTATE OPERATING SYSTEM & ENTERPRISE ERP ────────────────────────
@@ -691,7 +696,17 @@ const voiceNoteUpload = multer({
   },
 });
 
-app.get('/api/messages/media/:filename', (req, res) => {
+app.get(
+  '/api/messages/media/:filename',
+  (req, res, next) => {
+    const host = String(req.hostname || req.header('host') || '').toLowerCase();
+    const isLocalhost = host.startsWith('localhost') || host.startsWith('127.0.0.1') || host === '::1';
+    if (process.env.NODE_ENV !== 'test' && !isLocalhost) {
+      return requireAuth(req, res, next);
+    }
+    return next();
+  },
+  (req, res) => {
   if (process.env.NODE_ENV === 'production') {
     return res.status(404).json({ error: 'Audio file not found.' });
   }
@@ -912,6 +927,7 @@ app.get('/api/tenants/:slug/metadata', requireAuth, async (req, res) => {
         })),
         settings: {
           multiNumberEnabled: Boolean(tenant.settings?.multiNumberEnabled),
+          allowMemberSelfConnectWhatsapp: tenant.settings?.allowMemberSelfConnectWhatsapp !== false,
           leadAssignmentEnabled: Boolean(tenant.settings?.leadAssignmentEnabled),
           chatVisibilityMode: tenant.settings?.chatVisibilityMode || 'all_team',
           autoAssignPolicy: tenant.settings?.autoAssignPolicy || 'round_robin',
@@ -2050,6 +2066,7 @@ app.get('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
         autoAssignPolicy: tenant.settings?.autoAssignPolicy ?? 'round_robin',
         roundRobinOnlineOnly: Boolean(tenant.settings?.roundRobinOnlineOnly),
         multiNumberEnabled: Boolean(tenant.settings?.multiNumberEnabled),
+        allowMemberSelfConnectWhatsapp: tenant.settings?.allowMemberSelfConnectWhatsapp !== false,
         leadAssignmentEnabled: Boolean(tenant.settings?.leadAssignmentEnabled),
         chatVisibilityMode: tenant.settings?.chatVisibilityMode || 'all_team',
         slaAutoReassignEnabled: Boolean(tenant.settings?.slaAutoReassignEnabled),
@@ -2076,7 +2093,15 @@ app.get('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
           dentalBranch?.chairsCount ??
           tenant.settings?.defaultCapacityCount ??
           3,
-        businessHours: effectiveBusinessHours
+        businessHours: effectiveBusinessHours,
+        reviewUrl:
+          salonFallback?.googleProfile?.reviewUrl ||
+          (tenant as any).ecosystemConnectors?.googleReviews?.reviewUrl ||
+          '',
+        googleProfile: salonFallback?.googleProfile || {
+          reviewUrl: (tenant as any).ecosystemConnectors?.googleReviews?.reviewUrl || '',
+          placeId: (tenant as any).ecosystemConnectors?.googleReviews?.placeId || '',
+        },
       },
       widgetConfig: {
         enabled: Boolean(tenant.widgetConfig?.enabled),
@@ -2128,7 +2153,7 @@ app.put('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
       return res.status(403).json({ error: 'Access denied.' });
     }
 
-    const { settings, aiConfig, paymentGateways, invoicing, widgetConfig, branchId } = req.body || {};
+    const { settings, aiConfig, paymentGateways, invoicing, widgetConfig, branchId, googleProfile: bodyGoogleProfile, reviewUrl: bodyReviewUrl, ecosystemConnectors: bodyEcosystem } = req.body || {};
 
     const isAdminOrSuper = req.user!.role === 'SUPER_ADMIN' || req.user!.role === 'TENANT_ADMIN';
     if (!isAdminOrSuper) {
@@ -2180,6 +2205,15 @@ app.put('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
     const normalizedWeeklyOffs = Array.isArray(settings?.weeklyOffDays)
       ? settings.weeklyOffDays.map((d: any) => Number(d)).filter((d: number) => Number.isInteger(d) && d >= 0 && d <= 6)
       : undefined;
+    if (Array.isArray(settings?.holidays)) {
+      const inverted = findInvertedHalfDayHoliday(settings.holidays);
+      if (inverted) {
+        return res.status(400).json({
+          error: `Half-day closure end time (${inverted.closedTo}) must be after start time (${inverted.closedFrom}) for ${inverted.name || inverted.date}.`,
+          code: 'INVALID_HALF_DAY_RANGE',
+        });
+      }
+    }
     const normalizedHolidays = Array.isArray(settings?.holidays)
       ? normalizeHolidaysInput(settings.holidays)
       : undefined;
@@ -2192,6 +2226,9 @@ app.put('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
       if (settings.autoAssignPolicy !== undefined) tenant.settings.autoAssignPolicy = settings.autoAssignPolicy;
       if (settings.roundRobinOnlineOnly !== undefined) tenant.settings.roundRobinOnlineOnly = Boolean(settings.roundRobinOnlineOnly);
       if (settings.multiNumberEnabled !== undefined) tenant.settings.multiNumberEnabled = Boolean(settings.multiNumberEnabled);
+      if (settings.allowMemberSelfConnectWhatsapp !== undefined) {
+        tenant.settings.allowMemberSelfConnectWhatsapp = Boolean(settings.allowMemberSelfConnectWhatsapp);
+      }
       if (settings.leadAssignmentEnabled !== undefined) tenant.settings.leadAssignmentEnabled = Boolean(settings.leadAssignmentEnabled);
       if (
         settings.chatVisibilityMode !== undefined &&
@@ -2382,6 +2419,20 @@ app.put('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
         }
       }
 
+      const incomingGoogleProfile = settings?.googleProfile || bodyGoogleProfile;
+      const incomingReviewUrl =
+        incomingGoogleProfile?.reviewUrl ??
+        settings?.reviewUrl ??
+        bodyReviewUrl ??
+        bodyEcosystem?.googleReviews?.reviewUrl;
+      const incomingMapsUrl = incomingGoogleProfile?.mapsUrl ?? settings?.mapsUrl;
+      const incomingPlaceId = incomingGoogleProfile?.placeId ?? bodyEcosystem?.googleReviews?.placeId;
+      const hasGoogleReviewUpdate =
+        incomingReviewUrl !== undefined ||
+        incomingMapsUrl !== undefined ||
+        incomingPlaceId !== undefined ||
+        incomingGoogleProfile !== undefined;
+
       if (
         invoicing?.gstin !== undefined ||
         invoicing?.legalName !== undefined ||
@@ -2394,7 +2445,8 @@ app.put('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
         normalizedHolidays !== undefined ||
         settings?.businessHours !== undefined ||
         settings?.defaultSlotDurationMinutes !== undefined ||
-        settings?.defaultCapacityCount !== undefined
+        settings?.defaultCapacityCount !== undefined ||
+        hasGoogleReviewUpdate
       ) {
         const effectiveSalonBranch = !branchId || branchId === 'all' ? 'main' : normalizedReqBranch;
         const targetIds = tenant.slug === 'tharo-demo' ? [tenantIdStr, 'tharo-demo'] : [tenantIdStr];
@@ -2432,7 +2484,62 @@ app.put('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
           if (settings?.defaultCapacityCount !== undefined) {
             salonSettingsDoc.defaultCapacityCount = Math.max(1, Math.min(50, Number(settings.defaultCapacityCount) || 3));
           }
+          if (hasGoogleReviewUpdate) {
+            salonSettingsDoc.googleProfile = {
+              businessName:
+                incomingGoogleProfile?.businessName !== undefined
+                  ? String(incomingGoogleProfile.businessName).trim()
+                  : salonSettingsDoc.googleProfile?.businessName || salonSettingsDoc.branchName || tenant.name,
+              placeId:
+                incomingPlaceId !== undefined
+                  ? String(incomingPlaceId).trim()
+                  : salonSettingsDoc.googleProfile?.placeId || '',
+              rating:
+                incomingGoogleProfile?.rating !== undefined
+                  ? Number(incomingGoogleProfile.rating)
+                  : salonSettingsDoc.googleProfile?.rating ?? 0,
+              reviewCount:
+                incomingGoogleProfile?.reviewCount !== undefined
+                  ? Number(incomingGoogleProfile.reviewCount)
+                  : salonSettingsDoc.googleProfile?.reviewCount ?? 0,
+              directCount:
+                incomingGoogleProfile?.directCount !== undefined
+                  ? Number(incomingGoogleProfile.directCount)
+                  : salonSettingsDoc.googleProfile?.directCount ?? 0,
+              mapsUrl:
+                incomingMapsUrl !== undefined
+                  ? String(incomingMapsUrl).trim()
+                  : salonSettingsDoc.googleProfile?.mapsUrl || '',
+              reviewUrl:
+                incomingReviewUrl !== undefined
+                  ? String(incomingReviewUrl).trim()
+                  : salonSettingsDoc.googleProfile?.reviewUrl || '',
+              lastSyncedAt: new Date(),
+            };
+          }
           await salonSettingsDoc.save();
+        }
+        if (hasGoogleReviewUpdate && isPrimaryBranch) {
+          const prevEc = (tenant as any).ecosystemConnectors || {};
+          const nextReviewUrl =
+            incomingReviewUrl !== undefined
+              ? String(incomingReviewUrl).trim()
+              : prevEc.googleReviews?.reviewUrl || '';
+          const nextPlaceId =
+            incomingPlaceId !== undefined
+              ? String(incomingPlaceId).trim()
+              : prevEc.googleReviews?.placeId || '';
+          (tenant as any).ecosystemConnectors = {
+            ...prevEc,
+            googleReviews: {
+              enabled: Boolean(nextReviewUrl || nextPlaceId || prevEc.googleReviews?.enabled),
+              placeId: nextPlaceId,
+              reviewUrl: nextReviewUrl,
+            },
+          };
+          tenant.markModified('ecosystemConnectors');
+          await tenant.save();
+          await invalidateTenantCache(tenant);
         }
       }
     } catch {
@@ -2558,40 +2665,82 @@ app.get('/api/tenants/:slug/snippets', requireAuth, async (req, res) => {
     const totalCount = await Snippet.countDocuments({ tenantId: tenant._id });
 
     if (totalCount === 0) {
-      await Snippet.insertMany([
-        {
-          tenantId: tenant._id,
-          code: 'hours',
-          title: 'Business Hours',
-          category: 'General',
-          scope: 'everyone',
-          content: 'We are open Monday to Saturday from 9:00 AM to 8:00 PM.'
-        },
-        {
-          tenantId: tenant._id,
-          code: 'pricing',
-          title: 'Pricing & Packages',
-          category: 'Billing',
-          scope: 'everyone',
-          content: 'Initial consultation is complimentary this month. Treatment plans start from INR 4,500.'
-        },
-        {
-          tenantId: tenant._id,
-          code: 'location',
-          title: 'Clinic Address',
-          category: 'General',
-          scope: 'everyone',
-          content: 'We are located at 402 Business Tower, Bandra West. Valet parking is available.'
-        },
-        {
-          tenantId: tenant._id,
-          code: 'bank',
-          title: 'UPI Payment Details',
-          category: 'Billing',
-          scope: 'everyone',
-          content: 'You can complete your UPI transfer to clinic@upi. Please share the transaction receipt here once completed.'
-        }
-      ]);
+      const requestedVert = String(
+        req.query.vertical || req.headers['x-active-vertical'] || (tenant as any).vertical || ''
+      )
+        .trim()
+        .toLowerCase();
+      if (requestedVert === 'salon') {
+        await Snippet.insertMany([
+          {
+            tenantId: tenant._id,
+            code: 'hours',
+            title: 'Salon Hours',
+            category: 'General',
+            scope: 'everyone',
+            content: 'We are open Tuesday to Sunday from 10:00 AM to 9:00 PM.'
+          },
+          {
+            tenantId: tenant._id,
+            code: 'menu',
+            title: 'Service Menu & Packages',
+            category: 'Services',
+            scope: 'everyone',
+            content: 'Share your preferred service and date, and our desk will confirm your stylist slot right away.'
+          },
+          {
+            tenantId: tenant._id,
+            code: 'location',
+            title: 'Salon Address',
+            category: 'General',
+            scope: 'everyone',
+            content: `${tenant.name || 'Our Salon'} welcomes walk-ins and prior bookings. Reply MAP for directions.`
+          },
+          {
+            tenantId: tenant._id,
+            code: 'upi',
+            title: 'Booking & Advance UPI',
+            category: 'Billing',
+            scope: 'everyone',
+            content: 'You can pay at the salon desk or share your advance payment screenshot here to lock your appointment.'
+          }
+        ]);
+      } else {
+        await Snippet.insertMany([
+          {
+            tenantId: tenant._id,
+            code: 'hours',
+            title: 'Business Hours',
+            category: 'General',
+            scope: 'everyone',
+            content: 'We are open Monday to Saturday from 9:00 AM to 8:00 PM.'
+          },
+          {
+            tenantId: tenant._id,
+            code: 'pricing',
+            title: 'Pricing & Packages',
+            category: 'Billing',
+            scope: 'everyone',
+            content: 'Initial consultation is complimentary this month. Treatment plans start from INR 4,500.'
+          },
+          {
+            tenantId: tenant._id,
+            code: 'location',
+            title: 'Clinic Address',
+            category: 'General',
+            scope: 'everyone',
+            content: 'We are located at 402 Business Tower, Bandra West. Valet parking is available.'
+          },
+          {
+            tenantId: tenant._id,
+            code: 'bank',
+            title: 'UPI Payment Details',
+            category: 'Billing',
+            scope: 'everyone',
+            content: 'You can complete your UPI transfer to clinic@upi. Please share the transaction receipt here once completed.'
+          }
+        ]);
+      }
     }
 
     const snippets = await Snippet.find({
@@ -2758,11 +2907,15 @@ app.put('/api/tenants/:slug/snippets/:id', requireAuth, async (req, res) => {
     const existing = await Snippet.findOne({ _id: req.params.id, tenantId: tenant._id });
     if (!existing) return res.status(404).json({ error: 'Snippet not found.' });
 
-    if (
-      existing.scope === 'me' &&
-      req.user!.role !== 'SUPER_ADMIN' &&
-      String(existing.createdBy || '') !== String(req.user!.userId)
-    ) {
+    const callerRole = String(req.user!.role || '').toUpperCase();
+    const isWorkspaceAdmin = callerRole === 'SUPER_ADMIN' || callerRole === 'TENANT_ADMIN' || callerRole === 'MANAGER';
+    const isCreator = Boolean(existing.createdBy) && String(existing.createdBy) === String(req.user!.userId);
+    if (!isWorkspaceAdmin && !isCreator) {
+      return res.status(403).json({
+        error: 'Access denied: Non-admin agents can only edit snippets they created.',
+      });
+    }
+    if (existing.scope === 'me' && callerRole !== 'SUPER_ADMIN' && !isCreator) {
       return res.status(403).json({ error: 'Access denied: You cannot edit another user\'s personal snippet.' });
     }
 
@@ -2866,11 +3019,15 @@ app.delete('/api/tenants/:slug/snippets/:id', requireAuth, async (req, res) => {
     const existing = await Snippet.findOne({ _id: req.params.id, tenantId: tenant._id });
     if (!existing) return res.status(404).json({ error: 'Snippet not found.' });
 
-    if (
-      existing.scope === 'me' &&
-      req.user!.role !== 'SUPER_ADMIN' &&
-      String(existing.createdBy || '') !== String(req.user!.userId)
-    ) {
+    const callerRole = String(req.user!.role || '').toUpperCase();
+    const isWorkspaceAdmin = callerRole === 'SUPER_ADMIN' || callerRole === 'TENANT_ADMIN' || callerRole === 'MANAGER';
+    const isCreator = Boolean(existing.createdBy) && String(existing.createdBy) === String(req.user!.userId);
+    if (!isWorkspaceAdmin && !isCreator) {
+      return res.status(403).json({
+        error: 'Access denied: Non-admin agents can only delete snippets they created.',
+      });
+    }
+    if (existing.scope === 'me' && callerRole !== 'SUPER_ADMIN' && !isCreator) {
       return res.status(403).json({ error: 'Access denied: You cannot delete another user\'s personal snippet.' });
     }
 
@@ -2890,6 +3047,11 @@ const widgetLeadLimiter = rateLimit({
   message: { error: 'Too many widget requests. Please try again in a minute.' },
 });
 
+function sanitizeWidgetAccentColor(raw: unknown): string {
+  const trimmed = String(raw || '').trim();
+  return /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(trimmed) ? trimmed : '#25D366';
+}
+
 function buildSafeWidgetConfigPayload(tenant: any) {
   const primaryChannel =
     tenant.channels?.find((c: any) => c.isDefault) || tenant.channels?.[0];
@@ -2902,14 +3064,14 @@ function buildSafeWidgetConfigPayload(tenant: any) {
     whatsappDigits,
     widgetConfig: {
       enabled: Boolean(tenant.widgetConfig?.enabled),
-      accentColor: tenant.widgetConfig?.accentColor || '#25D366',
+      accentColor: sanitizeWidgetAccentColor(tenant.widgetConfig?.accentColor),
       welcomeText: tenant.widgetConfig?.welcomeText || 'Hi! Chat with us on WhatsApp.',
       position: tenant.widgetConfig?.position === 'bottom-left' ? 'bottom-left' : 'bottom-right',
     },
   };
 }
 
-app.get('/api/widget/:slug/config', async (req, res) => {
+app.get('/api/widget/:slug/config', publicEndpointLimiter, async (req, res) => {
   try {
     const tenant = await Tenant.findOne({
       slug: String(req.params.slug || '').toLowerCase(),
@@ -2925,7 +3087,7 @@ app.get('/api/widget/:slug/config', async (req, res) => {
   }
 });
 
-app.get('/api/widget/:slug/embed.js', async (req, res) => {
+app.get('/api/widget/:slug/embed.js', publicEndpointLimiter, async (req, res) => {
   try {
     const tenant = await Tenant.findOne({
       slug: String(req.params.slug || '').toLowerCase(),
@@ -2947,7 +3109,8 @@ app.get('/api/widget/:slug/embed.js', async (req, res) => {
   if (!cfg.widgetConfig || !cfg.widgetConfig.enabled) return;
   if (document.getElementById('tharo-wa-widget-root')) return;
   var pos = cfg.widgetConfig.position === 'bottom-left' ? 'left:20px;' : 'right:20px;';
-  var accent = cfg.widgetConfig.accentColor || '#25D366';
+  var rawAccent = String((cfg.widgetConfig && cfg.widgetConfig.accentColor) || '').trim();
+  var accent = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(rawAccent) ? rawAccent : '#25D366';
   var root = document.createElement('div');
   root.id = 'tharo-wa-widget-root';
   root.style.cssText = 'position:fixed;bottom:20px;' + pos + 'z-index:2147483000;font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;';
@@ -3184,7 +3347,12 @@ app.post('/api/widget/:slug/lead', widgetLeadLimiter, async (req, res) => {
 
 // ── WEB CHAT WIDGET V2 (Two-Way Live Visitor Chat + WhatsApp Handoff) ───────
 function getWidgetSigningSecret(): string {
-  return process.env.JWT_SECRET || process.env.META_APP_SECRET || 'tharo-widget-dev-secret';
+  const secret = (process.env.JWT_SECRET || process.env.META_APP_SECRET || '').trim();
+  if (secret) return secret;
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('JWT_SECRET or META_APP_SECRET must be set in production for widget signing');
+  }
+  return 'tharo-widget-dev-secret';
 }
 
 function signWidgetVisitorToken(payload: { tenantId: string; customerId: string; slug: string }): string {
@@ -3446,17 +3614,26 @@ app.get('/api/widget/:slug/stream', (req, res) => {
 });
 
 // ── PUBLIC SHORT LINK REDIRECT & CLICK ATTRIBUTION (/r/:shortCode) ─────────
-app.get('/r/:shortCode', async (req, res) => {
+app.get('/r/:shortCode', publicEndpointLimiter, async (req, res) => {
   try {
     const code = String(req.params.shortCode || '').trim();
     if (!code) return res.status(404).json({ error: 'Short link not found.' });
     const now = new Date();
-    const link = await ShortLink.findOneAndUpdate(
+    const link: any = await ShortLink.findOneAndUpdate(
       { shortCode: code },
       { $inc: { clickCount: 1 }, $push: { clickedAtList: now }, $set: { lastClickedAt: now } },
       { new: true }
-    );
-    if (!link || !isSafeExternalWebhookUrl(link.targetUrl)) {
+    ).setOptions({ controlPlaneBypass: true } as any);
+    let isSafeTarget = false;
+    if (link && isSafeExternalWebhookUrl(link.targetUrl)) {
+      try {
+        assertSafeOutboundUrlSyntax(link.targetUrl, { allowHttp: true });
+        isSafeTarget = true;
+      } catch {
+        isSafeTarget = false;
+      }
+    }
+    if (!link || !isSafeTarget) {
       return res.status(404).json({ error: 'Short link not found or unsafe target.' });
     }
 

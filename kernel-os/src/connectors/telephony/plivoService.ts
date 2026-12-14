@@ -136,7 +136,7 @@ export function buildPlivoAnswerXml(params: {
  * Verifies Plivo X-Plivo-Signature-V2 HMAC when Auth Token is configured.
  */
 export function verifyPlivoWebhookSignature(req: Request, authToken?: string): boolean {
-  if (process.env.ALLOW_UNSIGNED_TELEPHONY_WEBHOOKS === 'true') return true;
+  if (process.env.NODE_ENV !== 'production' && process.env.ALLOW_UNSIGNED_TELEPHONY_WEBHOOKS === 'true') return true;
   if (!authToken) {
     return process.env.NODE_ENV !== 'production';
   }

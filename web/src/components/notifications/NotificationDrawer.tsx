@@ -1204,8 +1204,8 @@ const SingleNotificationCard = memo(function SingleNotificationCard({
   const { primaryTitle, secondaryContext, previewBody } = formatCardLines(notif, displayName);
   const actionLabel = notif.type === 'message' || notif.type === 'call' ? 'Reply' : 'Open';
 
-  // Swipe-to-dismiss applies only to individual cards (standalone or inside an opened stack), never collapsed stacks
-  const canSwipeDismiss = !isStackSummary;
+  // Swipe-to-dismiss applies to individual cards as well as collapsed notification stacks on mobile
+  const canSwipeDismiss = true;
   const cardWrapperRef = useRef<HTMLDivElement>(null);
   const suppressClickRef = useRef(false);
   const dismissTimerRef = useRef<number | null>(null);

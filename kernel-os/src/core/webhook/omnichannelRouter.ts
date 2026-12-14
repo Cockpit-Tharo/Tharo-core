@@ -221,8 +221,11 @@ router.get('/instagram', (req: Request, res: Response) => {
 router.post('/instagram', async (req: Request, res: Response) => {
   const appSecret = (process.env.META_APP_SECRET || '').trim();
   const sigHeader = req.header('x-hub-signature-256') || '';
+  const host = String(req.hostname || req.header('host') || '').toLowerCase();
+  const isLocalhost = host.startsWith('localhost') || host.startsWith('127.0.0.1') || host === '::1';
+  const requireSignature = process.env.NODE_ENV !== 'test' && !isLocalhost;
   if (!appSecret) {
-    if (process.env.NODE_ENV === 'production') {
+    if (requireSignature) {
       return res.status(401).json({ error: 'META_APP_SECRET not configured.' });
     }
   } else {

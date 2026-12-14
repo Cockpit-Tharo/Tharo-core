@@ -66,6 +66,8 @@ function writePersistedNotifications(list: AppNotification[], vertical?: Industr
   }
 }
 
+let sharedNotificationAudioCtx: AudioContext | null = null;
+
 /**
  * Plays a pleasant, dual-harmonic notification chime using Web Audio API.
  * Eliminates need for external sound files or asset loading latency.
@@ -78,7 +80,13 @@ function playSyntheticChime() {
       (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!AudioContextClass) return;
 
-    const ctx = new AudioContextClass();
+    if (!sharedNotificationAudioCtx || sharedNotificationAudioCtx.state === 'closed') {
+      sharedNotificationAudioCtx = new AudioContextClass();
+    }
+    const ctx = sharedNotificationAudioCtx;
+    if (ctx.state === 'suspended') {
+      void ctx.resume().catch(() => {});
+    }
     const now = ctx.currentTime;
 
     // Harmonic Tone 1 (Warm Root: 880 Hz / A5)
@@ -115,39 +123,7 @@ function playSyntheticChime() {
   }
 }
 
-const DEFAULT_NOTIFICATIONS: AppNotification[] = [
-  {
-    id: 'notif_1',
-    type: 'message',
-    title: 'New WhatsApp Lead',
-    body: 'Dr. Rahul Sharma: "Hi, I saw your dental implant campaign on Instagram. What is the consultation fee?"',
-    timestamp: new Date(Date.now() - 4 * 60 * 1000),
-    read: false,
-    customerName: 'Dr. Rahul Sharma',
-    phone: '+919876543210',
-    priority: 'high'
-  },
-  {
-    id: 'notif_2',
-    type: 'sla_breach',
-    title: '30-Minute SLA Alert',
-    body: 'Priya Patel has been awaiting reply for 32 minutes in Queue: Support.',
-    timestamp: new Date(Date.now() - 32 * 60 * 1000),
-    read: false,
-    customerName: 'Priya Patel',
-    phone: '+919820011223',
-    priority: 'urgent'
-  },
-  {
-    id: 'notif_3',
-    type: 'wallet',
-    title: 'Meta Template Dispatched',
-    body: 'Booking Confirmation template sent to Amit Verma. Billed at ₹0.85.',
-    timestamp: new Date(Date.now() - 85 * 60 * 1000),
-    read: true,
-    priority: 'normal'
-  }
-];
+const DEFAULT_NOTIFICATIONS: AppNotification[] = [];
 
 const WEDDING_DEFAULT_NOTIFICATIONS: AppNotification[] = [
   {

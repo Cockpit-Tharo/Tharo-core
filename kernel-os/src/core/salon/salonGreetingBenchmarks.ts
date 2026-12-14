@@ -1,4 +1,4 @@
-import { isDateInRange } from '../analytics/timeScopeBuckets';
+import { getIstComponents, isDateInRange, makeIstDate } from '../analytics/timeScopeBuckets';
 
 export type SalonActorRoleScope =
   | 'super_admin'
@@ -156,8 +156,8 @@ function evaluateSalonHolidayStatusForIso(
 ): SalonHolidayGreetingStatus | null {
   const m = dateIso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (!m) return null;
-  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
-  const dayName = WEEKDAY_NAMES[d.getDay()] || '';
+  const dow = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))).getUTCDay();
+  const dayName = WEEKDAY_NAMES[dow] || '';
 
   if (holidayWorkOverrides.includes(dateIso)) {
     const specificOverride = holidays.find((h) => h.date === dateIso);
@@ -183,7 +183,7 @@ function evaluateSalonHolidayStatusForIso(
     };
   }
 
-  if (weeklyOffDays.includes(d.getDay())) {
+  if (weeklyOffDays.includes(dow)) {
     return {
       isHoliday: true,
       isFullDay: true,
@@ -210,10 +210,7 @@ function stripTitlePrefix(value: string): string {
 }
 
 function formatLocalIsoDate(date: Date): string {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, '0');
-  const d = String(date.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
+  return getIstComponents(date).isoDate;
 }
 
 function isCompletedAppt(appt: any): boolean {
@@ -433,14 +430,15 @@ export function buildSalonGreetingBenchmarks(
       ? waitlistDocs.filter((w) => appointmentBelongsToStaff(w, matchedStaffId, staffCandidateNames))
       : waitlistDocs;
 
-  // Local day boundaries for Today, Yesterday (full & same-hour cutoff), and trailing 30 days.
-  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
-  const todayEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
-  const todayIso = formatLocalIsoDate(now);
+  // Asia/Kolkata (IST) day boundaries for Today, Yesterday (full & same-hour cutoff), and trailing 30 days.
+  const nowIst = getIstComponents(now);
+  const todayStart = makeIstDate(nowIst.year, nowIst.month, nowIst.day, 0, 0, 0, 0);
+  const todayEnd = makeIstDate(nowIst.year, nowIst.month, nowIst.day, 23, 59, 59, 999);
+  const todayIso = nowIst.isoDate;
 
-  const yesterdayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 0, 0, 0, 0);
-  const yesterdayEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 23, 59, 59, 999);
-  const currentMinsOfDay = now.getHours() * 60 + now.getMinutes();
+  const yesterdayStart = makeIstDate(nowIst.year, nowIst.month, nowIst.day - 1, 0, 0, 0, 0);
+  const yesterdayEnd = makeIstDate(nowIst.year, nowIst.month, nowIst.day - 1, 23, 59, 59, 999);
+  const currentMinsOfDay = nowIst.hours * 60 + nowIst.minutes;
   const yesterdaySameHourCutoff = new Date(yesterdayStart.getTime() + currentMinsOfDay * 60000);
 
   const thirtyDaysStart = new Date(todayStart.getTime() - 30 * 86400000);
@@ -500,8 +498,8 @@ export function buildSalonGreetingBenchmarks(
     const selYear = Number(dateMatch[1]);
     const selMonth = Number(dateMatch[2]) - 1;
     const selDay = Number(dateMatch[3]);
-    const selStart = new Date(selYear, selMonth, selDay, 0, 0, 0, 0);
-    const selEnd = new Date(selYear, selMonth, selDay, 23, 59, 59, 999);
+    const selStart = makeIstDate(selYear, selMonth, selDay, 0, 0, 0, 0);
+    const selEnd = makeIstDate(selYear, selMonth, selDay, 23, 59, 59, 999);
     const selAppts = scopedAppointmentsAll.filter((a) => isDateInRange(a.scheduledTime, selStart, selEnd));
     const selGross = isFinancialAllowed
       ? validInvoices
@@ -530,18 +528,14 @@ export function buildSalonGreetingBenchmarks(
   const yesterdayTotalCompleted = yesterdayCompletedList.length;
   const yesterdayAvgTurnaroundMins = computeAverageTurnaroundMins(yesterdayCompletedList);
 
+  const CALENDAR_DAYS_30 = 30;
   const monthAppts = scopedAppointmentsAll.filter((a) =>
     isDateInRange(a.scheduledTime, thirtyDaysStart, yesterdayEnd)
   );
   const monthCompletedList = monthAppts.filter(isCompletedAppt);
-  const monthActiveDays = new Set(
-    monthCompletedList
-      .map((a) => (a.scheduledTime ? formatLocalIsoDate(new Date(a.scheduledTime)) : ''))
-      .filter(Boolean)
-  );
   const last30DaysAvgDailyCompleted =
-    monthActiveDays.size > 0
-      ? Math.round((monthCompletedList.length / monthActiveDays.size) * 10) / 10
+    monthCompletedList.length > 0
+      ? Math.round((monthCompletedList.length / CALENDAR_DAYS_30) * 10) / 10
       : 0;
   const last30DaysAvgTurnaroundMins = computeAverageTurnaroundMins(monthCompletedList);
 
@@ -550,16 +544,8 @@ export function buildSalonGreetingBenchmarks(
     const monthInvs = validInvoices.filter((inv) =>
       isDateInRange(inv.paidAt || inv.createdAt, thirtyDaysStart, yesterdayEnd)
     );
-    const revDays = new Set(
-      monthInvs
-        .map((inv) => {
-          const dt = inv.paidAt || inv.createdAt;
-          return dt ? formatLocalIsoDate(new Date(dt)) : '';
-        })
-        .filter(Boolean)
-    );
     const totalMonthGross = monthInvs.reduce((sum, inv) => sum + Number(inv.totalAmount || 0), 0);
-    last30DaysAvgDailyGross = revDays.size > 0 ? Math.round(totalMonthGross / revDays.size) : 0;
+    last30DaysAvgDailyGross = monthInvs.length > 0 ? Math.round(totalMonthGross / CALENDAR_DAYS_30) : 0;
   }
 
   const avgMinutesSavedVsYesterday =

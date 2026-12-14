@@ -64,8 +64,11 @@ export default Membership;
 
 export function mapMembershipRoleToLegacyRole(role: string): UserRole {
   const r = String(role || '').trim().toLowerCase();
-  if (r === 'owner' || r === 'super_admin' || r === 'manager' || r === 'tenant_admin') {
+  if (r === 'owner' || r === 'super_admin' || r === 'tenant_admin') {
     return 'TENANT_ADMIN';
+  }
+  if (r === 'manager' || r === 'supervisor') {
+    return 'MANAGER';
   }
   if (r === 'viewer') return 'VIEWER';
   return 'AGENT';
@@ -75,6 +78,7 @@ export function mapLegacyRoleToMembershipRole(legacyRole?: string | null): Membe
   const r = String(legacyRole || '').trim().toUpperCase();
   if (r === 'SUPER_ADMIN') return 'owner';
   if (r === 'TENANT_ADMIN') return 'super_admin';
+  if (r === 'MANAGER') return 'manager';
   if (r === 'VIEWER') return 'viewer';
   return 'agent';
 }
@@ -130,13 +134,20 @@ export async function upsertMembershipWithSafeUserSync(params: {
   const syncMode = params.syncUserPointerMode || 'only_if_empty';
   if (syncMode !== 'none') {
     const legacyRole = mapMembershipRoleToLegacyRole(params.role);
+    const isAdminLegacy = legacyRole === 'TENANT_ADMIN' || legacyRole === 'SUPER_ADMIN';
     if (syncMode === 'only_if_empty') {
       await User.updateOne(
         { _id: userObjId, tenantId: null },
         {
           $set: {
             tenantId: tenantObjId,
-            ...(legacyRole ? { role: legacyRole } : {}),
+            ...(legacyRole
+              ? {
+                  role: legacyRole,
+                  maskPhoneNumbers: !isAdminLegacy,
+                  canExportCsv: isAdminLegacy,
+                }
+              : {}),
           },
         }
       );

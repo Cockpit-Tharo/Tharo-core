@@ -11,15 +11,18 @@ export interface TenantRealtimeEventDetail {
 
 const STREAM_EVENTS_TO_BROADCAST = new Set([
   'call:completed',
-  'message:new',
-  'message:status_updated',
-  'customer:updated',
   'clients:updated',
   'campaign:progress',
   'template:status_updated',
   'template:category_updated',
   'workflow:run_updated',
   'channel:quality_updated',
+  'channel:health_updated',
+  'channel:coex_health_warning',
+  'channel:circuit_breaker_tripped',
+  'channel:circuit_breaker_reset',
+  'appointment:created',
+  'appointment:updated',
   'customer:sla_breached',
   'flow:submitted'
 ]);
@@ -47,18 +50,24 @@ export function useTenantRealtimeEvents(tenantId?: string | null) {
       controller = new AbortController();
       try {
         const directBase = getDirectApiBaseUrl();
-        const res = await fetch(
-          `${directBase}/api/events/stream?tenantId=${encodeURIComponent(tenantId)}`,
-          {
+        const openStream = (bearer: string) =>
+          fetch(`${directBase}/api/events/stream?tenantId=${encodeURIComponent(tenantId)}`, {
             method: 'GET',
             credentials: 'include',
             headers: {
-              Authorization: `Bearer ${token}`,
+              Authorization: `Bearer ${bearer}`,
               Accept: 'text/event-stream'
             },
-            signal: controller.signal
+            signal: controller!.signal
+          });
+
+        let res = await openStream(token);
+        if (res.status === 401 && !cancelled) {
+          const freshToken = await getAuthToken(true);
+          if (freshToken && !cancelled) {
+            res = await openStream(freshToken);
           }
-        );
+        }
 
         if (!res.ok || !res.body) {
           throw new Error(`SSE stream status ${res.status}`);

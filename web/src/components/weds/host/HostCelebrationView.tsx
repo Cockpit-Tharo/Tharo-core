@@ -1560,8 +1560,11 @@ export function HostCelebrationView({
         onClose={() => setMyPassOpen(false)}
         slug={slug}
         host={host}
+        weddingId={weddingId}
         wedding={wedding}
         ceremonies={ceremonies}
+        senderStatus={dashboard?.senderStatus || null}
+        onRefreshDashboard={loadHostDashboard}
         isPlannerPreview={isPlannerPreview}
         onSignOut={handleSignOut}
       />

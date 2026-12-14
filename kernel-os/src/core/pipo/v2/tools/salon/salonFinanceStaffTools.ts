@@ -5,6 +5,8 @@ import SalonStaff from '../../../../../models/salon/SalonStaff';
 import SalonPayroll from '../../../../../models/salon/SalonPayroll';
 import { escapeRegex } from '../../../../real_estate/realEstateSecurity';
 import { buildSalonFilter, generateSalonCode, normalizeSalonBranchId } from '../../../../salon/salonHelpers';
+import { reconcileSalonPayrollForMonth } from '../../../../salon/salonStaffPayrollEngine';
+import { getIstComponents } from '../../../../analytics/timeScopeBuckets';
 import { BrokerToolDefinition } from '../../types';
 import { formatINR, formatINRExact, formatIndianDate, parseIndianCurrency } from '../../formatters';
 import { resolveSalonStaff } from '../../salonEntityResolver';
@@ -328,8 +330,19 @@ export const salonFinanceStaffTools: BrokerToolDefinition[] = [
     handbookHint: '{ month?: string }',
     inputSchema: z.object({ month: z.string().optional() }),
     execute: async (args, ctx) => {
+      const targetMonth =
+        args.month && /^\d{4}-\d{2}$/.test(String(args.month).trim())
+          ? String(args.month).trim()
+          : getIstComponents(new Date()).isoDate.slice(0, 7);
+
+      await reconcileSalonPayrollForMonth({
+        tenantId: ctx.tenantId,
+        branchId: normalizeSalonBranchId(ctx.branchId),
+        month: targetMonth,
+      }).catch(() => {});
+
       const extra: Record<string, any> = {};
-      if (args.month) extra.month = args.month;
+      if (args.month) extra.month = targetMonth;
       const entries = await SalonPayroll.find(
         await buildSalonFilter(ctx.tenantId, { branchId: ctx.branchId, extra })
       )

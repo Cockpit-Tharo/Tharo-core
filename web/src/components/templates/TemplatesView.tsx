@@ -280,163 +280,6 @@ const subscribeAuthRole = (callback: () => void) => {
   };
 };
 
-const DEFAULT_FALLBACK_TEMPLATES: ExtendedMetaTemplate[] = [
-  {
-    _id: 'mock_tpl_001',
-    name: 'appointment_reminder',
-    displayName: 'Appointment Confirmation & Reminder',
-    language: 'en',
-    category: 'UTILITY',
-    status: 'APPROVED',
-    bodyVariableCount: 4,
-    headerType: 'TEXT',
-    hasButtons: true,
-    qualityScore: 'HIGH',
-    metaSubmissionStatus: 'approved',
-    wabaId: 'waba_demo_001',
-    metaTemplateId: 'meta_demo_001',
-    syncedAt: '2026-12-01T10:00:00.000Z',
-    createdAt: '2026-11-15T10:00:00.000Z',
-    updatedAt: '2026-12-01T10:00:00.000Z',
-    components: [
-      { type: 'HEADER', format: 'TEXT', text: 'Appointment Confirmation' },
-      {
-        type: 'BODY',
-        text: 'Hello {{1}}, this is a reminder for your upcoming appointment with {{2}} scheduled on {{3}} at {{4}}. Please let us know if you need to reschedule.',
-      },
-      { type: 'FOOTER', text: 'Tharo Health & Wellness' },
-      {
-        type: 'BUTTONS',
-        buttons: [
-          { type: 'QUICK_REPLY', text: 'Confirm Booking' },
-          { type: 'QUICK_REPLY', text: 'Reschedule Visit' },
-        ],
-      },
-    ],
-  },
-  {
-    _id: 'mock_tpl_002',
-    name: 'consultation_followup',
-    displayName: 'Post Consultation Care & Privilege Offer',
-    language: 'en',
-    category: 'MARKETING',
-    status: 'APPROVED',
-    bodyVariableCount: 2,
-    headerType: 'IMAGE',
-    hasButtons: true,
-    qualityScore: 'HIGH',
-    metaSubmissionStatus: 'approved',
-    wabaId: 'waba_demo_001',
-    metaTemplateId: 'meta_demo_002',
-    syncedAt: '2026-12-02T11:30:00.000Z',
-    createdAt: '2026-11-18T11:30:00.000Z',
-    updatedAt: '2026-12-02T11:30:00.000Z',
-    components: [
-      { type: 'HEADER', format: 'IMAGE', text: 'Personalized Care Plan' },
-      {
-        type: 'BODY',
-        text: 'Hi {{1}}, thank you for visiting us today. As discussed, your personalized treatment plan is ready. Book your next appointment within 7 days to receive {{2}} courtesy savings.',
-      },
-      { type: 'FOOTER', text: 'Valid for one week from visit' },
-      {
-        type: 'BUTTONS',
-        buttons: [
-          { type: 'URL', text: 'View Care Plan', url: 'https://tharo.tech/plan' },
-          { type: 'PHONE_NUMBER', text: 'Call Clinic Desk', phone_number: '+919876543210' },
-        ],
-      },
-    ],
-  },
-  {
-    _id: 'mock_tpl_003',
-    name: 'payment_receipt_ack',
-    displayName: 'Payment Acknowledgment & Invoice Receipt',
-    language: 'en',
-    category: 'UTILITY',
-    status: 'APPROVED',
-    bodyVariableCount: 3,
-    headerType: 'DOCUMENT',
-    hasButtons: true,
-    qualityScore: 'HIGH',
-    metaSubmissionStatus: 'approved',
-    wabaId: 'waba_demo_001',
-    metaTemplateId: 'meta_demo_003',
-    syncedAt: '2026-12-03T09:15:00.000Z',
-    createdAt: '2026-11-20T09:15:00.000Z',
-    updatedAt: '2026-12-03T09:15:00.000Z',
-    components: [
-      { type: 'HEADER', format: 'DOCUMENT', text: 'Payment Receipt' },
-      {
-        type: 'BODY',
-        text: 'Dear {{1}}, we have confirmed your transaction of INR {{2}} for invoice #{{3}}. Your treatment file has been updated.',
-      },
-      { type: 'FOOTER', text: 'Billing Department' },
-      {
-        type: 'BUTTONS',
-        buttons: [{ type: 'URL', text: 'Download Tax Invoice', url: 'https://tharo.tech/invoices' }],
-      },
-    ],
-  },
-  {
-    _id: 'mock_tpl_004',
-    name: 'security_verification_code',
-    displayName: 'Portal One-Time Passcode',
-    language: 'en',
-    category: 'AUTHENTICATION',
-    status: 'APPROVED',
-    bodyVariableCount: 2,
-    headerType: 'NONE',
-    hasButtons: true,
-    qualityScore: 'HIGH',
-    metaSubmissionStatus: 'approved',
-    wabaId: 'waba_demo_001',
-    metaTemplateId: 'meta_demo_004',
-    syncedAt: '2026-12-04T08:00:00.000Z',
-    createdAt: '2026-11-22T08:00:00.000Z',
-    updatedAt: '2026-12-04T08:00:00.000Z',
-    components: [
-      {
-        type: 'BODY',
-        text: 'Your Tharo Portal verification code is {{1}}. This passcode is valid for {{2}}. Never share this code with anyone.',
-        add_security_recommendation: true,
-      },
-      { type: 'FOOTER', text: 'Security Verification Service', code_expiration_minutes: 10 },
-      {
-        type: 'BUTTONS',
-        buttons: [{ type: 'COPY_CODE', text: 'Copy Verification Code', example: ['849201'] }],
-      },
-    ],
-  },
-  {
-    _id: 'mock_tpl_005',
-    name: 'festive_discount_blast',
-    displayName: 'Seasonal Aesthetic Privilege Announcement',
-    language: 'en',
-    category: 'MARKETING',
-    status: 'REJECTED',
-    bodyVariableCount: 2,
-    headerType: 'TEXT',
-    hasButtons: false,
-    qualityScore: 'LOW',
-    metaSubmissionStatus: 'rejected',
-    wabaId: 'waba_demo_001',
-    metaTemplateId: 'meta_demo_005',
-    syncedAt: '2026-12-05T14:20:00.000Z',
-    createdAt: '2026-11-25T14:20:00.000Z',
-    updatedAt: '2026-12-05T14:20:00.000Z',
-    rejectionReason:
-      'PROMOTIONAL_CONTENT_IN_UTILITY: Template classified as Utility but contains commercial promotional offers. Re-submit under Marketing category.',
-    components: [
-      { type: 'HEADER', format: 'TEXT', text: 'Exclusive Festive Offer' },
-      {
-        type: 'BODY',
-        text: 'Dear {{1}}, celebrate the festive season with exclusive privileges. Enjoy {{2}} courtesy savings on featured bookings.',
-      },
-      { type: 'FOOTER', text: 'Terms and conditions apply' },
-    ],
-  },
-];
-
 function getStatusBentoMeta(status?: MetaTemplate['status']): {
   label: string;
   badgeClass: string;
@@ -673,7 +516,6 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
 
   const [templates, setTemplates] = useState<ExtendedMetaTemplate[]>([]);
   const [knownLanguages, setKnownLanguages] = useState<string[]>([]);
-  const [isOfflineFallback, setIsOfflineFallback] = useState<boolean>(false);
   const [activeTemplate, setActiveTemplate] = useState<ExtendedMetaTemplate | null>(null);
 
   const [selectedCategory, setSelectedCategory] = useState<CategoryTab>('ALL');
@@ -933,19 +775,7 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
         };
       }>(url);
 
-      let list: ExtendedMetaTemplate[] = res.templates || [];
-      let fallbackActive = false;
-      if (
-        list.length === 0 &&
-        activeDemoSize !== 'no_data' &&
-        selectedCategory === 'ALL' &&
-        selectedStatus === 'ALL' &&
-        !debouncedSearch.trim()
-      ) {
-        list = DEFAULT_FALLBACK_TEMPLATES;
-        fallbackActive = true;
-      }
-      setIsOfflineFallback(fallbackActive);
+      const list: ExtendedMetaTemplate[] = res.templates || [];
       setTemplates(list);
       setKnownLanguages((prev) =>
         Array.from(new Set([...prev, ...list.map((t) => t.language).filter(Boolean)]))
@@ -989,55 +819,13 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Could not load templates';
-      if (activeDemoSize === 'no_data') {
-        setIsOfflineFallback(false);
-        setTemplates([]);
-        setActiveTemplate(null);
-        setVariableValues({});
-        setHeaderVariableValues({});
-        setButtonVariableValues({});
-        setStats({ total: 0, approved: 0, pending: 0, rejected: 0, paused: 0, disabled: 0 });
-        showNotice(msg, 'error');
-        return;
-      }
-      console.warn('Could not load templates, using verified fallback library:', msg);
-      const q = debouncedSearch.trim().toLowerCase();
-      const filteredFallback = DEFAULT_FALLBACK_TEMPLATES.filter((t) => {
-        if (selectedCategory !== 'ALL' && t.category !== selectedCategory) return false;
-        if (selectedStatus !== 'ALL' && t.status !== selectedStatus) return false;
-        if (
-          q &&
-          !t.name.toLowerCase().includes(q) &&
-          !(t.displayName || '').toLowerCase().includes(q)
-        ) {
-          return false;
-        }
-        return true;
-      });
-      setIsOfflineFallback(true);
-      setTemplates(filteredFallback);
-      setKnownLanguages((prev) =>
-        Array.from(
-          new Set([
-            ...prev,
-            ...DEFAULT_FALLBACK_TEMPLATES.map((t) => t.language).filter(Boolean),
-          ])
-        )
-      );
-      if (filteredFallback.length > 0) {
-        setActiveTemplate(filteredFallback[0]);
-        hydrateVariablesForTemplate(filteredFallback[0]);
-      } else {
-        setActiveTemplate(null);
-      }
-      setStats({
-        total: DEFAULT_FALLBACK_TEMPLATES.length,
-        approved: DEFAULT_FALLBACK_TEMPLATES.filter((t) => t.status === 'APPROVED').length,
-        pending: DEFAULT_FALLBACK_TEMPLATES.filter((t) => t.status === 'PENDING').length,
-        rejected: DEFAULT_FALLBACK_TEMPLATES.filter((t) => t.status === 'REJECTED').length,
-        paused: DEFAULT_FALLBACK_TEMPLATES.filter((t) => t.status === 'PAUSED').length,
-        disabled: DEFAULT_FALLBACK_TEMPLATES.filter((t) => t.status === 'DISABLED').length,
-      });
+      setTemplates([]);
+      setActiveTemplate(null);
+      setVariableValues({});
+      setHeaderVariableValues({});
+      setButtonVariableValues({});
+      setStats({ total: 0, approved: 0, pending: 0, rejected: 0, paused: 0, disabled: 0 });
+      showNotice(msg, 'error');
     } finally {
       setIsLoading(false);
     }
@@ -1047,7 +835,6 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
     selectedStatus,
     debouncedSearch,
     hydrateVariablesForTemplate,
-    activeDemoSize,
     showNotice,
   ]);
 
@@ -1537,11 +1324,6 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
   const handleConfirmDelete = async () => {
     if (!deleteTarget || !tenant?.slug) return;
     const tpl = deleteTarget.template;
-    if (isOfflineFallback || tpl._id.startsWith('mock_tpl_')) {
-      setDeleteTarget(null);
-      showNotice('Offline sample templates are read-only. Sync with Meta to manage live templates.', 'warning');
-      return;
-    }
     setIsDeleting(true);
     try {
       await apiClient(
@@ -1583,13 +1365,6 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
     e.stopPropagation();
     if (!tenant?.slug) {
       showNotice('Workspace is still loading. Try again in a moment.', 'warning');
-      return;
-    }
-    if (isOfflineFallback || tpl._id.startsWith('mock_tpl_')) {
-      showNotice(
-        'Offline sample templates cannot be edited directly. Use Duplicate to author a live template.',
-        'warning'
-      );
       return;
     }
     setTemplateToClone(null);
@@ -2047,8 +1822,7 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
     mode: 'table' | 'grid' | 'mobile' = 'table'
   ) => {
     const isFixed = Boolean(tpl.isFixedSystemTemplate);
-    const isMock = isOfflineFallback || tpl._id.startsWith('mock_tpl_');
-    const deleteDisabled = isFixed || isMock;
+    const deleteDisabled = isFixed;
 
     if (mode === 'grid') {
       return (
@@ -2056,15 +1830,17 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
           className="flex items-center gap-1.5 w-full"
           onClick={(e) => e.stopPropagation()}
         >
-          <button
-            type="button"
-            onClick={(e) => handleCloneTemplate(tpl, e)}
-            aria-label={`Clone ${tpl.displayName || tpl.name}`}
-            data-tahoe-tooltip="Clone template"
-            className="flex-1 min-w-0 h-7 px-2 rounded-lg border border-slate-200/85 dark:border-white/[0.12] bg-white/90 dark:bg-white/[0.05] text-slate-700 dark:text-zinc-200 hover:border-teal-300/85 hover:bg-teal-50/85 hover:text-teal-700 dark:hover:border-teal-500/40 dark:hover:bg-teal-500/15 dark:hover:text-teal-300 text-[11px] font-semibold inline-flex items-center justify-center transition cursor-pointer"
-          >
-            <span>Clone</span>
-          </button>
+          <RoleGuard allowed={['TENANT_ADMIN', 'SUPER_ADMIN']}>
+            <button
+              type="button"
+              onClick={(e) => handleCloneTemplate(tpl, e)}
+              aria-label={`Clone ${tpl.displayName || tpl.name}`}
+              data-tahoe-tooltip="Clone template"
+              className="flex-1 min-w-0 h-7 px-2 rounded-lg border border-slate-200/85 dark:border-white/[0.12] bg-white/90 dark:bg-white/[0.05] text-slate-700 dark:text-zinc-200 hover:border-teal-300/85 hover:bg-teal-50/85 hover:text-teal-700 dark:hover:border-teal-500/40 dark:hover:bg-teal-500/15 dark:hover:text-teal-300 text-[11px] font-semibold inline-flex items-center justify-center transition cursor-pointer"
+            >
+              <span>Clone</span>
+            </button>
+          </RoleGuard>
 
           <RoleGuard allowed={['TENANT_ADMIN', 'SUPER_ADMIN']}>
             <button
@@ -2087,11 +1863,7 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
               }}
               aria-label={`Delete ${tpl.displayName || tpl.name}`}
               data-tahoe-tooltip={
-                isFixed
-                  ? 'System workflow templates cannot be deleted'
-                  : isMock
-                  ? 'Offline sample template (read-only)'
-                  : 'Delete template'
+                isFixed ? 'System workflow templates cannot be deleted' : 'Delete template'
               }
               className="flex-1 min-w-0 h-7 px-2 rounded-lg border border-slate-200/85 dark:border-white/[0.12] bg-white/90 dark:bg-white/[0.05] text-rose-600 dark:text-rose-400 hover:border-rose-300/85 hover:bg-rose-50/90 hover:text-rose-700 dark:hover:border-rose-500/40 dark:hover:bg-rose-500/15 dark:hover:text-rose-300 text-[11px] font-semibold inline-flex items-center justify-center transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
             >
@@ -2117,15 +1889,17 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
           />
         )}
 
-        <button
-          type="button"
-          onClick={(e) => handleCloneTemplate(tpl, e)}
-          aria-label={`Duplicate ${tpl.displayName || tpl.name}`}
-          data-tahoe-tooltip="Duplicate template"
-          className={getSalonTableIconBtnClass('teal')}
-        >
-          <Copy className="w-3.5 h-3.5" />
-        </button>
+        <RoleGuard allowed={['TENANT_ADMIN', 'SUPER_ADMIN']}>
+          <button
+            type="button"
+            onClick={(e) => handleCloneTemplate(tpl, e)}
+            aria-label={`Duplicate ${tpl.displayName || tpl.name}`}
+            data-tahoe-tooltip="Duplicate template"
+            className={getSalonTableIconBtnClass('teal')}
+          >
+            <Copy className="w-3.5 h-3.5" />
+          </button>
+        </RoleGuard>
 
         <RoleGuard allowed={['TENANT_ADMIN', 'SUPER_ADMIN']}>
           <button
@@ -2148,11 +1922,7 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
             }}
             aria-label={`Delete ${tpl.displayName || tpl.name}`}
             data-tahoe-tooltip={
-              isFixed
-                ? 'System workflow templates cannot be deleted'
-                : isMock
-                ? 'Offline sample template (read-only)'
-                : 'Delete template'
+              isFixed ? 'System workflow templates cannot be deleted' : 'Delete template'
             }
             className={getSalonTableIconBtnClass('rose')}
           >
@@ -2244,12 +2014,6 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
           </div>
 
           <div className="flex items-center flex-wrap justify-end gap-2 shrink-0">
-            {isOfflineFallback && (
-              <span className={`${SALON_STATUS_BADGE_BASE} ${SALON_BENTO_STATUS_SURFACES.pastelYellow}`}>
-                Offline Sample Mode
-              </span>
-            )}
-
             <button
               type="button"
               onClick={toggleKpiWidgets}
@@ -2884,7 +2648,7 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
                           data-tahoe-grid-table="true"
                           className="w-full text-left text-xs border-collapse"
                         >
-                          <thead className="sticky top-0 z-10 backdrop-blur-sm">
+                          <thead className="sticky top-0 z-10 bg-white/95 dark:bg-[#171920]/95 backdrop-blur-sm">
                             <tr className="text-slate-500 dark:text-zinc-400 font-semibold text-[11px]">
                               <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap">
                                 <SalonSortableHeader
@@ -4061,13 +3825,6 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
                       type="button"
                       onClick={() => {
                         if (!activeTemplate) return;
-                        if (isOfflineFallback || activeTemplate._id.startsWith('mock_tpl_')) {
-                          showNotice(
-                            'Offline sample templates cannot be dispatched. Sync with Meta first.',
-                            'warning'
-                          );
-                          return;
-                        }
                         setIsMigrateModalOpen(false);
                         setIsDispatchModalOpen(true);
                       }}

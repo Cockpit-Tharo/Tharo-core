@@ -1,4 +1,5 @@
 import mongoose, { Schema, Document } from 'mongoose';
+import { tenantQueryPlugin } from '../../core/auth/tenantQueryPlugin';
 
 export interface ISalonPurchaseOrderItem {
   productId: string;
@@ -167,6 +168,7 @@ const SalonPurchaseOrderSchema = new Schema<ISalonPurchaseOrder>(
 
 SalonPurchaseOrderSchema.index({ tenantId: 1, poNumber: 1 }, { unique: true });
 SalonPurchaseOrderSchema.index({ tenantId: 1, branchId: 1, status: 1, createdAt: -1 });
+SalonPurchaseOrderSchema.plugin(tenantQueryPlugin);
 
 const SalonPurchaseOrder =
   mongoose.models.SalonPurchaseOrder ||

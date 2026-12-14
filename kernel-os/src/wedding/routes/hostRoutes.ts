@@ -33,7 +33,11 @@ import {
 } from '../services/demoWeddingSeeder';
 import { computeWeddingCateringSummary } from '../services/householdImportExportService';
 import { applyPlannerCeremonyOverride, approveHostESignProof } from '../services/ceremonyStateService';
-import { getWeddingReminderSummary } from '../services/messagingOrchestrator';
+import { getWeddingReminderSummary, resolveEffectiveWabaForWedding } from '../services/messagingOrchestrator';
+import getAgencyModel from '../models/Agency';
+import { syncAgencyToCoreTenant } from '../services/coreBridgeService';
+import { connectEmbeddedSignupChannelToTenant } from '../../core/messaging/channelRouter';
+import { invalidateWeddingPhoneCache } from '../services/inboundReplyService';
 import { CONTINGENCY_SUGGESTION_PRESETS } from '../data/rsvpSuggestionRegistry';
 import { createCrewPass } from '../services/pickupClusterService';
 import {
@@ -145,7 +149,8 @@ router.get('/weddings/:weddingId/dashboard', async (req: Request, res: Response)
   try {
     const wedding = await loadHostScopedWedding(req);
     await ensureSystemPresetsSeeded();
-    const [catering, ceremonies, households, rooms, batches, liveFeed, themes, tonePacks, automationSummary, guestRequests, guestCamRaw, blessingDocs, games, leaderboard] = await Promise.all([
+    const [agency, catering, ceremonies, households, rooms, batches, liveFeed, themes, tonePacks, automationSummary, guestRequests, guestCamRaw, blessingDocs, games, leaderboard] = await Promise.all([
+      getAgencyModel().findById(wedding.agencyId).lean(),
       computeWeddingCateringSummary(String(wedding._id)),
       getCeremonyModel()
         .find({ weddingId: wedding._id })
@@ -259,6 +264,8 @@ router.get('/weddings/:weddingId/dashboard', async (req: Request, res: Response)
         }))
     );
 
+    const resolvedSender = resolveEffectiveWabaForWedding(agency, wedding);
+
     return res.json({
       wedding: {
         _id: wedding._id,
@@ -320,10 +327,108 @@ router.get('/weddings/:weddingId/dashboard', async (req: Request, res: Response)
       pickupTracker: batches,
       liveFeed,
       automationSummary,
+      senderStatus: {
+        mode: resolvedSender.mode,
+        label: resolvedSender.label,
+        displayPhoneNumber: resolvedSender.displayPhoneNumber,
+        phoneNumberId: resolvedSender.phoneNumberId,
+        coExEnabled: resolvedSender.coExEnabled,
+        isHostCustomSender: Boolean(
+          wedding.wabaOverride?.useAgencyDefault === false && wedding.wabaOverride?.phoneNumberId
+        ),
+        metaAppId: process.env.META_APP_ID || null,
+        metaConfigId:
+          process.env.META_EMBEDDED_SIGNUP_CONFIG_ID ||
+          process.env.NEXT_PUBLIC_META_EMBEDDED_SIGNUP_CONFIG_ID ||
+          null,
+        metaAppIdConfigured: Boolean(process.env.META_APP_ID && process.env.META_APP_SECRET),
+      },
       presets: { themes, tonePacks, contingencyPresets: CONTINGENCY_SUGGESTION_PRESETS },
     });
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
+  }
+});
+
+/**
+ * Host Self-Serve Meta Embedded Signup v5 (`POST /api/wedding/host/weddings/:weddingId/embedded-signup`):
+ * Lets the invited wedding host connect their own WhatsApp Business App number (keeping their DP & Name)
+ * directly to this celebration and auto-binds `wedding.wabaOverride`.
+ */
+router.post('/weddings/:weddingId/embedded-signup', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadHostScopedWedding(req);
+    const code = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
+    const label =
+      (typeof req.body?.label === 'string' && req.body.label.trim()) ||
+      `${wedding.title} Host Line`;
+    if (code.length < 5) {
+      return res.status(400).json({ error: 'Valid Meta Embedded Signup authorization code is required.' });
+    }
+
+    const agency = await getAgencyModel().findById(wedding.agencyId);
+    if (!agency) return res.status(404).json({ error: 'Wedding agency not found.' });
+
+    const coreTenant = await syncAgencyToCoreTenant(agency);
+    if (!coreTenant) {
+      return res.status(503).json({ error: 'Core workspace synchronization unavailable.' });
+    }
+
+    if (
+      req.weddingUser?.role !== 'planner' &&
+      coreTenant.settings?.allowMemberSelfConnectWhatsapp === false
+    ) {
+      return res.status(403).json({
+        error: 'Planner has restricted WhatsApp number onboarding to admins only.',
+        code: 'SELF_CONNECT_DISABLED',
+      });
+    }
+
+    const result = await connectEmbeddedSignupChannelToTenant({
+      tenant: coreTenant,
+      code,
+      label,
+      isDefault: false,
+      sessionMeta: req.body?.sessionMeta,
+    });
+
+    const prevPid = wedding.wabaOverride?.phoneNumberId;
+    wedding.wabaOverride = {
+      useAgencyDefault: false,
+      wabaEntryId: result.channel.channelId,
+      label: result.channel.label,
+      displayPhoneNumber: result.channel.displayPhoneNumber,
+      phoneNumberId: result.channel.phoneNumberId,
+      wabaId: result.channel.wabaId,
+      coExEnabled: result.detectedMode === 'coex',
+    };
+    wedding.markModified('wabaOverride');
+    await wedding.save();
+    await Promise.all([
+      invalidateWeddingPhoneCache(prevPid),
+      invalidateWeddingPhoneCache(result.channel.phoneNumberId),
+      cacheDel(`wed:slug:${wedding.subdomainSlug}`),
+    ]);
+
+    return res.status(result.reauthenticated ? 200 : 201).json({
+      success: true,
+      channel: result.channel,
+      detectedMode: result.detectedMode,
+      senderStatus: {
+        mode: 'wedding_override',
+        label: result.channel.label,
+        displayPhoneNumber: result.channel.displayPhoneNumber,
+        phoneNumberId: result.channel.phoneNumberId,
+        coExEnabled: result.detectedMode === 'coex',
+        isHostCustomSender: true,
+      },
+    });
+  } catch (err: any) {
+    const status = Number(err?.status) || Number(err?.response?.status) || 400;
+    const metaMessage = err?.response?.data?.error?.message;
+    return res.status(status >= 400 && status < 600 ? status : 400).json({
+      error: metaMessage || err.message || 'Unable to connect WhatsApp Business number.',
+    });
   }
 });
 

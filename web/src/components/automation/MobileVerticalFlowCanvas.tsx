@@ -225,10 +225,17 @@ export const MobileVerticalFlowCanvas: React.FC<MobileVerticalFlowCanvasProps> =
   );
 
   // Order workflow into a linear vertical path following active branches
-  const { linearSteps, orphanNodes } = useMemo(() => {
-    if (nodes.length === 0) return { linearSteps: [], orphanNodes: [] as WorkflowNodeData[] };
+  const { linearSteps, orphanNodes, nodeLabelById } = useMemo(() => {
+    if (nodes.length === 0) {
+      return {
+        linearSteps: [],
+        orphanNodes: [] as WorkflowNodeData[],
+        nodeLabelById: new Map<string, string>(),
+      };
+    }
 
     const nodeMap = new Map(nodes.map((n) => [n.id, n]));
+    const labelMap = new Map(nodes.map((n) => [n.id, n.label]));
     const incomingCount = new Map<string, number>();
     for (const e of edges) {
       incomingCount.set(e.target, (incomingCount.get(e.target) || 0) + 1);
@@ -262,7 +269,7 @@ export const MobileVerticalFlowCanvas: React.FC<MobileVerticalFlowCanvasProps> =
     }
 
     const orphans = nodes.filter((n) => !visited.has(n.id));
-    return { linearSteps: steps, orphanNodes: orphans };
+    return { linearSteps: steps, orphanNodes: orphans, nodeLabelById: labelMap };
   }, [nodes, edges, branchSelectionMap]);
 
   const suggestedDefs = useMemo(() => {
@@ -992,6 +999,46 @@ export const MobileVerticalFlowCanvas: React.FC<MobileVerticalFlowCanvasProps> =
                       </div>
                     )}
                   </div>
+
+                  {/* Multi-Branch Navigator Strip for condition, timeout, button, and switch nodes */}
+                  {outgoingEdges.length > 1 && (
+                    <div className="w-full px-1 pt-1.5 flex items-center justify-center gap-1.5 flex-wrap">
+                      <span className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-slate-500 dark:text-zinc-400">
+                        <GitBranch className="w-3 h-3" />
+                        <span>Paths:</span>
+                      </span>
+                      {outgoingEdges.map((edge, bIdx) => {
+                        const active = activeEdge?.id === edge.id;
+                        const targetLabel = edge.target ? nodeLabelById.get(edge.target) : undefined;
+                        const branchName =
+                          edge.label || edge.sourceHandle || `Branch ${bIdx + 1}`;
+                        return (
+                          <button
+                            key={edge.id}
+                            type="button"
+                            onClick={() =>
+                              setBranchSelectionMap((prev) => ({
+                                ...prev,
+                                [node.id]: edge.id,
+                              }))
+                            }
+                            className={`px-2 py-1 rounded-lg text-[10.5px] font-semibold transition cursor-pointer inline-flex items-center gap-1 max-w-full ${
+                              active
+                                ? 'bg-[#0f766e] text-white shadow-2xs'
+                                : 'bg-white/90 dark:bg-white/[0.07] border border-slate-200/80 dark:border-white/10 text-slate-600 dark:text-zinc-300'
+                            }`}
+                          >
+                            <span className="truncate">{branchName}</span>
+                            {targetLabel && (
+                              <span className="opacity-75 truncate max-w-[110px]">
+                                → {targetLabel}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
 
                   {/* Clean Vertical Connector + Circular '+' Insertion Control */}
                   {!isTerminal && (

@@ -727,12 +727,17 @@ export const SalonCouponInspectorForm: React.FC<SalonCouponInspectorFormProps> =
                   </label>
                   <SalonSelect
                     value={couponForm.type}
-                    onChange={e =>
+                    onChange={e => {
+                      const nextType = e.target.value as 'percentage' | 'fixed';
                       setCouponForm(prev => ({
                         ...prev,
-                        type: e.target.value as 'percentage' | 'fixed',
-                      }))
-                    }
+                        type: nextType,
+                        value:
+                          nextType === 'percentage'
+                            ? Math.min(100, Math.max(0, prev.value))
+                            : Math.max(0, prev.value),
+                      }));
+                    }}
                     className={`${inputCls} cursor-pointer font-semibold`}
                   >
                     <option value="percentage">Percentage (%)</option>
@@ -749,9 +754,14 @@ export const SalonCouponInspectorForm: React.FC<SalonCouponInspectorFormProps> =
                     max={couponForm.type === 'percentage' ? 100 : undefined}
                     required
                     value={couponForm.value}
-                    onChange={e =>
-                      setCouponForm(prev => ({ ...prev, value: Number(e.target.value) || 0 }))
-                    }
+                    onChange={e => {
+                      const raw = Number(e.target.value) || 0;
+                      const clamped =
+                        couponForm.type === 'percentage'
+                          ? Math.min(100, Math.max(0, raw))
+                          : Math.max(0, raw);
+                      setCouponForm(prev => ({ ...prev, value: clamped }));
+                    }}
                     className={`${inputCls} font-bold tabular-nums`}
                   />
                 </div>

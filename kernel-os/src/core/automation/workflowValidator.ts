@@ -374,7 +374,24 @@ export function validateNodeConfig(node: IWorkflowNode): WorkflowValidationIssue
   return null;
 }
 
-const LOOP_BREAK_TYPES = new Set(['time_delay', 'delay', 'wait_till', 'wait_reply', 'send_interactive']);
+const LOOP_BREAK_TYPES = new Set(['time_delay', 'delay', 'wait_till', 'wait_reply']);
+
+function nodeBreaksWorkflowLoop(
+  node: IWorkflowNode | undefined,
+  outgoingEdges: IWorkflowEdge[] = [],
+  edgeTakenInCycle?: IWorkflowEdge
+): boolean {
+  if (!node) return false;
+  if (LOOP_BREAK_TYPES.has(node.type)) return true;
+  if (node.type === 'send_interactive') {
+    const hasButtonBranches = outgoingEdges.some((e) => Boolean(e.sourceHandle));
+    if (!hasButtonBranches) return false;
+    // If an edge in the cycle exits via a default (un-handled) edge, it does not pause the loop.
+    if (edgeTakenInCycle && !edgeTakenInCycle.sourceHandle) return false;
+    return outgoingEdges.every((e) => Boolean(e.sourceHandle));
+  }
+  return false;
+}
 
 export function validateWorkflowGraph(
   nodes: IWorkflowNode[],
@@ -492,6 +509,8 @@ export function validateWorkflowGraph(
   const state = new Map<string, 'visiting' | 'done'>();
   const stack: string[] = [];
 
+  const edgeStack: IWorkflowEdge[] = [];
+
   const dfs = (nodeId: string) => {
     state.set(nodeId, 'visiting');
     stack.push(nodeId);
@@ -500,8 +519,9 @@ export function validateWorkflowGraph(
       if (st === 'visiting') {
         const cycleStart = stack.indexOf(edge.target);
         const cycleIds = stack.slice(cycleStart);
-        const hasDelayBreak = cycleIds.some((id) =>
-          LOOP_BREAK_TYPES.has(nodeMap.get(id)?.type || '')
+        const cycleEdges = [...edgeStack.slice(cycleStart), edge];
+        const hasDelayBreak = cycleIds.some((id, idx) =>
+          nodeBreaksWorkflowLoop(nodeMap.get(id), outgoing.get(id) || [], cycleEdges[idx])
         );
         if (!hasDelayBreak) {
           const targetNode = nodeMap.get(edge.target);
@@ -514,7 +534,9 @@ export function validateWorkflowGraph(
           });
         }
       } else if (!st) {
+        edgeStack.push(edge);
         dfs(edge.target);
+        edgeStack.pop();
       }
     }
     stack.pop();

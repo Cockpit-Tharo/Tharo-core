@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { RoleGuard } from '@/components/auth/RoleGuard';
 import {
   ArrowLeft,
   CheckCircle2,
@@ -147,15 +148,17 @@ export const InventoryAuditView: React.FC<InventoryAuditViewProps> = ({
                   <XCircle className="w-3.5 h-3.5" />
                   <span>Cancel</span>
                 </button>
-                <button
-                  type="button"
-                  disabled={savingAudit}
-                  onClick={(e) => onFinalizeAudit(activeAudit, effectiveAuditEntries, e.currentTarget)}
-                  className="h-8 px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                >
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  <span>Finalize &amp; Reconcile</span>
-                </button>
+                <RoleGuard allowed={['TENANT_ADMIN', 'SUPER_ADMIN']}>
+                  <button
+                    type="button"
+                    disabled={savingAudit}
+                    onClick={(e) => onFinalizeAudit(activeAudit, effectiveAuditEntries, e.currentTarget)}
+                    className="h-8 px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    <span>Finalize &amp; Reconcile</span>
+                  </button>
+                </RoleGuard>
             </div>
           )}
         </div>

@@ -65,7 +65,7 @@ export async function uploadWhatsAppMedia(params: {
       fallbackName,
       params.buffer,
       params.mimeType,
-      { r2Subdir: 'outbound-media', localSubdir: 'chat-media', localUrlPrefix: '/api/messages/media' }
+      { r2Subdir: 'outbound-media', localSubdir: 'whatsapp-media', localUrlPrefix: '/api/messages/media' }
     ).catch((err: any) => {
       console.warn('[Outbound Media R2 Mirror] Warning:', err?.message || err);
       return null;

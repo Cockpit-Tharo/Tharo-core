@@ -10,7 +10,7 @@ import {
   getBranchDoctors,
   isDoctorDutyActive
 } from '@/context/BranchContext';
-import { apiClient } from '@/lib/api';
+import { apiClient, fetchVerifiedUserRole, getVerifiedUserRole } from '@/lib/api';
 import { SalonDatePicker } from '@/components/salon/shared/SalonDatePicker';
 import { SalonTimePicker } from '@/components/salon/shared/SalonTimePicker';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
@@ -149,6 +149,25 @@ export const PersonalProfileModal: React.FC<PersonalProfileModalProps> = ({
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [discardAnchorEl, setDiscardAnchorEl] = useState<HTMLElement | null>(null);
   const [isMobileViewport, setIsMobileViewport] = useState(false);
+  const [verifiedRole, setVerifiedRole] = useState<string>(() => getVerifiedUserRole());
+
+  useEffect(() => {
+    let active = true;
+    const syncRole = () => {
+      if (active) setVerifiedRole(getVerifiedUserRole());
+    };
+    syncRole();
+    void fetchVerifiedUserRole().then((resolved) => {
+      if (active) setVerifiedRole(resolved);
+    });
+    window.addEventListener('tharo:role_verified', syncRole);
+    window.addEventListener('tharo:auth_changed', syncRole);
+    return () => {
+      active = false;
+      window.removeEventListener('tharo:role_verified', syncRole);
+      window.removeEventListener('tharo:auth_changed', syncRole);
+    };
+  }, []);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -303,6 +322,25 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const mobileSearchInputRef = useRef<HTMLInputElement>(null);
   const contentScrollRef = useRef<HTMLDivElement>(null);
   const [isMobileViewport, setIsMobileViewport] = useState(false);
+  const [verifiedRole, setVerifiedRole] = useState<string>(() => getVerifiedUserRole());
+
+  useEffect(() => {
+    let active = true;
+    const syncRole = () => {
+      if (active) setVerifiedRole(getVerifiedUserRole());
+    };
+    syncRole();
+    void fetchVerifiedUserRole().then((resolved) => {
+      if (active) setVerifiedRole(resolved);
+    });
+    window.addEventListener('tharo:role_verified', syncRole);
+    window.addEventListener('tharo:auth_changed', syncRole);
+    return () => {
+      active = false;
+      window.removeEventListener('tharo:role_verified', syncRole);
+      window.removeEventListener('tharo:auth_changed', syncRole);
+    };
+  }, []);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -524,9 +562,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const currentPresence = presenceLabels[normalizedPresenceStatus] || presenceLabels.online;
   const adminName = selectedPersona.name;
   const dynamicInitials = selectedPersona.avatarInitials || computeInitials(adminName);
-  const effectiveUserRole =
-    (typeof window !== 'undefined' ? window.localStorage.getItem('tharo_user_role') : null) ||
-    (isSuperAdmin ? 'SUPER_ADMIN' : selectedPersona.role);
+  const effectiveUserRole = verifiedRole || (isSuperAdmin ? 'SUPER_ADMIN' : 'VIEWER');
 
   return (
     <>
@@ -1058,14 +1094,14 @@ function SectionPersonalProfile({
   currentBranch: DentalBranch | null;
   onEditChange?: (dirty?: boolean) => void;
 }) {
-  const { activeVertical, selectedBranchId, staff, setDoctorDutyStatus, terminology } = useBranch();
+  const { activeVertical, selectedBranchId, staff, setDoctorDutyStatus, terminology, authUserProfile } = useBranch();
   const [isEditing, setIsEditing] = useState(false);
-  const [fullName, setFullName] = useState('Dr. Aryan Mehta');
-  const [displayName, setDisplayName] = useState('Dr. Aryan');
-  const [primaryEmail, setPrimaryEmail] = useState('aryan@tharo.tech');
-  const [alternateEmail, setAlternateEmail] = useState('aryan.mehta@dentalhospital.org');
-  const [primaryMobile, setPrimaryMobile] = useState('+91 98765 43210');
-  const [alternateMobile, setAlternateMobile] = useState('+91 98765 43219');
+  const [fullName, setFullName] = useState(() => authUserProfile?.name || 'Workspace Owner');
+  const [displayName, setDisplayName] = useState(() => (authUserProfile?.name ? authUserProfile.name.split(' ')[0] : 'Owner'));
+  const [primaryEmail, setPrimaryEmail] = useState(() => authUserProfile?.email || '');
+  const [alternateEmail, setAlternateEmail] = useState('');
+  const [primaryMobile, setPrimaryMobile] = useState('');
+  const [alternateMobile, setAlternateMobile] = useState('');
   const [selectedBadge, setSelectedBadge] = useState('LEAD');
   const [selectedGradientIndex, setSelectedGradientIndex] = useState(0);
   const [uploadedPhotoUrl, setUploadedPhotoUrl] = useState<string | null>(null);
@@ -1625,9 +1661,12 @@ function SectionPersonalProfile({
 
           <div className="space-y-2 text-xs">
             {[
-              { name: 'Dr. Aryan Mehta', email: 'aryan@tharo.tech', title: 'Chief Medical & Operations Lead (Primary Owner)', isSelf: true },
-              { name: 'Dr. Rahul Shah', email: 'rahul.shah@dentalhospital.org', title: 'Co-Founder & Clinical Director', isSelf: false },
-              { name: 'Dr. Neha Patel', email: 'neha.patel@dentalhospital.org', title: 'Head of Orthodontics & Surgery', isSelf: false }
+              {
+                name: fullName || authUserProfile?.name || 'Workspace Owner',
+                email: primaryEmail || authUserProfile?.email || tenant?.slug || 'owner@workspace',
+                title: `${terminology.leadStaffDesignation} (Primary Owner)`,
+                isSelf: true
+              }
             ].map((admin, idx) => (
               <div key={idx} className="p-2.5 rounded-xl bg-slate-50/90 dark:bg-white/[0.04] border border-slate-200/60 dark:border-white/[0.08] flex items-center justify-between">
                 <div>
@@ -1719,10 +1758,9 @@ function SectionClinicOrganisation({ tenant }: { tenant: Tenant | null }) {
   const [formWeeklyHolidays, setFormWeeklyHolidays] = useState('Sunday');
 
   // Step 6: Documents
-  const [uploadedDocs, setUploadedDocs] = useState<Array<{ name: string; type: string }>>([
-    { name: `${terminology.orgLabel}_Establishment_Registration.pdf`, type: 'PDF' },
-    { name: 'GSTIN_Registration_Certificate.pdf', type: 'PDF' }
-  ]);
+  const [uploadedDocs, setUploadedDocs] = useState<
+    Array<{ name: string; type: string; mimeType?: string; sizeBytes?: number; dataUrl?: string }>
+  >([]);
 
   const resetWizardForm = () => {
     setEditingBranchId(null);
@@ -1751,10 +1789,7 @@ function SectionClinicOrganisation({ tenant }: { tenant: Tenant | null }) {
     setFormUnits(3);
     setFormWorkingHours('Mon-Sat: 09:00 AM - 08:00 PM');
     setFormWeeklyHolidays('Sunday');
-    setUploadedDocs([
-      { name: `${terminology.orgLabel}_Establishment_Registration.pdf`, type: 'PDF' },
-      { name: 'GSTIN_Registration_Certificate.pdf', type: 'PDF' }
-    ]);
+    setUploadedDocs([]);
   };
 
   // Open Wizard (Add Mode)
@@ -1798,14 +1833,41 @@ function SectionClinicOrganisation({ tenant }: { tenant: Tenant | null }) {
     setFormUnits(Number(branch.unitsCount || branch.chairsCount || (branch as DentalBranch & { stationsCount?: number }).stationsCount || 3));
     setFormWorkingHours(branch.workingHours || 'Mon-Sat: 09:00 AM - 08:00 PM');
     setFormWeeklyHolidays(branch.weeklyHolidays || 'Sunday');
+    const existingDocs = Array.isArray((branch as DentalBranch & { complianceDocs?: Array<{ name: string; type: string; mimeType?: string; sizeBytes?: number; dataUrl?: string }> }).complianceDocs)
+      ? (branch as DentalBranch & { complianceDocs: Array<{ name: string; type: string; mimeType?: string; sizeBytes?: number; dataUrl?: string }> }).complianceDocs
+      : [];
+    setUploadedDocs(existingDocs);
     setWizardStep(1);
   };
 
   const handleUploadComplianceDoc = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (file.size > 5 * 1024 * 1024) {
+      setWizardError(`"${file.name}" exceeds the 5 MB limit for branch compliance files.`);
+      e.target.value = '';
+      return;
+    }
     const ext = file.name.split('.').pop()?.toUpperCase() || 'FILE';
-    setUploadedDocs((prev) => [...prev, { name: file.name, type: ext }]);
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+      setUploadedDocs((prev) => [
+        ...prev,
+        {
+          name: file.name,
+          type: ext,
+          mimeType: file.type || undefined,
+          sizeBytes: file.size,
+          ...(dataUrl ? { dataUrl } : {})
+        }
+      ]);
+      setWizardError(null);
+    };
+    reader.onerror = () => {
+      setWizardError(`Could not read "${file.name}". Please retry with a valid PDF or image.`);
+    };
+    reader.readAsDataURL(file);
     e.target.value = '';
   };
 
@@ -1854,8 +1916,9 @@ function SectionClinicOrganisation({ tenant }: { tenant: Tenant | null }) {
       pan: formPan.trim().toUpperCase(),
       clinicRegNumber: formClinicRegNo.trim(),
       stateLicenceNumber: formStateLicence.trim(),
-      taxState: formTaxState.trim() || formState.trim() || 'Kerala'
-    };
+      taxState: formTaxState.trim() || formState.trim() || 'Kerala',
+      ...(uploadedDocs.length > 0 ? { complianceDocs: uploadedDocs } : {})
+    } as Partial<DentalBranch>;
 
     setIsSubmittingBranch(true);
     try {
@@ -2261,31 +2324,37 @@ function SectionClinicOrganisation({ tenant }: { tenant: Tenant | null }) {
                 </button>
               </div>
               <div className="space-y-2">
-                {uploadedDocs.map((doc, idx) => (
-                  <div
-                    key={`${doc.name}-${idx}`}
-                    className="p-2.5 rounded-xl bg-slate-50/90 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/[0.08] flex items-center justify-between gap-2"
-                  >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <FileCheck className="w-4 h-4 text-[#0f766e] dark:text-teal-400 shrink-0" />
-                      <span className="font-semibold text-slate-800 dark:text-zinc-200 truncate">{doc.name}</span>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-500/10 dark:text-emerald-300 px-2 py-0.5 rounded-md">
-                        {doc.type} · Ready
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setUploadedDocs((prev) => prev.filter((_, i) => i !== idx))}
-                        aria-label={`Remove ${doc.name}`}
-                        data-tahoe-tooltip="Remove document"
-                        className="p-1 rounded-lg text-slate-400 hover:text-rose-600 cursor-pointer"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
+                {uploadedDocs.length === 0 ? (
+                  <div className="p-3 rounded-xl border border-dashed border-slate-200 dark:border-white/[0.10] text-center text-[11px] text-slate-500 dark:text-zinc-400">
+                    No compliance documents attached yet. Use &ldquo;Attach Document&rdquo; to upload registration or GST certificates (PDF / image, max 5 MB).
                   </div>
-                ))}
+                ) : (
+                  uploadedDocs.map((doc, idx) => (
+                    <div
+                      key={`${doc.name}-${idx}`}
+                      className="p-2.5 rounded-xl bg-slate-50/90 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/[0.08] flex items-center justify-between gap-2"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <FileCheck className="w-4 h-4 text-[#0f766e] dark:text-teal-400 shrink-0" />
+                        <span className="font-semibold text-slate-800 dark:text-zinc-200 truncate">{doc.name}</span>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-500/10 dark:text-emerald-300 px-2 py-0.5 rounded-md">
+                          {doc.type}{doc.dataUrl ? ' · Uploaded' : ' · Ready'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setUploadedDocs((prev) => prev.filter((_, i) => i !== idx))}
+                          aria-label={`Remove ${doc.name}`}
+                          data-tahoe-tooltip="Remove document"
+                          className="p-1 rounded-lg text-slate-400 hover:text-rose-600 cursor-pointer"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))
+                )}
               </div>
             </div>
           )}
@@ -2472,6 +2541,25 @@ function SectionClinicOrganisation({ tenant }: { tenant: Tenant | null }) {
 // ─────────────────────────────────────────────────────────────────────────────
 function SectionIntegrations({ tenant }: { tenant: Tenant | null }) {
   const { activeDemoSize } = useBranch();
+  const [userRole, setUserRole] = useState<string>(() => getVerifiedUserRole());
+  useEffect(() => {
+    let active = true;
+    const syncRole = () => {
+      if (active) setUserRole(getVerifiedUserRole());
+    };
+    syncRole();
+    void fetchVerifiedUserRole().then((resolved) => {
+      if (active) setUserRole(resolved);
+    });
+    window.addEventListener('tharo:role_verified', syncRole);
+    window.addEventListener('tharo:auth_changed', syncRole);
+    return () => {
+      active = false;
+      window.removeEventListener('tharo:role_verified', syncRole);
+      window.removeEventListener('tharo:auth_changed', syncRole);
+    };
+  }, []);
+  const isWorkspaceAdmin = userRole === 'SUPER_ADMIN' || userRole === 'TENANT_ADMIN';
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [connectedChannels, setConnectedChannels] = useState<Array<{
     channelId: string;
@@ -2538,11 +2626,23 @@ function SectionIntegrations({ tenant }: { tenant: Tenant | null }) {
   const loadDeveloperHub = useCallback(async () => {
     if (!tenant?.id) return;
     try {
-      const [keysRes, hooksRes, slaRes, channelsRes] = await Promise.all([
-        apiClient<{ keys?: typeof apiKeys }>(`/api/developer/keys?tenantId=${tenant.id}`).catch(() => ({ keys: [] })),
-        apiClient<{ webhooks?: typeof webhooks; availableEvents?: string[] }>(`/api/developer/webhooks?tenantId=${tenant.id}`).catch(() => ({ webhooks: [], availableEvents: [] })),
-        apiClient<{ breachedCount?: number; breachedCustomers?: typeof slaBreachedCustomers }>(`/api/developer/sla-alerts?tenantId=${tenant.id}`).catch(() => ({ breachedCount: 0, breachedCustomers: [] })),
+      const meRes = await apiClient<{ user?: { role?: string } }>('/api/agents/me').catch(() => ({ user: null }));
+      const resolvedRole = meRes?.user?.role || userRole;
+      if (meRes?.user?.role) {
+        setUserRole(meRes.user.role);
+      }
+      const canLoadAdminHub = resolvedRole === 'SUPER_ADMIN' || resolvedRole === 'TENANT_ADMIN';
+      const [channelsRes, keysRes, hooksRes, slaRes] = await Promise.all([
         apiClient<{ channels?: typeof connectedChannels }>('/api/channels').catch(() => ({ channels: [] })),
+        canLoadAdminHub
+          ? apiClient<{ keys?: typeof apiKeys }>(`/api/developer/keys?tenantId=${tenant.id}`).catch(() => ({ keys: [] }))
+          : Promise.resolve({ keys: [] }),
+        canLoadAdminHub
+          ? apiClient<{ webhooks?: typeof webhooks; availableEvents?: string[] }>(`/api/developer/webhooks?tenantId=${tenant.id}`).catch(() => ({ webhooks: [], availableEvents: [] }))
+          : Promise.resolve({ webhooks: [], availableEvents: [] }),
+        canLoadAdminHub
+          ? apiClient<{ breachedCount?: number; breachedCustomers?: typeof slaBreachedCustomers }>(`/api/developer/sla-alerts?tenantId=${tenant.id}`).catch(() => ({ breachedCount: 0, breachedCustomers: [] }))
+          : Promise.resolve({ breachedCount: 0, breachedCustomers: [] }),
       ]);
       setConnectedChannels(Array.isArray(channelsRes?.channels) ? channelsRes.channels : []);
       setApiKeys(Array.isArray(keysRes?.keys) ? keysRes.keys : []);
@@ -2555,7 +2655,7 @@ function SectionIntegrations({ tenant }: { tenant: Tenant | null }) {
     } catch {
       // Ignore background developer hub fetch errors
     }
-  }, [tenant?.id]);
+  }, [tenant?.id, userRole]);
 
   useEffect(() => {
     loadDeveloperHub();
@@ -2691,18 +2791,19 @@ function SectionIntegrations({ tenant }: { tenant: Tenant | null }) {
 
   return (
     <div className="space-y-4">
-      {/* Meta WhatsApp Production Identifiers Card */}
-      <div
-        data-settings-anchor="integrations-waba"
-        className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 shadow-2xs space-y-3"
-      >
+      {isWorkspaceAdmin && (
+        <>
+          {/* Meta WhatsApp Production Identifiers Card */}
+          <div
+            data-settings-anchor="integrations-waba"
+            className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 shadow-2xs space-y-3"
+          >
         {(() => {
           const liveCh =
             connectedChannels.find((c) => c.isDefault && c.wabaId && !String(c.wabaId).startsWith('waba_mock')) ||
             connectedChannels.find((c) => c.wabaId && !String(c.wabaId).startsWith('waba_mock'));
-          const showDemoWaba = !liveCh && activeDemoSize !== 'no_data';
 
-          if (!liveCh && !showDemoWaba) {
+          if (!liveCh) {
             return (
               <div className="space-y-2 py-2">
                 <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
@@ -2711,9 +2812,12 @@ function SectionIntegrations({ tenant }: { tenant: Tenant | null }) {
                       Meta Cloud API Production Identifiers
                     </h4>
                     <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                      No WhatsApp Business Account (WABA) connected in empty state.
+                      No WhatsApp Business Account (WABA) connected yet.
                     </p>
                   </div>
+                  <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-100 text-slate-500 dark:bg-white/[0.06] dark:text-zinc-400">
+                    Not Connected
+                  </span>
                 </div>
                 <div className="p-4 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-dashed border-slate-200 dark:border-white/[0.1] text-xs text-slate-500 dark:text-zinc-400 text-center">
                   Connect a WhatsApp Cloud API or CoEx number from Team &amp; Routing or Connectors to populate live WABA identifiers.
@@ -2722,11 +2826,11 @@ function SectionIntegrations({ tenant }: { tenant: Tenant | null }) {
             );
           }
 
-          const wabaIdVal = liveCh?.wabaId || 'WABA-992019482019';
-          const pnidVal = liveCh?.phoneNumberId || 'PNID-108293740192';
-          const phoneVal = liveCh?.displayPhoneNumber || '+91 98765 43210';
-          const tierVal = liveCh?.messagingLimitTier || 'TIER_10K';
-          const qualityVal = liveCh?.qualityRating || 'GREEN';
+          const wabaIdVal = liveCh.wabaId || '';
+          const pnidVal = liveCh.phoneNumberId || '';
+          const phoneVal = liveCh.displayPhoneNumber || 'Pending Display Number';
+          const tierVal = liveCh.messagingLimitTier || 'UNVERIFIED';
+          const qualityVal = liveCh.qualityRating || 'UNKNOWN';
 
           return (
             <>
@@ -2736,13 +2840,11 @@ function SectionIntegrations({ tenant }: { tenant: Tenant | null }) {
                     Meta Cloud API Production Identifiers
                   </h4>
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    {liveCh
-                      ? 'Live WhatsApp Business Account (WABA) identifiers linked to Tharo Kernel OS.'
-                      : 'Demo preview WABA identifiers linked to Tharo Kernel OS v21.0.'}
+                    Live WhatsApp Business Account (WABA) identifiers linked to Tharo Kernel OS.
                   </p>
                 </div>
                 <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300 border border-emerald-200">
-                  {liveCh ? `Quality: ${qualityVal}` : 'Demo WABA'}
+                  Quality: {qualityVal}
                 </span>
               </div>
 
@@ -2750,32 +2852,36 @@ function SectionIntegrations({ tenant }: { tenant: Tenant | null }) {
                 <div className="p-3 rounded-xl bg-slate-50 dark:bg-white/[0.04] border border-slate-200/75 dark:border-white/[0.08] space-y-1">
                   <div className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400">WABA Account ID</div>
                   <div className="flex items-center justify-between font-mono font-bold text-slate-900 dark:text-white">
-                    <span>{wabaIdVal}</span>
-                    <button
-                      type="button"
-                      onClick={() => handleCopy(wabaIdVal, 'waba')}
-                      aria-label="Copy WABA Account ID"
-                      data-tahoe-tooltip={copiedKey === 'waba' ? 'Copied' : 'Copy ID'}
-                      className="w-7 h-7 rounded-lg inline-flex items-center justify-center text-slate-400 hover:text-[#008069] hover:bg-black/5 dark:hover:bg-white/10 transition cursor-pointer"
-                    >
-                      {copiedKey === 'waba' ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
-                    </button>
+                    <span>{wabaIdVal || 'Not assigned'}</span>
+                    {wabaIdVal && (
+                      <button
+                        type="button"
+                        onClick={() => handleCopy(wabaIdVal, 'waba')}
+                        aria-label="Copy WABA Account ID"
+                        data-tahoe-tooltip={copiedKey === 'waba' ? 'Copied' : 'Copy ID'}
+                        className="w-7 h-7 rounded-lg inline-flex items-center justify-center text-slate-400 hover:text-[#008069] hover:bg-black/5 dark:hover:bg-white/10 transition cursor-pointer"
+                      >
+                        {copiedKey === 'waba' ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                      </button>
+                    )}
                   </div>
                 </div>
 
                 <div className="p-3 rounded-xl bg-slate-50 dark:bg-white/[0.04] border border-slate-200/75 dark:border-white/[0.08] space-y-1">
                   <div className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400">Phone Number ID (Graph Sender)</div>
                   <div className="flex items-center justify-between font-mono font-bold text-slate-900 dark:text-white">
-                    <span>{pnidVal}</span>
-                    <button
-                      type="button"
-                      onClick={() => handleCopy(pnidVal, 'pnid')}
-                      aria-label="Copy Phone Number ID"
-                      data-tahoe-tooltip={copiedKey === 'pnid' ? 'Copied' : 'Copy ID'}
-                      className="w-7 h-7 rounded-lg inline-flex items-center justify-center text-slate-400 hover:text-[#008069] hover:bg-black/5 dark:hover:bg-white/10 transition cursor-pointer"
-                    >
-                      {copiedKey === 'pnid' ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
-                    </button>
+                    <span>{pnidVal || 'Not assigned'}</span>
+                    {pnidVal && (
+                      <button
+                        type="button"
+                        onClick={() => handleCopy(pnidVal, 'pnid')}
+                        aria-label="Copy Phone Number ID"
+                        data-tahoe-tooltip={copiedKey === 'pnid' ? 'Copied' : 'Copy ID'}
+                        className="w-7 h-7 rounded-lg inline-flex items-center justify-center text-slate-400 hover:text-[#008069] hover:bg-black/5 dark:hover:bg-white/10 transition cursor-pointer"
+                      >
+                        {copiedKey === 'pnid' ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -2784,7 +2890,7 @@ function SectionIntegrations({ tenant }: { tenant: Tenant | null }) {
                   <div className="flex items-center justify-between">
                     <span className="font-mono font-bold text-slate-900 dark:text-white">{phoneVal}</span>
                     <span className="text-[10.5px] font-bold text-emerald-600 dark:text-emerald-400">
-                      {liveCh ? 'Connected' : 'OBA Approved'}
+                      Connected
                     </span>
                   </div>
                 </div>
@@ -2793,9 +2899,7 @@ function SectionIntegrations({ tenant }: { tenant: Tenant | null }) {
                   <div className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400">Meta Messaging Limit</div>
                   <div className="font-bold text-slate-900 dark:text-white">{tierVal}</div>
                   <div className="text-[10.5px] text-slate-500 dark:text-zinc-400">
-                    {liveCh
-                      ? `${(liveCh.dailyUniqueContacts24h ?? 0).toLocaleString('en-IN')} unique recipients used (24h)`
-                      : '428 / 10,000 unique recipients used (4.28%)'}
+                    {(liveCh.dailyUniqueContacts24h ?? 0).toLocaleString('en-IN')} unique recipients used (24h)
                   </div>
                 </div>
               </div>
@@ -3224,6 +3328,8 @@ function SectionIntegrations({ tenant }: { tenant: Tenant | null }) {
           </button>
         </div>
       </div>
+        </>
+      )}
 
       {/* Opt-In Team Routing, Chat Visibility & Multi-Number CoEx */}
       <div data-settings-anchor="integrations-routing-channels">
@@ -4209,14 +4315,6 @@ function SectionSecurityPrivacy({ tenant }: { tenant: Tenant | null }) {
         ]
       : [];
 
-  const handleToggleTwoFactor = async (next: boolean) => {
-    setData((prev) => ({ ...prev, settings: { ...prev.settings, twoFactorEnabled: next } }));
-    await saveSection(
-      { settings: { twoFactorEnabled: next } },
-      next ? 'Two-Factor Authentication enabled.' : 'Two-Factor Authentication disabled.'
-    );
-  };
-
   const handleToggleSupportAccess = async (next: boolean) => {
     setData((prev) => ({ ...prev, settings: { ...prev.settings, supportAccessAllowed: next } }));
     await saveSection(
@@ -4239,12 +4337,12 @@ function SectionSecurityPrivacy({ tenant }: { tenant: Tenant | null }) {
         </div>
       )}
 
-      {/* Two-Factor Authentication Card */}
+      {/* Two-Factor Authentication Card (hidden interactive toggle until TOTP enrollment endpoint exists) */}
       <div
         data-settings-anchor="security-2fa"
-        className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-3"
+        className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-2"
       >
-        <div className="flex items-center justify-between gap-4 pb-3 border-b border-slate-200/70 dark:border-white/[0.08]">
+        <div className="flex items-center justify-between gap-4">
           <div>
             <div className="flex items-center gap-2">
               <Shield className="w-4 h-4 text-[#0f766e] dark:text-teal-400" />
@@ -4253,22 +4351,12 @@ function SectionSecurityPrivacy({ tenant }: { tenant: Tenant | null }) {
               </h4>
             </div>
             <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
-              Time-based One-Time Password (TOTP) authenticator required for all Super Admin actions
+              Authenticator App (TOTP) enrollment is not yet enabled on this server. Session revocation, JWT expiry, and IP allowlisting remain active below.
             </p>
           </div>
-
-          <TahoeSwitch
-            checked={Boolean(data.settings.twoFactorEnabled)}
-            disabled={loading || saving}
-            size="regular"
-            accent="teal"
-            label="Toggle Two-Factor Authentication"
-            onChange={(next) => void handleToggleTwoFactor(next)}
-          />
-        </div>
-
-        <div className="text-xs text-slate-600 dark:text-zinc-400">
-          Method: <span className="font-semibold text-slate-900 dark:text-zinc-100">Google Authenticator / 1Password TOTP</span>
+          <span className="shrink-0 text-[10.5px] font-semibold px-2.5 py-1 rounded-full bg-slate-100 text-slate-600 dark:bg-white/[0.07] dark:text-zinc-300">
+            Not Enrolled
+          </span>
         </div>
       </div>
 
@@ -4677,6 +4765,7 @@ interface TenantOperationalSettingsPayload {
     invoicePrefix: string;
     defaultTaxRate: number;
     receiptFooterText: string;
+    reviewUrl?: string;
   };
 }
 
@@ -5673,8 +5762,11 @@ function SectionAIReceptionist({
 // 8. SECTION: PAYMENTS, UPI & GST INVOICING
 // ─────────────────────────────────────────────────────────────────────────────
 function SectionPaymentsGst({ tenant }: { tenant: Tenant | null }) {
-  const { terminology } = useBranch();
+  const { terminology, activeVertical } = useBranch();
   const { data, setData, loading, saving, feedback, saveSection } = useTenantOperationalSettings(tenant);
+  const [salonReviewUrl, setSalonReviewUrl] = useState<string | null>(null);
+  const [reviewUrlDraft, setReviewUrlDraft] = useState<string | null>(null);
+  const effectiveReviewUrl = reviewUrlDraft ?? salonReviewUrl ?? data.invoicing.reviewUrl ?? '';
   const [cashfree, setCashfree] = useState({
     enabled: false,
     environment: 'sandbox' as 'sandbox' | 'production',
@@ -5716,14 +5808,24 @@ function SectionPaymentsGst({ tenant }: { tenant: Tenant | null }) {
         }));
       })
       .catch(() => {});
+    if (activeVertical === 'salon') {
+      apiClient<{ reviewUrl?: string }>('/api/salon/schedule/settings')
+        .then((res) => {
+          if (mounted && typeof res?.reviewUrl === 'string') {
+            setSalonReviewUrl(res.reviewUrl);
+          }
+        })
+        .catch(() => {});
+    }
     return () => {
       mounted = false;
     };
-  }, [tenant?.slug, tenant?.id]);
+  }, [tenant?.slug, tenant?.id, activeVertical]);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setCashfreeNotice(null);
+    const trimmedReviewUrl = effectiveReviewUrl.trim();
     await saveSection(
       {
         paymentGateways: {
@@ -5735,10 +5837,27 @@ function SectionPaymentsGst({ tenant }: { tenant: Tenant | null }) {
             ...(data.paymentGateways.razorpay.webhookSecret ? { webhookSecret: data.paymentGateways.razorpay.webhookSecret } : {})
           }
         },
-        invoicing: data.invoicing
+        invoicing: {
+          ...data.invoicing,
+          reviewUrl: trimmedReviewUrl
+        }
       },
       'Payments, UPI & GST invoicing settings saved'
     );
+
+    if (activeVertical === 'salon') {
+      try {
+        await apiClient('/api/salon/schedule/settings', {
+          method: 'PUT',
+          body: JSON.stringify({ reviewUrl: trimmedReviewUrl }),
+        });
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new Event('salon-data-updated'));
+        }
+      } catch (err: unknown) {
+        setCashfreeNotice(err instanceof Error ? err.message : 'Could not update Salon Google review URL.');
+      }
+    }
 
     try {
       await apiClient('/api/payments/gateways/config', {
@@ -6136,8 +6255,26 @@ function SectionPaymentsGst({ tenant }: { tenant: Tenant | null }) {
               <option value="5">5%</option>
               <option value="12">12%</option>
               <option value="18">18%</option>
+              <option value="28">28%</option>
             </SalonSelect>
           </div>
+        </div>
+
+        <div>
+          <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
+            Google Review URL
+          </label>
+          <input
+            type="url"
+            disabled={loading}
+            value={effectiveReviewUrl}
+            onChange={(e) => setReviewUrlDraft(e.target.value)}
+            placeholder="https://g.page/r/.../review"
+            className={SETTINGS_FIELD_CLASS}
+          />
+          <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-1">
+            Included in post-visit review nudges and completed checkout WhatsApp receipts.
+          </p>
         </div>
 
         <div>

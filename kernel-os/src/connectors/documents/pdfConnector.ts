@@ -28,6 +28,8 @@ export interface IReceiptDocumentRequest {
 
 function escapePdfText(raw: string): string {
   return String(raw || '')
+    .replace(/₹/g, 'INR ')
+    .replace(/[–—]/g, '-')
     .replace(/[^\x20-\x7E]/g, '')
     .replace(/\\/g, '\\\\')
     .replace(/\(/g, '\\(')

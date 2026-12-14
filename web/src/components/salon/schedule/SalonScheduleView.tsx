@@ -401,6 +401,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
   prefillClient,
   onConsumePrefillClient,
 }) => {
+  const isDemoTenant = tenant?.slug === 'tharo-demo';
   // Main View Mode Toggle: 'table' (default) vs 'calendar'
   const [viewMode, setViewMode] = useState<'calendar' | 'table'>('table');
 
@@ -467,8 +468,8 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
   const [stylistCluster, setStylistCluster] = useState<StylistClusterFilter>('all');
 
   // Dynamic Stylists synced from /api/salon/staff (Staff & Shifts module)
-  const [stylists, setStylists] = useState<SalonStylistConfig[]>(
-    SALON_STYLISTS.map(s => ({ ...s, status: 'available' }))
+  const [stylists, setStylists] = useState<SalonStylistConfig[]>(() =>
+    isDemoTenant ? SALON_STYLISTS.map(s => ({ ...s, status: 'available' })) : []
   );
 
   // Separate Search & Filter States
@@ -526,16 +527,16 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
 
   // Mobile Schedule State
   const [mobileSelectedStylist, setMobileSelectedStylist] = useState<string>('all');
-  const [mobileStatusTarget, setMobileStatusTarget] = useState<string>('Rahul M.');
+  const [mobileStatusTarget, setMobileStatusTarget] = useState<string>(isDemoTenant ? 'Rahul M.' : '');
   const [mobileBookedOnly, setMobileBookedOnly] = useState<boolean>(false);
 
   // Appointments & Catalog State
   const [appointments, setAppointments] = useState<SalonAppointment[]>(() => {
-    return getDemoAppointments();
+    return isDemoTenant ? getDemoAppointments() : [];
   });
   const [liveServices, setLiveServices] = useState<
     Array<{ id: string; name: string; price: number; durationMinutes: number; recommendedStylist: string; category?: string }>
-  >(ALL_SALON_SERVICES);
+  >(() => (isDemoTenant ? ALL_SALON_SERVICES : []));
   const [servicesRecords, setServicesRecords] = useState<SalonService[]>([]);
   const [staffRecords, setStaffRecords] = useState<SalonStaff[]>([]);
   const [productsCatalog, setProductsCatalog] = useState<SalonProduct[]>([]);
@@ -592,22 +593,26 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
 
   // Modals
   const [isBookingModalOpen, setIsBookingModalOpen] = useState<boolean>(false);
+  const [isHolidayOverrideBooking, setIsHolidayOverrideBooking] = useState<boolean>(false);
   const [isSubmittingBooking, setIsSubmittingBooking] = useState<boolean>(false);
   const [bookingSubmitError, setBookingSubmitError] = useState<string | null>(null);
   const [selectedAppointment, setSelectedAppointment] = useState<SalonAppointment | null>(null);
 
   // Booking Form State - Clear, Monochromatic, Zero Stations, Named Stylists
-  const [bookingForm, setBookingForm] = useState({
-    clientName: '',
-    clientPhone: '+91 ',
-    serviceId: ALL_SALON_SERVICES[0].id,
-    serviceName: ALL_SALON_SERVICES[0].name,
-    price: ALL_SALON_SERVICES[0].price,
-    durationMinutes: ALL_SALON_SERVICES[0].durationMinutes,
-    stylistName: ALL_SALON_SERVICES[0].recommendedStylist,
-    date: toLocalIsoDate(new Date()),
-    timeStr: '10:00',
-    notes: ''
+  const [bookingForm, setBookingForm] = useState(() => {
+    const firstSrv = isDemoTenant ? ALL_SALON_SERVICES[0] : undefined;
+    return {
+      clientName: '',
+      clientPhone: '+91 ',
+      serviceId: firstSrv?.id || '',
+      serviceName: firstSrv?.name || '',
+      price: firstSrv?.price || 0,
+      durationMinutes: firstSrv?.durationMinutes || 45,
+      stylistName: firstSrv?.recommendedStylist || '',
+      date: toLocalIsoDate(new Date()),
+      timeStr: '10:00',
+      notes: ''
+    };
   });
 
   // Reschedule & Assignment inside Details Drawer
@@ -615,6 +620,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
   const [rescheduleDate, setRescheduleDate] = useState<string>(() => toLocalIsoDate(new Date()));
   const [rescheduleTimeStr, setRescheduleTimeStr] = useState<string>('10:00');
   const [rescheduleDuration, setRescheduleDuration] = useState<number>(45);
+  const [rescheduleError, setRescheduleError] = useState<string | null>(null);
   const [isUpdatingSchedule, setIsUpdatingSchedule] = useState<boolean>(false);
 
   const showToast = useCallback((msg: string, tone: 'info' | 'success' | 'error' = 'info') => {
@@ -631,28 +637,28 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
   }, []);
 
   // ── SALON HOLIDAYS & OFF-DAYS STATE ──
-  const activeTenantId = tenant?.id || getStoredTenantId() || 'tharo-demo';
+  const activeTenantId = tenant?.id || getStoredTenantId() || '';
 
   // Specific Holiday Dates (persisted in localStorage per tenant)
   const [holidays, setHolidays] = useState<SalonHoliday[]>(() => {
-    if (typeof window !== 'undefined') {
+    if (typeof window !== 'undefined' && activeTenantId) {
       try {
         const saved = localStorage.getItem(`tharo_salon_holidays_${activeTenantId}`);
         if (saved) return JSON.parse(saved);
       } catch { }
     }
-    return DEFAULT_SALON_HOLIDAYS;
+    return isDemoTenant ? DEFAULT_SALON_HOLIDAYS : [];
   });
 
   // Weekly Recurring Off Days (0=Sun, 1=Mon, ..., 6=Sat; Salons traditionally closed on Mondays)
   const [weeklyOffDays, setWeeklyOffDays] = useState<number[]>(() => {
-    if (typeof window !== 'undefined') {
+    if (typeof window !== 'undefined' && activeTenantId) {
       try {
         const saved = localStorage.getItem(`tharo_salon_weekly_offs_${activeTenantId}`);
         if (saved) return JSON.parse(saved);
       } catch { }
     }
-    return DEFAULT_WEEKLY_OFF_DAYS;
+    return isDemoTenant ? DEFAULT_WEEKLY_OFF_DAYS : [];
   });
 
   // Holiday Exceptions (dates exceptionally OPEN despite being a weekly off)
@@ -885,6 +891,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     setRescheduleDate(toLocalIsoDate(appt.scheduledTime));
     setRescheduleTimeStr(formatMinutesToHHMM(parseLocalTimeMinutes(appt.scheduledTime)));
     setRescheduleDuration(Number(appt.durationMinutes) || 45);
+    setRescheduleError(null);
     setSelectedAppointment(appt);
 
     const cleanPhone = String(appt.clientPhone || '').replace(/\D/g, '').slice(-10);
@@ -1239,9 +1246,9 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
   const fetchServicesCatalog = useCallback(async () => {
     try {
       const res = await apiClient<{ success?: boolean; services?: SalonService[] }>('/api/salon/services');
-      if (res?.services && res.services.length > 0) {
+      if (res?.services && (res.services.length > 0 || !isDemoTenant)) {
         setServicesRecords(res.services);
-        const defaultStylistName = stylistsRef.current[0]?.name || 'Rahul M.';
+        const defaultStylistName = stylistsRef.current[0]?.name || '';
         const mapped = res.services.map((s) => ({
           id: s._id || s.name,
           name: s.name,
@@ -1253,9 +1260,9 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
         setLiveServices(mapped);
       }
     } catch {
-      // Fallback retains default catalog
+      if (!isDemoTenant) setLiveServices([]);
     }
-  }, []);
+  }, [isDemoTenant]);
 
   const fetchProductsCatalog = useCallback(async () => {
     try {
@@ -1611,7 +1618,6 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
 
       if (
         stylistFilter === 'all' &&
-        (viewMode === 'table' || calendarScale === 'day') &&
         stylistCluster !== 'all' &&
         !matchesStylistCluster(appt.stylistName, stylistCluster)
       ) {
@@ -2067,17 +2073,30 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     targetStylistName?: string,
     hourOrTimeStr?: number | string,
     targetDateIso?: string,
-    overrideDurationMinutes?: number
+    overrideDurationMinutes?: number,
+    options?: { holidayOverride?: boolean }
   ) => {
+    const isOverride = Boolean(options?.holidayOverride);
     const activeStylists = stylists.filter(s => s.status !== 'off_duty');
-    const firstAvailable = activeStylists[0]?.name || stylists[0]?.name || 'Rahul M.';
+    const firstAvailable = activeStylists[0]?.name || stylists[0]?.name || '';
     const requestedObj = targetStylistName ? stylists.find(s => s.name === targetStylistName) : undefined;
     let targetStylist =
       targetStylistName && requestedObj?.status !== 'off_duty' ? targetStylistName : firstAvailable;
 
-    const resolvedDate = getNextBookableDate(targetDateIso || selectedDayIso);
+    const requestedIso = targetDateIso || selectedDayIso;
+    const resolvedDate = isOverride ? requestedIso : getNextBookableDate(requestedIso);
     // Suggest first service matching stylist specialty
-    const matchingService = liveServices.find(s => s.recommendedStylist === targetStylist) || liveServices[0] || ALL_SALON_SERVICES[0];
+    const fallbackSrv = isDemoTenant ? ALL_SALON_SERVICES[0] : undefined;
+    const matchingService =
+      liveServices.find(s => s.recommendedStylist === targetStylist) ||
+      liveServices[0] ||
+      fallbackSrv || {
+        id: '',
+        name: 'Salon Service',
+        price: 0,
+        durationMinutes: 45,
+        recommendedStylist: targetStylist,
+      };
     const resolvedDuration =
       typeof overrideDurationMinutes === 'number' && overrideDurationMinutes >= 10
         ? overrideDurationMinutes
@@ -2118,11 +2137,12 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
       stylistName: targetStylist,
       date: resolvedDate,
       timeStr: resolvedTimeStr || '10:00',
-      notes: ''
+      notes: isOverride ? 'Holiday manager override booking' : ''
     });
 
     closeAllPanels();
     setBookingSubmitError(null);
+    setIsHolidayOverrideBooking(isOverride);
     setIsBookingModalOpen(true);
   };
 
@@ -2157,13 +2177,18 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
       return;
     }
     const bookingClosure = isDateHoliday(bookingForm.date);
-    if (bookingClosure?.isFullDay) {
-      const msg = `Salon is closed on ${bookingForm.date} (${bookingClosure.name}). Choose another date.`;
+    if (!isHolidayOverrideBooking && bookingClosure?.isFullDay) {
+      const msg = `Salon is closed on ${bookingForm.date} (${bookingClosure.name}). Choose another date or use + Book Override.`;
       setBookingSubmitError(msg);
       showToast(msg, 'error');
       return;
     }
-    if (bookingClosure && !bookingClosure.isFullDay && isIntervalBlockedByHoliday(startMin, dur, bookingClosure)) {
+    if (
+      !isHolidayOverrideBooking &&
+      bookingClosure &&
+      !bookingClosure.isFullDay &&
+      isIntervalBlockedByHoliday(startMin, dur, bookingClosure)
+    ) {
       const msg = `Salon is closed ${bookingClosure.closedFrom}–${bookingClosure.closedTo} on ${bookingForm.date}.`;
       setBookingSubmitError(msg);
       showToast(msg, 'error');
@@ -2191,7 +2216,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
         {
           method: 'POST',
           body: JSON.stringify({
-            tenantId: tenant?.id || 'tharo-demo',
+            ...(activeTenantId ? { tenantId: activeTenantId } : {}),
             clientName: bookingForm.clientName.trim(),
             clientPhone: bookingForm.clientPhone.trim(),
             serviceId: bookingForm.serviceId,
@@ -2203,7 +2228,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
             durationMinutes: dur,
             price: bookingForm.price,
             notes: bookingForm.notes,
-            allowHolidayOverride: Boolean(isDateHoliday(bookingForm.date)),
+            allowHolidayOverride: isHolidayOverrideBooking || Boolean(isDateHoliday(bookingForm.date)),
           })
         }
       );
@@ -2233,15 +2258,59 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     }
   };
 
-  // Full Reschedule + Duration + Stylist Save
+  // Full Reschedule + Duration + Stylist Save with past/holiday/overlap validation
   const handleSaveReschedule = async () => {
     if (!selectedAppointment) return;
+    if (!rescheduleDate || !/^\d{4}-\d{2}-\d{2}$/.test(rescheduleDate) || !/^\d{1,2}:\d{2}$/.test(rescheduleTimeStr)) {
+      const msg = 'Select a valid reschedule date and start time.';
+      setRescheduleError(msg);
+      showToast(msg, 'error');
+      return;
+    }
+
     const [hours, minutes] = rescheduleTimeStr.split(':').map(Number);
+    const startMin = (hours || 0) * 60 + (minutes || 0);
+    const nextDuration = Math.min(240, Math.max(10, Number(rescheduleDuration) || 30));
+    const nextStylist = assignStylistVal || selectedAppointment.stylistName;
+
+    if (rescheduleDate < todayIso) {
+      const msg = 'Cannot reschedule an appointment to a past date.';
+      setRescheduleError(msg);
+      showToast(msg, 'error');
+      return;
+    }
+    if (rescheduleDate === todayIso && startMin < nowMinutes) {
+      const msg = 'Select an upcoming time slot for today.';
+      setRescheduleError(msg);
+      showToast(msg, 'error');
+      return;
+    }
+
+    const closure = isDateHoliday(rescheduleDate);
+    if (closure?.isFullDay) {
+      const msg = `Salon is closed on ${rescheduleDate} (${closure.name}). Choose another date.`;
+      setRescheduleError(msg);
+      showToast(msg, 'error');
+      return;
+    }
+    if (closure && !closure.isFullDay && isIntervalBlockedByHoliday(startMin, nextDuration, closure)) {
+      const msg = `Salon is closed ${closure.closedFrom}–${closure.closedTo} on ${rescheduleDate}.`;
+      setRescheduleError(msg);
+      showToast(msg, 'error');
+      return;
+    }
+
+    if (checkIntervalBusy(startMin, nextDuration, nextStylist, rescheduleDate, selectedAppointment._id)) {
+      const msg = `${nextStylist} already has a conflicting booking during ${formatTimeRangeFromMinutes(startMin, nextDuration)}.`;
+      setRescheduleError(msg);
+      showToast(msg, 'error');
+      return;
+    }
+
+    setRescheduleError(null);
     const nextDate = new Date(`${rescheduleDate}T00:00:00`);
     nextDate.setHours(hours || 0, minutes || 0, 0, 0);
     const nextIso = nextDate.toISOString();
-    const nextStylist = assignStylistVal || selectedAppointment.stylistName;
-    const nextDuration = Math.min(240, Math.max(10, Number(rescheduleDuration) || 30));
 
     setIsUpdatingSchedule(true);
     try {
@@ -2253,7 +2322,6 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
             scheduledTime: nextIso,
             durationMinutes: nextDuration,
             stylistName: nextStylist,
-            allowHolidayOverride: Boolean(isDateHoliday(rescheduleDate))
           })
         }
       );
@@ -2272,11 +2340,11 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
         `Updated to ${rescheduleTimeStr} (${nextDuration}m) with ${nextStylist}`
       );
     } catch (err: unknown) {
-      showToast(
-        err instanceof Error
-          ? err.message
-          : 'Could not reschedule appointment. Please check stylist availability.'
-      );
+      const msg = err instanceof Error
+        ? err.message
+        : 'Could not reschedule appointment. Please check stylist availability.';
+      setRescheduleError(msg);
+      showToast(msg, 'error');
     } finally {
       setIsUpdatingSchedule(false);
     }
@@ -3054,10 +3122,11 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                   <SalonDatePicker
                     required
                     min={minBookingDate}
-                    disableClosedDates
+                    disableClosedDates={!isHolidayOverrideBooking}
                     value={bookingForm.date}
                     onChange={e => {
                       setBookingSubmitError(null);
+                      setIsHolidayOverrideBooking(Boolean(isDateHoliday(e.target.value)));
                       setBookingForm({ ...bookingForm, date: e.target.value });
                     }}
                     getDateStatus={getPickerDateStatus}
@@ -3346,6 +3415,13 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
 
             <SalonPagedForm
               resetKey={`schedule-reschedule-${selectedAppointment._id}`}
+              topBanner={
+                rescheduleError ? (
+                  <div className="px-3 py-2 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 text-[11px] font-medium text-rose-800 dark:text-rose-200">
+                    {rescheduleError}
+                  </div>
+                ) : undefined
+              }
               onSubmit={(e) => {
                 e.preventDefault();
                 handleSaveReschedule();
@@ -4757,7 +4833,11 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                                 {selectedDayClosure.isFullDay && (
                                   <button
                                     type="button"
-                                    onClick={() => handleOpenBooking(undefined, undefined, selectedDayIso)}
+                                    onClick={() =>
+                                      handleOpenBooking(undefined, undefined, selectedDayIso, undefined, {
+                                        holidayOverride: true,
+                                      })
+                                    }
                                     className="tahoe-touch-target relative min-h-[36px] lg:min-h-0 px-2.5 py-1 text-xs font-bold rounded-xl bg-teal-700 hover:bg-teal-800 text-white dark:bg-teal-600 transition cursor-pointer"
                                   >
                                     + Book Override
@@ -5020,7 +5100,11 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                                           </span>
                                           <button
                                             type="button"
-                                            onClick={() => handleOpenBooking(stylist.name, '10:00', selectedDayIso)}
+                                            onClick={() =>
+                                              handleOpenBooking(stylist.name, '10:00', selectedDayIso, undefined, {
+                                                holidayOverride: true,
+                                              })
+                                            }
                                             className="tahoe-touch-target relative px-2.5 py-1 rounded-lg border border-slate-300 dark:border-white/15 bg-white dark:bg-[#14161c] text-[11px] font-semibold text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-white/[0.08] transition cursor-pointer"
                                           >
                                             + Book Override

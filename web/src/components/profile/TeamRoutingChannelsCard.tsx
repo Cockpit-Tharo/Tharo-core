@@ -8,9 +8,11 @@ import {
   Check,
   CheckCircle2,
   Code2,
+  Copy,
   Download,
   Info,
   Link2,
+  MailPlus,
   Pencil,
   Phone,
   Plus,
@@ -19,16 +21,19 @@ import {
   ShieldCheck,
   Smartphone,
   Trash2,
+  UserMinus,
   Users,
   X,
 } from 'lucide-react';
 import { apiClient } from '@/lib/api';
+import { launchMetaEmbeddedSignupV5 } from '@/lib/metaEmbeddedSignup';
 import { generateQrMatrix } from '@/lib/qrCode';
 import type { Tenant } from '@/types';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
 import { TahoeSwitch } from '@/components/shared/TahoeSwitch';
 import { TahoeAnchoredPopover } from '@/components/shared/TahoeAnchoredPopover';
+import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
 
 export interface ChannelBusinessProfile {
   about?: string;
@@ -93,12 +98,33 @@ export interface AgentDirectoryItem {
 export interface RoutingVisibilitySettingsSlice {
   multiNumberEnabled?: boolean;
   leadAssignmentEnabled?: boolean;
+  allowMemberSelfConnectWhatsapp?: boolean;
   chatVisibilityMode?: 'all_team' | 'assigned_and_collaborating' | 'assigned_and_unassigned' | 'channel_only';
   autoAssignPolicy: 'round_robin' | 'manual' | 'skill_based';
   roundRobinOnlineOnly?: boolean;
   slaAutoReassignEnabled?: boolean;
   slaReassignMinutes?: number;
   missedCallWhatsappFallbackEnabled?: boolean;
+}
+
+export interface TeamInviteItem {
+  id: string;
+  email: string;
+  name?: string;
+  role: string;
+  inviteUrl?: string;
+  createdAt?: string;
+  expiresAt?: string;
+}
+
+export interface TeamMemberItem {
+  membershipId: string;
+  userId: string;
+  name: string;
+  email: string;
+  role: string;
+  legacyRole?: string;
+  assignedChannelIds?: string[];
 }
 
 export interface WidgetConfigState {
@@ -142,11 +168,30 @@ export function TeamRoutingChannelsCard({
 }: TeamRoutingChannelsCardProps) {
   const [channels, setChannels] = useState<ChannelItem[]>([]);
   const [agents, setAgents] = useState<AgentDirectoryItem[]>([]);
+  const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [currentUserRole, setCurrentUserRole] = useState<string>('TENANT_ADMIN');
+  const [canSelfConnectChannel, setCanSelfConnectChannel] = useState<boolean>(false);
   const [maxWhatsAppNumbers, setMaxWhatsAppNumbers] = useState<number>(1);
   const [metaAppId, setMetaAppId] = useState<string | null>(null);
   const [metaConfigId, setMetaConfigId] = useState<string | null>(null);
   const [loadingHub, setLoadingHub] = useState(false);
+
+  // Team Invites & Members offboarding state
+  const [teamInvites, setTeamInvites] = useState<TeamInviteItem[]>([]);
+  const [teamMembers, setTeamMembers] = useState<TeamMemberItem[]>([]);
+  const [inviteName, setInviteName] = useState('');
+  const [inviteEmail, setInviteEmail] = useState('');
+  const [inviteRole, setInviteRole] = useState<string>('sales_rep');
+  const [sendingInvite, setSendingInvite] = useState(false);
+  const [copiedInviteId, setCopiedInviteId] = useState<string | null>(null);
+  const [teamNotice, setTeamNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [revokeMemberTarget, setRevokeMemberTarget] = useState<{
+    userId: string;
+    name: string;
+    anchorEl: HTMLElement | null;
+  } | null>(null);
+  const [revokingMember, setRevokingMember] = useState(false);
+  const [showManualSandboxForm, setShowManualSandboxForm] = useState(false);
   const [mountNowMs] = useState(() => Date.now());
   const [channelNotice, setChannelNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -204,37 +249,46 @@ export function TeamRoutingChannelsCard({
   const isWorkspaceAdmin = currentUserRole === 'SUPER_ADMIN' || currentUserRole === 'TENANT_ADMIN';
   const multiNumberOn = Boolean(settings.multiNumberEnabled) || channels.length > 1;
   const leadAssignmentOn = Boolean(settings.leadAssignmentEnabled);
+  const allowMemberSelfConnectOn = settings.allowMemberSelfConnectWhatsapp !== false;
 
   const loadChannelsAndAgents = useCallback(async () => {
     if (!tenant?.id) return;
     setLoadingHub(true);
     try {
-      const [chRes, agRes, meRes] = await Promise.all([
+      const [chRes, agRes, meRes, invRes, memRes] = await Promise.all([
         apiClient<{
           channels?: ChannelItem[];
           maxWhatsAppNumbers?: number;
+          canSelfConnectChannel?: boolean;
           metaAppId?: string | null;
           metaConfigId?: string | null;
         }>('/api/channels').catch((): {
           channels?: ChannelItem[];
           maxWhatsAppNumbers?: number;
+          canSelfConnectChannel?: boolean;
           metaAppId?: string | null;
           metaConfigId?: string | null;
         } => ({ channels: [] })),
         apiClient<{ agents?: AgentDirectoryItem[] }>('/api/agents').catch(() => ({ agents: [] })),
-        apiClient<{ user?: { role?: string } }>('/api/agents/me').catch(() => ({ user: null })),
+        apiClient<{ user?: { id?: string; _id?: string; role?: string } }>('/api/agents/me').catch(() => ({ user: null })),
+        apiClient<{ invites?: TeamInviteItem[] }>('/api/team/invites').catch(() => ({ invites: [] })),
+        apiClient<{ members?: TeamMemberItem[] }>('/api/team/members').catch(() => ({ members: [] })),
       ]);
       setChannels(chRes.channels || []);
       setRenderNowMs(Date.now());
       if (typeof chRes.maxWhatsAppNumbers === 'number') {
         setMaxWhatsAppNumbers(Math.max(1, chRes.maxWhatsAppNumbers));
       }
+      setCanSelfConnectChannel(Boolean(chRes.canSelfConnectChannel));
       setMetaAppId(chRes.metaAppId || null);
       setMetaConfigId(chRes.metaConfigId || null);
       setAgents(agRes.agents || []);
       if (meRes?.user?.role) {
         setCurrentUserRole(meRes.user.role);
       }
+      setCurrentUserId(meRes?.user?.id || meRes?.user?._id || null);
+      setTeamInvites(Array.isArray(invRes?.invites) ? invRes.invites : []);
+      setTeamMembers(Array.isArray(memRes?.members) ? memRes.members : []);
     } finally {
       setLoadingHub(false);
     }
@@ -425,6 +479,115 @@ export function TeamRoutingChannelsCard({
     }
   };
 
+  const handleToggleAllowMemberSelfConnect = async (next: boolean) => {
+    const prev = settings.allowMemberSelfConnectWhatsapp;
+    onUpdateSettings({ allowMemberSelfConnectWhatsapp: next });
+    const ok = await onSaveSettings(
+      { settings: { allowMemberSelfConnectWhatsapp: next } },
+      next
+        ? 'Invited reps and hosts can connect their own WhatsApp Business number'
+        : 'Member self-connect disabled (Admin only)'
+    );
+    if (!ok) {
+      onUpdateSettings({ allowMemberSelfConnectWhatsapp: prev });
+    } else {
+      await loadChannelsAndAgents();
+    }
+  };
+
+  const handleCreateTeamInvite = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanEmail = inviteEmail.trim().toLowerCase();
+    if (!cleanEmail) {
+      setTeamNotice({ type: 'error', text: 'Enter the teammate email address before inviting' });
+      return;
+    }
+    setSendingInvite(true);
+    setTeamNotice(null);
+    try {
+      const res = await apiClient<{ invite?: TeamInviteItem; inviteUrl?: string }>('/api/team/invites', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: inviteName.trim() || undefined,
+          email: cleanEmail,
+          role: inviteRole,
+        }),
+      });
+      setInviteName('');
+      setInviteEmail('');
+      await loadChannelsAndAgents();
+      if (res?.inviteUrl && typeof navigator !== 'undefined' && navigator.clipboard) {
+        await navigator.clipboard.writeText(res.inviteUrl).catch(() => {});
+      }
+      setTeamNotice({
+        type: 'success',
+        text: res?.inviteUrl
+          ? `Invite created for ${cleanEmail} and link copied to clipboard`
+          : `Invite sent to ${cleanEmail}`,
+      });
+    } catch (err: unknown) {
+      setTeamNotice({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Failed to create team invite',
+      });
+    } finally {
+      setSendingInvite(false);
+    }
+  };
+
+  const handleCopyInviteUrl = async (inv: TeamInviteItem) => {
+    const fallbackUrl =
+      typeof window !== 'undefined' ? `${window.location.origin}/login` : '';
+    const link = inv.inviteUrl || fallbackUrl;
+    if (!link || typeof navigator === 'undefined' || !navigator.clipboard) return;
+    await navigator.clipboard.writeText(link).catch(() => {});
+    setCopiedInviteId(inv.id);
+    setTimeout(() => setCopiedInviteId((prev) => (prev === inv.id ? null : prev)), 2500);
+  };
+
+  const handleRevokePendingInvite = async (inviteId: string) => {
+    setBusyId(inviteId);
+    setTeamNotice(null);
+    try {
+      await apiClient(`/api/team/invites/${encodeURIComponent(inviteId)}`, { method: 'DELETE' });
+      await loadChannelsAndAgents();
+      setTeamNotice({ type: 'success', text: 'Pending invite revoked' });
+    } catch (err: unknown) {
+      setTeamNotice({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Unable to revoke invite',
+      });
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleConfirmRevokeMember = async () => {
+    if (!revokeMemberTarget) return;
+    setRevokingMember(true);
+    setTeamNotice(null);
+    try {
+      await apiClient(`/api/team/members/${encodeURIComponent(revokeMemberTarget.userId)}/revoke`, {
+        method: 'POST',
+      });
+      const revokedName = revokeMemberTarget.name;
+      setRevokeMemberTarget(null);
+      await loadChannelsAndAgents();
+      notifyMetadataUpdated();
+      setTeamNotice({
+        type: 'success',
+        text: `Revoked ${revokedName}'s workspace login while preserving chat history`,
+      });
+    } catch (err: unknown) {
+      setTeamNotice({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Unable to revoke team member',
+      });
+    } finally {
+      setRevokingMember(false);
+    }
+  };
+
   const handleBindAgentToChannel = async (channelId: string, agentId: string) => {
     setBusyId(channelId);
     setChannelNotice(null);
@@ -527,112 +690,13 @@ export function TeamRoutingChannelsCard({
       });
       return;
     }
-    if (typeof window === 'undefined') return;
     setLaunchingEmbeddedSignup(true);
     setChannelNotice(null);
 
-    interface MetaSessionMeta {
-      sessionId?: string;
-      wabaId?: string;
-      phoneNumberId?: string;
-      messagingAccountIds?: string[];
-      isOnBizApp?: boolean;
-      event?: string;
-    }
-    let capturedSessionMeta: MetaSessionMeta = {};
-
-    const onMetaSignupMessage = (event: MessageEvent) => {
-      if (
-        typeof event.origin !== 'string' ||
-        (!event.origin.endsWith('.facebook.com') && event.origin !== 'https://www.facebook.com')
-      ) {
-        return;
-      }
-      try {
-        const parsed = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
-        if (!parsed || parsed.type !== 'WA_EMBEDDED_SIGNUP') return;
-        const d = parsed.data && typeof parsed.data === 'object' ? parsed.data : {};
-        const evtName = String(parsed.event || '');
-        const sessionId = typeof d.session_id === 'string' ? d.session_id : undefined;
-        const errCode = d.error_code ?? d.code;
-        console.info('[Meta Embedded Signup Event]', {
-          event: evtName,
-          sessionId: sessionId || null,
-          errorCode: errCode || null,
-        });
-        if (evtName === 'ERROR' || evtName === 'CANCEL') {
-          console.warn('[Meta Embedded Signup Stopped]', {
-            event: evtName,
-            sessionId: sessionId || null,
-            errorCode: errCode || null,
-          });
-          return;
-        }
-        if (evtName === 'FINISH' || evtName === 'FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING') {
-          const v5Accounts = Array.isArray(d.messaging_account_ids)
-            ? d.messaging_account_ids.map(String).filter(Boolean)
-            : undefined;
-          capturedSessionMeta = {
-            sessionId,
-            wabaId: typeof d.waba_id === 'string' ? d.waba_id : v5Accounts?.[0],
-            phoneNumberId: typeof d.phone_number_id === 'string' ? d.phone_number_id : undefined,
-            messagingAccountIds: v5Accounts,
-            isOnBizApp:
-              typeof d.is_on_biz_app === 'boolean'
-                ? d.is_on_biz_app
-                : evtName === 'FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING',
-            event: evtName,
-          };
-        }
-      } catch {
-        // Ignore non-JSON cross-origin postMessage frames
-      }
-    };
-
-    window.addEventListener('message', onMetaSignupMessage);
     try {
-      interface MetaFbSdk {
-        init: (opts: { appId: string; autoLogAppEvents: boolean; xfbml: boolean; version: string }) => void;
-        login: (
-          cb: (response: { authResponse?: { code?: string } }) => void,
-          opts: Record<string, unknown>
-        ) => void;
-      }
-      const winWithFb = window as Window & { FB?: MetaFbSdk };
-      if (!winWithFb.FB) {
-        await new Promise<void>((resolve, reject) => {
-          const script = document.createElement('script');
-          script.src = 'https://connect.facebook.net/en_US/sdk.js';
-          script.async = true;
-          script.defer = true;
-          script.onload = () => resolve();
-          script.onerror = () => reject(new Error('Failed to load Facebook SDK'));
-          document.body.appendChild(script);
-        });
-      }
-      const FB = winWithFb.FB;
-      if (!FB) throw new Error('Facebook SDK unavailable');
-      FB.init({ appId: metaAppId, autoLogAppEvents: true, xfbml: true, version: 'v22.0' });
-
-      const authCode = await new Promise<string>((resolve, reject) => {
-        FB.login(
-          (response) => {
-            if (response?.authResponse?.code) {
-              resolve(String(response.authResponse.code));
-            } else {
-              reject(new Error('Meta Embedded Signup was cancelled or no authorization code was returned'));
-            }
-          },
-          {
-            config_id: metaConfigId,
-            response_type: 'code',
-            override_default_response_type: true,
-            extras: {
-              version: 'v5',
-              setup: {},
-            },
-          }
-        );
+      const { code, sessionMeta } = await launchMetaEmbeddedSignupV5({
+        metaAppId,
+        metaConfigId,
       });
 
       const signupResult = await apiClient<{ detectedMode?: string }>(
@@ -640,17 +704,19 @@ export function TeamRoutingChannelsCard({
         {
           method: 'POST',
           body: JSON.stringify({
-            code: authCode,
-            label: newLabel.trim(),
-            assignedAgentId: newAssignedAgentId || undefined,
-            sessionMeta: Object.keys(capturedSessionMeta).length > 0 ? capturedSessionMeta : undefined,
+            code,
+            label: effectiveLabel,
+            assignedAgentId: isWorkspaceAdmin ? newAssignedAgentId || undefined : undefined,
+            sessionMeta,
           }),
         }
       );
       setNewLabel('');
       setNewAssignedAgentId('');
       setShowAddForm(false);
-      onUpdateSettings({ multiNumberEnabled: true });
+      if (isWorkspaceAdmin) {
+        onUpdateSettings({ multiNumberEnabled: true });
+      }
       await loadChannelsAndAgents();
       notifyMetadataUpdated();
       const detectedCoex = isCoexConnectionMode(signupResult?.detectedMode);
@@ -666,7 +732,6 @@ export function TeamRoutingChannelsCard({
         text: err instanceof Error ? err.message : 'Meta Embedded Signup failed',
       });
     } finally {
-      window.removeEventListener('message', onMetaSignupMessage);
       setLaunchingEmbeddedSignup(false);
     }
   };
@@ -875,7 +940,9 @@ export function TeamRoutingChannelsCard({
 
       {!isWorkspaceAdmin && (
         <div className="px-3 py-2 rounded-xl text-xs font-medium bg-amber-50/80 dark:bg-amber-500/10 border border-amber-200/80 dark:border-amber-400/20 text-amber-900 dark:text-amber-200">
-          Workspace Admin permission required to modify routing switches, visibility rules, or connected numbers
+          {canSelfConnectChannel
+            ? 'You can connect or re-authenticate your own WhatsApp Business App number below; workspace routing switches require an Admin'
+            : 'Workspace Admin permission required to modify routing switches, visibility rules, or connected numbers'}
         </div>
       )}
 
@@ -925,6 +992,24 @@ export function TeamRoutingChannelsCard({
             onChange={handleToggleLeadAssignment}
             disabled={!isWorkspaceAdmin || saving}
             label="Enable Lead Assignment & Collaborators"
+            size="regular"
+          />
+        </div>
+
+        <div className="p-3.5 flex items-center justify-between gap-4">
+          <div>
+            <div className="text-xs font-semibold text-slate-900 dark:text-zinc-100">
+              Allow Invited Reps &amp; Hosts to Connect Own WhatsApp
+            </div>
+            <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">
+              Let invited sales reps or wedding hosts connect 1 personal WhatsApp Business App (CoEx) number bound directly to their own inbox
+            </p>
+          </div>
+          <TahoeSwitch
+            checked={allowMemberSelfConnectOn}
+            onChange={handleToggleAllowMemberSelfConnect}
+            disabled={!isWorkspaceAdmin || saving}
+            label="Allow Invited Reps & Hosts to Connect Own WhatsApp"
             size="regular"
           />
         </div>
@@ -1191,6 +1276,7 @@ export function TeamRoutingChannelsCard({
                       slaAutoReassignEnabled: Boolean(settings.slaAutoReassignEnabled),
                       slaReassignMinutes: Number(settings.slaReassignMinutes ?? 5),
                       missedCallWhatsappFallbackEnabled: settings.missedCallWhatsappFallbackEnabled !== false,
+                      allowMemberSelfConnectWhatsapp: allowMemberSelfConnectOn,
                     },
                   },
                   'Team routing, SLA & chat visibility saved'
@@ -1245,8 +1331,8 @@ export function TeamRoutingChannelsCard({
         </div>
       )}
 
-      {/* Connected WhatsApp Numbers & CoEx Hub (shown when Multi-Number ON or >1 channel exists) */}
-      {multiNumberOn && (
+      {/* Connected WhatsApp Numbers & CoEx Hub */}
+      {(multiNumberOn || isWorkspaceAdmin || canSelfConnectChannel || channels.length === 0) && (
         <div className="p-3.5 rounded-xl bg-slate-50/75 dark:bg-white/[0.03] border border-slate-200/75 dark:border-white/[0.08] space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -1268,14 +1354,14 @@ export function TeamRoutingChannelsCard({
                 <RefreshCw className={`w-3 h-3 ${loadingHub ? 'animate-spin' : ''}`} />
                 Refresh
               </button>
-              {isWorkspaceAdmin && (
+              {(isWorkspaceAdmin || canSelfConnectChannel) && (
                 <button
                   type="button"
                   onClick={() => setShowAddForm((prev) => !prev)}
                   className="h-8 px-2.5 rounded-xl bg-[#008069] hover:bg-[#00725c] text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
                 >
                   {showAddForm ? <X className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
-                  {showAddForm ? 'Close Form' : 'Add Number'}
+                  {showAddForm ? 'Close Form' : isWorkspaceAdmin ? 'Add Number' : 'Connect My WhatsApp'}
                 </button>
               )}
             </div>
@@ -1299,7 +1385,7 @@ export function TeamRoutingChannelsCard({
                   type="button"
                   disabled={launchingEmbeddedSignup || !metaAppId || !metaConfigId}
                   onClick={() => void handleLaunchMetaEmbeddedSignup()}
-                  title={
+                  data-tahoe-tooltip={
                     metaAppId && metaConfigId
                       ? 'Launch Meta Embedded Signup v5 (QR / OAuth)'
                       : 'Configure META_APP_ID, META_APP_SECRET & META_EMBEDDED_SIGNUP_CONFIG_ID to launch Meta signup'
@@ -1331,117 +1417,144 @@ export function TeamRoutingChannelsCard({
                   </label>
                   <input
                     type="text"
-                    placeholder="e.g. Sales Desk or Clinic Main Line"
+                    placeholder={isWorkspaceAdmin ? 'e.g. Sales Desk or Clinic Main Line' : 'e.g. Rohan Sharma - Personal Line'}
                     value={newLabel}
                     onChange={(e) => setNewLabel(e.target.value)}
                     className={FIELD_CLASS}
                     required
                   />
                 </div>
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-zinc-300 mb-1">
-                    Bind to Advisor (Optional)
-                  </label>
-                  <SalonSelect
-                    aria-label="Bind new number to advisor"
-                    value={newAssignedAgentId}
-                    onValueChange={(val) => setNewAssignedAgentId(val)}
-                    className={FIELD_CLASS}
-                  >
-                    <option value="">Shared Line (No Owner Binding)</option>
-                    {agents.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.name} ({a.role})
-                      </option>
-                    ))}
-                  </SalonSelect>
-                </div>
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-zinc-300 mb-1">
-                    Manual Phone Number (Sandbox Fallback)
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="+91 98200 11223"
-                    value={newPhone}
-                    onChange={(e) => setNewPhone(e.target.value)}
-                    className={FIELD_CLASS}
-                    required
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-zinc-300 mb-1">
-                    Manual Phone Number ID (Sandbox Fallback)
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="e.g. 483920192837465"
-                    value={newPhoneNumberId}
-                    onChange={(e) => setNewPhoneNumberId(e.target.value)}
-                    className={`${FIELD_CLASS} font-mono`}
-                    required
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-zinc-300 mb-1">
-                    Manual Mode (Sandbox Only)
-                  </label>
-                  <SalonSelect
-                    aria-label="Manual sandbox connection mode"
-                    value={addMode}
-                    onValueChange={(val) => setAddMode(val as 'cloud_api' | 'coex')}
-                    className={FIELD_CLASS}
-                  >
-                    <option value="cloud_api">Cloud API (80/s)</option>
-                    <option value="coex">App Coexistence (15/s)</option>
-                  </SalonSelect>
-                </div>
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-zinc-300 mb-1">
-                    WABA ID (Optional)
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="e.g. 192837465001"
-                    value={newWabaId}
-                    onChange={(e) => setNewWabaId(e.target.value)}
-                    className={`${FIELD_CLASS} font-mono`}
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-zinc-300 mb-1">
-                    System User Token (Optional in Sandbox)
-                  </label>
-                  <input
-                    type="password"
-                    placeholder="EAAG system token"
-                    value={newAccessToken}
-                    onChange={(e) => setNewAccessToken(e.target.value)}
-                    className={`${FIELD_CLASS} font-mono`}
-                  />
-                </div>
+                {isWorkspaceAdmin ? (
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-700 dark:text-zinc-300 mb-1">
+                      Bind to Advisor (Optional)
+                    </label>
+                    <SalonSelect
+                      aria-label="Bind new number to advisor"
+                      value={newAssignedAgentId}
+                      onValueChange={(val) => setNewAssignedAgentId(val)}
+                      className={FIELD_CLASS}
+                    >
+                      <option value="">Shared Line (No Owner Binding)</option>
+                      {agents.map((a) => (
+                        <option key={a.id} value={a.id}>
+                          {a.name} ({a.role})
+                        </option>
+                      ))}
+                    </SalonSelect>
+                  </div>
+                ) : (
+                  <div className="flex items-end">
+                    <div className="w-full px-3 py-2 rounded-xl border border-slate-200/75 dark:border-white/[0.08] bg-slate-50/75 dark:bg-white/[0.04] text-[11px] text-slate-600 dark:text-zinc-300">
+                      Automatically bound to your account (max 1 personal line)
+                    </div>
+                  </div>
+                )}
               </div>
 
-              <div className="flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setShowAddForm(false)}
-                  className="h-8 px-3 rounded-xl text-xs font-semibold text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={submittingChannel}
-                  className="h-8 px-3.5 rounded-xl bg-[#008069] hover:bg-[#00725c] text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
-                >
-                  {submittingChannel
-                    ? 'Connecting'
-                    : addMode === 'coex'
-                      ? 'Connect CoEx Number'
-                      : 'Add Cloud API Number'}
-                </button>
-              </div>
+              {isWorkspaceAdmin && (
+                <div className="pt-1 border-t border-slate-200/70 dark:border-white/[0.06] space-y-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setShowManualSandboxForm((prev) => !prev)}
+                    className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-zinc-200 cursor-pointer"
+                  >
+                    {showManualSandboxForm ? 'Hide Manual Sandbox Entry' : 'Advanced: Manual Sandbox Entry'}
+                  </button>
+
+                  {showManualSandboxForm && (
+                    <>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-700 dark:text-zinc-300 mb-1">
+                            Manual Phone Number (Sandbox Fallback)
+                          </label>
+                          <input
+                            type="text"
+                            placeholder="+91 98200 11223"
+                            value={newPhone}
+                            onChange={(e) => setNewPhone(e.target.value)}
+                            className={FIELD_CLASS}
+                            required
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-700 dark:text-zinc-300 mb-1">
+                            Manual Phone Number ID (Sandbox Fallback)
+                          </label>
+                          <input
+                            type="text"
+                            placeholder="e.g. 483920192837465"
+                            value={newPhoneNumberId}
+                            onChange={(e) => setNewPhoneNumberId(e.target.value)}
+                            className={`${FIELD_CLASS} font-mono`}
+                            required
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-700 dark:text-zinc-300 mb-1">
+                            Manual Mode (Sandbox Only)
+                          </label>
+                          <SalonSelect
+                            aria-label="Manual sandbox connection mode"
+                            value={addMode}
+                            onValueChange={(val) => setAddMode(val as 'cloud_api' | 'coex')}
+                            className={FIELD_CLASS}
+                          >
+                            <option value="cloud_api">Cloud API (80/s)</option>
+                            <option value="coex">App Coexistence (15/s)</option>
+                          </SalonSelect>
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-700 dark:text-zinc-300 mb-1">
+                            WABA ID (Optional)
+                          </label>
+                          <input
+                            type="text"
+                            placeholder="e.g. 192837465001"
+                            value={newWabaId}
+                            onChange={(e) => setNewWabaId(e.target.value)}
+                            className={`${FIELD_CLASS} font-mono`}
+                          />
+                        </div>
+                        <div className="sm:col-span-2">
+                          <label className="block text-[11px] font-semibold text-slate-700 dark:text-zinc-300 mb-1">
+                            System User Token (Optional in Sandbox)
+                          </label>
+                          <input
+                            type="password"
+                            placeholder="EAAG system token"
+                            value={newAccessToken}
+                            onChange={(e) => setNewAccessToken(e.target.value)}
+                            className={`${FIELD_CLASS} font-mono`}
+                          />
+                        </div>
+                      </div>
+
+                      <div className="flex justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setShowAddForm(false)}
+                          className="h-8 px-3 rounded-xl text-xs font-semibold text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={submittingChannel}
+                          className="h-8 px-3.5 rounded-xl bg-[#008069] hover:bg-[#00725c] text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
+                        >
+                          {submittingChannel
+                            ? 'Connecting'
+                            : addMode === 'coex'
+                              ? 'Connect CoEx Number'
+                              : 'Add Cloud API Number'}
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
             </form>
           )}
 
@@ -1463,6 +1576,7 @@ export function TeamRoutingChannelsCard({
             {channels.map((ch) => {
               const isCoex = isCoexConnectionMode(ch.connectionMode);
               const isBusy = busyId === ch.channelId;
+              const isChannelOwner = Boolean(currentUserId && ch.assignedAgentId && ch.assignedAgentId === currentUserId);
               const within24h =
                 !ch.connectedAt || renderNowMs - new Date(ch.connectedAt).getTime() <= 24 * 60 * 60 * 1000;
               const canRetryHistorySync =
@@ -1502,7 +1616,7 @@ export function TeamRoutingChannelsCard({
                           <span className="px-2 py-0.5 rounded-md border border-rose-300/60 bg-rose-50/90 text-rose-800 dark:bg-rose-500/15 dark:border-rose-400/30 dark:text-rose-200 text-[10px] font-semibold">
                             Needs Reauth (Meta 190)
                           </span>
-                          {isWorkspaceAdmin && (
+                          {(isWorkspaceAdmin || isChannelOwner) && (
                             <button
                               type="button"
                               disabled={launchingEmbeddedSignup}
@@ -1615,7 +1729,7 @@ export function TeamRoutingChannelsCard({
                       </button>
                     )}
 
-                    {isWorkspaceAdmin && canRetryHistorySync && (
+                    {(isWorkspaceAdmin || isChannelOwner) && canRetryHistorySync && (
                       <button
                         type="button"
                         disabled={isBusy}
@@ -1666,6 +1780,195 @@ export function TeamRoutingChannelsCard({
               );
             })}
           </div>
+        </div>
+      )}
+
+      {/* Team Invites & Member Onboarding (Workspace Admin) */}
+      {isWorkspaceAdmin && (
+        <div className="p-3.5 rounded-xl bg-slate-50/75 dark:bg-white/[0.03] border border-slate-200/75 dark:border-white/[0.08] space-y-3">
+          <div>
+            <div className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+              <MailPlus className="w-3.5 h-3.5 text-[#008069] dark:text-teal-400" />
+              <span>Team Invites &amp; Member Number Onboarding</span>
+            </div>
+            <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">
+              Invited teammates join your active plan (paywall bypassed) and can connect their own WhatsApp Business App number directly from Settings
+            </p>
+          </div>
+
+          {teamNotice && (
+            <div
+              className={`px-3 py-2 rounded-xl text-xs font-medium border ${
+                teamNotice.type === 'success'
+                  ? 'bg-emerald-50 dark:bg-emerald-500/10 border-emerald-200 dark:border-emerald-500/25 text-emerald-800 dark:text-emerald-200'
+                  : 'bg-rose-50 dark:bg-rose-500/10 border-rose-200 dark:border-rose-500/25 text-rose-700 dark:text-rose-200'
+              }`}
+            >
+              {teamNotice.text}
+            </div>
+          )}
+
+          <form onSubmit={handleCreateTeamInvite} className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
+            <div className="sm:col-span-3">
+              <label className="block text-[11px] font-semibold text-slate-700 dark:text-zinc-300 mb-1">
+                Name
+              </label>
+              <input
+                type="text"
+                placeholder="e.g. Rohan Sharma"
+                value={inviteName}
+                onChange={(e) => setInviteName(e.target.value)}
+                className={FIELD_CLASS}
+              />
+            </div>
+            <div className="sm:col-span-4">
+              <label className="block text-[11px] font-semibold text-slate-700 dark:text-zinc-300 mb-1">
+                Email
+              </label>
+              <input
+                type="email"
+                placeholder="rep@company.com"
+                value={inviteEmail}
+                onChange={(e) => setInviteEmail(e.target.value)}
+                className={FIELD_CLASS}
+                required
+              />
+            </div>
+            <div className="sm:col-span-3">
+              <label className="block text-[11px] font-semibold text-slate-700 dark:text-zinc-300 mb-1">
+                Role
+              </label>
+              <SalonSelect
+                aria-label="Team invite role"
+                value={inviteRole}
+                onValueChange={setInviteRole}
+                className={FIELD_CLASS}
+              >
+                <option value="sales_rep">Sales Rep (Own WhatsApp)</option>
+                <option value="event_host">Event / Wedding Host</option>
+                <option value="manager">Manager</option>
+                <option value="agent">Team Agent</option>
+                <option value="viewer">Viewer (Read-Only)</option>
+                <option value="super_admin">Super Admin</option>
+              </SalonSelect>
+            </div>
+            <div className="sm:col-span-2">
+              <button
+                type="submit"
+                disabled={sendingInvite}
+                className="w-full h-[34px] px-3 rounded-xl bg-[#008069] hover:bg-[#00725c] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
+              >
+                <MailPlus className="w-3.5 h-3.5" />
+                <span>{sendingInvite ? 'Sending' : 'Invite'}</span>
+              </button>
+            </div>
+          </form>
+
+          {teamInvites.length > 0 && (
+            <div className="space-y-1.5 pt-1">
+              <div className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300 tabular-nums">
+                Pending Invites ({teamInvites.length})
+              </div>
+              <div className="space-y-1.5">
+                {teamInvites.map((inv) => (
+                  <div
+                    key={inv.id}
+                    className="px-3 py-2 rounded-xl bg-white dark:bg-[#14151a] border border-slate-200/75 dark:border-white/[0.08] flex flex-wrap items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
+                        {inv.name ? `${inv.name} · ` : ''}
+                        <span className="font-mono text-[11px]">{inv.email}</span>
+                      </div>
+                      <div className="text-[10.5px] text-slate-500 dark:text-zinc-400">
+                        Role: <span className="font-semibold">{inv.role}</span>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyInviteUrl(inv)}
+                        className="h-7 px-2.5 rounded-lg bg-slate-100 dark:bg-white/10 hover:bg-slate-200 dark:hover:bg-white/15 text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        {copiedInviteId === inv.id ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
+                        <span>{copiedInviteId === inv.id ? 'Copied' : 'Copy Link'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busyId === inv.id}
+                        onClick={() => void handleRevokePendingInvite(inv.id)}
+                        aria-label={`Revoke invite for ${inv.email}`}
+                        data-tahoe-tooltip="Revoke invite"
+                        className="h-7 w-7 rounded-lg bg-slate-100 dark:bg-white/10 hover:bg-rose-50 dark:hover:bg-rose-500/20 text-slate-500 hover:text-rose-600 flex items-center justify-center cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {teamMembers.length > 0 && (
+            <div className="space-y-1.5 pt-1">
+              <div className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300 tabular-nums">
+                Active Members ({teamMembers.length})
+              </div>
+              <div className="space-y-1.5">
+                {teamMembers.map((mem) => {
+                  const isSelf = Boolean(currentUserId && mem.userId === currentUserId);
+                  const boundCount = mem.assignedChannelIds?.length || 0;
+                  return (
+                    <div
+                      key={mem.membershipId}
+                      className="px-3 py-2 rounded-xl bg-white dark:bg-[#14151a] border border-slate-200/75 dark:border-white/[0.08] flex flex-wrap items-center justify-between gap-2"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
+                          {mem.name || mem.email}{' '}
+                          <span className="font-mono text-[11px] font-normal text-slate-500 dark:text-zinc-400">
+                            ({mem.email})
+                          </span>
+                        </div>
+                        <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 tabular-nums">
+                          {mem.role} · {boundCount > 0 ? `${boundCount} WhatsApp line${boundCount === 1 ? '' : 's'} bound` : 'No dedicated number yet'}
+                        </div>
+                      </div>
+                      {!isSelf && mem.role !== 'owner' && (
+                        <button
+                          type="button"
+                          onClick={(e) =>
+                            setRevokeMemberTarget({
+                              userId: mem.userId,
+                              name: mem.name || mem.email,
+                              anchorEl: e.currentTarget,
+                            })
+                          }
+                          className="h-7 px-2.5 rounded-lg bg-slate-100 dark:bg-white/10 hover:bg-rose-50 dark:hover:bg-rose-500/20 text-[11px] font-semibold text-slate-700 hover:text-rose-700 dark:text-zinc-200 dark:hover:text-rose-300 inline-flex items-center gap-1 cursor-pointer shrink-0"
+                        >
+                          <UserMinus className="w-3 h-3" />
+                          <span>Revoke Access</span>
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          <TahoeConfirmPopover
+            open={Boolean(revokeMemberTarget)}
+            title={`Revoke ${revokeMemberTarget?.name || 'member'}?`}
+            description="Their workspace login will be blocked immediately while all historical chats remain preserved for your team. Any CoEx WhatsApp Business App number should be disconnected from their phone Settings > Account > Business Platform."
+            confirmLabel="Revoke Access"
+            tone="danger"
+            isBusy={revokingMember}
+            anchorEl={revokeMemberTarget?.anchorEl || null}
+            onConfirm={handleConfirmRevokeMember}
+            onCancel={() => setRevokeMemberTarget(null)}
+          />
         </div>
       )}
 

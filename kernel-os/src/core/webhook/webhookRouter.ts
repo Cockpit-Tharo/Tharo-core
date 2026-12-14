@@ -12,7 +12,11 @@ import {
   enqueueWebhookInbox,
   processWebhookInboxById,
 } from './webhookDurabilityService';
-import { enqueueInboundWebhookJob } from '../queue/bullmqQueues';
+import {
+  enqueueInboundWebhookJob,
+  isBullMqActive,
+  removeBullMqJobsByScheduledIds,
+} from '../queue/bullmqQueues';
 import { transcribeAudioResilient, transcribeAudioStream } from '../voice/whisperService';
 import { estimateAudioDurationSeconds } from '../voice/sonioxService';
 import { streamMediaToR2 } from '../media/r2StorageService';
@@ -485,7 +489,14 @@ export async function processWebhookPayload(payload: any) {
         const val = change.value || {};
         const metaGroupId = val.group_id || val.id;
         if (metaGroupId) {
-          const groupDoc = await WhatsAppGroup.findOne({ metaGroupId: String(metaGroupId) });
+          const groupQuery = WhatsAppGroup.findOne({
+            metaGroupId: String(metaGroupId),
+            ...(wabaTenant?._id ? { tenantId: wabaTenant._id } : {}),
+          });
+          if (!wabaTenant?._id) {
+            groupQuery.setOptions({ controlPlaneBypass: true } as any);
+          }
+          const groupDoc = await groupQuery;
           if (groupDoc) {
             if (val.invite_link) groupDoc.inviteLink = String(val.invite_link);
             if (val.subject) groupDoc.subject = String(val.subject);
@@ -1398,7 +1409,11 @@ export async function processWebhookPayload(payload: any) {
               await broadcastRealtimeEvent(tenant._id.toString(), 'message:reaction', {
                 customerId: customer._id,
                 messageId: updated._id,
-                customerReaction: updated.customerReaction
+                customerReaction: updated.customerReaction,
+                assignedTo: customer.assignedTo,
+                collaborators: customer.collaborators,
+                lastChannelPhoneNumberId: customer.lastChannelPhoneNumberId,
+                chatQueue: customer.chatQueue,
               });
             }
           }
@@ -1591,6 +1606,10 @@ export async function processWebhookPayload(payload: any) {
               void broadcastRealtimeEvent(tenant._id.toString(), 'flow:submitted', {
                 customerId: customer._id.toString(),
                 flowId: matchedFlowId,
+                assignedTo: customer.assignedTo,
+                collaborators: customer.collaborators,
+                lastChannelPhoneNumberId: customer.lastChannelPhoneNumberId,
+                chatQueue: customer.chatQueue,
               });
               if (matchedFlowId) {
                 await WhatsAppFlow.findOneAndUpdate(
@@ -1604,6 +1623,10 @@ export async function processWebhookPayload(payload: any) {
                 customerName: customer.name,
                 phone: customer.phone,
                 responses: flowData,
+                assignedTo: customer.assignedTo,
+                collaborators: customer.collaborators,
+                lastChannelPhoneNumberId: customer.lastChannelPhoneNumberId,
+                chatQueue: customer.chatQueue,
               });
             } catch {
               interactiveData = { rawPayload: inter };
@@ -1698,6 +1721,23 @@ export async function processWebhookPayload(payload: any) {
           }
           await customer.save();
           optTransition = 'opted_out';
+
+          const optOutFilter = {
+            tenantId: tenant._id,
+            customerId: customer._id,
+            status: 'pending',
+            jobType: { $in: ['broadcast', 'workflow_delay', 'cron_drip'] },
+          };
+          if (isBullMqActive()) {
+            const pendingJobs = await ScheduledMessage.find(optOutFilter).select('_id').lean();
+            if (pendingJobs.length > 0) {
+              await removeBullMqJobsByScheduledIds(pendingJobs.map((j) => String(j._id))).catch(() => {});
+            }
+          }
+          await ScheduledMessage.updateMany(
+            optOutFilter,
+            { $set: { status: 'cancelled', lastError: 'Cancelled due to customer STOP opt-out', executedAt: new Date() } }
+          ).catch(() => {});
 
           systemLogService.logInfo(
             'CHANNELS',

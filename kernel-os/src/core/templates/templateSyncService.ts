@@ -183,6 +183,14 @@ function computeTemplateDerivedFields(
   };
 }
 
+function expandTemplateLanguageVariants(language?: string): string[] {
+  const clean = String(language || 'en').trim() || 'en';
+  if (clean === 'en' || clean === 'en_US') {
+    return ['en', 'en_US'];
+  }
+  return [clean];
+}
+
 async function upsertDualSnippetFromTemplate(params: {
   tenantId: string | mongoose.Types.ObjectId;
   name: string;
@@ -232,13 +240,14 @@ export async function syncTenantTemplates(
   const uniqueWabas = Array.from(wabaMap.values());
 
   const upsertSyncedTemplate = async (tpl: any, wabaId: string) => {
+    const langVariants = expandTemplateLanguageVariants(tpl.language);
     const existingTpl = await MetaTemplate.findOne({
       tenantId,
       wabaId,
       name: tpl.name,
-      language: tpl.language,
+      language: { $in: langVariants },
     })
-      .select('status category')
+      .select('status category language')
       .lean();
 
     const derived = computeTemplateDerivedFields(
@@ -287,8 +296,9 @@ export async function syncTenantTemplates(
       updateDoc.$setOnInsert = { vertical: activeVertical };
     }
 
+    const targetLang = existingTpl?.language || tpl.language || 'en';
     const updatedDoc = await MetaTemplate.findOneAndUpdate(
-      { tenantId, wabaId, name: tpl.name, language: tpl.language },
+      { tenantId, wabaId, name: tpl.name, language: targetLang },
       updateDoc,
       { upsert: true, new: true }
     );
@@ -331,13 +341,16 @@ export async function syncTenantTemplates(
     try {
       console.log(`[Template Sync] Fetching templates for WABA ${wabaId} (Tenant: ${tenant.slug})`);
 
-      const response = await axios.get(`${GRAPH_URL}/${wabaId}/message_templates`, {
-        headers: { Authorization: `Bearer ${accessToken}` },
-        params: {
-          fields: 'id,name,language,category,status,quality_score,components,rejected_reason',
-          limit: 100
-        }
-      });
+      const response = await executeWithMetaBackoff(() =>
+        axios.get(`${GRAPH_URL}/${wabaId}/message_templates`, {
+          headers: { Authorization: `Bearer ${accessToken}` },
+          params: {
+            fields: 'id,name,language,category,status,quality_score,components,rejected_reason',
+            limit: 100
+          },
+          timeout: 12000
+        })
+      );
 
       const templates = response.data?.data || [];
       console.log(`[Template Sync] Found ${templates.length} templates for WABA ${wabaId}`);
@@ -354,15 +367,22 @@ export async function syncTenantTemplates(
 
       // Handle pagination (Meta returns 100 at a time)
       let nextCursor = response.data?.paging?.cursors?.after;
-      while (nextCursor) {
-        const nextPage = await axios.get(`${GRAPH_URL}/${wabaId}/message_templates`, {
-          headers: { Authorization: `Bearer ${accessToken}` },
-          params: {
-            fields: 'id,name,language,category,status,quality_score,components,rejected_reason',
-            limit: 100,
-            after: nextCursor
-          }
-        });
+      let pageCount = 0;
+      const seenCursors = new Set<string>();
+      while (nextCursor && pageCount < 100 && !seenCursors.has(nextCursor)) {
+        seenCursors.add(nextCursor);
+        pageCount += 1;
+        const nextPage = await executeWithMetaBackoff(() =>
+          axios.get(`${GRAPH_URL}/${wabaId}/message_templates`, {
+            headers: { Authorization: `Bearer ${accessToken}` },
+            params: {
+              fields: 'id,name,language,category,status,quality_score,components,rejected_reason',
+              limit: 100,
+              after: nextCursor
+            },
+            timeout: 12000
+          })
+        );
 
         const nextTemplates = nextPage.data?.data || [];
         for (const tpl of nextTemplates) {
@@ -447,7 +467,7 @@ export async function getTemplateDetail(
   return MetaTemplate.findOne({
     tenantId,
     name: templateName,
-    language,
+    language: { $in: expandTemplateLanguageVariants(language) },
     ...(wabaId && wabaId.trim() ? { wabaId: wabaId.trim() } : {}),
   }).lean();
 }
@@ -461,7 +481,7 @@ export async function seedDefaultTemplatesIfEmpty(
   vertical: DemoOsVertical = 'dental'
 ): Promise<number> {
   if (vertical === 'salon') {
-    return ensureSalonFixedTemplatesSeeded(tenantId, wabaId);
+    return ensureSalonFixedTemplatesSeeded(tenantId, wabaId, { overwrite: false });
   }
   if (await isSmallSeedMode(tenantId, vertical)) return 0;
   const count = await MetaTemplate.countDocuments({
@@ -695,18 +715,29 @@ export async function upsertDualFormatTemplateEntry(params: {
   wabaId?: string;
   vertical?: DemoOsVertical;
   defaultStatus?: 'APPROVED' | 'PENDING';
+  overwrite?: boolean;
 }): Promise<IMetaTemplate> {
-  const { tenantId, entry, wabaId = 'waba_mock_001', vertical = 'salon', defaultStatus = 'APPROVED' } = params;
+  const {
+    tenantId,
+    entry,
+    wabaId = 'waba_mock_001',
+    vertical = 'salon',
+    defaultStatus = 'APPROVED',
+    overwrite = false,
+  } = params;
   const derived = computeTemplateDerivedFields(entry.components, entry.category);
 
   const existing = await MetaTemplate.findOne({
     tenantId,
     wabaId,
     name: entry.name,
-    language: entry.language || 'en',
+    language: { $in: expandTemplateLanguageVariants(entry.language || 'en') },
   });
 
   if (existing) {
+    if (!overwrite) {
+      return existing;
+    }
     existing.displayName = entry.displayName;
     existing.vertical = vertical;
     existing.components = derived.components;
@@ -779,7 +810,8 @@ export async function upsertDualFormatTemplateEntry(params: {
  */
 export async function ensureSalonFixedTemplatesSeeded(
   tenantId: string,
-  wabaId = 'waba_mock_001'
+  wabaId = 'waba_mock_001',
+  options?: { overwrite?: boolean }
 ): Promise<number> {
   if (!tenantId || !mongoose.Types.ObjectId.isValid(tenantId)) return 0;
   let count = 0;
@@ -790,6 +822,7 @@ export async function ensureSalonFixedTemplatesSeeded(
       wabaId,
       vertical: 'salon',
       defaultStatus: 'APPROVED',
+      overwrite: Boolean(options?.overwrite),
     });
     count++;
   }
@@ -1339,7 +1372,8 @@ export async function getTenantTemplatesList(
   }
 
   if (options.language && options.language.trim() && options.language.trim().toUpperCase() !== 'ALL') {
-    query.language = options.language.trim();
+    const langVariants = expandTemplateLanguageVariants(options.language.trim());
+    query.language = langVariants.length > 1 ? { $in: langVariants } : langVariants[0];
   }
 
   if (options.search && options.search.trim()) {

@@ -707,7 +707,9 @@ router.post('/undo', async (req: Request, res: Response): Promise<void> => {
 
   const v2Undo = await undoPipoV2Step({
     undoToken: String(undoToken).trim(),
-    tenantId: tenant._id.toString()
+    tenantId: tenant._id.toString(),
+    userId: (req as any).user?.userId ? String((req as any).user.userId) : undefined,
+    userRole: (req as any).user?.role ? String((req as any).user.role) : undefined,
   });
   if (v2Undo.handled) {
     if (!v2Undo.success) {

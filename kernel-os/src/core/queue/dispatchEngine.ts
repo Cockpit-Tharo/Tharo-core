@@ -27,6 +27,12 @@ import DentalAppointment from '../../models/dental/DentalAppointment';
 import DentalInvoice from '../../models/dental/DentalInvoice';
 import DentalInventoryItem from '../../models/dental/DentalInventoryItem';
 import DentalInsuranceClaim from '../../models/dental/DentalInsuranceClaim';
+import SalonAppointment from '../../models/salon/SalonAppointment';
+import SalonClient from '../../models/salon/SalonClient';
+import SalonProduct from '../../models/salon/SalonProduct';
+import SalonInventoryBatch from '../../models/salon/SalonInventoryBatch';
+import { getIstComponents } from '../analytics/timeScopeBuckets';
+import { syncSalonClientToCustomer } from '../salon/salonCustomerSyncService';
 import { systemLogService, SystemEventLog } from '../logging';
 
 const DEFAULT_DEV_CRON_SECRET = 'kernel_cron_secret_123';
@@ -128,7 +134,10 @@ async function acquireChannelDispatchSlot(
   applyBaselineDelay = false
 ): Promise<void> {
   const isPriority = (lockedJob.priority ?? 5) <= 2;
-  const channelKey = lockedJob.channelPhoneNumberId || 'default_channel';
+  const tenantPrefix = lockedJob.tenantId ? lockedJob.tenantId.toString() : 'global';
+  const channelKey = lockedJob.channelPhoneNumberId
+    ? `${tenantPrefix}:${lockedJob.channelPhoneNumberId}`
+    : `${tenantPrefix}:default_channel`;
   let channelMpsLimit = isPriority ? 80 : 68;
   let isCoexChannel = false;
 
@@ -391,6 +400,13 @@ export async function executeClaimedScheduledJob(
         templateName: lockedJob.payload.templateName,
         templateLanguage: lockedJob.payload.templateLanguage || 'en',
         templateParams: lockedJob.payload.components,
+        headerParams: Array.isArray((lockedJob.payload as any).headerParams)
+          ? (lockedJob.payload as any).headerParams
+          : undefined,
+        buttonParams: Array.isArray((lockedJob.payload as any).buttonParams)
+          ? (lockedJob.payload as any).buttonParams
+          : undefined,
+        forceTemplate: Boolean((lockedJob.payload as any).forceTemplate || lockedJob.payload.templateName),
         customText: lockedJob.payload.customText,
         mediaUrl: lockedJob.payload.mediaUrl,
         interactive: lockedJob.payload.interactive,
@@ -464,7 +480,7 @@ async function fetchFairShareDueJobs(now: Date, batchSize: number): Promise<ISch
     { $match: { status: 'pending', scheduledAt: { $lte: now } } },
     { $group: { _id: '$tenantId' } },
     { $limit: 50 },
-  ]);
+  ]).option({ controlPlaneBypass: true } as any);
 
   if (tenantBuckets.length === 0) return [];
 
@@ -668,12 +684,18 @@ export async function handleCronDispatch(req: Request, res: Response) {
       console.warn('[Cron Inactivity Workflow Error]', inactErr.message);
     }
 
-    // ── STEP F: DENTAL CLINIC AUTOMATED SWEEPS ───────────────────────────────
+    // ── STEP F: DENTAL & SALON VERTICAL AUTOMATED SWEEPS ─────────────────────
     let dentalSweeps: DentalClinicSweepSummary | null = null;
+    let salonSweeps: SalonSweepSummary | null = null;
     try {
       dentalSweeps = await runDentalClinicSweeps();
     } catch (dentalErr: any) {
       console.warn('[Cron Dental Sweeps Error]', dentalErr.message);
+    }
+    try {
+      salonSweeps = await runSalonSweeps();
+    } catch (salonErr: any) {
+      console.warn('[Cron Salon Sweeps Error]', salonErr.message);
     }
 
     // ── STEP G: WEEKLY REPEAT WORKFLOW SCHEDULER ─────────────────────────────
@@ -1166,6 +1188,262 @@ export async function runDentalClinicSweeps(tenantId?: string): Promise<DentalCl
   return summary;
 }
 
+export interface SalonSweepSummary {
+  remindersQueued: number;
+  noShowsMarked: number;
+  lowStockAlerts: number;
+  expiringBatchesAlerts: number;
+  birthdaysTriggered: number;
+  dailyDigestLogged: boolean;
+}
+
+const lastSalonInventoryDigestByTenant = new Map<string, string>();
+const lastSalonBirthdaySweepByKey = new Map<string, string>();
+
+/**
+ * Automated Salon & Spa Maintenance Sweeps:
+ * 1. 24h & 2h pre-visit WhatsApp reminders
+ * 2. No-show detection (>60m past scheduledTime) + appointment_noshow trigger
+ * 3. Low-stock & 30-day expiring batch alerts + low_stock trigger
+ * 4. IST Client Birthday greetings & custom_event workflow trigger
+ */
+export async function runSalonSweeps(tenantId?: string): Promise<SalonSweepSummary> {
+  const now = new Date();
+  const ist = getIstComponents(now);
+  const in24h = new Date(now.getTime() + 24 * 60 * 60 * 1000);
+  const sixtyMinsAgo = new Date(now.getTime() - 60 * 60 * 1000);
+  const in30Days = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
+  const todayKey = ist.isoDate;
+  const todayMmDd = ist.isoDate.slice(5); // MM-DD
+  const startOfDay = new Date(`${todayKey}T00:00:00+05:30`);
+
+  const tenantFilter = tenantId ? { tenantId: String(tenantId) } : {};
+  const summary: SalonSweepSummary = {
+    remindersQueued: 0,
+    noShowsMarked: 0,
+    lowStockAlerts: 0,
+    expiringBatchesAlerts: 0,
+    birthdaysTriggered: 0,
+    dailyDigestLogged: false,
+  };
+
+  // 1. 24h & 2h Pre-Visit Salon Reminders
+  const upcomingAppts = await SalonAppointment.find({
+    ...tenantFilter,
+    status: { $in: ['pending', 'confirmed', 'booked'] },
+    reminderSentAt: { $exists: false },
+    scheduledTime: { $gt: now, $lte: in24h },
+  }).limit(100);
+
+  for (const appt of upcomingAppts) {
+    try {
+      if (mongoose.Types.ObjectId.isValid(appt.tenantId)) {
+        const tenantObjId = new mongoose.Types.ObjectId(appt.tenantId);
+        let cust = null;
+        if (appt.clientPhone) {
+          cust = await Customer.findOne({ tenantId: tenantObjId, phone: appt.clientPhone });
+        }
+        if (cust && !cust.optOut) {
+          const timeLabel = new Date(appt.scheduledTime).toLocaleTimeString('en-IN', {
+            hour: '2-digit',
+            minute: '2-digit',
+            timeZone: 'Asia/Kolkata',
+          });
+          await ScheduledMessage.create({
+            tenantId: tenantObjId,
+            customerId: cust._id,
+            recipientPhone: appt.clientPhone || cust.phone,
+            jobType: 'appointment_reminder',
+            priority: 1,
+            scheduledAt: now,
+            status: 'pending',
+            payload: {
+              templateName: 'salon_appointment_reminder_2h',
+              templateLanguage: 'en',
+              customText: `Hello ${appt.clientName}, reminder: your ${appt.serviceName} appointment with ${appt.stylistName} is scheduled at ${timeLabel}. Reply YES to confirm.`,
+              components: [appt.clientName, appt.serviceName, appt.stylistName, timeLabel],
+              appointmentId: appt._id.toString(),
+            },
+          });
+          summary.remindersQueued += 1;
+        }
+      }
+      appt.reminderSentAt = now;
+      await appt.save();
+    } catch (remErr: any) {
+      console.warn('[Salon Sweep] Reminder error:', remErr.message);
+    }
+  }
+
+  // 2. No-Show Detection (>60m past scheduledTime)
+  const overdueAppts = await SalonAppointment.find({
+    ...tenantFilter,
+    status: { $in: ['pending', 'confirmed', 'booked'] },
+    scheduledTime: { $lt: sixtyMinsAgo },
+  }).limit(100);
+
+  for (const appt of overdueAppts) {
+    try {
+      appt.status = 'no_show';
+      await appt.save();
+      summary.noShowsMarked += 1;
+
+      if (mongoose.Types.ObjectId.isValid(appt.tenantId)) {
+        const tenantObjId = new mongoose.Types.ObjectId(appt.tenantId);
+        const cust = appt.clientPhone
+          ? await Customer.findOne({ tenantId: tenantObjId, phone: appt.clientPhone })
+          : null;
+        await triggerWorkflowsForEvent(appt.tenantId, 'appointment_noshow', cust, {
+          vertical: 'salon',
+          appointmentId: appt._id.toString(),
+          clientName: appt.clientName,
+          stylistName: appt.stylistName,
+          serviceName: appt.serviceName,
+          branchId: appt.branchId,
+        }).catch(() => {});
+      }
+    } catch (nsErr: any) {
+      console.warn('[Salon Sweep] No-show error:', nsErr.message);
+    }
+  }
+
+  // 3. Low-Stock & 30-Day Expiring Batches Digest + low_stock Workflow Trigger
+  pruneSweepMap(lastSalonInventoryDigestByTenant, todayKey);
+  pruneSweepMap(lastSalonBirthdaySweepByKey, todayKey);
+
+  const [lowProducts, expiringBatches] = await Promise.all([
+    SalonProduct.find({
+      ...tenantFilter,
+      isActive: true,
+      $expr: { $lte: ['$stockLevel', '$reorderLevel'] },
+    })
+      .limit(200)
+      .lean(),
+    SalonInventoryBatch.find({
+      ...tenantFilter,
+      status: 'active',
+      remainingPieces: { $gt: 0 },
+      expiryDate: { $exists: true, $ne: null, $lte: in30Days },
+    })
+      .limit(200)
+      .lean(),
+  ]);
+
+  summary.lowStockAlerts = lowProducts.length;
+  summary.expiringBatchesAlerts = expiringBatches.length;
+
+  const salonAlerts = new Map<string, { low: any[]; expiring: any[] }>();
+  for (const p of lowProducts) {
+    const tid = String((p as any).tenantId);
+    const entry = salonAlerts.get(tid) || { low: [], expiring: [] };
+    entry.low.push(p);
+    salonAlerts.set(tid, entry);
+  }
+  for (const b of expiringBatches) {
+    const tid = String((b as any).tenantId);
+    const entry = salonAlerts.get(tid) || { low: [], expiring: [] };
+    entry.expiring.push(b);
+    salonAlerts.set(tid, entry);
+  }
+
+  for (const [tid, group] of salonAlerts.entries()) {
+    const alreadyLogged =
+      lastSalonInventoryDigestByTenant.get(tid) === todayKey ||
+      Boolean(
+        await SystemEventLog.findOne({
+          shardTag: tid,
+          action: 'SALON_DAILY_INVENTORY_DIGEST',
+          timestamp: { $gte: startOfDay },
+        }).lean()
+      );
+    if (alreadyLogged) continue;
+
+    lastSalonInventoryDigestByTenant.set(tid, todayKey);
+    summary.dailyDigestLogged = true;
+
+    systemLogService.logMajorEvent({
+      level: 'WARN',
+      category: 'SALON',
+      vertical: 'salon',
+      action: 'SALON_DAILY_INVENTORY_DIGEST',
+      summary: `Daily Salon Inventory Digest: ${group.low.length} low-stock SKU(s), ${group.expiring.length} batch(es) expiring within 30 days.`,
+      tenantId: mongoose.Types.ObjectId.isValid(tid) ? tid : null,
+      details: {
+        lowStockCount: group.low.length,
+        expiringCount: group.expiring.length,
+      },
+    });
+
+    if (group.low.length > 0 && mongoose.Types.ObjectId.isValid(tid)) {
+      await triggerWorkflowsForEvent(tid, 'low_stock', null, {
+        vertical: 'salon',
+        lowStockCount: group.low.length,
+        expiringCount: group.expiring.length,
+        itemName: group.low[0]?.name,
+        branchId: group.low[0]?.branchId,
+      }).catch(() => {});
+    }
+  }
+
+  // 4. Client Birthday Sweep (Asia/Kolkata MM-DD matching)
+  const bdayClients = await SalonClient.find({
+    ...tenantFilter,
+    dateOfBirth: { $regex: `-${todayMmDd}$` },
+  })
+    .limit(200)
+    .lean();
+
+  for (const client of bdayClients as any[]) {
+    const tid = String(client.tenantId || '');
+    if (!mongoose.Types.ObjectId.isValid(tid)) continue;
+    const bdayKey = `${tid}:${client._id}:${todayKey}`;
+    if (lastSalonBirthdaySweepByKey.has(bdayKey)) continue;
+    lastSalonBirthdaySweepByKey.set(bdayKey, todayKey);
+
+    try {
+      const cust = await syncSalonClientToCustomer(client, { branchId: client.branchId || 'main', skipBroadcast: true });
+      if (!cust || cust.optOut) continue;
+
+      const existingBdayMsg = await ScheduledMessage.findOne({
+        tenantId: new mongoose.Types.ObjectId(tid),
+        customerId: cust._id,
+        'payload.templateName': 'salon_birthday_wish',
+        createdAt: { $gte: startOfDay },
+      }).lean();
+      if (existingBdayMsg) continue;
+
+      await triggerWorkflowsForEvent(tid, 'custom_event', cust, {
+        vertical: 'salon',
+        customEventKey: 'salon_client_birthday',
+        eventKey: 'salon_client_birthday',
+        clientName: client.name,
+        branchId: client.branchId || 'main',
+      }).catch(() => {});
+
+      await ScheduledMessage.create({
+        tenantId: new mongoose.Types.ObjectId(tid),
+        customerId: cust._id,
+        recipientPhone: cust.phone,
+        jobType: 'drip_nurture',
+        priority: 4,
+        scheduledAt: now,
+        status: 'pending',
+        payload: {
+          templateName: 'salon_birthday_wish',
+          templateLanguage: 'en',
+          customText: `Happy Birthday ${client.name}! Wishing you a wonderful year ahead. Enjoy a complimentary birthday treat on your next visit with us.`,
+          components: [client.name],
+        },
+      });
+      summary.birthdaysTriggered += 1;
+    } catch (bErr: any) {
+      console.warn('[Salon Sweep] Birthday sweep error:', bErr.message);
+    }
+  }
+
+  return summary;
+}
+
 /**
  * Helper: Atomically increments campaign counters and transitions status -> completed once
  */
@@ -1379,6 +1657,9 @@ export async function runSlaBreachScan(
               customerId: customer._id.toString(),
               assignedTo: nextAgent._id.toString(),
               assignedToName: nextAgent.name,
+              collaborators: (customer as any).collaborators,
+              lastChannelPhoneNumberId: (customer as any).lastChannelPhoneNumberId,
+              chatQueue: (customer as any).chatQueue,
               reason: 'sla_auto_reassign',
             }),
             broadcastRealtimeEvent(tenant._id.toString(), 'sla:reassigned', {
@@ -1389,6 +1670,10 @@ export async function runSlaBreachScan(
               previousAgentName: prevAgent?.name || null,
               newAgentId: nextAgent._id.toString(),
               newAgentName: nextAgent.name,
+              assignedTo: nextAgent._id.toString(),
+              collaborators: (customer as any).collaborators,
+              lastChannelPhoneNumberId: (customer as any).lastChannelPhoneNumberId,
+              chatQueue: (customer as any).chatQueue,
               managerId: prevAgent?.managerId ? prevAgent.managerId.toString() : null,
               waitMinutes,
               thresholdMinutes: reassignMins,

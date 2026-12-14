@@ -210,6 +210,7 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
     language,
     setLanguage,
     selectedPersona,
+    authUserProfile,
     setSelectedPersona,
     demoPlan,
     setDemoPlan,
@@ -769,7 +770,7 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
                 {branchDisplayName}
               </div>
               <div className="text-[11px] text-slate-500 dark:text-zinc-400 leading-tight truncate">
-                {branchLocationLabel || selectedPersona.name}
+                {branchLocationLabel || authUserProfile?.name?.trim() || currentVertical.displayName}
               </div>
             </div>
           </div>
@@ -843,7 +844,7 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
                     }}
                     className="underline cursor-pointer"
                   >
-                    Persona: {selectedPersona.role}
+                    Persona: {authUserProfile?.role || selectedPersona.role}
                   </button>
                   <button
                     type="button"

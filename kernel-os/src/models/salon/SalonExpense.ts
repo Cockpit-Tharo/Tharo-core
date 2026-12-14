@@ -1,4 +1,5 @@
 import mongoose, { Schema, Document } from 'mongoose';
+import { tenantQueryPlugin } from '../../core/auth/tenantQueryPlugin';
 
 export interface ISalonExpense extends Document {
   tenantId: string;
@@ -81,6 +82,7 @@ const SalonExpenseSchema = new Schema<ISalonExpense>(
 SalonExpenseSchema.index({ tenantId: 1, expenseId: 1 });
 SalonExpenseSchema.index({ tenantId: 1, category: 1, status: 1 });
 SalonExpenseSchema.index({ tenantId: 1, expenseDate: -1 });
+SalonExpenseSchema.plugin(tenantQueryPlugin);
 
 const SalonExpense =
   mongoose.models.SalonExpense ||

@@ -52,6 +52,7 @@ export type WorkflowTriggerEvent =
   | 'tag_added'
   | 'payment_received'
   | 'appointment_booked'
+  | 'appointment_confirmed'
   | 'appointment_noshow'
   | 'appointment_completed'
   | 'low_stock'
@@ -84,15 +85,21 @@ export interface WorkflowEventContext {
   [key: string]: any;
 }
 
+const BLOCKED_PATH_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
 function resolveNestedValue(source: any, rawPath: string): unknown {
   if (!source || typeof source !== 'object' || !rawPath) return undefined;
   const parts = rawPath.split('.').filter(Boolean);
   let cursor: any = source;
   for (const part of parts) {
+    if (BLOCKED_PATH_KEYS.has(part)) return undefined;
     if (cursor === null || cursor === undefined) return undefined;
     if (cursor instanceof Map) {
       cursor = cursor.get(part);
     } else if (typeof cursor === 'object') {
+      if (!Object.prototype.hasOwnProperty.call(cursor, part) && !Array.isArray(cursor)) {
+        return undefined;
+      }
       cursor = cursor[part];
     } else {
       return undefined;
@@ -165,6 +172,55 @@ function interpolateText(template: string, customer: Partial<ICustomer>, vars: R
     }
     return String(resolved);
   });
+}
+
+function interpolateJsonTemplate(rawJson: string, customer: Partial<ICustomer>, vars: Record<string, any>): any {
+  const quotedReplaced = rawJson.replace(
+    /"\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}"/g,
+    (_, key: string) => {
+      const resolved = resolveVariableExpression(key, customer, vars);
+      if (resolved === undefined || resolved === null) return JSON.stringify('');
+      const asStr =
+        resolved instanceof Date
+          ? resolved.toISOString()
+          : typeof resolved === 'object'
+            ? JSON.stringify(resolved)
+            : String(resolved);
+      return JSON.stringify(asStr);
+    }
+  );
+  const fullReplaced = quotedReplaced.replace(
+    /\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}/g,
+    (_, key: string) => {
+      const resolved = resolveVariableExpression(key, customer, vars);
+      if (resolved === undefined || resolved === null) return 'null';
+      if (resolved instanceof Date) return JSON.stringify(resolved.toISOString());
+      return JSON.stringify(resolved);
+    }
+  );
+  return JSON.parse(fullReplaced);
+}
+
+async function saveCustomerIfPersisted(customer: ICustomer): Promise<void> {
+  if (!customer || customer.isNew || (customer as any).__ephemeralSystemContext) {
+    return;
+  }
+  await customer.save();
+}
+
+async function safeWorkflowSendWhatsApp(
+  customer: ICustomer,
+  options: Parameters<typeof sendWhatsAppSmartMessage>[0]
+): Promise<boolean> {
+  if (
+    !customer ||
+    !String(customer.phone || '').trim() ||
+    (customer as any).__ephemeralSystemContext
+  ) {
+    return false;
+  }
+  await sendWhatsAppSmartMessage(options);
+  return true;
 }
 
 function normalizeTag(raw: string): string {
@@ -559,18 +615,19 @@ function matchesTriggerNode(
     return String(context.spreadsheetId || '').trim() === targetSheet;
   }
 
-  const dentalEvents: WorkflowTriggerEvent[] = [
+  const verticalEvents: WorkflowTriggerEvent[] = [
     'appointment_booked',
+    'appointment_confirmed',
     'appointment_noshow',
     'appointment_completed',
     'low_stock',
     'claim_overdue'
   ];
-  if (dentalEvents.includes(eventType)) {
+  if (verticalEvents.includes(eventType)) {
     const matchesEvent =
       node.type === `trigger_${eventType}` ||
       node.type === eventType ||
-      (node.type === 'trigger_dental_event' &&
+      ((node.type === 'trigger_dental_event' || node.type === 'trigger_salon_event') &&
         (node.config?.event === eventType ||
           node.config?.eventType === eventType ||
           node.config?.triggerEvent === eventType)) ||
@@ -617,6 +674,7 @@ async function advanceWorkflowRun(
 
   let stepsExecuted = 0;
   let stepStartedMs = Date.now();
+  const visitedSynchronousNodes = new Set<string>();
 
   try {
     while (
@@ -627,6 +685,7 @@ async function advanceWorkflowRun(
       stepStartedMs = Date.now();
       stepsExecuted += 1;
       run.totalStepsCount = (run.totalStepsCount || 0) + 1;
+      visitedSynchronousNodes.add(currentNode.id);
       let preferredHandle: string | undefined = undefined;
       let stepDetail = `Executed ${currentNode.label}`;
 
@@ -651,7 +710,9 @@ async function advanceWorkflowRun(
         case 'trigger_low_stock':
         case 'trigger_claim_overdue':
         case 'trigger_dental_event':
+        case 'trigger_salon_event':
         case 'appointment_booked':
+        case 'appointment_confirmed':
         case 'appointment_noshow':
         case 'appointment_completed':
         case 'low_stock':
@@ -680,7 +741,7 @@ async function advanceWorkflowRun(
           const fallbackTpl = String(currentNode.config?.fallbackTemplateName || '').trim();
 
           if (!windowOpen && fallbackTpl) {
-            await sendWhatsAppSmartMessage({
+            const sent = await safeWorkflowSendWhatsApp(customer, {
               tenantId: tenant._id.toString(),
               customerId: customer._id.toString(),
               channelId: currentNode.config?.channelId || undefined,
@@ -688,7 +749,9 @@ async function advanceWorkflowRun(
               templateLanguage: currentNode.config?.fallbackTemplateLanguage || 'en',
               templateParams: [customer.name || 'Customer']
             });
-            stepDetail = `24h window closed — sent fallback template "${fallbackTpl}"`;
+            stepDetail = sent
+              ? `24h window closed — sent fallback template "${fallbackTpl}"`
+              : 'Skipped WhatsApp send (no target phone on system event)';
           } else {
             // Coalesce consecutive linear `send_text` nodes into ONE WhatsApp bubble to avoid
             // multiplying per-message Meta API charges under Oct 2026 per-message billing.
@@ -733,14 +796,15 @@ async function advanceWorkflowRun(
 
             currentNode = cursorNode;
             const coalescedText = parts.filter(Boolean).join('\n\n');
-            await sendWhatsAppSmartMessage({
+            const sent = await safeWorkflowSendWhatsApp(customer, {
               tenantId: tenant._id.toString(),
               customerId: customer._id.toString(),
               channelId: currentNode.config?.channelId || undefined,
               customText: coalescedText
             });
-            stepDetail =
-              coalescedCount > 1
+            stepDetail = !sent
+              ? 'Skipped WhatsApp send (no target phone on system event)'
+              : coalescedCount > 1
                 ? `Sent ${coalescedCount} coalesced text steps as 1 bubble: "${coalescedText.slice(0, 80)}"`
                 : `Sent text message: "${coalescedText.slice(0, 80)}"`;
           }
@@ -752,7 +816,7 @@ async function advanceWorkflowRun(
           const mediaType = (currentNode.config?.mediaType || 'image') as 'image' | 'video' | 'document';
           const caption = interpolateText(currentNode.config?.caption || '', customer, run.variables);
           if (!mediaUrl) throw new Error('Media node is missing a Media URL.');
-          await sendWhatsAppSmartMessage({
+          const sentMedia = await safeWorkflowSendWhatsApp(customer, {
             tenantId: tenant._id.toString(),
             customerId: customer._id.toString(),
             channelId: currentNode.config?.channelId || undefined,
@@ -760,7 +824,9 @@ async function advanceWorkflowRun(
             mediaType,
             customText: caption || undefined
           });
-          stepDetail = `Sent ${mediaType} attachment`;
+          stepDetail = sentMedia
+            ? `Sent ${mediaType} attachment`
+            : 'Skipped WhatsApp media (no target phone on system event)';
           break;
         }
 
@@ -776,7 +842,7 @@ async function advanceWorkflowRun(
             .map((p) => interpolateText(String(p), customer, run.variables))
             .filter((p) => p.length > 0);
 
-          await sendWhatsAppSmartMessage({
+          const sentTpl = await safeWorkflowSendWhatsApp(customer, {
             tenantId: tenant._id.toString(),
             customerId: customer._id.toString(),
             channelId: currentNode.config?.channelId || undefined,
@@ -784,7 +850,9 @@ async function advanceWorkflowRun(
             templateLanguage: currentNode.config?.language || 'en',
             templateParams: resolvedParams
           });
-          stepDetail = `Dispatched template "${tplName}"`;
+          stepDetail = sentTpl
+            ? `Dispatched template "${tplName}"`
+            : 'Skipped WhatsApp template (no target phone on system event)';
           break;
         }
 
@@ -805,7 +873,7 @@ async function advanceWorkflowRun(
             title: String(b.title || `Option ${idx + 1}`).slice(0, 20)
           }));
 
-          await sendWhatsAppSmartMessage({
+          const sentButtons = await safeWorkflowSendWhatsApp(customer, {
             tenantId: tenant._id.toString(),
             customerId: customer._id.toString(),
             channelId: currentNode.config?.channelId || undefined,
@@ -822,7 +890,9 @@ async function advanceWorkflowRun(
             }
           });
 
-          stepDetail = `Sent interactive buttons (${buttons.map((b) => b.title).join(', ')})`;
+          stepDetail = sentButtons
+            ? `Sent interactive buttons (${buttons.map((b) => b.title).join(', ')})`
+            : 'Skipped WhatsApp buttons (no target phone on system event)';
 
           const hasButtonBranches = workflow.edges.some(
             (e) => e.source === currentNode!.id && Boolean(e.sourceHandle)
@@ -841,6 +911,14 @@ async function advanceWorkflowRun(
             await run.save();
             return;
           }
+          const defaultEdge = workflow.edges.find(
+            (e) => e.source === currentNode!.id && !e.sourceHandle
+          );
+          if (defaultEdge && visitedSynchronousNodes.has(defaultEdge.target)) {
+            throw new Error(
+              `Loop-break guard triggered on interactive node "${currentNode.label}": default edge loops without waiting for reply.`
+            );
+          }
           break;
         }
 
@@ -855,7 +933,7 @@ async function advanceWorkflowRun(
             { id: 'row_0', title: 'Consultation', description: 'Schedule a 1-on-1 visit' }
           ]).slice(0, 10);
 
-          await sendWhatsAppSmartMessage({
+          const sentList = await safeWorkflowSendWhatsApp(customer, {
             tenantId: tenant._id.toString(),
             customerId: customer._id.toString(),
             channelId: currentNode.config?.channelId || undefined,
@@ -874,7 +952,9 @@ async function advanceWorkflowRun(
               }
             }
           });
-          stepDetail = `Sent interactive list menu (${rows.length} options)`;
+          stepDetail = sentList
+            ? `Sent interactive list menu (${rows.length} options)`
+            : 'Skipped WhatsApp list (no target phone on system event)';
           break;
         }
 
@@ -917,7 +997,7 @@ async function advanceWorkflowRun(
             });
             if (!aiRes.replied && currentNode.config?.fallbackText) {
               const fb = interpolateText(String(currentNode.config.fallbackText), customer, run.variables);
-              await sendWhatsAppSmartMessage({
+              await safeWorkflowSendWhatsApp(customer, {
                 tenantId: tenant._id.toString(),
                 customerId: customer._id.toString(),
                 customText: fb
@@ -1063,7 +1143,7 @@ async function advanceWorkflowRun(
               const removeSet = new Set(tagList);
               customer.tags = (customer.tags || []).filter((t) => !removeSet.has(t.toLowerCase()));
             }
-            await customer.save();
+            await saveCustomerIfPersisted(customer);
             await broadcastRealtimeEvent(tenant._id.toString(), 'customer:updated', {
               customerId: customer._id,
               customer
@@ -1085,7 +1165,7 @@ async function advanceWorkflowRun(
           if (tagList.length > 0) {
             const removeSet = new Set(tagList);
             customer.tags = (customer.tags || []).filter((t) => !removeSet.has(t.toLowerCase()));
-            await customer.save();
+            await saveCustomerIfPersisted(customer);
             await broadcastRealtimeEvent(tenant._id.toString(), 'customer:updated', {
               customerId: customer._id,
               customer
@@ -1114,7 +1194,7 @@ async function advanceWorkflowRun(
           if (!customer.customFields) customer.customFields = new Map();
           customer.customFields.set(cfKey, cfVal);
           customer.markModified('customFields');
-          await customer.save();
+          await saveCustomerIfPersisted(customer);
           run.variables = {
             ...(run.variables || {}),
             [cfKey]: cfVal,
@@ -1151,7 +1231,7 @@ async function advanceWorkflowRun(
           customer.slaBreached = false;
           const nextLeadStage = String(currentNode.config?.leadStage || '').trim();
           if (nextLeadStage) customer.leadStage = nextLeadStage;
-          await customer.save();
+          await saveCustomerIfPersisted(customer);
 
           const resolutionNote = String(currentNode.config?.resolutionNote || currentNode.config?.note || '').trim();
           if (resolutionNote) {
@@ -1245,7 +1325,7 @@ async function advanceWorkflowRun(
             updates.push(`${cfKey}=${cfVal}`);
           }
           if (updates.length > 0) {
-            await customer.save();
+            await saveCustomerIfPersisted(customer);
             await broadcastRealtimeEvent(tenant._id.toString(), 'customer:updated', {
               customerId: customer._id,
               customer
@@ -1283,7 +1363,7 @@ async function advanceWorkflowRun(
             notes.push(`bot muted ${muteMins}m`);
           }
           if (notes.length > 0) {
-            await customer.save();
+            await saveCustomerIfPersisted(customer);
             await broadcastRealtimeEvent(tenant._id.toString(), 'customer:updated', {
               customerId: customer._id,
               customer
@@ -1340,7 +1420,7 @@ async function advanceWorkflowRun(
             stepDetail = `Dispatched Razorpay link (${link.shortUrl})`;
           } catch (payErr: any) {
             if (notifyViaWhatsApp) {
-              await sendWhatsAppSmartMessage({
+              await safeWorkflowSendWhatsApp(customer, {
                 tenantId: tenant._id.toString(),
                 customerId: customer._id.toString(),
                 customText: `Payment request for ${desc}: INR ${numericAmount.toFixed(2)}. Reply PAY to receive assistance.`
@@ -1404,31 +1484,37 @@ async function advanceWorkflowRun(
             }
           }
 
-          let requestBody: any = {
-            event: 'workflow.webhook',
-            workflowId: workflow._id,
-            workflowName: workflow.name,
-            customer: {
-              id: customer._id,
-              name: customer.name,
-              phone: customer.phone,
-              email: customer.email,
-              tags: customer.tags,
-              leadStage: customer.leadStage
-            },
-            variables: run.variables
-          };
+          let requestBody: any = (customer as any).__ephemeralSystemContext
+            ? {
+                event: 'workflow.webhook',
+                workflowId: workflow._id,
+                workflowName: workflow.name,
+                variables: run.variables
+              }
+            : {
+                event: 'workflow.webhook',
+                workflowId: workflow._id,
+                workflowName: workflow.name,
+                customer: {
+                  id: customer._id,
+                  name: customer.name,
+                  phone: customer.phone,
+                  email: customer.email,
+                  tags: customer.tags,
+                  leadStage: customer.leadStage
+                },
+                variables: run.variables
+              };
 
           if (currentNode.config?.customBodyJson && String(currentNode.config.customBodyJson).trim()) {
             try {
-              const interpolated = interpolateText(
+              requestBody = interpolateJsonTemplate(
                 String(currentNode.config.customBodyJson),
                 customer,
                 run.variables
               );
-              requestBody = JSON.parse(interpolated);
-            } catch {
-              // Fallback to default payload if custom template isn't valid JSON
+            } catch (parseErr: any) {
+              throw new Error(`Invalid custom webhook JSON body: ${parseErr?.message || 'JSON parse error'}`);
             }
           }
 
@@ -1545,7 +1631,7 @@ async function advanceWorkflowRun(
             run.variables
           );
           const flowCta = interpolateText(String(currentNode.config?.buttonTitle || 'Continue'), customer, run.variables).slice(0, 20);
-          await sendWhatsAppSmartMessage({
+          await safeWorkflowSendWhatsApp(customer, {
             tenantId: tenant._id.toString(),
             customerId: customer._id.toString(),
             channelId: currentNode.config?.channelId || undefined,
@@ -1569,7 +1655,7 @@ async function advanceWorkflowRun(
         case 'send_carousel': {
           const bodyText = interpolateText(String(currentNode.config?.bodyText || 'Explore featured options'), customer, run.variables);
           const cards = Array.isArray(currentNode.config?.cards) ? currentNode.config.cards : [];
-          await sendWhatsAppSmartMessage({
+          await safeWorkflowSendWhatsApp(customer, {
             tenantId: tenant._id.toString(),
             customerId: customer._id.toString(),
             channelId: currentNode.config?.channelId || undefined,
@@ -1585,7 +1671,7 @@ async function advanceWorkflowRun(
 
         case 'send_catalogue': {
           const bodyText = interpolateText(String(currentNode.config?.bodyText || 'Browse our catalog'), customer, run.variables);
-          await sendWhatsAppSmartMessage({
+          await safeWorkflowSendWhatsApp(customer, {
             tenantId: tenant._id.toString(),
             customerId: customer._id.toString(),
             channelId: currentNode.config?.channelId || undefined,
@@ -1605,7 +1691,7 @@ async function advanceWorkflowRun(
           const bodyText = interpolateText(String(currentNode.config?.bodyText || currentNode.config?.message || 'Click below'), customer, run.variables);
           const ctaText = interpolateText(String(currentNode.config?.buttonTitle || 'Open Link'), customer, run.variables).slice(0, 20);
           const ctaUrl = interpolateText(String(currentNode.config?.url || 'https://app.tharo.tech'), customer, run.variables);
-          await sendWhatsAppSmartMessage({
+          await safeWorkflowSendWhatsApp(customer, {
             tenantId: tenant._id.toString(),
             customerId: customer._id.toString(),
             channelId: currentNode.config?.channelId || undefined,
@@ -1624,7 +1710,7 @@ async function advanceWorkflowRun(
           const lng = Number(currentNode.config?.longitude ?? 72.8777);
           const locName = interpolateText(String(currentNode.config?.locationName || tenant.name || 'Location'), customer, run.variables);
           const locAddr = interpolateText(String(currentNode.config?.address || ''), customer, run.variables);
-          await sendWhatsAppSmartMessage({
+          await safeWorkflowSendWhatsApp(customer, {
             tenantId: tenant._id.toString(),
             customerId: customer._id.toString(),
             channelId: currentNode.config?.channelId || undefined,
@@ -1647,7 +1733,7 @@ async function advanceWorkflowRun(
           };
           run.markModified('variables');
           if (currentNode.config?.sendToCustomer !== false) {
-            await sendWhatsAppSmartMessage({
+            await safeWorkflowSendWhatsApp(customer, {
               tenantId: tenant._id.toString(),
               customerId: customer._id.toString(),
               customText: payloadText,
@@ -1745,7 +1831,7 @@ async function advanceWorkflowRun(
 
         case 'opt_out_contact': {
           customer.optOut = true;
-          await customer.save();
+          await saveCustomerIfPersisted(customer);
           stepDetail = 'Marked contact as opted out (DND)';
           break;
         }
@@ -1755,7 +1841,7 @@ async function advanceWorkflowRun(
           if (attrKey && customer.customFields) {
             customer.customFields.delete(attrKey);
             customer.markModified('customFields');
-            await customer.save();
+            await saveCustomerIfPersisted(customer);
           }
           stepDetail = attrKey ? `Removed attribute "${attrKey}"` : 'No attribute key specified';
           break;
@@ -1824,7 +1910,7 @@ async function advanceWorkflowRun(
               );
             }
             if (notifyViaWhatsApp) {
-              await sendWhatsAppSmartMessage({
+              await safeWorkflowSendWhatsApp(customer, {
                 tenantId: tenant._id.toString(),
                 customerId: customer._id.toString(),
                 customText: `Complete your payment of ₹${safeAmount.toFixed(0)} for ${desc}: ${paymentLink}`,
@@ -1843,32 +1929,98 @@ async function advanceWorkflowRun(
         }
 
         case 'book_slot_action': {
+          if (!customer?.phone || (customer as any).__ephemeralSystemContext) {
+            throw new Error('Cannot book appointment slot without a valid customer phone number.');
+          }
           const offsetHours = Number(currentNode.config?.offsetHours || 24);
+          const durationMinutes = Math.max(15, Number(currentNode.config?.durationMinutes || 45));
           const scheduledTime = new Date(Date.now() + offsetHours * 60 * 60 * 1000);
+          const slotEnd = new Date(scheduledTime.getTime() + durationMinutes * 60 * 1000);
           const serviceName = interpolateText(String(currentNode.config?.serviceName || 'Consultation'), customer, run.variables);
           const vertical = String((tenant as any).activeVertical || tenant.vertical || 'salon').toLowerCase();
           if (vertical === 'dental') {
+            const doctorName = String(currentNode.config?.staffName || 'Assigned Doctor').trim();
+            const dentalWindowStart = new Date(scheduledTime.getTime() - 30 * 60 * 1000);
+            const dentalWindowEnd = new Date(scheduledTime.getTime() + 30 * 60 * 1000);
+            const [docConflict, patientConflict] = await Promise.all([
+              DentalAppointment.findOne({
+                tenantId: tenant._id.toString(),
+                doctorName,
+                status: { $nin: ['cancelled', 'no_show'] },
+                scheduledTime: { $gt: dentalWindowStart, $lt: dentalWindowEnd },
+              }).select('_id').lean(),
+              DentalAppointment.findOne({
+                tenantId: tenant._id.toString(),
+                patientPhone: customer.phone,
+                status: { $nin: ['cancelled', 'no_show'] },
+                scheduledTime: { $gt: dentalWindowStart, $lt: dentalWindowEnd },
+              }).select('_id').lean(),
+            ]);
+            if (docConflict) {
+              throw new Error(`Doctor slot conflict: ${doctorName} already has an appointment near ${scheduledTime.toISOString()}.`);
+            }
+            if (patientConflict) {
+              throw new Error(`Patient slot conflict: ${customer.phone} already has an appointment near ${scheduledTime.toISOString()}.`);
+            }
             await DentalAppointment.create({
               tenantId: tenant._id.toString(),
               customerId: customer._id.toString(),
               patientName: customer.name || customer.phone,
               patientPhone: customer.phone,
-              doctorName: String(currentNode.config?.staffName || 'Assigned Doctor'),
+              doctorName,
               reasonForVisit: serviceName,
               scheduledTime,
               status: 'confirmed',
             });
           } else {
+            const branchId = String(currentNode.config?.branchId || customer.customFields?.get?.('branchId') || 'main').trim();
+            const stylistName = String(currentNode.config?.staffName || 'Senior Specialist').trim();
+            const chairNumber = String(currentNode.config?.chairNumber || 'Station 1').trim();
+            const overlapEndOr = [
+              { endTime: { $gt: scheduledTime } },
+              { endTime: { $exists: false }, scheduledTime: { $gte: new Date(scheduledTime.getTime() - durationMinutes * 60000) } },
+            ];
+            const [stylistConflict, clientConflict] = await Promise.all([
+              SalonAppointment.findOne({
+                tenantId: tenant._id.toString(),
+                branchId,
+                status: { $nin: ['cancelled', 'no_show'] },
+                scheduledTime: { $lt: slotEnd },
+                stylistName,
+                $or: overlapEndOr,
+              }).select('_id').lean(),
+              SalonAppointment.findOne({
+                tenantId: tenant._id.toString(),
+                branchId,
+                status: { $nin: ['cancelled', 'no_show'] },
+                scheduledTime: { $lt: slotEnd },
+                $and: [
+                  { $or: overlapEndOr },
+                  { $or: [{ clientPhone: customer.phone }, { customerId: customer._id.toString() }] },
+                ],
+              }).select('_id').lean(),
+            ]);
+            if (stylistConflict) {
+              throw new Error(`Stylist slot conflict: ${stylistName} already has a booking overlapping ${scheduledTime.toISOString()}.`);
+            }
+            if (clientConflict) {
+              throw new Error(`Client slot conflict: ${customer.phone} already has a booking overlapping ${scheduledTime.toISOString()}.`);
+            }
             await SalonAppointment.create({
               tenantId: tenant._id.toString(),
+              branchId,
               customerId: customer._id.toString(),
               clientName: customer.name || customer.phone,
               clientPhone: customer.phone,
               serviceName,
-              stylistName: String(currentNode.config?.staffName || 'Senior Specialist'),
+              stylistName,
+              chairNumber,
               scheduledTime,
+              startTime: scheduledTime,
+              endTime: slotEnd,
               status: 'confirmed',
-              durationMinutes: 45,
+              durationMinutes,
+              price: Number(currentNode.config?.price || 0),
             });
           }
           stepDetail = `Booked ${vertical} slot for ${serviceName} (${scheduledTime.toLocaleDateString('en-IN')})`;
@@ -1894,7 +2046,7 @@ async function advanceWorkflowRun(
               tax,
               grandTotal: amount,
             });
-            await sendWhatsAppSmartMessage({
+            await safeWorkflowSendWhatsApp(customer, {
               tenantId: tenant._id.toString(),
               customerId: customer._id.toString(),
               mediaUrl: pdf.publicUrl,
@@ -1903,7 +2055,7 @@ async function advanceWorkflowRun(
               customText: `Tax Invoice ${invRef} · Total ₹${amount.toFixed(2)} (incl. 18% GST)`,
             });
           } catch {
-            await sendWhatsAppSmartMessage({
+            await safeWorkflowSendWhatsApp(customer, {
               tenantId: tenant._id.toString(),
               customerId: customer._id.toString(),
               customText: `Tax Invoice ${invRef} · Subtotal ₹${subtotal.toFixed(2)} + GST ₹${tax.toFixed(2)} = ₹${amount.toFixed(2)}`,
@@ -1923,7 +2075,7 @@ async function advanceWorkflowRun(
             if (!customer.customFields) customer.customFields = new Map();
             customer.customFields.set('branchId', branchId);
             customer.markModified('customFields');
-            await customer.save();
+            await saveCustomerIfPersisted(customer);
           }
           preferredHandle = String(currentNode.config?.routeHandle || branchId || '').trim() || undefined;
           stepDetail = `Routed contact to branch "${branchId}"`;
@@ -1941,12 +2093,14 @@ async function advanceWorkflowRun(
             run.variables
           );
           const msg = `Hi ${customer.name || 'there'}, thank you for choosing ${tenant.name || 'us'}! We'd love a quick Google review: ${reviewUrl}`;
-          await sendWhatsAppSmartMessage({
+          const sentReview = await safeWorkflowSendWhatsApp(customer, {
             tenantId: tenant._id.toString(),
             customerId: customer._id.toString(),
             customText: msg,
           });
-          stepDetail = `Dispatched Google review request (${reviewUrl})`;
+          stepDetail = sentReview
+            ? `Dispatched Google review request (${reviewUrl})`
+            : 'Skipped review request (no target phone on system event)';
           break;
         }
 
@@ -2078,15 +2232,16 @@ export async function triggerWorkflowsForEvent(
 
   let resolvedCustomer: ICustomer | null = customer || null;
   if (!resolvedCustomer) {
-    // System-level internal events (e.g. low_stock) must NEVER hijack a random customer record.
-    // Route exclusively to configured staff/admin escalation contact or an ephemeral admin context.
+    // System-level internal events (e.g. low_stock) must NEVER hijack a random customer record
+    // or persist synthetic dummy contacts into MongoDB.
     const adminPhone = String(
       context.phone || (tenant.settings as any)?.slaEscalationPhone || ''
     ).trim();
-    if (adminPhone) {
+    const normalizedAdminPhone = adminPhone ? normalizeE164Phone(adminPhone) : '';
+    if (normalizedAdminPhone) {
       resolvedCustomer = await Customer.findOne({
         tenantId: new mongoose.Types.ObjectId(tenantId),
-        phone: normalizeE164Phone(adminPhone),
+        phone: normalizedAdminPhone,
         isDeleted: { $ne: true },
       });
     }
@@ -2094,10 +2249,11 @@ export async function triggerWorkflowsForEvent(
       resolvedCustomer = new Customer({
         _id: new mongoose.Types.ObjectId(),
         tenantId: tenant._id,
-        name: context.patientName || `${tenant.name || 'Workspace'} Admin`,
-        phone: adminPhone || '+910000000000',
+        name: context.patientName || context.clientName || `${tenant.name || 'Workspace'} Admin`,
+        phone: normalizedAdminPhone || '',
         optOut: false,
       });
+      (resolvedCustomer as any).__ephemeralSystemContext = true;
     }
   }
   if (resolvedCustomer.optOut) return 0;
@@ -2244,7 +2400,7 @@ export async function resumeWaitingWorkflows(
       if (!customer.customFields) customer.customFields = new Map();
       customer.customFields.set(saveKey, incomingText.trim());
       customer.markModified('customFields');
-      await customer.save();
+      await saveCustomerIfPersisted(customer);
     }
 
     run.variables = nextVars;

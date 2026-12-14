@@ -1,4 +1,5 @@
 import mongoose, { Schema, Document } from 'mongoose';
+import { tenantQueryPlugin } from '../../core/auth/tenantQueryPlugin';
 
 export interface ISalonAppointment extends Document {
   tenantId: string;
@@ -18,6 +19,7 @@ export interface ISalonAppointment extends Document {
   price: number;
   status: 'pending' | 'booked' | 'confirmed' | 'checked_in' | 'in_chair' | 'completed' | 'cancelled' | 'no_show';
   completionProcessed?: boolean;
+  crmRecordedByAppointment?: boolean;
   crmRecordedByInvoice?: boolean;
   backbarDeducted?: boolean;
   completionAction?:
@@ -67,6 +69,7 @@ const SalonAppointmentSchema = new Schema<ISalonAppointment>(
       index: true
     },
     completionProcessed: { type: Boolean, default: false },
+    crmRecordedByAppointment: { type: Boolean, default: false },
     crmRecordedByInvoice: { type: Boolean, default: false },
     backbarDeducted: { type: Boolean, default: false },
     completionAction: {
@@ -103,6 +106,7 @@ const SalonAppointmentSchema = new Schema<ISalonAppointment>(
 
 SalonAppointmentSchema.index({ tenantId: 1, scheduledTime: 1, chairNumber: 1 });
 SalonAppointmentSchema.index({ tenantId: 1, clientPhone: 1, status: 1, scheduledTime: 1 });
+SalonAppointmentSchema.plugin(tenantQueryPlugin);
 
 const SalonAppointment =
   mongoose.models.SalonAppointment ||

@@ -1,4 +1,5 @@
 import mongoose, { Schema, Document } from 'mongoose';
+import { tenantQueryPlugin } from '../../core/auth/tenantQueryPlugin';
 
 export type CouponApplicableScope = 'all' | 'packages' | 'services' | 'retail';
 
@@ -73,6 +74,7 @@ const SalonCouponSchema = new Schema<ISalonCoupon>(
 );
 
 SalonCouponSchema.index({ tenantId: 1, code: 1 });
+SalonCouponSchema.plugin(tenantQueryPlugin);
 
 export default mongoose.models.SalonCoupon ||
   mongoose.model<ISalonCoupon>('SalonCoupon', SalonCouponSchema);

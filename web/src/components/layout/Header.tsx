@@ -401,7 +401,7 @@ export const Header: React.FC<HeaderProps> = ({
       }`}
     >
       {/* Leading Group: Mobile Trigger + WhatsApp Collapsible Pill + Partition + Automate / Connectors */}
-      <div className="flex items-center gap-1 sm:gap-1.5 min-w-0 flex-1 overflow-hidden">
+      <div className="flex items-center gap-1 sm:gap-1.5 min-w-0 flex-1 overflow-visible">
         {/* Mobile & Tablet Features Drawer Trigger */}
         <button
           type="button"
@@ -523,9 +523,9 @@ export const Header: React.FC<HeaderProps> = ({
           </AnimatePresence>
         </div>
 
-        {/* Hairline Partition + Constant Features Moving Together (Automate & Connectors — Desktop >= lg; phones & tablets < lg use bottom dock) */}
+        {/* Hairline Partition + Constant Features Moving Together (Automate & Connectors — Desktop & Tablet >= md; phones < md use bottom dock) */}
         <div
-          className="hidden lg:flex items-center gap-1 shrink-0"
+          className="hidden md:flex items-center gap-1 shrink-0"
           data-testid="topbar-constant-group"
         >
           <div

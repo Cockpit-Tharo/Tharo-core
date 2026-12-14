@@ -12,11 +12,16 @@ export async function transcribeAudioWithGroq(
 ): Promise<string> {
   const result = await transcribeAudioResilient(audioBuffer, filename, {
     diarize: false,
-    languageHints: ['en', 'hi']
+    languageHints: ['en', 'hi'],
+    vertical,
   });
 
   if (result.text) {
     return result.text;
+  }
+
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('Speech-to-text transcription unavailable in production');
   }
 
   // Offline local sandbox fallback when neither SONIOX_API_KEY nor GROQ_API_KEY is configured

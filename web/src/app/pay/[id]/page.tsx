@@ -1,7 +1,7 @@
 'use client';
 
 import React, { Suspense, useEffect, useMemo, useState } from 'react';
-import { useParams, useSearchParams } from 'next/navigation';
+import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import {
   AlertCircle,
   CheckCircle2,
@@ -13,6 +13,7 @@ import {
   Smartphone
 } from 'lucide-react';
 import { generateQrMatrix, generateUpiUri } from '@/lib/qrCode';
+import { normalizeFrontendVertical, resolveVerticalFromHostname } from '@/lib/verticalHostConfig';
 
 interface PublicInvoiceLineItem {
   description: string;
@@ -50,10 +51,12 @@ interface PublicInvoicePayload {
 
 function PublicPayContent() {
   const params = useParams<{ id: string }>();
+  const router = useRouter();
   const searchParams = useSearchParams();
   const invoiceId = params?.id ? String(params.id) : '';
   const installmentIndexParam = searchParams.get('installmentIndex');
   const tokenParam = searchParams.get('token') || '';
+  const verticalParam = searchParams.get('vertical');
 
   const [fetchedKey, setFetchedKey] = useState<string | null>(null);
   const [payload, setPayload] = useState<PublicInvoicePayload | null>(null);
@@ -68,6 +71,16 @@ function PublicPayContent() {
   useEffect(() => {
     if (!invoiceId) return;
     let active = true;
+    const isSalonHost =
+      normalizeFrontendVertical(verticalParam) === 'salon' ||
+      (typeof window !== 'undefined' &&
+        resolveVerticalFromHostname(window.location.hostname) === 'salon');
+    if (isSalonHost) {
+      const searchSuffix = typeof window !== 'undefined' ? window.location.search : '';
+      router.replace(`/pay/salon/${encodeURIComponent(invoiceId)}${searchSuffix}`);
+      return;
+    }
+
     const qsParams = new URLSearchParams();
     if (installmentIndexParam !== null) qsParams.set('installmentIndex', installmentIndexParam);
     if (tokenParam) qsParams.set('token', tokenParam);
@@ -77,6 +90,16 @@ function PublicPayContent() {
         const data = await res.json().catch(() => ({}));
         if (!active) return;
         if (!res.ok || !data?.invoice) {
+          if (res.status === 404) {
+            const salonRes = await fetch(
+              `/api/salon/public/invoices/${encodeURIComponent(invoiceId)}${qs}`
+            ).catch(() => null);
+            if (salonRes && salonRes.ok) {
+              const searchSuffix = typeof window !== 'undefined' ? window.location.search : '';
+              router.replace(`/pay/salon/${encodeURIComponent(invoiceId)}${searchSuffix}`);
+              return;
+            }
+          }
           setLoadError(data?.error || 'Invoice payment link could not be loaded.');
           setPayload(null);
         } else {
@@ -93,7 +116,7 @@ function PublicPayContent() {
     return () => {
       active = false;
     };
-  }, [invoiceId, installmentIndexParam, tokenParam, requestKey]);
+  }, [invoiceId, installmentIndexParam, tokenParam, requestKey, verticalParam, router]);
 
   const upiUri = useMemo(() => {
     if (!payload || !payload.upiVpa || payload.payableAmount <= 0) return '';

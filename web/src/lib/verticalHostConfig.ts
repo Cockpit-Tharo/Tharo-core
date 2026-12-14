@@ -50,6 +50,15 @@ export function resolveVerticalFromHostname(hostname?: string | null): FrontendV
       return normalizeFrontendVertical(k);
     }
   }
+  if (cleanHost === 'salon.tharo.tech' || cleanHost === 'salon.localhost' || cleanHost === 'salon.127.0.0.1') {
+    return 'salon';
+  }
+  if (cleanHost === 'clinic.tharo.tech' || cleanHost === 'clinic.localhost' || cleanHost === 'clinic.127.0.0.1') {
+    return 'dental';
+  }
+  if (cleanHost === 'realty.tharo.tech' || cleanHost === 'realty.localhost' || cleanHost === 'realty.127.0.0.1') {
+    return 'broker_os';
+  }
   return null;
 }
 

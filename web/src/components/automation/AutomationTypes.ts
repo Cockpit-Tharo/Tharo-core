@@ -328,6 +328,7 @@ export interface StarterWorkflowTemplate {
   id: string;
   name: string;
   category: Exclude<StarterTemplateCategory, 'All'>;
+  verticals?: string[];
   description: string;
   triggerType: string;
   nodes: WorkflowNodeData[];
@@ -971,7 +972,43 @@ export const PALETTE_NODES: PaletteNodeDef[] = [
   }
 ];
 
-export function getPaletteDef(type: string): PaletteNodeDef {
+export function getPaletteNodesForVertical(vertical?: string | null): PaletteNodeDef[] {
+  if (vertical !== 'salon') {
+    return PALETTE_NODES;
+  }
+  return PALETTE_NODES.filter((node) => node.type !== 'claim_overdue').map((node) => {
+    switch (node.type) {
+      case 'appointment_booked':
+        return {
+          ...node,
+          label: 'Salon Appointment Booked',
+          subtitle: 'Starts when a client service booking is confirmed',
+        };
+      case 'appointment_noshow':
+        return {
+          ...node,
+          label: 'No-Show Booking Recovery',
+          subtitle: 'Fires when a scheduled salon appointment is marked no-show',
+        };
+      case 'appointment_completed':
+        return {
+          ...node,
+          label: 'Service Visit Completed',
+          subtitle: 'Fires after a salon service or chair session completes',
+        };
+      case 'low_stock':
+        return {
+          ...node,
+          label: 'Salon Inventory Low Stock',
+          subtitle: 'Triggers when retail or backbar stock drops below threshold',
+        };
+      default:
+        return node;
+    }
+  });
+}
+
+export function getPaletteDef(type: string, vertical?: string | null): PaletteNodeDef {
   // Normalize legacy aliases cleanly
   const aliasMap: Record<string, string> = {
     delay: 'time_delay',
@@ -993,7 +1030,9 @@ export function getPaletteDef(type: string): PaletteNodeDef {
     new_message_received: 'trigger_message'
   };
   const resolved = aliasMap[type] || type;
+  const scopedPalette = getPaletteNodesForVertical(vertical);
   return (
+    scopedPalette.find((p) => p.type === resolved) ||
     PALETTE_NODES.find((p) => p.type === resolved) || {
       type,
       category: 'crm',
@@ -1003,6 +1042,25 @@ export function getPaletteDef(type: string): PaletteNodeDef {
       defaultConfig: {}
     }
   );
+}
+
+export function filterStarterTemplatesForVertical(vertical?: string | null): StarterWorkflowTemplate[] {
+  const normalizedVertical = (vertical || '').trim().toLowerCase();
+  const visible = STARTER_TEMPLATES.filter((tpl) => {
+    if (!tpl.verticals || tpl.verticals.length === 0 || tpl.verticals.includes('all')) {
+      return true;
+    }
+    return normalizedVertical ? tpl.verticals.includes(normalizedVertical) : true;
+  });
+  if (!normalizedVertical) {
+    return visible;
+  }
+  return [...visible].sort((a, b) => {
+    const aSpecific = Boolean(a.verticals?.includes(normalizedVertical));
+    const bSpecific = Boolean(b.verticals?.includes(normalizedVertical));
+    if (aSpecific === bSpecific) return 0;
+    return aSpecific ? -1 : 1;
+  });
 }
 
 export const DENTAL_AUTOMATION_TRIGGERS: PaletteNodeDef[] = PALETTE_NODES.filter((node) =>
@@ -1107,7 +1165,7 @@ export function getNodeSummaryText(node: WorkflowNodeData): string {
     case 'custom_event':
       return cfg.customEventKey ? `Event: ${cfg.customEventKey}` : 'Select custom event key';
     case 'appointment_booked':
-      return cfg.doctorName ? `Booked with ${cfg.doctorName}` : 'On new dental appointment booking';
+      return cfg.doctorName ? `Booked with ${cfg.doctorName}` : 'On new appointment booking';
     case 'appointment_noshow':
       return 'On missed chair appointment';
     case 'appointment_completed':
@@ -1505,6 +1563,7 @@ export const STARTER_TEMPLATES: StarterWorkflowTemplate[] = [
     id: 'starter_salon_booking_intake',
     name: 'Salon Stylist & Slot Intake',
     category: 'Appointments',
+    verticals: ['salon'],
     description: 'Guides salon inquiries through services, captures preferred day/time directly into customer profile fields, and assigns reception.',
     triggerType: 'keyword_match',
     nodes: [
@@ -1564,6 +1623,7 @@ export const STARTER_TEMPLATES: StarterWorkflowTemplate[] = [
     id: 'starter_re_site_visit',
     name: 'Real Estate Brochure & Site Visit',
     category: 'Acquisition',
+    verticals: ['real_estate', 'developer_os', 'broker_os'],
     description: 'Sends project PDF brochure to property leads, qualifies budget/unit preference, notifies external CRM webhook, and routes sales desk.',
     triggerType: 'ctwa_lead',
     nodes: [
@@ -1856,6 +1916,7 @@ export const STARTER_TEMPLATES: StarterWorkflowTemplate[] = [
     id: 'starter_dental_appt_confirmation',
     name: 'Dental Appointment Confirmation & Prep',
     category: 'Appointments',
+    verticals: ['dental', 'clinic'],
     description: 'Confirms booked dental slots automatically with clinic branch instructions and pre-visit guidance.',
     triggerType: 'appointment_booked',
     nodes: [
@@ -1884,6 +1945,7 @@ export const STARTER_TEMPLATES: StarterWorkflowTemplate[] = [
     id: 'starter_dental_noshow_recovery',
     name: 'Dental No-Show Reschedule Recovery',
     category: 'Appointments',
+    verticals: ['dental', 'clinic'],
     description: 'Follows up automatically when a patient misses their chair slot and offers instant rescheduling buttons.',
     triggerType: 'appointment_noshow',
     nodes: [
@@ -1928,6 +1990,7 @@ export const STARTER_TEMPLATES: StarterWorkflowTemplate[] = [
     id: 'starter_dental_post_visit_care',
     name: 'Post-Treatment Care & Recall',
     category: 'Appointments',
+    verticals: ['dental', 'clinic'],
     description: 'Sends post-procedure aftercare instructions after treatment completion and tags patient for routine recall.',
     triggerType: 'appointment_completed',
     nodes: [
@@ -1967,6 +2030,7 @@ export const STARTER_TEMPLATES: StarterWorkflowTemplate[] = [
     id: 'starter_dental_low_stock_alert',
     name: 'Consumable Low Stock Procurement Alert',
     category: 'CRM & Support',
+    verticals: ['dental', 'clinic'],
     description: 'Routes low clinical consumable alerts to the inventory procurement desk and logs a restock note.',
     triggerType: 'low_stock',
     nodes: [
@@ -2004,6 +2068,7 @@ export const STARTER_TEMPLATES: StarterWorkflowTemplate[] = [
     id: 'starter_dental_claim_overdue',
     name: 'TPA Claim Overdue Escalation',
     category: 'Payments',
+    verticals: ['dental', 'clinic'],
     description: 'Escalates overdue insurance claims past 30 days to the billing desk with a tracking note.',
     triggerType: 'claim_overdue',
     nodes: [

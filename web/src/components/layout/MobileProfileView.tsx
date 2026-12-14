@@ -59,6 +59,7 @@ export const MobileProfileView: React.FC<MobileProfileViewProps> = ({
 }) => {
   const {
     selectedPersona,
+    authUserProfile,
     presenceStatus,
     setPresenceStatus,
     activeVertical,
@@ -246,14 +247,19 @@ export const MobileProfileView: React.FC<MobileProfileViewProps> = ({
               <div
                 className={`w-14 h-14 rounded-full bg-[#008069] text-white font-bold text-base flex items-center justify-center shrink-0 ring-2 ${presenceRingClass}`}
               >
-                {selectedPersona.avatarInitials}
+                {((authUserProfile?.name?.trim() || (selectedPersona.id === 'super_admin' ? 'Workspace Account' : selectedPersona.name))
+                  .split(/\s+/)
+                  .filter(Boolean)
+                  .slice(0, 2)
+                  .map((p) => p[0]?.toUpperCase() || '')
+                  .join('')) || selectedPersona.avatarInitials}
               </div>
               <div className="min-w-0">
                 <h1 className="text-base font-bold text-slate-900 dark:text-white leading-tight whitespace-normal break-words">
-                  {selectedPersona.name}
+                  {authUserProfile?.name?.trim() || (selectedPersona.id === 'super_admin' ? 'Workspace Account' : selectedPersona.name)}
                 </h1>
                 <div className="text-xs font-medium text-indigo-600 dark:text-indigo-400 mt-0.5">
-                  {selectedPersona.role}
+                  {authUserProfile?.role || selectedPersona.role}
                 </div>
                 <div className="flex items-center gap-1 text-[11.5px] text-slate-500 dark:text-zinc-400 mt-0.5 truncate">
                   <MapPin className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400 shrink-0" />

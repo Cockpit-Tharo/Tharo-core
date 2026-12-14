@@ -1,4 +1,5 @@
 import mongoose, { Schema, Document } from 'mongoose';
+import { tenantQueryPlugin } from '../../core/auth/tenantQueryPlugin';
 
 export interface StaffDocAttachment {
   fileName: string;
@@ -238,7 +239,7 @@ const SalonStaffSchema = new Schema<ISalonStaff>(
       professionalTax: { type: Number, default: 200 },
       tdsRate: { type: Number, default: 0 },
       epfEnabled: { type: Boolean, default: true },
-      esicEnabled: { type: Boolean, default: false }
+      esicEnabled: { type: Boolean }
     }
   },
   {
@@ -248,6 +249,7 @@ const SalonStaffSchema = new Schema<ISalonStaff>(
 
 SalonStaffSchema.index({ tenantId: 1, role: 1, isActive: 1 });
 SalonStaffSchema.index({ tenantId: 1, phone: 1 });
+SalonStaffSchema.plugin(tenantQueryPlugin);
 
 const SalonStaff =
   mongoose.models.SalonStaff ||

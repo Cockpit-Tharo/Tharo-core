@@ -116,10 +116,12 @@ function getErrorMessage(err: unknown, fallback: string): string {
 function computeBusyHoursForStylistDate(
   appointments: SalonAppointment[],
   stylistName: string,
-  targetDate: string
+  targetDate: string,
+  serviceDurationMinutes = 45
 ): Set<number> {
   const busy = new Set<number>();
   if (!stylistName || !targetDate) return busy;
+  const durationSpan = Math.max(15, Number(serviceDurationMinutes) || 45);
 
   for (const appt of appointments) {
     if (appt.status === 'cancelled' || appt.status === 'no_show') continue;
@@ -133,7 +135,7 @@ function computeBusyHoursForStylistDate(
     const apptEndMin = apptStartMin + (appt.durationMinutes || 45);
     for (const hour of OPERATING_HOURS) {
       const slotStartMin = hour * 60;
-      const slotEndMin = slotStartMin + 60;
+      const slotEndMin = slotStartMin + durationSpan;
       if (slotStartMin < apptEndMin && slotEndMin > apptStartMin) {
         busy.add(hour);
       }
@@ -331,7 +333,10 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
   onBack
 }) => {
   void isDarkMode;
-  const [services, setServices] = useState<SalonService[]>(INITIAL_DEMO_SERVICES);
+  const isDemoTenant = tenant?.slug === 'tharo-demo';
+  const [services, setServices] = useState<SalonService[]>(() =>
+    tenant?.slug === 'tharo-demo' ? INITIAL_DEMO_SERVICES : []
+  );
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [debouncedSearchQuery, setDebouncedSearchQuery] = useState<string>('');
@@ -379,8 +384,10 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
     anchorRect: DOMRect | null;
   } | null>(null);
   const [isDeletingService, setIsDeletingService] = useState<boolean>(false);
-  const [liveStylists, setLiveStylists] = useState<Array<{ id: string; name: string; specialty: string; status?: string }>>(
-    SALON_STYLISTS.map(s => ({ id: s.id, name: s.name, specialty: s.specialty, status: s.status }))
+  const [liveStylists, setLiveStylists] = useState<Array<{ id: string; name: string; specialty: string; status?: string }>>(() =>
+    tenant?.slug === 'tharo-demo'
+      ? SALON_STYLISTS.map(s => ({ id: s.id, name: s.name, specialty: s.specialty, status: s.status }))
+      : []
   );
   const [clientsCatalog, setClientsCatalog] = useState<SalonClient[]>([]);
   const [toastMessage, setToastMessage] = useState<{
@@ -391,15 +398,15 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
   } | null>(null);
 
   const [appointments, setAppointments] = useState<SalonAppointment[]>(() => {
-    return getDemoAppointments();
+    return tenant?.slug === 'tharo-demo' ? getDemoAppointments() : [];
   });
 
   const [directBookForm, setDirectBookForm] = useState(() => ({
     clientId: '',
     clientName: '',
     clientPhone: '+91 ',
-    stylistName: SALON_STYLISTS[0]?.name || 'Rahul M.',
-    stylistId: SALON_STYLISTS[0]?.id || 'Rahul M.',
+    stylistName: tenant?.slug === 'tharo-demo' ? SALON_STYLISTS[0]?.name || '' : '',
+    stylistId: tenant?.slug === 'tharo-demo' ? SALON_STYLISTS[0]?.id || '' : '',
     chairNumber: 'Floor Chair',
     date: toLocalIsoDateString(),
     timeStr: '10:00',
@@ -459,26 +466,30 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
     setIsLoading(true);
     try {
       const res = await apiClient<{ services: SalonService[] }>('/api/salon/services');
-      if (res && res.services && res.services.length > 0) {
-        setServices(res.services);
+      if (res && Array.isArray(res.services)) {
+        if (res.services.length > 0 || !isDemoTenant) {
+          setServices(res.services);
+        }
       }
     } catch {
-      // Fallback gracefully to demo services
+      if (!isDemoTenant) setServices([]);
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [isDemoTenant]);
 
   const fetchAppointments = useCallback(async () => {
     try {
       const res = await apiClient<{ appointments: SalonAppointment[] }>('/api/salon/appointments');
-      if (res && res.appointments && res.appointments.length > 0) {
-        setAppointments(res.appointments);
+      if (res && Array.isArray(res.appointments)) {
+        if (res.appointments.length > 0 || !isDemoTenant) {
+          setAppointments(res.appointments);
+        }
       }
     } catch {
-      // Keep demo appointments
+      if (!isDemoTenant) setAppointments([]);
     }
-  }, []);
+  }, [isDemoTenant]);
 
   const fetchClientsCatalog = useCallback(async () => {
     try {
@@ -518,10 +529,16 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
     };
   }, [fetchServices, fetchAppointments, fetchLiveStylists, fetchClientsCatalog]);
 
-  // Pre-indexed busy hours set for Direct Booking slot grid (O(1) per hour)
+  // Pre-indexed busy hours set for Direct Booking slot grid checking full service duration
   const directBookBusyHours = useMemo(
-    () => computeBusyHoursForStylistDate(appointments, directBookForm.stylistName, directBookForm.date),
-    [appointments, directBookForm.stylistName, directBookForm.date]
+    () =>
+      computeBusyHoursForStylistDate(
+        appointments,
+        directBookForm.stylistName,
+        directBookForm.date,
+        selectedServiceForBooking?.durationMinutes || 45
+      ),
+    [appointments, directBookForm.stylistName, directBookForm.date, selectedServiceForBooking?.durationMinutes]
   );
 
   const sortedClientsCatalog = useMemo(
@@ -648,7 +665,12 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
     const resolvedStylistId = matchedStylist?.id || '';
 
     const todayLocal = toLocalIsoDateString();
-    const initialBusy = computeBusyHoursForStylistDate(appointments, resolvedStylistName, todayLocal);
+    const initialBusy = computeBusyHoursForStylistDate(
+      appointments,
+      resolvedStylistName,
+      todayLocal,
+      srv.durationMinutes || 45
+    );
     const defaultHour = !initialBusy.has(10)
       ? 10
       : OPERATING_HOURS.find((h) => !initialBusy.has(h)) ?? 10;

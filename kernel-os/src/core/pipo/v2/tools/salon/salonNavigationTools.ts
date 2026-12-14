@@ -14,7 +14,8 @@ const SALON_SUB_TAB_LABELS: Record<string, string> = {
   expenses: 'Operating Expenses',
   staff: 'Staff, Shifts & Commissions',
   payroll: 'Payroll & Payslips',
-  inventory: 'Retail & Backbar Inventory'
+  inventory: 'Retail & Backbar Inventory',
+  reviews: 'Google Reviews & Reputation'
 };
 
 const SALON_ALIAS_MAP: Record<string, string> = {
@@ -36,7 +37,11 @@ const SALON_ALIAS_MAP: Record<string, string> = {
   commissions: 'staff',
   salary: 'payroll',
   products: 'inventory',
-  stock: 'inventory'
+  stock: 'inventory',
+  google: 'reviews',
+  reputation: 'reviews',
+  ratings: 'reviews',
+  feedback: 'reviews'
 };
 
 export const salonNavigationTools: BrokerToolDefinition[] = [
@@ -50,7 +55,7 @@ export const salonNavigationTools: BrokerToolDefinition[] = [
     minRole: 'advisor',
     undoSupported: false,
     handbookHint:
-      '{ subTab: "dashboard"|"schedule"|"waitlist"|"clients"|"loyalty"|"forms"|"services"|"pos"|"invoices"|"expenses"|"staff"|"payroll"|"inventory", entityId?: string }',
+      '{ subTab: "dashboard"|"schedule"|"waitlist"|"clients"|"loyalty"|"forms"|"services"|"pos"|"invoices"|"expenses"|"staff"|"payroll"|"inventory"|"reviews", entityId?: string }',
     inputSchema: z.object({
       subTab: z.string().min(1),
       entityId: z.string().optional()

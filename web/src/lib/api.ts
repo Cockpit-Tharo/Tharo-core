@@ -1,6 +1,68 @@
+import { resolveVerticalFromHostname } from './verticalHostConfig';
+
 let cachedToken: string | null = null;
 let cachedTenantId: string | null = null;
 let inFlightRefreshPromise: Promise<string> | null = null;
+let verifiedSessionRole: string | null = null;
+let hasVerifiedSessionRole = false;
+let inFlightRolePromise: Promise<string> | null = null;
+
+function normalizeSessionRole(role: unknown): string | null {
+  if (typeof role !== 'string') return null;
+  const trimmed = role.trim().toUpperCase();
+  return trimmed || null;
+}
+
+/**
+ * Returns the server-verified user role held in memory (defaults to least-privilege VIEWER).
+ * Never trusts mutable localStorage['tharo_user_role'].
+ */
+export function getVerifiedUserRole(): string {
+  return verifiedSessionRole || 'VIEWER';
+}
+
+export function setVerifiedUserRole(role: unknown, fromServer = true): void {
+  const normalized = normalizeSessionRole(role);
+  const prev = verifiedSessionRole;
+  verifiedSessionRole = normalized;
+  if (fromServer && normalized) {
+    hasVerifiedSessionRole = true;
+  }
+  if (typeof window !== 'undefined' && prev !== verifiedSessionRole) {
+    const detail = { role: verifiedSessionRole || 'VIEWER' };
+    window.dispatchEvent(new CustomEvent('tharo:role_verified', { detail }));
+    window.dispatchEvent(new CustomEvent('tharo:auth_changed', { detail }));
+  }
+}
+
+export async function fetchVerifiedUserRole(force = false): Promise<string> {
+  if (!force && hasVerifiedSessionRole && verifiedSessionRole) {
+    return verifiedSessionRole;
+  }
+  if (!force && inFlightRolePromise) {
+    return inFlightRolePromise;
+  }
+  inFlightRolePromise = (async () => {
+    try {
+      const ws = await apiClient<{ user?: { role?: string } }>('/api/auth/workspaces');
+      const resolved = normalizeSessionRole(ws?.user?.role);
+      if (resolved) {
+        setVerifiedUserRole(resolved, true);
+        return resolved;
+      }
+    } catch {
+      // Fall back to least-privilege VIEWER if workspace session verification fails
+    }
+    if (!verifiedSessionRole) {
+      hasVerifiedSessionRole = true;
+      setVerifiedUserRole('VIEWER', true);
+    }
+    return getVerifiedUserRole();
+  })().finally(() => {
+    inFlightRolePromise = null;
+  });
+  return inFlightRolePromise;
+}
 
 const PUBLIC_UNAUTH_PREFIXES = [
   '/login',
@@ -20,6 +82,9 @@ export function getDirectApiBaseUrl(): string {
 export function clearStoredAuth(): void {
   cachedToken = null;
   cachedTenantId = null;
+  verifiedSessionRole = null;
+  hasVerifiedSessionRole = false;
+  inFlightRolePromise = null;
   if (typeof window !== 'undefined') {
     localStorage.removeItem('tharo_jwt_token');
     localStorage.removeItem('tharo_tenant_id');
@@ -27,6 +92,7 @@ export function clearStoredAuth(): void {
     localStorage.removeItem('tharo_user_id');
     localStorage.removeItem('tharo_user_email');
     localStorage.removeItem('tharo_user_name');
+    window.dispatchEvent(new CustomEvent('tharo:role_verified', { detail: { role: 'VIEWER' } }));
     window.dispatchEvent(new CustomEvent('tharo:auth_changed', { detail: { user: null } }));
   }
 }
@@ -49,7 +115,9 @@ export function storeAuthSession(params: {
     if (resolvedTenantId) {
       localStorage.setItem('tharo_tenant_id', String(resolvedTenantId));
     }
-    if (params.user?.role) localStorage.setItem('tharo_user_role', params.user.role);
+    if (params.user?.role) {
+      setVerifiedUserRole(params.user.role, true);
+    }
     if (params.user?.id || params.user?._id) {
       localStorage.setItem('tharo_user_id', String(params.user.id || params.user._id));
     }
@@ -157,6 +225,63 @@ export function getStoredTenantId(): string | null {
   return null;
 }
 
+export function classifyApiMutation(
+  method: string,
+  path: string
+): { actionType: string; targetName?: string } | null {
+  const m = method.toUpperCase();
+  if (m === 'GET' || m === 'HEAD' || m === 'OPTIONS') return null;
+
+  const normalized = path.split('?')[0].toLowerCase();
+  // Skip noisy background/chat/auth endpoints
+  if (
+    normalized.includes('/api/auth/') ||
+    normalized.includes('/api/dev/') ||
+    normalized.includes('/api/pipo/') ||
+    normalized.includes('/api/widgets/') ||
+    normalized.includes('/api/suggestions/')
+  ) {
+    return null;
+  }
+
+  if (normalized.startsWith('/api/salon/appointments')) {
+    return {
+      actionType: m === 'POST' ? 'salon_appointment_booked' : 'salon_appointment_updated',
+    };
+  }
+  if (normalized.startsWith('/api/salon/invoices')) {
+    return { actionType: 'salon_invoice_settled' };
+  }
+  if (normalized.startsWith('/api/salon/inventory/purchase-orders')) {
+    return {
+      actionType: normalized.includes('/receive') ? 'salon_po_received' : 'salon_po_created',
+    };
+  }
+  if (normalized.startsWith('/api/salon/payroll')) {
+    return { actionType: 'salon_payroll_updated' };
+  }
+  if (normalized.startsWith('/api/salon/forms')) {
+    return { actionType: 'salon_form_submitted' };
+  }
+  if (normalized.startsWith('/api/salon/services')) {
+    return { actionType: 'salon_service_saved' };
+  }
+  if (normalized.startsWith('/api/team/invites') && m === 'POST') {
+    return { actionType: 'team_invite_sent' };
+  }
+  if (normalized.startsWith('/api/channels') && (normalized.includes('embedded-signup') || normalized.includes('connect') || m === 'POST')) {
+    return { actionType: 'whatsapp_channel_linked' };
+  }
+  if (
+    (normalized.startsWith('/api/dental/') || normalized.startsWith('/api/real-estate/')) &&
+    (m === 'POST' || m === 'PUT' || m === 'PATCH')
+  ) {
+    return { actionType: 'vertical_record_saved' };
+  }
+  return null;
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function apiClient<T = any>(path: string, options: RequestInit = {}): Promise<T> {
   let token = await getAuthToken();
   const tenantId = getStoredTenantId();
@@ -166,8 +291,10 @@ export async function apiClient<T = any>(path: string, options: RequestInit = {}
   const buildHeaders = (authToken: string): Record<string, string> => {
     const activeVertical =
       typeof window !== 'undefined'
-        ? localStorage.getItem('tharo_active_vertical') || 'dental'
-        : 'dental';
+        ? localStorage.getItem('tharo_active_vertical') ||
+          resolveVerticalFromHostname(window.location.hostname) ||
+          ''
+        : '';
     const activeBranchId =
       typeof window !== 'undefined'
         ? localStorage.getItem('tharo_active_branch_id') || ''
@@ -184,7 +311,7 @@ export async function apiClient<T = any>(path: string, options: RequestInit = {}
     }
     return {
       ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
-      'x-active-vertical': activeVertical,
+      ...(activeVertical ? { 'x-active-vertical': activeVertical } : {}),
       ...(activeBranchId ? { 'x-branch-id': activeBranchId } : {}),
       ...(personaRole ? { 'x-persona-role': personaRole } : {}),
       ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
@@ -220,7 +347,7 @@ export async function apiClient<T = any>(path: string, options: RequestInit = {}
   }
 
   const contentType = res.headers.get('content-type') || '';
-  let data: any;
+  let data: unknown;
   if (contentType.includes('text/csv') || contentType.includes('text/plain')) {
     data = await res.text().catch(() => '');
   } else {
@@ -231,11 +358,12 @@ export async function apiClient<T = any>(path: string, options: RequestInit = {}
     if (res.status === 401) {
       redirectToLoginIfProtected();
     }
-    const isProxyOrServerDown = res.status === 500 && (!data || !data.error);
+    const dataObj = typeof data === 'object' && data !== null ? (data as Record<string, unknown>) : null;
+    const isProxyOrServerDown = res.status === 500 && (!dataObj || !dataObj.error);
     const fallbackMsg = isProxyOrServerDown
       ? 'Backend service is starting up or temporarily unreachable (HTTP 500). Please retry in a moment.'
       : `HTTP error ${res.status}`;
-    const rawError = typeof data === 'object' && data !== null ? (data.error ?? data.message) : data;
+    const rawError = dataObj ? (dataObj.error ?? dataObj.message) : data;
     let errorMsg = fallbackMsg;
     if (typeof rawError === 'string' && rawError.trim()) {
       errorMsg = rawError;
@@ -261,7 +389,66 @@ export async function apiClient<T = any>(path: string, options: RequestInit = {}
     if (typeof data === 'object' && data !== null && typeof (data as { code?: unknown }).code === 'string') {
       err.code = (data as { code: string }).code;
     }
+
+    // Dispatch sanitized mutation failure signal for smart page-friction guidance
+    const methodName = (options.method || 'GET').toUpperCase();
+    if (
+      typeof window !== 'undefined' &&
+      methodName !== 'GET' &&
+      methodName !== 'HEAD' &&
+      res.status >= 400 &&
+      res.status < 500 &&
+      res.status !== 401
+    ) {
+      try {
+        window.dispatchEvent(
+          new CustomEvent('tharo:mutation_error', {
+            detail: {
+              path: path.split('?')[0],
+              status: res.status,
+              message: errorMsg.slice(0, 180),
+              timestamp: Date.now(),
+            },
+          })
+        );
+      } catch {
+        // Non-blocking
+      }
+    }
+
     throw err;
+  }
+
+  // Classify non-CRM / vertical mutations automatically without touching vertical UI files
+  if (typeof window !== 'undefined') {
+    try {
+      const classified = classifyApiMutation(options.method || 'GET', path);
+      if (classified) {
+        window.dispatchEvent(
+          new CustomEvent('tharo:action_completed', {
+            detail: {
+              type: classified.actionType,
+              timestamp: Date.now(),
+              source: 'api_client',
+              detail: classified.targetName ? { targetName: classified.targetName } : undefined,
+            },
+          })
+        );
+      }
+    } catch {
+      // Non-blocking
+    }
+  }
+
+  if (
+    (!options.method || options.method.toUpperCase() === 'GET') &&
+    (path === '/api/auth/workspaces' || path.startsWith('/api/auth/workspaces?')) &&
+    typeof data === 'object' &&
+    data !== null &&
+    'user' in data
+  ) {
+    const wsUser = (data as { user?: { role?: unknown } }).user;
+    setVerifiedUserRole(wsUser?.role || 'VIEWER', true);
   }
 
   return data as T;

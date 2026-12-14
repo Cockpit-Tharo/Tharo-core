@@ -4,8 +4,18 @@ import SalonClient from '../../../../../models/salon/SalonClient';
 import SalonService from '../../../../../models/salon/SalonService';
 import SalonStaff from '../../../../../models/salon/SalonStaff';
 import SalonWaitlist from '../../../../../models/salon/SalonWaitlist';
-import { buildSalonFilter, normalizeSalonBranchId } from '../../../../salon/salonHelpers';
+import {
+  buildSalonFilter,
+  checkSalonDateClosure,
+  getOrCreateSalonSettings,
+  normalizeSalonBranchId,
+  resolveMongoTenantId
+} from '../../../../salon/salonHelpers';
 import { deductAppointmentBackbarConsumables } from '../../../../salon/salonInventoryRoutes';
+import { syncSalonClientToCustomer } from '../../../../salon/salonCustomerSyncService';
+import { invalidateSalonReportCache } from '../../../../salon/salonReportService';
+import { triggerWorkflowsForEvent } from '../../../../automation/workflowEngine';
+import { escapeRegex } from '../../../../real_estate/realEstateSecurity';
 import { BrokerToolDefinition } from '../../types';
 import {
   formatINR,
@@ -69,8 +79,8 @@ export const salonScheduleWaitlistTools: BrokerToolDefinition[] = [
         extra.scheduledTime = { $gte: w.start, $lte: w.end };
       }
       if (args.status) extra.status = String(args.status).toLowerCase();
-      if (args.stylistQuery) extra.stylistName = { $regex: String(args.stylistQuery).trim(), $options: 'i' };
-      if (args.clientQuery) extra.clientName = { $regex: String(args.clientQuery).trim(), $options: 'i' };
+      if (args.stylistQuery) extra.stylistName = { $regex: escapeRegex(String(args.stylistQuery).trim()), $options: 'i' };
+      if (args.clientQuery) extra.clientName = { $regex: escapeRegex(String(args.clientQuery).trim()), $options: 'i' };
 
       const filter = await buildSalonFilter(ctx.tenantId, { branchId: ctx.branchId, extra });
       const appts = await SalonAppointment.find(filter)
@@ -282,6 +292,26 @@ export const salonScheduleWaitlistTools: BrokerToolDefinition[] = [
       const stylistName = staffDoc?.name || args.stylistQuery || 'Floor Stylist';
       const chairNumber = staffDoc?.chairNumber || 'Station 1';
 
+      // Holiday / weekly off closure check
+      const salonSettings = await getOrCreateSalonSettings(ctx.tenantId, ctx.branchId);
+      const closure = checkSalonDateClosure({
+        holidays: salonSettings.holidays,
+        weeklyOffDays: salonSettings.weeklyOffDays,
+        holidayWorkOverrides: salonSettings.holidayWorkOverrides,
+        startDt: scheduledAt,
+        endDt: endTime,
+      });
+      if (closure.closed) {
+        return {
+          resolvedArgs: args,
+          previewFields: [],
+          preFlightWarnings: [],
+          missingInfoPrompt: `${closure.error || 'The salon is closed at this date/time.'} Please pick an open slot.`,
+          missingFields: ['dateText'],
+          quickReplies: ['Tomorrow 11:00 AM', 'Tomorrow 4:00 PM', 'No, cancel'],
+        };
+      }
+
       // Conflict check for stylist at overlapping time
       if (stylistName) {
         const overlap = await SalonAppointment.findOne(
@@ -301,6 +331,35 @@ export const salonScheduleWaitlistTools: BrokerToolDefinition[] = [
           preFlightWarnings.push(
             `${stylistName} already has ${(overlap as any).clientName} (${(overlap as any).serviceName}) overlapping this slot.`
           );
+        }
+      }
+
+      // Conflict check for same client across stylists
+      if (clientId || clientPhone) {
+        const cleanDigits = String(clientPhone || '').replace(/\D/g, '');
+        const tail10 = cleanDigits.length >= 10 ? cleanDigits.slice(-10) : cleanDigits;
+        const clientOr: any[] = [];
+        if (clientId) clientOr.push({ clientId: String(clientId) });
+        if (clientPhone) clientOr.push({ clientPhone });
+        if (tail10 && tail10.length >= 8) clientOr.push({ clientPhone: { $regex: `${escapeRegex(tail10)}$` } });
+        if (clientOr.length > 0) {
+          const clientOverlap = await SalonAppointment.findOne(
+            await buildSalonFilter(ctx.tenantId, {
+              extra: {
+                status: { $nin: ['cancelled', 'no_show', 'completed'] },
+                scheduledTime: { $lt: endTime },
+                endTime: { $gt: scheduledAt },
+                $or: clientOr,
+              }
+            })
+          )
+            .select('stylistName serviceName scheduledTime')
+            .lean();
+          if (clientOverlap) {
+            preFlightWarnings.push(
+              `${clientName} already has an overlapping appointment (${(clientOverlap as any).serviceName} with ${(clientOverlap as any).stylistName}).`
+            );
+          }
         }
       }
 
@@ -368,6 +427,50 @@ export const salonScheduleWaitlistTools: BrokerToolDefinition[] = [
 
       const scheduledTime = new Date(args.scheduledIso);
       const endTime = new Date(args.endIso);
+
+      // Runtime holiday closure & conflict enforcement
+      const salonSettings = await getOrCreateSalonSettings(ctx.tenantId, branchId);
+      const closure = checkSalonDateClosure({
+        holidays: salonSettings.holidays,
+        weeklyOffDays: salonSettings.weeklyOffDays,
+        holidayWorkOverrides: salonSettings.holidayWorkOverrides,
+        startDt: scheduledTime,
+        endDt: endTime,
+      });
+      if (closure.closed) {
+        return {
+          success: false,
+          summary: closure.error || 'Salon is closed during the selected date or hours.',
+        };
+      }
+
+      const clientDigits = String(clientPhone).replace(/\D/g, '');
+      const tail10 = clientDigits.length >= 10 ? clientDigits.slice(-10) : clientDigits;
+      const clientConflict = await SalonAppointment.findOne(
+        await buildSalonFilter(ctx.tenantId, {
+          extra: {
+            status: { $nin: ['cancelled', 'no_show', 'completed'] },
+            scheduledTime: { $lt: endTime },
+            endTime: { $gt: scheduledTime },
+            $or: [
+              ...(clientDoc?._id ? [{ clientId: String(clientDoc._id) }] : []),
+              { clientPhone },
+              ...(tail10 ? [{ clientPhone: { $regex: `${escapeRegex(tail10)}$` } }] : []),
+            ],
+          }
+        })
+      ).lean();
+      if (clientConflict) {
+        return {
+          success: false,
+          summary: `${clientName} already has an overlapping booking during that slot.`,
+        };
+      }
+
+      if (clientDoc) {
+        await syncSalonClientToCustomer(clientDoc, { branchId }).catch(() => null);
+      }
+
       const appt = await SalonAppointment.create({
         tenantId: ctx.tenantId,
         branchId,
@@ -472,23 +575,99 @@ export const salonScheduleWaitlistTools: BrokerToolDefinition[] = [
         status: existing.status,
         checkedInAt: existing.checkedInAt,
         chairStartedAt: existing.chairStartedAt,
-        completedAt: existing.completedAt
+        completedAt: existing.completedAt,
+        completionProcessed: (existing as any).completionProcessed,
+        crmRecordedByAppointment: (existing as any).crmRecordedByAppointment,
       };
       const prevStatus = existing.status;
       existing.status = args.status;
       if (args.status === 'checked_in' && !existing.checkedInAt) existing.checkedInAt = new Date();
       if (args.status === 'in_chair' && !existing.chairStartedAt) existing.chairStartedAt = new Date();
       if (args.status === 'completed' && !existing.completedAt) existing.completedAt = new Date();
+
+      const extraUndoOps: Array<{
+        operation: 'DELETE' | 'RESTORE';
+        modelName: string;
+        documentId: string;
+        beforeSnapshot?: Record<string, any> | null;
+      }> = [];
+
+      const effectiveBranch = existing.branchId || normalizeSalonBranchId(ctx.branchId);
+      const shouldProcessCompletion = args.status === 'completed' && prevStatus !== 'completed' && !(existing as any).completionProcessed;
+      if (shouldProcessCompletion) {
+        (existing as any).completionProcessed = true;
+      }
+
+      if (args.status === 'completed' && prevStatus !== 'completed' && !(existing as any).crmRecordedByAppointment) {
+        const cleanPhone = normalizeIndianPhone(existing.clientPhone || '');
+        const clientFilter = existing.clientId
+          ? await buildSalonFilter(ctx.tenantId, { extra: { _id: existing.clientId } })
+          : await buildSalonFilter(ctx.tenantId, { extra: { phone: cleanPhone } });
+        const clientDoc = await SalonClient.findOne(clientFilter);
+        if (clientDoc) {
+          extraUndoOps.push({
+            operation: 'RESTORE',
+            modelName: 'SalonClient',
+            documentId: String(clientDoc._id),
+            beforeSnapshot: {
+              totalVisits: clientDoc.totalVisits,
+              totalSpent: clientDoc.totalSpent,
+              loyaltyPoints: clientDoc.loyaltyPoints,
+              lastVisit: clientDoc.lastVisit,
+              treatmentHistory: Array.isArray(clientDoc.treatmentHistory) ? clientDoc.treatmentHistory : [],
+            },
+          });
+          const svcPrice = Number(existing.price || 0);
+          clientDoc.totalVisits = Number(clientDoc.totalVisits || 0) + 1;
+          clientDoc.totalSpent = Number(clientDoc.totalSpent || 0) + svcPrice;
+          clientDoc.loyaltyPoints = Number(clientDoc.loyaltyPoints || 0) + Math.floor(svcPrice / 100);
+          clientDoc.lastVisit = new Date();
+          clientDoc.treatmentHistory = clientDoc.treatmentHistory || [];
+          clientDoc.treatmentHistory.unshift({
+            date: new Date(),
+            serviceName: existing.serviceName,
+            stylistName: existing.stylistName,
+            price: svcPrice,
+            notes: existing.notes || 'Completed via Pipo AI',
+          });
+          await clientDoc.save();
+          await syncSalonClientToCustomer(clientDoc, { branchId: effectiveBranch }).catch(() => null);
+          (existing as any).crmRecordedByAppointment = true;
+        }
+      }
+
       await existing.save();
 
       if (args.status === 'completed' && prevStatus !== 'completed') {
         await deductAppointmentBackbarConsumables({
           tenantId: ctx.tenantId,
-          branchId: existing.branchId || normalizeSalonBranchId(ctx.branchId),
+          branchId: effectiveBranch,
           appointment: existing,
           performedBy: 'Pipo AI',
         }).catch(() => {});
+
+        const { mongoTenantId } = await resolveMongoTenantId(ctx.tenantId);
+        if (mongoTenantId) {
+          const cleanPhone = normalizeIndianPhone(existing.clientPhone || '');
+          const customer = cleanPhone
+            ? await (await import('../../../../messaging/Customer')).default
+                .findOne({ tenantId: mongoTenantId, phone: cleanPhone })
+                .catch(() => null)
+            : null;
+          if (customer) {
+            await triggerWorkflowsForEvent(mongoTenantId, 'appointment_completed', customer, {
+              vertical: 'salon',
+              appointmentId: String(existing._id),
+              serviceName: existing.serviceName,
+              stylistName: existing.stylistName,
+              price: Number(existing.price || 0),
+              branchId: effectiveBranch,
+            }).catch(() => {});
+          }
+        }
       }
+
+      invalidateSalonReportCache(ctx.tenantId);
 
       return {
         success: true,
@@ -501,7 +680,8 @@ export const salonScheduleWaitlistTools: BrokerToolDefinition[] = [
           operation: 'RESTORE',
           modelName: 'SalonAppointment',
           documentId: String(existing._id),
-          beforeSnapshot
+          beforeSnapshot,
+          extraOps: extraUndoOps.length > 0 ? extraUndoOps : undefined,
         }
       };
     }

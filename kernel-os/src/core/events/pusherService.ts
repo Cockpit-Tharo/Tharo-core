@@ -1,5 +1,6 @@
 import Pusher from 'pusher';
 import { emitTenantEvent } from './realtimeEventHub';
+import { invalidateSuggestionsTelemetryCache } from '../suggestions/suggestionsCache';
 import { dispatchOutboundWebhooksForEvent, SUBSCRIBABLE_WEBHOOK_EVENTS } from '../webhook/outboundWebhookService';
 
 const ALLOWED_OUTBOUND_WEBHOOK_EVENTS = new Set<string>(SUBSCRIBABLE_WEBHOOK_EVENTS);
@@ -84,6 +85,9 @@ function getPusherInstance(): Pusher | null {
  * when PUSHER_ENABLED=true).
  */
 export async function broadcastRealtimeEvent(tenantId: string, eventName: string, data: any) {
+  if (eventName !== 'presence:viewing') {
+    invalidateSuggestionsTelemetryCache(tenantId);
+  }
   // Always fan out immediately to local SSE subscribers (works zero-config locally & in single-node prod)
   emitTenantEvent(tenantId, eventName, data);
 

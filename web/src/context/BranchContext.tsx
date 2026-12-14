@@ -60,10 +60,10 @@ export interface DemoPersona {
 export const DEMO_PERSONAS: DemoPersona[] = [
   {
     id: 'super_admin',
-    name: 'Dr. Aryan Mehta',
+    name: 'Workspace Admin',
     role: 'Super Admin',
-    designation: 'Chief Medical & Managing Director',
-    avatarInitials: 'AM',
+    designation: 'Operations & Managing Director',
+    avatarInitials: 'WA',
     description: 'Full unconstrained system authority across legal entities & financial controls.'
   },
   {
@@ -106,6 +106,14 @@ export interface BranchContextType {
   setLanguage: (lang: AppLanguage) => void;
   selectedPersona: DemoPersona;
   setSelectedPersona: (persona: DemoPersona) => void;
+  authUserProfile: {
+    id?: string;
+    name?: string;
+    email?: string;
+    role?: string;
+    avatarUrl?: string;
+    assignedBranchId?: string | null;
+  } | null;
 
   // Multi-Branch Management
   branches: DentalBranch[];
@@ -411,6 +419,7 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
     name?: string;
     email?: string;
     role?: string;
+    avatarUrl?: string;
     assignedBranchId?: string | null;
   } | null>(null);
   const [vastuEnabledByOs, setVastuEnabledByOs] = useState<{
@@ -795,17 +804,18 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
     } catch {}
   }, []);
 
-  // Fetch branches from backend API if active vertical is dental
+  // Fetch branches from backend API if active vertical is dental or salon
   const refreshBranches = useCallback(async () => {
     const requestedVertical = activeVerticalRef.current;
-    if (requestedVertical !== 'dental') {
+    if (requestedVertical !== 'dental' && requestedVertical !== 'salon') {
       return;
     }
     setIsLoadingBranches(true);
     try {
-      const res = await apiClient('/api/dental/branches');
-      // Prevent stale async /api/dental/branches response from overwriting broker_os/salon/developer_os branches after mount switch
-      if (activeVerticalRef.current !== 'dental') {
+      const endpoint = requestedVertical === 'salon' ? '/api/salon/branches' : '/api/dental/branches';
+      const res = await apiClient(endpoint);
+      // Prevent stale async branch response from overwriting another OS after mount switch
+      if (activeVerticalRef.current !== requestedVertical) {
         return;
       }
       if (res && res.branches && Array.isArray(res.branches)) {
@@ -823,29 +833,74 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
         }
 
         setSelectedBranchId((prevId) => {
-          const exists = res.branches.some((b: any) => (b.id || b.branchId) === prevId);
+          const exists = res.branches.some((b: DentalBranch) => (b.id || b.branchId) === prevId);
           if (exists) return prevId;
-          const primary = res.branches.find((b: any) => b.isPrimary) || res.branches[0];
-          const newId = primary?.id || primary?.branchId || 'branch_calicut';
+          const primary = res.branches.find((b: DentalBranch) => b.isPrimary) || res.branches[0];
+          const newId =
+            primary?.id ||
+            primary?.branchId ||
+            (requestedVertical === 'salon' ? 'main' : 'branch_calicut');
           try {
             localStorage.setItem('tharo_active_branch_id', newId);
           } catch {}
           return newId;
         });
       }
-    } catch (err) {
-      console.warn('[BranchContext] Falling back to local branch state:', err);
+    } catch (err: unknown) {
+      const apiErr = err as { status?: number };
+      if (!(requestedVertical === 'salon' && apiErr?.status === 404)) {
+        console.warn('[BranchContext] Falling back to local branch state:', err);
+      }
     } finally {
       setIsLoadingBranches(false);
     }
-  }, [demoPlan, activeVertical, persistBranches]);
+  }, [demoPlan, persistBranches]);
 
-  // Fetch staff from backend API if active vertical is dental
+  // Fetch staff from backend API if active vertical is dental or salon
   const refreshStaff = useCallback(async () => {
-    if (activeVerticalRef.current !== 'dental') {
+    const requestedVertical = activeVerticalRef.current;
+    if (requestedVertical !== 'dental' && requestedVertical !== 'salon') {
       return;
     }
     try {
+      if (requestedVertical === 'salon') {
+        const res = await apiClient<{ staff?: Array<Record<string, unknown>> }>('/api/salon/staff');
+        if (activeVerticalRef.current !== 'salon') {
+          return;
+        }
+        if (res && Array.isArray(res.staff)) {
+          const mappedStaff: DentalStaff[] = res.staff.map((st: Record<string, unknown>) => {
+            const rawRole = String(st.role || 'Stylist');
+            const duty =
+              st.status === 'off_duty' || st.status === 'break' || st.dutyStatus === 'offline'
+                ? 'offline'
+                : 'online';
+            return {
+              id: String(st._id || st.id || ''),
+              staffId: String(st.employeeCode || st.staffId || st._id || ''),
+              name: String(st.name || ''),
+              email: String(st.email || ''),
+              mobile: String(st.phone || st.mobile || ''),
+              employeeId: String(st.employeeCode || ''),
+              roleId: /admin|owner|director/i.test(rawRole) ? 'role_super_admin' : 'role_salon_staff',
+              roleName: rawRole,
+              branchId: String(st.branchId || 'main'),
+              branchName: String(st.branchName || 'Main Salon'),
+              designation: String(st.chairNumber || rawRole),
+              accountStatus: st.isActive === false ? 'Deactivated' : 'Active',
+              invitationStatus: 'Accepted',
+              accountAccess: st.isActive !== false,
+              dutyStatus: duty,
+              permissions: (st.permissions as DentalStaff['permissions']) || {},
+              additionalPrivileges: [],
+            };
+          });
+          setStaff(mappedStaff);
+          persistStaff(mappedStaff);
+        }
+        return;
+      }
+
       const res = await apiClient('/api/dental/staff');
       if (activeVerticalRef.current !== 'dental') {
         return;
@@ -857,7 +912,7 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
     } catch (err) {
       console.warn('[BranchContext] Falling back to local staff state:', err);
     }
-  }, [activeVertical, persistStaff]);
+  }, [persistStaff]);
 
   // Fetch roles from backend MongoDB API across all 4 OS verticals
   const refreshRoles = useCallback(async () => {
@@ -917,6 +972,7 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
             displayName?: string;
             email?: string;
             role?: string;
+            avatarUrl?: string;
             assignedBranchId?: string | null;
           };
         }>('/api/agents/me');
@@ -939,6 +995,7 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
           name: res.user.displayName || res.user.name,
           email: res.user.email,
           role: res.user.role,
+          avatarUrl: res.user.avatarUrl,
           assignedBranchId: res.user.assignedBranchId || null,
         });
       } catch {
@@ -1139,6 +1196,14 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
             method: 'PATCH',
             body: JSON.stringify({ dutyStatus: newStatus })
           });
+        } else if (activeVertical === 'salon') {
+          await apiClient('/api/salon/staff/status', {
+            method: 'PATCH',
+            body: JSON.stringify({
+              staffId,
+              status: newStatus === 'offline' ? 'off_duty' : 'available',
+            })
+          });
         }
       } catch (err) {
         console.warn('[BranchContext] Could not sync doctor duty status to backend:', err);
@@ -1203,8 +1268,9 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
       }
 
       try {
-        if (activeVertical === 'dental') {
-          const res = await apiClient('/api/dental/branches', {
+        if (activeVertical === 'dental' || activeVertical === 'salon') {
+          const endpoint = activeVertical === 'salon' ? '/api/salon/branches' : '/api/dental/branches';
+          const res = await apiClient(endpoint, {
             method: 'POST',
             body: JSON.stringify(data)
           });
@@ -1213,12 +1279,17 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
             return { success: true, branch: res.branch };
           }
         }
-      } catch (err: any) {
-        if (typeof err?.status === 'number' || activeVertical === 'dental') {
+      } catch (err: unknown) {
+        const apiErr = err as { status?: number; message?: string; data?: { upgradeRequired?: boolean } };
+        if (
+          activeVertical === 'dental' ||
+          (activeVertical === 'salon' && apiErr?.status !== 404) ||
+          (activeVertical !== 'salon' && typeof apiErr?.status === 'number')
+        ) {
           return {
             success: false,
-            error: err?.message || 'Failed to create branch.',
-            upgradeRequired: Boolean(err?.data?.upgradeRequired || err?.status === 403)
+            error: apiErr?.message || 'Failed to create branch.',
+            upgradeRequired: Boolean(apiErr?.data?.upgradeRequired || apiErr?.status === 403)
           };
         }
       }
@@ -1261,8 +1332,12 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
   const updateBranch = useCallback(
     async (branchId: string, data: Partial<DentalBranch>): Promise<{ success: boolean; branch?: DentalBranch; error?: string }> => {
       try {
-        if (activeVertical === 'dental') {
-          const res = await apiClient(`/api/dental/branches/${branchId}`, {
+        if (activeVertical === 'dental' || activeVertical === 'salon') {
+          const endpoint =
+            activeVertical === 'salon'
+              ? `/api/salon/branches/${encodeURIComponent(branchId)}`
+              : `/api/dental/branches/${encodeURIComponent(branchId)}`;
+          const res = await apiClient(endpoint, {
             method: 'PUT',
             body: JSON.stringify(data)
           });
@@ -1271,9 +1346,14 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
             return { success: true, branch: res.branch };
           }
         }
-      } catch (err: any) {
-        if (typeof err?.status === 'number' || activeVertical === 'dental') {
-          return { success: false, error: err?.message || 'Failed to update branch.' };
+      } catch (err: unknown) {
+        const apiErr = err as { status?: number; message?: string };
+        if (
+          activeVertical === 'dental' ||
+          (activeVertical === 'salon' && apiErr?.status !== 404) ||
+          (activeVertical !== 'salon' && typeof apiErr?.status === 'number')
+        ) {
+          return { success: false, error: apiErr?.message || 'Failed to update branch.' };
         }
       }
 
@@ -1296,14 +1376,23 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
       }
 
       try {
-        if (activeVertical === 'dental') {
-          await apiClient(`/api/dental/branches/${branchId}`, { method: 'DELETE' });
+        if (activeVertical === 'dental' || activeVertical === 'salon') {
+          const endpoint =
+            activeVertical === 'salon'
+              ? `/api/salon/branches/${encodeURIComponent(branchId)}`
+              : `/api/dental/branches/${encodeURIComponent(branchId)}`;
+          await apiClient(endpoint, { method: 'DELETE' });
           await refreshBranches();
           return { success: true };
         }
-      } catch (err: any) {
-        if (typeof err?.status === 'number' || activeVertical === 'dental') {
-          return { success: false, error: err?.message || 'Failed to archive branch.' };
+      } catch (err: unknown) {
+        const apiErr = err as { status?: number; message?: string };
+        if (
+          activeVertical === 'dental' ||
+          (activeVertical === 'salon' && apiErr?.status !== 404) ||
+          (activeVertical !== 'salon' && typeof apiErr?.status === 'number')
+        ) {
+          return { success: false, error: apiErr?.message || 'Failed to archive branch.' };
         }
       }
 
@@ -1320,6 +1409,25 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
   // Staff CRUD Operations
   const createStaff = useCallback(async (data: Partial<DentalStaff>) => {
     try {
+      if (activeVertical === 'salon') {
+        const res = await apiClient<{ success?: boolean; staff?: DentalStaff }>('/api/salon/staff', {
+          method: 'POST',
+          body: JSON.stringify({
+            name: data.name,
+            phone: data.mobile || '',
+            email: data.email || undefined,
+            role: data.roleName || data.designation || 'Stylist',
+            employeeCode: data.employeeId || undefined,
+            chairNumber: data.designation || undefined,
+            isActive: data.accountStatus !== 'Deactivated' && data.accountStatus !== 'Suspended',
+          })
+        });
+        if (res?.staff) {
+          await refreshStaff();
+          return { success: true, staff: res.staff };
+        }
+        return { success: false, error: 'Failed to create staff member.' };
+      }
       if (activeVertical === 'dental') {
         const res = await apiClient('/api/dental/staff', {
           method: 'POST',
@@ -1330,9 +1438,10 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
           return { success: true, staff: res.staff };
         }
       }
-    } catch (err: any) {
-      if (typeof err?.status === 'number' || activeVertical === 'dental') {
-        return { success: false, error: err?.message || 'Failed to create staff member.' };
+    } catch (err: unknown) {
+      const apiErr = err as { status?: number; message?: string };
+      if (typeof apiErr?.status === 'number' || activeVertical === 'dental' || activeVertical === 'salon') {
+        return { success: false, error: apiErr?.message || 'Failed to create staff member.' };
       }
     }
 
@@ -1364,6 +1473,30 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
 
   const updateStaff = useCallback(async (id: string, data: Partial<DentalStaff>) => {
     try {
+      if (activeVertical === 'salon') {
+        const res = await apiClient<{ success?: boolean; staff?: DentalStaff }>(
+          `/api/salon/staff/${encodeURIComponent(id)}`,
+          {
+            method: 'PUT',
+            body: JSON.stringify({
+              ...(data.name !== undefined ? { name: data.name } : {}),
+              ...(data.mobile !== undefined ? { phone: data.mobile } : {}),
+              ...(data.email !== undefined ? { email: data.email } : {}),
+              ...(data.roleName !== undefined ? { role: data.roleName } : {}),
+              ...(data.designation !== undefined ? { chairNumber: data.designation } : {}),
+              ...(data.employeeId !== undefined ? { employeeCode: data.employeeId } : {}),
+              ...(data.accountStatus !== undefined
+                ? { isActive: data.accountStatus !== 'Deactivated' && data.accountStatus !== 'Suspended' }
+                : {}),
+            })
+          }
+        );
+        if (res?.staff) {
+          await refreshStaff();
+          return { success: true, staff: res.staff };
+        }
+        return { success: false, error: 'Failed to update staff member.' };
+      }
       if (activeVertical === 'dental') {
         const res = await apiClient(`/api/dental/staff/${id}`, {
           method: 'PUT',
@@ -1374,9 +1507,10 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
           return { success: true, staff: res.staff };
         }
       }
-    } catch (err: any) {
-      if (typeof err?.status === 'number' || activeVertical === 'dental') {
-        return { success: false, error: err?.message || 'Failed to update staff member.' };
+    } catch (err: unknown) {
+      const apiErr = err as { status?: number; message?: string };
+      if (typeof apiErr?.status === 'number' || activeVertical === 'dental' || activeVertical === 'salon') {
+        return { success: false, error: apiErr?.message || 'Failed to update staff member.' };
       }
     }
 
@@ -1390,14 +1524,20 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
 
   const deleteStaff = useCallback(async (id: string) => {
     try {
+      if (activeVertical === 'salon') {
+        await apiClient(`/api/salon/staff/${encodeURIComponent(id)}`, { method: 'DELETE' });
+        await refreshStaff();
+        return { success: true };
+      }
       if (activeVertical === 'dental') {
         await apiClient(`/api/dental/staff/${id}`, { method: 'DELETE' });
         await refreshStaff();
         return { success: true };
       }
-    } catch (err: any) {
-      if (typeof err?.status === 'number' || activeVertical === 'dental') {
-        return { success: false, error: err?.message || 'Failed to remove staff member.' };
+    } catch (err: unknown) {
+      const apiErr = err as { status?: number; message?: string };
+      if (typeof apiErr?.status === 'number' || activeVertical === 'dental' || activeVertical === 'salon') {
+        return { success: false, error: apiErr?.message || 'Failed to remove staff member.' };
       }
     }
 
@@ -1410,46 +1550,77 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
   }, [refreshStaff, activeVertical, persistStaff]);
 
   const inviteStaff = useCallback(async (data: any) => {
+    const mapRoleToTeamInviteRole = (roleId?: string, roleName?: string): string => {
+      const id = String(roleId || '').toLowerCase();
+      const name = String(roleName || '').toLowerCase();
+      if (id === 'role_super_admin' || name.includes('super admin') || name === 'owner') return 'super_admin';
+      if (name.includes('event') || name.includes('host') || name.includes('planner')) return 'event_host';
+      if (name.includes('sales') || name.includes('rep') || name.includes('broker') || name.includes('advisor')) return 'sales_rep';
+      if (id.includes('manager') || name.includes('manager') || name.includes('director')) return 'manager';
+      if (id.includes('viewer') || name.includes('viewer') || name.includes('read')) return 'viewer';
+      return 'agent';
+    };
+
     try {
+      const teamRes = await apiClient<{
+        success?: boolean;
+        invite?: { id?: string; email?: string; role?: string };
+        inviteUrl?: string;
+      }>('/api/team/invites', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: data?.name,
+          email: data?.email,
+          role: mapRoleToTeamInviteRole(data?.roleId, data?.roleName),
+          branchId: data?.branchId && data.branchId !== 'all' ? data.branchId : undefined,
+          subEntityId: data?.subEntityId || undefined,
+        }),
+      });
+
+      let createdStaff: DentalStaff | null = null;
       if (activeVertical === 'dental') {
-        const res = await apiClient('/api/dental/staff/invite', {
-          method: 'POST',
-          body: JSON.stringify(data)
-        });
-        if (res?.staff) {
-          await refreshStaff();
-          return { success: true, inviteUrl: res.inviteUrl, staff: res.staff };
+        try {
+          const dentalRes = await apiClient('/api/dental/staff/invite', {
+            method: 'POST',
+            body: JSON.stringify(data),
+          });
+          if (dentalRes?.staff) {
+            createdStaff = dentalRes.staff;
+            await refreshStaff();
+          }
+        } catch {
+          // Non-fatal: real Membership Invite is already created on /api/team/invites
         }
       }
-    } catch (err: any) {
-      if (typeof err?.status === 'number' || activeVertical === 'dental') {
-        return { success: false, error: err?.message || 'Failed to invite staff member.' };
-      }
-    }
 
-    const inviteUrl = `${typeof window !== 'undefined' ? window.location.origin : ''}/accept-invite?token=inv_${Date.now().toString(36)}`;
-    const newStaff: DentalStaff = {
-      id: `stf_${Date.now()}`,
-      staffId: `STF-${String(staff.length + 1).padStart(3, '0')}`,
-      name: data.name,
-      email: data.email,
-      mobile: data.mobile || '',
-      roleId: data.roleId || 'role_super_admin',
-      roleName: data.roleName || 'Super Admin',
-      branchId: data.branchId || 'all',
-      branchName: data.branchName || 'All Branches',
-      accountStatus: 'Pending Invitation',
-      invitationStatus: 'Pending',
-      inviteToken: inviteUrl,
-      accountAccess: true,
-      additionalPrivileges: data.additionalPrivileges || []
-    };
-    setStaff((prev) => {
-      const updated = [...prev, newStaff];
-      persistStaff(updated);
-      return updated;
-    });
-    return { success: true, inviteUrl, staff: newStaff };
+      if (!createdStaff) {
+        createdStaff = {
+          id: teamRes?.invite?.id || `stf_${Date.now()}`,
+          staffId: `STF-${String(staff.length + 1).padStart(3, '0')}`,
+          name: data.name,
+          email: data.email,
+          mobile: data.mobile || '',
+          roleId: data.roleId || 'role_super_admin',
+          roleName: data.roleName || teamRes?.invite?.role || 'Member',
+          branchId: data.branchId || 'all',
+          branchName: data.branchName || 'All Branches',
+          accountStatus: 'Pending Invitation',
+          invitationStatus: 'Pending',
+          inviteToken: teamRes?.inviteUrl || '',
+          accountAccess: true,
+          additionalPrivileges: data.additionalPrivileges || [],
+        };
+        setStaff((prev) => {
+          const updated = [...prev, createdStaff as DentalStaff];
+          persistStaff(updated);
+          return updated;
+        });
+      }
+
+      return { success: true, inviteUrl: teamRes?.inviteUrl, staff: createdStaff };
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Failed to invite staff member.' };
+    }
   }, [refreshStaff, staff.length, activeVertical, persistStaff]);
 
   // Role CRUD Operations (MongoDB-backed across all 4 OS verticals)
@@ -1562,6 +1733,7 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
         setLanguage,
         selectedPersona,
         setSelectedPersona,
+        authUserProfile,
         branches,
         currentBranch,
         selectedBranchId,

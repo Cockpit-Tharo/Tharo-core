@@ -188,6 +188,7 @@ export interface ITenant extends Document {
     autoRoundRobinOnSingleLead?: boolean;
     roundRobinOnlineOnly?: boolean;
     multiNumberEnabled?: boolean;
+    allowMemberSelfConnectWhatsapp?: boolean;
     leadAssignmentEnabled?: boolean;
     chatVisibilityMode?: 'all_team' | 'assigned_and_collaborating' | 'assigned_and_unassigned' | 'channel_only';
     slaAutoReassignEnabled?: boolean;
@@ -448,6 +449,8 @@ export interface ITenant extends Document {
       pixelId?: string;
       accessToken?: string;
       testEventCode?: string;
+      pageId?: string;
+      adAccountId?: string;
     };
     telephony?: {
       enabled: boolean;
@@ -593,6 +596,7 @@ const TenantSchema = new Schema<ITenant>({
     autoRoundRobinOnSingleLead: { type: Boolean, default: false },
     roundRobinOnlineOnly: { type: Boolean, default: false },
     multiNumberEnabled: { type: Boolean, default: false },
+    allowMemberSelfConnectWhatsapp: { type: Boolean, default: true },
     leadAssignmentEnabled: { type: Boolean, default: false },
     chatVisibilityMode: {
       type: String,
@@ -901,7 +905,9 @@ const TenantSchema = new Schema<ITenant>({
       enabled: { type: Boolean, default: false },
       pixelId: { type: String, trim: true },
       accessToken: { type: String, trim: true },
-      testEventCode: { type: String, trim: true }
+      testEventCode: { type: String, trim: true },
+      pageId: { type: String, trim: true },
+      adAccountId: { type: String, trim: true }
     },
     telephony: {
       enabled: { type: Boolean, default: false },

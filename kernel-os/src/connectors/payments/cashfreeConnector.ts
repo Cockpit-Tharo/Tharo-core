@@ -14,6 +14,7 @@ import DentalAppointment from '../../models/dental/DentalAppointment';
 import SalonInvoice from '../../models/salon/SalonInvoice';
 import SalonAppointment from '../../models/salon/SalonAppointment';
 import { decryptSecret } from '../../core/security/secretCrypto';
+import { settleSalonInvoiceSideEffects } from '../../core/salon/salonInvoiceSettlement';
 
 export const CASHFREE_PG_API_VERSION = '2026-01-01';
 const SANDBOX_PG_BASE = 'https://sandbox.cashfree.com/pg';
@@ -644,15 +645,30 @@ async function reconcilePaidCashfreeTransaction(params: {
       ? { _id: explicitInvoiceId }
       : { invoiceId: referenceId };
     if (tenantId) salonInvQuery.tenantId = tenantId;
-    const salonInv = await SalonInvoice.findOne(salonInvQuery);
+    const salonInvQueryObj = SalonInvoice.findOne(salonInvQuery);
+    if (!tenantId) {
+      salonInvQueryObj.setOptions({ controlPlaneBypass: true } as any);
+    }
+    const salonInv = await salonInvQueryObj;
     if (salonInv) {
-      if (!tenantId) tenantId = salonInv.tenantId;
+      if (!tenantId) tenantId = String(salonInv.tenantId);
       if (salonInv.status !== 'paid' && amountInRupees + 0.01 >= Number(salonInv.totalAmount || 0)) {
         salonInv.status = 'paid';
-        salonInv.paidAt = new Date();
+        salonInv.paidAt = salonInv.paidAt || new Date();
         salonInv.paymentMethod = 'online_link';
         salonInv.paymentReference = paymentId;
         await salonInv.save();
+        await settleSalonInvoiceSideEffects({
+          invoice: salonInv,
+          tenantId: String(salonInv.tenantId),
+          branchId: String(salonInv.branchId || 'main'),
+        });
+      } else if (salonInv.status === 'paid' && !salonInv.crmSettled) {
+        await settleSalonInvoiceSideEffects({
+          invoice: salonInv,
+          tenantId: String(salonInv.tenantId),
+          branchId: String(salonInv.branchId || 'main'),
+        });
       }
       settledSalonInvoice = salonInv;
     }

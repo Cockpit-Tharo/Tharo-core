@@ -5,7 +5,8 @@ import Link from 'next/link';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Customer, Message, Tenant, MetaTemplate, WhatsAppGroup } from '@/types';
-import { apiClient } from '@/lib/api';
+import { apiClient, getVerifiedUserRole } from '@/lib/api';
+import { sanitizeHref } from '@/lib/sanitizeUrl';
 import { useBranch } from '@/context/BranchContext';
 import { TahoeDelegatedTooltips } from '@/components/shared/TahoeHoverPill';
 import { TahoeAnchoredPopover } from '@/components/shared/TahoeAnchoredPopover';
@@ -253,6 +254,20 @@ interface GroupSummaryData {
 
 const nowEpochMs = (): number => Date.now();
 
+function extractR2KeyFromMedia(mediaUrl?: string | null, r2Key?: string | null): string | null {
+  if (r2Key && typeof r2Key === 'string' && r2Key.trim().startsWith('tenants/')) {
+    return r2Key.trim();
+  }
+  if (!mediaUrl || typeof mediaUrl !== 'string') return null;
+  const trimmed = mediaUrl.trim();
+  if (trimmed.startsWith('tenants/')) return trimmed;
+  if (/^https?:\/\/[^/]+\/tenants\//i.test(trimmed) && !/[?&]X-Amz-Signature=/i.test(trimmed)) {
+    const match = trimmed.match(/^https?:\/\/[^/]+\/(tenants\/[^?#]+)/i);
+    if (match?.[1]) return match[1];
+  }
+  return null;
+}
+
 function hasMaskedPiiValue(val: unknown): boolean {
   return typeof val === 'string' && (val.includes('••••') || val.includes('[MASKED'));
 }
@@ -414,10 +429,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
     >
   >({});
 
-  const storedRoleUpper =
-    typeof window !== 'undefined'
-      ? String(localStorage.getItem('tharo_user_role') || '').toUpperCase()
-      : '';
+  const storedRoleUpper = getVerifiedUserRole();
   const storedUserId =
     typeof window !== 'undefined' ? String(localStorage.getItem('tharo_user_id') || '') : '';
   const effectiveRoleUpper = currentAgent?.role || storedRoleUpper;
@@ -586,7 +598,82 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
   const [isInteractiveComposerOpen, setIsInteractiveComposerOpen] = useState(false);
   const [isUploadingMedia, setIsUploadingMedia] = useState(false);
   const mediaFileInputRef = useRef<HTMLInputElement>(null);
+  const [signedMediaUrlMap, setSignedMediaUrlMap] = useState<Record<string, string>>({});
+  const signedMediaRequestedRef = useRef<Set<string>>(new Set());
   const [lightboxMediaUrl, setLightboxMediaUrl] = useState<string | null>(null);
+
+  const resolveSafeMediaUrl = React.useCallback(
+    (rawUrl?: string | null, r2Key?: string | null): string | undefined => {
+      const extractedKey = extractR2KeyFromMedia(rawUrl, r2Key);
+      if (extractedKey) {
+        return signedMediaUrlMap[extractedKey];
+      }
+      if (!rawUrl || typeof rawUrl !== 'string') return undefined;
+      const trimmed = rawUrl.trim();
+      if (
+        /^https?:\/\//i.test(trimmed) ||
+        trimmed.startsWith('data:') ||
+        trimmed.startsWith('blob:') ||
+        trimmed.startsWith('/api/')
+      ) {
+        return trimmed;
+      }
+      return undefined;
+    },
+    [signedMediaUrlMap]
+  );
+
+  useEffect(() => {
+    if (!tenant?.id || messages.length === 0) return;
+    const keysToFetch: string[] = [];
+    for (const msg of messages) {
+      const k = extractR2KeyFromMedia(msg.mediaUrl, msg.r2Key);
+      if (k && !signedMediaUrlMap[k] && !signedMediaRequestedRef.current.has(k)) {
+        signedMediaRequestedRef.current.add(k);
+        keysToFetch.push(k);
+      }
+      const rawCards = (msg.interactiveData?.cards ||
+        msg.interactiveData?.rawPayload?.action?.cards ||
+        msg.interactiveData?.action?.cards) as
+        | Array<{ imageUrl?: string; headerMediaUrl?: string }>
+        | undefined;
+      if (Array.isArray(rawCards)) {
+        for (const c of rawCards) {
+          const ck = extractR2KeyFromMedia(c?.imageUrl || c?.headerMediaUrl, null);
+          if (ck && !signedMediaUrlMap[ck] && !signedMediaRequestedRef.current.has(ck)) {
+            signedMediaRequestedRef.current.add(ck);
+            keysToFetch.push(ck);
+          }
+        }
+      }
+    }
+    if (keysToFetch.length === 0) return;
+
+    let active = true;
+    void Promise.allSettled(
+      keysToFetch.map(async (key) => {
+        const res = await apiClient<{ url?: string }>(
+          `/api/media/signed-url?key=${encodeURIComponent(key)}&expiresIn=900`
+        );
+        return { key, url: res?.url };
+      })
+    ).then((results) => {
+      if (!active) return;
+      const updates: Record<string, string> = {};
+      for (const r of results) {
+        if (r.status === 'fulfilled' && r.value.url) {
+          updates[r.value.key] = r.value.url;
+        }
+      }
+      if (Object.keys(updates).length > 0) {
+        setSignedMediaUrlMap((prev) => ({ ...prev, ...updates }));
+      }
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [messages, tenant?.id, signedMediaUrlMap]);
 
   useEffect(() => {
     if (!lightboxMediaUrl) return;
@@ -596,8 +683,9 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
         setLightboxMediaUrl(null);
       } else if (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') {
         const imgs = messages
-          .filter((msg) => msg.messageType === 'image' && Boolean(msg.mediaUrl))
-          .map((msg) => msg.mediaUrl as string);
+          .filter((msg) => msg.messageType === 'image')
+          .map((msg) => resolveSafeMediaUrl(msg.mediaUrl, msg.r2Key))
+          .filter((u): u is string => Boolean(u));
         const idx = imgs.indexOf(lightboxMediaUrl);
         if (idx >= 0) {
           const nextIdx = ev.key === 'ArrowLeft' ? idx - 1 : idx + 1;
@@ -609,7 +697,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [lightboxMediaUrl, messages]);
+  }, [lightboxMediaUrl, messages, resolveSafeMediaUrl]);
   const [activeViewers, setActiveViewers] = useState<
     Array<{ userId: string; userName: string; state: 'viewing' | 'typing' }>
   >([]);
@@ -2548,6 +2636,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
 
   useEffect(() => {
     let active = true;
+    let metaSyncTimer: ReturnType<typeof setTimeout> | null = null;
     queueMicrotask(() => {
       if (!active) return;
       fetchCustomers();
@@ -2559,7 +2648,18 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
       fetchTenantTimezone();
     });
 
-    const handleSync = () => {
+    const handleMetadataSync = () => {
+      if (metaSyncTimer) clearTimeout(metaSyncTimer);
+      metaSyncTimer = setTimeout(() => {
+        if (!active) return;
+        fetchCustomers();
+        fetchTemplates();
+        fetchLabels();
+        fetchSavedViews();
+      }, 1200);
+    };
+
+    const handleVerticalSync = () => {
       fetchCustomers();
       fetchTemplates();
       fetchLabels();
@@ -2571,12 +2671,13 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
         fetchMessages(activeCustomerIdRef.current);
       }
     };
-    window.addEventListener('tharo:metadata_updated', handleSync);
-    window.addEventListener('tharo:vertical_changed', handleSync);
+    window.addEventListener('tharo:metadata_updated', handleMetadataSync);
+    window.addEventListener('tharo:vertical_changed', handleVerticalSync);
     return () => {
       active = false;
-      window.removeEventListener('tharo:metadata_updated', handleSync);
-      window.removeEventListener('tharo:vertical_changed', handleSync);
+      if (metaSyncTimer) clearTimeout(metaSyncTimer);
+      window.removeEventListener('tharo:metadata_updated', handleMetadataSync);
+      window.removeEventListener('tharo:vertical_changed', handleVerticalSync);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tenant, effectiveQueue, selectedSourceChannel, selectedLabel, debouncedSearch, searchMessagesEnabled, ownershipFilter, selectedAgentFilter, selectedChannelPhoneId]);
@@ -2714,7 +2815,102 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
             setInboundTypingCustomerId((prevId) => (prevId === custId ? null : prevId));
           }
         }
-        fetchCustomers();
+        setCustomers((prev) => {
+          const exists = prev.some((c) => c._id === custId);
+          if (!exists) return prev;
+          const updated = prev.map((c) => {
+            if (c._id !== custId) return c;
+            const nextDirection: 'inbound' | 'outbound' =
+              incomingMsg?.direction === 'outbound' || incomingMsg?.direction === 'inbound'
+                ? incomingMsg.direction
+                : c.lastMessagePreview?.direction || 'inbound';
+            return {
+              ...c,
+              lastInteraction: incomingMsg?.createdAt || new Date().toISOString(),
+              ...(incomingMsg?.direction === 'inbound'
+                ? {
+                    lastMessageReceivedAt: incomingMsg.createdAt || new Date().toISOString(),
+                    unreadCount:
+                      activeCustomerIdRef.current === custId ? 0 : (c.unreadCount || 0) + 1,
+                  }
+                : {}),
+              lastMessagePreview: {
+                content: incomingMsg?.content || c.lastMessagePreview?.content || '',
+                direction: nextDirection,
+                createdAt: incomingMsg?.createdAt || new Date().toISOString(),
+              },
+            };
+          });
+          return [...updated].sort((a, b) => {
+            const ta = a.lastInteraction ? new Date(a.lastInteraction).getTime() : 0;
+            const tb = b.lastInteraction ? new Date(b.lastInteraction).getTime() : 0;
+            return tb - ta;
+          });
+        });
+        return;
+      }
+
+      if (eventName === 'message:reaction') {
+        const d = data as unknown as {
+          messageId?: string;
+          whatsappMessageId?: string;
+          agentReaction?: string;
+          customerReaction?: string;
+          customerId?: string;
+        };
+        const targetMsgId = d?.messageId ? String(d.messageId) : '';
+        const targetWamid = d?.whatsappMessageId || '';
+        if (targetMsgId || targetWamid) {
+          setMessages((prev) =>
+            prev.map((m) =>
+              (targetMsgId && m._id === targetMsgId) ||
+              (targetWamid && m.whatsappMessageId === targetWamid)
+                ? {
+                    ...m,
+                    ...(d.agentReaction !== undefined ? { agentReaction: d.agentReaction } : {}),
+                    ...(d.customerReaction !== undefined ? { customerReaction: d.customerReaction } : {}),
+                  }
+                : m
+            )
+          );
+        }
+        return;
+      }
+
+      if (eventName === 'message:deleted') {
+        const d = data as unknown as { messageId?: string; messageIds?: string[] };
+        const idSet = new Set<string>([
+          ...(d?.messageId ? [String(d.messageId)] : []),
+          ...(Array.isArray(d?.messageIds) ? d.messageIds.map(String) : []),
+        ]);
+        if (idSet.size > 0) {
+          setMessages((prev) => prev.filter((m) => !idSet.has(m._id)));
+        }
+        return;
+      }
+
+      if (eventName === 'message:edited' || eventName === 'message:updated') {
+        const d = data as unknown as {
+          messageId?: string;
+          content?: string;
+          transcription?: string;
+          status?: Message['status'];
+        };
+        if (d?.messageId) {
+          const targetId = String(d.messageId);
+          setMessages((prev) =>
+            prev.map((m) =>
+              m._id === targetId
+                ? {
+                    ...m,
+                    ...(d.content !== undefined ? { content: d.content } : {}),
+                    ...(d.transcription !== undefined ? { transcription: d.transcription } : {}),
+                    ...(d.status !== undefined ? { status: d.status } : {}),
+                  }
+                : m
+            )
+          );
+        }
         return;
       }
 
@@ -3076,6 +3272,8 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
   }, [activeCustomer?._id]);
 
   const messagesContainerRef = useRef<HTMLDivElement>(null);
+  const isNearBottomRef = useRef<boolean>(true);
+  const prevScrollCustomerIdRef = useRef<string | null>(null);
 
   const scrollToBottom = (behavior: ScrollBehavior = 'smooth') => {
     if (messagesContainerRef.current) {
@@ -3090,9 +3288,18 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
   };
 
   useEffect(() => {
-    // Scroll only the message container, never the window
-    scrollToBottom('auto');
-  }, [messages]);
+    const curCustId = activeCustomer?._id || null;
+    const isThreadSwitch = prevScrollCustomerIdRef.current !== curCustId;
+    if (isThreadSwitch) {
+      prevScrollCustomerIdRef.current = curCustId;
+      isNearBottomRef.current = true;
+      scrollToBottom('auto');
+      return;
+    }
+    if (isNearBottomRef.current) {
+      scrollToBottom('auto');
+    }
+  }, [messages, activeCustomer?._id]);
 
   // Keep chat pinned to bottom when mobile keyboard opens or visualViewport changes
   useEffect(() => {
@@ -3152,7 +3359,12 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
   // Compute 24-hour window status + 72-hour CTWA free-entry countdown
   const get24HourStatus = () => {
     if (!activeCustomer || !activeCustomer.lastMessageReceivedAt) {
-      return { isOpen: false, text: '24h Window Closed: Template Required', hoursLeft: 0 };
+      return {
+        isOpen: false,
+        text: '24h Window Closed: Template Required',
+        shortText: '24h Closed · Template',
+        hoursLeft: 0,
+      };
     }
     const lastReceived = new Date(activeCustomer.lastMessageReceivedAt).getTime();
     const diffHours = (nowMs - lastReceived) / (1000 * 60 * 60);
@@ -3162,10 +3374,16 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
       return {
         isOpen: true,
         text: `24h Window Active (${remaining}h remaining)`,
+        shortText: `24h Active · ${remaining}h left`,
         hoursLeft: remaining,
       };
     } else {
-      return { isOpen: false, text: '24h Window Expired: Template Required', hoursLeft: 0 };
+      return {
+        isOpen: false,
+        text: '24h Window Expired: Template Required',
+        shortText: '24h Expired · Template',
+        hoursLeft: 0,
+      };
     }
   };
 
@@ -5051,7 +5269,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                               className={`h-5 rounded-full inline-flex items-center justify-center bg-white/95 dark:bg-[#2b2c33] text-slate-600 dark:text-zinc-200 border border-slate-300/80 dark:border-white/25 shadow-2xs transition-all duration-150 cursor-pointer shrink-0 ${
                                 isMenuOpen
                                   ? 'w-5 opacity-100'
-                                  : 'w-5 opacity-85 sm:w-0 sm:opacity-0 sm:border-0 sm:overflow-hidden sm:group-hover:w-5 sm:group-hover:opacity-100 sm:group-hover:border'
+                                  : 'w-5 opacity-85 [@media(hover:hover)]:w-0 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:border-0 [@media(hover:hover)]:overflow-hidden [@media(hover:hover)]:group-hover:w-5 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-hover:border group-focus-within:w-5 group-focus-within:opacity-100 group-focus-within:border'
                               }`}
                             >
                               <ChevronDown className="w-3.5 h-3.5 stroke-[2.2]" />
@@ -5195,12 +5413,12 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
         >
           {/* Floating Specular Liquid Glass Thread Header (Overlaying scroll viewport) */}
           <div
-            className={`absolute top-0 inset-x-0 z-20 h-[56px] px-3 md:px-4 flex items-center justify-between shrink-0 select-none ${
+            className={`absolute top-0 inset-x-0 z-20 h-[56px] px-3 md:px-4 flex items-center justify-between gap-2 shrink-0 select-none ${
               isDark ? styles.floatingHeaderDark : styles.floatingHeaderLight
             }`}
           >
             {/* Customer Info & Mobile Back Button */}
-            <div className="flex items-center gap-2.5 min-w-0">
+            <div className="flex items-center gap-2 sm:gap-2.5 flex-1 min-w-0">
               <button
                 type="button"
                 onClick={() => onSelectCustomer(null)}
@@ -5215,7 +5433,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
 
               <div
                 onClick={() => setIsDrawerOpen(true)}
-                className="flex items-center gap-2.5 min-w-0 cursor-pointer hover:opacity-90 transition"
+                className="flex items-center gap-2 sm:gap-2.5 flex-1 min-w-0 cursor-pointer hover:opacity-90 transition"
                 title={`View ${verticalProfile.contactNoun.toLowerCase()} details`}
               >
                 <div className="w-9 h-9 rounded-full bg-[#008069] text-white flex items-center justify-center font-semibold text-xs shrink-0 shadow-xs">
@@ -5247,8 +5465,9 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                         </button>
                       )}
                   </div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400 font-medium truncate flex items-center gap-2">
-                    <span>{windowStatus.text}</span>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400 font-medium flex items-center gap-1.5 min-w-0 overflow-hidden">
+                    <span className="sm:hidden truncate min-w-0 tabular-nums">{windowStatus.shortText}</span>
+                    <span className="hidden sm:inline truncate min-w-0 tabular-nums">{windowStatus.text}</span>
                     {ctwaFreeHoursLeft > 0 && (
                       <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 text-[10.5px] font-semibold tabular-nums">
                         CTWA 72h Free · {ctwaFreeHoursLeft}h
@@ -5299,24 +5518,26 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
             </div>
 
             {/* Action Bar (Specular Glass Pills & Lenses) */}
-            <div className="flex items-center gap-1.5 shrink-0">
+            <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
               {leadAssignmentEnabled && (
-                <ChatHeaderAssignmentControls
-                  customer={activeCustomer}
-                  agents={teamAgents}
-                  isDark={isDark}
-                  pillClassLight={styles.specularPillLight}
-                  pillClassDark={styles.specularPillDark}
-                  onAssign={handleAssignAgent}
-                  onSaveCollaborators={handleSaveCollaborators}
-                />
+                <div className="hidden sm:flex items-center">
+                  <ChatHeaderAssignmentControls
+                    customer={activeCustomer}
+                    agents={teamAgents}
+                    isDark={isDark}
+                    pillClassLight={styles.specularPillLight}
+                    pillClassDark={styles.specularPillDark}
+                    onAssign={handleAssignAgent}
+                    onSaveCollaborators={handleSaveCollaborators}
+                  />
+                </div>
               )}
               <button
                 ref={setSnoozeAnchorEl}
                 type="button"
                 onClick={() => setIsSnoozePopoverOpen((prev) => !prev)}
                 data-tahoe-tooltip={activeCustomer.snoozedUntil ? 'Snoozed — Click to adjust' : 'Snooze conversation'}
-                className={`w-8 h-8 rounded-full flex items-center justify-center transition cursor-pointer ${
+                className={`hidden sm:flex w-8 h-8 rounded-full items-center justify-center transition cursor-pointer ${
                   activeCustomer.snoozedUntil
                     ? 'bg-amber-500/20 text-amber-700 dark:text-amber-300'
                     : `${isDark ? styles.specularPillDark : styles.specularPillLight} text-slate-600 dark:text-slate-300`
@@ -5370,7 +5591,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
               <button
                 type="button"
                 onClick={() => setSelectedCallCustomer(activeCustomer)}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold text-[#008069] dark:text-emerald-400 transition cursor-pointer ${
+                className={`w-8 h-8 sm:w-auto sm:px-3 sm:py-1.5 flex items-center justify-center gap-1.5 rounded-full text-xs font-semibold text-[#008069] dark:text-emerald-400 transition cursor-pointer shrink-0 ${
                   isDark ? styles.specularPillDark : styles.specularPillLight
                 }`}
                 title="Call Customer (Twilio Voice or WhatsApp)"
@@ -5430,6 +5651,18 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                   >
                     <Info className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
                     <span>Contact info</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsActionMenuOpen(false);
+                      void handleSnoozeCustomer(activeCustomer.snoozedUntil ? null : 60);
+                    }}
+                    className="sm:hidden w-full flex items-center gap-3 px-4 py-2 text-[12.5px] font-medium text-slate-800 dark:text-slate-100 hover:bg-black/5 dark:hover:bg-white/10 transition-colors text-left cursor-pointer"
+                  >
+                    <AlarmClock className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
+                    <span>{activeCustomer.snoozedUntil ? 'Clear snooze' : 'Snooze 1 hour'}</span>
                   </button>
 
                   <button
@@ -5674,8 +5907,10 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
             }}
             onScroll={(e) => {
               const el = e.currentTarget;
+              const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+              isNearBottomRef.current = distanceFromBottom < 140;
               setMsgScrollTop(el.scrollTop > 8);
-              setMsgScrollBottom(el.scrollHeight - el.scrollTop - el.clientHeight > 8);
+              setMsgScrollBottom(distanceFromBottom > 8);
             }}
             data-scroll-top={msgScrollTop}
             data-scroll-bottom={msgScrollBottom}
@@ -5803,17 +6038,20 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                                     : 'View Full Transcript'}
                                 </button>
                               )}
-                              {m.interactiveData.recordingUrl && (
-                                <a
-                                  href={m.interactiveData.recordingUrl}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1 font-medium text-slate-600 dark:text-slate-300 hover:underline"
-                                >
-                                  <Volume2 className="w-3 h-3" />
-                                  <span>Recording</span>
-                                </a>
-                              )}
+                              {(() => {
+                                const safeRecordingUrl = sanitizeHref(m.interactiveData.recordingUrl);
+                                return safeRecordingUrl ? (
+                                  <a
+                                    href={safeRecordingUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1 font-medium text-slate-600 dark:text-slate-300 hover:underline"
+                                  >
+                                    <Volume2 className="w-3 h-3" />
+                                    <span>Recording</span>
+                                  </a>
+                                ) : null;
+                              })()}
                             </div>
                           )}
 
@@ -6008,7 +6246,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                               } ${isDark ? styles.specularPillDark : styles.specularPillLight} ${
                                 reactionPickerMessageId === m._id
                                   ? 'opacity-100 ring-2 ring-[#008069]'
-                                  : 'opacity-55 md:opacity-0 md:group-hover:opacity-100'
+                                  : 'opacity-70 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100'
                               }`}
                               title="React to message"
                               aria-label="React to message"
@@ -6082,7 +6320,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                               } ${
                                 bubbleMenuMessageId === m._id
                                   ? 'opacity-100 bg-black/15 dark:bg-white/20 text-slate-900 dark:text-white'
-                                  : 'opacity-70 md:opacity-0 md:group-hover:opacity-100 hover:opacity-100 bg-black/5 dark:bg-white/10 hover:bg-black/15 text-slate-600 dark:text-slate-300'
+                                  : 'opacity-75 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 hover:opacity-100 bg-black/5 dark:bg-white/10 hover:bg-black/15 text-slate-600 dark:text-slate-300'
                               }`}
                               title="Message options"
                               aria-label="Message options"
@@ -6225,24 +6463,27 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                           )}
                           {m.messageType === 'audio' ? (
                             <div className="space-y-1.5 pr-4">
-                              {m.mediaUrl ? (
-                                <div className="flex items-center gap-2 min-w-[220px] sm:min-w-[250px]">
-                                  <div className="w-8 h-8 rounded-full bg-[#008069]/15 dark:bg-emerald-500/20 text-[#008069] dark:text-emerald-300 flex items-center justify-center shrink-0">
-                                    <Mic className="w-4 h-4" />
+                              {(() => {
+                                const audioSrc = resolveSafeMediaUrl(m.mediaUrl, m.r2Key);
+                                return audioSrc ? (
+                                  <div className="flex items-center gap-2 min-w-[220px] sm:min-w-[250px]">
+                                    <div className="w-8 h-8 rounded-full bg-[#008069]/15 dark:bg-emerald-500/20 text-[#008069] dark:text-emerald-300 flex items-center justify-center shrink-0">
+                                      <Mic className="w-4 h-4" />
+                                    </div>
+                                    <audio
+                                      controls
+                                      preload="metadata"
+                                      src={audioSrc}
+                                      className="h-8 w-full max-w-[220px] sm:max-w-[250px] accent-[#008069]"
+                                    />
                                   </div>
-                                  <audio
-                                    controls
-                                    preload="metadata"
-                                    src={m.mediaUrl}
-                                    className="h-8 w-full max-w-[220px] sm:max-w-[250px] accent-[#008069]"
-                                  />
-                                </div>
-                              ) : (
-                                <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
-                                  <Volume2 className="w-4 h-4 text-[#008069] dark:text-emerald-400 shrink-0" />
-                                  <span>{m.content || 'Voice message'}</span>
-                                </div>
-                              )}
+                                ) : (
+                                  <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
+                                    <Volume2 className="w-4 h-4 text-[#008069] dark:text-emerald-400 shrink-0" />
+                                    <span>{m.content || 'Voice message'}</span>
+                                  </div>
+                                );
+                              })()}
                               {m.transcription && (
                                 <p className="text-[11px] italic text-slate-600 dark:text-slate-300/90 whitespace-pre-wrap break-words">
                                   “{m.transcription}”
@@ -6329,76 +6570,106 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                                 </div>
                               );
                             })()
-                          ) : m.messageType === 'image' && m.mediaUrl ? (
+                          ) : m.messageType === 'image' && (m.mediaUrl || m.r2Key) ? (
                             <div className="space-y-1.5 pr-4">
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setLightboxMediaUrl(m.mediaUrl || null);
-                                }}
-                                className="block rounded-xl overflow-hidden border border-black/10 dark:border-white/10 bg-black/5 max-w-[260px] cursor-pointer hover:opacity-95 transition"
-                              >
-                                {/* eslint-disable-next-line @next/next/no-img-element */}
-                                <img
-                                  src={m.mediaUrl}
-                                  alt={m.fileName || 'Shared image'}
-                                  className="max-h-[240px] w-auto object-cover"
-                                />
-                              </button>
+                              {(() => {
+                                const imgSrc = resolveSafeMediaUrl(m.mediaUrl, m.r2Key);
+                                return imgSrc ? (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setLightboxMediaUrl(imgSrc);
+                                    }}
+                                    className="block rounded-xl overflow-hidden border border-black/10 dark:border-white/10 bg-black/5 max-w-[260px] cursor-pointer hover:opacity-95 transition"
+                                  >
+                                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                                    <img
+                                      src={imgSrc}
+                                      alt={m.fileName || 'Shared image'}
+                                      className="max-h-[240px] w-auto object-cover"
+                                    />
+                                  </button>
+                                ) : (
+                                  <div className="text-xs italic text-slate-500 dark:text-slate-300">
+                                    Loading signed image...
+                                  </div>
+                                );
+                              })()}
                               {m.content && !/^\[Image/i.test(m.content.trim()) && (
                                 <p className="whitespace-pre-wrap break-words text-[13px]">{m.content}</p>
                               )}
                             </div>
-                          ) : m.messageType === 'video' && m.mediaUrl ? (
+                          ) : m.messageType === 'video' && (m.mediaUrl || m.r2Key) ? (
                             <div className="space-y-1.5 pr-4">
-                              <video
-                                controls
-                                playsInline
-                                preload="metadata"
-                                src={m.mediaUrl}
-                                className="max-w-[260px] max-h-[220px] rounded-xl border border-black/10 dark:border-white/10 bg-black"
-                              />
+                              {(() => {
+                                const videoSrc = resolveSafeMediaUrl(m.mediaUrl, m.r2Key);
+                                return videoSrc ? (
+                                  <video
+                                    controls
+                                    playsInline
+                                    preload="metadata"
+                                    src={videoSrc}
+                                    className="max-w-[260px] max-h-[220px] rounded-xl border border-black/10 dark:border-white/10 bg-black"
+                                  />
+                                ) : (
+                                  <div className="text-xs italic text-slate-500 dark:text-slate-300">
+                                    Loading signed video...
+                                  </div>
+                                );
+                              })()}
                               {m.content && !/^\[Video/i.test(m.content.trim()) && (
                                 <p className="whitespace-pre-wrap break-words text-[13px]">{m.content}</p>
                               )}
                             </div>
-                          ) : m.messageType === 'document' && m.mediaUrl ? (
+                          ) : m.messageType === 'document' && (m.mediaUrl || m.r2Key) ? (
                             <div className="space-y-1.5 pr-4">
-                              <a
-                                href={m.mediaUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                onClick={(e) => e.stopPropagation()}
-                                className="flex items-center gap-2.5 px-3 py-2 rounded-xl bg-black/[0.04] dark:bg-white/[0.08] border border-black/10 dark:border-white/10 hover:bg-black/[0.07] dark:hover:bg-white/[0.12] transition max-w-[260px]"
-                              >
-                                <div className="w-8 h-8 rounded-lg bg-[#008069]/15 dark:bg-emerald-500/20 flex items-center justify-center shrink-0">
-                                  <FileText className="w-4 h-4 text-[#008069] dark:text-emerald-300" />
-                                </div>
-                                <div className="min-w-0 flex-1">
-                                  <div className="text-[12px] font-semibold text-slate-900 dark:text-slate-100 whitespace-normal break-words">
-                                    {m.fileName || 'Document Attachment'}
+                              {(() => {
+                                const docSrc = sanitizeHref(resolveSafeMediaUrl(m.mediaUrl, m.r2Key));
+                                return docSrc ? (
+                                  <a
+                                    href={docSrc}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    onClick={(e) => e.stopPropagation()}
+                                    className="flex items-center gap-2.5 px-3 py-2 rounded-xl bg-black/[0.04] dark:bg-white/[0.08] border border-black/10 dark:border-white/10 hover:bg-black/[0.07] dark:hover:bg-white/[0.12] transition max-w-[260px]"
+                                  >
+                                    <div className="w-8 h-8 rounded-lg bg-[#008069]/15 dark:bg-emerald-500/20 flex items-center justify-center shrink-0">
+                                      <FileText className="w-4 h-4 text-[#008069] dark:text-emerald-300" />
+                                    </div>
+                                    <div className="min-w-0 flex-1">
+                                      <div className="text-[12px] font-semibold text-slate-900 dark:text-slate-100 whitespace-normal break-words">
+                                        {m.fileName || 'Document Attachment'}
+                                      </div>
+                                      <div className="text-[10px] text-slate-500 dark:text-slate-400">Tap to download</div>
+                                    </div>
+                                    <Download className="w-3.5 h-3.5 text-slate-500 dark:text-slate-300 shrink-0" />
+                                  </a>
+                                ) : (
+                                  <div className="text-xs italic text-slate-500 dark:text-slate-300">
+                                    Loading signed document...
                                   </div>
-                                  <div className="text-[10px] text-slate-500 dark:text-slate-400">Tap to download</div>
-                                </div>
-                                <Download className="w-3.5 h-3.5 text-slate-500 dark:text-slate-300 shrink-0" />
-                              </a>
+                                );
+                              })()}
                               {m.content && !/^\[Document/i.test(m.content.trim()) && (
                                 <p className="whitespace-pre-wrap break-words text-[13px]">{m.content}</p>
                               )}
                             </div>
                           ) : m.messageType === 'sticker' ? (
                             <div className="py-0.5 pr-4">
-                              {m.mediaUrl ? (
-                                // eslint-disable-next-line @next/next/no-img-element
-                                <img
-                                  src={m.mediaUrl}
-                                  alt="Sticker"
-                                  className="w-28 h-28 object-contain select-none"
-                                />
-                              ) : (
-                                <span className="text-xs italic text-slate-500 dark:text-slate-300">[Sticker]</span>
-                              )}
+                              {(() => {
+                                const stickerSrc = resolveSafeMediaUrl(m.mediaUrl, m.r2Key);
+                                return stickerSrc ? (
+                                  // eslint-disable-next-line @next/next/no-img-element
+                                  <img
+                                    src={stickerSrc}
+                                    alt="Sticker"
+                                    className="w-28 h-28 object-contain select-none"
+                                  />
+                                ) : (
+                                  <span className="text-xs italic text-slate-500 dark:text-slate-300">[Sticker]</span>
+                                );
+                              })()}
                             </div>
                           ) : m.messageType === 'contacts' ? (
                             <div className="space-y-1.5 pr-4 min-w-[210px]">
@@ -6428,102 +6699,198 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                               )}
                             </div>
                           ) : m.messageType === 'interactive' && m.interactiveData ? (
-                            <div className="space-y-2 pr-4 min-w-[220px] max-w-[300px]">
-                              {m.content && <p className="whitespace-pre-wrap break-words text-[13px]">{m.content}</p>}
-                              {m.interactiveData.interactiveType === 'cta_url' && (m.interactiveData.url || m.interactiveData.action?.url) && (
-                                <a
-                                  href={String(m.interactiveData.url || m.interactiveData.action?.url)}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  onClick={(e) => e.stopPropagation()}
-                                  className="flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#008069]/12 dark:bg-emerald-500/20 border border-[#008069]/25 text-[#008069] dark:text-emerald-300 text-xs font-semibold hover:bg-[#008069]/20 transition"
-                                >
-                                  <span>{String(m.interactiveData.displayText || m.interactiveData.display_text || m.interactiveData.action?.display_text || 'Open Link')}</span>
-                                  <ExternalLink className="w-3 h-3 shrink-0" />
-                                </a>
-                              )}
-                              {m.interactiveData.interactiveType === 'carousel' &&
-                                Array.isArray(m.interactiveData.cards || m.interactiveData.action?.cards) && (
-                                  <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-none">
-                                    {(m.interactiveData.cards || m.interactiveData.action?.cards).map(
-                                      (
-                                        card: {
-                                          imageUrl?: string;
-                                          headerMediaUrl?: string;
-                                          bodyText?: string;
-                                          buttonLabel?: string;
-                                          buttonText?: string;
-                                          buttonUrl?: string;
-                                        },
-                                        cIdx: number
-                                      ) => (
-                                        <div
-                                          key={cIdx}
-                                          className="w-40 shrink-0 rounded-xl overflow-hidden border border-black/10 dark:border-white/10 bg-white/80 dark:bg-white/10 flex flex-col"
-                                        >
-                                          {(card.imageUrl || card.headerMediaUrl) && (
-                                            // eslint-disable-next-line @next/next/no-img-element
-                                            <img
-                                              src={card.imageUrl || card.headerMediaUrl}
-                                              alt={card.bodyText || `Card ${cIdx + 1}`}
-                                              className="w-full h-24 object-cover"
-                                            />
-                                          )}
-                                          <div className="p-2 flex-1 flex flex-col justify-between gap-1.5">
-                                            <p className="text-[11px] text-slate-800 dark:text-slate-100 whitespace-pre-wrap break-words">
-                                              {card.bodyText}
-                                            </p>
-                                            {(card.buttonLabel || card.buttonText) && (
-                                              <span className="text-[10.5px] font-semibold text-[#008069] dark:text-emerald-300">
-                                                {card.buttonLabel || card.buttonText}
-                                              </span>
-                                            )}
-                                          </div>
-                                        </div>
-                                      )
-                                    )}
-                                  </div>
-                                )}
-                              {(m.interactiveData.interactiveType === 'catalog_message' ||
-                                m.interactiveData.interactiveType === 'product' ||
-                                m.interactiveData.interactiveType === 'product_list') && (
-                                <div className="flex items-center gap-2 px-2.5 py-2 rounded-xl bg-black/[0.04] dark:bg-white/[0.08] border border-black/10 dark:border-white/10">
-                                  <ShoppingBag className="w-4 h-4 text-[#008069] dark:text-emerald-300 shrink-0" />
-                                  <span className="text-[11.5px] font-semibold text-slate-800 dark:text-slate-100">
-                                    Meta Catalog Showcase
-                                  </span>
-                                </div>
-                              )}
-                              {(m.interactiveData.interactiveType === 'location_request_message' ||
-                                m.interactiveData.interactiveType === 'address_message') && (
-                                <div className="flex items-center gap-2 px-2.5 py-2 rounded-xl bg-black/[0.04] dark:bg-white/[0.08] border border-black/10 dark:border-white/10">
-                                  <MapPin className="w-4 h-4 text-[#008069] dark:text-emerald-300 shrink-0" />
-                                  <span className="text-[11.5px] font-semibold text-slate-800 dark:text-slate-100">
-                                    Location Request Sent
-                                  </span>
-                                </div>
-                              )}
-                              {m.interactiveData.kind === 'whatsapp_order' &&
-                                Array.isArray(m.interactiveData.items) && (
-                                  <div className="rounded-xl p-2 bg-black/[0.04] dark:bg-white/[0.08] border border-black/10 dark:border-white/10 space-y-1">
-                                    <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#008069] dark:text-emerald-300">
-                                      <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
-                                      <span>Cart Order ({m.interactiveData.items.length} items)</span>
+                            (() => {
+                              const inter = m.interactiveData as Record<string, unknown>;
+                              const raw = (inter.rawPayload && typeof inter.rawPayload === 'object'
+                                ? inter.rawPayload
+                                : {}) as Record<string, unknown>;
+                              const rawAction = (raw.action && typeof raw.action === 'object'
+                                ? raw.action
+                                : {}) as Record<string, unknown>;
+                              const topAction = (inter.action && typeof inter.action === 'object'
+                                ? inter.action
+                                : {}) as Record<string, unknown>;
+                              const interactiveType = String(inter.interactiveType || raw.type || '');
+                              const rawCtaUrl =
+                                inter.url ||
+                                topAction.url ||
+                                rawAction.url ||
+                                (rawAction.parameters as Record<string, unknown> | undefined)?.url ||
+                                '';
+                              const safeCtaUrl =
+                                interactiveType === 'cta_url' && rawCtaUrl
+                                  ? sanitizeHref(String(rawCtaUrl))
+                                  : undefined;
+                              const ctaLabel = String(
+                                inter.displayText ||
+                                  inter.display_text ||
+                                  topAction.display_text ||
+                                  rawAction.display_text ||
+                                  (rawAction.parameters as Record<string, unknown> | undefined)?.display_text ||
+                                  'Open Link'
+                              );
+                              const carouselCards = (inter.cards ||
+                                topAction.cards ||
+                                rawAction.cards) as
+                                | Array<{
+                                    imageUrl?: string;
+                                    headerMediaUrl?: string;
+                                    bodyText?: string;
+                                    buttonLabel?: string;
+                                    buttonText?: string;
+                                    buttonUrl?: string;
+                                  }>
+                                | undefined;
+                              const replyButtons = (rawAction.buttons || inter.buttons || topAction.buttons) as
+                                | Array<{ title?: string; reply?: { id?: string; title?: string } }>
+                                | undefined;
+                              const listSections = (rawAction.sections || inter.sections || topAction.sections) as
+                                | Array<{ title?: string; rows?: Array<{ id?: string; title?: string; description?: string }> }>
+                                | undefined;
+                              const replyTitle =
+                                (raw.button_reply as { title?: string } | undefined)?.title ||
+                                (raw.list_reply as { title?: string } | undefined)?.title ||
+                                (inter.actionTitle ? String(inter.actionTitle) : '');
+                              const headerText = (raw.header as { text?: string } | undefined)?.text;
+                              const footerText = (raw.footer as { text?: string } | undefined)?.text;
+                              const displayBody =
+                                m.content ||
+                                (raw.body as { text?: string } | undefined)?.text ||
+                                '';
+
+                              return (
+                                <div className="space-y-2 pr-4 min-w-[220px] max-w-[300px]">
+                                  {headerText && (
+                                    <div className="text-[11px] font-semibold text-[#008069] dark:text-emerald-400 pb-0.5 border-b border-black/5 dark:border-white/10">
+                                      {headerText}
                                     </div>
-                                    {m.interactiveData.items.map(
-                                      (
-                                        item: { product_retailer_id?: string; quantity?: number; item_price?: number; currency?: string },
-                                        iIdx: number
-                                      ) => (
-                                        <div key={iIdx} className="flex justify-between text-[11px] tabular-nums">
-                                          <span>{item.product_retailer_id || 'Item'} × {item.quantity || 1}</span>
-                                          <span>{item.currency || 'INR'} {item.item_price ?? ''}</span>
+                                  )}
+                                  {displayBody && <p className="whitespace-pre-wrap break-words text-[13px]">{displayBody}</p>}
+                                  {footerText && (
+                                    <div className="text-[10.5px] text-slate-500 dark:text-slate-400">
+                                      {footerText}
+                                    </div>
+                                  )}
+                                  {replyTitle && !displayBody && (
+                                    <div className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#008069]/10 dark:bg-emerald-500/15 text-[11px] font-semibold text-[#008069] dark:text-emerald-300">
+                                      <span>{replyTitle}</span>
+                                    </div>
+                                  )}
+                                  {Array.isArray(replyButtons) && replyButtons.length > 0 && (
+                                    <div className="flex flex-wrap gap-1.5 pt-0.5">
+                                      {replyButtons.map((btn, bIdx) => (
+                                        <span
+                                          key={bIdx}
+                                          className="px-2.5 py-1 rounded-xl bg-[#008069]/10 dark:bg-emerald-500/15 border border-[#008069]/20 text-[11px] font-semibold text-[#008069] dark:text-emerald-300"
+                                        >
+                                          {btn.reply?.title || btn.title || `Option ${bIdx + 1}`}
+                                        </span>
+                                      ))}
+                                    </div>
+                                  )}
+                                  {Array.isArray(listSections) && listSections.length > 0 && (
+                                    <div className="rounded-xl p-2 bg-black/[0.04] dark:bg-white/[0.08] border border-black/10 dark:border-white/10 space-y-1">
+                                      <div className="text-[10.5px] font-semibold text-[#008069] dark:text-emerald-300">
+                                        {String(rawAction.button || 'Menu Options')}
+                                      </div>
+                                      {listSections.slice(0, 3).map((sec, sIdx) => (
+                                        <div key={sIdx} className="space-y-0.5">
+                                          {sec.title && (
+                                            <div className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+                                              {sec.title}
+                                            </div>
+                                          )}
+                                          {(sec.rows || []).slice(0, 4).map((row, rIdx) => (
+                                            <div key={rIdx} className="text-[11px] text-slate-800 dark:text-slate-100 truncate">
+                                              • {row.title}
+                                            </div>
+                                          ))}
                                         </div>
-                                      )
-                                    )}
-                                  </div>
-                                )}
-                            </div>
+                                      ))}
+                                    </div>
+                                  )}
+                                  {safeCtaUrl && (
+                                    <a
+                                      href={safeCtaUrl}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      onClick={(e) => e.stopPropagation()}
+                                      className="flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#008069]/12 dark:bg-emerald-500/20 border border-[#008069]/25 text-[#008069] dark:text-emerald-300 text-xs font-semibold hover:bg-[#008069]/20 transition"
+                                    >
+                                      <span>{ctaLabel}</span>
+                                      <ExternalLink className="w-3 h-3 shrink-0" />
+                                    </a>
+                                  )}
+                                  {interactiveType === 'carousel' && Array.isArray(carouselCards) && (
+                                    <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-none">
+                                      {carouselCards.map((card, cIdx) => {
+                                        const cardImgSrc = resolveSafeMediaUrl(card.imageUrl || card.headerMediaUrl, null);
+                                        return (
+                                          <div
+                                            key={cIdx}
+                                            className="w-40 shrink-0 rounded-xl overflow-hidden border border-black/10 dark:border-white/10 bg-white/80 dark:bg-white/10 flex flex-col"
+                                          >
+                                            {cardImgSrc && (
+                                              // eslint-disable-next-line @next/next/no-img-element
+                                              <img
+                                                src={cardImgSrc}
+                                                alt={card.bodyText || `Card ${cIdx + 1}`}
+                                                className="w-full h-24 object-cover"
+                                              />
+                                            )}
+                                            <div className="p-2 flex-1 flex flex-col justify-between gap-1.5">
+                                              <p className="text-[11px] text-slate-800 dark:text-slate-100 whitespace-pre-wrap break-words">
+                                                {card.bodyText}
+                                              </p>
+                                              {(card.buttonLabel || card.buttonText) && (
+                                                <span className="text-[10.5px] font-semibold text-[#008069] dark:text-emerald-300">
+                                                  {card.buttonLabel || card.buttonText}
+                                                </span>
+                                              )}
+                                            </div>
+                                          </div>
+                                        );
+                                      })}
+                                    </div>
+                                  )}
+                                  {(interactiveType === 'catalog_message' ||
+                                    interactiveType === 'product' ||
+                                    interactiveType === 'product_list') && (
+                                    <div className="flex items-center gap-2 px-2.5 py-2 rounded-xl bg-black/[0.04] dark:bg-white/[0.08] border border-black/10 dark:border-white/10">
+                                      <ShoppingBag className="w-4 h-4 text-[#008069] dark:text-emerald-300 shrink-0" />
+                                      <span className="text-[11.5px] font-semibold text-slate-800 dark:text-slate-100">
+                                        Meta Catalog Showcase
+                                      </span>
+                                    </div>
+                                  )}
+                                  {(interactiveType === 'location_request_message' ||
+                                    interactiveType === 'address_message') && (
+                                    <div className="flex items-center gap-2 px-2.5 py-2 rounded-xl bg-black/[0.04] dark:bg-white/[0.08] border border-black/10 dark:border-white/10">
+                                      <MapPin className="w-4 h-4 text-[#008069] dark:text-emerald-300 shrink-0" />
+                                      <span className="text-[11.5px] font-semibold text-slate-800 dark:text-slate-100">
+                                        Location Request Sent
+                                      </span>
+                                    </div>
+                                  )}
+                                  {inter.kind === 'whatsapp_order' && Array.isArray(inter.items) && (
+                                    <div className="rounded-xl p-2 bg-black/[0.04] dark:bg-white/[0.08] border border-black/10 dark:border-white/10 space-y-1">
+                                      <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#008069] dark:text-emerald-300">
+                                        <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
+                                        <span>Cart Order ({inter.items.length} items)</span>
+                                      </div>
+                                      {(inter.items as Array<{ product_retailer_id?: string; quantity?: number; item_price?: number; currency?: string }>).map(
+                                        (item, iIdx) => (
+                                          <div key={iIdx} className="flex justify-between text-[11px] tabular-nums">
+                                            <span>{item.product_retailer_id || 'Item'} × {item.quantity || 1}</span>
+                                            <span>{item.currency || 'INR'} {item.item_price ?? ''}</span>
+                                          </div>
+                                        )
+                                      )}
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })()
                           ) : (
                             (() => {
                               const revealed = unmaskedMessages[m._id];
@@ -6668,9 +7035,9 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
               </div>
             )}
 
-            {/* Expandable Quick Actions Tray */}
+            {/* Expandable Quick Actions Tray (non-template actions disabled when 24h window is closed) */}
             <AnimatePresence>
-              {showQuickActions && (
+              {showQuickActions && (windowStatus.isOpen || isInternalNote || activeCustomer.sourceChannel === 'instagram') && (
                 <motion.div
                   initial={{ opacity: 0, height: 0, y: 6 }}
                   animate={{ opacity: 1, height: 'auto', y: 0 }}
@@ -8032,7 +8399,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
               </div>
             </div>
 
-            <div className="flex items-center gap-1.5 shrink-0">
+            <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
               <button
                 ref={setGroupSummaryBtnEl}
                 type="button"
@@ -8043,7 +8410,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                     fetchGroupAiSummary(activeGroup._id, groupSummaryDays);
                   }
                 }}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer ${
+                className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer ${
                   isGroupSummaryOpen
                     ? 'bg-[#008069] text-white shadow-xs'
                     : `${isDark ? styles.specularPillDark : styles.specularPillLight} text-[#008069] dark:text-emerald-400`
@@ -8360,11 +8727,16 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
       )}
 
       {activeGroup && isGroupDrawerOpen && (
-        <div
-          className={`w-full md:w-[320px] shrink-0 h-full flex flex-col border-l border-slate-200/70 dark:border-white/10 z-20 ${
-            isDark ? styles.inspectorGlassDark : styles.inspectorGlassLight
-          }`}
-        >
+        <>
+          <div
+            className="fixed inset-0 bg-black/[0.08] dark:bg-black/[0.2] z-40 lg:hidden transition-opacity"
+            onClick={() => setIsGroupDrawerOpen(false)}
+          />
+          <div
+            className={`fixed lg:static inset-y-0 right-0 z-50 lg:z-20 w-full sm:w-[320px] lg:w-[320px] shrink-0 h-full flex flex-col border-l border-slate-200/70 dark:border-white/10 ${
+              isDark ? styles.inspectorGlassDark : styles.inspectorGlassLight
+            }`}
+          >
           <div className="px-4 py-3.5 border-b border-slate-200/70 dark:border-white/10 flex items-center justify-between">
             <span className="text-sm font-semibold text-slate-900 dark:text-white">Group Info</span>
             <button
@@ -8583,7 +8955,8 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
               </div>
             </div>
           </div>
-        </div>
+          </div>
+        </>
       )}
 
       {/* Create WhatsApp Group Modal */}

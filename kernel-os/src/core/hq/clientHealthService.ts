@@ -135,7 +135,7 @@ export async function getClientHealthTelemetry(): Promise<PlatformHealthReport> 
           failedJobs24h: { $sum: { $cond: [{ $eq: ['$status', 'failed'] }, 1, 0] } },
         },
       },
-    ]),
+    ]).option({ controlPlaneBypass: true } as any),
     User.aggregate([
       { $match: { tenantId: { $ne: null }, isActive: true } },
       {
@@ -159,7 +159,7 @@ export async function getClientHealthTelemetry(): Promise<PlatformHealthReport> 
           messages7d: { $sum: 1 },
         },
       },
-    ]),
+    ]).option({ controlPlaneBypass: true } as any),
     SystemEventLog.aggregate([
       {
         $match: {

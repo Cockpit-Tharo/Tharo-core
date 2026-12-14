@@ -14,6 +14,8 @@ import {
   EyeOff,
   FileText,
   Globe,
+  HelpCircle,
+  Info,
   Key,
   Layers,
   LayoutGrid,
@@ -21,6 +23,7 @@ import {
   List,
   ListChecks,
   Lock,
+  MailPlus,
   Megaphone,
   MicOff,
   PanelLeftClose,
@@ -33,6 +36,7 @@ import {
   RotateCcw,
   Send,
   ShieldCheck,
+  Smartphone,
   Sparkles,
   Trash2,
   Users,
@@ -41,6 +45,7 @@ import {
   Zap,
 } from 'lucide-react';
 import type { Tenant } from '@/types';
+import { launchMetaEmbeddedSignupV5 } from '@/lib/metaEmbeddedSignup';
 import { MicroGradientRing, MicroProportionalTrack } from '@/components/widgets/SalonBentoCharts';
 import { buildWeddingAbsoluteUrl, copyTextSafe } from '@/weds/lib/routing';
 import { TahoeDelegatedTooltips } from '@/components/shared/TahoeHoverPill';
@@ -73,7 +78,10 @@ import {
 import {
   useSuggestionsEngine,
   type SuggestionItem,
+  type SuggestionsEngineResult,
 } from '@/components/suggestions/useSuggestionsEngine';
+import type { SuggestionNavigationTarget } from '@/components/suggestions/NextStepPopup';
+import type { PageGuideEntry } from '@/components/suggestions/pageGuidanceCatalog';
 import { weddingApiFetch } from '@/weds/lib/apiClient';
 import {
   getWeddingMetaCategoryRate,
@@ -1607,6 +1615,14 @@ export function WeddingConnectorsView({
   const [showAccessToken, setShowAccessToken] = useState(false);
   const [coEx, setCoEx] = useState(true);
   const [savingSender, setSavingSender] = useState(false);
+  const [launchingMetaCoex, setLaunchingMetaCoex] = useState(false);
+  const [showOwnManual, setShowOwnManual] = useState(false);
+  const [showPoolManual, setShowPoolManual] = useState(false);
+  const [hostInviteName, setHostInviteName] = useState('');
+  const [hostInviteEmail, setHostInviteEmail] = useState('');
+  const [invitingHost, setInvitingHost] = useState(false);
+  const [hostInviteUrl, setHostInviteUrl] = useState<string | null>(null);
+  const [copiedHostInvite, setCopiedHostInvite] = useState(false);
   const [poolFormOpen, setPoolFormOpen] = useState(false);
   const [poolLabel, setPoolLabel] = useState('');
   const [poolPhone, setPoolPhone] = useState('');
@@ -1741,6 +1757,90 @@ export function WeddingConnectorsView({
       notifyConnector(err?.message || 'Failed to save WABA configuration', 'error');
     } finally {
       setSavingSender(false);
+    }
+  };
+
+  const handleLaunchWeddingMetaCoex = async (
+    scope: 'agency_primary' | 'pool' | 'wedding_override',
+    explicitLabel?: string
+  ) => {
+    const effectiveLabel = (explicitLabel || brandName || wedding?.title || 'Wedding Desk').trim();
+    if (!effectiveLabel) {
+      notifyConnector('Enter a Display Name / Label before connecting via Meta v5', 'error');
+      return;
+    }
+    if (!senderCfg.metaAppId || !senderCfg.metaConfigId) {
+      notifyConnector(
+        'Configure META_APP_ID, META_APP_SECRET & META_EMBEDDED_SIGNUP_CONFIG_ID in Kernel OS env for 1-click Meta QR connect, or expand Manual Setup below',
+        'error'
+      );
+      return;
+    }
+    setLaunchingMetaCoex(true);
+    try {
+      const { code, sessionMeta } = await launchMetaEmbeddedSignupV5({
+        metaAppId: senderCfg.metaAppId,
+        metaConfigId: senderCfg.metaConfigId,
+      });
+      const res = await weddingApiFetch('/planner/embedded-signup', {
+        method: 'POST',
+        body: JSON.stringify({
+          code,
+          label: effectiveLabel,
+          brandName: effectiveLabel,
+          weddingId: scope === 'wedding_override' && wedding?._id ? wedding._id : undefined,
+          setAsPrimary: scope === 'agency_primary',
+          sessionMeta,
+        }),
+      });
+      await silentReload();
+      if (typeof window !== 'undefined') window.dispatchEvent(new Event(WEDDING_SENDER_EVENT));
+      setPoolFormOpen(false);
+      setPoolLabel('');
+      notifyConnector(
+        res?.detectedMode === 'coexistence' || res?.detectedMode === 'coex'
+          ? `Connected WhatsApp Business App (CoEx QR) for "${effectiveLabel}" — replies synced to phone & CRM`
+          : `Connected Cloud API WhatsApp number for "${effectiveLabel}" via Meta v5`,
+        'success'
+      );
+    } catch (err: unknown) {
+      notifyConnector(err instanceof Error ? err.message : 'Meta Embedded Signup failed', 'error');
+    } finally {
+      setLaunchingMetaCoex(false);
+    }
+  };
+
+  const handleInviteWeddingHost = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanEmail = hostInviteEmail.trim().toLowerCase();
+    if (!cleanEmail || !wedding?._id) return;
+    setInvitingHost(true);
+    setHostInviteUrl(null);
+    try {
+      const res = await weddingApiFetch('/planner/host-invites', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: hostInviteName.trim() || undefined,
+          email: cleanEmail,
+          weddingId: String(wedding._id),
+        }),
+      });
+      setHostInviteName('');
+      setHostInviteEmail('');
+      if (res?.inviteUrl) {
+        setHostInviteUrl(res.inviteUrl);
+        await copyTextSafe(res.inviteUrl);
+      }
+      notifyConnector(
+        res?.inviteUrl
+          ? `Host invite created for ${cleanEmail} & link copied`
+          : `Host invite sent to ${cleanEmail}`,
+        'success'
+      );
+    } catch (err: unknown) {
+      notifyConnector(err instanceof Error ? err.message : 'Unable to send host invite', 'error');
+    } finally {
+      setInvitingHost(false);
     }
   };
 
@@ -2086,78 +2186,113 @@ export function WeddingConnectorsView({
                 </div>
 
                 {poolFormOpen && (
-                  <div className="rounded-xl border border-slate-200/80 dark:border-white/10 bg-white/80 dark:bg-white/[0.04] p-3 space-y-2">
-                    <div className="grid grid-cols-2 gap-2">
-                      <input
-                        type="text"
-                        value={poolLabel}
-                        onChange={(e) => setPoolLabel(e.target.value)}
-                        placeholder="Label (e.g., VIP Concierge)"
-                        className="h-8 px-2.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#14151a] text-xs"
-                      />
-                      <input
-                        type="tel"
-                        value={poolPhone}
-                        onChange={(e) => setPoolPhone(e.target.value)}
-                        placeholder="+91 98201 00000"
-                        className="h-8 px-2.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#14151a] text-xs"
-                      />
-                      <input
-                        type="text"
-                        value={poolPid}
-                        onChange={(e) => setPoolPid(e.target.value)}
-                        placeholder="Phone Number ID"
-                        className="h-8 px-2.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#14151a] text-xs font-mono"
-                      />
-                      <input
-                        type="text"
-                        value={poolWabaId}
-                        onChange={(e) => setPoolWabaId(e.target.value)}
-                        placeholder="WABA ID"
-                        className="h-8 px-2.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#14151a] text-xs font-mono"
-                      />
+                  <div className="rounded-xl border border-slate-200/80 dark:border-white/10 bg-white/80 dark:bg-white/[0.04] p-3 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
+                          <Smartphone className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400 shrink-0" />
+                          <span>1-Click Connect via Meta v5 (CoEx QR / Cloud API)</span>
+                        </div>
+                        <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                          Scan host or concierge QR — automatically mirrors replies and binds this wedding
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={launchingMetaCoex || !senderCfg.metaAppId || !senderCfg.metaConfigId}
+                        onClick={() => void handleLaunchWeddingMetaCoex(wedding ? 'wedding_override' : 'pool', poolLabel || wedding?.title)}
+                        className="h-8 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-[11px] font-semibold disabled:opacity-45 cursor-pointer shrink-0"
+                      >
+                        {launchingMetaCoex ? 'Connecting...' : 'Connect via Meta v5'}
+                      </button>
                     </div>
+
                     <input
-                      type="password"
-                      value={poolToken}
-                      onChange={(e) => setPoolToken(e.target.value)}
-                      placeholder="Meta Permanent Access Token"
-                      className="w-full h-8 px-2.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#14151a] text-xs font-mono"
+                      type="text"
+                      value={poolLabel}
+                      onChange={(e) => setPoolLabel(e.target.value)}
+                      placeholder="Sender Label (e.g., VIP Concierge or Sharma Family Phone)"
+                      className="w-full h-8 px-2.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#14151a] text-xs"
                     />
-                    <button
-                      type="button"
-                      disabled={savingSender}
-                      onClick={async () => {
-                        setSavingSender(true);
-                        try {
-                          await weddingApiFetch('/planner/waba-pool', {
-                            method: 'POST',
-                            body: JSON.stringify({
-                              label: poolLabel.trim(),
-                              displayPhoneNumber: poolPhone.trim(),
-                              phoneNumberId: poolPid.trim(),
-                              wabaId: poolWabaId.trim(),
-                              accessToken: poolToken.trim() || undefined,
-                            }),
-                          });
-                          setPoolFormOpen(false);
-                          setPoolLabel('');
-                          setPoolPhone('');
-                          setPoolPid('');
-                          setPoolWabaId('');
-                          setPoolToken('');
-                          await silentReload();
-                          notifyConnector('Added WABA number to agency pool', 'success');
-                        } catch (err: any) {
-                          notifyConnector(err?.message || 'Unable to add WABA number', 'error');
-                        } finally {
-                          setSavingSender(false);
-                        }
-                      }}
-                      className="h-8 px-3 rounded-lg bg-teal-700 text-white text-xs font-semibold cursor-pointer"
-                    >
-                      Save WABA Number
-                    </button>
+
+                    <div className="pt-1 border-t border-slate-200/70 dark:border-white/10 space-y-2">
+                      <button
+                        type="button"
+                        onClick={() => setShowPoolManual((v) => !v)}
+                        className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-zinc-200 cursor-pointer"
+                      >
+                        {showPoolManual ? 'Hide Manual Setup (Advanced)' : 'Manual Setup (Advanced)'}
+                      </button>
+
+                      {showPoolManual && (
+                        <>
+                          <div className="grid grid-cols-2 gap-2">
+                            <input
+                              type="tel"
+                              value={poolPhone}
+                              onChange={(e) => setPoolPhone(e.target.value)}
+                              placeholder="+91 98201 00000"
+                              className="h-8 px-2.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#14151a] text-xs"
+                            />
+                            <input
+                              type="text"
+                              value={poolPid}
+                              onChange={(e) => setPoolPid(e.target.value)}
+                              placeholder="Phone Number ID"
+                              className="h-8 px-2.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#14151a] text-xs font-mono"
+                            />
+                            <input
+                              type="text"
+                              value={poolWabaId}
+                              onChange={(e) => setPoolWabaId(e.target.value)}
+                              placeholder="WABA ID"
+                              className="h-8 px-2.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#14151a] text-xs font-mono col-span-2"
+                            />
+                          </div>
+                          <input
+                            type="password"
+                            value={poolToken}
+                            onChange={(e) => setPoolToken(e.target.value)}
+                            placeholder="Meta Permanent Access Token"
+                            className="w-full h-8 px-2.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#14151a] text-xs font-mono"
+                          />
+                          <button
+                            type="button"
+                            disabled={savingSender}
+                            onClick={async () => {
+                              setSavingSender(true);
+                              try {
+                                await weddingApiFetch('/planner/waba-pool', {
+                                  method: 'POST',
+                                  body: JSON.stringify({
+                                    label: poolLabel.trim(),
+                                    displayPhoneNumber: poolPhone.trim(),
+                                    phoneNumberId: poolPid.trim(),
+                                    wabaId: poolWabaId.trim(),
+                                    accessToken: poolToken.trim() || undefined,
+                                  }),
+                                });
+                                setPoolFormOpen(false);
+                                setPoolLabel('');
+                                setPoolPhone('');
+                                setPoolPid('');
+                                setPoolWabaId('');
+                                setPoolToken('');
+                                await silentReload();
+                                notifyConnector('Added WABA number to agency pool', 'success');
+                              } catch (err: any) {
+                                notifyConnector(err?.message || 'Unable to add WABA number', 'error');
+                              } finally {
+                                setSavingSender(false);
+                              }
+                            }}
+                            className="h-8 px-3 rounded-lg bg-teal-700 text-white text-xs font-semibold cursor-pointer"
+                          >
+                            Save Manual WABA Number
+                          </button>
+                        </>
+                      )}
+                    </div>
                   </div>
                 )}
 
@@ -2255,6 +2390,58 @@ export function WeddingConnectorsView({
                       </option>
                     ))}
                   </SalonSelect>
+
+                  {/* Invite Wedding Host / Couple to Self-Connect Their WhatsApp */}
+                  <div className="pt-2.5 border-t border-slate-200/70 dark:border-white/10 space-y-2">
+                    <div className="text-xs font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
+                      <MailPlus className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400" />
+                      <span>Invite Couple / Family Host to Connect Own WhatsApp</span>
+                    </div>
+                    <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                      Sends a secure invite link so the host can scan their own WhatsApp Business App QR and use their Display Name &amp; DP
+                    </p>
+                    <form onSubmit={handleInviteWeddingHost} className="flex flex-col sm:flex-row gap-2">
+                      <input
+                        type="text"
+                        value={hostInviteName}
+                        onChange={(e) => setHostInviteName(e.target.value)}
+                        placeholder="Host Name (e.g. Kabir)"
+                        className="h-8 px-2.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#14151a] text-xs sm:w-36"
+                      />
+                      <input
+                        type="email"
+                        required
+                        value={hostInviteEmail}
+                        onChange={(e) => setHostInviteEmail(e.target.value)}
+                        placeholder="host@family.com"
+                        className="flex-1 h-8 px-2.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#14151a] text-xs"
+                      />
+                      <button
+                        type="submit"
+                        disabled={invitingHost}
+                        className="h-8 px-3 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center justify-center gap-1 disabled:opacity-50 cursor-pointer shrink-0"
+                      >
+                        <MailPlus className="w-3.5 h-3.5" />
+                        <span>{invitingHost ? 'Inviting...' : 'Invite Host'}</span>
+                      </button>
+                    </form>
+                    {hostInviteUrl && (
+                      <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-emerald-50/80 dark:bg-emerald-500/10 border border-emerald-200/80 dark:border-emerald-500/20 text-[11px]">
+                        <span className="font-mono text-emerald-900 dark:text-emerald-200 truncate">{hostInviteUrl}</span>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await copyTextSafe(hostInviteUrl);
+                            setCopiedHostInvite(true);
+                            setTimeout(() => setCopiedHostInvite(false), 2000);
+                          }}
+                          className="font-semibold text-emerald-700 dark:text-emerald-300 shrink-0 cursor-pointer"
+                        >
+                          {copiedHostInvite ? 'Copied' : 'Copy'}
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 </div>
               )}
             </div>
@@ -2380,99 +2567,146 @@ export function WeddingConnectorsView({
                 />
               </label>
 
-              <label className="block space-y-1">
-                <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                  WhatsApp Business Phone
-                </span>
-                <input
-                  ref={phoneRef}
-                  type="tel"
-                  data-salon-phone="true"
-                  value={ownPhone}
-                  onChange={(e) => setOwnPhone(e.target.value)}
-                  className="w-full h-9 rounded-xl bg-white/82 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 px-3 text-xs tabular-nums text-slate-900 dark:text-white"
-                />
-              </label>
-
-              <div className="grid grid-cols-2 gap-2">
-                <label className="block space-y-1">
-                  <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                    Phone Number ID
-                  </span>
-                  <input
-                    ref={phoneIdRef}
-                    type="text"
-                    value={phoneNumberId}
-                    onChange={(e) => setPhoneNumberId(e.target.value)}
-                    placeholder="1098..."
-                    className="w-full h-9 rounded-xl bg-white/82 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 px-3 text-xs font-mono text-slate-900 dark:text-white"
-                  />
-                </label>
-                <label className="block space-y-1">
-                  <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                    Meta WABA ID
-                  </span>
-                  <input
-                    ref={wabaIdRef}
-                    type="text"
-                    value={wabaId}
-                    onChange={(e) => setWabaId(e.target.value)}
-                    placeholder="2147..."
-                    className="w-full h-9 rounded-xl bg-white/82 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 px-3 text-xs font-mono text-slate-900 dark:text-white"
-                  />
-                </label>
-              </div>
-
-              <label className="block space-y-1">
-                <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                  Meta Permanent Access Token
-                </span>
-                <div className="relative flex items-center">
-                  <input
-                    type={showAccessToken ? 'text' : 'password'}
-                    value={accessTokenInput}
-                    onChange={(e) => setAccessTokenInput(e.target.value)}
-                    placeholder={
-                      senderCfg.hasAccessToken
-                        ? `Encrypted token saved (${senderCfg.accessTokenMask || '••••'}) — leave blank to keep`
-                        : 'Paste Meta Graph System User token'
-                    }
-                    className="w-full h-9 rounded-xl bg-white/82 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 pl-3 pr-9 text-xs font-mono text-slate-900 dark:text-white"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowAccessToken((v) => !v)}
-                    aria-label={showAccessToken ? 'Hide access token' : 'Show access token'}
-                    data-tahoe-tooltip={showAccessToken ? 'Hide Token' : 'Show Token'}
-                    className="absolute right-1.5 w-7 h-7 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 flex items-center justify-center text-slate-500 dark:text-zinc-400 cursor-pointer"
-                  >
-                    {showAccessToken ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                  </button>
+              {/* Primary 1-Click Meta v5 QR Connect + Coex Checklist */}
+              <div className="rounded-xl bg-white/85 dark:bg-white/[0.05] border border-teal-500/25 p-3 space-y-2.5">
+                <div className="space-y-0.5">
+                  <div className="text-xs font-semibold text-slate-900 dark:text-white">
+                    1-Click Meta Embedded Signup v5 (Coex QR)
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                    Link the couple or agency WhatsApp Business App number by scanning a QR code — guests see your real Name &amp; DP
+                  </p>
                 </div>
-              </label>
 
-              <div className="rounded-xl bg-white/82 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/10 px-3 py-2.5">
-                <TahoeSwitchRow
-                  checked={coEx}
-                  onChange={setCoEx}
-                  title="Sync mobile WhatsApp replies (CoEx Echo)"
-                  description="Mirrors hand-typed WhatsApp Business app replies directly into Wedding Chats"
-                  size="mini"
-                  accent="teal"
-                />
+                <div className="p-2 rounded-lg bg-amber-50/85 dark:bg-amber-500/10 border border-amber-200/80 dark:border-amber-400/20 text-[10.5px] text-amber-900 dark:text-amber-200 space-y-0.5">
+                  <div className="font-semibold flex items-center gap-1">
+                    <Info className="w-3 h-3 shrink-0" />
+                    <span>Pre-Flight Coex Checklist</span>
+                  </div>
+                  <ul className="list-disc pl-4 space-y-0.5">
+                    <li>WhatsApp Business App updated and actively used on phone.</li>
+                    <li>Phone <strong>Settings &gt; Account &gt; Business Platform</strong> is empty.</li>
+                    <li>Automatic Events &amp; Automatic Labels turned off before QR scan.</li>
+                  </ul>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={launchingMetaCoex || !senderCfg.metaAppId || !senderCfg.metaConfigId}
+                  onClick={() => void handleLaunchWeddingMetaCoex('agency_primary', brandName)}
+                  className="w-full h-9 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                >
+                  {launchingMetaCoex ? 'Connecting via Meta...' : 'Connect via Meta v5 (Coex QR)'}
+                </button>
               </div>
 
-              <button
-                type="submit"
-                disabled={savingSender}
-                className="mt-auto w-full h-9 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
-              >
-                {savingSender
-                  ? 'Saving...'
-                  : senderCfg.mode === 'agency_waba'
-                  ? 'Update Branded Number'
-                  : 'Activate Your Own Number'}
-              </button>
+              <div className="pt-1 border-t border-slate-200/70 dark:border-white/10">
+                <button
+                  type="button"
+                  onClick={() => setShowOwnManual((v) => !v)}
+                  className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-zinc-200 cursor-pointer"
+                >
+                  {showOwnManual ? 'Hide Manual Setup (Advanced)' : 'Manual Setup (Advanced)'}
+                </button>
+              </div>
+
+              {showOwnManual && (
+                <>
+                  <label className="block space-y-1">
+                    <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                      WhatsApp Business Phone
+                    </span>
+                    <input
+                      ref={phoneRef}
+                      type="tel"
+                      data-salon-phone="true"
+                      value={ownPhone}
+                      onChange={(e) => setOwnPhone(e.target.value)}
+                      className="w-full h-9 rounded-xl bg-white/82 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 px-3 text-xs tabular-nums text-slate-900 dark:text-white"
+                    />
+                  </label>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <label className="block space-y-1">
+                      <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                        Phone Number ID
+                      </span>
+                      <input
+                        ref={phoneIdRef}
+                        type="text"
+                        value={phoneNumberId}
+                        onChange={(e) => setPhoneNumberId(e.target.value)}
+                        placeholder="1098..."
+                        className="w-full h-9 rounded-xl bg-white/82 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 px-3 text-xs font-mono text-slate-900 dark:text-white"
+                      />
+                    </label>
+                    <label className="block space-y-1">
+                      <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                        Meta WABA ID
+                      </span>
+                      <input
+                        ref={wabaIdRef}
+                        type="text"
+                        value={wabaId}
+                        onChange={(e) => setWabaId(e.target.value)}
+                        placeholder="2147..."
+                        className="w-full h-9 rounded-xl bg-white/82 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 px-3 text-xs font-mono text-slate-900 dark:text-white"
+                      />
+                    </label>
+                  </div>
+
+                  <label className="block space-y-1">
+                    <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                      Meta Permanent Access Token
+                    </span>
+                    <div className="relative flex items-center">
+                      <input
+                        type={showAccessToken ? 'text' : 'password'}
+                        value={accessTokenInput}
+                        onChange={(e) => setAccessTokenInput(e.target.value)}
+                        placeholder={
+                          senderCfg.hasAccessToken
+                            ? `Encrypted token saved (${senderCfg.accessTokenMask || '••••'}) — leave blank to keep`
+                            : 'Paste Meta Graph System User token'
+                        }
+                        className="w-full h-9 rounded-xl bg-white/82 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 pl-3 pr-9 text-xs font-mono text-slate-900 dark:text-white"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowAccessToken((v) => !v)}
+                        aria-label={showAccessToken ? 'Hide access token' : 'Show access token'}
+                        data-tahoe-tooltip={showAccessToken ? 'Hide Token' : 'Show Token'}
+                        className="absolute right-1.5 w-7 h-7 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 flex items-center justify-center text-slate-500 dark:text-zinc-400 cursor-pointer"
+                      >
+                        {showAccessToken ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                      </button>
+                    </div>
+                  </label>
+
+                  <div className="rounded-xl bg-white/82 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/10 px-3 py-2.5">
+                    <TahoeSwitchRow
+                      checked={coEx}
+                      onChange={setCoEx}
+                      title="Sync mobile WhatsApp replies (CoEx Echo)"
+                      description="Mirrors hand-typed WhatsApp Business app replies directly into Wedding Chats"
+                      size="mini"
+                      accent="teal"
+                    />
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={savingSender}
+                    className="mt-auto w-full h-9 rounded-xl bg-slate-800 hover:bg-slate-900 dark:bg-white/15 dark:hover:bg-white/25 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                  >
+                    {savingSender
+                      ? 'Saving...'
+                      : senderCfg.mode === 'agency_waba'
+                      ? 'Save Manual Number Changes'
+                      : 'Save Manual Number Setup'}
+                  </button>
+                </>
+              )}
             </form>
           )}
 
@@ -3519,6 +3753,9 @@ export function WeddingSuggestionsView({
   onNavigateTab,
   isPopupDismissed = false,
   onSetPopupDismissed,
+  engine,
+  originPageGuide,
+  onExecuteTarget,
 }: {
   tenant?: Tenant | null;
   isDarkMode?: boolean;
@@ -3526,16 +3763,25 @@ export function WeddingSuggestionsView({
   onNavigateTab: (tab: string) => void;
   isPopupDismissed?: boolean;
   onSetPopupDismissed?: (dismissed: boolean) => void;
+  engine?: SuggestionsEngineResult;
+  originPageGuide?: PageGuideEntry;
+  onExecuteTarget?: (target: SuggestionNavigationTarget) => void;
 }) {
   const { wedding, loading: bundleLoading, reload } = useActiveWeddingBundle();
   const [queueFilter, setQueueFilter] = useState<'recommended' | 'done' | 'dismissed'>('recommended');
-  const [selectedPlaybookId, setSelectedPlaybookId] = useState<
-    'lead_flow' | 'broadcast_cycle' | 'automation_cycle' | 'delivery_health'
-  >('lead_flow');
+  const [selectedPlaybookId, setSelectedPlaybookId] = useState<string>('lead_flow');
+
+  const fallbackEngine = useSuggestionsEngine({
+    tenant: engine ? null : (tenant ?? null),
+    activeTab: 'suggestions',
+    activeVertical: 'wedding_os',
+  });
 
   const {
     isLoading,
+    isReady,
     hadPartialError,
+    currentPageGuide,
     readinessItems,
     activeSuggestions,
     completedSuggestions,
@@ -3548,18 +3794,26 @@ export function WeddingSuggestionsView({
     restoreSuggestion,
     restoreAllDismissed,
     toggleAutoSurfaceAfterActions,
-  } = useSuggestionsEngine({
-    tenant: tenant ?? null,
-    activeTab: 'suggestions',
-    activeVertical: 'wedding_os',
-  });
+  } = engine ?? fallbackEngine;
 
-  const handleOpenTarget = (targetTab: string, weddingSubTab?: string) => {
-    if (weddingSubTab) {
-      onNavigateWeddingSubTab(weddingSubTab);
+  const resolvedPageGuide = originPageGuide ?? currentPageGuide;
+
+  const handleExecute = (target: SuggestionNavigationTarget) => {
+    if (onExecuteTarget) {
+      onExecuteTarget(target);
       return;
     }
-    onNavigateTab(targetTab);
+    if (target.externalUrl) {
+      window.open(target.externalUrl, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    if (target.weddingSubTab) {
+      onNavigateWeddingSubTab(target.weddingSubTab);
+      return;
+    }
+    if (target.targetTab) {
+      onNavigateTab(target.targetTab);
+    }
   };
 
   const activePlaybook = playbooks.find((pb) => pb.id === selectedPlaybookId) ?? playbooks[0];
@@ -3650,6 +3904,96 @@ export function WeddingSuggestionsView({
         </div>
       </header>
 
+      {/* Contextual Page Guide Banner */}
+      {resolvedPageGuide && (
+        <section
+          aria-label="Contextual wedding page guidance"
+          className="rounded-3xl salon-tahoe-grid-card p-5 space-y-4"
+        >
+          <div className="flex flex-col md:flex-row md:items-start justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <div className="w-9 h-9 rounded-[10px] salon-tahoe-inset-well text-teal-700 dark:text-teal-400 flex items-center justify-center shrink-0">
+                <HelpCircle className="w-4.5 h-4.5" />
+              </div>
+              <div className="space-y-1">
+                <div className="text-[12px] font-semibold text-teal-700 dark:text-teal-300">
+                  Right Now on {resolvedPageGuide.pageLabel}
+                </div>
+                <h2 className="text-sm font-semibold text-slate-900 dark:text-white leading-snug">
+                  {resolvedPageGuide.headline}
+                </h2>
+                <p className="text-xs leading-relaxed text-slate-600 dark:text-zinc-300">
+                  {resolvedPageGuide.summary}
+                </p>
+              </div>
+            </div>
+            <div className="rounded-xl bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200/75 dark:border-amber-500/20 px-3 py-2 text-xs text-amber-900 dark:text-amber-200 md:max-w-[300px] shrink-0">
+              <span className="font-semibold">Tip: </span>
+              {resolvedPageGuide.whenStuckHint}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            {resolvedPageGuide.steps.map((step, idx) => {
+              const hasTarget = Boolean(
+                step.targetTab || step.weddingSubTab || step.openSettingsSection || step.studioCommand
+              );
+              return (
+                <div
+                  key={step.id}
+                  className="rounded-2xl salon-tahoe-inset-well p-3.5 flex flex-col justify-between gap-3"
+                >
+                  <div className="space-y-1.5">
+                    <span className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400 tabular-nums">
+                      Step {idx + 1}
+                    </span>
+                    <h3 className="text-xs font-semibold text-slate-900 dark:text-white leading-snug">
+                      {step.title}
+                    </h3>
+                    <p className="text-xs leading-relaxed text-slate-600 dark:text-zinc-300">
+                      {step.detail}
+                    </p>
+                  </div>
+                  {hasTarget && step.actionLabel && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleExecute({
+                          targetTab: step.targetTab,
+                          verticalSubTab: step.verticalSubTab,
+                          weddingSubTab: step.weddingSubTab,
+                          openSettingsSection: step.openSettingsSection,
+                          studioCommand: step.studioCommand,
+                        })
+                      }
+                      className="h-8 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center justify-between cursor-pointer"
+                    >
+                      <span>{step.actionLabel}</span>
+                      <ArrowRight className="w-3.5 h-3.5 text-slate-400" />
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* Calm Initial Loading Skeleton */}
+      {isRefreshing && !isReady && (
+        <section aria-label="Loading live telemetry" className="space-y-3">
+          <div className="h-4 w-44 rounded-lg bg-slate-200/80 dark:bg-white/[0.08] animate-pulse" />
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+            {[0, 1, 2, 3, 4].map((idx) => (
+              <div
+                key={idx}
+                className="h-20 rounded-2xl salon-tahoe-grid-card animate-pulse p-3.5"
+              />
+            ))}
+          </div>
+        </section>
+      )}
+
       {/* 1. Workspace Readiness 5-Card Grid */}
       <section className="space-y-3">
         <div className="flex items-center justify-between gap-2">
@@ -3664,7 +4008,13 @@ export function WeddingSuggestionsView({
             <button
               key={check.id}
               type="button"
-              onClick={() => handleOpenTarget(check.targetTab)}
+              onClick={() =>
+                handleExecute({
+                  targetTab: check.targetTab,
+                  verticalSubTab: check.verticalSubTab,
+                  openSettingsSection: check.openSettingsSection,
+                })
+              }
               className="text-left p-3.5 rounded-2xl salon-tahoe-grid-card cursor-pointer flex flex-col justify-between gap-2"
             >
               <div className="flex items-center justify-between gap-2">
@@ -3767,7 +4117,17 @@ export function WeddingSuggestionsView({
                   <div className="mt-auto pt-2.5 border-t border-slate-200/70 dark:border-white/[0.07] flex flex-wrap items-center gap-1.5">
                     <button
                       type="button"
-                      onClick={() => handleOpenTarget(item.targetTab, item.weddingSubTab)}
+                      onClick={() =>
+                        handleExecute({
+                          targetTab: item.targetTab,
+                          verticalSubTab: item.verticalSubTab,
+                          weddingSubTab: item.weddingSubTab,
+                          openSettingsSection: item.openSettingsSection,
+                          externalUrl: item.externalUrl,
+                          customer: item.customer,
+                          studioCommand: item.studioCommand,
+                        })
+                      }
                       className="h-8 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                     >
                       <span>{item.actionLabel}</span>
@@ -3877,7 +4237,15 @@ export function WeddingSuggestionsView({
 
                 <button
                   type="button"
-                  onClick={() => handleOpenTarget(step.targetTab, step.weddingSubTab)}
+                  onClick={() =>
+                    handleExecute({
+                      targetTab: step.targetTab,
+                      verticalSubTab: step.verticalSubTab,
+                      weddingSubTab: step.weddingSubTab,
+                      openSettingsSection: step.openSettingsSection,
+                      studioCommand: step.studioCommand,
+                    })
+                  }
                   className="h-8 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center justify-between cursor-pointer"
                 >
                   <span>{step.actionLabel}</span>

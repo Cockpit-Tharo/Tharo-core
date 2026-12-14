@@ -1,4 +1,5 @@
 import mongoose, { Schema, Document } from 'mongoose';
+import { tenantQueryPlugin } from '../../core/auth/tenantQueryPlugin';
 
 export interface ISalonSupplier extends Document {
   tenantId: string;
@@ -44,6 +45,7 @@ const SalonSupplierSchema = new Schema<ISalonSupplier>(
 );
 
 SalonSupplierSchema.index({ tenantId: 1, branchId: 1, isActive: 1, name: 1 });
+SalonSupplierSchema.plugin(tenantQueryPlugin);
 
 const SalonSupplier =
   mongoose.models.SalonSupplier ||

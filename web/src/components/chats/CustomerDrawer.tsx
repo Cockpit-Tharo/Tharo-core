@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { Customer, Tenant } from '@/types';
 import { apiClient } from '@/lib/api';
+import { sanitizeHref } from '@/lib/sanitizeUrl';
 import { useBranch } from '@/context/BranchContext';
 import { getVerticalWhatsAppProfile } from './verticalWhatsAppPresets';
 import { CallRecord } from '@/types/realEstate';
@@ -82,6 +83,8 @@ interface DossierAnalytics {
     walletBalance?: number;
     activePackages?: string[];
     preferredStaff?: string;
+    allergiesOrAlerts?: string;
+    colorFormulaNotes?: string;
   };
 }
 
@@ -312,6 +315,115 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
 
     const fetchDossierAnalytics = () => {
       if (!customer._id) return;
+      if (activeVertical === 'salon') {
+        const cleanDigits = String(customer.phone || '').replace(/\D/g, '');
+        const lastTen = cleanDigits.length >= 10 ? cleanDigits.slice(-10) : cleanDigits;
+        const searchHint = lastTen || customer.name || customer.whatsappName || '';
+        const salonClientIdHint = customer.customFields?.salonClientId;
+
+        const clientPromise = salonClientIdHint
+          ? apiClient<{ client?: Record<string, unknown> }>(
+              `/api/salon/clients/${encodeURIComponent(salonClientIdHint)}`
+            ).catch(() => null)
+          : Promise.resolve(null);
+
+        const searchPromise = apiClient<{ clients?: Array<Record<string, unknown>> }>(
+          `/api/salon/clients${searchHint ? `?search=${encodeURIComponent(searchHint)}` : ''}`
+        ).catch(() => null);
+
+        Promise.all([clientPromise, searchPromise])
+          .then(async ([byIdRes, listRes]) => {
+            if (!active) return;
+            const list = Array.isArray(listRes?.clients) ? listRes.clients : [];
+            const matched =
+              byIdRes?.client ||
+              list.find((c) => {
+                if (salonClientIdHint && String(c._id || '') === salonClientIdHint) return true;
+                const cDigits = String(c.phone || '').replace(/\D/g, '').slice(-10);
+                return Boolean(lastTen && cDigits && cDigits === lastTen);
+              }) ||
+              list.find(
+                (c) =>
+                  customer.name &&
+                  String(c.name || '').trim().toLowerCase() === customer.name.trim().toLowerCase()
+              );
+
+            if (!matched?._id) return;
+            const clientId = String(matched._id);
+            const [historyRes, packagesRes] = await Promise.all([
+              apiClient<{
+                history?: Array<Record<string, unknown>>;
+                totalVisits?: number;
+                totalSpent?: number;
+              }>(`/api/salon/clients/${encodeURIComponent(clientId)}/history`).catch(() => null),
+              apiClient<{
+                packages?: Array<{
+                  clientId?: string;
+                  packageName?: string;
+                  remainingSessions?: number;
+                  totalSessions?: number;
+                  isActive?: boolean;
+                }>;
+              }>('/api/salon/packages/active?status=active').catch(() => null),
+            ]);
+            if (!active) return;
+
+            const matchedPackages = (packagesRes?.packages || [])
+              .filter((p) => String(p.clientId || '') === clientId && p.isActive !== false)
+              .map(
+                (p) =>
+                  `${p.packageName || 'Package'}${
+                    typeof p.remainingSessions === 'number'
+                      ? ` (${p.remainingSessions}/${p.totalSessions ?? p.remainingSessions} left)`
+                      : ''
+                  }`
+              );
+            const embeddedPackages = Array.isArray(matched.packages)
+              ? (matched.packages as Array<{ name?: string; remainingSessions?: number; totalSessions?: number; isActive?: boolean; expiryDate?: string }>)
+                  .filter((p) => p.isActive !== false && Number(p.remainingSessions || 0) > 0)
+                  .map(
+                    (p) =>
+                      `${p.name || 'Package'} (${p.remainingSessions}/${p.totalSessions ?? p.remainingSessions} left)`
+                  )
+              : [];
+
+            const totalSpent = Number(historyRes?.totalSpent ?? matched.totalSpent ?? 0);
+            const totalVisits = Number(historyRes?.totalVisits ?? matched.totalVisits ?? 0);
+            const allergyNote = String(
+              matched.patchTestAlert || matched.allergies || customer.customFields?.allergies || ''
+            ).trim();
+            const formulaNote = String(
+              matched.colorFormulaNotes || customer.customFields?.colorFormulaNotes || ''
+            ).trim();
+
+            setLiveAnalytics({
+              ltv: totalSpent,
+              ltvFormatted: `₹${totalSpent.toLocaleString('en-IN')}`,
+              appointments: {
+                total: totalVisits,
+                upcoming: 0,
+              },
+              billing: {
+                paidCount: totalVisits,
+                totalPaidAmount: totalSpent,
+                pendingDueAmount: 0,
+              },
+              loyaltyAndProfile: {
+                totalVisits,
+                membershipTier: String(matched.membershipTier || 'None'),
+                loyaltyPoints: Number(matched.loyaltyPoints || 0),
+                walletBalance: Number(matched.walletBalance || 0),
+                activePackages: matchedPackages.length > 0 ? matchedPackages : embeddedPackages,
+                preferredStaff: String(matched.preferredStylist || ''),
+                allergiesOrAlerts: allergyNote || undefined,
+                colorFormulaNotes: formulaNote || undefined,
+              },
+            });
+          })
+          .catch(() => {});
+        return;
+      }
+
       const qs = tenant?.id
         ? `?tenantId=${encodeURIComponent(tenant.id)}&format=json`
         : '?format=json';
@@ -1018,6 +1130,35 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
                       </span>
                     </div>
                   )}
+                {(liveAnalytics.loyaltyAndProfile?.allergiesOrAlerts ||
+                  liveAnalytics.loyaltyAndProfile?.colorFormulaNotes ||
+                  customer.customFields?.allergies ||
+                  customer.customFields?.colorFormulaNotes) && (
+                  <div className="flex flex-wrap gap-1.5 pt-1 pb-1.5 border-b border-slate-100 dark:border-white/5">
+                    {(liveAnalytics.loyaltyAndProfile?.allergiesOrAlerts ||
+                      customer.customFields?.allergies) && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-rose-500/12 border border-rose-500/25 text-rose-700 dark:text-rose-300 text-[10.5px] font-semibold whitespace-normal break-words">
+                        <AlertTriangle className="w-3 h-3 shrink-0" />
+                        <span>
+                          Allergy / Patch:{' '}
+                          {liveAnalytics.loyaltyAndProfile?.allergiesOrAlerts ||
+                            customer.customFields?.allergies}
+                        </span>
+                      </span>
+                    )}
+                    {(liveAnalytics.loyaltyAndProfile?.colorFormulaNotes ||
+                      customer.customFields?.colorFormulaNotes) && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-indigo-500/12 border border-indigo-500/25 text-indigo-700 dark:text-indigo-300 text-[10.5px] font-semibold whitespace-normal break-words">
+                        <Sparkles className="w-3 h-3 shrink-0" />
+                        <span>
+                          Formula:{' '}
+                          {liveAnalytics.loyaltyAndProfile?.colorFormulaNotes ||
+                            customer.customFields?.colorFormulaNotes}
+                        </span>
+                      </span>
+                    )}
+                  </div>
+                )}
               </>
             )}
 
@@ -1035,7 +1176,9 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
 
             {customer.customFields?.interestedProject && (
               <div className="flex justify-between py-1 border-b border-slate-100 dark:border-white/5">
-                <span className="text-slate-500 dark:text-slate-400">Interested Project:</span>
+                <span className="text-slate-500 dark:text-slate-400">
+                  {activeVertical === 'salon' ? 'Service Interest:' : 'Interested Project:'}
+                </span>
                 <span className="font-medium text-slate-900 dark:text-white truncate max-w-[175px]">
                   {customer.customFields.interestedProject}
                 </span>
@@ -1143,17 +1286,20 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
                         {call.agentName ? ` · ${call.agentName}` : ''}
                       </span>
                       <div className="flex items-center gap-2">
-                        {call.recordingUrl && (
-                          <a
-                            href={call.recordingUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 text-[10px] font-medium text-[#008069] dark:text-emerald-400 hover:underline"
-                          >
-                            <Volume2 className="w-3 h-3" />
-                            <span>Audio</span>
-                          </a>
-                        )}
+                        {(() => {
+                          const safeRecordingUrl = sanitizeHref(call.recordingUrl);
+                          return safeRecordingUrl ? (
+                            <a
+                              href={safeRecordingUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 text-[10px] font-medium text-[#008069] dark:text-emerald-400 hover:underline"
+                            >
+                              <Volume2 className="w-3 h-3" />
+                              <span>Audio</span>
+                            </a>
+                          ) : null;
+                        })()}
                         {call.transcript && (
                           <button
                             type="button"
@@ -1204,10 +1350,10 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
           <div className="p-3 bg-white/80 dark:bg-white/[0.04] rounded-2xl border border-slate-200/80 dark:border-white/10 space-y-2.5">
             <div>
               <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                Lead Owner
+                {activeVertical === 'salon' ? 'Chat Owner' : 'Lead Owner'}
               </label>
               <SalonSelect
-                aria-label="Lead Owner"
+                aria-label={activeVertical === 'salon' ? 'Chat Owner' : 'Lead Owner'}
                 value={resolveAssigneeObject(customer.assignedTo, teamAgents)?.id || ''}
                 onValueChange={(val) => onAssignAgent?.(val || null, customer.chatQueue)}
                 className="w-full px-3 py-1.5 text-xs border border-slate-200 dark:border-white/10 rounded-xl bg-white dark:bg-white/5 text-slate-900 dark:text-white"

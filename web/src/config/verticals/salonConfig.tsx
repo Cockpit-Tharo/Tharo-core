@@ -23,7 +23,7 @@ export const salonConfig: VerticalConfig = {
   displayName: 'Salon & Spa OS',
   shortName: 'Salon',
   tagline: 'End-to-End Salon, Spa & Aesthetic Wellness Operating System',
-  accentColor: 'indigo',
+  accentColor: 'teal',
   terminology: {
     orgLabel: 'Salon',
     orgLabelFull: 'Salon & Organisation',

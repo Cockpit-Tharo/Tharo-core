@@ -31,7 +31,10 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 }) => {
   const [selectedDate, setSelectedDate] = useState<string>(() => {
     const today = new Date();
-    return today.toISOString().split('T')[0];
+    const y = today.getFullYear();
+    const m = String(today.getMonth() + 1).padStart(2, '0');
+    const d = String(today.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
   });
   const [selectedResource, setSelectedResource] = useState<string>('staff_primary');
   const [slotDuration, setSlotDuration] = useState<number>(30);
@@ -133,7 +136,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
       {/* ── 1. SUB-HEADER: MONOCHROME PILL & SEGMENTED HIERARCHY ── */}
       <div className="px-5 md:px-8 py-3.5 border-b border-slate-200/60 dark:border-slate-800/80 bg-white/70 dark:bg-[#0b141a]/70 backdrop-blur-md flex flex-col sm:flex-row sm:items-center justify-between gap-3 sticky top-0 z-20">
         {/* Clinician / Resource Selector Pill */}
-        <div className="flex items-center gap-1 p-1.5 rounded-[22px] bg-slate-100/80 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 w-fit">
+        <div className="flex items-center gap-1 p-1.5 rounded-[22px] bg-slate-100/80 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 w-full sm:w-fit max-w-full overflow-x-auto scrollbar-none">
           {resources.map((res) => {
             const isActive = selectedResource === res.id;
             return (

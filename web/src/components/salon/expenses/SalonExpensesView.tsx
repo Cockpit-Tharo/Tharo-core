@@ -2,6 +2,8 @@
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { MotionConfig } from 'framer-motion';
+import { sanitizeHref } from '@/lib/sanitizeUrl';
+import { escapeCsvCell } from '@/lib/sanitizeCsv';
 import { SalonSelect } from '../shared/SalonSelect';
 import { SalonDatePicker } from '../shared/SalonDatePicker';
 import {
@@ -649,30 +651,31 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
       'Notes'
     ];
 
-    const rows = filteredExpenses.map(e => [
-      `"${e.expenseId}"`,
-      `"${new Date(e.expenseDate).toLocaleDateString('en-IN')}"`,
-      `"${e.title.replace(/"/g, '""')}"`,
-      `"${e.category}"`,
-      `"${(e.paidTo || '').replace(/"/g, '""')}"`,
-      `"${(e.invoiceRefNumber || '').replace(/"/g, '""')}"`,
-      `"${e.paymentMethod}"`,
-      e.amount,
-      `"${e.status}"`,
-      `"${(e.notes || '').replace(/"/g, '""')}"`
-    ]);
+    const rows = filteredExpenses.map(e =>
+      [
+        e.expenseId,
+        new Date(e.expenseDate).toLocaleDateString('en-IN'),
+        e.title,
+        e.category,
+        e.paidTo || '',
+        e.invoiceRefNumber || '',
+        e.paymentMethod,
+        e.amount,
+        e.status,
+        e.notes || '',
+      ].map(escapeCsvCell)
+    );
 
-    const csvContent =
-      'data:text/csv;charset=utf-8,' +
-      [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
-
-    const encodedUri = encodeURI(csvContent);
+    const csvContent = [headers.map(escapeCsvCell).join(','), ...rows.map(r => r.join(','))].join('\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
+    link.setAttribute('href', url);
     link.setAttribute('download', `salon_expenses_${new Date().toISOString().split('T')[0]}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    URL.revokeObjectURL(url);
 
     showToast('Exported expense ledger CSV successfully!');
   };
@@ -1771,10 +1774,11 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                   />
                   <SalonInspectorKvRow
                     label="Receipt Link"
-                    value={
-                      exp.receiptUrl?.trim() ? (
+                    value={(() => {
+                      const safeReceiptUrl = sanitizeHref(exp.receiptUrl?.trim());
+                      return safeReceiptUrl ? (
                         <a
-                          href={exp.receiptUrl.trim()}
+                          href={safeReceiptUrl}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="inline-flex items-center gap-1 font-medium text-slate-800 dark:text-zinc-200 hover:underline break-all"
@@ -1782,8 +1786,8 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                           <span>Open Document</span>
                           <ExternalLink className="w-3 h-3 shrink-0" />
                         </a>
-                      ) : null
-                    }
+                      ) : null;
+                    })()}
                   />
                   <SalonInspectorKvRow label="Logged On" value={loggedAtStr} tabular />
                   <SalonInspectorKvRow label="Audit Notes" value={exp.notes?.trim() || null} />

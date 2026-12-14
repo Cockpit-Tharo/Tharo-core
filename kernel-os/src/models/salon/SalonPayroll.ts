@@ -1,4 +1,5 @@
 import mongoose, { Schema, Document } from 'mongoose';
+import { tenantQueryPlugin } from '../../core/auth/tenantQueryPlugin';
 
 export type SalonPayrollStatus = 'draft' | 'approved' | 'paid';
 export type SalonPayrollPaymentMode = 'NEFT/IMPS' | 'UPI' | 'Cash' | 'Cheque';
@@ -171,6 +172,7 @@ const SalonPayrollSchema = new Schema<ISalonPayroll>(
 );
 
 SalonPayrollSchema.index({ tenantId: 1, branchId: 1, staffId: 1, month: 1 }, { unique: true });
+SalonPayrollSchema.plugin(tenantQueryPlugin);
 
 const SalonPayroll =
   mongoose.models.SalonPayroll ||

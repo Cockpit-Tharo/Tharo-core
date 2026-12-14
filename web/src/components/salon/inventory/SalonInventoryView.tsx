@@ -1157,12 +1157,33 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
       tone: 'danger',
       anchorEl,
       action: async () => {
-        await Promise.all(
-          selectedProductIds.map((id) => apiClient(`/api/salon/products/${id}`, { method: 'DELETE' }))
-        );
-        setSelectedProductIds([]);
+        const idsToDelete = [...selectedProductIds];
+        const batchSize = 4;
+        const failedIds: string[] = [];
+        let deletedCount = 0;
+        for (let i = 0; i < idsToDelete.length; i += batchSize) {
+          const chunk = idsToDelete.slice(i, i + batchSize);
+          const results = await Promise.allSettled(
+            chunk.map((id) => apiClient(`/api/salon/products/${id}`, { method: 'DELETE' }))
+          );
+          results.forEach((result, idx) => {
+            if (result.status === 'fulfilled') {
+              deletedCount += 1;
+            } else {
+              failedIds.push(chunk[idx]);
+            }
+          });
+        }
+        setSelectedProductIds(failedIds);
         setDrawer(null);
-        notify(`Removed ${count} SKUs`);
+        if (failedIds.length > 0) {
+          notify(
+            `Removed ${deletedCount} SKU${deletedCount === 1 ? '' : 's'}; ${failedIds.length} failed to delete`,
+            'error'
+          );
+        } else {
+          notify(`Removed ${deletedCount} SKU${deletedCount === 1 ? '' : 's'}`);
+        }
         await refreshAll(true);
         broadcastInventoryMutation();
       },

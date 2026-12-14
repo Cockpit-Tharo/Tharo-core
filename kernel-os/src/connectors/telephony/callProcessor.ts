@@ -5,6 +5,8 @@ import { isTwilioApiUrl, safeAxiosRequest } from '../../core/security/safeHttpCl
 import ScheduledMessage from '../../core/queue/ScheduledMessage';
 import CallRecord, { CallSentiment, ICallRecord } from '../../models/telephony/CallRecord';
 import RealEstateLead from '../../models/real_estate/RealEstateLead';
+import SalonClient from '../../models/salon/SalonClient';
+import { findSalonClientByPhoneOrId, syncCustomerToSalonClient } from '../../core/salon/salonCustomerSyncService';
 import { debitCallingCredits, debitTenantWallet } from '../../core/wallet/walletService';
 import { transcribeAudioResilient } from '../../core/voice/whisperService';
 import { runGeminiJson } from '../../core/ai/geminiService';
@@ -368,6 +370,18 @@ export async function processEndedCall(payload: ICallEndedPayload) {
     lead = await RealEstateLead.findOne({ _id: resolvedLeadId, tenantId: tenant._id.toString() });
   }
 
+  const effectiveVertical =
+    String(payload.vertical || (tenant as any).vertical || (lead ? lead.vertical : '') || 'developer_os')
+      .trim()
+      .toLowerCase();
+
+  let salonClient: any = null;
+  if (effectiveVertical === 'salon' && targetPhone) {
+    salonClient = await findSalonClientByPhoneOrId(tenant._id.toString(), {
+      phone: targetPhone,
+    });
+  }
+
   const callMode =
     channel === 'WHATSAPP_CALLING'
       ? 'whatsapp_voip'
@@ -378,14 +392,14 @@ export async function processEndedCall(payload: ICallEndedPayload) {
     existingRecord ||
     new CallRecord({
       tenantId: tenant._id,
-      vertical: payload.vertical || lead?.vertical || 'developer_os',
+      vertical: payload.vertical || lead?.vertical || effectiveVertical || 'developer_os',
       leadId: lead?._id,
       customerId:
         payload.customerId && mongoose.Types.ObjectId.isValid(payload.customerId)
           ? new mongoose.Types.ObjectId(payload.customerId)
           : undefined,
       phone: targetPhone,
-      contactName: lead?.name || undefined,
+      contactName: lead?.name || salonClient?.name || undefined,
       mode: callMode,
       channel,
       direction,
@@ -470,7 +484,7 @@ export async function processEndedCall(payload: ICallEndedPayload) {
       const sttRes = await transcribeAudioResilient(
         downloaded.buffer,
         `call_${callSid || Date.now()}.${downloaded.extension}`,
-        { diarize: true }
+        { diarize: true, vertical: effectiveVertical }
       );
       transcript = sttRes.text;
       callRecord.transcriptionStatus = transcript ? 'completed' : 'failed';
@@ -494,8 +508,8 @@ export async function processEndedCall(payload: ICallEndedPayload) {
           actionItems: ['Send WhatsApp follow-up message with convenient callback slots.']
         }
       : await analyzeCallTranscript(transcript, {
-          contactName: lead?.name || callRecord.contactName,
-          project: lead?.interestedProject,
+          contactName: lead?.name || salonClient?.name || callRecord.contactName,
+          project: lead?.interestedProject || (effectiveVertical === 'salon' ? `${tenant.name} Salon` : undefined),
           resolveSpeakers: true,
           tenantId: callRecord.tenantId?.toString(),
         });
@@ -527,6 +541,22 @@ export async function processEndedCall(payload: ICallEndedPayload) {
     applyStage: analysis.suggestedLeadStage,
     addSegments: analysis.suggestedSegments
   });
+
+  if (effectiveVertical === 'salon') {
+    try {
+      const targetClient =
+        salonClient ||
+        (syncRes.customer ? await syncCustomerToSalonClient({ customer: syncRes.customer as any }) : null);
+      if (targetClient && analysis.summaryParagraph) {
+        const noteEntry = `[Call ${direction} • ${billedMinutes}m]: ${analysis.summaryParagraph}`;
+        const existingNotes = String(targetClient.notes || '').trim();
+        targetClient.notes = existingNotes ? `${noteEntry}\n${existingNotes}`.slice(0, 4000) : noteEntry.slice(0, 4000);
+        await targetClient.save();
+      }
+    } catch {
+      // Non-blocking SalonClient sync
+    }
+  }
 
   // Phase H: Unanswered Outbound Voice -> Automated WhatsApp Follow-Up (10s delay, 2h dedupe)
   if (

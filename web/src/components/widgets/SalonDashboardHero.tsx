@@ -900,9 +900,16 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
     const expenseCoverPct = Number(net.expenseCoverPct ?? 0);
     const healthScore = Number(net.healthScore ?? Math.max(0, Math.min(100, marginNum)));
     const totalLeakage = Number(net.totalLeakage || 0);
-    const billsLabel = typeof gross.change === 'string' && gross.change.includes('bill')
-      ? gross.change
-      : `${Number(bookings.breakdown?.done || 0)} bills`;
+    const billsCount = Number(
+      gross.billCount ??
+        gross.settledBillsCount ??
+        (typeof gross.change === 'string' && gross.change.includes('bill')
+          ? parseInt(gross.change, 10) || 0
+          : avgTicket > 0 && grossAmt > 0
+            ? Math.round(grossAmt / avgTicket)
+            : 0)
+    );
+    const billsLabel = `${billsCount} ${billsCount === 1 ? 'bill' : 'bills'}`;
     const leakageLabel = totalLeakage > 0 ? `${fmtCompactInr(totalLeakage)} leaked` : 'Zero leakage';
 
     // Exact un-clamped gauge math:
@@ -1798,10 +1805,13 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
 
                 <div className="space-y-2 min-w-0">
                   <div className="text-[10.5px] @[480px]:text-[11px] font-semibold text-[#141514]/85 leading-snug break-words">
-                    {safeRescueIdx === 0
-                      ? `${pipelineProgressPct}% settled vs dues (${repeatPct}% CRM repeat)`
-                      : activeSlide.headline}
+                    {activeSlide.headline}
                   </div>
+                  {activeSlide.detail && (
+                    <div className="text-[10px] text-[#141514]/70 leading-snug break-words">
+                      {activeSlide.detail}
+                    </div>
+                  )}
                   <TactileHatchedProgressPill
                     pct={pipelineProgressPct}
                     ariaLabel={`${activeSlide.tag} progress`}

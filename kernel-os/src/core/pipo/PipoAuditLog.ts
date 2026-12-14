@@ -20,6 +20,12 @@ export interface IPipoAuditLog extends Document {
   undoModelName?: string;
   undoDocumentId?: string;
   beforeSnapshot?: Record<string, any> | null;
+  undoSteps?: Array<{
+    operation: 'DELETE' | 'RESTORE';
+    modelName: string;
+    documentId: string;
+    beforeSnapshot?: Record<string, any> | null;
+  }>;
   undoExpiresAt?: Date;
   revertedAt?: Date;
   latencyMs: number;
@@ -46,6 +52,7 @@ const PipoAuditLogSchema = new Schema<IPipoAuditLog>({
   undoModelName: { type: String },
   undoDocumentId: { type: String },
   beforeSnapshot: { type: Schema.Types.Mixed },
+  undoSteps: { type: [Schema.Types.Mixed], default: [] },
   undoExpiresAt: { type: Date },
   revertedAt: { type: Date },
   latencyMs: { type: Number, default: 0 },

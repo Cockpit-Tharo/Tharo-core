@@ -14,6 +14,7 @@ import {
   Smartphone,
 } from 'lucide-react';
 import { generateUpiUri } from '@/lib/qrCode';
+import { sanitizeHref } from '@/lib/sanitizeUrl';
 import { SalonInvoice, SalonInvoiceSalonSnapshot } from '@/types/salon';
 import {
   SalonTaxInvoiceDocument,
@@ -27,6 +28,79 @@ interface PublicSalonInvoicePayload {
   success: boolean;
   salon: SalonInvoiceSalonSnapshot;
   invoice: SalonInvoice;
+  availableGateways?: {
+    cashfree?: boolean;
+    razorpay?: boolean;
+    upiVpa?: string;
+  };
+}
+
+interface PublicCheckoutResponse {
+  success?: boolean;
+  error?: string;
+  alreadyPaid?: boolean;
+  invoice?: SalonInvoice;
+  provider?: 'cashfree' | 'razorpay';
+  mode?: 'order' | 'link';
+  orderId?: string;
+  paymentSessionId?: string;
+  paymentLink?: string;
+  shortUrl?: string;
+  environment?: 'sandbox' | 'production';
+  id?: string;
+  amount?: number;
+  currency?: string;
+  keyId?: string;
+}
+
+interface PublicVerifyResponse {
+  success?: boolean;
+  verified?: boolean;
+  error?: string;
+  invoice?: SalonInvoice;
+  enrolledPackages?: Array<{ name: string; totalSessions: number; expiryDate?: string }>;
+}
+
+interface RazorpayPaymentResult {
+  razorpay_order_id: string;
+  razorpay_payment_id: string;
+  razorpay_signature: string;
+}
+
+type GatewayWindow = Window & {
+  Cashfree?: (opts: { mode: 'sandbox' | 'production' }) => {
+    checkout: (opts: {
+      paymentSessionId: string;
+      redirectTarget?: '_self' | '_blank' | '_modal';
+    }) => Promise<{ error?: { message?: string } } | undefined>;
+  };
+  Razorpay?: new (opts: {
+    key?: string;
+    amount: number;
+    currency: string;
+    name: string;
+    description: string;
+    order_id: string;
+    prefill?: { name?: string; contact?: string; email?: string };
+    handler: (res: RazorpayPaymentResult) => void | Promise<void>;
+    modal?: { ondismiss?: () => void };
+  }) => { open: () => void };
+};
+
+function loadGatewayScript(src: string): Promise<boolean> {
+  if (typeof document === 'undefined') return Promise.resolve(false);
+  const existing = document.querySelector<HTMLScriptElement>(`script[src="${src}"]`);
+  if (existing) {
+    return Promise.resolve(true);
+  }
+  return new Promise((resolve) => {
+    const script = document.createElement('script');
+    script.src = src;
+    script.async = true;
+    script.onload = () => resolve(true);
+    script.onerror = () => resolve(false);
+    document.head.appendChild(script);
+  });
 }
 
 function PublicSalonPayContent() {
@@ -40,13 +114,16 @@ function PublicSalonPayContent() {
   const [payload, setPayload] = useState<PublicSalonInvoicePayload | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [selectedMode, setSelectedMode] = useState<'upi' | 'card'>('upi');
+  const [selectedGateway, setSelectedGateway] = useState<'cashfree' | 'razorpay'>('cashfree');
   const [capturing, setCapturing] = useState(false);
   const [captureError, setCaptureError] = useState<string | null>(null);
+  const [gatewayStatusMsg, setGatewayStatusMsg] = useState<string | null>(null);
+  const [refreshTick, setRefreshTick] = useState(0);
   const [enrolledPackages, setEnrolledPackages] = useState<
     Array<{ name: string; totalSessions: number; expiryDate?: string }>
   >([]);
 
-  const requestKey = `${invoiceId}:${tokenParam}`;
+  const requestKey = `${invoiceId}:${tokenParam}:${refreshTick}`;
   const loading = Boolean(invoiceId) && fetchedKey !== requestKey;
 
   useEffect(() => {
@@ -61,7 +138,15 @@ function PublicSalonPayContent() {
           setLoadError(data?.error || 'Invoice link could not be loaded.');
           setPayload(null);
         } else {
-          setPayload(data as PublicSalonInvoicePayload);
+          const typedData = data as PublicSalonInvoicePayload;
+          setPayload(typedData);
+          if (typedData.availableGateways) {
+            if (!typedData.availableGateways.cashfree && typedData.availableGateways.razorpay) {
+              setSelectedGateway('razorpay');
+            } else if (typedData.availableGateways.cashfree) {
+              setSelectedGateway('cashfree');
+            }
+          }
           setLoadError(null);
         }
         setFetchedKey(requestKey);
@@ -87,38 +172,198 @@ function PublicSalonPayContent() {
     });
   }, [payload]);
 
-  const handleConfirmOnlinePayment = async () => {
-    if (!payload) return;
-    setCapturing(true);
-    setCaptureError(null);
-    try {
-      const qs = tokenParam ? `?token=${encodeURIComponent(tokenParam)}` : '';
-      const res = await fetch(
-        `/api/salon/public/invoices/${encodeURIComponent(payload.invoice._id)}/capture${qs}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ mode: selectedMode, ...(tokenParam ? { token: tokenParam } : {}) }),
-        }
-      );
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data?.invoice) {
-        throw new Error(data?.error || 'Unable to confirm payment.');
+  const externalPaymentUrl = useMemo(() => {
+    const safeUrl = sanitizeHref(payload?.invoice?.paymentLinkUrl);
+    if (!safeUrl || safeUrl.includes(`/pay/salon/${invoiceId}`)) return undefined;
+    return safeUrl;
+  }, [payload?.invoice?.paymentLinkUrl, invoiceId]);
+
+  const buildGatewayHeaders = (): Record<string, string> => {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (typeof window !== 'undefined') {
+      const token = window.localStorage.getItem('tharo_jwt_token');
+      if (token) {
+        headers.Authorization = `Bearer ${token}`;
       }
-      setPayload((prev) =>
-        prev
-          ? {
-              ...prev,
-              invoice: data.invoice as SalonInvoice,
-              salon: data.salon || prev.salon,
-            }
-          : prev
-      );
+    }
+    return headers;
+  };
+
+  const refreshInvoiceStatus = async () => {
+    if (!invoiceId) return;
+    const qs = tokenParam ? `?token=${encodeURIComponent(tokenParam)}` : '';
+    const res = await fetch(`/api/salon/public/invoices/${encodeURIComponent(invoiceId)}${qs}`);
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data?.invoice) {
+      setPayload(data as PublicSalonInvoicePayload);
       if (Array.isArray(data.enrolledPackages)) {
         setEnrolledPackages(data.enrolledPackages);
       }
+    }
+  };
+
+  const handleInitiateGatewayPayment = async (provider: 'cashfree' | 'razorpay' = selectedGateway) => {
+    if (!payload) return;
+    setCapturing(true);
+    setCaptureError(null);
+    setGatewayStatusMsg(null);
+    const headers = buildGatewayHeaders();
+    const qs = tokenParam ? `?token=${encodeURIComponent(tokenParam)}` : '';
+    const encodedId = encodeURIComponent(payload.invoice._id);
+
+    try {
+      const checkoutRes = await fetch(`/api/salon/public/invoices/${encodedId}/checkout${qs}`, {
+        method: 'POST',
+        headers,
+        credentials: 'include',
+        body: JSON.stringify({
+          provider,
+          mode: 'order',
+          returnUrl: typeof window !== 'undefined' ? window.location.href : undefined,
+        }),
+      });
+      const checkoutData = (await checkoutRes.json().catch(() => ({}))) as PublicCheckoutResponse;
+
+      if (checkoutRes.ok && checkoutData.alreadyPaid && checkoutData.invoice) {
+        setPayload((prev) => (prev ? { ...prev, invoice: checkoutData.invoice as SalonInvoice } : prev));
+        setGatewayStatusMsg('This invoice is already settled.');
+        return;
+      }
+
+      if (!checkoutRes.ok || !checkoutData.success) {
+        if (externalPaymentUrl) {
+          window.location.assign(externalPaymentUrl);
+          return;
+        }
+        throw new Error(checkoutData.error || `Unable to initiate ${provider} checkout.`);
+      }
+
+      const activeProvider = checkoutData.provider || provider;
+
+      if (activeProvider === 'cashfree') {
+        const safeLink = sanitizeHref(checkoutData.paymentLink || checkoutData.shortUrl);
+        if (safeLink && !checkoutData.paymentSessionId) {
+          window.location.assign(safeLink);
+          return;
+        }
+        if (checkoutData.paymentSessionId) {
+          const loaded = await loadGatewayScript('https://sdk.cashfree.com/js/v3/cashfree.js');
+          const gwWindow = window as GatewayWindow;
+          if (loaded && typeof gwWindow.Cashfree === 'function') {
+            const cashfree = gwWindow.Cashfree({
+              mode: checkoutData.environment === 'production' ? 'production' : 'sandbox',
+            });
+            const sdkResult = await cashfree.checkout({
+              paymentSessionId: checkoutData.paymentSessionId,
+              redirectTarget: '_modal',
+            });
+            if (sdkResult?.error?.message) {
+              throw new Error(sdkResult.error.message);
+            }
+            if (checkoutData.orderId) {
+              const verifyRes = await fetch(`/api/salon/public/invoices/${encodedId}/verify${qs}`, {
+                method: 'POST',
+                headers,
+                credentials: 'include',
+                body: JSON.stringify({
+                  provider: 'cashfree',
+                  orderId: checkoutData.orderId,
+                }),
+              });
+              const verifyData = (await verifyRes.json().catch(() => ({}))) as PublicVerifyResponse;
+              if (!verifyRes.ok || !verifyData.verified) {
+                throw new Error(verifyData.error || 'Cashfree payment verification pending.');
+              }
+              if (verifyData.invoice) {
+                setPayload((prev) => (prev ? { ...prev, invoice: verifyData.invoice as SalonInvoice } : prev));
+              }
+              if (Array.isArray(verifyData.enrolledPackages)) {
+                setEnrolledPackages(verifyData.enrolledPackages);
+              }
+            } else {
+              await refreshInvoiceStatus();
+            }
+            setGatewayStatusMsg('Payment verified! Digital receipt updated.');
+            return;
+          }
+          if (safeLink) {
+            window.location.assign(safeLink);
+            return;
+          }
+          throw new Error('Unable to load Cashfree Checkout SDK in browser.');
+        }
+        throw new Error('Cashfree payment session could not be created.');
+      }
+
+      if (!checkoutData.id) {
+        if (externalPaymentUrl) {
+          window.location.assign(externalPaymentUrl);
+          return;
+        }
+        throw new Error('Razorpay order ID could not be created.');
+      }
+
+      const loaded = await loadGatewayScript('https://checkout.razorpay.com/v1/checkout.js');
+      const gwWindow = window as GatewayWindow;
+      if (!loaded || typeof gwWindow.Razorpay !== 'function') {
+        throw new Error('Unable to load Razorpay Checkout SDK.');
+      }
+
+      await new Promise<void>((resolve, reject) => {
+        if (!gwWindow.Razorpay || !checkoutData.id) {
+          reject(new Error('Razorpay Checkout unavailable.'));
+          return;
+        }
+        const instance = new gwWindow.Razorpay({
+          key: checkoutData.keyId,
+          amount: Number(checkoutData.amount || Math.round(payload.invoice.totalAmount * 100)),
+          currency: checkoutData.currency || 'INR',
+          name: payload.salon?.branchName || 'Salon',
+          description: `Invoice ${payload.invoice.invoiceId}`,
+          order_id: checkoutData.id,
+          prefill: {
+            name: payload.invoice.clientName,
+            contact: payload.invoice.clientPhone,
+            email: payload.invoice.clientEmail || undefined,
+          },
+          handler: async (paymentResult) => {
+            try {
+              const verifyRes = await fetch(`/api/salon/public/invoices/${encodedId}/verify${qs}`, {
+                method: 'POST',
+                headers,
+                credentials: 'include',
+                body: JSON.stringify({
+                  provider: 'razorpay',
+                  ...paymentResult,
+                }),
+              });
+              const verifyData = (await verifyRes.json().catch(() => ({}))) as PublicVerifyResponse;
+              if (!verifyRes.ok || !verifyData.verified) {
+                reject(new Error(verifyData.error || 'Razorpay payment verification failed.'));
+                return;
+              }
+              if (verifyData.invoice) {
+                setPayload((prev) => (prev ? { ...prev, invoice: verifyData.invoice as SalonInvoice } : prev));
+              } else {
+                await refreshInvoiceStatus();
+              }
+              if (Array.isArray(verifyData.enrolledPackages)) {
+                setEnrolledPackages(verifyData.enrolledPackages);
+              }
+              setGatewayStatusMsg('Payment verified! Digital receipt updated.');
+              resolve();
+            } catch (verifyErr) {
+              reject(verifyErr instanceof Error ? verifyErr : new Error('Payment verification failed.'));
+            }
+          },
+          modal: {
+            ondismiss: () => resolve(),
+          },
+        });
+        instance.open();
+      });
     } catch (err) {
-      setCaptureError(err instanceof Error ? err.message : 'Unable to confirm payment.');
+      setCaptureError(err instanceof Error ? err.message : 'Unable to initiate online payment.');
     } finally {
       setCapturing(false);
     }
@@ -319,38 +564,112 @@ function PublicSalonPayContent() {
                     </div>
                   )}
 
+                  {selectedMode === 'upi' && !upiUri && (
+                    <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/80 text-center space-y-2">
+                      <p className="text-xs font-semibold text-slate-800">
+                        Direct UPI VPA is not configured for this branch
+                      </p>
+                      <p className="text-[11px] text-slate-500">
+                        Switch to Card / Online above to pay via gateway checkout, or settle at the salon desk.
+                      </p>
+                    </div>
+                  )}
+
+                  {selectedMode === 'card' && (
+                    <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/80 space-y-3">
+                      <div className="space-y-1">
+                        <p className="text-xs font-semibold text-slate-900">
+                          Online Card, Netbanking &amp; Wallet Checkout
+                        </p>
+                        <p className="text-[11px] text-slate-500">
+                          Choose a verified payment gateway to initiate a secure live order for{' '}
+                          {formatInrCurrency(payload.invoice.totalAmount)}.
+                        </p>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedGateway('cashfree')}
+                          className={`min-h-[38px] px-3 py-1.5 rounded-xl border text-xs font-semibold transition cursor-pointer ${
+                            selectedGateway === 'cashfree'
+                              ? 'bg-teal-50 border-teal-600 text-teal-800'
+                              : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100'
+                          }`}
+                        >
+                          Cashfree
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedGateway('razorpay')}
+                          className={`min-h-[38px] px-3 py-1.5 rounded-xl border text-xs font-semibold transition cursor-pointer ${
+                            selectedGateway === 'razorpay'
+                              ? 'bg-teal-50 border-teal-600 text-teal-800'
+                              : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100'
+                          }`}
+                        >
+                          Razorpay
+                        </button>
+                      </div>
+                      {externalPaymentUrl && (
+                        <a
+                          href={externalPaymentUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="w-full min-h-[38px] px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-slate-800 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition"
+                        >
+                          <span>Open Branch Payment Link</span>
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        </a>
+                      )}
+                      <button
+                        type="button"
+                        disabled={capturing}
+                        onClick={() => void handleInitiateGatewayPayment(selectedGateway)}
+                        className="tahoe-touch-target relative min-h-[44px] w-full py-3 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-60 text-white text-xs font-bold shadow-2xs transition flex items-center justify-center gap-2 cursor-pointer"
+                      >
+                        {capturing ? (
+                          <>
+                            <RefreshCw className="w-4 h-4 animate-spin" />
+                            <span>Initiating {selectedGateway === 'cashfree' ? 'Cashfree' : 'Razorpay'} Order</span>
+                          </>
+                        ) : (
+                          <>
+                            <CreditCard className="w-4 h-4" />
+                            <span>
+                              Pay {formatInrCurrency(payload.invoice.totalAmount)} via{' '}
+                              {selectedGateway === 'cashfree' ? 'Cashfree' : 'Razorpay'}
+                            </span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  )}
+
+                  {gatewayStatusMsg && (
+                    <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs">
+                      {gatewayStatusMsg}
+                    </div>
+                  )}
+
                   {captureError && (
                     <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs">
                       {captureError}
                     </div>
                   )}
 
-                  {process.env.NODE_ENV !== 'production' ? (
+                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 text-xs text-slate-600 flex items-center justify-between gap-2">
+                    <span className="min-w-0">
+                      Complete payment via UPI QR or online gateway; tap refresh once settled.
+                    </span>
                     <button
                       type="button"
-                      disabled={capturing}
-                      onClick={handleConfirmOnlinePayment}
-                      className="tahoe-touch-target relative min-h-[44px] w-full py-3 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-60 text-white text-xs font-bold shadow-2xs transition flex items-center justify-center gap-2 cursor-pointer"
+                      onClick={() => setRefreshTick((t) => t + 1)}
+                      className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-slate-700 font-semibold hover:bg-slate-100 transition cursor-pointer"
                     >
-                      {capturing ? (
-                        <>
-                          <RefreshCw className="w-4 h-4 animate-spin" />
-                          <span>Confirming Payment</span>
-                        </>
-                      ) : (
-                        <>
-                          <CheckCircle2 className="w-4 h-4" />
-                          <span>
-                            Confirm &amp; Pay {formatInrCurrency(payload.invoice.totalAmount)}
-                          </span>
-                        </>
-                      )}
+                      <RefreshCw className="w-3 h-3" />
+                      <span>Refresh</span>
                     </button>
-                  ) : (
-                    <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 text-xs text-slate-600 text-center">
-                      Complete payment using the UPI QR code above or verified checkout link. Your receipt updates automatically upon confirmation.
-                    </div>
-                  )}
+                  </div>
                 </div>
               )}
             </div>

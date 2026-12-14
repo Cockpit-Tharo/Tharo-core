@@ -6,8 +6,10 @@ import { requireAuth, requireRole } from '../../core/auth/authMiddleware';
 import { enforceTenantScope } from '../../core/auth/enforceTenantScope';
 import { encryptSecret, decryptSecret } from '../../core/security/secretCrypto';
 import { isSafeExternalWebhookUrl, assertSafeWebhookDns } from '../../core/automation/workflowValidator';
+import { safeAxiosRequest } from '../../core/security/safeHttpClient';
 import { triggerWorkflowsForEvent } from '../../core/automation/workflowEngine';
 import SalonInvoice from '../../models/salon/SalonInvoice';
+import { getOrCreateSalonSettings } from '../../core/salon/salonHelpers';
 
 const router = Router();
 router.use(requireAuth);
@@ -141,11 +143,12 @@ router.post('/google-sheets/test', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), a
     }
     if (gs.webhookUrl) {
       await assertSafeWebhookDns(gs.webhookUrl);
-      await axios.post(
-        gs.webhookUrl,
-        { action: 'ping', sheetName: gs.sheetName || 'Leads', tenantId: tenant._id.toString() },
-        { timeout: 6000 }
-      ).catch(() => {});
+      await safeAxiosRequest(gs.webhookUrl, {
+        method: 'POST',
+        data: { action: 'ping', sheetName: gs.sheetName || 'Leads', tenantId: tenant._id.toString() },
+        timeout: 6000,
+        allowHttp: process.env.NODE_ENV !== 'production',
+      }).catch(() => {});
     }
     return res.status(200).json({
       ok: true,
@@ -167,7 +170,12 @@ router.post('/google-sheets/rows', requireRole('TENANT_ADMIN', 'SUPER_ADMIN', 'A
 
     if (gs?.webhookUrl && isSafeExternalWebhookUrl(gs.webhookUrl)) {
       await assertSafeWebhookDns(gs.webhookUrl);
-      await axios.post(gs.webhookUrl, { operation, sheetName: gs.sheetName || 'Leads', row }, { timeout: 6000 }).catch(() => {});
+      await safeAxiosRequest(gs.webhookUrl, {
+        method: 'POST',
+        data: { operation, sheetName: gs.sheetName || 'Leads', row },
+        timeout: 6000,
+        allowHttp: process.env.NODE_ENV !== 'production',
+      }).catch(() => {});
     }
 
     if (operation === 'trigger_new_row' && row.phone) {
@@ -226,7 +234,7 @@ router.put('/tally', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req: Req
   }
 });
 
-router.get('/tally/export', async (req: Request, res: Response) => {
+router.get('/tally/export', requireRole('TENANT_ADMIN', 'MANAGER', 'SUPER_ADMIN'), async (req: Request, res: Response) => {
   try {
     const tenant = await resolveTenant(req);
     if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
@@ -292,6 +300,24 @@ router.put('/google-reviews', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async 
     };
     tenant.markModified('ecosystemConnectors');
     await tenant.save();
+    if (String((tenant as any).vertical || '').toLowerCase() === 'salon') {
+      try {
+        const salonSettings = await getOrCreateSalonSettings(tenant._id.toString(), 'main');
+        salonSettings.googleProfile = {
+          businessName: salonSettings.googleProfile?.businessName || salonSettings.branchName || tenant.name,
+          placeId: String(req.body?.placeId || salonSettings.googleProfile?.placeId || '').trim(),
+          rating: salonSettings.googleProfile?.rating ?? 0,
+          reviewCount: salonSettings.googleProfile?.reviewCount ?? 0,
+          directCount: salonSettings.googleProfile?.directCount ?? 0,
+          mapsUrl: salonSettings.googleProfile?.mapsUrl || '',
+          reviewUrl,
+          lastSyncedAt: new Date(),
+        };
+        await salonSettings.save();
+      } catch {
+        // Non-blocking Salon settings sync
+      }
+    }
     return res.status(200).json({ success: true, googleReviews: (tenant as any).ecosystemConnectors.googleReviews });
   } catch (err: any) {
     return res.status(400).json({ error: err.message });

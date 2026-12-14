@@ -860,7 +860,7 @@ export async function executePipoCommand(
 
         if (targetStatus === 'completed' && !appt.completionProcessed && appt.clientId && /^[0-9a-fA-F]{24}$/.test(tenantId)) {
           try {
-            const clientObj = await SalonClient.findById(appt.clientId);
+            const clientObj = await SalonClient.findOne({ _id: appt.clientId, tenantId });
             if (clientObj) {
               const customer = await Customer.findOne({ tenantId, phone: clientObj.phone });
               if (customer) {
