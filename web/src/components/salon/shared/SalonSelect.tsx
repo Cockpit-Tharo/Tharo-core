@@ -191,11 +191,11 @@ export const SalonSelect: React.FC<SalonSelectProps> = ({
     const rect = btn.getBoundingClientRect();
     const vvH = window.visualViewport?.height || window.innerHeight;
     const vvW = window.visualViewport?.width || window.innerWidth;
-
+    const vvOffsetTop = window.visualViewport?.offsetTop || 0;
     const groupCount = new Set(options.map((o) => o.group).filter(Boolean)).size;
     const estHeight = Math.min(340, options.length * 34 + groupCount * 28 + 16);
-    const spaceBelow = vvH - rect.bottom - 12;
-    const spaceAbove = rect.top - 12;
+    const spaceBelow = vvH + vvOffsetTop - rect.bottom - 12;
+    const spaceAbove = rect.top - vvOffsetTop - 12;
     const openUp = spaceBelow < estHeight && spaceAbove > spaceBelow;
     const maxHeight = Math.max(120, Math.min(340, openUp ? spaceAbove : spaceBelow));
 
@@ -240,8 +240,9 @@ export const SalonSelect: React.FC<SalonSelectProps> = ({
     const menuRect = menuRef.current.getBoundingClientRect();
     const nextLeft = computeAlignedLeft(triggerRect, menuRect.width);
     const vvH = window.visualViewport?.height || window.innerHeight;
-    const spaceBelow = vvH - triggerRect.bottom - 12;
-    const spaceAbove = triggerRect.top - 12;
+    const vvOffsetTop = window.visualViewport?.offsetTop || 0;
+    const spaceBelow = vvH + vvOffsetTop - triggerRect.bottom - 12;
+    const spaceAbove = triggerRect.top - vvOffsetTop - 12;
     const shouldOpenUp = spaceBelow < menuRect.height && spaceAbove > spaceBelow;
     const nextMaxHeight = Math.max(120, Math.min(340, shouldOpenUp ? spaceAbove : spaceBelow));
 
@@ -268,7 +269,7 @@ export const SalonSelect: React.FC<SalonSelectProps> = ({
   useEffect(() => {
     if (!isOpen) return;
 
-    const handlePointerDown = (e: MouseEvent | TouchEvent) => {
+    const handlePointerDown = (e: MouseEvent | PointerEvent | TouchEvent) => {
       const target = e.target as Node | null;
       if (
         triggerRef.current?.contains(target) ||
@@ -283,21 +284,27 @@ export const SalonSelect: React.FC<SalonSelectProps> = ({
       if (menuRef.current && menuRef.current.contains(e.target as Node)) {
         return;
       }
-      setIsOpen(false);
+      updateMenuPosition();
     };
 
     const handleResize = () => updateMenuPosition();
 
+    document.addEventListener('pointerdown', handlePointerDown, true);
     document.addEventListener('mousedown', handlePointerDown, true);
-    document.addEventListener('touchstart', handlePointerDown, true);
+    document.addEventListener('touchstart', handlePointerDown, { capture: true, passive: true });
     window.addEventListener('scroll', handleScroll, true);
     window.addEventListener('resize', handleResize);
+    window.visualViewport?.addEventListener('resize', handleResize);
+    window.visualViewport?.addEventListener('scroll', handleResize);
 
     return () => {
+      document.removeEventListener('pointerdown', handlePointerDown, true);
       document.removeEventListener('mousedown', handlePointerDown, true);
       document.removeEventListener('touchstart', handlePointerDown, true);
       window.removeEventListener('scroll', handleScroll, true);
       window.removeEventListener('resize', handleResize);
+      window.visualViewport?.removeEventListener('resize', handleResize);
+      window.visualViewport?.removeEventListener('scroll', handleResize);
     };
   }, [isOpen, updateMenuPosition]);
 

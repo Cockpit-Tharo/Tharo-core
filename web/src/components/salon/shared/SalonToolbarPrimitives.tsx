@@ -1226,7 +1226,7 @@ export interface SalonDynamicPageSizeOptions {
   containerRef?: React.RefObject<HTMLElement | null>;
   /** Exact CSS `@container` min-width -> column count thresholds matching the rendered grid. */
   gridBreakpoints?: readonly SalonGridBreakpointRule[];
-  /** Fallback card height when `< md` (768px) stacked mobile list cards render instead of desktop table rows. */
+  /** Fallback card height when `< lg` (1024px) stacked mobile/tablet list cards render instead of desktop table rows. */
   mobileCardHeight?: number;
   /** Minimum grid rows to preserve before dropping below 2 rows when space reasonably permits. */
   minRows?: number;
@@ -1511,7 +1511,7 @@ function sampleCanvasDomMetrics(
       }
     }
   } else {
-    const isMobileList = window.innerWidth < 768;
+    const isMobileList = window.innerWidth < 1024;
     if (isMobileList) {
       gapY = 8;
       const mobileCardHeights: number[] = [];
@@ -1806,7 +1806,7 @@ export function useSalonDynamicPageSize({
           }
         }
 
-        const itemCacheKey = `${layoutKey ?? ''}|${isGridView ? 'g' : 't'}|${nextRaw.viewportWidth < 768 ? 'm' : 'd'}`;
+        const itemCacheKey = `${layoutKey ?? ''}|${isGridView ? 'g' : 't'}|${nextRaw.viewportWidth < 1024 ? 'm' : 'd'}`;
         const colCacheKey =
           deterministicTransition && isGridView && resolvedCols !== null
             ? `${itemCacheKey}|c${resolvedCols}`
@@ -1815,7 +1815,7 @@ export function useSalonDynamicPageSize({
         const cached = prevCache[colCacheKey] ?? prevCache[itemCacheKey];
         let stabilizedItemH = resolvedItemH;
         let nextCache = prevCache;
-        const driftTolerance = nextRaw.viewportWidth >= 768 ? 8 : 6;
+        const driftTolerance = nextRaw.viewportWidth >= 1024 ? 8 : 6;
 
         if (stabilizedItemH !== null) {
           hasSampledCurrentMode = true;
@@ -2081,7 +2081,7 @@ export function useSalonDynamicPageSize({
     itemHeightByMode,
     calibration,
   } = metrics;
-  const itemCacheKey = `${layoutKey ?? ''}|${isGridView ? 'g' : 't'}|${viewportWidth < 768 ? 'm' : 'd'}`;
+  const itemCacheKey = `${layoutKey ?? ''}|${isGridView ? 'g' : 't'}|${viewportWidth < 1024 ? 'm' : 'd'}`;
   const cachedItemHeight = itemHeightByMode?.[itemCacheKey] ?? null;
   const isSameVerticalContext = deterministicTransition
     ? metrics.layoutSig.startsWith(`${layoutKey ?? ''}|${isGridView ? 'g' : 't'}|`) &&

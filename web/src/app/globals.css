@@ -40,7 +40,7 @@ html {
 
 @media screen and (-webkit-min-device-pixel-ratio: 1.2) and (-webkit-max-device-pixel-ratio: 1.75) {
   html {
-    font-size: 14px;
+    font-size: 16px;
   }
 }
 
@@ -416,6 +416,24 @@ textarea:focus-visible,
 select:focus-visible,
 [data-salon-select]:focus-visible {
   outline: none;
+}
+
+#salon-os-workspace :where(button, a, [role="button"], [role="menuitem"], input[type="checkbox"], input[type="radio"]):focus-visible {
+  outline: 2px solid rgba(15, 118, 110, 0.65);
+  outline-offset: 2px;
+}
+
+.dark #salon-os-workspace :where(button, a, [role="button"], [role="menuitem"], input[type="checkbox"], input[type="radio"]):focus-visible {
+  outline: 2px solid rgba(45, 212, 191, 0.72);
+}
+
+#salon-os-workspace :where(input:not([type="checkbox"]):not([type="radio"]), textarea, select, [data-salon-select]):focus-visible {
+  outline: 2px solid rgba(15, 118, 110, 0.55);
+  outline-offset: 1px;
+}
+
+.dark #salon-os-workspace :where(input:not([type="checkbox"]):not([type="radio"]), textarea, select, [data-salon-select]):focus-visible {
+  outline: 2px solid rgba(45, 212, 191, 0.6);
 }
 
 /* ── SMOOTH TRANSITIONS FOR THEME ── */

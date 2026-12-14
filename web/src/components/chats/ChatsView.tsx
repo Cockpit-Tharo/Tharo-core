@@ -5269,7 +5269,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                               className={`h-5 rounded-full inline-flex items-center justify-center bg-white/95 dark:bg-[#2b2c33] text-slate-600 dark:text-zinc-200 border border-slate-300/80 dark:border-white/25 shadow-2xs transition-all duration-150 cursor-pointer shrink-0 ${
                                 isMenuOpen
                                   ? 'w-5 opacity-100'
-                                  : 'w-5 opacity-85 sm:w-0 sm:opacity-0 sm:border-0 sm:overflow-hidden sm:group-hover:w-5 sm:group-hover:opacity-100 sm:group-hover:border'
+                                  : 'w-5 opacity-85 [@media(hover:hover)]:w-0 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:border-0 [@media(hover:hover)]:overflow-hidden [@media(hover:hover)]:group-hover:w-5 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-hover:border group-focus-within:w-5 group-focus-within:opacity-100 group-focus-within:border'
                               }`}
                             >
                               <ChevronDown className="w-3.5 h-3.5 stroke-[2.2]" />
@@ -5518,24 +5518,26 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
             </div>
 
             {/* Action Bar (Specular Glass Pills & Lenses) */}
-            <div className="flex items-center gap-1.5 shrink-0">
+            <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
               {leadAssignmentEnabled && (
-                <ChatHeaderAssignmentControls
-                  customer={activeCustomer}
-                  agents={teamAgents}
-                  isDark={isDark}
-                  pillClassLight={styles.specularPillLight}
-                  pillClassDark={styles.specularPillDark}
-                  onAssign={handleAssignAgent}
-                  onSaveCollaborators={handleSaveCollaborators}
-                />
+                <div className="hidden sm:flex items-center">
+                  <ChatHeaderAssignmentControls
+                    customer={activeCustomer}
+                    agents={teamAgents}
+                    isDark={isDark}
+                    pillClassLight={styles.specularPillLight}
+                    pillClassDark={styles.specularPillDark}
+                    onAssign={handleAssignAgent}
+                    onSaveCollaborators={handleSaveCollaborators}
+                  />
+                </div>
               )}
               <button
                 ref={setSnoozeAnchorEl}
                 type="button"
                 onClick={() => setIsSnoozePopoverOpen((prev) => !prev)}
                 data-tahoe-tooltip={activeCustomer.snoozedUntil ? 'Snoozed — Click to adjust' : 'Snooze conversation'}
-                className={`w-8 h-8 rounded-full flex items-center justify-center transition cursor-pointer ${
+                className={`hidden sm:flex w-8 h-8 rounded-full items-center justify-center transition cursor-pointer ${
                   activeCustomer.snoozedUntil
                     ? 'bg-amber-500/20 text-amber-700 dark:text-amber-300'
                     : `${isDark ? styles.specularPillDark : styles.specularPillLight} text-slate-600 dark:text-slate-300`
@@ -5649,6 +5651,18 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                   >
                     <Info className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
                     <span>Contact info</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsActionMenuOpen(false);
+                      void handleSnoozeCustomer(activeCustomer.snoozedUntil ? null : 60);
+                    }}
+                    className="sm:hidden w-full flex items-center gap-3 px-4 py-2 text-[12.5px] font-medium text-slate-800 dark:text-slate-100 hover:bg-black/5 dark:hover:bg-white/10 transition-colors text-left cursor-pointer"
+                  >
+                    <AlarmClock className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
+                    <span>{activeCustomer.snoozedUntil ? 'Clear snooze' : 'Snooze 1 hour'}</span>
                   </button>
 
                   <button
@@ -6232,7 +6246,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                               } ${isDark ? styles.specularPillDark : styles.specularPillLight} ${
                                 reactionPickerMessageId === m._id
                                   ? 'opacity-100 ring-2 ring-[#008069]'
-                                  : 'opacity-55 md:opacity-0 md:group-hover:opacity-100'
+                                  : 'opacity-70 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100'
                               }`}
                               title="React to message"
                               aria-label="React to message"
@@ -6306,7 +6320,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                               } ${
                                 bubbleMenuMessageId === m._id
                                   ? 'opacity-100 bg-black/15 dark:bg-white/20 text-slate-900 dark:text-white'
-                                  : 'opacity-70 md:opacity-0 md:group-hover:opacity-100 hover:opacity-100 bg-black/5 dark:bg-white/10 hover:bg-black/15 text-slate-600 dark:text-slate-300'
+                                  : 'opacity-75 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 hover:opacity-100 bg-black/5 dark:bg-white/10 hover:bg-black/15 text-slate-600 dark:text-slate-300'
                               }`}
                               title="Message options"
                               aria-label="Message options"
@@ -8385,7 +8399,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
               </div>
             </div>
 
-            <div className="flex items-center gap-1.5 shrink-0">
+            <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
               <button
                 ref={setGroupSummaryBtnEl}
                 type="button"
@@ -8396,7 +8410,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                     fetchGroupAiSummary(activeGroup._id, groupSummaryDays);
                   }
                 }}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer ${
+                className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer ${
                   isGroupSummaryOpen
                     ? 'bg-[#008069] text-white shadow-xs'
                     : `${isDark ? styles.specularPillDark : styles.specularPillLight} text-[#008069] dark:text-emerald-400`
@@ -8713,11 +8727,16 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
       )}
 
       {activeGroup && isGroupDrawerOpen && (
-        <div
-          className={`w-full md:w-[320px] shrink-0 h-full flex flex-col border-l border-slate-200/70 dark:border-white/10 z-20 ${
-            isDark ? styles.inspectorGlassDark : styles.inspectorGlassLight
-          }`}
-        >
+        <>
+          <div
+            className="fixed inset-0 bg-black/[0.08] dark:bg-black/[0.2] z-40 lg:hidden transition-opacity"
+            onClick={() => setIsGroupDrawerOpen(false)}
+          />
+          <div
+            className={`fixed lg:static inset-y-0 right-0 z-50 lg:z-20 w-full sm:w-[320px] lg:w-[320px] shrink-0 h-full flex flex-col border-l border-slate-200/70 dark:border-white/10 ${
+              isDark ? styles.inspectorGlassDark : styles.inspectorGlassLight
+            }`}
+          >
           <div className="px-4 py-3.5 border-b border-slate-200/70 dark:border-white/10 flex items-center justify-between">
             <span className="text-sm font-semibold text-slate-900 dark:text-white">Group Info</span>
             <button
@@ -8936,7 +8955,8 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
               </div>
             </div>
           </div>
-        </div>
+          </div>
+        </>
       )}
 
       {/* Create WhatsApp Group Modal */}

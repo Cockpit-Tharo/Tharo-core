@@ -39,7 +39,11 @@ export const SimulatorView: React.FC<SimulatorViewProps> = ({
   // Inbound Text State
   const [phone, setPhone] = useState('+919811122233');
   const [customerName, setCustomerName] = useState('Ananya Sen');
-  const [inboundText, setInboundText] = useState('Hi, I need an appointment for tooth cleaning.');
+  const [inboundText, setInboundText] = useState(() =>
+    tenant?.vertical === 'salon'
+      ? 'Hi, I need an appointment for hair styling & spa.'
+      : 'Hi, I need an appointment for tooth cleaning.'
+  );
   const [isSendingText, setIsSendingText] = useState(false);
 
   // Inbound Button Reply State
@@ -154,7 +158,7 @@ export const SimulatorView: React.FC<SimulatorViewProps> = ({
       {/* ── 1. SUB-HEADER: MONOCHROME PILL & SEGMENTED HIERARCHY ── */}
       <div className="px-5 md:px-8 py-3.5 border-b border-slate-200/60 dark:border-slate-800/80 bg-white/70 dark:bg-[#0b141a]/70 backdrop-blur-md flex flex-col sm:flex-row sm:items-center justify-between gap-3 sticky top-0 z-20">
         {/* Module Filter Pill */}
-        <div className="flex items-center gap-1 p-1.5 rounded-[22px] bg-slate-100/80 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 w-fit">
+        <div className="flex items-center gap-1 p-1.5 rounded-[22px] bg-slate-100/80 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 w-full sm:w-fit max-w-full overflow-x-auto scrollbar-none">
           {[
             { id: 'all', label: 'All Modules' },
             { id: 'inbound', label: 'Inbound Messages' },

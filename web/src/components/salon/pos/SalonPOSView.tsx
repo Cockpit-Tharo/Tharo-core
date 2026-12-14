@@ -1348,7 +1348,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
       return (
         <div
           onClick={(e) => e.stopPropagation()}
-          className="inline-flex items-center h-7 rounded-lg border border-teal-500/40 dark:border-teal-400/35 bg-teal-50/90 dark:bg-teal-500/15 shadow-2xs overflow-hidden shrink-0"
+          className="inline-flex items-center h-7 rounded-lg border border-teal-500/40 dark:border-teal-400/35 bg-teal-50/90 dark:bg-teal-500/15 shadow-2xs shrink-0"
         >
           <button
             type="button"
@@ -1357,7 +1357,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
               handleUpdateQty(inCart.id, -1);
             }}
             aria-label={`Decrease ${item.name} quantity`}
-            className="tahoe-touch-target w-7 h-full flex items-center justify-center text-teal-700 dark:text-teal-200 hover:bg-teal-600/15 dark:hover:bg-teal-400/20 transition cursor-pointer"
+            className="tahoe-touch-target w-7 h-full rounded-l-[7px] flex items-center justify-center text-teal-700 dark:text-teal-200 hover:bg-teal-600/15 dark:hover:bg-teal-400/20 transition cursor-pointer"
           >
             <Minus className="w-3 h-3 shrink-0" />
           </button>
@@ -1372,7 +1372,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
               handleUpdateQty(inCart.id, 1);
             }}
             aria-label={`Increase ${item.name} quantity`}
-            className="tahoe-touch-target w-7 h-full flex items-center justify-center text-teal-700 dark:text-teal-200 hover:bg-teal-600/15 dark:hover:bg-teal-400/20 transition cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
+            className="tahoe-touch-target w-7 h-full rounded-r-[7px] flex items-center justify-center text-teal-700 dark:text-teal-200 hover:bg-teal-600/15 dark:hover:bg-teal-400/20 transition cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
           >
             <Plus className="w-3 h-3 shrink-0" />
           </button>
@@ -1608,8 +1608,8 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
       <SalonSegmentedControl
         layoutId="salon-pos-mobile-tabs"
         ariaLabel="POS mobile view"
-        className="@[820px]/pos:hidden [@media(horizontal-viewport-segments:2)]:hidden w-full !h-auto shrink-0"
-        buttonClassName="min-h-[44px] @[820px]/pos:h-[34px]"
+        className="lg:hidden [@media(horizontal-viewport-segments:2)]:hidden w-full !h-auto shrink-0"
+        buttonClassName="min-h-[44px] lg:h-[34px]"
         value={mobilePosTab}
         onChange={setMobilePosTab}
         options={[
@@ -1642,10 +1642,10 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
       {/* 2-Panel POS Layout: Left 62% Catalog, Right 38% Cart / Billing */}
       <div
         data-salon-fold-split="true"
-        className="grid grid-cols-1 @[820px]/pos:grid-cols-12 lg:@[820px]/pos:grid-rows-[minmax(0,1fr)] gap-4 items-start @[820px]/pos:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-y-auto lg:@[820px]/pos:overflow-y-clip lg:@[820px]/pos:overflow-x-visible overscroll-contain scrollbar-none"
+        className="grid grid-cols-1 lg:grid-cols-12 lg:grid-rows-[minmax(0,1fr)] gap-4 items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible overscroll-contain scrollbar-none"
       >
         {/* ── LEFT PANEL: CATALOG SELECTOR (7 Cols) ────────────────────────────────── */}
-        <div className={`${mobilePosTab === 'catalog' ? 'flex flex-col' : 'hidden'} @[820px]/pos:flex @[820px]/pos:flex-col [@media(horizontal-viewport-segments:2)]:flex [@media(horizontal-viewport-segments:2)]:flex-col [@media(horizontal-viewport-segments:2)]:col-span-1 lg:@[820px]/pos:h-full lg:@[820px]/pos:min-h-0 lg:@[820px]/pos:overflow-y-clip lg:@[820px]/pos:overflow-x-visible @[820px]/pos:col-span-7 gap-3 @container min-w-0`}>
+        <div className={`${mobilePosTab === 'catalog' ? 'flex flex-col' : 'hidden'} lg:flex lg:flex-col [@media(horizontal-viewport-segments:2)]:flex [@media(horizontal-viewport-segments:2)]:flex-col [@media(horizontal-viewport-segments:2)]:col-span-1 lg:h-full lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible lg:col-span-7 gap-3 @container min-w-0`}>
           {/* Search & Category Filter Bar */}
           <SalonToolbarBar
             compact={isPosToolbarCompact}
@@ -1764,7 +1764,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
               <span className="salon-active-shimmer">Loading salon catalog...</span>
             </div>
           ) : catalogViewMode === 'atlas' ? (
-            <div ref={posCanvasRef} data-salon-scroll-canvas="true" className="salon-grid-shadow-canvas lg:@[820px]/pos:flex-1 lg:@[820px]/pos:min-h-0 lg:@[820px]/pos:overflow-y-auto overscroll-contain scrollbar-none pb-2 @container">
+            <div ref={posCanvasRef} data-salon-scroll-canvas="true" className="salon-grid-shadow-canvas lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2 @container">
               <SalonSemanticAtlas
                 layoutId="salon-pos-atlas"
                 domainLabel="Catalog"
@@ -1869,9 +1869,9 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
               />
             </div>
           ) : catalogViewMode === 'table' ? (
-            <div ref={posCanvasRef} data-salon-scroll-canvas="true" className="@container lg:@[820px]/pos:flex-1 lg:@[820px]/pos:min-h-0 flex flex-col lg:@[820px]/pos:overflow-hidden">
-              <div className="h-fit max-h-full lg:@[820px]/pos:min-h-0 flex flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
-              <div className="hidden lg:block overflow-x-auto flex-initial min-h-0 lg:@[820px]/pos:overflow-y-auto overscroll-contain scrollbar-none">
+            <div ref={posCanvasRef} data-salon-scroll-canvas="true" className="@container lg:flex-1 lg:min-h-0 flex flex-col lg:overflow-hidden">
+              <div className="h-fit max-h-full lg:min-h-0 flex flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
+              <div className="hidden lg:block overflow-x-auto flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
                 <table className="w-full text-left border-collapse text-xs">
                   <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
                     <tr className="bg-slate-50/70 dark:bg-[#181920]/70 border-b border-slate-100 dark:border-white/[0.09] text-slate-500 dark:text-slate-400 font-semibold text-[11px]">
@@ -2180,7 +2180,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
               </div>
             </div>
           ) : (
-            <div ref={posCanvasRef} data-salon-scroll-canvas="true" className="salon-grid-shadow-canvas lg:@[820px]/pos:flex-1 lg:@[820px]/pos:min-h-0 lg:@[820px]/pos:overflow-y-auto overscroll-contain scrollbar-none pb-2 @container">
+            <div ref={posCanvasRef} data-salon-scroll-canvas="true" className="salon-grid-shadow-canvas lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2 @container">
             <SalonZoomCanvas modeKey="pos-catalog-grid">
             <div className="grid grid-cols-1 @[420px]:grid-cols-2 @[680px]:grid-cols-3 gap-2.5 px-0.5 pt-1 pb-2.5">
               {paginatedCatalogItems.map(entry => {
@@ -2360,12 +2360,12 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
         </div>
 
         {/* ── RIGHT PANEL: BILLING CART & CASHIER (5 Cols) ─────────────────────────── */}
-        <div className={`${mobilePosTab === 'cart' ? 'block' : 'hidden'} @[820px]/pos:block [@media(horizontal-viewport-segments:2)]:block [@media(horizontal-viewport-segments:2)]:col-span-1 lg:@[820px]/pos:h-full lg:@[820px]/pos:max-h-full lg:@[820px]/pos:min-h-0 lg:@[820px]/pos:overflow-y-auto overscroll-contain scrollbar-none @[820px]/pos:col-span-5 space-y-3.5 pb-2 min-w-0`}>
+        <div className={`${mobilePosTab === 'cart' ? 'block' : 'hidden'} lg:block [@media(horizontal-viewport-segments:2)]:block [@media(horizontal-viewport-segments:2)]:col-span-1 lg:h-full lg:max-h-full lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none lg:col-span-5 space-y-3.5 pb-2 min-w-0`}>
           {/* Mobile Back to Catalog Button */}
           <button
             type="button"
             onClick={() => setMobilePosTab('catalog')}
-            className="@[820px]/pos:hidden [@media(horizontal-viewport-segments:2)]:hidden tahoe-touch-target w-full min-h-[44px] py-2.5 px-3 rounded-2xl border border-dashed border-teal-500/50 text-teal-700 dark:text-teal-300 bg-teal-50/60 dark:bg-teal-950/40 font-bold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer active:scale-[0.99]"
+            className="lg:hidden [@media(horizontal-viewport-segments:2)]:hidden tahoe-touch-target w-full min-h-[44px] py-2.5 px-3 rounded-2xl border border-dashed border-teal-500/50 text-teal-700 dark:text-teal-300 bg-teal-50/60 dark:bg-teal-950/40 font-bold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer active:scale-[0.99]"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>Back to Catalog</span>
@@ -3011,7 +3011,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
 
       {/* Floating Sticky Bottom Cart Action Bar on Mobile */}
       {mobilePosTab === 'catalog' && totalCartQuantity > 0 && (
-        <div className="@[820px]/pos:hidden [@media(horizontal-viewport-segments:2)]:hidden mobile-keyboard-hide sticky bottom-[calc(5.5rem+env(safe-area-inset-bottom))] lg:bottom-3 z-20 mx-auto w-full px-1 animate-in slide-in-from-bottom-2 duration-200">
+        <div className="lg:hidden [@media(horizontal-viewport-segments:2)]:hidden mobile-keyboard-hide sticky bottom-[calc(5.5rem+env(safe-area-inset-bottom))] lg:bottom-3 z-20 mx-auto w-full px-1 animate-in slide-in-from-bottom-2 duration-200">
           <button
             type="button"
             onClick={() => setMobilePosTab('cart')}

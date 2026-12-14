@@ -17,6 +17,28 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ## Release: v3.9.0-dev (14 December 2026)
 
+### Salon OS Phase B5 — iPad/Tablet Breakpoints, iOS Safari Pickers, Accessibility Focus Rings & CSV Safety (`web/`)
+* **Author / Contributor**: Ronak Rathod
+* **Date**: 14 December 2026
+* **Feature / Modification**:
+  1. **iPad (`768px–1023px`) & Tablet Responsive Alignment (`SalonToolbarPrimitives.tsx`, `SalonPOSView.tsx`, `ChatsView.tsx`, `MobileVerticalFlowCanvas.tsx`, `AutomationView.tsx`, `BroadcastView.tsx`, `Header.tsx`, `useAdaptiveWorkspaceLayout.ts`):**
+     * Aligned `useSalonDynamicPageSize` card-grid detection and cache keys in `SalonToolbarPrimitives.tsx` from `< 768` to `< 1024` so pagination metrics match `hidden lg:block` tables across `768px–1023px` tablets.
+     * Unified `@[820px]/pos` breakpoints in `SalonPOSView.tsx` to `lg:` (`1024px`) and removed `overflow-hidden` clipping around `.tahoe-touch-target` quantity steppers.
+     * Rendered the `ChatsView.tsx` Group Info drawer as a `fixed lg:static inset-y-0 right-0` overlay with backdrop below `1024px` (preventing `< 152px` thread squeeze), reduced `56px` mobile header crowding by moving Snooze into the `< 640px` 3-dot options menu, and replaced hover-only row/message action triggers with `@media (hover: hover)` + `group-focus-within` so touch devices keep actions accessible without hover.
+     * Added an inline multi-branch path switcher strip (`Paths: branch → target`) beneath branching steps in `MobileVerticalFlowCanvas.tsx` and auto-collapsed the Automate left node palette below `1024px` in `AutomationView.tsx`.
+     * Added `overflow-y-auto` and `pb-[calc(1rem+env(safe-area-inset-bottom))]` to `< lg` mobile campaign cards plus `flex-wrap` footers in `BroadcastView.tsx` for `360px` viewports.
+     * Changed `Header.tsx` `topbar-constant-group` to `hidden md:flex` (`768px+`, alongside the mobile bottom dock `< 1024px`) with `overflow-visible` leading group to avoid tooltip/badge clipping, and updated `subscribeWorkspaceObserver` in `useAdaptiveWorkspaceLayout.ts` to re-bind `ResizeObserver` when workspace DOM nodes swap across tab transitions.
+  2. **iOS Safari Pickers, Modals, Accessibility & CSV Formula Escaping (`SalonDatePicker.tsx`, `SalonTimePicker.tsx`, `SalonSelect.tsx`, `NotificationDrawer.module.css`, `NotificationDrawer.tsx`, `NextStepPopup.tsx`, `TemplatesView.tsx`, `CreateTemplateModal.tsx`, `ContactsView.tsx`, `SystemLogsModal.tsx`, `CalendarView.tsx`, `SimulatorView.tsx`, `globals.css`, `sanitizeCsv.ts`, `SalonInvoicesView.tsx`, `SalonExpensesView.tsx`, `SalonPayrollView.tsx`):**
+     * Added `pointerdown` and `touchstart` outside-tap dismissal on iOS Safari, `window.visualViewport?.height` + `offsetTop` upward popover positioning when the soft keyboard is open across `SalonDatePicker.tsx`, `SalonTimePicker.tsx`, and `SalonSelect.tsx`, and `Enter`-key time confirmation in `SalonTimePicker.tsx`.
+     * Enabled swipe-to-dismiss (`canSwipeDismiss = true`) and preserved `[data-stack-summary="true"]` `Clear All` `[X]` dismissal on collapsed mobile notification stacks `< 640px` in `NotificationDrawer.tsx` & `NotificationDrawer.module.css`.
+     * Updated `NextStepPopup.tsx` to detect open docked `SalonSplitInspector` (`[data-paged-form-root="true"]`) via `MutationObserver` and yield left on desktop (`lg:right-[436px] xl:right-[440px]`) while staying above the mobile bottom dock (`bottom-24`).
+     * Added an opaque backdrop surface (`bg-white/95 dark:bg-[#171920]/95`) to sticky `<thead>` in `TemplatesView.tsx` and single-column stacking below `640px` in `CreateTemplateModal.tsx`.
+     * Deduplicated in-flight/mount queries and decoupled template fetches in `ContactsView.tsx`, applied `text-base lg:text-xs` on mobile inputs, fixed Atlas page-jump math via `savedGridPageSize`, isolated `bulkAddTagInput` vs `bulkRemoveTagInput` (cleared on selection reset), and preserved `persistedStages` across pages.
+     * Fixed mobile layout collapse in `SystemLogsModal.tsx` (`flex-col md:flex-row`), horizontal pill overflow in `CalendarView.tsx` & `SimulatorView.tsx`, normalized `16px` root font-size on `1.2x–1.75x` DPI displays and restored `:focus-visible` outlines inside `#salon-os-workspace` in `globals.css`, and extracted `escapeCsvCell` (`web/src/lib/sanitizeCsv.ts`) to neutralize `=`, `+`, `-`, `@` CSV formula prefixes in Invoices, Expenses, and Payroll exports.
+  3. **Verification:** `cd web && npx next typegen && npx tsc --noEmit && npm run build` (`Next.js 16.4.6 (Turbopack)`) exited `0`; `eslint` passed with `0` errors across 19 of 23 edited JS/TS files (remaining 4 files had 13 pre-existing errors on untouched lines); live Chrome DevTools visual check was blocked by macOS `EPERM` on `DevToolsActivePort`.
+* **Why Added / Business Necessity**: Resolves tablet (`768px–1023px`) breakpoint mismatches, iOS Safari picker/keyboard dismissal and auto-zoom bugs, collapsed notification dismissal dead-ends, keyboard focus invisibility, and CSV formula injection risks across Salon OS.
+* **Decision Rationale & Architecture**: Standardized responsive table/card boundaries cleanly at `lg:` (`1024px`), avoided `kernel-os/` modifications, preserved desktop Tahoe Liquid Glass styling, and centralized CSV formula sanitization in `web/src/lib/sanitizeCsv.ts`.
+
 ### Salon OS Phase A4 — Pipo AI V2, Voice, Automate, Broadcast, Templates & Connectors (`kernel-os/`)
 * **Author / Contributor**: Himank Lalani
 * **Date**: 14 December 2026

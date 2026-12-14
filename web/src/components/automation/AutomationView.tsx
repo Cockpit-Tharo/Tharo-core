@@ -265,10 +265,22 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
   const [highlightedNodeId, setHighlightedNodeId] = useState<string | null>(null);
   const [fitViewNonce, setFitViewNonce] = useState<number>(0);
 
-  // Overlays & panels (collapsed by default on narrow viewports so canvas stays unobstructed)
+  // Overlays & panels (collapsed by default on mobile & tablet viewports so canvas stays unobstructed)
   const [paletteOpen, setPaletteOpen] = useState<boolean>(() =>
-    typeof window !== 'undefined' ? window.innerWidth >= 768 : true
+    typeof window !== 'undefined' ? window.innerWidth >= 1024 : true
   );
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const mq = window.matchMedia('(min-width: 1024px)');
+    const handleMq = (e: MediaQueryListEvent) => {
+      if (!e.matches) {
+        setPaletteOpen(false);
+      }
+    };
+    mq.addEventListener('change', handleMq);
+    return () => mq.removeEventListener('change', handleMq);
+  }, []);
   const [paletteSearch, setPaletteSearch] = useState<string>('');
   const [libraryOpen, setLibraryOpen] = useState<boolean>(false);
   const [rightOverlay, setRightOverlay] = useState<'none' | 'simulator' | 'runs' | 'events'>('none');

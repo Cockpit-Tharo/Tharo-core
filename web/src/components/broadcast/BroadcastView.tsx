@@ -5178,7 +5178,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                                   className="mt-auto pt-2 border-t border-slate-200/70 dark:border-white/[0.08]"
                                   onClick={(e) => e.stopPropagation()}
                                 >
-                                  <div className="flex items-center gap-1.5 w-full">
+                                  <div className="flex flex-wrap items-center gap-1.5 w-full">
                                     <RoleGuard allowed={['TENANT_ADMIN', 'SUPER_ADMIN']}>
                                       {isPendingApproval && (
                                         <>
@@ -5276,7 +5276,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                       data-salon-scroll-canvas="true"
                       className="@container flex-1 min-h-0 flex flex-col overflow-hidden"
                     >
-                      <div className="h-fit max-h-full flex flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
+                      <div className="flex-1 min-h-0 flex flex-col rounded-2xl salon-tahoe-table-shell overflow-y-auto lg:overflow-hidden">
                         <div
                           onScroll={handleListScroll}
                           data-scroll-top={hasScrollTop}
@@ -5626,7 +5626,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
 
                       {/* Mobile Card View (< lg) */}
                       <div
-                        className={`${SALON_MOBILE_CARD_GRID_CLASS} p-2`}
+                        className={`${SALON_MOBILE_CARD_GRID_CLASS} flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none p-2 pb-[calc(1rem+env(safe-area-inset-bottom))]`}
                       >
                         {paginatedCampaigns.map((camp) => {
                           const normStatus = normalizeCampaignStatus(camp.status);
@@ -5684,7 +5684,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                                 </span>
                               </div>
                               <div
-                                className="pt-2 border-t border-slate-200/70 dark:border-white/[0.08] flex items-center justify-between gap-2"
+                                className="pt-2 border-t border-slate-200/70 dark:border-white/[0.08] flex flex-wrap items-center justify-between gap-2"
                                 onClick={(e) => e.stopPropagation()}
                               >
                                 <span className="text-[10.5px] text-slate-400 dark:text-zinc-500 tabular-nums">
@@ -7878,7 +7878,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                 </div>
 
                 {/* Form Sticky Footer */}
-                <div className="px-4 sm:px-5 py-3 border-t border-slate-200/75 dark:border-white/10 flex items-center justify-between gap-3 shrink-0 bg-white/60 dark:bg-[#14151a]/70">
+                <div className="px-4 sm:px-5 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] border-t border-slate-200/75 dark:border-white/10 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3 shrink-0 bg-white/60 dark:bg-[#14151a]/70">
                   <button
                     type="button"
                     onClick={() => setViewMode('pipeline')}
