@@ -40,6 +40,7 @@ interface WeddingCeremoniesViewProps {
   households?: any[];
   catering: any;
   showKpiWidgets: boolean;
+  isReadOnly?: boolean;
   onRefresh: () => Promise<void> | void;
 }
 
@@ -57,6 +58,7 @@ export function WeddingCeremoniesView({
   households = [],
   catering,
   showKpiWidgets,
+  isReadOnly = false,
   onRefresh,
 }: WeddingCeremoniesViewProps) {
   const [search, setSearch] = useState('');
@@ -1032,7 +1034,7 @@ export function WeddingCeremoniesView({
                 }}
                 items={[]}
               />
-              {drawerMode !== 'create' && (
+              {!isReadOnly && drawerMode !== 'create' && (
                 <SalonToolbarPrimaryButton
                   label="Add Ceremony"
                   icon={<Plus className="w-3.5 h-3.5" />}

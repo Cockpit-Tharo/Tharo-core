@@ -9,6 +9,48 @@ export const WEDDING_SLATE_INPUT_CLASS =
 export const WEDDING_SLATE_TEXTAREA_CLASS =
   'w-full rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 p-2.5 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none focus:ring-1 focus:ring-slate-400/50 dark:focus:ring-white/20 transition';
 
+/**
+ * Isolated Wedding OS wrapper for `view`-only Planner admins.
+ * Keeps browsing, search, filters, pagination, and inspection interactive while blocking
+ * form submissions, switches, and mutating controls (`data-wedding-mutating="true"`).
+ */
+export function WeddingReadOnlyGuard({
+  isReadOnly,
+  children,
+  className = 'flex-1 min-h-0 flex flex-col overflow-hidden',
+}: {
+  isReadOnly: boolean;
+  children: React.ReactNode;
+  className?: string;
+}) {
+  if (!isReadOnly) {
+    return <div className={className}>{children}</div>;
+  }
+  return (
+    <div
+      data-wedding-readonly="true"
+      onSubmitCapture={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      }}
+      onClickCapture={(e) => {
+        const target = e.target as HTMLElement | null;
+        if (!target) return;
+        const blocked = target.closest(
+          'button[type="submit"], button[role="switch"], [data-wedding-mutating="true"]'
+        );
+        if (blocked) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+      }}
+      className={`${className} [&_button[type="submit"]]:opacity-45 [&_button[type="submit"]]:pointer-events-none [&_button[role="switch"]]:opacity-50 [&_button[role="switch"]]:pointer-events-none [&_[data-wedding-mutating="true"]]:opacity-45 [&_[data-wedding-mutating="true"]]:pointer-events-none`}
+    >
+      {children}
+    </div>
+  );
+}
+
 export interface WeddingTahoeToggleProps {
   checked: boolean;
   onChange: (checked: boolean) => void;

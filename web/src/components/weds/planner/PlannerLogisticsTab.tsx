@@ -61,6 +61,7 @@ interface PlannerLogisticsTabProps {
   batches: any[];
   crewPasses: any[];
   showKpiWidgets?: boolean;
+  isReadOnly?: boolean;
   onRefresh: () => Promise<void> | void;
 }
 
@@ -89,6 +90,7 @@ export function PlannerLogisticsTab({
   batches,
   crewPasses,
   showKpiWidgets = true,
+  isReadOnly = false,
   onRefresh,
 }: PlannerLogisticsTabProps) {
   const [busy, setBusy] = useState(false);
@@ -1560,7 +1562,7 @@ export function PlannerLogisticsTab({
                     },
                   ]}
                 />
-                {roomDrawer !== 'add_block' && (
+                {!isReadOnly && roomDrawer !== 'add_block' && (
                   <SalonToolbarPrimaryButton
                     label="Add Room Block"
                     icon={<Plus className="w-3.5 h-3.5" />}
@@ -2070,7 +2072,7 @@ export function PlannerLogisticsTab({
                     : 'Search shuttle, driver, guest'
                 }
               />
-              {!isIssueCrewOpen && (
+              {!isReadOnly && !isIssueCrewOpen && (
                 <SalonToolbarPrimaryButton
                   label="Issue Crew Pass"
                   icon={<KeyRound className="w-3.5 h-3.5" />}

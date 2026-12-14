@@ -144,13 +144,16 @@ async function main() {
       },
     });
 
-    // Verify Demo Guardrail #2: Demo automatically hides once real active wedding exists!
+    // Verify Slice 1.1 Real vs. Demo Isolation:
+    // Creating a real wedding NEVER hides/deletes Demo for Planner Pre-Sale Mode, while public Guests still get 404!
     const visDuring = await getAgencyDemoVisibility(agencyId);
-    assert.equal(visDuring.demoVisible, false);
-    assert.equal(visDuring.reason, 'AUTO_HIDDEN_LIVE_WEDDING_RUNNING');
+    assert.equal(visDuring.demoVisible, true);
+    assert.equal(visDuring.demoModeAvailable, true);
+    assert.ok(visDuring.activeLiveWeddingCount >= 1);
+    await assertWeddingVisibleForRole(demoWedding!, 'planner');
     await assert.rejects(
-      () => assertWeddingVisibleForRole(demoWedding!, 'planner'),
-      (err: any) => err.code === 'DEMO_AUTO_HIDDEN'
+      () => assertWeddingVisibleForRole(demoWedding!, 'guest'),
+      (err: any) => err.status === 404
     );
 
     // 3. Create 4 Ceremonies (1 Private Haldi, 1 Solemn Pheras)
@@ -3821,6 +3824,367 @@ async function main() {
       assert.equal(upgradedWriteRes.status, 200, 'Approved Admin must immediately gain live Edit access without re-login');
 
       console.log('✓ 13q. Unified Subdomain Dot-Slug, Agency Overview, Multi-Wedding Chats, Flat RBAC & Request Edit Access verified');
+
+      // 13r. Slice 1.1: Core Bridge Security, RBAC Closure, Bounded Host Permissions, Host CRUD, Atomic Credits & Demo Isolation
+      console.log('13r. Testing Slice 1.1 Core Bridge lockdown, RBAC closure, Host CRUD, atomic credits & Demo isolation...');
+
+      // (a) Real vs. Demo isolation in GET /planner/weddings + GET /planner/demo
+      const listRealRes = await fetch(`${baseUrl}/planner/weddings`, {
+        headers: { Cookie: plannerCookie },
+      });
+      assert.equal(listRealRes.status, 200);
+      const listRealJson = (await listRealRes.json()) as any;
+      assert.ok(
+        Array.isArray(listRealJson.weddings) && listRealJson.weddings.every((w: any) => !w.isDemo),
+        'GET /planner/weddings must return strictly real weddings by default'
+      );
+      assert.ok(
+        listRealJson.demoWedding && listRealJson.demoWedding.isDemo === true,
+        'GET /planner/weddings must expose isolated demoWedding separately for super_admin'
+      );
+
+      const getDemoRes = await fetch(`${baseUrl}/planner/demo`, {
+        headers: { Cookie: plannerCookie },
+      });
+      assert.equal(getDemoRes.status, 200);
+      const getDemoJson = (await getDemoRes.json()) as any;
+      assert.equal(getDemoJson?.wedding?.isDemo, true);
+
+      // (b) Close view -> edit bypass on hostRoutes.ts + POST /templates SUPER_ADMIN guard + unassigned admin preview block
+      const demoteRes = await fetch(`${baseUrl}/planner/team/admins/${invitedAdmin.userId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+        body: JSON.stringify({
+          weddingPermissions: [{ weddingId: String(realWedding._id), access: 'view' }],
+        }),
+      });
+      assert.equal(demoteRes.status, 200);
+
+      const viewHostMutateRes = await fetch(
+        `${baseUrl}/host/weddings/${String(realWedding._id)}/hospitality`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+          body: JSON.stringify({ officialAlbumLabel: 'Sneaky View Edit' }),
+        }
+      );
+      assert.equal(viewHostMutateRes.status, 403, 'View-only admin must be blocked from mutating hostRoutes');
+      const viewHostMutateJson = (await viewHostMutateRes.json()) as any;
+      assert.equal(viewHostMutateJson.code, 'WEDDING_EDIT_ACCESS_REQUIRED');
+
+      const adminTplCreateRes = await fetch(`${baseUrl}/planner/templates`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({ name: 'rogue_tpl', body: 'Hello {{1}}' }),
+      });
+      assert.equal(adminTplCreateRes.status, 403, 'Non-super-admin must be blocked from POST /planner/templates');
+      const adminTplJson = (await adminTplCreateRes.json()) as any;
+      assert.equal(adminTplJson.code, 'SUPER_ADMIN_REQUIRED');
+
+      const unassignedDemoPreviewRes = await fetch(
+        `${baseUrl}/${encodeURIComponent(demoWedding!.subdomainSlug)}/public-invite`,
+        { headers: { Authorization: `Bearer ${adminToken}` } }
+      );
+      assert.equal(
+        unassignedDemoPreviewRes.status,
+        404,
+        'Scoped admin not assigned to Demo wedding must NOT be allowed to preview it'
+      );
+
+      // (c) Bounded Host Permissions (hostPermissions) & Host CRUD (GET/DELETE /weddings/:id/hosts)
+      const inviteExtraHostRes = await fetch(
+        `${baseUrl}/planner/weddings/${String(realWedding._id)}/hosts/invite`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+          body: JSON.stringify({ name: 'Mahesh Uncle Host', phone: '+919820011999' }),
+        }
+      );
+      assert.equal(inviteExtraHostRes.status, 201);
+      const invitedHostDoc = ((await inviteExtraHostRes.json()) as any).host;
+
+      const listHostsRes = await fetch(
+        `${baseUrl}/planner/weddings/${String(realWedding._id)}/hosts`,
+        { headers: { Cookie: plannerCookie } }
+      );
+      assert.equal(listHostsRes.status, 200);
+      const listHostsJson = (await listHostsRes.json()) as any;
+      assert.ok(
+        Array.isArray(listHostsJson.hosts) &&
+          listHostsJson.hosts.some((h: any) => String(h._id) === String(invitedHostDoc._id))
+      );
+      assert.equal(listHostsJson.hostPermissions?.canOverrideCeremonies, false);
+
+      const hostJwtToken = (await import('../middleware/weddingAuth')).signWeddingUserJwt({
+        userId: String(invitedHostDoc._id),
+        agencyId: String(realWedding.agencyId),
+        role: 'host',
+        allowedWeddingIds: [String(realWedding._id)],
+        name: invitedHostDoc.name,
+      });
+
+      // Default hostPermissions.canOverrideCeremonies === false -> 403 HOST_PERMISSION_DISABLED
+      const blockedHostOverrideRes = await fetch(
+        `${baseUrl}/host/weddings/${String(realWedding._id)}/ceremonies/override`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${hostJwtToken}` },
+          body: JSON.stringify({
+            ceremonyId: String(ceremonies[0]._id),
+            action: 'delay',
+            delayMinutes: 10,
+          }),
+        }
+      );
+      assert.equal(blockedHostOverrideRes.status, 403);
+      const blockedHostOverrideJson = (await blockedHostOverrideRes.json()) as any;
+      assert.equal(blockedHostOverrideJson.code, 'HOST_PERMISSION_DISABLED');
+
+      // Delete host via DELETE /planner/weddings/:id/hosts/:hostId
+      const delHostRes = await fetch(
+        `${baseUrl}/planner/weddings/${String(realWedding._id)}/hosts/${String(invitedHostDoc._id)}`,
+        { method: 'DELETE', headers: { Cookie: plannerCookie } }
+      );
+      assert.equal(delHostRes.status, 200);
+      const afterDelHostsRes = await fetch(
+        `${baseUrl}/planner/weddings/${String(realWedding._id)}/hosts`,
+        { headers: { Cookie: plannerCookie } }
+      );
+      const afterDelHostsJson = (await afterDelHostsRes.json()) as any;
+      assert.ok(
+        !afterDelHostsJson.hosts.some((h: any) => String(h._id) === String(invitedHostDoc._id)),
+        'Deleted host must no longer appear in wedding hosts list'
+      );
+
+      // (d) Core Bridge Security: P0 privilege escalation fix, WABA removal non-resurrection,
+      // subscription lapse preservation + 402 guard, and phone-only planner sync
+      const { default: CoreTenant } = await import('../../core/tenant/Tenant');
+      const { default: CoreUser } = await import('../../core/auth/User');
+      const { default: CoreMembership } = await import('../../core/auth/Membership');
+      const { signAccessToken } = await import('../../core/auth/authService');
+      const {
+        resolveWeddingUserFromCoreToken,
+        syncAgencyToCoreTenant,
+        syncCoreTenantChannelsToWeddingAgency,
+        syncWeddingUserToCoreMembership,
+      } = await import('../services/coreBridgeService');
+
+      const ssoCoreTenant = await CoreTenant.create({
+        name: 'Slice11 Core Bridge Studio',
+        slug: 'slice11-core-bridge-studio',
+        vertical: 'wedding',
+        planTier: 'enterprise',
+        subscriptionStatus: 'active',
+        billingStatus: 'active',
+        active: true,
+        channels: [
+          {
+            channelId: 'ch_main_s11',
+            label: 'Main S11 Line',
+            wabaId: 'waba_s11_1',
+            phoneNumberId: 'pid_s11_1',
+            displayPhoneNumber: '+919900112233',
+            accessToken: 'tok_s11_1',
+            webhookVerifyToken: 'verify_s11',
+            isDefault: true,
+            status: 'CONNECTED',
+          } as any,
+        ],
+      });
+      const coreMgrUser = await CoreUser.create({
+        name: 'Core Manager Person',
+        email: 'core.mgr.s11@tharo.test',
+        passwordHash: 'hash_s11_mgr',
+        tenantId: ssoCoreTenant._id,
+        role: 'AGENT',
+        isActive: true,
+      });
+      await CoreMembership.create({
+        userId: coreMgrUser._id,
+        tenantId: ssoCoreTenant._id,
+        role: 'manager',
+        status: 'active',
+      });
+      const coreHostUser = await CoreUser.create({
+        name: 'Core Event Host Person',
+        email: 'core.host.s11@tharo.test',
+        passwordHash: 'hash_s11_host',
+        tenantId: ssoCoreTenant._id,
+        role: 'AGENT',
+        isActive: true,
+      });
+      await CoreMembership.create({
+        userId: coreHostUser._id,
+        tenantId: ssoCoreTenant._id,
+        role: 'event_host',
+        status: 'active',
+      });
+
+      const mgrAccessJwt = signAccessToken({
+        userId: String(coreMgrUser._id),
+        tenantId: String(ssoCoreTenant._id),
+        role: 'AGENT',
+        email: coreMgrUser.email,
+      });
+      const resolvedMgr = await resolveWeddingUserFromCoreToken(
+        { headers: { authorization: `Bearer ${mgrAccessJwt}` }, cookies: {} } as any,
+        { allowHost: false }
+      );
+      assert.ok(resolvedMgr, 'Core manager should resolve to Wedding planner');
+      assert.equal(resolvedMgr!.agencyRole, 'admin', 'P0 check: Core manager must NEVER become Wedding super_admin');
+
+      const hostAccessJwt = signAccessToken({
+        userId: String(coreHostUser._id),
+        tenantId: String(ssoCoreTenant._id),
+        role: 'AGENT',
+        email: coreHostUser.email,
+      });
+      const resolvedHostOnPlanner = await resolveWeddingUserFromCoreToken(
+        { headers: { authorization: `Bearer ${hostAccessJwt}` }, cookies: {} } as any,
+        { allowHost: false }
+      );
+      assert.equal(resolvedHostOnPlanner, null, 'P0 check: Core event_host must be denied planner access');
+      const leakedHostPlanner = await getWeddingUserModel()
+        .findOne({ email: 'core.host.s11@tharo.test', role: 'planner' })
+        .lean();
+      assert.equal(leakedHostPlanner, null, 'P0 check: event_host must NEVER be provisioned as Wedding planner/super_admin');
+
+      // Verify syncCoreTenantChannelsToWeddingAgency does NOT save when unchanged
+      const linkedAgency1 = await getWeddingAgencyModel().findOne({ coreTenantId: ssoCoreTenant._id });
+      assert.ok(linkedAgency1);
+      const updatedBefore = linkedAgency1!.updatedAt?.getTime();
+      await new Promise((r) => setTimeout(r, 25));
+      const syncedAgain = await syncCoreTenantChannelsToWeddingAgency(ssoCoreTenant, linkedAgency1);
+      assert.equal(
+        syncedAgain?.updatedAt?.getTime(),
+        updatedBefore,
+        'Unchanged tenant channels must NOT trigger redundant agency.save() per request'
+      );
+
+      // Verify deleted WABA pool number is NOT resurrected on Core Tenant
+      const addPoolRes = await fetch(`${baseUrl}/planner/waba-pool`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+        body: JSON.stringify({
+          label: 'Temp S11 Pool Line',
+          wabaId: 'waba_pool_s11',
+          phoneNumberId: 'pid_pool_s11_del',
+          displayPhoneNumber: '+919988776655',
+          accessToken: 'pool_tok_s11',
+        }),
+      });
+      assert.equal(addPoolRes.status, 201);
+      const addPoolJson = (await addPoolRes.json()) as any;
+      const addedEntry = (addPoolJson.wabaPool || []).find(
+        (p: any) => p.phoneNumberId === 'pid_pool_s11_del'
+      );
+      assert.ok(addedEntry, 'Pool entry must be added');
+      const delPoolRes = await fetch(`${baseUrl}/planner/waba-pool/${addedEntry.entryId}`, {
+        method: 'DELETE',
+        headers: { Cookie: plannerCookie },
+      });
+      assert.equal(delPoolRes.status, 200);
+      const mainAgencyFresh = await getWeddingAgencyModel().findById(agencyId).lean();
+      if (mainAgencyFresh?.coreTenantId) {
+        const coreTenantFresh = await CoreTenant.findById(mainAgencyFresh.coreTenantId).lean();
+        assert.ok(
+          !(coreTenantFresh?.channels || []).some((c) => c.phoneNumberId === 'pid_pool_s11_del'),
+          'Deleted WABA pool phoneNumberId must NOT be resurrected in Core Tenant.channels'
+        );
+      }
+
+      // Verify phone-only Indian planner syncs cleanly to Core User + Membership
+      const phoneOnlyPlanner = await getWeddingUserModel().create({
+        agencyId: realWedding.agencyId,
+        role: 'planner',
+        agencyRole: 'admin',
+        name: 'Ramesh Phone Planner',
+        phoneE164: '+919811223344',
+        allowedWeddingIds: [realWedding._id],
+        weddingPermissions: [{ weddingId: realWedding._id, access: 'view' }],
+        isActive: true,
+      });
+      await syncWeddingUserToCoreMembership(phoneOnlyPlanner);
+      const syncedPhoneCoreUser = await CoreUser.findOne({ primaryMobile: '+919811223344' }).lean();
+      assert.ok(syncedPhoneCoreUser, 'Phone-only planner without email must sync to Core User');
+
+      // Verify lapsed Core subscription is NOT overwritten by syncAgencyToCoreTenant AND triggers 402 on mutating planner route
+      const agencyDocForLapse = await getWeddingAgencyModel().findById(agencyId);
+      const syncedCoreTenant = await syncAgencyToCoreTenant(agencyDocForLapse!);
+      assert.ok(syncedCoreTenant);
+      await CoreTenant.updateOne(
+        { _id: syncedCoreTenant!._id },
+        { $set: { subscriptionStatus: 'past_due', billingStatus: 'past_due' } }
+      );
+      const afterSyncTenant = await syncAgencyToCoreTenant(agencyDocForLapse!);
+      assert.equal(
+        afterSyncTenant?.subscriptionStatus,
+        'past_due',
+        'syncAgencyToCoreTenant must NEVER overwrite a lapsed Core subscription back to active'
+      );
+      const lapsedMutateRes = await fetch(
+        `${baseUrl}/planner/weddings/${String(realWedding._id)}`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+          body: JSON.stringify({ venueCity: 'Jodhpur' }),
+        }
+      );
+      assert.equal(lapsedMutateRes.status, 402, 'Lapsed Core subscription must return 402 on mutating planner routes');
+      const lapsedMutateJson = (await lapsedMutateRes.json()) as any;
+      assert.equal(lapsedMutateJson.code, 'SUBSCRIPTION_LAPSED');
+
+      // Restore Core subscription to active for remaining assertions
+      await CoreTenant.updateOne(
+        { _id: syncedCoreTenant!._id },
+        { $set: { subscriptionStatus: 'active', billingStatus: 'active' } }
+      );
+
+      // (e) Atomic credit deduction prevents concurrent double-spend with 1 credit remaining
+      await getWeddingAgencyModel().updateOne(
+        { _id: agencyId },
+        {
+          $set: {
+            'entitlements.planType': 'single_event',
+            'entitlements.eventCreditsRemaining': 1,
+            'entitlements.maxActiveWeddings': 0,
+          },
+        }
+      );
+      const [c1, c2] = await Promise.all([
+        fetch(`${baseUrl}/planner/weddings`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+          body: JSON.stringify({
+            partner1: 'AtomicOne',
+            partner2: 'BrideOne',
+            venueCity: 'Jaipur',
+            startDate: '2027-03-10',
+            endDate: '2027-03-12',
+          }),
+        }),
+        fetch(`${baseUrl}/planner/weddings`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+          body: JSON.stringify({
+            partner1: 'AtomicTwo',
+            partner2: 'BrideTwo',
+            venueCity: 'Jaipur',
+            startDate: '2027-03-15',
+            endDate: '2027-03-17',
+          }),
+        }),
+      ]);
+      const atomicStatuses = [c1.status, c2.status].sort();
+      assert.deepEqual(
+        atomicStatuses,
+        [201, 402],
+        `Concurrent double-click with 1 credit must allow strictly ONE 201 and block the second with 402 (got ${atomicStatuses.join(',')})`
+      );
+      const agencyAfterAtomic = await getWeddingAgencyModel().findById(agencyId).lean();
+      assert.equal(agencyAfterAtomic?.entitlements?.eventCreditsRemaining, 0);
+
+      console.log('✓ 13r. Slice 1.1 Core Bridge Security, RBAC Closure, Bounded Host Permissions, Host CRUD, Atomic Credits & Demo Isolation verified');
     } finally {
       httpServer.close();
     }

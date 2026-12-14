@@ -76,20 +76,55 @@ export async function assertCanCreateWedding(agencyId: string, isDemo = false): 
 }
 
 /**
- * Consumes 1 event credit atomically when creating a non-demo wedding so remaining
- * event credits visibly reflect available capacity across plans.
+ * Consumes 1 event credit atomically when creating a non-demo wedding so concurrent
+ * requests cannot double-spend or bypass zero credits.
  */
 export async function consumeCreditForWeddingCreation(agencyId: string, isDemo = false): Promise<void> {
   if (isDemo) return;
   const Agency = getWeddingAgencyModel();
-  const agency = await Agency.findById(agencyId);
-  if (!agency) return;
+  const decremented = await Agency.findOneAndUpdate(
+    {
+      _id: agencyId,
+      isActive: { $ne: false },
+      'entitlements.eventCreditsRemaining': { $gte: 1 },
+    },
+    {
+      $inc: { 'entitlements.eventCreditsRemaining': -1 },
+      $set: { 'entitlements.updatedAt': new Date() },
+    },
+    { new: true }
+  ).lean();
 
-  if (agency.entitlements.eventCreditsRemaining > 0) {
-    agency.entitlements.eventCreditsRemaining -= 1;
-    agency.entitlements.updatedAt = new Date();
-    await agency.save();
+  if (decremented) return;
+
+  // Allow `pro_agency` with remaining active-wedding capacity even when eventCreditsRemaining === 0
+  const agency = await Agency.findById(agencyId).select('isActive entitlements').lean();
+  if (!agency || agency.isActive === false) {
+    const err: any = new Error('Agency not found or inactive.');
+    err.code = 'AGENCY_NOT_FOUND';
+    err.status = 404;
+    throw err;
   }
+
+  if (agency.entitlements?.planType === 'pro_agency') {
+    const Wedding = getWeddingModelDef();
+    const activeNonDemoCount = await Wedding.countDocuments({
+      agencyId,
+      isDemo: false,
+      status: { $in: ['draft', 'active', 'live'] },
+    });
+    const maxActive = Number(agency.entitlements.maxActiveWeddings || 0);
+    if (maxActive === 0 || activeNonDemoCount <= maxActive) {
+      return;
+    }
+  }
+
+  const err: any = new Error(
+    'Insufficient event credits or active wedding limit reached for current plan.'
+  );
+  err.code = 'ENTITLEMENT_LIMIT_REACHED';
+  err.status = 402;
+  throw err;
 }
 
 export interface PlannerPlanUpgradeInput {

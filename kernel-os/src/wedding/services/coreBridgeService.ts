@@ -8,10 +8,12 @@ import Membership, { MembershipRole, mapMembershipRoleToLegacyRole } from '../..
 import { verifyAccessToken } from '../../core/auth/authService';
 import { terminateUserTenantStreams } from '../../core/events/realtimeEventHub';
 import { invalidateAuthStatusCache } from '../../core/auth/authStatusCache';
-import { encryptSecret, isEncryptedSecret } from '../../core/security/secretCrypto';
+import { decryptSecret, encryptSecret, isEncryptedSecret } from '../../core/security/secretCrypto';
 import { cacheDel } from '../../core/resilience/redisClient';
+import { isWorkspaceBillingActive } from '../../core/billing/subscriptionGuard';
 import getWeddingAgencyModel, { IWeddingAgency, WeddingPlanType } from '../models/Agency';
 import getWeddingUserModel, { IWeddingUser } from '../models/WeddingUser';
+import getWeddingModelDef from '../models/Wedding';
 
 function ensureEncryptedToken(token?: string | null): string {
   const raw = typeof token === 'string' ? token.trim() : '';
@@ -71,8 +73,26 @@ function mapWeddingUserRoleToMembershipRole(
 
 function buildSyncedChannels(
   agency: IWeddingAgency,
-  existingChannels: IWhatsAppChannel[] = []
+  existingChannels: IWhatsAppChannel[] = [],
+  opts: {
+    removedPhoneNumberIds?: string[];
+    overrideChannels?: Array<{
+      weddingId: string;
+      label?: string;
+      brandName?: string;
+      wabaId: string;
+      phoneNumberId: string;
+      displayPhoneNumber?: string;
+      accessToken?: string;
+      coExEnabled?: boolean;
+    }>;
+  } = {}
 ): IWhatsAppChannel[] {
+  const removedSet = new Set(
+    (opts.removedPhoneNumberIds || [])
+      .map((id) => String(id || '').trim())
+      .filter(Boolean)
+  );
   const byPhoneId = new Map<string, IWhatsAppChannel>();
   for (const ch of existingChannels) {
     if (ch.phoneNumberId) byPhoneId.set(String(ch.phoneNumberId), ch);
@@ -88,34 +108,36 @@ function buildSyncedChannels(
     agency.wabaConfig.wabaId
   ) {
     const pid = String(agency.wabaConfig.phoneNumberId).trim();
-    const prev = byPhoneId.get(pid);
-    const coex = agency.wabaConfig.coExEnabled !== false;
-    seenPhoneIds.add(pid);
-    synced.push({
-      ...(prev ? ((prev as any).toObject ? (prev as any).toObject() : prev) : {}),
-      channelId: prev?.channelId || 'wedding_primary',
-      label: agency.wabaConfig.brandName || agency.name || 'Agency Primary Line',
-      wabaId: String(agency.wabaConfig.wabaId).trim(),
-      phoneNumberId: pid,
-      displayPhoneNumber: String(agency.wabaConfig.displayPhoneNumber || pid).trim(),
-      accessToken: ensureEncryptedToken(agency.wabaConfig.accessToken) || prev?.accessToken || '',
-      webhookVerifyToken: prev?.webhookVerifyToken || 'tharo_webhook_verify',
-      qualityRating: prev?.qualityRating || 'UNKNOWN',
-      messagingLimitTier: prev?.messagingLimitTier || 'TIER_1K',
-      isDefault: !poolHasDefault,
-      assignedQueues: prev?.assignedQueues || ['Wedding Hospitality'],
-      status: prev?.status || 'CONNECTED',
-      connectionMode: coex ? 'coexistence' : 'cloud_api_only',
-      coexStatus: coex ? prev?.coexStatus || 'active' : undefined,
-      healthStatus: prev?.healthStatus || 'active',
-      connectedAt: prev?.connectedAt || agency.createdAt || new Date(),
-    });
+    if (!removedSet.has(pid)) {
+      const prev = byPhoneId.get(pid);
+      const coex = agency.wabaConfig.coExEnabled !== false;
+      seenPhoneIds.add(pid);
+      synced.push({
+        ...(prev ? ((prev as any).toObject ? (prev as any).toObject() : prev) : {}),
+        channelId: prev?.channelId || 'wedding_primary',
+        label: agency.wabaConfig.brandName || agency.name || 'Agency Primary Line',
+        wabaId: String(agency.wabaConfig.wabaId).trim(),
+        phoneNumberId: pid,
+        displayPhoneNumber: String(agency.wabaConfig.displayPhoneNumber || pid).trim(),
+        accessToken: ensureEncryptedToken(agency.wabaConfig.accessToken) || prev?.accessToken || '',
+        webhookVerifyToken: prev?.webhookVerifyToken || 'tharo_webhook_verify',
+        qualityRating: prev?.qualityRating || 'UNKNOWN',
+        messagingLimitTier: prev?.messagingLimitTier || 'TIER_1K',
+        isDefault: !poolHasDefault,
+        assignedQueues: prev?.assignedQueues || ['Wedding Hospitality'],
+        status: prev?.status || 'CONNECTED',
+        connectionMode: coex ? 'coexistence' : 'cloud_api_only',
+        coexStatus: coex ? prev?.coexStatus || 'active' : undefined,
+        healthStatus: prev?.healthStatus || 'active',
+        connectedAt: prev?.connectedAt || agency.createdAt || new Date(),
+      });
+    }
   }
 
   for (const entry of agency.wabaPool || []) {
     const pid = String(entry.phoneNumberId || '').trim();
     const wid = String(entry.wabaId || '').trim();
-    if (!pid || !wid || seenPhoneIds.has(pid)) continue;
+    if (!pid || !wid || seenPhoneIds.has(pid) || removedSet.has(pid)) continue;
     seenPhoneIds.add(pid);
     const prev = byPhoneId.get(pid);
     const coex = entry.coExEnabled !== false;
@@ -140,10 +162,39 @@ function buildSyncedChannels(
     });
   }
 
-  // Keep any Core-only connected channels that weren't removed from Agency so Embedded Signup v5 channels persist cleanly
+  // Preserve per-wedding WABA overrides so wedding-specific lines remain routed cleanly
+  for (const ov of opts.overrideChannels || []) {
+    const pid = String(ov.phoneNumberId || '').trim();
+    const wid = String(ov.wabaId || '').trim();
+    if (!pid || !wid || seenPhoneIds.has(pid) || removedSet.has(pid)) continue;
+    seenPhoneIds.add(pid);
+    const prev = byPhoneId.get(pid);
+    const coex = ov.coExEnabled !== false;
+    synced.push({
+      ...(prev ? ((prev as any).toObject ? (prev as any).toObject() : prev) : {}),
+      channelId: prev?.channelId || `wed_ov_${String(ov.weddingId).slice(-6)}`,
+      label: ov.label || ov.brandName || 'Wedding Override WABA',
+      wabaId: wid,
+      phoneNumberId: pid,
+      displayPhoneNumber: String(ov.displayPhoneNumber || pid).trim(),
+      accessToken: ensureEncryptedToken(ov.accessToken) || prev?.accessToken || '',
+      webhookVerifyToken: prev?.webhookVerifyToken || 'tharo_webhook_verify',
+      qualityRating: prev?.qualityRating || 'UNKNOWN',
+      messagingLimitTier: prev?.messagingLimitTier || 'TIER_1K',
+      isDefault: false,
+      assignedQueues: prev?.assignedQueues || ['Wedding Hospitality'],
+      status: prev?.status || 'CONNECTED',
+      connectionMode: coex ? 'coexistence' : 'cloud_api_only',
+      coexStatus: coex ? prev?.coexStatus || 'active' : undefined,
+      healthStatus: prev?.healthStatus || 'active',
+      connectedAt: prev?.connectedAt || new Date(),
+    });
+  }
+
+  // Keep any Core-only connected channels that were NOT explicitly removed from Agency
   for (const existing of existingChannels) {
     const pid = String(existing.phoneNumberId || '').trim();
-    if (pid && !seenPhoneIds.has(pid)) {
+    if (pid && !seenPhoneIds.has(pid) && !removedSet.has(pid)) {
       seenPhoneIds.add(pid);
       synced.push((existing as any).toObject ? (existing as any).toObject() : existing);
     }
@@ -156,7 +207,10 @@ function buildSyncedChannels(
  * Ensures a Wedding OS Agency is materialized onto the unified Core `Tenant` document
  * (`vertical: 'wedding'`) with linked `agency.coreTenantId` and synchronized `Tenant.channels`.
  */
-export async function syncAgencyToCoreTenant(agency: IWeddingAgency): Promise<ITenant | null> {
+export async function syncAgencyToCoreTenant(
+  agency: IWeddingAgency,
+  opts: { removedPhoneNumberIds?: string[] } = {}
+): Promise<ITenant | null> {
   if (!agency?._id || mongoose.connection.readyState !== 1) return null;
 
   const plan = mapAgencyPlanToCorePlan(agency.entitlements?.planType);
@@ -165,6 +219,30 @@ export async function syncAgencyToCoreTenant(agency: IWeddingAgency): Promise<IT
   if (agency.coreTenantId) {
     tenant = await Tenant.findById(agency.coreTenantId);
   }
+
+  // Load any active per-wedding WABA overrides so syncing agency channels never drops them
+  const Wedding = getWeddingModelDef();
+  const weddingOverrides = await Wedding.find({
+    agencyId: agency._id,
+    'wabaOverride.useAgencyDefault': false,
+    'wabaOverride.phoneNumberId': { $exists: true, $ne: '' },
+    'wabaOverride.wabaId': { $exists: true, $ne: '' },
+  })
+    .select('_id wabaOverride')
+    .lean()
+    .catch(() => []);
+  const overrideChannels = (weddingOverrides || [])
+    .filter((w: any) => w?.wabaOverride?.phoneNumberId && w?.wabaOverride?.wabaId)
+    .map((w: any) => ({
+      weddingId: String(w._id),
+      label: w.wabaOverride.label,
+      brandName: w.wabaOverride.brandName,
+      wabaId: String(w.wabaOverride.wabaId),
+      phoneNumberId: String(w.wabaOverride.phoneNumberId),
+      displayPhoneNumber: w.wabaOverride.displayPhoneNumber,
+      accessToken: w.wabaOverride.accessToken,
+      coExEnabled: w.wabaOverride.coExEnabled,
+    }));
 
   if (!tenant) {
     const baseSlug =
@@ -186,36 +264,52 @@ export async function syncAgencyToCoreTenant(agency: IWeddingAgency): Promise<IT
       subscriptionStatus: plan.subscriptionStatus,
       billingStatus: plan.billingStatus,
       entitlements: {
-        maxWhatsAppNumbers: Math.max(5, (agency.wabaPool?.length || 0) + 1),
+        maxWhatsAppNumbers: Math.max(5, (agency.wabaPool?.length || 0) + overrideChannels.length + 1),
         maxAgentSeats: agency.entitlements?.maxAdminSeats || 25,
         hasMultiBranchRouting: true,
         hasCustomDomainAdapter: false,
         hasVoiceTranscription: false,
       },
-      channels: buildSyncedChannels(agency, []),
+      channels: buildSyncedChannels(agency, [], {
+        removedPhoneNumberIds: opts.removedPhoneNumberIds,
+        overrideChannels,
+      }),
       active: agency.isActive !== false,
     });
   } else {
     const prevPhoneIds = (tenant.channels || []).map((c) => c.phoneNumberId).filter(Boolean);
+    const coreBillingCurrentlyActive = isWorkspaceBillingActive(tenant);
     tenant.name = agency.name;
     tenant.vertical = 'wedding';
     tenant.planTier = plan.planTier;
-    tenant.subscriptionStatus = plan.subscriptionStatus;
-    tenant.billingStatus = plan.billingStatus;
-    tenant.active = agency.isActive !== false;
+    // Never overwrite a lapsed/cancelled/past_due Core Cashfree subscription back to active/trialing
+    if (coreBillingCurrentlyActive) {
+      tenant.subscriptionStatus = plan.subscriptionStatus;
+      tenant.billingStatus = plan.billingStatus;
+    }
+    if (agency.isActive === false) {
+      tenant.active = false;
+    }
     if (agency.entitlements?.maxAdminSeats && tenant.entitlements) {
       tenant.entitlements.maxAgentSeats = agency.entitlements.maxAdminSeats;
     }
     if (tenant.entitlements) {
       tenant.entitlements.maxWhatsAppNumbers = Math.max(
         tenant.entitlements.maxWhatsAppNumbers || 5,
-        (agency.wabaPool?.length || 0) + 1
+        (agency.wabaPool?.length || 0) + overrideChannels.length + 1
       );
     }
-    tenant.channels = buildSyncedChannels(agency, tenant.channels || []);
+    tenant.channels = buildSyncedChannels(agency, tenant.channels || [], {
+      removedPhoneNumberIds: opts.removedPhoneNumberIds,
+      overrideChannels,
+    });
     tenant.markModified('channels');
     await tenant.save();
-    await invalidateTenantCache(tenant, { extraPhoneNumberIds: prevPhoneIds });
+    await invalidateTenantCache(tenant, {
+      extraPhoneNumberIds: Array.from(
+        new Set([...prevPhoneIds, ...(opts.removedPhoneNumberIds || [])])
+      ),
+    });
   }
 
   if (!agency.coreTenantId || String(agency.coreTenantId) !== String(tenant._id)) {
@@ -318,34 +412,78 @@ export async function syncCoreTenantChannelsToWeddingAgency(
   const channels = Array.isArray(tenant.channels) ? tenant.channels : [];
   const defaultCh = channels.find((c) => c.isDefault) || channels[0];
 
-  if (defaultCh && defaultCh.phoneNumberId && defaultCh.wabaId) {
-    agency.wabaConfig = {
-      mode: 'agency_waba',
-      brandName: defaultCh.label || agency.name,
-      wabaId: defaultCh.wabaId,
-      phoneNumberId: defaultCh.phoneNumberId,
-      displayPhoneNumber: defaultCh.displayPhoneNumber || defaultCh.phoneNumberId,
-      accessToken: ensureEncryptedToken(defaultCh.accessToken),
-      coExEnabled: isCoexConnectionMode(defaultCh.connectionMode),
-    };
-  } else {
-    agency.wabaConfig = { mode: 'platform_shared', coExEnabled: true };
+  const nextWabaConfig: IWeddingAgency['wabaConfig'] =
+    defaultCh && defaultCh.phoneNumberId && defaultCh.wabaId
+      ? {
+          mode: 'agency_waba',
+          brandName: defaultCh.label || agency.name,
+          wabaId: defaultCh.wabaId,
+          phoneNumberId: defaultCh.phoneNumberId,
+          displayPhoneNumber: defaultCh.displayPhoneNumber || defaultCh.phoneNumberId,
+          accessToken: ensureEncryptedToken(defaultCh.accessToken),
+          coExEnabled: isCoexConnectionMode(defaultCh.connectionMode),
+        }
+      : { mode: 'platform_shared', coExEnabled: true };
+
+  const prevPoolByPid = new Map<string, any>();
+  for (const p of agency.wabaPool || []) {
+    if (p.phoneNumberId) prevPoolByPid.set(String(p.phoneNumberId), p);
   }
 
-  agency.wabaPool = channels
+  const nextWabaPool = channels
     .filter((c) => c.phoneNumberId && c.wabaId)
-    .map((c) => ({
-      entryId: c.channelId,
-      label: c.label || c.displayPhoneNumber || 'Connected WABA',
-      brandName: c.label || agency.name,
-      wabaId: c.wabaId,
-      phoneNumberId: c.phoneNumberId,
-      displayPhoneNumber: c.displayPhoneNumber || c.phoneNumberId,
-      accessToken: ensureEncryptedToken(c.accessToken),
-      coExEnabled: isCoexConnectionMode(c.connectionMode),
-      isDefault: Boolean(c.isDefault),
-      connectedAt: c.connectedAt || new Date(),
+    .map((c) => {
+      const existing = prevPoolByPid.get(String(c.phoneNumberId));
+      return {
+        entryId: c.channelId,
+        label: c.label || c.displayPhoneNumber || 'Connected WABA',
+        brandName: c.label || agency.name,
+        wabaId: c.wabaId,
+        phoneNumberId: c.phoneNumberId,
+        displayPhoneNumber: c.displayPhoneNumber || c.phoneNumberId,
+        accessToken: ensureEncryptedToken(c.accessToken),
+        coExEnabled: isCoexConnectionMode(c.connectionMode),
+        isDefault: Boolean(c.isDefault),
+        connectedAt: c.connectedAt || existing?.connectedAt || new Date(),
+      };
+    });
+
+  const normalizeConfigForDiff = (cfg: any) => ({
+    mode: cfg?.mode || 'platform_shared',
+    brandName: cfg?.brandName || '',
+    wabaId: cfg?.wabaId || '',
+    phoneNumberId: cfg?.phoneNumberId || '',
+    displayPhoneNumber: cfg?.displayPhoneNumber || '',
+    accessToken: cfg?.accessToken ? decryptSecret(String(cfg.accessToken)) : '',
+    coExEnabled: cfg?.coExEnabled !== false,
+  });
+
+  const normalizePoolForDiff = (pool: any[]) =>
+    (pool || []).map((p) => ({
+      entryId: p.entryId || '',
+      label: p.label || '',
+      brandName: p.brandName || '',
+      wabaId: p.wabaId || '',
+      phoneNumberId: p.phoneNumberId || '',
+      displayPhoneNumber: p.displayPhoneNumber || '',
+      accessToken: p.accessToken ? decryptSecret(String(p.accessToken)) : '',
+      coExEnabled: p.coExEnabled !== false,
+      isDefault: Boolean(p.isDefault),
     }));
+
+  const configUnchanged =
+    JSON.stringify(normalizeConfigForDiff(agency.wabaConfig)) ===
+    JSON.stringify(normalizeConfigForDiff(nextWabaConfig));
+  const poolUnchanged =
+    JSON.stringify(normalizePoolForDiff(agency.wabaPool || [])) ===
+    JSON.stringify(normalizePoolForDiff(nextWabaPool));
+
+  if (configUnchanged && poolUnchanged) {
+    return agency;
+  }
+
+  agency.wabaConfig = nextWabaConfig;
+  agency.wabaPool = nextWabaPool;
 
   agency.markModified('wabaConfig');
   agency.markModified('wabaPool');
@@ -379,26 +517,50 @@ export async function syncWeddingUserToCoreMembership(
 
   const normalizedEmail =
     typeof weddingUser.email === 'string' ? weddingUser.email.trim().toLowerCase() : '';
-  if (!normalizedEmail) return;
+  const normalizedPhone =
+    typeof weddingUser.phoneE164 === 'string' ? weddingUser.phoneE164.trim() : '';
+  if (!normalizedEmail && !normalizedPhone) return;
+
+  const phoneDigits = normalizedPhone.replace(/\D/g, '');
+  const syntheticEmail = phoneDigits ? `phone-${phoneDigits}@wedding-phone.tharo.local` : '';
+  const effectiveEmail = normalizedEmail || syntheticEmail;
 
   const membershipRole = mapWeddingUserRoleToMembershipRole(weddingUser);
   const mappedLegacyRole = mapMembershipRoleToLegacyRole(membershipRole);
 
-  let coreUser = await User.findOne({ email: normalizedEmail });
+  const userLookupClauses: Array<Record<string, any>> = [];
+  if (normalizedEmail) userLookupClauses.push({ email: normalizedEmail });
+  if (normalizedPhone) userLookupClauses.push({ primaryMobile: normalizedPhone });
+  if (syntheticEmail && syntheticEmail !== normalizedEmail) {
+    userLookupClauses.push({ email: syntheticEmail });
+  }
+
+  let coreUser =
+    userLookupClauses.length > 0 ? await User.findOne({ $or: userLookupClauses }) : null;
   if (!coreUser) {
     coreUser = await User.create({
       name: weddingUser.name || 'Wedding User',
-      email: normalizedEmail,
+      email: effectiveEmail,
       passwordHash: `wedding_otp_${crypto.randomBytes(24).toString('hex')}`,
       tenantId: coreTenant._id,
       role: mappedLegacyRole,
       isActive: weddingUser.isActive !== false,
-      primaryMobile: weddingUser.phoneE164 || undefined,
+      primaryMobile: normalizedPhone || undefined,
     });
-  } else if (!coreUser.tenantId && coreUser.role !== 'SUPER_ADMIN') {
-    coreUser.tenantId = coreTenant._id as mongoose.Types.ObjectId;
-    coreUser.role = mappedLegacyRole;
-    await coreUser.save();
+  } else {
+    let dirty = false;
+    if (!coreUser.tenantId && coreUser.role !== 'SUPER_ADMIN') {
+      coreUser.tenantId = coreTenant._id as mongoose.Types.ObjectId;
+      coreUser.role = mappedLegacyRole;
+      dirty = true;
+    }
+    if (normalizedPhone && !coreUser.primaryMobile) {
+      coreUser.primaryMobile = normalizedPhone;
+      dirty = true;
+    }
+    if (dirty) {
+      await coreUser.save();
+    }
   }
 
   const subEntityId =
@@ -432,15 +594,24 @@ export async function syncWeddingUserToCoreMembership(
  */
 export async function revokeWeddingUserFromCoreMembership(
   agencyId: string | Types.ObjectId,
-  weddingUser: Pick<IWeddingUser, 'email'> | null
+  weddingUser: Pick<IWeddingUser, 'email' | 'phoneE164'> | null
 ): Promise<void> {
-  if (!weddingUser?.email || mongoose.connection.readyState !== 1) return;
-  const email = weddingUser.email.trim().toLowerCase();
+  if (!weddingUser || mongoose.connection.readyState !== 1) return;
+  const email = typeof weddingUser.email === 'string' ? weddingUser.email.trim().toLowerCase() : '';
+  const phone = typeof weddingUser.phoneE164 === 'string' ? weddingUser.phoneE164.trim() : '';
+  if (!email && !phone) return;
+
   const Agency = getWeddingAgencyModel();
   const agency = await Agency.findById(agencyId).select('coreTenantId').lean();
   if (!agency?.coreTenantId) return;
 
-  const coreUser = await User.findOne({ email }).select('_id').lean();
+  const phoneDigits = phone.replace(/\D/g, '');
+  const lookupClauses: Array<Record<string, any>> = [];
+  if (email) lookupClauses.push({ email });
+  if (phone) lookupClauses.push({ primaryMobile: phone });
+  if (phoneDigits) lookupClauses.push({ email: `phone-${phoneDigits}@wedding-phone.tharo.local` });
+
+  const coreUser = await User.findOne({ $or: lookupClauses }).select('_id').lean();
   if (!coreUser) return;
 
   await Membership.updateOne(
@@ -512,17 +683,29 @@ export async function resolveWeddingUserFromCoreToken(
   }).lean();
   if (!membership) return null;
 
-  const ensured = await ensureWeddingAgencyForCoreTenant(tenant, coreUser as unknown as IUser);
-  if (!ensured?.agency) return null;
-
   const isHostMember = membership.role === 'event_host';
   if (isHostMember && !opts.allowHost) return null;
 
+  // NEVER pass coreUser as ownerUser here — otherwise non-owner Core roles
+  // (manager / agent / viewer / event_host) get provisioned as Wedding super_admin!
+  const ensured = await ensureWeddingAgencyForCoreTenant(tenant, null);
+  if (!ensured?.agency) return null;
+
   const WeddingUser = getWeddingUserModel();
   const normalizedEmail = String(coreUser.email || '').trim().toLowerCase();
-  let wedUser = normalizedEmail
-    ? await WeddingUser.findOne({ agencyId: ensured.agency._id, email: normalizedEmail })
-    : null;
+  const normalizedPhone = String(coreUser.primaryMobile || '').trim();
+  const isSyntheticPhoneEmail = normalizedEmail.endsWith('@wedding-phone.tharo.local');
+  const wedLookupClauses: Array<Record<string, any>> = [];
+  if (normalizedEmail && !isSyntheticPhoneEmail) wedLookupClauses.push({ email: normalizedEmail });
+  if (normalizedPhone) wedLookupClauses.push({ phoneE164: normalizedPhone });
+
+  let wedUser =
+    wedLookupClauses.length > 0
+      ? await WeddingUser.findOne({
+          agencyId: ensured.agency._id,
+          $or: wedLookupClauses,
+        })
+      : null;
 
   if (!wedUser) {
     const isSuper = membership.role === 'owner' || membership.role === 'super_admin';
@@ -530,17 +713,18 @@ export async function resolveWeddingUserFromCoreToken(
       membership.subEntityId && Types.ObjectId.isValid(membership.subEntityId)
         ? [new Types.ObjectId(membership.subEntityId)]
         : [];
+    const defaultAccess: 'view' | 'edit' = membership.role === 'viewer' ? 'view' : 'edit';
     wedUser = await WeddingUser.create({
       agencyId: ensured.agency._id,
       role: isHostMember ? 'host' : 'planner',
       ...(isHostMember ? {} : { agencyRole: isSuper ? 'super_admin' : 'admin' }),
       name: coreUser.name || 'Wedding Planner',
-      ...(normalizedEmail ? { email: normalizedEmail } : {}),
-      ...(coreUser.primaryMobile ? { phoneE164: coreUser.primaryMobile } : {}),
+      ...(normalizedEmail && !isSyntheticPhoneEmail ? { email: normalizedEmail } : {}),
+      ...(normalizedPhone ? { phoneE164: normalizedPhone } : {}),
       allowedWeddingIds: subWedIds,
       weddingPermissions: isHostMember
         ? []
-        : subWedIds.map((wid) => ({ weddingId: wid, access: 'edit', grantedAt: new Date() })),
+        : subWedIds.map((wid) => ({ weddingId: wid, access: defaultAccess, grantedAt: new Date() })),
       isActive: true,
     });
   }
@@ -559,17 +743,22 @@ export async function resolveWeddingUserFromCoreToken(
     new Set([...(wedUser.allowedWeddingIds || []).map(String), ...perms.map((p) => p.weddingId)])
   );
 
+  // Enforce Core membership role ceiling so manager/agent/viewer can never escalate to super_admin
+  const isCoreOwner = membership.role === 'owner' || membership.role === 'super_admin';
+  const effectiveAgencyRole: 'super_admin' | 'admin' = !isCoreOwner
+    ? 'admin'
+    : wedUser.agencyRole === 'admin' ||
+      (!wedUser.agencyRole && (allowedWeddingIds.length > 0 || perms.length > 0))
+    ? 'admin'
+    : 'super_admin';
+
   return {
     userId: String(wedUser._id),
     agencyId: String(wedUser.agencyId),
     role: wedUser.role,
     ...(wedUser.role === 'planner'
       ? {
-          agencyRole:
-            wedUser.agencyRole === 'admin' ||
-            (!wedUser.agencyRole && (allowedWeddingIds.length > 0 || perms.length > 0))
-              ? ('admin' as const)
-              : ('super_admin' as const),
+          agencyRole: effectiveAgencyRole,
           weddingPermissions: perms,
         }
       : {}),
@@ -603,7 +792,10 @@ export async function backfillExistingWeddingAgenciesToCore(): Promise<{
 
     const users = await WeddingUser.find({
       agencyId: agency._id,
-      email: { $exists: true, $ne: '' },
+      $or: [
+        { email: { $exists: true, $ne: '' } },
+        { phoneE164: { $exists: true, $ne: '' } },
+      ],
     }).limit(200);
     for (const u of users) {
       await syncWeddingUserToCoreMembership(u, agency);

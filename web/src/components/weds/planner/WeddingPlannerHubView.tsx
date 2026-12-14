@@ -33,6 +33,7 @@ import { PlannerCommsAndTriageTab } from './PlannerCommsAndTriageTab';
 import { PlannerLogisticsTab } from './PlannerLogisticsTab';
 import { WeddingInviteConfigPanel } from './WeddingInviteConfigPanel';
 import { WeddingShareLinksDrawer } from './WeddingShareLinksDrawer';
+import { WeddingReadOnlyGuard } from './WeddingFormControls';
 import {
   AgencyOverviewPayload,
   WeddingAgencyOverviewDashboard,
@@ -216,6 +217,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
   const [agencyOverview, setAgencyOverview] = useState<AgencyOverviewPayload | null>(null);
   const [isDevMode, setIsDevMode] = useState(false);
   const [weddings, setWeddings] = useState<any[]>([]);
+  const [demoWedding, setDemoWedding] = useState<any | null>(null);
   const [demoVisibility, setDemoVisibility] = useState<any>(null);
   const [themes, setThemes] = useState<any[]>([]);
   const [tonePacks, setTonePacks] = useState<any[]>([]);
@@ -277,11 +279,14 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
     ]);
 
     const list: any[] = weddingsRes.weddings || [];
+    const nextDemo: any | null = weddingsRes.demoWedding || null;
+    const allKnown = nextDemo ? [...list, nextDemo] : list;
     setAgency(agencyRes.agency || null);
     setPlannerUser(agencyRes.user || null);
     setPendingEditRequestsCount(Number(agencyRes.pendingEditRequestsCount || 0));
     setIsDevMode(Boolean(agencyRes.isDevMode));
     setWeddings(list);
+    setDemoWedding(nextDemo);
     setDemoVisibility(weddingsRes.demoVisibility || null);
     setThemes(presetsRes.themes || []);
     setTonePacks(presetsRes.tonePacks || []);
@@ -292,18 +297,18 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
     if (targetSlug === null) {
       setActiveWeddingId(null);
     } else if (typeof targetSlug === 'string' && targetSlug.trim()) {
-      const bySlug = list.find(
+      const bySlug = allKnown.find(
         (w) => String(w.subdomainSlug || '').toLowerCase() === targetSlug.trim().toLowerCase()
       );
       setActiveWeddingId(bySlug?._id ? String(bySlug._id) : null);
     } else {
       setActiveWeddingId((prev) => {
-        if (prev && list.some((w) => String(w._id) === prev)) return prev;
+        if (prev && allKnown.some((w) => String(w._id) === prev)) return prev;
         try {
           const stored = window.localStorage.getItem(ACTIVE_WEDDING_STORAGE_KEY);
-          if (stored && list.some((w) => String(w._id) === stored)) return stored;
+          if (stored && allKnown.some((w) => String(w._id) === stored)) return stored;
         } catch {}
-        const preferred = list.find((w) => !w.isDemo) || list[0];
+        const preferred = list[0] || nextDemo;
         return preferred?._id ? String(preferred._id) : null;
       });
     }
@@ -322,7 +327,8 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
         void loadAgencyOverview();
         return;
       }
-      const match = weddings.find((w) => String(w._id) === String(nextWeddingId));
+      const allKnown = demoWedding ? [...weddings, demoWedding] : weddings;
+      const match = allKnown.find((w) => String(w._id) === String(nextWeddingId));
       setActiveWeddingId(String(nextWeddingId));
       try {
         window.localStorage.setItem(ACTIVE_WEDDING_STORAGE_KEY, String(nextWeddingId));
@@ -332,23 +338,24 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
         onWeddingSlugChange?.(match.subdomainSlug);
       }
     },
-    [weddings, onWeddingSlugChange, loadAgencyOverview]
+    [weddings, demoWedding, onWeddingSlugChange, loadAgencyOverview]
   );
 
   // Sync controlledWeddingSlug prop changes cleanly without flashing bootstrapping spinner
   useEffect(() => {
-    if (controlledWeddingSlug === undefined || weddings.length === 0) return;
+    const allKnown = demoWedding ? [...weddings, demoWedding] : weddings;
+    if (controlledWeddingSlug === undefined || allKnown.length === 0) return;
     if (controlledWeddingSlug === null) {
       if (activeWeddingId !== null) setActiveWeddingId(null);
       return;
     }
-    const target = weddings.find(
+    const target = allKnown.find(
       (w) => String(w.subdomainSlug || '').toLowerCase() === controlledWeddingSlug.trim().toLowerCase()
     );
     if (target?._id && String(target._id) !== activeWeddingId) {
       setActiveWeddingId(String(target._id));
     }
-  }, [controlledWeddingSlug, weddings, activeWeddingId]);
+  }, [controlledWeddingSlug, weddings, demoWedding, activeWeddingId]);
 
   const loadActiveWeddingDetails = useCallback(async (weddingId: string | null) => {
     if (!weddingId) {
@@ -543,7 +550,10 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
     }
   };
 
-  const activeWedding = overview?.wedding || weddings.find((w) => String(w._id) === activeWeddingId) || null;
+  const activeWedding =
+    overview?.wedding ||
+    weddings.find((w) => String(w._id) === activeWeddingId) ||
+    (demoWedding && String(demoWedding._id) === activeWeddingId ? demoWedding : null);
   const ceremonies = overview?.ceremonies || [];
   const catering = overview?.catering || null;
 
@@ -1098,20 +1108,20 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                   href={buildWeddingHref(host, activeWedding.subdomainSlug, '')}
                   target="_blank"
                   rel="noreferrer"
-                  data-tahoe-tooltip="Open live Guest Invite"
+                  data-tahoe-tooltip="Preview as Guest"
                   className="hidden @[760px]:inline-flex h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 items-center gap-1.5 transition"
                 >
-                  <span>Guest Invite</span>
+                  <span>Preview as Guest</span>
                   <ExternalLink className="w-3 h-3 opacity-70" />
                 </a>
                 <a
                   href={buildWeddingHref(host, activeWedding.subdomainSlug, 'host')}
                   target="_blank"
                   rel="noreferrer"
-                  data-tahoe-tooltip="Open connected Host View"
+                  data-tahoe-tooltip="Preview as Host"
                   className="hidden @[760px]:inline-flex h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 items-center gap-1.5 transition"
                 >
-                  <span>Host View</span>
+                  <span>Preview as Host</span>
                   <ExternalLink className="w-3 h-3 opacity-70" />
                 </a>
               </div>
@@ -1398,6 +1408,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                 currentUser={plannerUser}
                 isDevMode={isDevMode}
                 weddings={weddings}
+                demoWedding={demoWedding}
                 activeWeddingId={activeWeddingId}
                 demoVisibility={demoVisibility}
                 tonePacks={tonePacks}
@@ -1405,6 +1416,11 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                 showKpiWidgets={showKpiWidgets}
                 onSelectWedding={(id) => {
                   selectWeddingContext(id);
+                  navigateSubTab('dashboard');
+                }}
+                onOpenDemoWorkspace={(dw) => {
+                  setDemoWedding(dw);
+                  selectWeddingContext(String(dw._id));
                   navigateSubTab('dashboard');
                 }}
                 onRefresh={async () => {
@@ -1416,27 +1432,32 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
             )}
 
             {currentSubTab === 'live_control' && activeWedding && (
-              <WeddingLiveControlView
-                wedding={activeWedding}
-                ceremonies={ceremonies}
-                showKpiWidgets={showKpiWidgets}
-                onRefresh={() => loadActiveWeddingDetails(activeWeddingId)}
-              />
+              <WeddingReadOnlyGuard isReadOnly={currentWeddingAccess === 'view'}>
+                <WeddingLiveControlView
+                  wedding={activeWedding}
+                  ceremonies={ceremonies}
+                  showKpiWidgets={showKpiWidgets}
+                  onRefresh={() => loadActiveWeddingDetails(activeWeddingId)}
+                />
+              </WeddingReadOnlyGuard>
             )}
 
             {currentSubTab === 'ceremonies' && activeWedding && (
-              <WeddingCeremoniesView
-                wedding={activeWedding}
-                ceremonies={ceremonies}
-                households={households}
-                catering={catering}
-                showKpiWidgets={showKpiWidgets}
-                onRefresh={() => loadActiveWeddingDetails(activeWeddingId)}
-              />
+              <WeddingReadOnlyGuard isReadOnly={currentWeddingAccess === 'view'}>
+                <WeddingCeremoniesView
+                  wedding={activeWedding}
+                  ceremonies={ceremonies}
+                  households={households}
+                  catering={catering}
+                  showKpiWidgets={showKpiWidgets}
+                  isReadOnly={currentWeddingAccess === 'view'}
+                  onRefresh={() => loadActiveWeddingDetails(activeWeddingId)}
+                />
+              </WeddingReadOnlyGuard>
             )}
 
             {currentSubTab === 'households' && activeWedding && (
-              <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+              <WeddingReadOnlyGuard isReadOnly={currentWeddingAccess === 'view'}>
                 <PlannerHouseholdsTab
                   wedding={activeWedding}
                   host={host}
@@ -1444,13 +1465,14 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                   ceremonies={ceremonies}
                   guestRequests={guestRequests}
                   showKpiWidgets={showKpiWidgets}
+                  isReadOnly={currentWeddingAccess === 'view'}
                   onRefresh={() => loadActiveWeddingDetails(activeWeddingId)}
                 />
-              </div>
+              </WeddingReadOnlyGuard>
             )}
 
             {currentSubTab === 'triage' && activeWedding && (
-              <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+              <WeddingReadOnlyGuard isReadOnly={currentWeddingAccess === 'view'}>
                 <PlannerCommsAndTriageTab
                   mode="triage"
                   wedding={activeWedding}
@@ -1460,11 +1482,11 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                   showKpiWidgets={showKpiWidgets}
                   onRefresh={() => loadActiveWeddingDetails(activeWeddingId)}
                 />
-              </div>
+              </WeddingReadOnlyGuard>
             )}
 
             {currentSubTab === 'wedding_comms' && activeWedding && (
-              <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+              <WeddingReadOnlyGuard isReadOnly={currentWeddingAccess === 'view'}>
                 <PlannerCommsAndTriageTab
                   mode="composer"
                   wedding={activeWedding}
@@ -1474,11 +1496,11 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                   showKpiWidgets={showKpiWidgets}
                   onRefresh={() => loadActiveWeddingDetails(activeWeddingId)}
                 />
-              </div>
+              </WeddingReadOnlyGuard>
             )}
 
             {currentSubTab === 'theme_design' && activeWedding && (
-              <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+              <WeddingReadOnlyGuard isReadOnly={currentWeddingAccess === 'view'}>
                 <PlannerThemeDesignTab
                   wedding={activeWedding}
                   themes={themes}
@@ -1486,11 +1508,14 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                   showKpiWidgets={showKpiWidgets}
                   onPublished={() => loadActiveWeddingDetails(activeWeddingId)}
                 />
-              </div>
+              </WeddingReadOnlyGuard>
             )}
 
             {currentSubTab === 'wedding_setup' && activeWedding && (
-              <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none pb-28 lg:pb-6">
+              <WeddingReadOnlyGuard
+                isReadOnly={currentWeddingAccess === 'view'}
+                className="flex-1 min-h-0 overflow-y-auto scrollbar-none pb-28 lg:pb-6"
+              >
                 <WeddingInviteConfigPanel
                   wedding={activeWedding}
                   ceremonies={ceremonies}
@@ -1498,11 +1523,11 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                   onNavigateSubTab={navigateSubTab}
                   onSaved={() => loadActiveWeddingDetails(activeWeddingId)}
                 />
-              </div>
+              </WeddingReadOnlyGuard>
             )}
 
             {currentSubTab === 'rooms' && activeWedding && (
-              <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+              <WeddingReadOnlyGuard isReadOnly={currentWeddingAccess === 'view'}>
                 <PlannerLogisticsTab
                   mode="rooms"
                   wedding={activeWedding}
@@ -1512,13 +1537,14 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                   batches={batches}
                   crewPasses={crewPasses}
                   showKpiWidgets={showKpiWidgets}
+                  isReadOnly={currentWeddingAccess === 'view'}
                   onRefresh={() => loadActiveWeddingDetails(activeWeddingId)}
                 />
-              </div>
+              </WeddingReadOnlyGuard>
             )}
 
             {currentSubTab === 'pickups' && activeWedding && (
-              <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+              <WeddingReadOnlyGuard isReadOnly={currentWeddingAccess === 'view'}>
                 <PlannerLogisticsTab
                   mode="pickups"
                   wedding={activeWedding}
@@ -1528,18 +1554,21 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                   batches={batches}
                   crewPasses={crewPasses}
                   showKpiWidgets={showKpiWidgets}
+                  isReadOnly={currentWeddingAccess === 'view'}
                   onRefresh={() => loadActiveWeddingDetails(activeWeddingId)}
                 />
-              </div>
+              </WeddingReadOnlyGuard>
             )}
 
             {currentSubTab === 'retention' && activeWedding && (
-              <WeddingRetentionArchiveView
-                wedding={activeWedding}
-                ceremonies={ceremonies}
-                showKpiWidgets={showKpiWidgets}
-                onRefresh={() => loadActiveWeddingDetails(activeWeddingId)}
-              />
+              <WeddingReadOnlyGuard isReadOnly={currentWeddingAccess === 'view'}>
+                <WeddingRetentionArchiveView
+                  wedding={activeWedding}
+                  ceremonies={ceremonies}
+                  showKpiWidgets={showKpiWidgets}
+                  onRefresh={() => loadActiveWeddingDetails(activeWeddingId)}
+                />
+              </WeddingReadOnlyGuard>
             )}
 
             {currentSubTab !== 'dashboard' && currentSubTab !== 'weddings' && !activeWedding && (

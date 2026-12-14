@@ -87,6 +87,22 @@ export interface IHospQuestionConfig {
   sortOrder: number;
 }
 
+export interface IHostPermissions {
+  canOverrideCeremonies: boolean;
+  canSendBroadcasts: boolean;
+  canApproveThemes: boolean;
+  canModerateMoments: boolean;
+  canManageGuestRequests: boolean;
+}
+
+export const DEFAULT_HOST_PERMISSIONS: IHostPermissions = {
+  canOverrideCeremonies: false,
+  canSendBroadcasts: false,
+  canApproveThemes: true,
+  canModerateMoments: true,
+  canManageGuestRequests: true,
+};
+
 export interface IWeddingRsvpConfig {
   presetSource?: string;
   rsvpDeadline?: Date | null;
@@ -188,6 +204,7 @@ export interface IWedding extends Document {
   leadPartnerUserId?: Types.ObjectId | null;
   themeConfirmedByHost?: boolean;
   themeConfirmedAt?: Date | null;
+  hostPermissions?: IHostPermissions;
   officialAlbumUrl?: string;
   officialAlbumLabel?: string;
   wabaOverride?: {
@@ -405,6 +422,13 @@ const WeddingSchema = new Schema<IWedding>(
     leadPartnerUserId: { type: Schema.Types.ObjectId, default: null },
     themeConfirmedByHost: { type: Boolean, default: false },
     themeConfirmedAt: { type: Date, default: null },
+    hostPermissions: {
+      canOverrideCeremonies: { type: Boolean, default: false },
+      canSendBroadcasts: { type: Boolean, default: false },
+      canApproveThemes: { type: Boolean, default: true },
+      canModerateMoments: { type: Boolean, default: true },
+      canManageGuestRequests: { type: Boolean, default: true },
+    },
     officialAlbumUrl: { type: String, trim: true },
     officialAlbumLabel: { type: String, trim: true },
     wabaOverride: {

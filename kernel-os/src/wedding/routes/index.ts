@@ -10,7 +10,9 @@ import adminThemeRoutes from './adminThemeRoutes';
 import { requireInternalHmacSignature } from '../middleware/hmacInternalAuth';
 import { applyInternalEntitlementUpdate } from '../services/entitlementService';
 import {
+  buildClearCookieOptions,
   buildFirstPartyCookieOptions,
+  canUserAccessWedding,
   getWeddingSessionCookieName,
   HOST_COOKIE_NAME,
   PLANNER_COOKIE_NAME,
@@ -61,7 +63,7 @@ weddingRouter.post('/g/:token/decline', async (req: Request, res: Response) => {
 
     if (wedding.isDemo) {
       const planner = await resolvePlannerSessionFromRequest(req);
-      if (!planner || planner.agencyId !== String(wedding.agencyId)) {
+      if (!planner || !canUserAccessWedding(planner, String(wedding.agencyId), String(wedding._id))) {
         return res.status(404).json({ error: 'Not found.' });
       }
     }
@@ -75,7 +77,9 @@ weddingRouter.post('/g/:token/decline', async (req: Request, res: Response) => {
         String(household._id)
       );
       const planner = await resolvePlannerSessionFromRequest(req);
-      const isPlannerOwner = Boolean(planner && planner.agencyId === String(wedding.agencyId));
+      const isPlannerOwner = Boolean(
+        planner && canUserAccessWedding(planner, String(wedding.agencyId), String(wedding._id))
+      );
       if (!scopedSession && !isPlannerOwner) {
         return res.status(401).json({
           error: 'This family has already responded to the invitation. Please verify via OTP to update RSVP.',
@@ -126,7 +130,9 @@ weddingRouter.get('/:slug/public-invite', async (req: Request, res: Response) =>
 
     const planner = await resolvePlannerSessionFromRequest(req);
     const isDemoPlannerPreview = Boolean(
-      wedding.isDemo && planner && planner.agencyId === String(wedding.agencyId)
+      wedding.isDemo &&
+        planner &&
+        canUserAccessWedding(planner, String(wedding.agencyId), String(wedding._id))
     );
     if (wedding.isDemo && !isDemoPlannerPreview) {
       return res.status(404).json({ error: 'Wedding not found.' });
@@ -255,7 +261,7 @@ weddingRouter.post('/:slug/auth/otp/verify', async (req: Request, res: Response)
       });
     }
     const sessionOut = out as any;
-    res.cookie(sessionOut.cookieName, sessionOut.cookieToken, buildFirstPartyCookieOptions(sessionOut.expiresAt));
+    res.cookie(sessionOut.cookieName, sessionOut.cookieToken, buildFirstPartyCookieOptions(sessionOut.expiresAt, req));
     return res.json({
       verified: true,
       requiresSlotClaim: false,
@@ -302,7 +308,7 @@ weddingRouter.post('/:slug/auth/claim-slot', async (req: Request, res: Response)
       memberId: parsed.data.memberId,
       userAgent: req.headers['user-agent'],
     });
-    res.cookie(out.cookieName, out.cookieToken, buildFirstPartyCookieOptions(out.expiresAt));
+    res.cookie(out.cookieName, out.cookieToken, buildFirstPartyCookieOptions(out.expiresAt, req));
     return res.json({
       verified: true,
       role: out.role,
@@ -331,7 +337,7 @@ weddingRouter.post('/:slug/session/logout', async (req: Request, res: Response) 
   try {
     const cleanSlug = assertValidWeddingSlug(String(req.params.slug));
     const wedding = await getWeddingModelDef().findOne({ subdomainSlug: cleanSlug }).select('_id').lean();
-    const clearOpts = buildFirstPartyCookieOptions(new Date(0));
+    const clearOpts = buildClearCookieOptions(req);
 
     if (wedding) {
       const scoped = await resolveGuestSessionFromRequest(req, String(wedding._id));
@@ -365,7 +371,9 @@ weddingRouter.get('/:slug/session', async (req: Request, res: Response) => {
     if (!wedding) return res.status(404).json({ error: 'Wedding not found.' });
 
     const planner = await resolvePlannerSessionFromRequest(req);
-    const isAgencyPlanner = Boolean(planner && planner.agencyId === String(wedding.agencyId));
+    const isAgencyPlanner = Boolean(
+      planner && canUserAccessWedding(planner, String(wedding.agencyId), String(wedding._id))
+    );
     const isDemoPlannerPreview = Boolean(wedding.isDemo && isAgencyPlanner);
 
     if (wedding.isDemo && !isDemoPlannerPreview) {
@@ -434,7 +442,9 @@ weddingRouter.get('/:slug/calendar.ics', async (req: Request, res: Response) => 
     if (!wedding) return res.status(404).send('Wedding not found.');
 
     const planner = await resolvePlannerSessionFromRequest(req);
-    const isPlannerOwner = Boolean(planner && planner.agencyId === String(wedding.agencyId));
+    const isPlannerOwner = Boolean(
+      planner && canUserAccessWedding(planner, String(wedding.agencyId), String(wedding._id))
+    );
     if (wedding.isDemo && !isPlannerOwner) {
       return res.status(404).send('Wedding not found.');
     }

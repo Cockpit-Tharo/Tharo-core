@@ -1,7 +1,17 @@
 import { Router, Request, Response } from 'express';
+import { Types } from 'mongoose';
 import { assertValidWeddingStorageKey } from '../adapters/storage/PrivateR2WeddingAdapter';
-import { canUserAccessWedding, requireWeddingHostOrPlanner } from '../middleware/weddingAuth';
-import getWeddingModelDef, { WeddingVenueSetting } from '../models/Wedding';
+import {
+  canUserAccessWedding,
+  canUserEditWedding,
+  getUserWeddingAccessLevel,
+  requireWeddingHostOrPlanner,
+} from '../middleware/weddingAuth';
+import getWeddingModelDef, {
+  DEFAULT_HOST_PERMISSIONS,
+  IHostPermissions,
+  WeddingVenueSetting,
+} from '../models/Wedding';
 import getCeremonyModel from '../models/Ceremony';
 import getHouseholdModel from '../models/Household';
 import { resolveEffectiveRsvpConfigForWedding } from '../data/rsvpSuggestionRegistry';
@@ -40,16 +50,25 @@ router.use(requireWeddingHostOrPlanner);
 router.get('/weddings', async (req: Request, res: Response) => {
   const user = req.weddingUser!;
   const demoVis = await getAgencyDemoVisibility(user.agencyId);
+  const includeDemo = req.query.includeDemo === '1' && demoVis.demoModeAvailable;
   const query: any = { agencyId: user.agencyId };
-  if (user.role === 'host') {
-    query._id = { $in: user.allowedWeddingIds };
+  if (user.role === 'host' || (user.role === 'planner' && user.agencyRole === 'admin')) {
+    const scopedIds = Array.from(
+      new Set([
+        ...(user.allowedWeddingIds || []),
+        ...((user.weddingPermissions || []).map((p) => p.weddingId)),
+      ])
+    )
+      .filter((id) => Types.ObjectId.isValid(String(id)))
+      .map((id) => new Types.ObjectId(String(id)));
+    query._id = { $in: scopedIds };
   }
-  if (!demoVis.demoVisible) {
-    query.isDemo = false; // Auto-hide Demo Wedding whenever real wedding is active/live
+  if (!includeDemo) {
+    query.isDemo = { $ne: true };
   }
   const weddings = await getWeddingModelDef()
     .find(query)
-    .select('title coupleNames subdomainSlug startDate endDate venueCity status isDemo eSignApproval customInviteMedia idRetentionDays galleryRetentionDays retentionState')
+    .select('title coupleNames subdomainSlug startDate endDate venueCity status isDemo eSignApproval customInviteMedia idRetentionDays galleryRetentionDays retentionState hostPermissions')
     .sort({ createdAt: -1 })
     .lean();
 
@@ -68,11 +87,24 @@ router.get('/weddings/by-slug/:slug', async (req: Request, res: Response) => {
     await assertWeddingVisibleForRole(wedding, 'host');
     return res.json({ weddingId: String(wedding._id), slug: wedding.subdomainSlug, title: wedding.title });
   } catch (err: any) {
-    return res.status(err.status || 400).json({ error: err.message });
+    return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
   }
 });
 
-async function loadHostScopedWedding(req: Request) {
+function resolveEffectiveHostPermissions(wedding: { hostPermissions?: Partial<IHostPermissions> | null }): IHostPermissions {
+  return {
+    ...DEFAULT_HOST_PERMISSIONS,
+    ...(wedding.hostPermissions || {}),
+  };
+}
+
+async function loadHostScopedWedding(
+  req: Request,
+  opts: {
+    requireEdit?: boolean;
+    requiredHostPermission?: keyof IHostPermissions;
+  } = {}
+) {
   const user = req.weddingUser!;
   const wedding = await getWeddingModelDef().findById(req.params.weddingId);
   if (!wedding || !canUserAccessWedding(user, String(wedding.agencyId), String(wedding._id))) {
@@ -81,6 +113,28 @@ async function loadHostScopedWedding(req: Request) {
     throw err;
   }
   await assertWeddingVisibleForRole(wedding, 'host');
+
+  if (opts.requireEdit && !canUserEditWedding(user, String(wedding.agencyId), String(wedding._id))) {
+    const err: any = new Error(
+      'You currently have view-only access to this wedding. Request edit access from your Super Admin.'
+    );
+    err.status = 403;
+    err.code = 'WEDDING_EDIT_ACCESS_REQUIRED';
+    throw err;
+  }
+
+  if (opts.requiredHostPermission && user.role === 'host') {
+    const perms = resolveEffectiveHostPermissions(wedding);
+    if (!perms[opts.requiredHostPermission]) {
+      const err: any = new Error(
+        'Your Wedding Planner has disabled this control for Host accounts. Please contact your Planner.'
+      );
+      err.status = 403;
+      err.code = 'HOST_PERMISSION_DISABLED';
+      throw err;
+    }
+  }
+
   return wedding;
 }
 
@@ -245,6 +299,12 @@ router.get('/weddings/:weddingId/dashboard', async (req: Request, res: Response)
         officialAlbumLabel: wedding.officialAlbumLabel || null,
         idRetentionDays: wedding.idRetentionDays,
         galleryRetentionDays: wedding.galleryRetentionDays,
+        hostPermissions: resolveEffectiveHostPermissions(wedding),
+        myAccess: getUserWeddingAccessLevel(
+          req.weddingUser!,
+          String(wedding.agencyId),
+          String(wedding._id)
+        ),
       },
       ceremonies,
       catering,
@@ -263,7 +323,7 @@ router.get('/weddings/:weddingId/dashboard', async (req: Request, res: Response)
       presets: { themes, tonePacks, contingencyPresets: CONTINGENCY_SUGGESTION_PRESETS },
     });
   } catch (err: any) {
-    return res.status(err.status || 400).json({ error: err.message });
+    return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
   }
 });
 
@@ -274,7 +334,10 @@ router.get('/weddings/:weddingId/dashboard', async (req: Request, res: Response)
  */
 router.post('/weddings/:weddingId/design-request', async (req: Request, res: Response) => {
   try {
-    const wedding = await loadHostScopedWedding(req);
+    const wedding = await loadHostScopedWedding(req, {
+      requireEdit: true,
+      requiredHostPermission: 'canApproveThemes',
+    });
     await ensureSystemPresetsSeeded();
     const validSettings: WeddingVenueSetting[] = [
       'palace_fort',
@@ -334,7 +397,7 @@ router.post('/weddings/:weddingId/design-request', async (req: Request, res: Res
 
     return res.json({ hostDesignRequest: wedding.hostDesignRequest });
   } catch (err: any) {
-    return res.status(err.status || 400).json({ error: err.message });
+    return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
   }
 });
 
@@ -343,7 +406,10 @@ router.post('/weddings/:weddingId/design-request', async (req: Request, res: Res
  */
 router.post('/weddings/:weddingId/invite-draft/upload-url', async (req: Request, res: Response) => {
   try {
-    const wedding = await loadHostScopedWedding(req);
+    const wedding = await loadHostScopedWedding(req, {
+      requireEdit: true,
+      requiredHostPermission: 'canApproveThemes',
+    });
     const signed = await issuePresignedUploadUrl({
       agencyId: String(wedding.agencyId),
       weddingId: String(wedding._id),
@@ -353,13 +419,16 @@ router.post('/weddings/:weddingId/invite-draft/upload-url', async (req: Request,
     });
     return res.json(signed);
   } catch (err: any) {
-    return res.status(err.status || 400).json({ error: err.message });
+    return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
   }
 });
 
 router.post('/weddings/:weddingId/invite-draft', async (req: Request, res: Response) => {
   try {
-    const wedding = await loadHostScopedWedding(req);
+    const wedding = await loadHostScopedWedding(req, {
+      requireEdit: true,
+      requiredHostPermission: 'canApproveThemes',
+    });
     if (req.body.storageKey) {
       assertValidWeddingStorageKey(req.body.storageKey, {
         agencyId: String(wedding.agencyId),
@@ -396,13 +465,16 @@ router.post('/weddings/:weddingId/invite-draft', async (req: Request, res: Respo
     });
     return res.json({ customInviteMedia: wedding.customInviteMedia });
   } catch (err: any) {
-    return res.status(err.status || 400).json({ error: err.message });
+    return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
   }
 });
 
 router.post('/weddings/:weddingId/approve-proof', async (req: Request, res: Response) => {
   try {
-    const wedding = await loadHostScopedWedding(req);
+    const wedding = await loadHostScopedWedding(req, {
+      requireEdit: true,
+      requiredHostPermission: 'canApproveThemes',
+    });
     const out = await approveHostESignProof({
       agencyId: String(wedding.agencyId),
       weddingId: String(wedding._id),
@@ -411,7 +483,7 @@ router.post('/weddings/:weddingId/approve-proof', async (req: Request, res: Resp
     });
     return res.json(out);
   } catch (err: any) {
-    return res.status(err.status || 400).json({ error: err.message });
+    return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
   }
 });
 
@@ -421,7 +493,10 @@ router.post('/weddings/:weddingId/approve-proof', async (req: Request, res: Resp
  */
 router.post('/weddings/:weddingId/confirm-theme', async (req: Request, res: Response) => {
   try {
-    const wedding = await loadHostScopedWedding(req);
+    const wedding = await loadHostScopedWedding(req, {
+      requireEdit: true,
+      requiredHostPermission: 'canApproveThemes',
+    });
     await ensureSystemPresetsSeeded();
     if (req.body?.themeKey || req.body?.themePresetKey) {
       const rawKey = String(req.body.themePresetKey || req.body.themeKey).toLowerCase().trim();
@@ -473,13 +548,16 @@ router.post('/weddings/:weddingId/confirm-theme', async (req: Request, res: Resp
       themeConfirmedAt: wedding.themeConfirmedAt,
     });
   } catch (err: any) {
-    return res.status(err.status || 400).json({ error: err.message });
+    return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
   }
 });
 
 router.patch('/weddings/:weddingId/hospitality', async (req: Request, res: Response) => {
   try {
-    const wedding = await loadHostScopedWedding(req);
+    const wedding = await loadHostScopedWedding(req, {
+      requireEdit: true,
+      requiredHostPermission: 'canManageGuestRequests',
+    });
     if (req.body?.hospitalityDirectory && typeof req.body.hospitalityDirectory === 'object') {
       const raw = req.body.hospitalityDirectory;
       const norm = (v: any) => (v ? normalizeToE164(String(v), 'IN') || undefined : undefined);
@@ -511,13 +589,16 @@ router.patch('/weddings/:weddingId/hospitality', async (req: Request, res: Respo
       officialAlbumLabel: wedding.officialAlbumLabel || null,
     });
   } catch (err: any) {
-    return res.status(err.status || 400).json({ error: err.message });
+    return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
   }
 });
 
 router.patch('/weddings/:weddingId/games/:gameId/control', async (req: Request, res: Response) => {
   try {
-    const wedding = await loadHostScopedWedding(req);
+    const wedding = await loadHostScopedWedding(req, {
+      requireEdit: true,
+      requiredHostPermission: 'canModerateMoments',
+    });
     const game = await getWeddingGameModel().findOne({
       _id: req.params.gameId,
       weddingId: wedding._id,
@@ -529,13 +610,16 @@ router.patch('/weddings/:weddingId/games/:gameId/control', async (req: Request, 
     await game.save();
     return res.json({ game });
   } catch (err: any) {
-    return res.status(err.status || 400).json({ error: err.message });
+    return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
   }
 });
 
 router.post('/weddings/:weddingId/rooms/:roomId/note', async (req: Request, res: Response) => {
   try {
-    const wedding = await loadHostScopedWedding(req);
+    const wedding = await loadHostScopedWedding(req, {
+      requireEdit: true,
+      requiredHostPermission: 'canManageGuestRequests',
+    });
     const room = await getRoomModel().findOneAndUpdate(
       { _id: req.params.roomId, weddingId: wedding._id },
       { $set: { hostPreferenceNote: String(req.body.note || '').slice(0, 240) } },
@@ -544,13 +628,16 @@ router.post('/weddings/:weddingId/rooms/:roomId/note', async (req: Request, res:
     if (!room) return res.status(404).json({ error: 'Room not found.' });
     return res.json({ room });
   } catch (err: any) {
-    return res.status(err.status || 400).json({ error: err.message });
+    return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
   }
 });
 
 router.post('/weddings/:weddingId/family-helpers', async (req: Request, res: Response) => {
   try {
-    const wedding = await loadHostScopedWedding(req);
+    const wedding = await loadHostScopedWedding(req, {
+      requireEdit: true,
+      requiredHostPermission: 'canManageGuestRequests',
+    });
     const out = await createCrewPass({
       agencyId: String(wedding.agencyId),
       weddingId: String(wedding._id),
@@ -564,13 +651,16 @@ router.post('/weddings/:weddingId/family-helpers', async (req: Request, res: Res
     });
     return res.status(201).json(out);
   } catch (err: any) {
-    return res.status(err.status || 400).json({ error: err.message });
+    return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
   }
 });
 
 router.post('/weddings/:weddingId/ceremonies/override', async (req: Request, res: Response) => {
   try {
-    const wedding = await loadHostScopedWedding(req);
+    const wedding = await loadHostScopedWedding(req, {
+      requireEdit: true,
+      requiredHostPermission: 'canOverrideCeremonies',
+    });
     const result = await applyPlannerCeremonyOverride({
       agencyId: String(wedding.agencyId),
       weddingId: String(wedding._id),
@@ -593,7 +683,7 @@ router.post('/weddings/:weddingId/ceremonies/override', async (req: Request, res
     });
     return res.json(result);
   } catch (err: any) {
-    return res.status(err.status || 400).json({ error: err.message });
+    return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
   }
 });
 
@@ -603,7 +693,10 @@ router.post('/weddings/:weddingId/ceremonies/override', async (req: Request, res
  */
 router.post('/weddings/:weddingId/guest-requests', async (req: Request, res: Response) => {
   try {
-    const wedding = await loadHostScopedWedding(req);
+    const wedding = await loadHostScopedWedding(req, {
+      requireEdit: true,
+      requiredHostPermission: 'canManageGuestRequests',
+    });
     const householdName = String(req.body?.householdName || '').trim().slice(0, 120);
     if (!householdName) {
       return res.status(400).json({ error: 'Family or guest name is required.' });
@@ -695,7 +788,7 @@ router.post('/weddings/:weddingId/guest-requests', async (req: Request, res: Res
 
     return res.status(201).json({ guestRequest: requestDoc });
   } catch (err: any) {
-    return res.status(err.status || 400).json({ error: err.message });
+    return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
   }
 });
 
@@ -705,7 +798,10 @@ router.post('/weddings/:weddingId/guest-requests', async (req: Request, res: Res
  */
 router.patch('/weddings/:weddingId/media/:postId/moderation', async (req: Request, res: Response) => {
   try {
-    const wedding = await loadHostScopedWedding(req);
+    const wedding = await loadHostScopedWedding(req, {
+      requireEdit: true,
+      requiredHostPermission: 'canModerateMoments',
+    });
     const moderationStatus = req.body?.moderationStatus;
     if (!['published', 'hidden'].includes(moderationStatus)) {
       return res.status(400).json({ error: 'moderationStatus must be "published" or "hidden".' });
@@ -738,7 +834,7 @@ router.patch('/weddings/:weddingId/media/:postId/moderation', async (req: Reques
 
     return res.json({ post });
   } catch (err: any) {
-    return res.status(err.status || 400).json({ error: err.message });
+    return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
   }
 });
 
@@ -748,7 +844,10 @@ router.patch('/weddings/:weddingId/media/:postId/moderation', async (req: Reques
  */
 router.patch('/weddings/:weddingId/blessings/:blessingId/moderation', async (req: Request, res: Response) => {
   try {
-    const wedding = await loadHostScopedWedding(req);
+    const wedding = await loadHostScopedWedding(req, {
+      requireEdit: true,
+      requiredHostPermission: 'canModerateMoments',
+    });
     const nextStatus = req.body?.status === 'hidden' ? 'hidden' : 'published';
     const rawId = String(req.params.blessingId || '');
 
@@ -779,7 +878,7 @@ router.patch('/weddings/:weddingId/blessings/:blessingId/moderation', async (req
     }
     return res.json({ blessingId: String(blessing._id), status: blessing.status });
   } catch (err: any) {
-    return res.status(err.status || 400).json({ error: err.message });
+    return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
   }
 });
 

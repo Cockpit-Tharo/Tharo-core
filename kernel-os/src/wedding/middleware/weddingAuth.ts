@@ -1,8 +1,15 @@
 import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
+import mongoose from 'mongoose';
 import { hashWeddingSecret } from '../utils/cryptoUtils';
 import getGuestSessionModel from '../models/GuestSession';
 import getWeddingUserModel from '../models/WeddingUser';
+import getWeddingAgencyModel from '../models/Agency';
+import Tenant from '../../core/tenant/Tenant';
+import {
+  isWorkspaceBillingActive,
+  getSubscriptionLapseReason,
+} from '../../core/billing/subscriptionGuard';
 import { resolveWeddingUserFromCoreToken } from '../services/coreBridgeService';
 
 function getWeddingJwtSecret(): string {
@@ -112,24 +119,71 @@ export function verifyWeddingUserJwt(token: string): WeddingUserJwtPayload {
   return jwt.verify(token, getWeddingJwtSecret()) as WeddingUserJwtPayload;
 }
 
-export function buildFirstPartyCookieOptions(expiresAt: Date) {
+function resolveCookieDomainForRequest(req?: Request): string | undefined {
   const isProd = process.env.NODE_ENV === 'production';
   const configuredDomain = (
     process.env.WEDDING_COOKIE_DOMAIN ||
     process.env.COOKIE_DOMAIN ||
     ''
-  ).trim();
-  const domainOpt =
-    configuredDomain && !configuredDomain.includes('localhost')
-      ? { domain: configuredDomain }
-      : {};
+  ).trim().toLowerCase();
+
+  const rawHost = req
+    ? String(req.headers['x-forwarded-host'] || req.headers.host || '')
+        .split(',')[0]
+        .trim()
+        .toLowerCase()
+        .replace(/:\d+$/, '')
+    : '';
+
+  // Local development & loopback always use host-only cookies (seamless on localhost & weds.localhost)
+  if (
+    rawHost === 'localhost' ||
+    rawHost === '127.0.0.1' ||
+    rawHost.endsWith('.localhost')
+  ) {
+    return undefined;
+  }
+
+  // If a parent domain is configured (e.g. `.tharo.tech`), only apply it when the request host
+  // actually belongs to that parent domain — custom client domains stay host-only!
+  if (configuredDomain && !configuredDomain.includes('localhost')) {
+    const bareConfigured = configuredDomain.replace(/^\./, '');
+    if (!rawHost || rawHost === bareConfigured || rawHost.endsWith(`.${bareConfigured}`)) {
+      return configuredDomain;
+    }
+    return undefined;
+  }
+
+  // Production default: share cookies across `*.tharo.tech` subdomains, stay host-only on custom domains
+  if (isProd && rawHost && (rawHost === 'tharo.tech' || rawHost.endsWith('.tharo.tech'))) {
+    return '.tharo.tech';
+  }
+
+  return undefined;
+}
+
+export function buildFirstPartyCookieOptions(expiresAt: Date, req?: Request) {
+  const isProd = process.env.NODE_ENV === 'production';
+  const domain = resolveCookieDomainForRequest(req);
   return {
     httpOnly: true,
     secure: isProd,
     sameSite: 'lax' as const,
     expires: expiresAt,
     path: '/',
-    ...domainOpt,
+    ...(domain ? { domain } : {}),
+  };
+}
+
+export function buildClearCookieOptions(req?: Request) {
+  const isProd = process.env.NODE_ENV === 'production';
+  const domain = resolveCookieDomainForRequest(req);
+  return {
+    httpOnly: true,
+    secure: isProd,
+    sameSite: 'lax' as const,
+    path: '/',
+    ...(domain ? { domain } : {}),
   };
 }
 
@@ -236,19 +290,32 @@ export const requireWeddingHostOrPlanner = async (req: Request, res: Response, n
     }
   }
 
-  // Fallback: support namespaced `wed_sid_<weddingId>` when authenticated as HOST via Unified Slug OTP
+  // Fallback: support namespaced `wed_sid_<weddingId>` when authenticated as HOST/PLANNER via Unified Slug OTP
   const paramWeddingId = req.params?.weddingId ? String(req.params.weddingId) : '';
   if (paramWeddingId) {
     const scopedSession = await resolveGuestSessionFromRequest(req, paramWeddingId);
     if (scopedSession && (scopedSession.role === 'HOST' || scopedSession.role === 'PLANNER')) {
-      req.weddingUser = {
-        userId: scopedSession.userId || scopedSession.sessionId,
-        agencyId: scopedSession.agencyId,
-        role: scopedSession.role === 'PLANNER' ? 'planner' : 'host',
-        allowedWeddingIds: [paramWeddingId],
-        name: 'Host',
-      };
-      return next();
+      if (scopedSession.userId && mongoose.Types.ObjectId.isValid(scopedSession.userId)) {
+        const WeddingUser = getWeddingUserModel();
+        const liveUser = await WeddingUser.findById(scopedSession.userId)
+          .select('_id agencyId role agencyRole allowedWeddingIds weddingPermissions name isActive')
+          .lean();
+        if (!liveUser || !liveUser.isActive) {
+          return res.status(401).json({ error: 'Account is inactive or access was revoked.' });
+        }
+        req.weddingUser = normalizeWeddingUserPayload(liveUser);
+        return next();
+      }
+      if (scopedSession.role === 'HOST') {
+        req.weddingUser = {
+          userId: scopedSession.sessionId,
+          agencyId: scopedSession.agencyId,
+          role: 'host',
+          allowedWeddingIds: [paramWeddingId],
+          name: 'Host',
+        };
+        return next();
+      }
     }
   }
 
@@ -319,6 +386,65 @@ export const requireWeddingSuperAdmin = (req: Request, res: Response, next: Next
       error: 'Only the Agency Super Admin can perform this action.',
     });
   }
+  return next();
+};
+
+/**
+ * Enforces Core SaaS subscription billing health on mutating Wedding Planner/Agency routes
+ * when the Wedding Agency is linked to a Core `Tenant`.
+ * Public Guest/Crew portals and read-only GETs are never blocked.
+ */
+export const requireActiveWeddingBilling = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
+  if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') {
+    return next();
+  }
+  const path = req.path || '';
+  if (
+    path.startsWith('/dev/') ||
+    path === '/agency/plan' ||
+    path.startsWith('/demo')
+  ) {
+    return next();
+  }
+
+  const agencyId = req.weddingUser?.agencyId;
+  if (!agencyId || mongoose.connection.readyState !== 1) {
+    return next();
+  }
+
+  try {
+    const Agency = getWeddingAgencyModel();
+    const agency = await Agency.findById(agencyId).select('coreTenantId isActive').lean();
+    if (!agency) return next();
+    if (agency.isActive === false) {
+      return res.status(403).json({
+        code: 'AGENCY_INACTIVE',
+        error: 'This agency workspace is currently inactive.',
+      });
+    }
+    if (!agency.coreTenantId) return next();
+
+    const tenant = await Tenant.findById(agency.coreTenantId)
+      .select('active subscriptionStatus billingStatus')
+      .lean();
+    if (!tenant) return next();
+
+    if (!isWorkspaceBillingActive(tenant)) {
+      return res.status(402).json({
+        code: 'SUBSCRIPTION_LAPSED',
+        error:
+          getSubscriptionLapseReason(tenant) ||
+          'Your agency subscription is inactive. Please update billing to continue making changes.',
+      });
+    }
+  } catch {
+    // Non-fatal fallback if Core tenant collection is unavailable
+  }
+
   return next();
 };
 

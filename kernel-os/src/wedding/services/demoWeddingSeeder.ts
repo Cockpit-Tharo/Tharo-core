@@ -439,12 +439,16 @@ export async function ensureSystemPresetsSeeded(): Promise<void> {
 }
 
 /**
- * Checks Demo Wedding visibility & lock state per locked rules:
- * 1. NEVER accessible to Guests or unauthenticated outsiders.
- * 2. Automatically hidden & locked for Planner/Host whenever the agency has an active/live non-demo wedding.
+ * Checks Demo Wedding visibility & availability.
+ * Real vs. Demo Isolation rule:
+ * 1. NEVER accessible to Guests or unauthenticated outsiders (public gets 404).
+ * 2. Creating or running real weddings NEVER hides or deletes the Agency's Demo Wedding;
+ *    real weddings live strictly in `All Weddings` (`isDemo: false`), while Demo lives in
+ *    the isolated Pre-Sale Demo Mode (`GET /planner/demo`, disabled in production by default).
  */
 export async function getAgencyDemoVisibility(agencyId: string): Promise<{
   demoVisible: boolean;
+  demoModeAvailable: boolean;
   reason?: string;
   activeLiveWeddingCount: number;
 }> {
@@ -454,18 +458,14 @@ export async function getAgencyDemoVisibility(agencyId: string): Promise<{
     isDemo: false,
     status: { $in: ['active', 'live'] },
   });
-
-  if (activeLiveWeddingCount > 0) {
-    return {
-      demoVisible: false,
-      reason: 'AUTO_HIDDEN_LIVE_WEDDING_RUNNING',
-      activeLiveWeddingCount,
-    };
-  }
+  const demoModeAvailable =
+    process.env.NODE_ENV !== 'production' || process.env.ALLOW_DEMO_IN_PROD === '1';
 
   return {
-    demoVisible: true,
-    activeLiveWeddingCount: 0,
+    demoVisible: demoModeAvailable,
+    demoModeAvailable,
+    ...(demoModeAvailable ? {} : { reason: 'DISABLED_IN_PRODUCTION' }),
+    activeLiveWeddingCount,
   };
 }
 
@@ -533,18 +533,18 @@ export async function ensureDemoWeddingForAgency(agencyId: string): Promise<IWed
 }
 
 /**
- * Resets and rebuilds the Demo Wedding cleanly (refused if a live real wedding is active).
+ * Resets and rebuilds the Demo Wedding cleanly inside Pre-Sale Demo Mode
+ * without affecting any real weddings. Disabled in production by default.
  */
 export async function resetDemoWeddingForAgency(
   agencyId: string,
   preserveSlug?: string
 ): Promise<IWedding> {
   const vis = await getAgencyDemoVisibility(agencyId);
-  if (!vis.demoVisible) {
-    const err: any = new Error(
-      'Demo Wedding is automatically hidden and locked while an active/live real wedding is running.'
-    );
-    err.status = 409;
+  if (!vis.demoModeAvailable) {
+    const err: any = new Error('Demo Wedding sandbox is disabled in production.');
+    err.status = 403;
+    err.code = 'DEMO_DISABLED_IN_PRODUCTION';
     throw err;
   }
 
@@ -1625,7 +1625,9 @@ async function seedDemoWeddingData(agencyId: string, preserveSlug?: string): Pro
 }
 
 /**
- * Ensures Demo Wedding routes never leak to non-demo public surfaces or during active real weddings.
+ * Ensures Demo Wedding routes never leak to non-demo public surfaces while remaining
+ * safely accessible to authorized agency Planners/Hosts in Pre-Sale Demo Mode even
+ * when real weddings exist.
  */
 export async function assertWeddingVisibleForRole(
   wedding: IWedding,
@@ -1640,12 +1642,10 @@ export async function assertWeddingVisibleForRole(
   }
 
   const vis = await getAgencyDemoVisibility(String(wedding.agencyId));
-  if (!vis.demoVisible) {
-    const err: any = new Error(
-      'Demo Wedding is automatically hidden and locked while a real wedding is active or live.'
-    );
+  if (!vis.demoModeAvailable) {
+    const err: any = new Error('Demo Wedding sandbox is disabled in production.');
     err.status = 403;
-    err.code = 'DEMO_AUTO_HIDDEN';
+    err.code = 'DEMO_DISABLED_IN_PRODUCTION';
     throw err;
   }
 }

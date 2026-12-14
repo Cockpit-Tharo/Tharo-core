@@ -59,6 +59,7 @@ interface PlannerHouseholdsTabProps {
   ceremonies?: any[];
   guestRequests?: any[];
   showKpiWidgets?: boolean;
+  isReadOnly?: boolean;
   onRefresh: () => Promise<void> | void;
 }
 
@@ -71,6 +72,7 @@ export function PlannerHouseholdsTab({
   ceremonies = [],
   guestRequests = [],
   showKpiWidgets = true,
+  isReadOnly = false,
   onRefresh,
 }: PlannerHouseholdsTabProps) {
   const [subSection, setSubSection] = useState<'households' | 'tiers_rsvp'>('households');
@@ -1072,7 +1074,7 @@ export function PlannerHouseholdsTab({
                   <span>Host Requests ({pendingHostRequests.length})</span>
                 </button>
               )}
-              {activeDrawer !== 'importer' && (
+              {!isReadOnly && activeDrawer !== 'importer' && (
                 <SalonToolbarPrimaryButton
                   label="Import CSV/XLSX"
                   icon={<Upload className="w-3.5 h-3.5" />}

@@ -124,12 +124,14 @@ interface WeddingPortfolioViewProps {
   currentUser?: any;
   isDevMode?: boolean;
   weddings: any[];
+  demoWedding?: any | null;
   activeWeddingId: string | null;
   demoVisibility: any;
   tonePacks: any[];
   host: string;
   showKpiWidgets: boolean;
   onSelectWedding: (weddingId: string) => void;
+  onOpenDemoWorkspace?: (demoWedding: any) => void;
   onRefresh: () => Promise<void> | void;
   onNavigateSubTab: (subTab: string) => void;
 }
@@ -147,22 +149,26 @@ export function WeddingPortfolioView({
   currentUser,
   isDevMode = false,
   weddings,
+  demoWedding: demoWeddingProp = null,
   activeWeddingId,
   demoVisibility,
   tonePacks,
   host,
   showKpiWidgets,
   onSelectWedding,
+  onOpenDemoWorkspace,
   onRefresh,
   onNavigateSubTab,
 }: WeddingPortfolioViewProps) {
   const isAgencySuperAdmin =
     !currentUser || (currentUser.agencyRole || 'super_admin') === 'super_admin';
   const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'live' | 'demo'>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'live' | 'draft'>('all');
   const [viewMode, setViewMode] = useState<'table' | 'grid'>('grid');
   const [currentPage, setCurrentPage] = useState(1);
-  const [rightDrawer, setRightDrawer] = useState<'create' | 'plan' | 'edit' | null>(null);
+  const [rightDrawer, setRightDrawer] = useState<'create' | 'plan' | 'edit' | 'demo' | null>(null);
+  const [localDemoWedding, setLocalDemoWedding] = useState<any | null>(demoWeddingProp);
+  const [demoLoading, setDemoLoading] = useState(false);
   const [editingWedding, setEditingWedding] = useState<any | null>(null);
   const [slugTouched, setSlugTouched] = useState(false);
   const [showAdvancedSlug, setShowAdvancedSlug] = useState(false);
@@ -187,7 +193,6 @@ export function WeddingPortfolioView({
   const [tonePackKey, setTonePackKey] = useState('pack_marwari_roman');
   const [themePresetKey, setThemePresetKey] = useState('royal_rajasthani');
   const [sacredCrest, setSacredCrest] = useState('|| Shree Ganeshay Namah ||');
-  const [createAsDevDemo, setCreateAsDevDemo] = useState(false);
   // Lead Partner (persisted to Wedding + WeddingUser) & Optional First Family Host
   const [leadPartnerName, setLeadPartnerName] = useState('');
   const [leadPartnerPhone, setLeadPartnerPhone] = useState('');
@@ -205,11 +210,22 @@ export function WeddingPortfolioView({
     new Date(Date.now() + 16 * 86400000).toISOString().slice(0, 10)
   );
 
+  useEffect(() => {
+    setLocalDemoWedding(demoWeddingProp || null);
+  }, [demoWeddingProp]);
+
+  const realWeddings = useMemo(() => weddings.filter((w) => !w.isDemo), [weddings]);
+  const demoWedding = localDemoWedding || weddings.find((w) => w.isDemo) || null;
+  const demoModeAvailable = Boolean(
+    demoVisibility?.demoModeAvailable ?? demoVisibility?.demoVisible ?? isDevMode
+  );
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return weddings.filter((w) => {
-      if (statusFilter === 'demo' && !w.isDemo) return false;
-      if (statusFilter === 'live' && w.isDemo) return false;
+    return realWeddings.filter((w) => {
+      if (statusFilter === 'active' && w.status !== 'active') return false;
+      if (statusFilter === 'live' && w.status !== 'live') return false;
+      if (statusFilter === 'draft' && w.status !== 'draft') return false;
       if (!q) return true;
       return (
         String(w.title || '').toLowerCase().includes(q) ||
@@ -217,15 +233,14 @@ export function WeddingPortfolioView({
         String(w.venueCity || '').toLowerCase().includes(q)
       );
     });
-  }, [weddings, search, statusFilter]);
+  }, [realWeddings, search, statusFilter]);
 
   const ent = agency?.entitlements || {};
   const credits = ent.eventCreditsRemaining ?? 0;
   const planType = ent.planType || 'free_sandbox';
   const planLabel = PLAN_LABELS[planType] || 'Custom Plan';
   const maxGuests = ent.maxGuestsPerWedding || 250;
-  const realCount = weddings.filter((w) => !w.isDemo).length;
-  const demoWedding = weddings.find((w) => w.isDemo);
+  const realCount = realWeddings.length;
 
   useEffect(() => {
     setCurrentPage(1);
@@ -269,14 +284,31 @@ export function WeddingPortfolioView({
     }
   };
 
+  const openDemoModeDrawer = async () => {
+    setRightDrawer('demo');
+    if (demoWedding || !isAgencySuperAdmin || !demoModeAvailable) return;
+    setDemoLoading(true);
+    try {
+      const res = await weddingApiFetch('/planner/demo');
+      if (res?.wedding) {
+        setLocalDemoWedding(res.wedding);
+        await onRefresh();
+      }
+    } catch (err: any) {
+      setNotice(err?.message || 'Unable to load Pre-Sale Demo sandbox');
+    } finally {
+      setDemoLoading(false);
+    }
+  };
+
   const handleResetDemo = async () => {
     setBusy(true);
     setNotice(null);
     try {
       const res = await weddingApiFetch('/planner/demo/reset', { method: 'POST' });
-      setNotice('Demo wedding reset with 40 households, 5 ceremonies, and 15 rooms');
+      if (res?.wedding) setLocalDemoWedding(res.wedding);
+      setNotice('Pre-Sale Udaipur Demo reset cleanly (40 households, 5 ceremonies, 15 rooms). Real weddings untouched.');
       await onRefresh();
-      if (res?.wedding?._id) onSelectWedding(String(res.wedding._id));
     } catch (err: any) {
       setNotice(err?.message || 'Unable to reset demo wedding');
     } finally {
@@ -317,7 +349,6 @@ export function WeddingPortfolioView({
     setLeadPartnerPhone('');
     setInitialHostName('');
     setInitialHostPhone('');
-    setCreateAsDevDemo(false);
     setNotice(null);
     setRightDrawer('create');
   };
@@ -422,7 +453,7 @@ export function WeddingPortfolioView({
           sacredCrest,
           leadPartnerName: leadPartnerName.trim() || undefined,
           leadPartnerPhone: leadPartnerPhone.trim() || undefined,
-          isDemo: isDevMode && createAsDevDemo,
+          isDemo: false,
         }),
       });
       const created = res?.wedding;
@@ -447,7 +478,6 @@ export function WeddingPortfolioView({
   };
 
   const hasCreationCapacity =
-    (isDevMode && createAsDevDemo) ||
     planType === 'pro_agency' ||
     credits > 0;
 
@@ -646,23 +676,6 @@ export function WeddingPortfolioView({
     : [];
 
   const createWeddingBlocks: SalonPagedFormBlock[] = [
-    ...(isDevMode
-      ? [
-          {
-            id: 'create-dev-demo-toggle',
-            pageGroup: 0,
-            content: (
-              <WeddingTahoeToggle
-                compact
-                checked={createAsDevDemo}
-                onChange={setCreateAsDevDemo}
-                label="Create as Dev Practice Workspace (0 credits)"
-                description="Bypasses event credit deduction in local development"
-              />
-            ),
-          },
-        ]
-      : []),
     {
       id: 'create-couple-parents',
       pageGroup: 0,
@@ -1017,26 +1030,27 @@ export function WeddingPortfolioView({
         <SalonKpiCard
           label="Client Weddings"
           value={realCount}
-          subtext={`${weddings.length} total workspaces`}
+          subtext={`${realCount} real client ${realCount === 1 ? 'workspace' : 'workspaces'}`}
           tone="blue"
           bottomVisual={
             <MicroProportionalTrack
               segments={[
-                { label: 'Client', pct: realCount || 0, tone: 'blue' },
-                { label: 'Demo', pct: Math.max(1, weddings.length - realCount), tone: 'amber' },
+                { label: 'Active / Live', pct: realWeddings.filter((w) => w.status === 'active' || w.status === 'live').length || 0, tone: 'blue' },
+                { label: 'Draft', pct: realWeddings.filter((w) => w.status === 'draft').length || 0, tone: 'amber' },
               ]}
             />
           }
         />
         <SalonKpiCard
-          label="Demo Sandbox"
-          value={demoVisibility?.demoVisible ? 'Ready' : 'Auto-Hidden'}
+          label="Pre-Sale Demo Mode"
+          value={demoModeAvailable ? 'Pitch Ready' : 'Prod Locked'}
           subtext={
-            demoVisibility?.demoVisible
-              ? '40 households · Udaipur sandbox'
-              : 'Hidden while live wedding runs'
+            demoModeAvailable
+              ? 'Isolated 40-family Udaipur demo (click to open)'
+              : 'Hidden in production deployments'
           }
           tone="amber"
+          onClick={isAgencySuperAdmin && demoModeAvailable ? () => void openDemoModeDrawer() : undefined}
         />
         <SalonKpiCard
           label="Stationery Library"
@@ -1053,14 +1067,15 @@ export function WeddingPortfolioView({
             <div className="flex items-center gap-2 min-w-0">
               <SalonSegmentedControl
                 layoutId="wedding-portfolio-filter"
-                ariaLabel="Filter weddings"
+                ariaLabel="Filter real weddings"
                 equalWidth={false}
                 value={statusFilter}
-                onChange={(v) => setStatusFilter(v as 'all' | 'live' | 'demo')}
+                onChange={(v) => setStatusFilter(v as 'all' | 'active' | 'live' | 'draft')}
                 options={[
                   { value: 'all', label: 'All Weddings' },
-                  { value: 'live', label: 'Client' },
-                  { value: 'demo', label: 'Demo' },
+                  { value: 'active', label: 'Active' },
+                  { value: 'live', label: 'Live' },
+                  { value: 'draft', label: 'Draft' },
                 ]}
               />
             </div>
@@ -1100,20 +1115,35 @@ export function WeddingPortfolioView({
                         },
                       ]
                     : []),
-                  ...(isAgencySuperAdmin && demoVisibility?.demoVisible
+                  ...(isAgencySuperAdmin && demoModeAvailable
                     ? [
                         {
-                          id: 'reset-demo-wedding',
-                          label: 'Reset Demo Wedding',
-                          title: 'Restore 40-household Udaipur Demo Sandbox',
-                          icon: <RefreshCw className={`w-3.5 h-3.5 ${busy ? 'animate-spin' : ''}`} />,
-                          disabled: busy,
-                          onClick: handleResetDemo,
+                          id: 'open-presale-demo',
+                          label: 'Pre-Sale Demo Mode',
+                          title: 'Open isolated 40-family Udaipur Pitch Sandbox',
+                          icon: <Sparkles className="w-3.5 h-3.5 shrink-0" />,
+                          isActive: rightDrawer === 'demo',
+                          onClick: () => void openDemoModeDrawer(),
                         },
                       ]
                     : []),
                 ]}
               />
+              {isAgencySuperAdmin && demoModeAvailable && (
+                <button
+                  type="button"
+                  onClick={() => (rightDrawer === 'demo' ? setRightDrawer(null) : void openDemoModeDrawer())}
+                  data-tahoe-tooltip="Pre-Sale Demo Mode (Udaipur Pitch Sandbox)"
+                  className={`h-8 px-2.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition ${
+                    rightDrawer === 'demo'
+                      ? 'bg-amber-600 text-white'
+                      : 'salon-tahoe-control-pill text-slate-700 dark:text-zinc-200'
+                  }`}
+                >
+                  <Sparkles className={`w-3.5 h-3.5 ${rightDrawer === 'demo' ? 'text-white' : 'text-amber-600 dark:text-amber-400'}`} />
+                  <span className="hidden @[820px]:inline">Demo Mode</span>
+                </button>
+              )}
               {isAgencySuperAdmin && (
                 <button
                   type="button"
@@ -1221,11 +1251,23 @@ export function WeddingPortfolioView({
                               target="_blank"
                               rel="noreferrer"
                               onClick={(e) => e.stopPropagation()}
-                              data-tahoe-tooltip="Open Guest Invite"
-                              aria-label={`Open Guest Invite for ${w.title}`}
+                              data-tahoe-tooltip="Preview as Guest"
+                              aria-label={`Preview as Guest for ${w.title}`}
                               className="h-7 px-2 rounded-lg border border-slate-200/80 dark:border-white/10 bg-white dark:bg-white/[0.05] text-[10.5px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1"
                             >
-                              <span>Invite</span>
+                              <span>Guest</span>
+                              <ExternalLink className="w-3 h-3 opacity-70" />
+                            </a>
+                            <a
+                              href={buildWeddingHref(host, w.subdomainSlug, 'host')}
+                              target="_blank"
+                              rel="noreferrer"
+                              onClick={(e) => e.stopPropagation()}
+                              data-tahoe-tooltip="Preview as Host"
+                              aria-label={`Preview as Host for ${w.title}`}
+                              className="h-7 px-2 rounded-lg border border-slate-200/80 dark:border-white/10 bg-white dark:bg-white/[0.05] text-[10.5px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1"
+                            >
+                              <span>Host</span>
                               <ExternalLink className="w-3 h-3 opacity-70" />
                             </a>
                             {(isAgencySuperAdmin || w.myAccess === 'edit') && (
@@ -1325,7 +1367,7 @@ export function WeddingPortfolioView({
                               rel="noreferrer"
                               className="h-8 rounded-xl border border-slate-200/80 dark:border-white/10 bg-slate-50/80 dark:bg-white/[0.04] hover:bg-slate-100 dark:hover:bg-white/[0.08] text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center justify-center gap-1"
                             >
-                              <span>Guest Invite</span>
+                              <span>Preview as Guest</span>
                               <ExternalLink className="w-3 h-3 opacity-70" />
                             </a>
                             <a
@@ -1334,7 +1376,7 @@ export function WeddingPortfolioView({
                               rel="noreferrer"
                               className="h-8 rounded-xl border border-slate-200/80 dark:border-white/10 bg-slate-50/80 dark:bg-white/[0.04] hover:bg-slate-100 dark:hover:bg-white/[0.08] text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center justify-center gap-1"
                             >
-                              <span>Host View</span>
+                              <span>Preview as Host</span>
                               <ExternalLink className="w-3 h-3 opacity-70" />
                             </a>
                           </div>
@@ -1354,17 +1396,51 @@ export function WeddingPortfolioView({
                     </article>
                   );
                 })}
+                {pagedWeddings.length === 0 && (
+                  <div className="col-span-full rounded-2xl salon-tahoe-grid-card p-6 text-center space-y-3">
+                    <p className="text-sm font-semibold text-slate-900 dark:text-white">
+                      No real client weddings yet
+                    </p>
+                    <p className="text-xs text-slate-500 dark:text-zinc-400 max-w-md mx-auto">
+                      Create your first client wedding workspace, or open Pre-Sale Demo Mode to pitch clients with the 40-family Udaipur sandbox.
+                    </p>
+                    <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                      {isAgencySuperAdmin && (
+                        <button
+                          type="button"
+                          onClick={() => openCreateDrawer()}
+                          className="h-8 px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>New Wedding</span>
+                        </button>
+                      )}
+                      {isAgencySuperAdmin && demoModeAvailable && (
+                        <button
+                          type="button"
+                          onClick={() => void openDemoModeDrawer()}
+                          className="h-8 px-3.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Sparkles className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                          <span>Open Pre-Sale Demo Mode</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           )}
         </div>
 
-        {/* Non-Blocking Tahoe Right Split Inspector: 3-Step Launchpad, Edit Wedding, OR Plan & Credits */}
+        {/* Non-Blocking Tahoe Right Split Inspector: 3-Step Launchpad, Edit Wedding, Plan & Credits, OR Pre-Sale Demo Mode */}
         <SalonSplitInspector
           isOpen={rightDrawer !== null}
           panelKey={
             rightDrawer === 'plan'
               ? 'wedding-plan-credits'
+              : rightDrawer === 'demo'
+              ? 'wedding-presale-demo'
               : rightDrawer === 'edit'
               ? `wedding-edit-${editingWedding?._id || 'none'}`
               : 'wedding-create'
@@ -1379,12 +1455,124 @@ export function WeddingPortfolioView({
           ariaLabel={
             rightDrawer === 'plan'
               ? 'Plan and event credits'
+              : rightDrawer === 'demo'
+              ? 'Pre-Sale Demo Mode'
               : rightDrawer === 'edit'
               ? 'Edit Wedding Details'
               : 'New Wedding Launchpad'
           }
         >
-          {rightDrawer === 'plan' ? (
+          {rightDrawer === 'demo' ? (
+            <div className="flex flex-col flex-1 min-h-0 p-4 gap-3.5 overflow-y-auto scrollbar-none">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-semibold text-slate-950 dark:text-white">
+                    Pre-Sale Demo Mode
+                  </h3>
+                  <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                    Isolated 40-family Udaipur pitch sandbox — never mixed into client weddings
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setRightDrawer(null)}
+                  aria-label="Close"
+                  data-tahoe-tooltip="Close"
+                  className="w-7 h-7 rounded-lg hover:bg-slate-900/5 dark:hover:bg-white/10 flex items-center justify-center text-slate-500 dark:text-zinc-400 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="rounded-xl bg-amber-50/90 dark:bg-amber-950/35 border border-amber-200/80 dark:border-amber-500/25 p-3 text-[11.5px] text-amber-950 dark:text-amber-100 leading-relaxed">
+                Creating or running real client weddings never hides or deletes this demo sandbox. Unauthenticated outsiders always receive 404 on demo links.
+              </div>
+
+              {demoLoading ? (
+                <div className="rounded-2xl bg-white/82 dark:bg-white/[0.05] border border-slate-200/85 dark:border-white/10 p-5 text-center space-y-2">
+                  <RefreshCw className="w-4 h-4 mx-auto animate-spin text-teal-600" />
+                  <p className="text-xs font-medium text-slate-600 dark:text-zinc-300">
+                    Preparing 40-household Udaipur Demo...
+                  </p>
+                </div>
+              ) : demoWedding ? (
+                <div className="rounded-2xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 p-4 space-y-3">
+                  <div>
+                    <span className="text-[10.5px] font-semibold text-amber-700 dark:text-amber-300">
+                      Sample Pitch Wedding
+                    </span>
+                    <h4 className="text-sm font-bold text-slate-950 dark:text-white mt-0.5">
+                      {demoWedding.coupleNames?.partner1} &amp; {demoWedding.coupleNames?.partner2}
+                    </h4>
+                    <p className="text-[11px] font-mono text-slate-500 dark:text-zinc-400 mt-0.5 break-all">
+                      weds.tharo.tech/{demoWedding.subdomainSlug}
+                    </p>
+                    <p className="text-[11px] text-slate-600 dark:text-zinc-300 mt-1">
+                      {demoWedding.venueCity || 'Udaipur'} · 40 families · 5 ceremonies · 15 rooms
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-2">
+                    <a
+                      href={buildWeddingHref(host, demoWedding.subdomainSlug)}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="h-9 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5"
+                    >
+                      <span>Preview as Guest</span>
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </a>
+                    <a
+                      href={buildWeddingHref(host, demoWedding.subdomainSlug, 'host')}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="h-9 px-3 rounded-xl salon-tahoe-control-pill text-slate-800 dark:text-zinc-100 text-xs font-semibold inline-flex items-center justify-center gap-1.5"
+                    >
+                      <span>Preview as Host</span>
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRightDrawer(null);
+                        if (onOpenDemoWorkspace) {
+                          onOpenDemoWorkspace(demoWedding);
+                        } else {
+                          onSelectWedding(String(demoWedding._id));
+                          onNavigateSubTab('dashboard');
+                        }
+                      }}
+                      className="h-9 px-3 rounded-xl salon-tahoe-control-pill text-slate-800 dark:text-zinc-100 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <span>Open Demo Planner Workspace</span>
+                    </button>
+                  </div>
+
+                  <div className="pt-2.5 border-t border-slate-200/75 dark:border-white/10">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={handleResetDemo}
+                      className="w-full h-8 px-3 rounded-xl border border-slate-200/90 dark:border-white/10 bg-white/75 dark:bg-white/[0.04] hover:bg-white dark:hover:bg-white/10 text-[11.5px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${busy ? 'animate-spin' : ''}`} />
+                      <span>{busy ? 'Restoring...' : 'Restore Udaipur Demo Data'}</span>
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={handleResetDemo}
+                  className="h-9 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>Initialize Udaipur Demo Sandbox</span>
+                </button>
+              )}
+            </div>
+          ) : rightDrawer === 'plan' ? (
             <div className="flex flex-col flex-1 min-h-0 p-4 gap-3.5 overflow-y-auto scrollbar-none">
               <div className="flex items-start justify-between gap-2">
                 <div>

@@ -9,6 +9,7 @@ import {
   PLANNER_COOKIE_NAME,
   HOST_COOKIE_NAME,
   buildFirstPartyCookieOptions,
+  buildClearCookieOptions,
   requireWeddingHostOrPlanner,
 } from '../middleware/weddingAuth';
 
@@ -52,15 +53,15 @@ router.post('/otp/verify', async (req: Request, res: Response) => {
   try {
     const result = await verifyPlannerOrHostOtp(parsed.data);
     const cookieName = parsed.data.role === 'planner' ? PLANNER_COOKIE_NAME : HOST_COOKIE_NAME;
-    res.cookie(cookieName, result.token, buildFirstPartyCookieOptions(result.expiresAt));
+    res.cookie(cookieName, result.token, buildFirstPartyCookieOptions(result.expiresAt, req));
     return res.json({ user: result.user, token: result.token });
   } catch (err: any) {
     return res.status(err.status || 401).json({ error: err.message || 'OTP verification failed.' });
   }
 });
 
-router.post('/logout', (_req: Request, res: Response) => {
-  const clearOpts = buildFirstPartyCookieOptions(new Date(0));
+router.post('/logout', (req: Request, res: Response) => {
+  const clearOpts = buildClearCookieOptions(req);
   res.clearCookie(PLANNER_COOKIE_NAME, clearOpts);
   res.clearCookie(HOST_COOKIE_NAME, clearOpts);
   return res.json({ success: true });
@@ -74,13 +75,13 @@ router.get('/me', requireWeddingHostOrPlanner, (req: Request, res: Response) => 
  * Local-Development-Only Planner Auto-Bootstrap (`POST /api/wedding/auth/dev-bootstrap`):
  * Strictly returns 403 in production. Used by Tharo Core's bottom-left Settings OS switcher in dev mode.
  */
-router.post('/dev-bootstrap', async (_req: Request, res: Response) => {
+router.post('/dev-bootstrap', async (req: Request, res: Response) => {
   if (process.env.NODE_ENV === 'production') {
     return res.status(403).json({ error: 'Dev bootstrap is disabled in production.' });
   }
   try {
     const result = await devBootstrapPlannerSession();
-    res.cookie(PLANNER_COOKIE_NAME, result.token, buildFirstPartyCookieOptions(result.expiresAt));
+    res.cookie(PLANNER_COOKIE_NAME, result.token, buildFirstPartyCookieOptions(result.expiresAt, req));
     return res.json({
       user: result.user,
       demoWeddingSlug: result.demoWeddingSlug,

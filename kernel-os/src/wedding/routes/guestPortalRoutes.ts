@@ -13,6 +13,7 @@ import { emitWeddingDomainEvent, subscribeWeddingSse } from '../adapters/events/
 import {
   getWeddingSessionCookieName,
   buildFirstPartyCookieOptions,
+  canUserAccessWedding,
   resolveGuestSessionFromRequest,
   resolvePlannerSessionFromRequest,
 } from '../middleware/weddingAuth';
@@ -125,9 +126,9 @@ async function resolveWeddingForGuestOrPlannerPreview(req: Request, slug: string
 
   if (wedding.isDemo) {
     // Demo Guest Portal is 404 to the public, and renders ONLY if a valid `wed_planner_sid`
-    // matching that demo wedding's agencyId is present.
+    // with access to that demo wedding is present.
     const planner = await resolvePlannerSessionFromRequest(req);
-    if (!planner || planner.agencyId !== String(wedding.agencyId)) {
+    if (!planner || !canUserAccessWedding(planner, String(wedding.agencyId), String(wedding._id))) {
       return { wedding: null, isPlannerDemoPreview: false };
     }
     return { wedding, isPlannerDemoPreview: true };
@@ -162,7 +163,7 @@ router.get('/portal/resolve-token/:accessToken', async (req: Request, res: Respo
     }
     if (wedding.isDemo) {
       const planner = await resolvePlannerSessionFromRequest(req);
-      if (!planner || planner.agencyId !== String(wedding.agencyId)) {
+      if (!planner || !canUserAccessWedding(planner, String(wedding.agencyId), String(wedding._id))) {
         return res.status(404).json({ error: 'Invitation link not found.' });
       }
     }
@@ -422,7 +423,9 @@ router.post('/portal/:slug/g/:accessToken/decline', async (req: Request, res: Re
         String(household._id)
       );
       const planner = await resolvePlannerSessionFromRequest(req);
-      const isPlannerOwner = Boolean(planner && planner.agencyId === String(wedding.agencyId));
+      const isPlannerOwner = Boolean(
+        planner && canUserAccessWedding(planner, String(wedding.agencyId), String(wedding._id))
+      );
       if (!scoped && !isPlannerOwner) {
         return res.status(401).json({
           error: 'This family has already responded to the invitation. Please verify via OTP to update RSVP.',
@@ -488,7 +491,7 @@ router.post('/portal/:slug/g/:accessToken/verify-otp', async (req: Request, res:
       expectedPurpose: 'guest_rsvp',
       userAgent: req.headers['user-agent'],
     });
-    res.cookie(out.cookieName, out.rawSessionToken, buildFirstPartyCookieOptions(out.expiresAt));
+    res.cookie(out.cookieName, out.rawSessionToken, buildFirstPartyCookieOptions(out.expiresAt, req));
     return res.json({ verified: true, cookieName: out.cookieName, expiresAt: out.expiresAt, householdId: out.householdId });
   } catch (err: any) {
     return res.status(err.status || 401).json({ error: err.message });
@@ -524,7 +527,7 @@ router.post('/portal/:slug/lookup/verify-otp', async (req: Request, res: Respons
       expectedPurpose: 'guest_lookup',
       userAgent: req.headers['user-agent'],
     });
-    res.cookie(out.cookieName, out.rawSessionToken, buildFirstPartyCookieOptions(out.expiresAt));
+    res.cookie(out.cookieName, out.rawSessionToken, buildFirstPartyCookieOptions(out.expiresAt, req));
     return res.json({
       verified: true,
       cookieName: out.cookieName,
@@ -807,7 +810,8 @@ router.get('/portal/:slug/g/:accessToken/events/stream', async (req: Request, re
   );
   const planner = await resolvePlannerSessionFromRequest(req);
   const isPlannerOwner = Boolean(
-    isPlannerDemoPreview || (planner && planner.agencyId === String(wedding.agencyId))
+    isPlannerDemoPreview ||
+      (planner && canUserAccessWedding(planner, String(wedding.agencyId), String(wedding._id)))
   );
   if (!session && !isPlannerOwner) {
     return res.status(401).json({
@@ -852,7 +856,9 @@ async function resolveAuthenticatedPortalContext(req: Request, res: Response) {
   }
 
   const planner = await resolvePlannerSessionFromRequest(req);
-  const isAgencyPlanner = Boolean(planner && planner.agencyId === String(wedding.agencyId));
+  const isAgencyPlanner = Boolean(
+    planner && canUserAccessWedding(planner, String(wedding.agencyId), String(wedding._id))
+  );
   const scoped = await resolveGuestSessionFromRequest(req, String(wedding._id));
 
   if (!scoped && !isAgencyPlanner) {
