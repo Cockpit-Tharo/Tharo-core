@@ -17,6 +17,23 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ## Release: v3.9.0-dev (14 December 2026)
 
+### Salon OS Phase A5 — Meta Pagination Backoff, Workflow Loop/Slot Guards, Snippet Ownership & Prod Checklist (`kernel-os/`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 14 December 2026
+* **Feature / Modification**:
+  1. **Meta Template Pagination Backoff & Timeouts (`templateSyncService.ts`):**
+     * Wrapped initial and cursor-paginated `/{wabaId}/message_templates` fetches in `executeWithMetaBackoff(...)` with `timeout: 12000`, `seenCursors` cycle protection, and a `pageCount < 100` cap.
+  2. **Workflow Loop-Break & `book_slot_action` Conflict Checks (`workflowValidator.ts`, `workflowEngine.ts`):**
+     * Removed `send_interactive` from unconditional `LOOP_BREAK_TYPES` and added edge-aware `nodeBreaksWorkflowLoop(...)` + runtime `visitedSynchronousNodes` guards so un-delayed cycles routed through default edges are blocked (`INFINITE_LOOP_RISK`).
+     * Added staff/stylist (or doctor) and client/patient time-overlap conflict checks (excluding `cancelled`/`no_show`) plus required `branchId`/`chairNumber`/`startTime`/`endTime` fields on `book_slot_action`.
+  3. **Snippet Ownership RBAC (`server.ts`):**
+     * Restricted `PUT /api/tenants/:slug/snippets/:id` and `DELETE /api/tenants/:slug/snippets/:id` so non-admin agents can only modify or delete snippets they created (`createdBy === req.user.userId`), blocking edits/deletes on global seeded or peer snippets.
+  4. **Production Env Checklist & Verification (`.env.example`, `testPhaseA4PipoBarsBackend.ts`):**
+     * Documented `https://salon.tharo.tech` in `ALLOWED_ORIGINS`, `COOKIE_DOMAIN=.tharo.tech`, and the Phase 6 production checklist in `kernel-os/.env.example`.
+     * Verified `cd kernel-os && npx tsc --noEmit && npm run build && npm test && npx ts-node src/wedding/scripts/stressTestWeddingBackend.ts` (all 29 test suites + Wedding OS stress test passed).
+* **Why Added / Business Necessity**: Eliminates remaining template pagination hangs, workflow infinite-loop/double-booking edge cases, snippet privilege escalation, and production env checklist gaps.
+* **Decision Rationale & Architecture**: Enforced static + runtime guards at the workflow/router boundaries while keeping `web/` untouched.
+
 ### Salon OS Phase B5 — iPad/Tablet Breakpoints, iOS Safari Pickers, Accessibility Focus Rings & CSV Safety (`web/`)
 * **Author / Contributor**: Ronak Rathod
 * **Date**: 14 December 2026

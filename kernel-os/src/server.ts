@@ -2907,11 +2907,15 @@ app.put('/api/tenants/:slug/snippets/:id', requireAuth, async (req, res) => {
     const existing = await Snippet.findOne({ _id: req.params.id, tenantId: tenant._id });
     if (!existing) return res.status(404).json({ error: 'Snippet not found.' });
 
-    if (
-      existing.scope === 'me' &&
-      req.user!.role !== 'SUPER_ADMIN' &&
-      String(existing.createdBy || '') !== String(req.user!.userId)
-    ) {
+    const callerRole = String(req.user!.role || '').toUpperCase();
+    const isWorkspaceAdmin = callerRole === 'SUPER_ADMIN' || callerRole === 'TENANT_ADMIN' || callerRole === 'MANAGER';
+    const isCreator = Boolean(existing.createdBy) && String(existing.createdBy) === String(req.user!.userId);
+    if (!isWorkspaceAdmin && !isCreator) {
+      return res.status(403).json({
+        error: 'Access denied: Non-admin agents can only edit snippets they created.',
+      });
+    }
+    if (existing.scope === 'me' && callerRole !== 'SUPER_ADMIN' && !isCreator) {
       return res.status(403).json({ error: 'Access denied: You cannot edit another user\'s personal snippet.' });
     }
 
@@ -3015,11 +3019,15 @@ app.delete('/api/tenants/:slug/snippets/:id', requireAuth, async (req, res) => {
     const existing = await Snippet.findOne({ _id: req.params.id, tenantId: tenant._id });
     if (!existing) return res.status(404).json({ error: 'Snippet not found.' });
 
-    if (
-      existing.scope === 'me' &&
-      req.user!.role !== 'SUPER_ADMIN' &&
-      String(existing.createdBy || '') !== String(req.user!.userId)
-    ) {
+    const callerRole = String(req.user!.role || '').toUpperCase();
+    const isWorkspaceAdmin = callerRole === 'SUPER_ADMIN' || callerRole === 'TENANT_ADMIN' || callerRole === 'MANAGER';
+    const isCreator = Boolean(existing.createdBy) && String(existing.createdBy) === String(req.user!.userId);
+    if (!isWorkspaceAdmin && !isCreator) {
+      return res.status(403).json({
+        error: 'Access denied: Non-admin agents can only delete snippets they created.',
+      });
+    }
+    if (existing.scope === 'me' && callerRole !== 'SUPER_ADMIN' && !isCreator) {
       return res.status(403).json({ error: 'Access denied: You cannot delete another user\'s personal snippet.' });
     }
 

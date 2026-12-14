@@ -37,6 +37,7 @@ import { getToolForVertical } from '../core/pipo/v2/toolRegistry';
 import PipoAuditLog from '../core/pipo/PipoAuditLog';
 import { buildWhisperVocabularyPrompt } from '../core/voice/whisperService';
 import { triggerWorkflowsForEvent } from '../core/automation/workflowEngine';
+import { validateWorkflowGraph } from '../core/automation/workflowValidator';
 import { runSalonSweeps } from '../core/queue/dispatchEngine';
 import {
   createBroadcastGroup,
@@ -541,6 +542,101 @@ async function run() {
       // Clean unused snippet reference check
       const snipCount = await Snippet.countDocuments({ tenantId: tenant._id });
       assert(snipCount > 0, 'Salon snippets should be created');
+    }
+
+    // 5. Phase A5 Polish: Loop-Break Default Edge, Book Slot Conflicts & Snippet Ownership RBAC
+    {
+      // 5a. send_interactive wired via default edge inside cycle triggers INFINITE_LOOP_RISK
+      const defaultCycleRes = validateWorkflowGraph(
+        [
+          { id: 't1', type: 'trigger_keyword', label: 'Keyword', category: 'trigger', x: 0, y: 0, config: { keywords: ['hi'] } },
+          { id: 'n1', type: 'send_interactive', label: 'Menu', category: 'messaging', x: 100, y: 0, config: { bodyText: 'Choose:', buttons: [{ id: 'btn_0', title: 'Yes' }] } },
+          { id: 'n2', type: 'send_text', label: 'Ping', category: 'messaging', x: 200, y: 0, config: { message: 'hi' } },
+        ],
+        [
+          { id: 'e1', source: 't1', target: 'n1' },
+          { id: 'e2', source: 'n1', target: 'n2' },
+          { id: 'e3', source: 'n2', target: 'n1' },
+        ]
+      );
+      assert.equal(defaultCycleRes.valid, false, 'Cycle through send_interactive default edge must fail validation');
+      assert(defaultCycleRes.errors.some((e) => e.code === 'INFINITE_LOOP_RISK'));
+
+      // 5b. Branched send_interactive (all outgoing edges have sourceHandle) breaks loop validly
+      const branchedCycleRes = validateWorkflowGraph(
+        [
+          { id: 't1', type: 'trigger_keyword', label: 'Keyword', category: 'trigger', x: 0, y: 0, config: { keywords: ['hi'] } },
+          { id: 'n1', type: 'send_interactive', label: 'Menu', category: 'messaging', x: 100, y: 0, config: { bodyText: 'Choose:', buttons: [{ id: 'btn_0', title: 'Yes' }] } },
+          { id: 'n2', type: 'send_text', label: 'Retry', category: 'messaging', x: 200, y: 0, config: { message: 'retry' } },
+        ],
+        [
+          { id: 'e1', source: 't1', target: 'n1' },
+          { id: 'e2', source: 'n1', sourceHandle: 'btn_0', target: 'n2' },
+          { id: 'e3', source: 'n2', target: 'n1' },
+        ]
+      );
+      assert.equal(branchedCycleRes.valid, true, 'Branched send_interactive cycle should pass validation');
+
+      // 5c. Non-admin agent cannot PUT/DELETE global or peer snippets, only own created snippets
+      const globalSnippet = await Snippet.findOne({ tenantId: tenant._id }).lean();
+      assert(globalSnippet, 'Global Salon snippet should exist');
+      const agentEditGlobal = await httpJson(
+        baseUrl,
+        'PUT',
+        `/api/tenants/${tenant.slug}/snippets/${globalSnippet!._id}`,
+        { headers: agentHeaders, body: { content: 'Hacked hours' } }
+      );
+      assert.equal(agentEditGlobal.status, 403, 'AGENT must receive 403 editing global snippet');
+
+      const agentDelGlobal = await httpJson(
+        baseUrl,
+        'DELETE',
+        `/api/tenants/${tenant.slug}/snippets/${globalSnippet!._id}`,
+        { headers: agentHeaders }
+      );
+      assert.equal(agentDelGlobal.status, 403, 'AGENT must receive 403 deleting global snippet');
+
+      const ownCreate = await httpJson(baseUrl, 'POST', `/api/tenants/${tenant.slug}/snippets`, {
+        headers: agentHeaders,
+        body: { code: 'agent_note', title: 'My Note', content: 'Custom greeting', scope: 'everyone' },
+      });
+      assert.equal(ownCreate.status, 201);
+      const ownEdit = await httpJson(
+        baseUrl,
+        'PUT',
+        `/api/tenants/${tenant.slug}/snippets/${ownCreate.data.snippet._id}`,
+        { headers: agentHeaders, body: { content: 'Updated greeting' } }
+      );
+      assert.equal(ownEdit.status, 200, 'AGENT can edit own snippet');
+
+      // 5d. book_slot_action blocks double-booked stylist/client slots
+      const bookCustomer = await Customer.findOne({ tenantId: tenant._id, phone: '+919820001111' });
+      const bookWf = await Workflow.create({
+        tenantId: tenant._id,
+        vertical: 'salon',
+        name: 'Slot Book Conflict Test',
+        triggerEvent: 'appointment_booked',
+        isActive: true,
+        nodes: [
+          { id: 't1', type: 'trigger_manual', label: 'Manual', category: 'trigger', x: 0, y: 0, config: {} },
+          {
+            id: 'b1',
+            type: 'book_slot_action',
+            label: 'Book Slot',
+            category: 'crm',
+            x: 100,
+            y: 0,
+            config: { offsetHours: 48, durationMinutes: 45, staffName: 'Zara Stylist', serviceName: 'Keratin Spa', chairNumber: 'Station 2' },
+          },
+        ],
+        edges: [{ id: 'e1', source: 't1', target: 'b1' }],
+      });
+      await triggerWorkflowsForEvent(tid, 'manual', bookCustomer!, { workflowId: bookWf._id.toString() });
+      const conflictRunCountBefore = await SalonAppointment.countDocuments({ tenantId: tid, serviceName: 'Keratin Spa' });
+      assert.equal(conflictRunCountBefore, 1, 'First book_slot_action should succeed');
+      await triggerWorkflowsForEvent(tid, 'manual', bookCustomer!, { workflowId: bookWf._id.toString() });
+      const conflictRunCountAfter = await SalonAppointment.countDocuments({ tenantId: tid, serviceName: 'Keratin Spa' });
+      assert.equal(conflictRunCountAfter, 1, 'Overlapping second book_slot_action must be blocked cleanly');
     }
 
     console.log('✅ All Phase A4 Pipo AI, Automate, Broadcast & Connectors assertions passed!');

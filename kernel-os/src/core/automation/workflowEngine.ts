@@ -674,6 +674,7 @@ async function advanceWorkflowRun(
 
   let stepsExecuted = 0;
   let stepStartedMs = Date.now();
+  const visitedSynchronousNodes = new Set<string>();
 
   try {
     while (
@@ -684,6 +685,7 @@ async function advanceWorkflowRun(
       stepStartedMs = Date.now();
       stepsExecuted += 1;
       run.totalStepsCount = (run.totalStepsCount || 0) + 1;
+      visitedSynchronousNodes.add(currentNode.id);
       let preferredHandle: string | undefined = undefined;
       let stepDetail = `Executed ${currentNode.label}`;
 
@@ -908,6 +910,14 @@ async function advanceWorkflowRun(
             run.currentNodeId = currentNode.id;
             await run.save();
             return;
+          }
+          const defaultEdge = workflow.edges.find(
+            (e) => e.source === currentNode!.id && !e.sourceHandle
+          );
+          if (defaultEdge && visitedSynchronousNodes.has(defaultEdge.target)) {
+            throw new Error(
+              `Loop-break guard triggered on interactive node "${currentNode.label}": default edge loops without waiting for reply.`
+            );
           }
           break;
         }
@@ -1919,32 +1929,98 @@ async function advanceWorkflowRun(
         }
 
         case 'book_slot_action': {
+          if (!customer?.phone || (customer as any).__ephemeralSystemContext) {
+            throw new Error('Cannot book appointment slot without a valid customer phone number.');
+          }
           const offsetHours = Number(currentNode.config?.offsetHours || 24);
+          const durationMinutes = Math.max(15, Number(currentNode.config?.durationMinutes || 45));
           const scheduledTime = new Date(Date.now() + offsetHours * 60 * 60 * 1000);
+          const slotEnd = new Date(scheduledTime.getTime() + durationMinutes * 60 * 1000);
           const serviceName = interpolateText(String(currentNode.config?.serviceName || 'Consultation'), customer, run.variables);
           const vertical = String((tenant as any).activeVertical || tenant.vertical || 'salon').toLowerCase();
           if (vertical === 'dental') {
+            const doctorName = String(currentNode.config?.staffName || 'Assigned Doctor').trim();
+            const dentalWindowStart = new Date(scheduledTime.getTime() - 30 * 60 * 1000);
+            const dentalWindowEnd = new Date(scheduledTime.getTime() + 30 * 60 * 1000);
+            const [docConflict, patientConflict] = await Promise.all([
+              DentalAppointment.findOne({
+                tenantId: tenant._id.toString(),
+                doctorName,
+                status: { $nin: ['cancelled', 'no_show'] },
+                scheduledTime: { $gt: dentalWindowStart, $lt: dentalWindowEnd },
+              }).select('_id').lean(),
+              DentalAppointment.findOne({
+                tenantId: tenant._id.toString(),
+                patientPhone: customer.phone,
+                status: { $nin: ['cancelled', 'no_show'] },
+                scheduledTime: { $gt: dentalWindowStart, $lt: dentalWindowEnd },
+              }).select('_id').lean(),
+            ]);
+            if (docConflict) {
+              throw new Error(`Doctor slot conflict: ${doctorName} already has an appointment near ${scheduledTime.toISOString()}.`);
+            }
+            if (patientConflict) {
+              throw new Error(`Patient slot conflict: ${customer.phone} already has an appointment near ${scheduledTime.toISOString()}.`);
+            }
             await DentalAppointment.create({
               tenantId: tenant._id.toString(),
               customerId: customer._id.toString(),
               patientName: customer.name || customer.phone,
               patientPhone: customer.phone,
-              doctorName: String(currentNode.config?.staffName || 'Assigned Doctor'),
+              doctorName,
               reasonForVisit: serviceName,
               scheduledTime,
               status: 'confirmed',
             });
           } else {
+            const branchId = String(currentNode.config?.branchId || customer.customFields?.get?.('branchId') || 'main').trim();
+            const stylistName = String(currentNode.config?.staffName || 'Senior Specialist').trim();
+            const chairNumber = String(currentNode.config?.chairNumber || 'Station 1').trim();
+            const overlapEndOr = [
+              { endTime: { $gt: scheduledTime } },
+              { endTime: { $exists: false }, scheduledTime: { $gte: new Date(scheduledTime.getTime() - durationMinutes * 60000) } },
+            ];
+            const [stylistConflict, clientConflict] = await Promise.all([
+              SalonAppointment.findOne({
+                tenantId: tenant._id.toString(),
+                branchId,
+                status: { $nin: ['cancelled', 'no_show'] },
+                scheduledTime: { $lt: slotEnd },
+                stylistName,
+                $or: overlapEndOr,
+              }).select('_id').lean(),
+              SalonAppointment.findOne({
+                tenantId: tenant._id.toString(),
+                branchId,
+                status: { $nin: ['cancelled', 'no_show'] },
+                scheduledTime: { $lt: slotEnd },
+                $and: [
+                  { $or: overlapEndOr },
+                  { $or: [{ clientPhone: customer.phone }, { customerId: customer._id.toString() }] },
+                ],
+              }).select('_id').lean(),
+            ]);
+            if (stylistConflict) {
+              throw new Error(`Stylist slot conflict: ${stylistName} already has a booking overlapping ${scheduledTime.toISOString()}.`);
+            }
+            if (clientConflict) {
+              throw new Error(`Client slot conflict: ${customer.phone} already has a booking overlapping ${scheduledTime.toISOString()}.`);
+            }
             await SalonAppointment.create({
               tenantId: tenant._id.toString(),
+              branchId,
               customerId: customer._id.toString(),
               clientName: customer.name || customer.phone,
               clientPhone: customer.phone,
               serviceName,
-              stylistName: String(currentNode.config?.staffName || 'Senior Specialist'),
+              stylistName,
+              chairNumber,
               scheduledTime,
+              startTime: scheduledTime,
+              endTime: slotEnd,
               status: 'confirmed',
-              durationMinutes: 45,
+              durationMinutes,
+              price: Number(currentNode.config?.price || 0),
             });
           }
           stepDetail = `Booked ${vertical} slot for ${serviceName} (${scheduledTime.toLocaleDateString('en-IN')})`;

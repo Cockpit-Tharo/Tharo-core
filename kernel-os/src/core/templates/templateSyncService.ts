@@ -341,13 +341,16 @@ export async function syncTenantTemplates(
     try {
       console.log(`[Template Sync] Fetching templates for WABA ${wabaId} (Tenant: ${tenant.slug})`);
 
-      const response = await axios.get(`${GRAPH_URL}/${wabaId}/message_templates`, {
-        headers: { Authorization: `Bearer ${accessToken}` },
-        params: {
-          fields: 'id,name,language,category,status,quality_score,components,rejected_reason',
-          limit: 100
-        }
-      });
+      const response = await executeWithMetaBackoff(() =>
+        axios.get(`${GRAPH_URL}/${wabaId}/message_templates`, {
+          headers: { Authorization: `Bearer ${accessToken}` },
+          params: {
+            fields: 'id,name,language,category,status,quality_score,components,rejected_reason',
+            limit: 100
+          },
+          timeout: 12000
+        })
+      );
 
       const templates = response.data?.data || [];
       console.log(`[Template Sync] Found ${templates.length} templates for WABA ${wabaId}`);
@@ -364,15 +367,22 @@ export async function syncTenantTemplates(
 
       // Handle pagination (Meta returns 100 at a time)
       let nextCursor = response.data?.paging?.cursors?.after;
-      while (nextCursor) {
-        const nextPage = await axios.get(`${GRAPH_URL}/${wabaId}/message_templates`, {
-          headers: { Authorization: `Bearer ${accessToken}` },
-          params: {
-            fields: 'id,name,language,category,status,quality_score,components,rejected_reason',
-            limit: 100,
-            after: nextCursor
-          }
-        });
+      let pageCount = 0;
+      const seenCursors = new Set<string>();
+      while (nextCursor && pageCount < 100 && !seenCursors.has(nextCursor)) {
+        seenCursors.add(nextCursor);
+        pageCount += 1;
+        const nextPage = await executeWithMetaBackoff(() =>
+          axios.get(`${GRAPH_URL}/${wabaId}/message_templates`, {
+            headers: { Authorization: `Bearer ${accessToken}` },
+            params: {
+              fields: 'id,name,language,category,status,quality_score,components,rejected_reason',
+              limit: 100,
+              after: nextCursor
+            },
+            timeout: 12000
+          })
+        );
 
         const nextTemplates = nextPage.data?.data || [];
         for (const tpl of nextTemplates) {
