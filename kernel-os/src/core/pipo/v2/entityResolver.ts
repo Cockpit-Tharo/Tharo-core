@@ -21,6 +21,8 @@ import SalonAppointment from '../../../models/salon/SalonAppointment';
 import SalonClient from '../../../models/salon/SalonClient';
 import SalonWaitlist from '../../../models/salon/SalonWaitlist';
 import SalonProduct from '../../../models/salon/SalonProduct';
+import SalonInventoryBatch from '../../../models/salon/SalonInventoryBatch';
+import SalonStockMovement from '../../../models/salon/SalonStockMovement';
 import SalonService from '../../../models/salon/SalonService';
 import SalonStaff from '../../../models/salon/SalonStaff';
 import SalonExpense from '../../../models/salon/SalonExpense';
@@ -748,6 +750,8 @@ export const PIPO_UNDO_MODELS: Record<string, mongoose.Model<any>> = {
   SalonClient,
   SalonWaitlist,
   SalonProduct,
+  SalonInventoryBatch,
+  SalonStockMovement,
   SalonService,
   SalonStaff,
   SalonExpense,

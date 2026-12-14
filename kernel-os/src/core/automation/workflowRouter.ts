@@ -538,7 +538,7 @@ router.get('/:id/funnel', async (req: Request, res: Response) => {
  * POST /api/workflows/runs/:runId/retry
  * Retries a failed workflow run from the exact step that failed.
  */
-router.post('/runs/:runId/retry', blockViewer, async (req: Request, res: Response) => {
+router.post('/runs/:runId/retry', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'MANAGER'), async (req: Request, res: Response) => {
   try {
     const tenantId = await resolveTenantId(req);
     if (!tenantId) return res.status(400).json({ error: 'Tenant context required.' });
@@ -557,7 +557,7 @@ router.post('/runs/:runId/retry', blockViewer, async (req: Request, res: Respons
  * POST /api/workflows/runs/:runId/cancel
  * Cancels an active waiting/scheduled workflow run and its pending timer jobs.
  */
-router.post('/runs/:runId/cancel', blockViewer, async (req: Request, res: Response) => {
+router.post('/runs/:runId/cancel', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'MANAGER'), async (req: Request, res: Response) => {
   try {
     const tenantId = await resolveTenantId(req);
     if (!tenantId) return res.status(400).json({ error: 'Tenant context required.' });
@@ -1061,7 +1061,7 @@ customEventsRouter.put('/:id', blockViewer, async (req: Request, res: Response) 
   }
 });
 
-customEventsRouter.delete('/:id', blockViewer, async (req: Request, res: Response) => {
+customEventsRouter.delete('/:id', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'MANAGER'), async (req: Request, res: Response) => {
   try {
     const tenantId = await resolveTenantId(req);
     if (!tenantId) return res.status(400).json({ error: 'Tenant context required.' });

@@ -17,6 +17,25 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ## Release: v3.9.0-dev (14 December 2026)
 
+### Salon OS Phase A4 — Pipo AI V2, Voice, Automate, Broadcast, Templates & Connectors (`kernel-os/`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 14 December 2026
+* **Feature / Modification**:
+  1. **Pipo AI V2 & Voice Pipeline (`orchestrator.ts`, `pipoRouter.ts`, `PipoAuditLog.ts`, `entityResolver.ts`, `tools/salon/*`, `whisperService.ts`, `sonioxService.ts`, `aiReplyEngine.ts`):**
+     * Handled `DEFERRED_REF` cleanly in `prepare()` for `salon.clients.update_profile_or_note`, `salon.loyalty.adjust_points`, `salon.loyalty.update_tier`, and `salon.whatsapp.send_approved_template`; registered `salon.whatsapp.send_approved_template` in `SALON_CLIENT_REFERENCING_WRITE_TOOLS`.
+     * Re-ran `tool.prepare()` on `inlineOverrides`, charged credits when DB read tools run alongside `salon.navigate`, sanitized `loadTenantContextLines`, and added role/ownership checks + multi-document reverse rollback (`undoSteps`) on `POST /api/pipo/undo`.
+     * Wired `salon.inventory.adjust_stock` through `SalonInventoryBatch`, `salon.schedule.book` with closure/overlap checks + `Customer` mirror, `salon.schedule.update_status` through full completion CRM/inventory/workflow/cache hooks, `salon.payroll.summary` through payroll reconciliation, `salon.whatsapp.send_approved_template` with `templateParams` + `tharo-demo` slug support, and added `'reviews'` to `salonNavigationTools.ts`.
+     * Added vertical-aware Whisper vocabulary prompts (`buildWhisperVocabularyPrompt`), explicit Soniox polling timeout errors, and `branchId`-aware `tenantScope` queries in `aiReplyEngine.ts`.
+  2. **Automate, Broadcast, Templates & Connectors (`workflowEngine.ts`, `workflowRouter.ts`, `broadcastService.ts`, `BroadcastGroup.ts`, `campaignRouter.ts`, `dispatchEngine.ts`, `templateSyncService.ts`, `salonMessagingWorkflows.ts`, `channelRouter.ts`, `ecosystemConnectorsRouter.ts`, `whatsAppCallingService.ts`, `metaAdsRouter.ts`, `plivoService.ts`, `reviewConnector.ts`, `callProcessor.ts`, `mediaAndTypingHelper.ts`, `realtimeEventHub.ts`, `server.ts`):**
+     * Fired `triggerWorkflowsForEvent` on Salon appointment booked/confirmed/completed, invoice paid, and low stock; added `runSalonSweeps` (24h/2h reminders, >60m no-shows, low-stock/expiry digest, IST birthdays).
+     * Hardened `workflowEngine.ts` against prototype pollution, unescaped `customBodyJson` PII dumps, and synthetic `+910000000000` contacts; restricted workflow run retry/cancel & custom event deletion to admins/managers.
+     * Added Salon LTV, visit count, tier, and last-visit broadcast filters (excluding cancelled/no-show appointments), preserved `not_equals`/`gt`/`lt` operators, enforced caller visibility + strict `excludeOptedOut: true` across CSV/voice/STOP, streamed `.cursor()` beyond 5k on campaign cancel/pause/reschedule, keyed pacer buckets per `${tenantId}:${channelId}`, and validated `mediaHeaderUrl` + `/r/:shortCode` redirects via `assertSafeOutboundUrlSyntax`.
+     * Prevented `GET /templates` from overwriting customized Salon templates, normalized `en`/`en_US` deduping, required `APPROVED` templates + real `SalonSettings.googleProfile.reviewUrl`, and stopped seeding clinic snippets on Salon workspaces.
+     * Routed outbound fetches through `safeAxiosRequest`, locked Meta Ads CAPI config to admins with `pageId`/`adAccountId` persistence, blocked unsigned Plivo webhooks in production, wired `reviewConnector.ts` & `callProcessor.ts` to `SalonSettings`/`SalonClient`, unified `whatsapp-media` local paths, and gated cold-start Redis calls on `isRedisAvailable()`.
+  3. **Verification:** Added `kernel-os/src/scripts/testPhaseA4PipoBarsBackend.ts` and passed `cd kernel-os && npx tsc --noEmit && npm run build && npm test` (all 29 suites).
+* **Why Added / Business Necessity**: Closes Pipo AI V2, voice, automation, broadcast, template, and connector security, tenant-isolation, and Salon-wiring gaps identified in the Pass 2 audit.
+* **Decision Rationale & Architecture**: Enforced fail-closed SSRF, RBAC, and opt-out invariants at shared service/router boundaries while keeping `web/` untouched.
+
 ### Salon OS Phase B4 — Pipo AI Execution Safety, Suggestions, Chats/SSE Hardening, Templates, Broadcast, Automation & Connectors (`web/`)
 * **Author / Contributor**: Ronak Rathod
 * **Date**: 14 December 2026

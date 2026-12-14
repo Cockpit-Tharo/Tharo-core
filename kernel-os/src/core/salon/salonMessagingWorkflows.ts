@@ -92,12 +92,13 @@ export async function syncTwoHourAppointmentReminder(params: {
 
   const { timeLabel } = formatSalonDateTimeLabels(new Date(appointment.scheduledTime));
   const serviceSummary = `${appointment.serviceName} with ${appointment.stylistName}`;
-  const reminderEntry = SALON_WORKFLOW_KEY_TO_TEMPLATE.salon_reminder_2h;
-  const quickOpts = reminderEntry
-    ? buildDualFormatTemplate(reminderEntry.components).interactiveOptions.filter(
-        (o) => o.type === 'QUICK_REPLY' && o.index > 0
-      )
-    : [];
+  const reminderParams = [appointment.clientName, salonName, serviceSummary, timeLabel];
+  const resolvedReminderTpl = await resolveSalonWorkflowTemplate({
+    tenantId: mongoTenantId,
+    workflowKey: 'salon_reminder_2h',
+    templateParams: reminderParams,
+    appointmentId: apptIdStr,
+  });
 
   const reminderText = `Hello ${appointment.clientName}, this is a reminder from ${salonName} that your appointment for ${serviceSummary} starts in 2 hours at ${timeLabel}. Please reply YES to confirm.`;
 
@@ -110,17 +111,16 @@ export async function syncTwoHourAppointmentReminder(params: {
     scheduledAt: windowCheck.reminderScheduledAt,
     status: 'pending',
     payload: {
-      templateName: 'salon_appointment_reminder_2h',
-      templateLanguage: 'en',
+      ...(resolvedReminderTpl.templateName
+        ? {
+            templateName: resolvedReminderTpl.templateName,
+            templateLanguage: resolvedReminderTpl.templateLanguage || 'en',
+            components: resolvedReminderTpl.templateParams || reminderParams,
+          }
+        : {}),
       customText: reminderText,
-      components: [appointment.clientName, salonName, serviceSummary, timeLabel],
       appointmentId: apptIdStr,
-      menuContext: {
-        appointmentId: apptIdStr,
-        workflowKey: 'salon_reminder_2h',
-        vertical: 'salon',
-        options: quickOpts.map((o) => ({ index: o.index, label: o.label, actionId: o.actionId })),
-      },
+      menuContext: resolvedReminderTpl.menuContext,
     },
   });
 
@@ -235,10 +235,19 @@ export async function dispatchSalonCompletionWorkflow(params: {
   }
 
   const settings = await getOrCreateSalonSettings(tenantId, appointment.branchId || 'main');
-  const reviewUrl =
+  const reviewUrl = String(
     settings?.googleProfile?.reviewUrl ||
-    settings?.googleProfile?.mapsUrl ||
-    'https://g.page/r/tharo-salon-review';
+      settings?.googleProfile?.mapsUrl ||
+      ''
+  ).trim();
+
+  let effectiveAction: Exclude<BookingCompletionAction, 'complete_only'> = action;
+  if (!reviewUrl) {
+    if (effectiveAction === 'review_and_thank_you') effectiveAction = 'thank_you_only';
+    else if (effectiveAction === 'followup_and_review' || effectiveAction === 'complete_all_three') {
+      effectiveAction = followUpAppointment ? 'schedule_followup' : 'thank_you_only';
+    }
+  }
 
   const followUpDt = followUpAppointment ? new Date(followUpAppointment.scheduledTime) : null;
   const followUpLabels = followUpDt ? formatSalonDateTimeLabels(followUpDt) : null;
@@ -246,11 +255,11 @@ export async function dispatchSalonCompletionWorkflow(params: {
 
   const autoCopy = buildCompletionWhatsAppCopy({
     vertical: 'salon',
-    action,
+    action: effectiveAction,
     customerName: appointment.clientName,
     businessName: salonName,
     providerName: appointment.stylistName,
-    reviewUrl,
+    reviewUrl: reviewUrl || undefined,
     followUpDateLabel: followUpLabels?.dateLabel,
     followUpTimeLabel: followUpLabels?.timeLabel,
     followUpSubject,
@@ -301,7 +310,7 @@ export async function dispatchSalonCompletionWorkflow(params: {
     },
   };
 
-  const wf = workflowMap[action];
+  const wf = workflowMap[effectiveAction];
   const linkedApptId = followUpAppointment?._id?.toString() || appointment._id.toString();
 
   const templateOptions =

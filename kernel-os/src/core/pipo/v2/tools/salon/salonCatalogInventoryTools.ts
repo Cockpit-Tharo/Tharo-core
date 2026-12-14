@@ -1,9 +1,18 @@
 import { z } from 'zod';
 import SalonService from '../../../../../models/salon/SalonService';
 import SalonProduct from '../../../../../models/salon/SalonProduct';
+import SalonInventoryBatch from '../../../../../models/salon/SalonInventoryBatch';
 import { escapeRegex } from '../../../../real_estate/realEstateSecurity';
-import { buildSalonFilter, normalizeSalonBranchId } from '../../../../salon/salonHelpers';
+import { buildSalonFilter, generateSalonCode, normalizeSalonBranchId } from '../../../../salon/salonHelpers';
 import { recordSalonStockMovement } from '../../../../salon/salonInventoryRoutes';
+import {
+  calculateBatchHierarchy,
+  calculateLandedCostPerPiece,
+  depleteProductBatches,
+  ensureOpeningBatchForProduct,
+  getResolvedInventorySettings,
+  syncProductRollupFromBatches,
+} from '../../../../salon/salonInventoryAccounting';
 import { BrokerToolDefinition } from '../../types';
 import { formatINR } from '../../formatters';
 import { resolveSalonProduct, resolveSalonService } from '../../salonEntityResolver';
@@ -291,43 +300,159 @@ export const salonCatalogInventoryTools: BrokerToolDefinition[] = [
       );
       if (!prod) return { success: false, summary: 'Product not found.' };
 
-      const prevStock = Number(prod.stockLevel ?? 0);
-      const delta = args.mode === 'restock' ? args.quantity : -args.quantity;
-      const newStock = Math.max(0, prevStock + delta);
+      const prodBranch = prod.branchId || normalizeSalonBranchId(ctx.branchId);
+      const settings = await getResolvedInventorySettings(ctx.tenantId, prodBranch);
+      await ensureOpeningBatchForProduct(prod, settings);
 
-      const beforeSnapshot = {
+      const prevStock = Number(prod.stockLevel ?? 0);
+      const beforeProdSnapshot = {
         stockLevel: prevStock,
         stockHistory: Array.isArray(prod.stockHistory) ? prod.stockHistory : []
       };
+      const extraUndoOps: Array<{
+        operation: 'DELETE' | 'RESTORE';
+        modelName: string;
+        documentId: string;
+        beforeSnapshot?: Record<string, any> | null;
+      }> = [];
 
-      prod.stockLevel = newStock;
+      let actualDelta = 0;
+      let newStock = prevStock;
+      let batchNumberLabel: string | undefined;
+
       if (args.mode === 'restock') {
+        const purchaseUnitCost = Math.max(0, Number(prod.costPrice || 0));
+        const landed = calculateLandedCostPerPiece({
+          purchaseUnitCost,
+          discountPerPiece: 0,
+          freightPerPiece: 0,
+          gstRate: Number(prod.gstRate ?? settings.defaultGstRate ?? 18),
+          taxInclusivePurchase: false,
+          gstInputCreditEligible: settings.gstInputCreditEligible,
+        });
+        const hierarchy = calculateBatchHierarchy({
+          batchCount: 1,
+          piecesPerBatch: args.quantity,
+          explicitTotalPieces: args.quantity,
+          netContentPerPiece: Number(prod.netContentValue || 0) || undefined,
+          contentUnit: (prod.contentUnit as any) || undefined,
+          landedCostPerPiece: landed.landedCostPerPiece,
+        });
+        batchNumberLabel = generateSalonCode('LOT');
+        const createdBatch = await SalonInventoryBatch.create({
+          tenantId: ctx.tenantId,
+          branchId: prodBranch,
+          productId: String(prod._id),
+          sku: prod.sku,
+          batchNumber: batchNumberLabel,
+          supplierId: prod.supplierId || undefined,
+          supplierName: prod.supplierName || '',
+          receivedAt: new Date(),
+          expiryDate: null,
+          batchCount: 1,
+          piecesPerBatch: args.quantity,
+          totalPieces: hierarchy.totalPieces,
+          remainingPieces: hierarchy.totalPieces,
+          unitOfMeasure: prod.unitOfMeasure || 'pcs',
+          netContentPerPiece: hierarchy.effectiveContentPerPiece,
+          contentUnit: hierarchy.contentUnit,
+          totalContent: hierarchy.totalContent,
+          remainingContent: hierarchy.totalContent,
+          purchaseUnitCost,
+          discountPerPiece: 0,
+          freightPerPiece: 0,
+          gstRate: Number(prod.gstRate ?? settings.defaultGstRate ?? 18),
+          taxInclusivePurchase: false,
+          itcApplied: settings.gstInputCreditEligible,
+          landedCostPerPiece: landed.landedCostPerPiece,
+          costPerContentUnit: hierarchy.costPerContentUnit,
+          batchTotalCost: hierarchy.batchTotalCost,
+          remainingValue: hierarchy.batchTotalCost,
+          status: 'active',
+          notes: args.reason || 'Adjusted via Pipo AI (restock)',
+        });
+        extraUndoOps.push({
+          operation: 'DELETE',
+          modelName: 'SalonInventoryBatch',
+          documentId: String(createdBatch._id),
+        });
         prod.lastRestockedAt = new Date();
-      }
-      prod.stockHistory = [
-        ...(Array.isArray(prod.stockHistory) ? prod.stockHistory : []),
-        {
-          date: new Date(),
-          type: args.mode,
-          delta,
-          previousStock: prevStock,
-          newStock,
-          reason: args.reason || `Adjusted via Pipo AI (${args.mode})`
+        await prod.save();
+        const refreshed = await syncProductRollupFromBatches(String(prod._id), ctx.tenantId, prodBranch);
+        newStock = Number(refreshed?.stockLevel ?? prevStock + hierarchy.totalPieces);
+        actualDelta = newStock - prevStock;
+      } else {
+        const priorBatches = await SalonInventoryBatch.find(
+          await buildSalonFilter(ctx.tenantId, {
+            branchId: prodBranch,
+            extra: { productId: String(prod._id), status: 'active' }
+          })
+        ).lean();
+        for (const b of priorBatches as any[]) {
+          extraUndoOps.push({
+            operation: 'RESTORE',
+            modelName: 'SalonInventoryBatch',
+            documentId: String(b._id),
+            beforeSnapshot: {
+              remainingPieces: b.remainingPieces,
+              remainingContent: b.remainingContent,
+              remainingValue: b.remainingValue,
+              status: b.status,
+            },
+          });
         }
-      ].slice(-25);
-      await prod.save();
+        const depleted = await depleteProductBatches({
+          tenantId: ctx.tenantId,
+          branchId: prodBranch,
+          product: prod,
+          requestedQty: args.quantity,
+          qtyKind: 'pieces',
+          valuationMethod: settings.valuationMethod,
+          allowExpiredFallback: false,
+        });
+        actualDelta = -depleted.actualPiecesDeducted;
+        newStock = depleted.newStock;
+        batchNumberLabel = depleted.batchLabelSummary || undefined;
+      }
 
-      await recordSalonStockMovement({
+      const freshProd = await SalonProduct.findOne(
+        await buildSalonFilter(ctx.tenantId, { extra: { _id: prod._id } })
+      );
+      if (freshProd) {
+        freshProd.stockHistory = [
+          ...(Array.isArray(freshProd.stockHistory) ? freshProd.stockHistory : []),
+          {
+            date: new Date(),
+            type: args.mode,
+            delta: actualDelta,
+            previousStock: prevStock,
+            newStock,
+            reason: args.reason || `Adjusted via Pipo AI (${args.mode})`
+          }
+        ].slice(-25);
+        await freshProd.save();
+      }
+
+      const movement = await recordSalonStockMovement({
         tenantId: ctx.tenantId,
-        branchId: prod.branchId || normalizeSalonBranchId(ctx.branchId),
-        product: prod,
+        branchId: prodBranch,
+        product: freshProd || prod,
         type: args.mode === 'restock' ? 'manual_add' : 'manual_deduct',
         delta: newStock - prevStock,
         previousStock: prevStock,
         newStock,
         reason: args.reason || `Adjusted via Pipo AI (${args.mode})`,
         performedBy: 'Pipo AI',
-      }).catch(() => {});
+        batchNumber: batchNumberLabel,
+      }).catch(() => null);
+
+      if (movement?._id) {
+        extraUndoOps.push({
+          operation: 'DELETE',
+          modelName: 'SalonStockMovement',
+          documentId: String(movement._id),
+        });
+      }
 
       return {
         success: true,
@@ -336,7 +461,13 @@ export const salonCatalogInventoryTools: BrokerToolDefinition[] = [
         affectedId: String(prod._id),
         deepLinkTab: 'inventory',
         outputs: { productId: String(prod._id), stockLevel: newStock },
-        undo: { operation: 'RESTORE', modelName: 'SalonProduct', documentId: String(prod._id), beforeSnapshot }
+        undo: {
+          operation: 'RESTORE',
+          modelName: 'SalonProduct',
+          documentId: String(prod._id),
+          beforeSnapshot: beforeProdSnapshot,
+          extraOps: extraUndoOps,
+        }
       };
     }
   }

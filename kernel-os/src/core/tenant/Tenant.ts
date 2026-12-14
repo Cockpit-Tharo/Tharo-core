@@ -449,6 +449,8 @@ export interface ITenant extends Document {
       pixelId?: string;
       accessToken?: string;
       testEventCode?: string;
+      pageId?: string;
+      adAccountId?: string;
     };
     telephony?: {
       enabled: boolean;
@@ -903,7 +905,9 @@ const TenantSchema = new Schema<ITenant>({
       enabled: { type: Boolean, default: false },
       pixelId: { type: String, trim: true },
       accessToken: { type: String, trim: true },
-      testEventCode: { type: String, trim: true }
+      testEventCode: { type: String, trim: true },
+      pageId: { type: String, trim: true },
+      adAccountId: { type: String, trim: true }
     },
     telephony: {
       enabled: { type: Boolean, default: false },

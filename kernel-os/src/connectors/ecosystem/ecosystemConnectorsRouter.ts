@@ -6,6 +6,7 @@ import { requireAuth, requireRole } from '../../core/auth/authMiddleware';
 import { enforceTenantScope } from '../../core/auth/enforceTenantScope';
 import { encryptSecret, decryptSecret } from '../../core/security/secretCrypto';
 import { isSafeExternalWebhookUrl, assertSafeWebhookDns } from '../../core/automation/workflowValidator';
+import { safeAxiosRequest } from '../../core/security/safeHttpClient';
 import { triggerWorkflowsForEvent } from '../../core/automation/workflowEngine';
 import SalonInvoice from '../../models/salon/SalonInvoice';
 import { getOrCreateSalonSettings } from '../../core/salon/salonHelpers';
@@ -142,11 +143,12 @@ router.post('/google-sheets/test', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), a
     }
     if (gs.webhookUrl) {
       await assertSafeWebhookDns(gs.webhookUrl);
-      await axios.post(
-        gs.webhookUrl,
-        { action: 'ping', sheetName: gs.sheetName || 'Leads', tenantId: tenant._id.toString() },
-        { timeout: 6000 }
-      ).catch(() => {});
+      await safeAxiosRequest(gs.webhookUrl, {
+        method: 'POST',
+        data: { action: 'ping', sheetName: gs.sheetName || 'Leads', tenantId: tenant._id.toString() },
+        timeout: 6000,
+        allowHttp: process.env.NODE_ENV !== 'production',
+      }).catch(() => {});
     }
     return res.status(200).json({
       ok: true,
@@ -168,7 +170,12 @@ router.post('/google-sheets/rows', requireRole('TENANT_ADMIN', 'SUPER_ADMIN', 'A
 
     if (gs?.webhookUrl && isSafeExternalWebhookUrl(gs.webhookUrl)) {
       await assertSafeWebhookDns(gs.webhookUrl);
-      await axios.post(gs.webhookUrl, { operation, sheetName: gs.sheetName || 'Leads', row }, { timeout: 6000 }).catch(() => {});
+      await safeAxiosRequest(gs.webhookUrl, {
+        method: 'POST',
+        data: { operation, sheetName: gs.sheetName || 'Leads', row },
+        timeout: 6000,
+        allowHttp: process.env.NODE_ENV !== 'production',
+      }).catch(() => {});
     }
 
     if (operation === 'trigger_new_row' && row.phone) {

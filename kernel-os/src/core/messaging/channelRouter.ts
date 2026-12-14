@@ -10,6 +10,7 @@ import Membership from '../auth/Membership';
 import { syncTenantTemplates } from '../templates/templateSyncService';
 import { systemLogService } from '../logging';
 import { encryptSecret, resolveChannelAccessToken } from '../security/secretCrypto';
+import { safeAxiosRequest } from '../security/safeHttpClient';
 import {
   exchangeEmbeddedSignupOAuth,
   scheduleCoexHistorySyncJob,
@@ -621,9 +622,12 @@ router.patch(
         const metaAppId = process.env.META_APP_ID || '';
         if (metaAppId) {
           try {
-            const imgRes = await axios.get(d.profilePictureUrl.trim(), {
+            const imgRes = await safeAxiosRequest(d.profilePictureUrl.trim(), {
+              method: 'GET',
               responseType: 'arraybuffer',
               timeout: 8000,
+              maxResponseBytes: 10 * 1024 * 1024,
+              allowHttp: process.env.NODE_ENV !== 'production',
             });
             const imgBuf = Buffer.from(imgRes.data);
             const rawMime = String(imgRes.headers?.['content-type'] || 'image/jpeg').split(';')[0].trim();

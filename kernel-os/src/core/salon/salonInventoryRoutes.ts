@@ -21,6 +21,7 @@ import {
 import Tenant from '../tenant/Tenant';
 import { createSimplePdfBuffer, generateAndStorePdfDocument } from '../../connectors/documents/pdfConnector';
 import { getPresignedR2ReadUrl } from '../media/r2StorageService';
+import { triggerWorkflowsForEvent } from '../automation/workflowEngine';
 import {
   calculateBatchHierarchy,
   calculateLandedCostPerPiece,
@@ -88,7 +89,7 @@ export async function recordSalonStockMovement(params: {
       : Math.max(0, Number(params.product.costPrice || 0));
   const totalCostImpact = Math.round(params.delta * effectiveUnitCost * 100) / 100;
 
-  return SalonStockMovement.create({
+  const movement = await SalonStockMovement.create({
     tenantId: params.tenantId,
     branchId: params.branchId || params.product.branchId || 'main',
     productId: String(params.product._id),
@@ -113,6 +114,28 @@ export async function recordSalonStockMovement(params: {
     batchNumber: params.batchNumber,
     expiryDate: params.expiryDate ?? null,
   });
+
+  if (params.delta < 0) {
+    const threshold = Number(
+      (params.product as any)?.reorderLevel ?? (params.product as any)?.minStockLevel ?? 5
+    );
+    if (params.newStock <= threshold) {
+      const { mongoTenantId } = await resolveMongoTenantId(params.tenantId).catch(() => ({ mongoTenantId: null }));
+      if (mongoTenantId && mongoose.Types.ObjectId.isValid(mongoTenantId)) {
+        void triggerWorkflowsForEvent(mongoTenantId, 'low_stock', null, {
+          vertical: 'salon',
+          productId: String(params.product._id),
+          itemName: params.product.name,
+          sku: params.product.sku,
+          currentStock: params.newStock,
+          reorderThreshold: threshold,
+          branchId: params.branchId || params.product.branchId || 'main',
+        }).catch(() => {});
+      }
+    }
+  }
+
+  return movement;
 }
 
 export async function validateRetailCheckoutAvailability(params: {

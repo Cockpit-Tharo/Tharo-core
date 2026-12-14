@@ -36,6 +36,12 @@ import Tenant from '../tenant/Tenant';
 import User from '../auth/User';
 import { canUserViewCustomer, resolvePodUserIds } from '../messaging/leadRoutingService';
 import { isSafeExternalWebhookUrl } from '../automation/workflowValidator';
+import { assertSafeOutboundUrlSyntax } from '../security/safeHttpClient';
+import {
+  enqueueBroadcastJobsBulk,
+  isBullMqActive,
+  removeBullMqJobsByScheduledIds,
+} from '../queue/bullmqQueues';
 
 const router = Router();
 
@@ -103,7 +109,7 @@ const CreateCampaignSchema = z
       tags: z.array(z.string()).optional(),
       leadStages: z.array(z.string()).optional(),
       chatStatus: z.array(z.string()).optional(),
-      excludeOptedOut: z.boolean().default(true),
+      excludeOptedOut: z.boolean().default(true).transform(() => true),
       lastInteractionBeforeDays: z.number().min(1).optional(),
       lastInteractionAfterDays: z.number().min(1).optional(),
       channelLabel: z.string().optional(),
@@ -128,6 +134,19 @@ const CreateCampaignSchema = z
     retargetSegment: z.string().optional()
   })
   .superRefine((data, ctx) => {
+    if (data.mediaHeaderUrl && data.mediaHeaderUrl.trim()) {
+      try {
+        assertSafeOutboundUrlSyntax(data.mediaHeaderUrl.trim(), {
+          allowHttp: process.env.NODE_ENV !== 'production',
+        });
+      } catch (err: any) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['mediaHeaderUrl'],
+          message: err?.message || 'mediaHeaderUrl must be a safe public https:// URL',
+        });
+      }
+    }
     const trimmedTemplate = String(data.templateName || '').trim();
     if (data.channelMode === 'ai_voice_broadcast') {
       if (!data.voiceScript || !data.voiceScript.trim()) {
@@ -176,7 +195,7 @@ const PreviewAudienceSchema = z.object({
     tags: z.array(z.string()).optional(),
     leadStages: z.array(z.string()).optional(),
     chatStatus: z.array(z.string()).optional(),
-    excludeOptedOut: z.boolean().default(true),
+    excludeOptedOut: z.boolean().default(true).transform(() => true),
     lastInteractionBeforeDays: z.number().optional(),
     lastInteractionAfterDays: z.number().optional(),
     channelLabel: z.string().optional(),
@@ -227,11 +246,13 @@ router.post('/preview-audience', async (req: Request, res: Response) => {
         : {}),
     };
 
+    const callerScope = { userId: req.user!.userId, role: req.user!.role };
     if (Array.isArray(parse.data.csvRecipients) && parse.data.csvRecipients.length > 0) {
       const csvPreview = await previewCsvAudience(
         parse.data.tenantId,
         parse.data.csvRecipients,
-        effectiveSegmentFilters
+        effectiveSegmentFilters,
+        callerScope
       );
       audienceSize = csvPreview.recipients.length;
       optOutExcluded = csvPreview.optOutCount;
@@ -240,7 +261,8 @@ router.post('/preview-audience', async (req: Request, res: Response) => {
         parse.data.tenantId,
         effectiveSegmentFilters,
         parse.data.broadcastGroupId,
-        parse.data.domainContext
+        parse.data.domainContext,
+        callerScope
       );
       audienceSize = audience.length;
     }
@@ -455,6 +477,30 @@ router.patch('/:id', requireRole('AGENT', 'TENANT_ADMIN', 'SUPER_ADMIN'), async 
         { tenantId: campaign.tenantId, campaignId: campaign._id, status: 'pending' },
         { $set: pendingPatch }
       );
+      if (updatedScheduledAt && isBullMqActive()) {
+        const delayMs = Math.max(0, updatedScheduledAt.getTime() - Date.now());
+        const cursor = ScheduledMessage.find({
+          tenantId: campaign.tenantId,
+          campaignId: campaign._id,
+          status: 'pending',
+        })
+          .select('_id')
+          .lean()
+          .cursor({ batchSize: 500 });
+        const idBatch: string[] = [];
+        for await (const job of cursor) {
+          idBatch.push(String(job._id));
+          if (idBatch.length >= 500) {
+            const ids = idBatch.splice(0, 500);
+            await removeBullMqJobsByScheduledIds(ids).catch(() => {});
+            await enqueueBroadcastJobsBulk(ids.map((scheduledMessageId) => ({ scheduledMessageId, delayMs }))).catch(() => {});
+          }
+        }
+        if (idBatch.length > 0) {
+          await removeBullMqJobsByScheduledIds(idBatch).catch(() => {});
+          await enqueueBroadcastJobsBulk(idBatch.map((scheduledMessageId) => ({ scheduledMessageId, delayMs }))).catch(() => {});
+        }
+      }
     }
 
     return res.status(200).json({
@@ -580,7 +626,8 @@ router.get('/:id/audit/csv', async (req: Request, res: Response) => {
     }
     const audit = await getCampaignAudit(req.params.id, tenantId);
     const esc = (v: unknown) => {
-      const s = v === null || v === undefined ? '' : String(v);
+      let s = v === null || v === undefined ? '' : String(v);
+      if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
       return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
     };
     const header = ['Phone', 'DeliveryStatus', 'DeliveredAt', 'ReadAt', 'RepliedAt', 'ClickedAt', 'ClickedButton', 'WAMID', 'Error'].join(',');
@@ -614,7 +661,14 @@ router.post('/short-links', async (req: Request, res: Response) => {
     const tenantId = req.user!.role === 'SUPER_ADMIN' ? (req.body?.tenantId || req.user!.tenantId) : req.user!.tenantId;
     if (!tenantId) return res.status(400).json({ error: 'tenantId required.' });
     const targetUrl = String(req.body?.targetUrl || '').trim();
-    if (!isSafeExternalWebhookUrl(targetUrl)) {
+    let safeRedirectUrl = false;
+    try {
+      assertSafeOutboundUrlSyntax(targetUrl, { allowHttp: true });
+      safeRedirectUrl = isSafeExternalWebhookUrl(targetUrl);
+    } catch {
+      safeRedirectUrl = false;
+    }
+    if (!safeRedirectUrl) {
       return res.status(400).json({ error: 'targetUrl must be a safe public https:// or http:// URL.' });
     }
     let doc: any = null;

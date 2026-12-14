@@ -12,7 +12,11 @@ import {
   enqueueWebhookInbox,
   processWebhookInboxById,
 } from './webhookDurabilityService';
-import { enqueueInboundWebhookJob } from '../queue/bullmqQueues';
+import {
+  enqueueInboundWebhookJob,
+  isBullMqActive,
+  removeBullMqJobsByScheduledIds,
+} from '../queue/bullmqQueues';
 import { transcribeAudioResilient, transcribeAudioStream } from '../voice/whisperService';
 import { estimateAudioDurationSeconds } from '../voice/sonioxService';
 import { streamMediaToR2 } from '../media/r2StorageService';
@@ -1717,6 +1721,23 @@ export async function processWebhookPayload(payload: any) {
           }
           await customer.save();
           optTransition = 'opted_out';
+
+          const optOutFilter = {
+            tenantId: tenant._id,
+            customerId: customer._id,
+            status: 'pending',
+            jobType: { $in: ['broadcast', 'workflow_delay', 'cron_drip'] },
+          };
+          if (isBullMqActive()) {
+            const pendingJobs = await ScheduledMessage.find(optOutFilter).select('_id').lean();
+            if (pendingJobs.length > 0) {
+              await removeBullMqJobsByScheduledIds(pendingJobs.map((j) => String(j._id))).catch(() => {});
+            }
+          }
+          await ScheduledMessage.updateMany(
+            optOutFilter,
+            { $set: { status: 'cancelled', lastError: 'Cancelled due to customer STOP opt-out', executedAt: new Date() } }
+          ).catch(() => {});
 
           systemLogService.logInfo(
             'CHANNELS',

@@ -60,6 +60,7 @@ import saasCheckoutRouter from './core/billing/saasCheckoutRouter';
 import metaLegalRouter from './core/meta/metaLegalRouter';
 import { requireAuth, requireRole, requireActiveBilling } from './core/auth/authMiddleware';
 import { encryptSecret, resolveChannelAccessToken } from './core/security/secretCrypto';
+import { assertSafeOutboundUrlSyntax } from './core/security/safeHttpClient';
 import { tenantApiLimiter, leakyBucketPacer, authRefreshLimiter, publicEndpointLimiter } from './core/resilience/rateLimiter';
 
 // Feature Routers
@@ -2664,40 +2665,82 @@ app.get('/api/tenants/:slug/snippets', requireAuth, async (req, res) => {
     const totalCount = await Snippet.countDocuments({ tenantId: tenant._id });
 
     if (totalCount === 0) {
-      await Snippet.insertMany([
-        {
-          tenantId: tenant._id,
-          code: 'hours',
-          title: 'Business Hours',
-          category: 'General',
-          scope: 'everyone',
-          content: 'We are open Monday to Saturday from 9:00 AM to 8:00 PM.'
-        },
-        {
-          tenantId: tenant._id,
-          code: 'pricing',
-          title: 'Pricing & Packages',
-          category: 'Billing',
-          scope: 'everyone',
-          content: 'Initial consultation is complimentary this month. Treatment plans start from INR 4,500.'
-        },
-        {
-          tenantId: tenant._id,
-          code: 'location',
-          title: 'Clinic Address',
-          category: 'General',
-          scope: 'everyone',
-          content: 'We are located at 402 Business Tower, Bandra West. Valet parking is available.'
-        },
-        {
-          tenantId: tenant._id,
-          code: 'bank',
-          title: 'UPI Payment Details',
-          category: 'Billing',
-          scope: 'everyone',
-          content: 'You can complete your UPI transfer to clinic@upi. Please share the transaction receipt here once completed.'
-        }
-      ]);
+      const requestedVert = String(
+        req.query.vertical || req.headers['x-active-vertical'] || (tenant as any).vertical || ''
+      )
+        .trim()
+        .toLowerCase();
+      if (requestedVert === 'salon') {
+        await Snippet.insertMany([
+          {
+            tenantId: tenant._id,
+            code: 'hours',
+            title: 'Salon Hours',
+            category: 'General',
+            scope: 'everyone',
+            content: 'We are open Tuesday to Sunday from 10:00 AM to 9:00 PM.'
+          },
+          {
+            tenantId: tenant._id,
+            code: 'menu',
+            title: 'Service Menu & Packages',
+            category: 'Services',
+            scope: 'everyone',
+            content: 'Share your preferred service and date, and our desk will confirm your stylist slot right away.'
+          },
+          {
+            tenantId: tenant._id,
+            code: 'location',
+            title: 'Salon Address',
+            category: 'General',
+            scope: 'everyone',
+            content: `${tenant.name || 'Our Salon'} welcomes walk-ins and prior bookings. Reply MAP for directions.`
+          },
+          {
+            tenantId: tenant._id,
+            code: 'upi',
+            title: 'Booking & Advance UPI',
+            category: 'Billing',
+            scope: 'everyone',
+            content: 'You can pay at the salon desk or share your advance payment screenshot here to lock your appointment.'
+          }
+        ]);
+      } else {
+        await Snippet.insertMany([
+          {
+            tenantId: tenant._id,
+            code: 'hours',
+            title: 'Business Hours',
+            category: 'General',
+            scope: 'everyone',
+            content: 'We are open Monday to Saturday from 9:00 AM to 8:00 PM.'
+          },
+          {
+            tenantId: tenant._id,
+            code: 'pricing',
+            title: 'Pricing & Packages',
+            category: 'Billing',
+            scope: 'everyone',
+            content: 'Initial consultation is complimentary this month. Treatment plans start from INR 4,500.'
+          },
+          {
+            tenantId: tenant._id,
+            code: 'location',
+            title: 'Clinic Address',
+            category: 'General',
+            scope: 'everyone',
+            content: 'We are located at 402 Business Tower, Bandra West. Valet parking is available.'
+          },
+          {
+            tenantId: tenant._id,
+            code: 'bank',
+            title: 'UPI Payment Details',
+            category: 'Billing',
+            scope: 'everyone',
+            content: 'You can complete your UPI transfer to clinic@upi. Please share the transaction receipt here once completed.'
+          }
+        ]);
+      }
     }
 
     const snippets = await Snippet.find({
@@ -3573,7 +3616,16 @@ app.get('/r/:shortCode', publicEndpointLimiter, async (req, res) => {
       { $inc: { clickCount: 1 }, $push: { clickedAtList: now }, $set: { lastClickedAt: now } },
       { new: true }
     ).setOptions({ controlPlaneBypass: true } as any);
-    if (!link || !isSafeExternalWebhookUrl(link.targetUrl)) {
+    let isSafeTarget = false;
+    if (link && isSafeExternalWebhookUrl(link.targetUrl)) {
+      try {
+        assertSafeOutboundUrlSyntax(link.targetUrl, { allowHttp: true });
+        isSafeTarget = true;
+      } catch {
+        isSafeTarget = false;
+      }
+    }
+    if (!link || !isSafeTarget) {
       return res.status(404).json({ error: 'Short link not found or unsafe target.' });
     }
 

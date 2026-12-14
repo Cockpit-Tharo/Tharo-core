@@ -96,11 +96,19 @@ export interface ToolPrepareResult {
   clarification?: PipoClarificationPayload;
 }
 
+export interface ToolUndoSubOp {
+  operation: 'DELETE' | 'RESTORE';
+  modelName: string;
+  documentId: string;
+  beforeSnapshot?: Record<string, any> | null;
+}
+
 export interface ToolUndoDescriptor {
   operation: 'DELETE' | 'RESTORE' | 'NONE';
   modelName?: string;
   documentId?: string;
   beforeSnapshot?: Record<string, any> | null;
+  extraOps?: ToolUndoSubOp[];
 }
 
 export interface ToolExecuteResult {

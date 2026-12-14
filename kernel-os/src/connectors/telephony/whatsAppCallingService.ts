@@ -1,4 +1,4 @@
-import axios from 'axios';
+import { safeAxiosRequest } from '../../core/security/safeHttpClient';
 
 const GRAPH_URL = 'https://graph.facebook.com/v22.0';
 
@@ -50,15 +50,20 @@ export function parseWhatsAppCallWebhook(entry: any): IWhatsAppCallEvent | null 
 export async function fetchMetaCallTranscript(mediaId: string, accessToken: string): Promise<string> {
   try {
     // 1. Retrieve Media URL
-    const mediaMetaRes = await axios.get(`${GRAPH_URL}/${mediaId}`, {
-      headers: { Authorization: `Bearer ${accessToken}` }
+    const mediaMetaRes = await safeAxiosRequest(`${GRAPH_URL}/${encodeURIComponent(mediaId)}`, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${accessToken}` },
+      timeout: 10000,
     });
     const downloadUrl = mediaMetaRes.data?.url;
     if (!downloadUrl) return '';
 
     // 2. Fetch the transcript JSON
-    const transcriptRes = await axios.get(downloadUrl, {
-      headers: { Authorization: `Bearer ${accessToken}` }
+    const transcriptRes = await safeAxiosRequest(downloadUrl, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${accessToken}` },
+      timeout: 15000,
+      maxResponseBytes: 10 * 1024 * 1024,
     });
 
     if (typeof transcriptRes.data === 'string') {

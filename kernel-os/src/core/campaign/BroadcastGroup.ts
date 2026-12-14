@@ -3,7 +3,7 @@ import { tenantQueryPlugin } from '../auth/tenantQueryPlugin';
 
 export type BroadcastGroupType = 'static' | 'dynamic';
 export type DynamicRuleMatch = 'all' | 'any';
-export type DynamicRuleOperator = 'equals' | 'contains' | 'in' | 'exists';
+export type DynamicRuleOperator = 'equals' | 'not_equals' | 'contains' | 'in' | 'exists' | 'gt' | 'lt';
 
 export interface IDynamicRuleCondition {
   field: string;
@@ -33,7 +33,7 @@ const DynamicRuleConditionSchema = new Schema<IDynamicRuleCondition>(
     field: { type: String, required: true, trim: true },
     operator: {
       type: String,
-      enum: ['equals', 'contains', 'in', 'exists'],
+      enum: ['equals', 'not_equals', 'contains', 'in', 'exists', 'gt', 'lt'],
       required: true,
     },
     value: { type: Schema.Types.Mixed },

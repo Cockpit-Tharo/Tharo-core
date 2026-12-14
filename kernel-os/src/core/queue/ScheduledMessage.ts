@@ -25,6 +25,9 @@ export interface IScheduledMessage extends Document {
     templateName?: string;
     templateLanguage?: string;
     components?: any[];
+    headerParams?: any[];
+    buttonParams?: any[];
+    forceTemplate?: boolean;
     customText?: string;
     mediaUrl?: string;
     interactive?: any;

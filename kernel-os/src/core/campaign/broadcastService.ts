@@ -15,6 +15,13 @@ import {
   removeBullMqJobsByScheduledIds,
 } from '../queue/bullmqQueues';
 import { resolveTierLimit } from '../resilience/circuitBreaker';
+import {
+  buildVisibilityFilterForUser,
+  canUserViewCustomer,
+  isAdminRole,
+  resolvePodUserIds,
+} from '../messaging/leadRoutingService';
+import { assertSafeOutboundUrlSyntax } from '../security/safeHttpClient';
 import DentalAppointment from '../../models/dental/DentalAppointment';
 import DentalInvoice from '../../models/dental/DentalInvoice';
 import SalonClient from '../../models/salon/SalonClient';
@@ -241,38 +248,65 @@ function buildCampaignFilter(campaignId: string, tenantId?: string): Record<stri
 export async function previewCsvAudience(
   tenantId: string,
   csvRecipients: ICsvRecipient[],
-  filters: Pick<IBroadcastCampaign['segmentFilters'], 'excludeOptedOut'>
+  _filters: Pick<IBroadcastCampaign['segmentFilters'], 'excludeOptedOut'>,
+  caller?: BroadcastGroupCaller
 ): Promise<{ recipients: Array<{ phone: string; name: string }>; optOutCount: number }> {
   const deduped = dedupeCsvRecipients(csvRecipients);
   if (deduped.length === 0) {
     return { recipients: [], optOutCount: 0 };
   }
 
-  if (filters.excludeOptedOut === false) {
-    return { recipients: deduped, optOutCount: 0 };
-  }
-
+  const tenantObjId = new mongoose.Types.ObjectId(tenantId);
   const candidatePhones = Array.from(
     new Set(deduped.flatMap(r => [r.phone, r.phone.replace(/^\+/, '')]))
   );
-  const optedOutDocs = await Customer.find({
-    tenantId: new mongoose.Types.ObjectId(tenantId),
+  const existingDocs = await Customer.find({
+    tenantId: tenantObjId,
     phone: { $in: candidatePhones },
-    optOut: true,
     isDeleted: { $ne: true }
   })
-    .select('phone')
+    .select('phone optOut assignedTo collaborators lastChannelPhoneNumberId')
     .lean();
 
-  const optedOutPhones = new Set<string>(
-    optedOutDocs.map(d => normalizeBroadcastPhone(d.phone)).filter(Boolean)
-  );
+  let scopeUser: any = null;
+  let scopeTenant: any = null;
+  let podUserIds: mongoose.Types.ObjectId[] = [];
+  const checkAgentScope = Boolean(caller?.userId && !isAdminRole(caller?.role));
+  if (checkAgentScope) {
+    [scopeUser, scopeTenant] = await Promise.all([
+      User.findById(caller!.userId).select('_id role assignedChannelId chatVisibilityOverride tenantId').lean(),
+      Tenant.findById(tenantId).select('channels settings').lean(),
+    ]);
+    if (scopeUser && !isAdminRole(scopeUser.role)) {
+      podUserIds = await resolvePodUserIds(scopeUser as any, tenantId);
+    }
+  }
+
+  const optedOutPhones = new Set<string>();
+  const hiddenPhones = new Set<string>();
+  for (const d of existingDocs) {
+    const norm = normalizeBroadcastPhone(d.phone);
+    if (!norm) continue;
+    if (d.optOut) {
+      optedOutPhones.add(norm);
+    } else if (
+      checkAgentScope &&
+      scopeUser &&
+      !isAdminRole(scopeUser.role) &&
+      !canUserViewCustomer({ user: scopeUser, tenant: scopeTenant, customer: d as any, podUserIds })
+    ) {
+      hiddenPhones.add(norm);
+    }
+  }
 
   const eligible: Array<{ phone: string; name: string }> = [];
   let optOutCount = 0;
   for (const r of deduped) {
     if (optedOutPhones.has(r.phone)) {
       optOutCount++;
+      continue;
+    }
+    if (hiddenPhones.has(r.phone)) {
       continue;
     }
     eligible.push(r);
@@ -287,8 +321,9 @@ export async function previewCsvAudience(
 async function resolveAndUpsertCsvAudience(
   tenantId: string,
   csvRecipients: ICsvRecipient[],
-  filters: Pick<IBroadcastCampaign['segmentFilters'], 'excludeOptedOut'>,
-  vertical?: CampaignVertical
+  _filters: Pick<IBroadcastCampaign['segmentFilters'], 'excludeOptedOut'>,
+  vertical?: CampaignVertical,
+  caller?: BroadcastGroupCaller
 ): Promise<{
   audience: {
     customerId: string;
@@ -309,6 +344,24 @@ async function resolveAndUpsertCsvAudience(
   const candidatePhones = Array.from(
     new Set(deduped.flatMap(r => [r.phone, r.phone.replace(/^\+/, '')]))
   );
+
+  let scopeUser: any = null;
+  let scopeTenant: any = null;
+  let podUserIds: mongoose.Types.ObjectId[] = [];
+  const checkAgentScope = Boolean(caller?.userId && !isAdminRole(caller?.role));
+  if (checkAgentScope) {
+    [scopeUser, scopeTenant] = await Promise.all([
+      User.findById(caller!.userId).select('_id role assignedChannelId chatVisibilityOverride tenantId').lean(),
+      Tenant.findById(tenantId).select('channels settings').lean(),
+    ]);
+    if (scopeUser && !isAdminRole(scopeUser.role)) {
+      podUserIds = await resolvePodUserIds(scopeUser as any, tenantId);
+    }
+  }
+  const callerAssignedObjectId =
+    checkAgentScope && caller?.userId && mongoose.Types.ObjectId.isValid(caller.userId)
+      ? new mongoose.Types.ObjectId(caller.userId)
+      : undefined;
 
   const existingDocs = await Customer.find({
     tenantId: tenantObjId,
@@ -340,8 +393,17 @@ async function resolveAndUpsertCsvAudience(
   for (const row of deduped) {
     const existing = existingByNormPhone.get(row.phone);
     if (existing) {
-      if (filters.excludeOptedOut !== false && existing.optOut && !existing.isDeleted) {
+      if (existing.optOut && !existing.isDeleted) {
         optOutCount++;
+        continue;
+      }
+      if (
+        !existing.isDeleted &&
+        checkAgentScope &&
+        scopeUser &&
+        !isAdminRole(scopeUser.role) &&
+        !canUserViewCustomer({ user: scopeUser, tenant: scopeTenant, customer: existing as any, podUserIds })
+      ) {
         continue;
       }
 
@@ -435,6 +497,7 @@ async function resolveAndUpsertCsvAudience(
               chatStatus: 'open',
               leadStage: 'new_lead',
               lastInteraction: now,
+              ...(callerAssignedObjectId ? { assignedTo: callerAssignedObjectId } : {}),
               ...(Object.keys(insertCustomFields).length > 0 ? { customFields: insertCustomFields } : {}),
             },
           },
@@ -756,6 +819,14 @@ async function buildDomainContextClauses(
     'dentalTreatments',
     'salonServices',
     'membershipExpiring',
+    'salonMinLtv',
+    'minLtv',
+    'salonMinVisits',
+    'minVisits',
+    'salonTier',
+    'loyaltyTiers',
+    'salonLastVisitBeforeDays',
+    'salonLastVisitAfterDays',
     'propertyTags',
     'budgetTier',
   ]);
@@ -922,6 +993,7 @@ async function buildDomainContextClauses(
       const [appts, clients] = await Promise.all([
         SalonAppointment.find({
           tenantId: tenantStr,
+          status: { $nin: ['cancelled', 'no_show'] },
           $or: [{ serviceName: { $in: regexes } }, { serviceCategory: { $in: regexes } }],
         })
           .select('clientPhone')
@@ -988,6 +1060,176 @@ async function buildDomainContextClauses(
     ];
     if (matchedPhones.length > 0) memberOr.push({ phone: { $in: matchedPhones } });
     clauses.push({ $or: memberOr });
+  }
+
+  // 5b. Salon: Minimum LTV / Total Spent
+  const rawMinLtv = rawFilters.salonMinLtv ?? rawFilters.minLtv;
+  const minLtv =
+    rawMinLtv !== undefined && rawMinLtv !== null && String(rawMinLtv).trim() !== ''
+      ? Number(rawMinLtv)
+      : NaN;
+  if (Number.isFinite(minLtv) && minLtv >= 0) {
+    const matchedPhoneRaw: string[] = [];
+    try {
+      const highValueClients = await SalonClient.find({
+        tenantId: tenantStr,
+        totalSpent: { $gte: minLtv },
+      })
+        .select('phone')
+        .lean();
+      for (const c of highValueClients) {
+        if (c.phone) matchedPhoneRaw.push(c.phone);
+      }
+    } catch {
+      // Non-fatal
+    }
+    const matchedPhones = expandPhoneVariants(matchedPhoneRaw);
+    const ltvOr: Record<string, any>[] = [
+      { 'customFields.salonLtv': { $gte: minLtv } },
+      { 'customFields.totalSpent': { $gte: minLtv } },
+      { 'customFields.ltv': { $gte: minLtv } },
+    ];
+    if (matchedPhones.length > 0) ltvOr.push({ phone: { $in: matchedPhones } });
+    clauses.push({ $or: ltvOr });
+  }
+
+  // 5c. Salon: Minimum Visit Count (excluding cancelled/no-show via SalonClient rollup & non-cancelled appointments)
+  const rawMinVisits = rawFilters.salonMinVisits ?? rawFilters.minVisits;
+  const minVisits =
+    rawMinVisits !== undefined && rawMinVisits !== null && String(rawMinVisits).trim() !== ''
+      ? Number(rawMinVisits)
+      : NaN;
+  if (Number.isFinite(minVisits) && minVisits >= 0) {
+    const matchedPhoneRaw: string[] = [];
+    try {
+      const visitClients = await SalonClient.find({
+        tenantId: tenantStr,
+        totalVisits: { $gte: minVisits },
+      })
+        .select('phone')
+        .lean();
+      for (const c of visitClients) {
+        if (c.phone) matchedPhoneRaw.push(c.phone);
+      }
+      if (minVisits > 0) {
+        const apptCounts = await SalonAppointment.aggregate([
+          {
+            $match: {
+              tenantId: tenantStr,
+              status: { $nin: ['cancelled', 'no_show'] },
+              clientPhone: { $exists: true, $nin: [null, ''] },
+            },
+          },
+          { $group: { _id: '$clientPhone', count: { $sum: 1 } } },
+          { $match: { count: { $gte: minVisits } } },
+        ]);
+        for (const row of apptCounts) {
+          if (row._id) matchedPhoneRaw.push(String(row._id));
+        }
+      }
+    } catch {
+      // Non-fatal
+    }
+    const matchedPhones = expandPhoneVariants(matchedPhoneRaw);
+    const visitOr: Record<string, any>[] = [
+      { 'customFields.salonVisits': { $gte: minVisits } },
+      { 'customFields.totalVisits': { $gte: minVisits } },
+      { 'customFields.visitCount': { $gte: minVisits } },
+    ];
+    if (matchedPhones.length > 0) visitOr.push({ phone: { $in: matchedPhones } });
+    clauses.push({ $or: visitOr });
+  }
+
+  // 5d. Salon: Loyalty Tier
+  const rawTiers = rawFilters.salonTier ?? rawFilters.loyaltyTiers;
+  const tierList = Array.isArray(rawTiers)
+    ? rawTiers.map((t: any) => String(t || '').trim()).filter(Boolean)
+    : typeof rawTiers === 'string' && rawTiers.trim()
+      ? rawTiers.split(',').map((t) => t.trim()).filter(Boolean)
+      : [];
+  if (tierList.length > 0) {
+    const tierRegexes = tierList.map((t) => new RegExp(`^${escapeSegmentRegex(t)}$`, 'i'));
+    const matchedPhoneRaw: string[] = [];
+    try {
+      const tierClients = await SalonClient.find({
+        tenantId: tenantStr,
+        $or: [{ membershipTier: { $in: tierRegexes } }, { segment: { $in: tierRegexes } }],
+      })
+        .select('phone')
+        .lean();
+      for (const c of tierClients) {
+        if (c.phone) matchedPhoneRaw.push(c.phone);
+      }
+    } catch {
+      // Non-fatal
+    }
+    const matchedPhones = expandPhoneVariants(matchedPhoneRaw);
+    const tierOr: Record<string, any>[] = [
+      { 'customFields.loyaltyTier': { $in: tierRegexes } },
+      { 'customFields.salonTier': { $in: tierRegexes } },
+      { tags: { $in: tierRegexes } },
+    ];
+    if (matchedPhones.length > 0) tierOr.push({ phone: { $in: matchedPhones } });
+    clauses.push({ $or: tierOr });
+  }
+
+  // 5e. Salon: Last Visit Before / After N Days (excluding cancelled/no-show appointments)
+  const rawLastBefore = rawFilters.salonLastVisitBeforeDays;
+  const rawLastAfter = rawFilters.salonLastVisitAfterDays;
+  const lastBeforeDays =
+    rawLastBefore !== undefined && rawLastBefore !== null && String(rawLastBefore).trim() !== ''
+      ? Number(rawLastBefore)
+      : NaN;
+  const lastAfterDays =
+    rawLastAfter !== undefined && rawLastAfter !== null && String(rawLastAfter).trim() !== ''
+      ? Number(rawLastAfter)
+      : NaN;
+  if ((Number.isFinite(lastBeforeDays) && lastBeforeDays > 0) || (Number.isFinite(lastAfterDays) && lastAfterDays > 0)) {
+    const beforeCutoff = Number.isFinite(lastBeforeDays) && lastBeforeDays > 0
+      ? new Date(Date.now() - lastBeforeDays * 86400000)
+      : null;
+    const afterCutoff = Number.isFinite(lastAfterDays) && lastAfterDays > 0
+      ? new Date(Date.now() - lastAfterDays * 86400000)
+      : null;
+    const dateFilter: Record<string, Date> = {};
+    if (beforeCutoff) dateFilter.$lte = beforeCutoff;
+    if (afterCutoff) dateFilter.$gte = afterCutoff;
+
+    const matchedPhoneRaw: string[] = [];
+    try {
+      const clientQuery: Record<string, any> = {
+        tenantId: tenantStr,
+        lastVisit: dateFilter,
+      };
+      const [clientsByDate, apptLatest] = await Promise.all([
+        SalonClient.find(clientQuery).select('phone').lean(),
+        SalonAppointment.aggregate([
+          {
+            $match: {
+              tenantId: tenantStr,
+              status: { $nin: ['cancelled', 'no_show'] },
+              clientPhone: { $exists: true, $nin: [null, ''] },
+            },
+          },
+          { $group: { _id: '$clientPhone', lastVisit: { $max: '$startTime' } } },
+          { $match: { lastVisit: dateFilter } },
+        ]),
+      ]);
+      for (const c of clientsByDate) {
+        if (c.phone) matchedPhoneRaw.push(c.phone);
+      }
+      for (const row of apptLatest) {
+        if (row._id) matchedPhoneRaw.push(String(row._id));
+      }
+    } catch {
+      // Non-fatal
+    }
+    const matchedPhones = expandPhoneVariants(matchedPhoneRaw);
+    const lastVisitOr: Record<string, any>[] = [
+      { 'customFields.lastVisitDate': dateFilter },
+    ];
+    if (matchedPhones.length > 0) lastVisitOr.push({ phone: { $in: matchedPhones } });
+    clauses.push({ $or: lastVisitOr });
   }
 
   // 6. Real Estate / Broker OS: Property Tags
@@ -1105,26 +1347,48 @@ async function buildDomainContextClauses(
   return clauses;
 }
 
+async function resolveCallerVisibilityClause(
+  tenantId: string,
+  caller?: BroadcastGroupCaller
+): Promise<Record<string, any>> {
+  if (!caller || !caller.userId || isAdminRole(caller.role)) {
+    return {};
+  }
+  const [scopeUser, scopeTenant] = await Promise.all([
+    User.findById(caller.userId)
+      .select('_id role assignedChannelId chatVisibilityOverride tenantId')
+      .lean(),
+    Tenant.findById(tenantId).select('channels settings').lean(),
+  ]);
+  if (!scopeUser || isAdminRole(scopeUser.role)) {
+    return {};
+  }
+  const podUserIds = await resolvePodUserIds(scopeUser as any, tenantId);
+  return buildVisibilityFilterForUser({
+    user: scopeUser as any,
+    tenant: scopeTenant as any,
+    podUserIds,
+  });
+}
+
 /**
  * Step 1: Resolve customer audience for the campaign using segment filters, BroadcastGroup, and/or domainContext filters.
- * Returns array of customer IDs matching the filters for a specific tenant.
+ * Returns MongoDB query matching the filters for a specific tenant.
  */
 export async function buildAudienceQuery(
   tenantId: string,
   filters: IBroadcastCampaign['segmentFilters'],
   broadcastGroupIdOverride?: string,
-  domainContext?: ICreateCampaignOptions['domainContext']
+  domainContext?: ICreateCampaignOptions['domainContext'],
+  caller?: BroadcastGroupCaller
 ): Promise<Record<string, any> | null> {
   const tenantObjId = new mongoose.Types.ObjectId(tenantId);
   const query: any = {
     tenantId: tenantObjId,
-    isDeleted: { $ne: true }
+    isDeleted: { $ne: true },
+    optOut: { $ne: true },
   };
   const andClauses: any[] = [];
-
-  if (filters?.excludeOptedOut !== false) {
-    query.optOut = { $ne: true };
-  }
 
   const effectiveGroupId = String(broadcastGroupIdOverride || filters?.broadcastGroupId || '').trim();
   if (effectiveGroupId) {
@@ -1200,6 +1464,11 @@ export async function buildAudienceQuery(
     }
   }
 
+  const visibilityClause = await resolveCallerVisibilityClause(tenantId, caller);
+  if (visibilityClause && Object.keys(visibilityClause).length > 0) {
+    andClauses.push(visibilityClause);
+  }
+
   if (andClauses.length > 0) {
     query.$and = andClauses;
   }
@@ -1210,7 +1479,8 @@ export async function resolveAudience(
   tenantId: string,
   filters: IBroadcastCampaign['segmentFilters'],
   broadcastGroupIdOverride?: string,
-  domainContext?: ICreateCampaignOptions['domainContext']
+  domainContext?: ICreateCampaignOptions['domainContext'],
+  caller?: BroadcastGroupCaller
 ): Promise<{
   customerId: string;
   phone: string;
@@ -1219,7 +1489,7 @@ export async function resolveAudience(
   lastChannelPhoneNumberId?: string;
   customFields?: Record<string, any>;
 }[]> {
-  const query = await buildAudienceQuery(tenantId, filters, broadcastGroupIdOverride, domainContext);
+  const query = await buildAudienceQuery(tenantId, filters, broadcastGroupIdOverride, domainContext, caller);
   if (!query) return [];
 
   const out: {
@@ -1292,6 +1562,15 @@ export async function createCampaign(options: ICreateCampaignOptions): Promise<I
   }
 
   const resolvedVertical = options.vertical || normalizeCampaignVertical(options.domainContext?.industry);
+  const trimmedMediaHeader = options.mediaHeaderUrl?.trim();
+  if (trimmedMediaHeader) {
+    assertSafeOutboundUrlSyntax(trimmedMediaHeader, {
+      allowHttp: process.env.NODE_ENV !== 'production',
+    });
+  }
+  const callerScope: BroadcastGroupCaller | undefined = options.createdBy
+    ? { userId: options.createdBy, role: options.creatorRole }
+    : undefined;
   const hasCsvRecipients = Array.isArray(options.csvRecipients) && options.csvRecipients.length > 0;
   const resolvedGroupId = String(
     options.broadcastGroupId || options.segmentFilters?.broadcastGroupId || ''
@@ -1312,17 +1591,19 @@ export async function createCampaign(options: ICreateCampaignOptions): Promise<I
     const csvResult = await resolveAndUpsertCsvAudience(
       options.tenantId,
       options.csvRecipients!,
-      options.segmentFilters,
-      resolvedVertical
+      { excludeOptedOut: true },
+      resolvedVertical,
+      callerScope
     );
     audience = csvResult.audience;
     optOutCount = csvResult.optOutCount;
   } else {
     audience = await resolveAudience(
       options.tenantId,
-      options.segmentFilters,
+      { ...(options.segmentFilters || {}), excludeOptedOut: true },
       resolvedGroupId || undefined,
-      options.domainContext
+      options.domainContext,
+      callerScope
     );
   }
 
@@ -1446,11 +1727,19 @@ export async function approveCampaign(
   }
 
   const resolvedTenantId = campaign.tenantId.toString();
+  let creatorScope: BroadcastGroupCaller | undefined;
+  if (campaign.createdBy) {
+    const creator = await User.findById(campaign.createdBy).select('_id role').lean();
+    if (creator && !isAdminRole(creator.role)) {
+      creatorScope = { userId: String(creator._id), role: creator.role };
+    }
+  }
   const audience = await resolveAudience(
     resolvedTenantId,
-    campaign.segmentFilters,
+    { ...(campaign.segmentFilters || {}), excludeOptedOut: true },
     campaign.broadcastGroupId?.toString(),
-    campaign.domainContext
+    campaign.domainContext,
+    creatorScope
   );
 
   if (audience.length === 0) {
@@ -1828,17 +2117,28 @@ export async function cancelCampaign(campaignId: string, tenantId?: string): Pro
     throw new Error(`Cannot cancel a campaign in "${campaign.status}" status.`);
   }
 
-  const pendingJobs = isBullMqActive()
-    ? await ScheduledMessage.find({ tenantId: campaign.tenantId, campaignId, status: 'pending' }).select('_id').limit(5000).lean()
-    : [];
+  const useBullMq = isBullMqActive();
+  const scheduledIdsToRemove: string[] = [];
+  if (useBullMq) {
+    const cursor = ScheduledMessage.find({ tenantId: campaign.tenantId, campaignId, status: 'pending' })
+      .select('_id')
+      .lean()
+      .cursor({ batchSize: 500 });
+    for await (const job of cursor) {
+      scheduledIdsToRemove.push(String(job._id));
+      if (scheduledIdsToRemove.length >= 500) {
+        await removeBullMqJobsByScheduledIds(scheduledIdsToRemove.splice(0, 500)).catch(() => {});
+      }
+    }
+  }
 
   await ScheduledMessage.updateMany(
     { tenantId: campaign.tenantId, campaignId, status: 'pending' },
     { $set: { status: 'cancelled', executedAt: new Date() } }
   );
 
-  if (pendingJobs.length > 0) {
-    await removeBullMqJobsByScheduledIds(pendingJobs.map((j) => String(j._id))).catch(() => {});
+  if (scheduledIdsToRemove.length > 0) {
+    await removeBullMqJobsByScheduledIds(scheduledIdsToRemove).catch(() => {});
   }
 
   campaign.status = 'cancelled';
@@ -1861,12 +2161,19 @@ export async function pauseCampaign(campaignId: string, tenantId?: string): Prom
   await campaign.save();
 
   if (isBullMqActive()) {
-    const pendingJobs = await ScheduledMessage.find({ tenantId: campaign.tenantId, campaignId, status: 'pending' })
+    const cursor = ScheduledMessage.find({ tenantId: campaign.tenantId, campaignId, status: 'pending' })
       .select('_id')
-      .limit(5000)
-      .lean();
-    if (pendingJobs.length > 0) {
-      await removeBullMqJobsByScheduledIds(pendingJobs.map((j) => String(j._id))).catch(() => {});
+      .lean()
+      .cursor({ batchSize: 500 });
+    const batch: string[] = [];
+    for await (const job of cursor) {
+      batch.push(String(job._id));
+      if (batch.length >= 500) {
+        await removeBullMqJobsByScheduledIds(batch.splice(0, 500)).catch(() => {});
+      }
+    }
+    if (batch.length > 0) {
+      await removeBullMqJobsByScheduledIds(batch).catch(() => {});
     }
   }
 }
@@ -2333,7 +2640,7 @@ function normalizeDynamicRulesInput(rawRules: any): {
 } {
   const match = rawRules?.match === 'any' ? 'any' : 'all';
   const rawConditions = Array.isArray(rawRules?.conditions) ? rawRules.conditions : [];
-  const allowedOps = new Set(['equals', 'contains', 'in', 'exists']);
+  const allowedOps = new Set(['equals', 'not_equals', 'contains', 'in', 'exists', 'gt', 'lt']);
   const conditions: IDynamicRuleCondition[] = rawConditions
     .filter((c: any) => c && typeof c.field === 'string' && c.field.trim())
     .map((c: any) => ({

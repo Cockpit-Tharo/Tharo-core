@@ -9,7 +9,7 @@ import User from '../auth/User';
 import Membership from '../auth/Membership';
 import Tenant from '../tenant/Tenant';
 import { applyCustomerPrivacyMask } from '../messaging/leadRoutingService';
-import { getRedisClient } from '../resilience/redisClient';
+import { getRedisClient, isRedisAvailable } from '../resilience/redisClient';
 
 export interface TenantRealtimePayload {
   eventName: string;
@@ -361,7 +361,7 @@ export function terminateUserTenantStreams(tenantId: string, userId: string): nu
     }
     activeUserStreams.delete(key);
   }
-  const client = getRedisClient();
+  const client = isRedisAvailable() ? getRedisClient() : null;
   if (client) {
     void client
       .publish(
@@ -399,7 +399,7 @@ function teardownPubSubSubscriber(): void {
 }
 
 function ensureRedisPubSubSubscriber(): void {
-  if (pubSubInitialized) return;
+  if (pubSubInitialized || !isRedisAvailable()) return;
   const baseClient = getRedisClient();
   if (!baseClient) return;
 
@@ -446,7 +446,7 @@ export function emitTenantEvent(tenantId: string, eventName: string, data: any):
     timestamp: new Date().toISOString()
   };
 
-  const publisher = getRedisClient();
+  const publisher = isRedisAvailable() ? getRedisClient() : null;
   if (publisher) {
     ensureRedisPubSubSubscriber();
     if (pubSubSubscriber && pubSubSubscriber.status === 'ready') {
@@ -488,7 +488,7 @@ function sweepExpiredSseTickets(now: number): void {
 }
 
 async function storeSseTicket(ticket: string, record: ISseTicketRecord): Promise<void> {
-  const client = getRedisClient();
+  const client = isRedisAvailable() ? getRedisClient() : null;
   if (client) {
     try {
       await client.set(`${SSE_TICKET_PREFIX}${ticket}`, JSON.stringify(record), 'EX', SSE_TICKET_TTL_SECONDS);
@@ -505,7 +505,7 @@ async function storeSseTicket(ticket: string, record: ISseTicketRecord): Promise
 }
 
 async function consumeSseTicket(ticket: string): Promise<ISseTicketRecord | null> {
-  const client = getRedisClient();
+  const client = isRedisAvailable() ? getRedisClient() : null;
   if (client) {
     try {
       const raw = (await client.eval(CONSUME_TICKET_LUA, 1, `${SSE_TICKET_PREFIX}${ticket}`)) as string | null;

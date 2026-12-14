@@ -177,16 +177,17 @@ router.post('/capi/event', requireAuth, enforceTenantScope, rejectViewerMutation
       }
     }
 
+    const isAdminCaller = req.user?.role === 'TENANT_ADMIN' || req.user?.role === 'SUPER_ADMIN';
     const resolvedPixelId =
-      (typeof pixelId === 'string' && pixelId.trim()) ||
+      (isAdminCaller && typeof pixelId === 'string' && pixelId.trim()) ||
       tenantMeta?.pixelId ||
       process.env.META_PIXEL_ID;
     const resolvedAccessToken =
-      (typeof accessToken === 'string' && accessToken.trim()) ||
+      (isAdminCaller && typeof accessToken === 'string' && accessToken.trim()) ||
       decryptSecret(tenantMeta?.accessToken) ||
       process.env.META_SYSTEM_USER_TOKEN;
     const resolvedTestEventCode =
-      (typeof testEventCode === 'string' && testEventCode.trim()) ||
+      (isAdminCaller && typeof testEventCode === 'string' && testEventCode.trim()) ||
       tenantMeta?.testEventCode ||
       undefined;
 
@@ -230,7 +231,7 @@ router.post('/capi/event', requireAuth, enforceTenantScope, rejectViewerMutation
  * GET /api/meta-ads/config
  * Returns current Meta Ads / CAPI integration status
  */
-router.get('/config', requireAuth, enforceTenantScope, async (req: Request, res: Response) => {
+router.get('/config', requireAuth, enforceTenantScope, requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req: Request, res: Response) => {
   try {
     const tenantId = req.user!.tenantId;
     const tenant = tenantId ? await Tenant.findById(tenantId).lean() : null;
@@ -250,6 +251,8 @@ router.get('/config', requireAuth, enforceTenantScope, async (req: Request, res:
       pixelId: rawPixelId ? `${rawPixelId.slice(0, 4)}••••${rawPixelId.slice(-4)}` : '',
       rawPixelId: metaConfig?.pixelId || '',
       testEventCode: metaConfig?.testEventCode || '',
+      pageId: metaConfig?.pageId || '',
+      adAccountId: metaConfig?.adAccountId || '',
       hasAccessToken,
       webhookUrl: `${publicBackendUrl}/api/meta-ads/webhook`,
       verifyToken: getMetaVerifyToken()
@@ -273,7 +276,7 @@ router.put(
       const tenantId = req.user!.tenantId;
       if (!tenantId) return res.status(400).json({ error: 'Tenant context required.' });
 
-      const { pixelId, accessToken, testEventCode, enabled } = req.body;
+      const { pixelId, accessToken, testEventCode, pageId, adAccountId, enabled } = req.body;
       const tenant = await Tenant.findById(tenantId);
       if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
 
@@ -290,13 +293,17 @@ router.put(
           : prev.accessToken;
       const nextTestEventCode =
         testEventCode !== undefined ? String(testEventCode).trim() : prev.testEventCode;
+      const nextPageId = pageId !== undefined ? String(pageId).trim() : prev.pageId;
+      const nextAdAccountId = adAccountId !== undefined ? String(adAccountId).trim() : prev.adAccountId;
 
       tenant.integrations.metaAds = {
         enabled:
           enabled !== undefined ? Boolean(enabled) : Boolean(nextPixelId && nextAccessToken),
         pixelId: nextPixelId,
         accessToken: nextAccessToken,
-        testEventCode: nextTestEventCode
+        testEventCode: nextTestEventCode,
+        pageId: nextPageId,
+        adAccountId: nextAdAccountId
       };
 
       await tenant.save();
@@ -304,7 +311,9 @@ router.put(
 
       return res.json({
         success: true,
-        message: 'Meta Ads & Conversions API credentials saved successfully.'
+        message: 'Meta Ads & Conversions API credentials saved successfully.',
+        pageId: nextPageId || '',
+        adAccountId: nextAdAccountId || ''
       });
     } catch (err: any) {
       return res.status(500).json({ error: err.message });

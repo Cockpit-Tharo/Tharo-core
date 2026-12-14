@@ -13,7 +13,9 @@ import {
 import { depleteProductBatches, getResolvedInventorySettings, round2 } from './salonInventoryAccounting';
 import { reconcileSalonPayrollForMonth } from './salonStaffPayrollEngine';
 import { invalidateSalonReportCache } from './salonReportService';
-import { syncSalonClientToCustomer } from './salonCustomerSyncService';
+import { syncSalonClientToCustomer, findCustomerByPhoneOrIdForSalon } from './salonCustomerSyncService';
+import { triggerWorkflowsForEvent } from '../automation/workflowEngine';
+import { resolveMongoTenantId } from './salonHelpers';
 
 const escapeRegex = (val: string) => val.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -288,6 +290,22 @@ export async function settleSalonInvoiceSideEffects(params: {
 
         await client.save();
         await syncSalonClientToCustomer(client, { branchId: effectiveBranch }).catch(() => null);
+      }
+
+      const { mongoTenantId } = await resolveMongoTenantId(tenantId);
+      if (mongoTenantId) {
+        const custForWf = await findCustomerByPhoneOrIdForSalon(mongoTenantId, {
+          salonClientId: client?._id ? String(client._id) : undefined,
+          phone: normalizedPhone,
+        });
+        if (custForWf) {
+          await triggerWorkflowsForEvent(mongoTenantId, 'payment_received', custForWf, {
+            vertical: 'salon',
+            invoiceId,
+            paymentAmount: totalInvoiceAmt,
+            branchId: effectiveBranch,
+          }).catch(() => {});
+        }
       }
     } catch (clientErr) {
       console.warn('[SalonSettlement] Could not update client CRM/packages after settlement:', clientErr);

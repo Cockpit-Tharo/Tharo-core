@@ -12,6 +12,7 @@ import { broadcastRealtimeEvent } from '../events/pusherService';
 import { getAdapterForVertical } from '../../adapters';
 import RealEstateProject from '../../models/real_estate/RealEstateProject';
 import SalonService from '../../models/salon/SalonService';
+import { buildSalonFilter } from '../salon/salonHelpers';
 import {
   PIPO_CREDIT_COSTS,
   debitPipoCredits,
@@ -92,16 +93,31 @@ function isOutsideBusinessHours(settings?: ITenant['settings']): boolean {
   return currentMin < startMin || currentMin > endMin;
 }
 
-async function buildLiveVerticalCatalogContext(tenant: ITenant): Promise<string> {
+async function buildLiveVerticalCatalogContext(
+  tenant: Pick<ITenant, '_id' | 'vertical' | 'slug'>,
+  branchId?: string
+): Promise<string> {
   const vertical = String(tenant.vertical || '').toLowerCase();
-  const tidStr = tenant._id.toString();
+  const tidStr = tenant._id ? tenant._id.toString() : String((tenant as any).slug || '');
 
   try {
     if (vertical === 'salon') {
-      const services = await SalonService.find({ tenantId: tidStr, isActive: true })
+      const filter = await buildSalonFilter(tidStr, {
+        branchId: branchId || 'main',
+        extra: { isActive: true },
+      });
+      let services = await SalonService.find(filter)
         .select('name category price durationMinutes')
         .limit(10)
         .lean();
+      if (services.length === 0 && branchId && branchId !== 'main') {
+        services = await SalonService.find(
+          await buildSalonFilter(tidStr, { extra: { isActive: true } })
+        )
+          .select('name category price durationMinutes')
+          .limit(10)
+          .lean();
+      }
       if (services.length > 0) {
         return `ACTIVE SERVICES:\n${services
           .map((s: any) => `- ${s.name} (${s.category || 'Studio'}): ₹${s.price}, ${s.durationMinutes || 45} mins`)
@@ -496,7 +512,12 @@ export async function handleAIAutoReply(
         .sort({ createdAt: -1 })
         .limit(contextLimit)
         .lean(),
-      buildLiveVerticalCatalogContext(tenant)
+      buildLiveVerticalCatalogContext(
+        tenant,
+        customer.customFields instanceof Map
+          ? String(customer.customFields.get('branchId') || 'main')
+          : String((customer.customFields as any)?.branchId || 'main')
+      )
     ]);
 
     const formattedHistory = recentMessages.reverse().map((m) => ({
@@ -724,7 +745,7 @@ export async function testPipoAiBrain(params: {
     }
   };
 
-  const catalogContext = await buildLiveVerticalCatalogContext(mergedTenant as ITenant);
+  const catalogContext = await buildLiveVerticalCatalogContext(mergedTenant as ITenant, 'main');
   const { systemPrompt, maxOutputTokens, contextMessageCount } = buildPipoBrainSystemPrompt(
     mergedTenant,
     catalogContext,

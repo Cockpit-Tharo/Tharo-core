@@ -132,6 +132,7 @@ export async function transcribeAudioWithSonioxAsync(
     // 3. Poll until completed or bounded timeout
     const deadline = Date.now() + (options.timeoutMs ?? 45000);
     let audioDurationMs = 0;
+    let completed = false;
 
     while (Date.now() < deadline) {
       const statusRes = await axios.get(`${SONIOX_BASE_URL}/transcriptions/${transcriptionId}`, {
@@ -144,6 +145,7 @@ export async function transcribeAudioWithSonioxAsync(
       }
 
       if (status === 'completed') {
+        completed = true;
         break;
       }
       if (status === 'error' || status === 'failed') {
@@ -151,6 +153,10 @@ export async function transcribeAudioWithSonioxAsync(
       }
 
       await new Promise((resolve) => setTimeout(resolve, 900));
+    }
+
+    if (!completed) {
+      throw new Error('Soniox async transcription timed out before reaching completed status.');
     }
 
     // 4. Fetch structured tokens & transcript text

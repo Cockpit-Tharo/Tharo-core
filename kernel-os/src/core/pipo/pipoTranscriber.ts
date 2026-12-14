@@ -12,7 +12,8 @@ export async function transcribeAudioWithGroq(
 ): Promise<string> {
   const result = await transcribeAudioResilient(audioBuffer, filename, {
     diarize: false,
-    languageHints: ['en', 'hi']
+    languageHints: ['en', 'hi'],
+    vertical,
   });
 
   if (result.text) {

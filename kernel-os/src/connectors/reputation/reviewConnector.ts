@@ -1,7 +1,8 @@
 import { Request, Response } from 'express';
 import Tenant from '../../core/tenant/Tenant';
 import Customer from '../../core/messaging/Customer';
-import Message from '../../core/messaging/Message';
+import SalonSettings from '../../models/salon/SalonSettings';
+import { assertSafeOutboundUrlSyntax } from '../../core/security/safeHttpClient';
 
 export interface IReviewConfig {
   googleReviewUrl: string; // e.g. "https://g.page/r/example/review"
@@ -35,14 +36,35 @@ export async function handleReviewRedirectProxy(req: Request, res: Response) {
       currentFields.set('reviewLinkClicked', true);
       currentFields.set('reviewLinkClickedAt', new Date());
       customer.customFields = currentFields;
+      customer.markModified('customFields');
       await customer.save();
 
       console.log(`[Review Shield] Customer ${customer.phone} clicked review tracking link for Tenant: ${tenant.slug}`);
     }
 
-    // Default fallback to Google Review URL configured for tenant (scheme-validated)
-    const rawTarget = String((tenant as any).googleReviewUrl || '').trim();
-    const targetUrl = /^https?:\/\//i.test(rawTarget) ? rawTarget : 'https://maps.google.com';
+    // Resolve Google Review URL from SalonSettings first, then ecosystemConnectors, then legacy tenant field
+    const salonSettings: any = await SalonSettings.findOne({ tenantId: tenant._id.toString() })
+      .sort({ branchId: 1 })
+      .select('googleProfile.reviewUrl googleProfile.mapsUrl')
+      .lean();
+    const candidates = [
+      salonSettings?.googleProfile?.reviewUrl,
+      salonSettings?.googleProfile?.mapsUrl,
+      (tenant as any).ecosystemConnectors?.googleReviews?.reviewUrl,
+      (tenant as any).googleReviewUrl,
+    ];
+    let targetUrl = 'https://maps.google.com';
+    for (const c of candidates) {
+      const s = String(c || '').trim();
+      if (!s) continue;
+      try {
+        assertSafeOutboundUrlSyntax(s, { allowHttp: process.env.NODE_ENV !== 'production' });
+        targetUrl = s;
+        break;
+      } catch {
+        // Ignore unsafe URL candidates
+      }
+    }
     return res.redirect(302, targetUrl);
   } catch (err: any) {
     console.error('[Review Redirect Error]:', err.message);

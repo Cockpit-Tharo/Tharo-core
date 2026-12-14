@@ -6,6 +6,7 @@ import { SalonFormSubmission } from '../../../../../models/salon/SalonDigitalFor
 import Customer from '../../../../messaging/Customer';
 import { escapeRegex } from '../../../../real_estate/realEstateSecurity';
 import { buildSalonFilter, normalizeSalonBranchId } from '../../../../salon/salonHelpers';
+import { syncSalonClientToCustomer } from '../../../../salon/salonCustomerSyncService';
 import { BrokerToolDefinition } from '../../types';
 import { formatINR, isValidIndianPhoneInput, normalizeIndianPhone } from '../../formatters';
 import { resolveSalonClient } from '../../salonEntityResolver';
@@ -170,25 +171,7 @@ export const salonClientsLoyaltyFormsTools: BrokerToolDefinition[] = [
       });
 
       if (mongoose.Types.ObjectId.isValid(ctx.tenantId)) {
-        try {
-          const existingCustomer = await Customer.findOne({ tenantId: ctx.tenantId, phone });
-          if (!existingCustomer) {
-            await Customer.create({
-              tenantId: new mongoose.Types.ObjectId(ctx.tenantId),
-              phone,
-              name: client.name,
-              chatStatus: 'open',
-              leadStage: segment.toLowerCase(),
-              tags: ['#pipo-ai', '#salon-client'],
-              lastInteraction: new Date(),
-              slaBreached: false,
-              optOut: false,
-              customFields: new Map([['vertical', 'salon'], ['segment', segment]])
-            });
-          }
-        } catch {
-          // Non-blocking messaging mirror
-        }
+        await syncSalonClientToCustomer(client, { branchId }).catch(() => null);
       }
 
       return {
@@ -228,6 +211,21 @@ export const salonClientsLoyaltyFormsTools: BrokerToolDefinition[] = [
     }),
     prepare: async (args, ctx) => {
       const cRes = await resolveSalonClient(ctx.tenantId, ctx.branchId, args.clientQuery);
+      if (cRes.status === 'DEFERRED_REF') {
+        return {
+          resolvedArgs: args,
+          previewFields: [
+            { key: 'clientName', label: 'Client', value: `Linked from previous step (${args.clientQuery})` },
+            ...(args.segment ? [{ key: 'segment', label: 'Segment', value: args.segment }] : []),
+            ...(args.colorFormulaNotes ? [{ key: 'colorFormulaNotes', label: 'Color Formula', value: args.colorFormulaNotes, editable: true }] : []),
+            ...(args.patchTestAlert ? [{ key: 'patchTestAlert', label: 'Patch Test Alert', value: args.patchTestAlert, editable: true }] : []),
+            ...(args.note ? [{ key: 'note', label: 'Note', value: args.note, editable: true }] : [])
+          ],
+          preFlightWarnings: [],
+          title: 'Update Client Profile',
+          deepLinkTab: 'clients'
+        };
+      }
       if (cRes.status === 'AMBIGUOUS') {
         return {
           resolvedArgs: args,
@@ -287,6 +285,7 @@ export const salonClientsLoyaltyFormsTools: BrokerToolDefinition[] = [
         client.generalNotes = client.generalNotes ? `${client.generalNotes}\n• ${args.note}` : args.note;
       }
       await client.save();
+      await syncSalonClientToCustomer(client, { branchId: client.branchId || ctx.branchId }).catch(() => null);
 
       return {
         success: true,
@@ -365,6 +364,19 @@ export const salonClientsLoyaltyFormsTools: BrokerToolDefinition[] = [
     }),
     prepare: async (args, ctx) => {
       const cRes = await resolveSalonClient(ctx.tenantId, ctx.branchId, args.clientQuery);
+      if (cRes.status === 'DEFERRED_REF') {
+        return {
+          resolvedArgs: args,
+          previewFields: [
+            { key: 'clientName', label: 'Client', value: `Linked from previous step (${args.clientQuery})` },
+            { key: 'deltaPoints', label: 'Points Change', value: `${args.deltaPoints > 0 ? '+' : ''}${args.deltaPoints}` },
+            { key: 'balanceAfter', label: 'New Balance', value: 'Calculated after previous step' }
+          ],
+          preFlightWarnings: [],
+          title: 'Adjust Loyalty Points',
+          deepLinkTab: 'loyalty'
+        };
+      }
       if (cRes.status === 'AMBIGUOUS') {
         return {
           resolvedArgs: args,
@@ -439,6 +451,18 @@ export const salonClientsLoyaltyFormsTools: BrokerToolDefinition[] = [
     }),
     prepare: async (args, ctx) => {
       const cRes = await resolveSalonClient(ctx.tenantId, ctx.branchId, args.clientQuery);
+      if (cRes.status === 'DEFERRED_REF') {
+        return {
+          resolvedArgs: args,
+          previewFields: [
+            { key: 'clientName', label: 'Client', value: `Linked from previous step (${args.clientQuery})` },
+            { key: 'membershipTier', label: 'Tier', value: args.membershipTier }
+          ],
+          preFlightWarnings: [],
+          title: `Update Tier -> ${args.membershipTier}`,
+          deepLinkTab: 'loyalty'
+        };
+      }
       if (cRes.status === 'AMBIGUOUS') {
         return {
           resolvedArgs: args,
