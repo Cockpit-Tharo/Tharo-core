@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { MotionConfig } from 'framer-motion';
+import { RoleGuard } from '@/components/auth/RoleGuard';
 import { SalonSelect } from '../shared/SalonSelect';
 import {
   SalonDateFilterSection,
@@ -2805,18 +2806,20 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                         </button>
                       )}
                       {activeInvoice.status === 'paid' && (
-                        <button
-                          type="button"
-                          onClick={(e) =>
-                            setVoidConfirmTarget({
-                              invoice: activeInvoice,
-                              anchorRect: e.currentTarget.getBoundingClientRect(),
-                            })
-                          }
-                          className="text-rose-600 dark:text-rose-400 font-semibold hover:underline cursor-pointer"
-                        >
-                          Void / Mark Refunded
-                        </button>
+                        <RoleGuard allowed={['TENANT_ADMIN', 'SUPER_ADMIN']}>
+                          <button
+                            type="button"
+                            onClick={(e) =>
+                              setVoidConfirmTarget({
+                                invoice: activeInvoice,
+                                anchorRect: e.currentTarget.getBoundingClientRect(),
+                              })
+                            }
+                            className="text-rose-600 dark:text-rose-400 font-semibold hover:underline cursor-pointer"
+                          >
+                            Void / Mark Refunded
+                          </button>
+                        </RoleGuard>
                       )}
                     </div>
                   )}

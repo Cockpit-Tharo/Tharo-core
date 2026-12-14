@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { RoleGuard } from '@/components/auth/RoleGuard';
 import { SalonSelect } from '../shared/SalonSelect';
 import {
   SALON_BENTO_STATUS_SURFACES,
@@ -1716,21 +1717,23 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                   <Edit2 className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400 shrink-0" />
                   <span>Edit Profile</span>
                 </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setIsHeaderMenuOpen(false);
-                    setDeleteConfirmAnchorRect(
-                      headerMenuBtnRef.current?.getBoundingClientRect() ?? null
-                    );
-                    setDeleteConfirmClient(selectedClient);
-                  }}
-                  className="w-full px-2.5 py-2 rounded-xl text-left text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 flex items-center gap-2 transition cursor-pointer"
-                >
-                  <Trash2 className="w-3.5 h-3.5 shrink-0" />
-                  <span>Delete Profile</span>
-                </button>
+                <RoleGuard allowed={['TENANT_ADMIN', 'SUPER_ADMIN']}>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setIsHeaderMenuOpen(false);
+                      setDeleteConfirmAnchorRect(
+                        headerMenuBtnRef.current?.getBoundingClientRect() ?? null
+                      );
+                      setDeleteConfirmClient(selectedClient);
+                    }}
+                    className="w-full px-2.5 py-2 rounded-xl text-left text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 flex items-center gap-2 transition cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                    <span>Delete Profile</span>
+                  </button>
+                </RoleGuard>
               </div>
             </div>,
             document.body
@@ -2475,20 +2478,22 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                                         >
                                           <Edit2 className="w-3.5 h-3.5" />
                                         </button>
-                                        <button
-                                          type="button"
-                                          onClick={(e) => {
-                                            setDeleteConfirmAnchorRect(
-                                              e.currentTarget.getBoundingClientRect()
-                                            );
-                                            setDeleteConfirmClient(client);
-                                          }}
-                                          title="Delete client"
-                                          aria-label={`Delete ${client.name}`}
-                                          className={getSalonTableIconBtnClass('rose')}
-                                        >
-                                          <Trash2 className="w-3.5 h-3.5" />
-                                        </button>
+                                        <RoleGuard allowed={['TENANT_ADMIN', 'SUPER_ADMIN']}>
+                                          <button
+                                            type="button"
+                                            onClick={(e) => {
+                                              setDeleteConfirmAnchorRect(
+                                                e.currentTarget.getBoundingClientRect()
+                                              );
+                                              setDeleteConfirmClient(client);
+                                            }}
+                                            title="Delete client"
+                                            aria-label={`Delete ${client.name}`}
+                                            className={getSalonTableIconBtnClass('rose')}
+                                          >
+                                            <Trash2 className="w-3.5 h-3.5" />
+                                          </button>
+                                        </RoleGuard>
                                       </>
                                     )}
                                   </div>

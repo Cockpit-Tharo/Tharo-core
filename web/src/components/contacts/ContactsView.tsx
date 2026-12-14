@@ -267,8 +267,14 @@ const FILTER_INPUT_CLASS =
 
 const subscribeUserRole = (callback: () => void) => {
   if (typeof window === 'undefined') return () => {};
+  window.addEventListener('tharo:role_verified', callback);
+  window.addEventListener('tharo:auth_changed', callback);
   window.addEventListener('storage', callback);
-  return () => window.removeEventListener('storage', callback);
+  return () => {
+    window.removeEventListener('tharo:role_verified', callback);
+    window.removeEventListener('tharo:auth_changed', callback);
+    window.removeEventListener('storage', callback);
+  };
 };
 
 function subscribeKpiWidgetsPref(callback: () => void): () => void {

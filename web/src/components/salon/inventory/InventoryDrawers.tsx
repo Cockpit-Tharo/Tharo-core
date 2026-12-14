@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useMemo, useRef, useState } from 'react';
+import { RoleGuard } from '@/components/auth/RoleGuard';
 import {
   ArrowLeft,
   Check,
@@ -796,15 +797,17 @@ export const ProductInspectorDrawer: React.FC<ProductInspectorDrawerProps> = ({
                   <span>Sell in POS</span>
                 </button>
               )}
-              <button
-                type="button"
-                onClick={(e) => onDelete(product, e.currentTarget, null)}
-                aria-label="Remove product"
-                className="tahoe-touch-target min-h-[42px] lg:min-h-0 lg:h-9 px-2.5 rounded-xl bg-rose-50/85 hover:bg-rose-100 dark:bg-rose-500/10 dark:hover:bg-rose-500/20 border border-rose-200/70 dark:border-rose-500/25 text-rose-600 dark:text-rose-400 text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition cursor-pointer"
-              >
-                <Trash2 className="w-3.5 h-3.5 shrink-0" />
-                <span>Delete</span>
-              </button>
+              <RoleGuard allowed={['TENANT_ADMIN', 'SUPER_ADMIN']}>
+                <button
+                  type="button"
+                  onClick={(e) => onDelete(product, e.currentTarget, null)}
+                  aria-label="Remove product"
+                  className="tahoe-touch-target min-h-[42px] lg:min-h-0 lg:h-9 px-2.5 rounded-xl bg-rose-50/85 hover:bg-rose-100 dark:bg-rose-500/10 dark:hover:bg-rose-500/20 border border-rose-200/70 dark:border-rose-500/25 text-rose-600 dark:text-rose-400 text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>Delete</span>
+                </button>
+              </RoleGuard>
             </div>
           </div>
         </>

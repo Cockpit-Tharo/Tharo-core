@@ -1,6 +1,66 @@
 let cachedToken: string | null = null;
 let cachedTenantId: string | null = null;
 let inFlightRefreshPromise: Promise<string> | null = null;
+let verifiedSessionRole: string | null = null;
+let hasVerifiedSessionRole = false;
+let inFlightRolePromise: Promise<string> | null = null;
+
+function normalizeSessionRole(role: unknown): string | null {
+  if (typeof role !== 'string') return null;
+  const trimmed = role.trim().toUpperCase();
+  return trimmed || null;
+}
+
+/**
+ * Returns the server-verified user role held in memory (defaults to least-privilege VIEWER).
+ * Never trusts mutable localStorage['tharo_user_role'].
+ */
+export function getVerifiedUserRole(): string {
+  return verifiedSessionRole || 'VIEWER';
+}
+
+export function setVerifiedUserRole(role: unknown, fromServer = true): void {
+  const normalized = normalizeSessionRole(role);
+  const prev = verifiedSessionRole;
+  verifiedSessionRole = normalized;
+  if (fromServer && normalized) {
+    hasVerifiedSessionRole = true;
+  }
+  if (typeof window !== 'undefined' && prev !== verifiedSessionRole) {
+    const detail = { role: verifiedSessionRole || 'VIEWER' };
+    window.dispatchEvent(new CustomEvent('tharo:role_verified', { detail }));
+    window.dispatchEvent(new CustomEvent('tharo:auth_changed', { detail }));
+  }
+}
+
+export async function fetchVerifiedUserRole(force = false): Promise<string> {
+  if (!force && hasVerifiedSessionRole && verifiedSessionRole) {
+    return verifiedSessionRole;
+  }
+  if (!force && inFlightRolePromise) {
+    return inFlightRolePromise;
+  }
+  inFlightRolePromise = (async () => {
+    try {
+      const ws = await apiClient<{ user?: { role?: string } }>('/api/auth/workspaces');
+      const resolved = normalizeSessionRole(ws?.user?.role);
+      if (resolved) {
+        setVerifiedUserRole(resolved, true);
+        return resolved;
+      }
+    } catch {
+      // Fall back to least-privilege VIEWER if workspace session verification fails
+    }
+    if (!verifiedSessionRole) {
+      hasVerifiedSessionRole = true;
+      setVerifiedUserRole('VIEWER', true);
+    }
+    return getVerifiedUserRole();
+  })().finally(() => {
+    inFlightRolePromise = null;
+  });
+  return inFlightRolePromise;
+}
 
 const PUBLIC_UNAUTH_PREFIXES = [
   '/login',
@@ -20,6 +80,9 @@ export function getDirectApiBaseUrl(): string {
 export function clearStoredAuth(): void {
   cachedToken = null;
   cachedTenantId = null;
+  verifiedSessionRole = null;
+  hasVerifiedSessionRole = false;
+  inFlightRolePromise = null;
   if (typeof window !== 'undefined') {
     localStorage.removeItem('tharo_jwt_token');
     localStorage.removeItem('tharo_tenant_id');
@@ -27,6 +90,7 @@ export function clearStoredAuth(): void {
     localStorage.removeItem('tharo_user_id');
     localStorage.removeItem('tharo_user_email');
     localStorage.removeItem('tharo_user_name');
+    window.dispatchEvent(new CustomEvent('tharo:role_verified', { detail: { role: 'VIEWER' } }));
     window.dispatchEvent(new CustomEvent('tharo:auth_changed', { detail: { user: null } }));
   }
 }
@@ -49,7 +113,9 @@ export function storeAuthSession(params: {
     if (resolvedTenantId) {
       localStorage.setItem('tharo_tenant_id', String(resolvedTenantId));
     }
-    if (params.user?.role) localStorage.setItem('tharo_user_role', params.user.role);
+    if (params.user?.role) {
+      setVerifiedUserRole(params.user.role, true);
+    }
     if (params.user?.id || params.user?._id) {
       localStorage.setItem('tharo_user_id', String(params.user.id || params.user._id));
     }
@@ -368,6 +434,17 @@ export async function apiClient<T = any>(path: string, options: RequestInit = {}
     } catch {
       // Non-blocking
     }
+  }
+
+  if (
+    (!options.method || options.method.toUpperCase() === 'GET') &&
+    (path === '/api/auth/workspaces' || path.startsWith('/api/auth/workspaces?')) &&
+    typeof data === 'object' &&
+    data !== null &&
+    'user' in data
+  ) {
+    const wsUser = (data as { user?: { role?: unknown } }).user;
+    setVerifiedUserRole(wsUser?.role || 'VIEWER', true);
   }
 
   return data as T;

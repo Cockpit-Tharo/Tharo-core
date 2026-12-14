@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { MotionConfig } from 'framer-motion';
+import { sanitizeHref } from '@/lib/sanitizeUrl';
 import { SalonSelect } from '../shared/SalonSelect';
 import { SalonDatePicker } from '../shared/SalonDatePicker';
 import {
@@ -1771,10 +1772,11 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                   />
                   <SalonInspectorKvRow
                     label="Receipt Link"
-                    value={
-                      exp.receiptUrl?.trim() ? (
+                    value={(() => {
+                      const safeReceiptUrl = sanitizeHref(exp.receiptUrl?.trim());
+                      return safeReceiptUrl ? (
                         <a
-                          href={exp.receiptUrl.trim()}
+                          href={safeReceiptUrl}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="inline-flex items-center gap-1 font-medium text-slate-800 dark:text-zinc-200 hover:underline break-all"
@@ -1782,8 +1784,8 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                           <span>Open Document</span>
                           <ExternalLink className="w-3 h-3 shrink-0" />
                         </a>
-                      ) : null
-                    }
+                      ) : null;
+                    })()}
                   />
                   <SalonInspectorKvRow label="Logged On" value={loggedAtStr} tabular />
                   <SalonInspectorKvRow label="Audit Notes" value={exp.notes?.trim() || null} />

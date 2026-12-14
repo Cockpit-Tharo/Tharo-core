@@ -19,7 +19,7 @@ export default function LoginPage() {
   const navigateAfterAuth = () => {
     if (typeof window !== 'undefined') {
       const nextParam = new URLSearchParams(window.location.search).get('next');
-      if (nextParam && nextParam.startsWith('/') && !nextParam.startsWith('//')) {
+      if (nextParam && /^\/(?![/\\])/.test(nextParam)) {
         router.replace(nextParam);
         return;
       }

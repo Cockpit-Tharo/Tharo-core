@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { Customer, Tenant } from '@/types';
 import { apiClient } from '@/lib/api';
+import { sanitizeHref } from '@/lib/sanitizeUrl';
 import { useBranch } from '@/context/BranchContext';
 import { getVerticalWhatsAppProfile } from './verticalWhatsAppPresets';
 import { CallRecord } from '@/types/realEstate';
@@ -1143,17 +1144,20 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
                         {call.agentName ? ` · ${call.agentName}` : ''}
                       </span>
                       <div className="flex items-center gap-2">
-                        {call.recordingUrl && (
-                          <a
-                            href={call.recordingUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 text-[10px] font-medium text-[#008069] dark:text-emerald-400 hover:underline"
-                          >
-                            <Volume2 className="w-3 h-3" />
-                            <span>Audio</span>
-                          </a>
-                        )}
+                        {(() => {
+                          const safeRecordingUrl = sanitizeHref(call.recordingUrl);
+                          return safeRecordingUrl ? (
+                            <a
+                              href={safeRecordingUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 text-[10px] font-medium text-[#008069] dark:text-emerald-400 hover:underline"
+                            >
+                              <Volume2 className="w-3 h-3" />
+                              <span>Audio</span>
+                            </a>
+                          ) : null;
+                        })()}
                         {call.transcript && (
                           <button
                             type="button"

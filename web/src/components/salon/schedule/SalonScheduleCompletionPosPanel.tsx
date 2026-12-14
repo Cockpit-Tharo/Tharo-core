@@ -28,6 +28,15 @@ import {
 import { SalonSelect } from '../shared/SalonSelect';
 import { SalonDatePicker } from '../shared/SalonDatePicker';
 import { SalonTimePicker } from '../shared/SalonTimePicker';
+
+function escapeHtml(raw: unknown): string {
+  return String(raw ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
 import { SalonPagedForm, SalonPagedFormBlock } from '../shared/SalonPagedForm';
 import { SalonQrSvg } from '../shared/SalonQrSvg';
 import {
@@ -500,16 +509,23 @@ export const SalonScheduleCompletionPosPanel: React.FC<SalonScheduleCompletionPo
     const itemsHtml = (inv.lineItems || [])
       .map(
         (item) =>
-          `<tr><td style="padding:4px 0;">${item.quantity}x ${item.name}</td><td style="text-align:right;padding:4px 0;">₹${Number(item.totalPrice || 0).toLocaleString('en-IN')}</td></tr>`
+          `<tr><td style="padding:4px 0;">${Number(item.quantity || 0)}x ${escapeHtml(item.name)}</td><td style="text-align:right;padding:4px 0;">₹${Number(item.totalPrice || 0).toLocaleString('en-IN')}</td></tr>`
       )
       .join('');
-    win.document.write(`<!doctype html><html><head><title>${inv.invoiceId}</title></head><body style="font-family: -apple-system, BlinkMacSystemFont, sans-serif; padding: 18px; color: #0f172a; font-size: 12px;">
+    const invoiceIdHtml = escapeHtml(inv.invoiceId);
+    const branchHtml = escapeHtml(salonMeta.branchName || salonName);
+    const addressHtml = salonMeta.address ? escapeHtml(salonMeta.address) : '';
+    const gstinHtml = salonMeta.gstin ? escapeHtml(salonMeta.gstin) : '';
+    const clientNameHtml = escapeHtml(inv.clientName);
+    const clientPhoneHtml = escapeHtml(inv.clientPhone);
+    const paymentMethodHtml = escapeHtml(String(inv.paymentMethod || 'upi').toUpperCase());
+    win.document.write(`<!doctype html><html><head><title>${invoiceIdHtml}</title></head><body style="font-family: -apple-system, BlinkMacSystemFont, sans-serif; padding: 18px; color: #0f172a; font-size: 12px;">
       <div style="text-align:center; border-bottom: 1px dashed #cbd5e1; padding-bottom: 10px; margin-bottom: 10px;">
-        <div style="font-size:15px;font-weight:700;">${salonMeta.branchName || salonName}</div>
-        ${salonMeta.address ? `<div style="font-size:10px;color:#475569;margin-top:2px;">${salonMeta.address}</div>` : ''}
-        ${salonMeta.gstin ? `<div style="font-size:10px;color:#475569;margin-top:2px;">GSTIN: ${salonMeta.gstin}</div>` : ''}
-        <div style="font-size:11px;margin-top:6px;">Invoice: ${inv.invoiceId}</div>
-        <div style="font-size:11px;">Client: ${inv.clientName} (${inv.clientPhone})</div>
+        <div style="font-size:15px;font-weight:700;">${branchHtml}</div>
+        ${addressHtml ? `<div style="font-size:10px;color:#475569;margin-top:2px;">${addressHtml}</div>` : ''}
+        ${gstinHtml ? `<div style="font-size:10px;color:#475569;margin-top:2px;">GSTIN: ${gstinHtml}</div>` : ''}
+        <div style="font-size:11px;margin-top:6px;">Invoice: ${invoiceIdHtml}</div>
+        <div style="font-size:11px;">Client: ${clientNameHtml} (${clientPhoneHtml})</div>
       </div>
       <table style="width:100%; border-collapse: collapse; font-size:12px;">${itemsHtml}</table>
       <div style="border-top: 1px dashed #cbd5e1; margin-top: 10px; padding-top: 8px;">
@@ -517,7 +533,7 @@ export const SalonScheduleCompletionPosPanel: React.FC<SalonScheduleCompletionPo
         ${inv.discountAmount > 0 ? `<div style="display:flex;justify-content:space-between;"><span>Discount</span><span>-₹${Number(inv.discountAmount).toLocaleString('en-IN')}</span></div>` : ''}
         <div style="display:flex;justify-content:space-between;"><span>CGST + SGST (${Number(inv.taxPercentage ?? (Number(inv.cgstAmount || 0) + Number(inv.sgstAmount || 0) > 0 ? 18 : 0))}%)</span><span>₹${(Number(inv.cgstAmount || 0) + Number(inv.sgstAmount || 0)).toFixed(2)}</span></div>
         <div style="display:flex;justify-content:space-between;font-weight:700;font-size:14px;margin-top:6px;border-top:1px solid #e2e8f0;padding-top:6px;"><span>Grand Total</span><span>₹${Number(inv.totalAmount || 0).toLocaleString('en-IN')}</span></div>
-        <div style="font-size:10px;color:#64748b;margin-top:8px;text-align:center;">Settled via ${String(inv.paymentMethod || 'upi').toUpperCase()}</div>
+        <div style="font-size:10px;color:#64748b;margin-top:8px;text-align:center;">Settled via ${paymentMethodHtml}</div>
       </div>
       <script>window.onload = function(){ window.print(); };</script>
     </body></html>`);

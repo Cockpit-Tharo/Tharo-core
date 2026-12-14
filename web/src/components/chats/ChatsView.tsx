@@ -5,7 +5,8 @@ import Link from 'next/link';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Customer, Message, Tenant, MetaTemplate, WhatsAppGroup } from '@/types';
-import { apiClient } from '@/lib/api';
+import { apiClient, getVerifiedUserRole } from '@/lib/api';
+import { sanitizeHref } from '@/lib/sanitizeUrl';
 import { useBranch } from '@/context/BranchContext';
 import { TahoeDelegatedTooltips } from '@/components/shared/TahoeHoverPill';
 import { TahoeAnchoredPopover } from '@/components/shared/TahoeAnchoredPopover';
@@ -414,10 +415,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
     >
   >({});
 
-  const storedRoleUpper =
-    typeof window !== 'undefined'
-      ? String(localStorage.getItem('tharo_user_role') || '').toUpperCase()
-      : '';
+  const storedRoleUpper = getVerifiedUserRole();
   const storedUserId =
     typeof window !== 'undefined' ? String(localStorage.getItem('tharo_user_id') || '') : '';
   const effectiveRoleUpper = currentAgent?.role || storedRoleUpper;
@@ -5815,17 +5813,20 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                                     : 'View Full Transcript'}
                                 </button>
                               )}
-                              {m.interactiveData.recordingUrl && (
-                                <a
-                                  href={m.interactiveData.recordingUrl}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1 font-medium text-slate-600 dark:text-slate-300 hover:underline"
-                                >
-                                  <Volume2 className="w-3 h-3" />
-                                  <span>Recording</span>
-                                </a>
-                              )}
+                              {(() => {
+                                const safeRecordingUrl = sanitizeHref(m.interactiveData.recordingUrl);
+                                return safeRecordingUrl ? (
+                                  <a
+                                    href={safeRecordingUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1 font-medium text-slate-600 dark:text-slate-300 hover:underline"
+                                  >
+                                    <Volume2 className="w-3 h-3" />
+                                    <span>Recording</span>
+                                  </a>
+                                ) : null;
+                              })()}
                             </div>
                           )}
 
@@ -6442,18 +6443,24 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                           ) : m.messageType === 'interactive' && m.interactiveData ? (
                             <div className="space-y-2 pr-4 min-w-[220px] max-w-[300px]">
                               {m.content && <p className="whitespace-pre-wrap break-words text-[13px]">{m.content}</p>}
-                              {m.interactiveData.interactiveType === 'cta_url' && (m.interactiveData.url || m.interactiveData.action?.url) && (
-                                <a
-                                  href={String(m.interactiveData.url || m.interactiveData.action?.url)}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  onClick={(e) => e.stopPropagation()}
-                                  className="flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#008069]/12 dark:bg-emerald-500/20 border border-[#008069]/25 text-[#008069] dark:text-emerald-300 text-xs font-semibold hover:bg-[#008069]/20 transition"
-                                >
-                                  <span>{String(m.interactiveData.displayText || m.interactiveData.display_text || m.interactiveData.action?.display_text || 'Open Link')}</span>
-                                  <ExternalLink className="w-3 h-3 shrink-0" />
-                                </a>
-                              )}
+                              {(() => {
+                                const safeCtaUrl =
+                                  m.interactiveData.interactiveType === 'cta_url'
+                                    ? sanitizeHref(String(m.interactiveData.url || m.interactiveData.action?.url || ''))
+                                    : undefined;
+                                return safeCtaUrl ? (
+                                  <a
+                                    href={safeCtaUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    onClick={(e) => e.stopPropagation()}
+                                    className="flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#008069]/12 dark:bg-emerald-500/20 border border-[#008069]/25 text-[#008069] dark:text-emerald-300 text-xs font-semibold hover:bg-[#008069]/20 transition"
+                                  >
+                                    <span>{String(m.interactiveData.displayText || m.interactiveData.display_text || m.interactiveData.action?.display_text || 'Open Link')}</span>
+                                    <ExternalLink className="w-3 h-3 shrink-0" />
+                                  </a>
+                                ) : null;
+                              })()}
                               {m.interactiveData.interactiveType === 'carousel' &&
                                 Array.isArray(m.interactiveData.cards || m.interactiveData.action?.cards) && (
                                   <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-none">

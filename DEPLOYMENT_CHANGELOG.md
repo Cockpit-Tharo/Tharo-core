@@ -15,6 +15,39 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+## Release: v3.9.0-dev (14 December 2026)
+
+### Salon OS Phase B1 — Frontend Server-Verified RBAC, URL Sanitization, Print Safety & Auth Redirect Hardening (`web/`)
+* **Author / Contributor**: Ronak Rathod
+* **Date**: 14 December 2026
+* **Feature / Modification**:
+  1. **Server-Verified Session RBAC & Least-Privilege Defaults (`web/src/lib/api.ts`, `RoleGuard.tsx`, `UserProfileModal.tsx`, `ContactsView.tsx`, `ChatsView.tsx`):**
+     * Added in-memory server-verified role state (`getVerifiedUserRole`, `setVerifiedUserRole`, `fetchVerifiedUserRole`) synchronized automatically from `/api/auth/workspaces` responses and `storeAuthSession(...)` / `clearStoredAuth()` in `web/src/lib/api.ts`.
+     * Replaced mutable `localStorage['tharo_user_role']` and raw client JWT decoding in `RoleGuard.tsx` (`getStoredUserRole`, `RoleGuard` via `useSyncExternalStore`) and `UserProfileModal.tsx` (`SettingsModal` `effectiveUserRole` & `SectionIntegrations`) with server-verified `/api/auth/workspaces` state, defaulting unverified/unknown states strictly to least-privilege `VIEWER` (removing the insecure `'TENANT_ADMIN'` default fallback).
+     * Wired `ContactsView.tsx` (`subscribeUserRole`) and `ChatsView.tsx` (`storedRoleUpper`) to the verified session role state and `'tharo:role_verified'` / `'tharo:auth_changed'` events.
+  2. **`RoleGuard` Wrapping on Sensitive Financial, Destructive & Template Actions (`allowed={['TENANT_ADMIN', 'SUPER_ADMIN']}`):**
+     * **Invoices (`SalonInvoicesView.tsx`):** Wrapped `Void / Mark Refunded` button with `RoleGuard`.
+     * **Clients (`SalonClientsView.tsx`):** Wrapped inspector dropdown `Delete Profile` and table row `Delete client` buttons with `RoleGuard`.
+     * **Inventory (`InventoryDrawers.tsx`, `InventoryAuditView.tsx`):** Wrapped product inspector `Delete` button and stock audit `Finalize & Reconcile` button with `RoleGuard`.
+     * **Payroll (`SalonPayrollView.tsx`):** Wrapped `Save Adjustments & Approve`, toolbar `Approve Drafts`, and payslip inspector `Approve` buttons with `RoleGuard`.
+     * **Templates (`TemplatesView.tsx`):** Wrapped grid `Clone` and list/mobile `Duplicate` buttons with `RoleGuard` while preserving all existing button styles and layout classes.
+  3. **Link Sanitization (`web/src/lib/sanitizeUrl.ts`) & Print Safety (`SalonScheduleCompletionPosPanel.tsx`, `SalonPayrollView.tsx`, `printSubmissionRecord.ts`):**
+     * Added `sanitizeHref(raw?: string | null): string | undefined` permitting only `http:`, `https:`, `mailto:`, `tel:`, and single-leading-slash `/` relative paths while blocking `javascript:`, `data:`, `vbscript:`, `file:`, protocol-relative `//`, and `/\` payloads; applied to `<a href>` bindings in `ChatsView.tsx` (call recordings & `cta_url`), `CustomerDrawer.tsx` (call audio), and `SalonExpensesView.tsx` (receipt document links).
+     * Added `escapeHtml` sanitization to every interpolated salon, client, invoice, line-item, and payment-method field inside `SalonScheduleCompletionPosPanel.tsx` (`handlePrintReceipt`).
+     * Updated `SalonPayrollView.tsx` (`handlePrintPayslip`) to wait for stylesheets, `win.document.fonts.ready`, and layout animation frames before invoking `win.print()`.
+     * Updated `printSubmissionRecord.ts` (`printSalonFormSubmission`) to fall back to a hidden inline `<iframe>` printing the full formatted submission markup whenever `window.open` is blocked by a popup blocker, eliminating blank host-window prints.
+  4. **Login & Team Invite Cross-Origin Redirect Hardening (`web/src/app/login/page.tsx`, `web/src/app/accept-invite/page.tsx`):**
+     * Tightened `next` query redirect validation in `login/page.tsx` to `/^\/(?![/\\])/` (single-leading-slash relative paths only).
+     * Hardened `accept-invite/page.tsx` (`buildWorkspaceDestination` & `handleSubmit`) to verify workspace switch, HttpOnly cookie refresh (`tryRefreshAccessToken`), `fetchVerifiedUserRole`, and trusted vertical subdomain host checks before allowing cross-subdomain navigation (falling back cleanly to same-origin relative paths when cross-origin cookie verification is unavailable).
+* **Verification**:
+  * **Targeted Lint (`npx eslint ... --quiet`):** Passed with `0` errors across 16 modified/new files (`SalonClientsView.tsx` and `TemplatesView.tsx` retain pre-existing `react-hooks` errors on untouched lines; full `npx eslint src/ --quiet` has 661 pre-existing errors in untouched files).
+  * **Typegen, Typecheck & Production Build (`cd web && npx next typegen && npx tsc --noEmit && npm run build`):** Passed (`exit code 0`).
+  * **Scope Isolation:** Verified zero modifications to `kernel-os/`, CSS files, or Tailwind layout/visual styling.
+* **Why Added / Business Necessity**: Eliminates client-side privilege escalation via mutable `localStorage`, prevents XSS via untrusted URLs and receipt HTML interpolation, fixes blank/unformatted prints across payroll and digital forms, and prevents open-redirect or broken cross-subdomain session handoffs.
+* **Decision Rationale & Architecture**: Resolving roles in-memory from `/api/auth/workspaces` via `useSyncExternalStore` keeps React state reactive without touching `localStorage` for authorization decisions, while centralizing `sanitizeHref` and iframe print fallbacks keeps security and UX guarantees consistent across modules.
+
+---
+
 ## Release: v3.8.0-dev (13 December 2026)
 
 ### Cross-Vertical Reporting Architecture & Salon OS Consolidated Period Reports (`kernel-os/` + `web/`)

@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MotionConfig } from 'framer-motion';
+import { RoleGuard } from '@/components/auth/RoleGuard';
 import { apiClient } from '@/lib/api';
 import { Tenant } from '@/types';
 import {
@@ -475,7 +476,48 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
       </html>
     `);
     win.document.close();
-    win.print();
+    let printed = false;
+    const triggerPrint = () => {
+      if (printed || win.closed) return;
+      printed = true;
+      win.focus();
+      win.print();
+    };
+    const waitForPrintAssets = async () => {
+      try {
+        const links = Array.from(
+          win.document.querySelectorAll('link[rel="stylesheet"]')
+        ) as HTMLLinkElement[];
+        await Promise.all(
+          links.map((link) => {
+            if (link.sheet) return Promise.resolve();
+            return new Promise<void>((resolve) => {
+              link.addEventListener('load', () => resolve(), { once: true });
+              link.addEventListener('error', () => resolve(), { once: true });
+              window.setTimeout(resolve, 500);
+            });
+          })
+        );
+        const fontsReady = (win.document as Document & { fonts?: { ready: Promise<unknown> } }).fonts?.ready;
+        if (fontsReady) {
+          await Promise.race([
+            fontsReady,
+            new Promise<void>((resolve) => window.setTimeout(resolve, 500)),
+          ]);
+        }
+      } catch {
+        // Proceed cleanly to print
+      }
+      win.requestAnimationFrame(() => {
+        win.requestAnimationFrame(triggerPrint);
+      });
+    };
+    if (win.document.readyState === 'complete') {
+      void waitForPrintAssets();
+    } else {
+      win.addEventListener('load', () => void waitForPrintAssets(), { once: true });
+      window.setTimeout(() => void waitForPrintAssets(), 250);
+    }
   };
 
   const staffOptions = useMemo(() => {
@@ -826,14 +868,16 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
               </div>
             )}
             {!isLockedPaid && (
-              <button
-                type="button"
-                disabled={isBusy}
-                onClick={() => void handleSaveAdjustments('approved')}
-                className="w-full min-h-[44px] sm:min-h-[34px] rounded-xl bg-white/85 hover:bg-white dark:bg-white/[0.08] border border-slate-200/85 dark:border-white/10 text-xs font-semibold text-slate-800 dark:text-slate-200 transition cursor-pointer disabled:opacity-60"
-              >
-                Save Adjustments &amp; Approve
-              </button>
+              <RoleGuard allowed={['TENANT_ADMIN', 'SUPER_ADMIN']}>
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={() => void handleSaveAdjustments('approved')}
+                  className="w-full min-h-[44px] sm:min-h-[34px] rounded-xl bg-white/85 hover:bg-white dark:bg-white/[0.08] border border-slate-200/85 dark:border-white/10 text-xs font-semibold text-slate-800 dark:text-slate-200 transition cursor-pointer disabled:opacity-60"
+                >
+                  Save Adjustments &amp; Approve
+                </button>
+              </RoleGuard>
             )}
           </div>
         ),
@@ -1394,14 +1438,16 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                   }}
                 />
                 {(effectiveSummary?.draftCount ?? 0) > 0 && (
-                  <SalonToolbarPrimaryButton
-                    icon={<Check className="w-3.5 h-3.5" />}
-                    label={`Approve Drafts (${effectiveSummary?.draftCount})`}
-                    mobileLabel="Approve"
-                    compact={filterController.isToolbarCompact || isRightInspectorOpen}
-                    onClick={handleApproveAllDrafts}
-                    disabled={isBusy}
-                  />
+                  <RoleGuard allowed={['TENANT_ADMIN', 'SUPER_ADMIN']}>
+                    <SalonToolbarPrimaryButton
+                      icon={<Check className="w-3.5 h-3.5" />}
+                      label={`Approve Drafts (${effectiveSummary?.draftCount})`}
+                      mobileLabel="Approve"
+                      compact={filterController.isToolbarCompact || isRightInspectorOpen}
+                      onClick={handleApproveAllDrafts}
+                      disabled={isBusy}
+                    />
+                  </RoleGuard>
                 )}
               </div>
             </SalonToolbarBar>
@@ -2056,15 +2102,17 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                       } gap-2 shrink-0 !bg-transparent !border-t-0`}
                     >
                       {selectedRecord.status === 'draft' && (
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() => void handleSaveAdjustments('approved')}
-                          className="tahoe-touch-target w-full min-h-[44px] lg:min-h-[36px] px-3 rounded-xl bg-white/85 hover:bg-white dark:bg-white/[0.08] dark:hover:bg-white/[0.14] border border-slate-200/85 dark:border-white/12 text-xs font-semibold text-slate-800 dark:text-slate-100 inline-flex items-center justify-center gap-1.5 transition cursor-pointer disabled:opacity-55 whitespace-nowrap"
-                        >
-                          <Check className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
-                          <span>Approve</span>
-                        </button>
+                        <RoleGuard allowed={['TENANT_ADMIN', 'SUPER_ADMIN']}>
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => void handleSaveAdjustments('approved')}
+                            className="tahoe-touch-target w-full min-h-[44px] lg:min-h-[36px] px-3 rounded-xl bg-white/85 hover:bg-white dark:bg-white/[0.08] dark:hover:bg-white/[0.14] border border-slate-200/85 dark:border-white/12 text-xs font-semibold text-slate-800 dark:text-slate-100 inline-flex items-center justify-center gap-1.5 transition cursor-pointer disabled:opacity-55 whitespace-nowrap"
+                          >
+                            <Check className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+                            <span>Approve</span>
+                          </button>
+                        </RoleGuard>
                       )}
                       {selectedRecord.status === 'paid' && (
                         <button

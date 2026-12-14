@@ -2056,15 +2056,17 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
           className="flex items-center gap-1.5 w-full"
           onClick={(e) => e.stopPropagation()}
         >
-          <button
-            type="button"
-            onClick={(e) => handleCloneTemplate(tpl, e)}
-            aria-label={`Clone ${tpl.displayName || tpl.name}`}
-            data-tahoe-tooltip="Clone template"
-            className="flex-1 min-w-0 h-7 px-2 rounded-lg border border-slate-200/85 dark:border-white/[0.12] bg-white/90 dark:bg-white/[0.05] text-slate-700 dark:text-zinc-200 hover:border-teal-300/85 hover:bg-teal-50/85 hover:text-teal-700 dark:hover:border-teal-500/40 dark:hover:bg-teal-500/15 dark:hover:text-teal-300 text-[11px] font-semibold inline-flex items-center justify-center transition cursor-pointer"
-          >
-            <span>Clone</span>
-          </button>
+          <RoleGuard allowed={['TENANT_ADMIN', 'SUPER_ADMIN']}>
+            <button
+              type="button"
+              onClick={(e) => handleCloneTemplate(tpl, e)}
+              aria-label={`Clone ${tpl.displayName || tpl.name}`}
+              data-tahoe-tooltip="Clone template"
+              className="flex-1 min-w-0 h-7 px-2 rounded-lg border border-slate-200/85 dark:border-white/[0.12] bg-white/90 dark:bg-white/[0.05] text-slate-700 dark:text-zinc-200 hover:border-teal-300/85 hover:bg-teal-50/85 hover:text-teal-700 dark:hover:border-teal-500/40 dark:hover:bg-teal-500/15 dark:hover:text-teal-300 text-[11px] font-semibold inline-flex items-center justify-center transition cursor-pointer"
+            >
+              <span>Clone</span>
+            </button>
+          </RoleGuard>
 
           <RoleGuard allowed={['TENANT_ADMIN', 'SUPER_ADMIN']}>
             <button
@@ -2117,15 +2119,17 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
           />
         )}
 
-        <button
-          type="button"
-          onClick={(e) => handleCloneTemplate(tpl, e)}
-          aria-label={`Duplicate ${tpl.displayName || tpl.name}`}
-          data-tahoe-tooltip="Duplicate template"
-          className={getSalonTableIconBtnClass('teal')}
-        >
-          <Copy className="w-3.5 h-3.5" />
-        </button>
+        <RoleGuard allowed={['TENANT_ADMIN', 'SUPER_ADMIN']}>
+          <button
+            type="button"
+            onClick={(e) => handleCloneTemplate(tpl, e)}
+            aria-label={`Duplicate ${tpl.displayName || tpl.name}`}
+            data-tahoe-tooltip="Duplicate template"
+            className={getSalonTableIconBtnClass('teal')}
+          >
+            <Copy className="w-3.5 h-3.5" />
+          </button>
+        </RoleGuard>
 
         <RoleGuard allowed={['TENANT_ADMIN', 'SUPER_ADMIN']}>
           <button

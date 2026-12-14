@@ -17,8 +17,8 @@ import {
   AlertCircle,
   ArrowRight
 } from 'lucide-react';
-import { storeAuthSession } from '@/lib/api';
-import { normalizeFrontendVertical } from '@/lib/verticalHostConfig';
+import { fetchVerifiedUserRole, storeAuthSession, tryRefreshAccessToken } from '@/lib/api';
+import { getConfiguredVerticalHostMap, normalizeFrontendVertical } from '@/lib/verticalHostConfig';
 
 interface StaffInviteDetails {
   workspaceName: string;
@@ -56,20 +56,42 @@ const ROLE_LABELS: Record<string, string> = {
   viewer: 'Viewer',
 };
 
-function buildWorkspaceDestination(pathWithQuery: string, hostUrl?: string): string {
-  if (typeof window === 'undefined') return pathWithQuery;
+function isTrustedSubdomainHost(targetHost: string, currentHost: string): boolean {
+  const cleanTarget = targetHost.toLowerCase();
+  const cleanCurrent = currentHost.toLowerCase();
+  if (cleanTarget === cleanCurrent) return true;
+  if (cleanCurrent === 'tharo.tech' || cleanCurrent.endsWith('.tharo.tech')) {
+    if (cleanTarget === 'tharo.tech' || cleanTarget.endsWith('.tharo.tech')) return true;
+  }
+  const configuredHosts = Object.values(getConfiguredVerticalHostMap());
+  return configuredHosts.includes(cleanTarget);
+}
+
+function buildWorkspaceDestination(
+  pathWithQuery: string,
+  hostUrl?: string,
+  crossOriginSessionVerified = false
+): string {
+  const safePath = /^\/(?![/\\])/.test(pathWithQuery) ? pathWithQuery : '/';
+  if (typeof window === 'undefined') return safePath;
   const host = window.location.hostname.toLowerCase();
   if (host === 'localhost' || host === '127.0.0.1' || !hostUrl) {
-    return pathWithQuery;
+    return safePath;
   }
   try {
     const target = new URL(hostUrl);
-    if (target.origin === window.location.origin) {
-      return pathWithQuery;
+    if (target.protocol !== 'https:' && target.protocol !== 'http:') {
+      return safePath;
     }
-    return new URL(pathWithQuery, target.origin).toString();
+    if (target.origin === window.location.origin) {
+      return safePath;
+    }
+    if (!crossOriginSessionVerified || !isTrustedSubdomainHost(target.hostname, host)) {
+      return safePath;
+    }
+    return new URL(safePath, target.origin).toString();
   } catch {
-    return pathWithQuery;
+    return safePath;
   }
 }
 
@@ -97,6 +119,7 @@ function AcceptInviteContent() {
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isCompleted, setIsCompleted] = useState(false);
+  const [isCrossOriginSessionVerified, setIsCrossOriginSessionVerified] = useState(false);
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -260,7 +283,6 @@ function AcceptInviteContent() {
       const returnedToken = data?.accessToken || data?.token;
       const resolvedTenantId = data?.workspace?.tenantId || data?.tenantId || null;
       if (returnedToken && typeof window !== 'undefined') {
-        localStorage.setItem('accessToken', returnedToken);
         storeAuthSession({
           accessToken: returnedToken,
           user: data?.user || null,
@@ -279,6 +301,41 @@ function AcceptInviteContent() {
         }
       }
 
+      // Ensure active workspace cookie + verified session handoff succeeds cleanly before allowing subdomain redirect
+      if (resolvedTenantId) {
+        try {
+          const swRes = await fetch('/api/auth/switch-workspace', {
+            method: 'POST',
+            credentials: 'include',
+            headers: {
+              'Content-Type': 'application/json',
+              ...(returnedToken ? { Authorization: `Bearer ${returnedToken}` } : {}),
+            },
+            body: JSON.stringify({ tenantId: String(resolvedTenantId) }),
+          });
+          if (swRes.ok) {
+            const swData = await swRes.json().catch(() => null);
+            if (swData?.accessToken) {
+              storeAuthSession({
+                accessToken: swData.accessToken,
+                user: swData.user || data?.user || null,
+                tenant: { id: String(resolvedTenantId) },
+              });
+            }
+          }
+        } catch {
+          // Non-fatal: verify refresh cookie state below
+        }
+      }
+
+      const refreshedCookieToken = await tryRefreshAccessToken().catch(() => '');
+      if (refreshedCookieToken) {
+        await fetchVerifiedUserRole(true).catch(() => 'VIEWER');
+        setIsCrossOriginSessionVerified(true);
+      } else {
+        setIsCrossOriginSessionVerified(false);
+      }
+
       setIsCompleted(true);
     } catch (err: unknown) {
       setSubmitError(
@@ -291,8 +348,16 @@ function AcceptInviteContent() {
 
   const verticalSubtitle =
     VERTICAL_SUBTITLE_MAP[String(invite?.vertical || 'general').toLowerCase()] || 'Business Workspace';
-  const connectWhatsappHref = buildWorkspaceDestination('/?openSettings=whatsapp', invite?.hostUrl);
-  const launchWorkspaceHref = buildWorkspaceDestination('/', invite?.hostUrl);
+  const connectWhatsappHref = buildWorkspaceDestination(
+    '/?openSettings=whatsapp',
+    invite?.hostUrl,
+    isCrossOriginSessionVerified
+  );
+  const launchWorkspaceHref = buildWorkspaceDestination(
+    '/',
+    invite?.hostUrl,
+    isCrossOriginSessionVerified
+  );
 
   return (
     <div className="public-scroll-page min-h-dvh bg-[#f5f6f8] dark:bg-[#121216] text-slate-900 dark:text-zinc-100 flex items-center justify-center p-4 sm:p-6">

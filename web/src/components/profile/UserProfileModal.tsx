@@ -10,7 +10,7 @@ import {
   getBranchDoctors,
   isDoctorDutyActive
 } from '@/context/BranchContext';
-import { apiClient } from '@/lib/api';
+import { apiClient, fetchVerifiedUserRole, getVerifiedUserRole } from '@/lib/api';
 import { SalonDatePicker } from '@/components/salon/shared/SalonDatePicker';
 import { SalonTimePicker } from '@/components/salon/shared/SalonTimePicker';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
@@ -149,6 +149,25 @@ export const PersonalProfileModal: React.FC<PersonalProfileModalProps> = ({
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [discardAnchorEl, setDiscardAnchorEl] = useState<HTMLElement | null>(null);
   const [isMobileViewport, setIsMobileViewport] = useState(false);
+  const [verifiedRole, setVerifiedRole] = useState<string>(() => getVerifiedUserRole());
+
+  useEffect(() => {
+    let active = true;
+    const syncRole = () => {
+      if (active) setVerifiedRole(getVerifiedUserRole());
+    };
+    syncRole();
+    void fetchVerifiedUserRole().then((resolved) => {
+      if (active) setVerifiedRole(resolved);
+    });
+    window.addEventListener('tharo:role_verified', syncRole);
+    window.addEventListener('tharo:auth_changed', syncRole);
+    return () => {
+      active = false;
+      window.removeEventListener('tharo:role_verified', syncRole);
+      window.removeEventListener('tharo:auth_changed', syncRole);
+    };
+  }, []);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -303,6 +322,25 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const mobileSearchInputRef = useRef<HTMLInputElement>(null);
   const contentScrollRef = useRef<HTMLDivElement>(null);
   const [isMobileViewport, setIsMobileViewport] = useState(false);
+  const [verifiedRole, setVerifiedRole] = useState<string>(() => getVerifiedUserRole());
+
+  useEffect(() => {
+    let active = true;
+    const syncRole = () => {
+      if (active) setVerifiedRole(getVerifiedUserRole());
+    };
+    syncRole();
+    void fetchVerifiedUserRole().then((resolved) => {
+      if (active) setVerifiedRole(resolved);
+    });
+    window.addEventListener('tharo:role_verified', syncRole);
+    window.addEventListener('tharo:auth_changed', syncRole);
+    return () => {
+      active = false;
+      window.removeEventListener('tharo:role_verified', syncRole);
+      window.removeEventListener('tharo:auth_changed', syncRole);
+    };
+  }, []);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -524,9 +562,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const currentPresence = presenceLabels[normalizedPresenceStatus] || presenceLabels.online;
   const adminName = selectedPersona.name;
   const dynamicInitials = selectedPersona.avatarInitials || computeInitials(adminName);
-  const effectiveUserRole =
-    (typeof window !== 'undefined' ? window.localStorage.getItem('tharo_user_role') : null) ||
-    (isSuperAdmin ? 'SUPER_ADMIN' : selectedPersona.role);
+  const effectiveUserRole = verifiedRole || (isSuperAdmin ? 'SUPER_ADMIN' : 'VIEWER');
 
   return (
     <>
@@ -2472,9 +2508,24 @@ function SectionClinicOrganisation({ tenant }: { tenant: Tenant | null }) {
 // ─────────────────────────────────────────────────────────────────────────────
 function SectionIntegrations({ tenant }: { tenant: Tenant | null }) {
   const { activeDemoSize } = useBranch();
-  const [userRole, setUserRole] = useState<string>(() =>
-    (typeof window !== 'undefined' ? window.localStorage.getItem('tharo_user_role') : null) || 'TENANT_ADMIN'
-  );
+  const [userRole, setUserRole] = useState<string>(() => getVerifiedUserRole());
+  useEffect(() => {
+    let active = true;
+    const syncRole = () => {
+      if (active) setUserRole(getVerifiedUserRole());
+    };
+    syncRole();
+    void fetchVerifiedUserRole().then((resolved) => {
+      if (active) setUserRole(resolved);
+    });
+    window.addEventListener('tharo:role_verified', syncRole);
+    window.addEventListener('tharo:auth_changed', syncRole);
+    return () => {
+      active = false;
+      window.removeEventListener('tharo:role_verified', syncRole);
+      window.removeEventListener('tharo:auth_changed', syncRole);
+    };
+  }, []);
   const isWorkspaceAdmin = userRole === 'SUPER_ADMIN' || userRole === 'TENANT_ADMIN';
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [connectedChannels, setConnectedChannels] = useState<Array<{

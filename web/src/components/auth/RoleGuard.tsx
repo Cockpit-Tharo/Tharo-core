@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useSyncExternalStore } from 'react';
+import { fetchVerifiedUserRole, getVerifiedUserRole, setVerifiedUserRole } from '@/lib/api';
 
 export type UserRole = 'SUPER_ADMIN' | 'TENANT_ADMIN' | 'AGENT' | 'VIEWER' | string;
 
@@ -30,52 +31,36 @@ export interface RoleGuardProps {
 }
 
 /**
- * Utility to retrieve current user role from localStorage, cached JWT token, or demo fallback.
+ * Utility to retrieve the server-verified user role (defaults to least-privilege VIEWER).
+ * Never trusts mutable localStorage['tharo_user_role'].
  */
 export function getStoredUserRole(): string | null {
-  if (typeof window === 'undefined') return null;
-  const stored = localStorage.getItem('tharo_user_role');
-  if (stored) return stored;
-
-  const token = localStorage.getItem('tharo_jwt_token');
-  if (token) {
-    try {
-      const parts = token.split('.');
-      if (parts.length === 3) {
-        const base64Url = parts[1];
-        const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
-        const jsonPayload = decodeURIComponent(
-          atob(base64)
-            .split('')
-            .map((c) => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2))
-            .join('')
-        );
-        const payload = JSON.parse(jsonPayload);
-        if (payload?.role) {
-          localStorage.setItem('tharo_user_role', payload.role);
-          return payload.role;
-        }
-      }
-    } catch {
-      // safe fallback on parse error
-    }
-  }
-
-  return null;
+  if (typeof window === 'undefined') return 'VIEWER';
+  return getVerifiedUserRole();
 }
 
 /**
- * Utility to set stored user role.
+ * Utility to update the in-memory session user role.
  */
 export function setStoredUserRole(role: string): void {
   if (typeof window !== 'undefined') {
-    localStorage.setItem('tharo_user_role', role);
+    setVerifiedUserRole(role, false);
   }
 }
 
+const subscribeVerifiedRole = (callback: () => void) => {
+  if (typeof window === 'undefined') return () => {};
+  window.addEventListener('tharo:role_verified', callback);
+  window.addEventListener('tharo:auth_changed', callback);
+  return () => {
+    window.removeEventListener('tharo:role_verified', callback);
+    window.removeEventListener('tharo:auth_changed', callback);
+  };
+};
+
 /**
  * RoleGuard: Declarative RBAC frontend component.
- * Conditionally gates actions, buttons, and views based on the active user role.
+ * Conditionally gates actions, buttons, and views based on the verified session user role.
  */
 export const RoleGuard: React.FC<RoleGuardProps> = ({
   allowed,
@@ -84,30 +69,20 @@ export const RoleGuard: React.FC<RoleGuardProps> = ({
   behavior = 'hide',
   children
 }) => {
-  const [currentRole, setCurrentRole] = useState<string | null>(propRole || null);
-  const [isMounted, setIsMounted] = useState(false);
+  const verifiedRole = useSyncExternalStore(
+    subscribeVerifiedRole,
+    () => propRole || getVerifiedUserRole(),
+    () => propRole || 'VIEWER'
+  );
 
   useEffect(() => {
-    setIsMounted(true);
     if (!propRole) {
-      const detected = getStoredUserRole();
-      setCurrentRole(detected);
-    } else {
-      setCurrentRole(propRole);
+      void fetchVerifiedUserRole();
     }
-
-    const handleStorageChange = () => {
-      if (!propRole) {
-        setCurrentRole(getStoredUserRole());
-      }
-    };
-    window.addEventListener('storage', handleStorageChange);
-    return () => window.removeEventListener('storage', handleStorageChange);
   }, [propRole]);
 
-  // SSR hydration safety: if role is passed via props, evaluate immediately;
-  // otherwise wait for mount to inspect client storage
-  const effectiveRole = propRole || (isMounted ? currentRole : null);
+  // Evaluate verified server session role (least-privilege VIEWER until verified)
+  const effectiveRole = propRole || verifiedRole;
 
   if (!effectiveRole) {
     if (behavior === 'disable') {
