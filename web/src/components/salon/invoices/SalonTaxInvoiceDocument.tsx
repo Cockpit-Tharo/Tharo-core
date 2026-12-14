@@ -158,13 +158,16 @@ export function printSalonTaxInvoice(
   const salon = resolveSalonDetailsForInvoice(invoice, fallbackSalon);
   const subtotal = Number(invoice.subtotal || 0);
   const discountAmount = Number(invoice.discountAmount || 0);
-  const taxableValue = Math.max(0, Math.round((subtotal - discountAmount) * 100) / 100);
   const cgst = Number(invoice.cgstAmount || 0);
   const sgst = Number(invoice.sgstAmount || 0);
-  const totalTax = Math.round((cgst + sgst) * 100) / 100;
+  const igst = Number(invoice.igstAmount || 0);
+  const totalTax = Math.round((cgst + sgst + igst) * 100) / 100;
   const taxRate = Number(invoice.taxPercentage ?? (totalTax > 0 ? 18 : 0));
   const halfRate = taxRate / 2;
   const totalAmount = Number(invoice.totalAmount || 0);
+  const netAfterDiscount = Math.max(0, Math.round((subtotal - discountAmount) * 100) / 100);
+  const taxableValue =
+    totalTax > 0 ? Math.max(0, Math.round((totalAmount - totalTax) * 100) / 100) : netAfterDiscount;
   const isTaxInvoice = Boolean(salon.gstin) || totalTax > 0;
   const docTitle = isTaxInvoice ? 'TAX INVOICE' : 'INVOICE';
   const issueDate = new Date(invoice.paidAt || invoice.createdAt || Date.now());
@@ -191,6 +194,7 @@ export function printSalonTaxInvoice(
     const itemsRows = (invoice.lineItems || [])
       .map((item) => {
         const qty = Math.max(1, Number(item.quantity) || 1);
+        const hsnSac = item.hsnSac || (item.itemType === 'product' ? '3305' : '999721');
         const metaBits = [
           item.itemType === 'package'
             ? `Package${item.sessionsCount ? ` · ${item.sessionsCount * qty} sessions` : ''}${item.validityDays ? ` · ${item.validityDays}d` : ''}`
@@ -198,6 +202,7 @@ export function printSalonTaxInvoice(
               ? 'Retail'
               : 'Service',
           item.staffName ? `Stylist: ${item.staffName}` : '',
+          `${item.itemType === 'product' ? 'HSN' : 'SAC'} ${hsnSac}`,
         ]
           .filter(Boolean)
           .join(' · ');
@@ -248,8 +253,16 @@ export function printSalonTaxInvoice(
     <div style="display:flex;justify-content:space-between;padding:2px 0;"><span>Taxable Value</span><span>${escapeHtml(formatInrCurrency(taxableValue))}</span></div>
     ${
       totalTax > 0
-        ? `<div style="display:flex;justify-content:space-between;padding:2px 0;color:#475569;"><span>CGST (${halfRate}%)</span><span>${escapeHtml(formatInrCurrency(cgst))}</span></div>
-           <div style="display:flex;justify-content:space-between;padding:2px 0;color:#475569;"><span>SGST (${halfRate}%)</span><span>${escapeHtml(formatInrCurrency(sgst))}</span></div>`
+        ? `${
+            igst > 0
+              ? `<div style="display:flex;justify-content:space-between;padding:2px 0;color:#475569;"><span>IGST (${taxRate}%)</span><span>${escapeHtml(formatInrCurrency(igst))}</span></div>`
+              : ''
+          }${
+            cgst > 0 || sgst > 0 || igst === 0
+              ? `<div style="display:flex;justify-content:space-between;padding:2px 0;color:#475569;"><span>CGST (${halfRate}%)</span><span>${escapeHtml(formatInrCurrency(cgst))}</span></div>
+                 <div style="display:flex;justify-content:space-between;padding:2px 0;color:#475569;"><span>SGST (${halfRate}%)</span><span>${escapeHtml(formatInrCurrency(sgst))}</span></div>`
+              : ''
+          }`
         : `<div style="display:flex;justify-content:space-between;padding:2px 0;color:#475569;"><span>GST (0%)</span><span>₹0</span></div>`
     }
     <div style="display:flex;justify-content:space-between;font-weight:700;font-size:13.5px;border-top:1px solid #cbd5e1;padding-top:6px;margin-top:6px;">
@@ -467,14 +480,25 @@ export function printSalonTaxInvoice(
         </div>
         ${
           totalTax > 0
-            ? `<div style="display:flex;justify-content:space-between;padding:3px 0;color:#475569;font-size:12px;">
-                <span>CGST (${halfRate}%)</span>
-                <span>${escapeHtml(formatInrCurrency(cgst))}</span>
-              </div>
-              <div style="display:flex;justify-content:space-between;padding:3px 0;color:#475569;font-size:12px;">
-                <span>SGST (${halfRate}%)</span>
-                <span>${escapeHtml(formatInrCurrency(sgst))}</span>
-              </div>
+            ? `${
+                igst > 0
+                  ? `<div style="display:flex;justify-content:space-between;padding:3px 0;color:#475569;font-size:12px;">
+                      <span>IGST (${taxRate}%)</span>
+                      <span>${escapeHtml(formatInrCurrency(igst))}</span>
+                    </div>`
+                  : ''
+              }${
+                cgst > 0 || sgst > 0 || igst === 0
+                  ? `<div style="display:flex;justify-content:space-between;padding:3px 0;color:#475569;font-size:12px;">
+                      <span>CGST (${halfRate}%)</span>
+                      <span>${escapeHtml(formatInrCurrency(cgst))}</span>
+                    </div>
+                    <div style="display:flex;justify-content:space-between;padding:3px 0;color:#475569;font-size:12px;">
+                      <span>SGST (${halfRate}%)</span>
+                      <span>${escapeHtml(formatInrCurrency(sgst))}</span>
+                    </div>`
+                  : ''
+              }
               <div style="display:flex;justify-content:space-between;padding:3px 0;color:#475569;font-size:12px;">
                 <span>Total GST (${taxRate}%)</span>
                 <span style="font-weight:600;">${escapeHtml(formatInrCurrency(totalTax))}</span>
@@ -517,13 +541,25 @@ export const SalonTaxInvoiceDocument: React.FC<SalonTaxInvoiceDocumentProps> = (
   const salon = resolveSalonDetailsForInvoice(invoice, salonMeta);
   const subtotal = Number(invoice.subtotal || 0);
   const discountAmount = Number(invoice.discountAmount || 0);
-  const taxableValue = Math.max(0, Math.round((subtotal - discountAmount) * 100) / 100);
   const cgst = Number(invoice.cgstAmount || 0);
   const sgst = Number(invoice.sgstAmount || 0);
-  const totalTax = Math.round((cgst + sgst) * 100) / 100;
+  const igst = Number(invoice.igstAmount || 0);
+  const totalTax = Math.round((cgst + sgst + igst) * 100) / 100;
   const taxRate = Number(invoice.taxPercentage ?? (totalTax > 0 ? 18 : 0));
   const halfRate = taxRate / 2;
   const totalAmount = Number(invoice.totalAmount || 0);
+  const netAfterDiscount = Math.max(0, Math.round((subtotal - discountAmount) * 100) / 100);
+  const taxableValue =
+    totalTax > 0 ? Math.max(0, Math.round((totalAmount - totalTax) * 100) / 100) : netAfterDiscount;
+  const hsnSacCodes = Array.from(
+    new Set(
+      (invoice.lineItems || []).map((item) => {
+        const isProd = item.itemType === 'product';
+        return `${isProd ? 'HSN' : 'SAC'} ${item.hsnSac || (isProd ? '3305' : '999721')}`;
+      })
+    )
+  );
+  const hsnSacSummary = hsnSacCodes.length > 0 ? hsnSacCodes.join(', ') : 'SAC 999721';
   const isTaxInvoice = Boolean(salon.gstin) || totalTax > 0;
   const rawDate = invoice.paidAt || invoice.createdAt;
   const issueDate = rawDate ? new Date(rawDate) : null;
@@ -686,7 +722,7 @@ export const SalonTaxInvoiceDocument: React.FC<SalonTaxInvoiceDocumentProps> = (
             </div>
           )}
           <div className="text-[10.5px] text-slate-500 dark:text-slate-400 tabular-nums">
-            SAC 999721 · INR (₹)
+            {hsnSacSummary} · INR (₹)
           </div>
         </div>
       </div>
@@ -832,14 +868,24 @@ export const SalonTaxInvoiceDocument: React.FC<SalonTaxInvoiceDocumentProps> = (
 
           {totalTax > 0 ? (
             <>
-              <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
-                <span>CGST ({halfRate}%)</span>
-                <span>{formatInrCurrency(cgst)}</span>
-              </div>
-              <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
-                <span>SGST ({halfRate}%)</span>
-                <span>{formatInrCurrency(sgst)}</span>
-              </div>
+              {igst > 0 && (
+                <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+                  <span>IGST ({taxRate}%)</span>
+                  <span>{formatInrCurrency(igst)}</span>
+                </div>
+              )}
+              {(cgst > 0 || sgst > 0 || igst === 0) && (
+                <>
+                  <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+                    <span>CGST ({halfRate}%)</span>
+                    <span>{formatInrCurrency(cgst)}</span>
+                  </div>
+                  <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+                    <span>SGST ({halfRate}%)</span>
+                    <span>{formatInrCurrency(sgst)}</span>
+                  </div>
+                </>
+              )}
               <div className="flex items-center justify-between text-[11px] text-slate-600 dark:text-slate-300">
                 <span>Total GST ({taxRate}%)</span>
                 <span className="font-semibold">{formatInrCurrency(totalTax)}</span>

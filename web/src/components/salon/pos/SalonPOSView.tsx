@@ -212,6 +212,8 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
   const [paymentMethod, setPaymentMethod] = useState<'upi' | 'cash' | 'card' | 'wallet' | 'split'>('upi');
   const [splitCashAmount, setSplitCashAmount] = useState<number>(0);
   const [splitOnlineAmount, setSplitOnlineAmount] = useState<number>(0);
+  const [splitCardAmount, setSplitCardAmount] = useState<number>(0);
+  const [splitWalletAmount, setSplitWalletAmount] = useState<number>(0);
 
   // UI Flow & Modals
   const [mobilePosTab, setMobilePosTab] = useState<'catalog' | 'cart'>('catalog');
@@ -219,6 +221,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
   const [isSendingOnline, setIsSendingOnline] = useState(false);
   const [copiedPayLink, setCopiedPayLink] = useState(false);
   const [isMarkingPaid, setIsMarkingPaid] = useState(false);
+  const [isSendingWaReceipt, setIsSendingWaReceipt] = useState(false);
   const [completedInvoice, setCompletedInvoice] = useState<SalonInvoice | null>(null);
   const [postCheckoutAppointment, setPostCheckoutAppointment] = useState<SalonAppointment | null>(null);
   const [savedReviewUrl, setSavedReviewUrl] = useState('');
@@ -648,6 +651,9 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
         staffId: matchedStaff?._id || appt.stylistId,
         staffName: matchedStaff?.name || appt.stylistName || 'Unassigned',
         commissionRate: serviceRate,
+        gstRate: matchedSrv?.gstRate,
+        taxInclusive: matchedSrv?.taxInclusive,
+        hsnSac: matchedSrv?.hsnSac || matchedSrv?.sacCode,
       },
     ]);
     showNotification(`Loaded ${appt.clientName} (${appt.serviceName}) into Billing Cart`);
@@ -850,15 +856,93 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
   const { taxableAmount, taxPercentage, cgstAmount, sgstAmount, totalAmount } = posTax;
 
   const splitResetKey = `${paymentMethod}|${totalAmount}`;
-  const [prevSplitResetKey, setPrevSplitResetKey] = useState(splitResetKey);
-  if (prevSplitResetKey !== splitResetKey) {
-    setPrevSplitResetKey(splitResetKey);
-    if (paymentMethod === 'split') {
+  const lastSplitSyncKeyRef = useRef<string>('');
+  useEffect(() => {
+    if (paymentMethod !== 'split') {
+      lastSplitSyncKeyRef.current = '';
+      return;
+    }
+    if (lastSplitSyncKeyRef.current === splitResetKey) return;
+    lastSplitSyncKeyRef.current = splitResetKey;
+    const timer = setTimeout(() => {
       const half = Math.round((totalAmount / 2) * 100) / 100;
       setSplitCashAmount(half);
       setSplitOnlineAmount(Math.max(0, Math.round((totalAmount - half) * 100) / 100));
+      setSplitCardAmount(0);
+      setSplitWalletAmount(0);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [paymentMethod, totalAmount, splitResetKey]);
+
+  // Re-validate applied coupon whenever cart items, subtotal, or selected client changes
+  const lastValidatedCouponSigRef = useRef<string>('');
+  const cartItemTypesSig = useMemo(() => cartItems.map(ci => ci.itemType).join(','), [cartItems]);
+  const selectedClientPhone = isWalkIn ? walkInPhone.trim() : selectedClient?.phone;
+  const selectedClientIdForCoupon = !isWalkIn ? selectedClient?._id : undefined;
+
+  useEffect(() => {
+    if (!appliedCoupon) {
+      lastValidatedCouponSigRef.current = '';
+      return;
     }
-  }
+    if (cartItems.length === 0) {
+      lastValidatedCouponSigRef.current = '';
+      const clearTimer = setTimeout(() => {
+        setAppliedCoupon('');
+        setAppliedCouponMeta(null);
+      }, 0);
+      return () => clearTimeout(clearTimer);
+    }
+    const nextSig = `${appliedCoupon}|${subtotal}|${cartItemTypesSig}|${selectedClientIdForCoupon || ''}|${selectedClientPhone || ''}`;
+    if (lastValidatedCouponSigRef.current === nextSig) return;
+
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      try {
+        const res = await apiClient<{
+          success: boolean;
+          coupon?: {
+            code: string;
+            discountType: 'fixed' | 'percentage';
+            value: number;
+            maxDiscountAmount?: number;
+            minSubtotal?: number;
+            applicableTo?: string;
+          };
+        }>('/api/salon/invoices/validate-coupon', {
+          method: 'POST',
+          body: JSON.stringify({
+            code: appliedCoupon,
+            subtotal,
+            clientId: selectedClientIdForCoupon,
+            clientPhone: selectedClientPhone,
+            itemTypes: cartItems.map(ci => ci.itemType),
+          }),
+        });
+        if (cancelled) return;
+        if (res?.success && res.coupon) {
+          lastValidatedCouponSigRef.current = nextSig;
+          setAppliedCouponMeta(res.coupon);
+        } else {
+          lastValidatedCouponSigRef.current = '';
+          setAppliedCoupon('');
+          setAppliedCouponMeta(null);
+          showNotification(`Coupon ${appliedCoupon} removed: cart no longer qualifies`);
+        }
+      } catch (err: unknown) {
+        if (cancelled) return;
+        const msg = err instanceof Error ? err.message : '';
+        lastValidatedCouponSigRef.current = '';
+        setAppliedCoupon('');
+        setAppliedCouponMeta(null);
+        showNotification(msg || `Coupon ${appliedCoupon} removed: cart no longer qualifies`);
+      }
+    }, 180);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [appliedCoupon, subtotal, cartItemTypesSig, cartItems, selectedClientIdForCoupon, selectedClientPhone]);
 
   // Apply Coupon against backend SalonCoupon governance rules
   const handleApplyCoupon = async (e: React.FormEvent<HTMLFormElement>) => {
@@ -897,6 +981,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
         }),
       });
       if (res?.success && res.coupon) {
+        lastValidatedCouponSigRef.current = `${res.coupon.code}|${subtotal}|${cartItemTypesSig}|${selectedClientIdForCoupon || ''}|${selectedClientPhone || ''}`;
         setAppliedCoupon(res.coupon.code);
         setAppliedCouponMeta(res.coupon);
         showNotification(`Coupon ${res.coupon.code} applied`);
@@ -943,8 +1028,31 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
 
   const handleMarkCompletedInvoicePaid = async () => {
     if (!completedInvoice || completedInvoice.status === 'paid') return;
+    if (paymentMethod === 'wallet' || (paymentMethod === 'split' && splitWalletAmount > 0)) {
+      const availableWallet = Number(selectedClient?.walletBalance ?? 0);
+      const requestedWallet = paymentMethod === 'wallet' ? completedInvoice.totalAmount : splitWalletAmount;
+      if (isWalkIn || !selectedClient) {
+        showNotification('Select a saved client profile before settling via Wallet');
+        return;
+      }
+      if (requestedWallet > availableWallet + 0.01) {
+        showNotification(
+          `Insufficient client wallet balance (₹${availableWallet.toLocaleString('en-IN')} available)`
+        );
+        return;
+      }
+    }
     setIsMarkingPaid(true);
     try {
+      const splitDetailsPayload =
+        paymentMethod === 'split'
+          ? {
+              cash: splitCashAmount,
+              upi: splitOnlineAmount,
+              card: splitCardAmount,
+              wallet: splitWalletAmount,
+            }
+          : undefined;
       const res = await apiClient<{ success: boolean; invoice: SalonInvoice }>(
         `/api/salon/invoices/${completedInvoice._id}/status`,
         {
@@ -952,6 +1060,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
           body: JSON.stringify({
             status: 'paid',
             paymentMethod: paymentMethod || 'upi',
+            ...(splitDetailsPayload ? { splitDetails: splitDetailsPayload } : {}),
             notes: `Settled at POS counter via ${String(paymentMethod || 'upi').toUpperCase()}`,
           }),
         }
@@ -989,6 +1098,31 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
       return;
     }
 
+    if (!isOnlinePending && (paymentMethod === 'wallet' || (paymentMethod === 'split' && splitWalletAmount > 0))) {
+      const availableWallet = Number(selectedClient?.walletBalance ?? 0);
+      const requestedWallet = paymentMethod === 'wallet' ? totalAmount : splitWalletAmount;
+      if (isWalkIn || !selectedClient) {
+        showNotification('Select a saved client profile to pay from Wallet balance');
+        return;
+      }
+      if (requestedWallet > availableWallet + 0.01) {
+        showNotification(
+          `Insufficient wallet balance: ₹${availableWallet.toLocaleString('en-IN')} available, ₹${requestedWallet.toLocaleString('en-IN')} required`
+        );
+        return;
+      }
+    }
+
+    if (!isOnlinePending && paymentMethod === 'split') {
+      const splitSum = Math.round((splitCashAmount + splitOnlineAmount + splitCardAmount + splitWalletAmount) * 100) / 100;
+      if (Math.abs(splitSum - totalAmount) > 1) {
+        showNotification(
+          `Split tender total (₹${splitSum.toLocaleString('en-IN')}) must match bill total (₹${totalAmount.toLocaleString('en-IN')})`
+        );
+        return;
+      }
+    }
+
     if (isOnlinePending) {
       setIsSendingOnline(true);
     } else {
@@ -1017,7 +1151,12 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
         paymentMethod: isOnlinePending ? 'online_link' : paymentMethod,
         splitDetails:
           !isOnlinePending && paymentMethod === 'split'
-            ? { cash: splitCashAmount, upi: splitOnlineAmount }
+            ? {
+                cash: splitCashAmount,
+                upi: splitOnlineAmount,
+                card: splitCardAmount,
+                wallet: splitWalletAmount,
+              }
             : undefined,
         status: isOnlinePending ? 'pending' : 'paid',
         sendWhatsApp: isOnlinePending,
@@ -1085,7 +1224,8 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
 
   // Send WhatsApp Receipt
   const handleSendWhatsAppReceipt = async () => {
-    if (!completedInvoice) return;
+    if (!completedInvoice || isSendingWaReceipt) return;
+    setIsSendingWaReceipt(true);
     try {
       const data = await apiClient<{ success: boolean }>(`/api/salon/invoices/${completedInvoice._id}/send-whatsapp`, {
         method: 'POST'
@@ -1093,9 +1233,15 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
       if (data.success) {
         setCompletedInvoice(prev => (prev ? { ...prev, whatsappReceiptSent: true } : null));
         showNotification(`WhatsApp receipt sent to ${completedInvoice.clientPhone}!`);
+      } else {
+        showNotification('Unable to send WhatsApp receipt');
       }
-    } catch (err) {
+    } catch (err: unknown) {
       console.error('WhatsApp send error:', err);
+      const msg = err instanceof Error ? err.message : '';
+      showNotification(msg || 'Failed to send WhatsApp receipt');
+    } finally {
+      setIsSendingWaReceipt(false);
     }
   };
 
@@ -2754,14 +2900,16 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                       onChange={e => {
                         const val = Math.min(totalAmount, Math.max(0, Number(e.target.value) || 0));
                         setSplitCashAmount(val);
-                        setSplitOnlineAmount(Math.max(0, Math.round((totalAmount - val) * 100) / 100));
+                        setSplitOnlineAmount(
+                          Math.max(0, Math.round((totalAmount - val - splitCardAmount - splitWalletAmount) * 100) / 100)
+                        );
                       }}
                       className="w-full min-w-0 h-9 sm:h-8 px-2.5 rounded-lg bg-white dark:bg-[#0e0f14] border border-slate-200 dark:border-white/[0.12] text-base sm:text-xs tabular-nums focus:outline-none"
                     />
                   </div>
                   <div>
                     <label className="block text-[10.5px] font-medium text-slate-500 dark:text-slate-400 mb-1">
-                      UPI / Card (₹)
+                      UPI (₹)
                     </label>
                     <input
                       type="number"
@@ -2771,7 +2919,52 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                       onChange={e => {
                         const val = Math.min(totalAmount, Math.max(0, Number(e.target.value) || 0));
                         setSplitOnlineAmount(val);
-                        setSplitCashAmount(Math.max(0, Math.round((totalAmount - val) * 100) / 100));
+                        setSplitCashAmount(
+                          Math.max(0, Math.round((totalAmount - val - splitCardAmount - splitWalletAmount) * 100) / 100)
+                        );
+                      }}
+                      className="w-full min-w-0 h-9 sm:h-8 px-2.5 rounded-lg bg-white dark:bg-[#0e0f14] border border-slate-200 dark:border-white/[0.12] text-base sm:text-xs tabular-nums focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10.5px] font-medium text-slate-500 dark:text-slate-400 mb-1">
+                      Card (₹)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={totalAmount}
+                      value={splitCardAmount}
+                      onChange={e => {
+                        const val = Math.min(totalAmount, Math.max(0, Number(e.target.value) || 0));
+                        setSplitCardAmount(val);
+                        setSplitOnlineAmount(
+                          Math.max(0, Math.round((totalAmount - splitCashAmount - val - splitWalletAmount) * 100) / 100)
+                        );
+                      }}
+                      className="w-full min-w-0 h-9 sm:h-8 px-2.5 rounded-lg bg-white dark:bg-[#0e0f14] border border-slate-200 dark:border-white/[0.12] text-base sm:text-xs tabular-nums focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10.5px] font-medium text-slate-500 dark:text-slate-400 mb-1">
+                      Wallet (₹){!isWalkIn && selectedClient ? ` · Avail ₹${Number(selectedClient.walletBalance ?? 0).toLocaleString('en-IN')}` : ''}
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={!isWalkIn && selectedClient ? Math.min(totalAmount, Number(selectedClient.walletBalance ?? 0)) : totalAmount}
+                      value={splitWalletAmount}
+                      onChange={e => {
+                        const raw = Math.max(0, Number(e.target.value) || 0);
+                        const avail = !isWalkIn && selectedClient ? Number(selectedClient.walletBalance ?? 0) : totalAmount;
+                        const val = Math.min(totalAmount, avail, raw);
+                        if (!isWalkIn && selectedClient && raw > avail) {
+                          showNotification(`Wallet balance is ₹${avail.toLocaleString('en-IN')}`);
+                        }
+                        setSplitWalletAmount(val);
+                        setSplitOnlineAmount(
+                          Math.max(0, Math.round((totalAmount - splitCashAmount - splitCardAmount - val) * 100) / 100)
+                        );
                       }}
                       className="w-full min-w-0 h-9 sm:h-8 px-2.5 rounded-lg bg-white dark:bg-[#0e0f14] border border-slate-200 dark:border-white/[0.12] text-base sm:text-xs tabular-nums focus:outline-none"
                     />
@@ -3123,8 +3316,9 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
               <div className="px-4 pb-3 sm:pb-4 lg:pb-2.5 pt-2 space-y-2 shrink-0 !bg-transparent !border-t-0">
                 <button
                   type="button"
+                  disabled={isSendingWaReceipt}
                   onClick={handleSendWhatsAppReceipt}
-                  className={`tahoe-touch-target w-full py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                  className={`tahoe-touch-target w-full py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer disabled:opacity-50 ${
                     completedInvoice.whatsappReceiptSent
                       ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
                       : 'bg-teal-600 hover:bg-teal-700 text-white'
@@ -3132,7 +3326,11 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                 >
                   <Send className="w-3.5 h-3.5 shrink-0" />
                   <span className="truncate">
-                    {completedInvoice.whatsappReceiptSent ? 'Invoice Dispatched via WhatsApp' : 'Send WhatsApp Bill & Receipt'}
+                    {isSendingWaReceipt
+                      ? 'Sending WhatsApp Receipt...'
+                      : completedInvoice.whatsappReceiptSent
+                      ? 'Invoice Dispatched via WhatsApp'
+                      : 'Send WhatsApp Bill & Receipt'}
                   </span>
                 </button>
                 <div className="grid grid-cols-2 gap-2">

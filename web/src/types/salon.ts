@@ -24,6 +24,10 @@ export interface SalonService {
   price: number;
   costPrice?: number;
   commissionRate: number; // Percentage, e.g. 15 for 15%
+  gstRate?: number;
+  taxInclusive?: boolean;
+  hsnSac?: string;
+  sacCode?: string;
   isActive: boolean;
   bufferTimeMinutes?: number;
   createdAt?: string;
@@ -784,6 +788,7 @@ export interface SalonInvoice {
   taxPercentage: number;
   cgstAmount: number;
   sgstAmount: number;
+  igstAmount?: number;
   totalAmount: number;
   paymentMethod: 'cash' | 'card' | 'upi' | 'wallet' | 'split' | 'online_link';
   splitDetails?: {

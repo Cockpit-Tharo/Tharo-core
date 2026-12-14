@@ -16,6 +16,8 @@ import {
 } from 'lucide-react';
 import {
   ResponsiveContainer,
+  AreaChart,
+  Area,
   BarChart,
   Bar,
   XAxis,
@@ -107,74 +109,124 @@ function ReportChartBlock({
       ) : (
         <div data-report-chart-id={chart.id} className="w-full h-[220px]">
           <ResponsiveContainer width="100%" height={220}>
-            <BarChart
-              data={chart.data}
-              layout={isHorizontal ? 'vertical' : 'horizontal'}
-              margin={{
-                top: 8,
-                right: 16,
-                left: isHorizontal ? 16 : 4,
-                bottom: 4,
-              }}
-            >
-              <CartesianGrid strokeDasharray="3 3" stroke={gridColor} vertical={!isHorizontal} horizontal={true} />
-              {isHorizontal ? (
-                <>
-                  <XAxis
-                    type="number"
-                    tick={{ fontSize: 11, fill: tickColor }}
-                    tickFormatter={(v) => formatAxisTick(v, chart.valueFormat)}
-                    axisLine={false}
-                    tickLine={false}
-                  />
-                  <YAxis
-                    type="category"
-                    dataKey={labelKey}
-                    width={118}
-                    tick={{ fontSize: 11, fill: tickColor }}
-                    axisLine={false}
-                    tickLine={false}
-                  />
-                </>
-              ) : (
-                <>
-                  <XAxis
-                    dataKey={labelKey}
-                    tick={{ fontSize: 11, fill: tickColor }}
-                    axisLine={false}
-                    tickLine={false}
-                  />
-                  <YAxis
-                    width={54}
-                    tick={{ fontSize: 11, fill: tickColor }}
-                    tickFormatter={(v) => formatAxisTick(v, chart.valueFormat)}
-                    axisLine={false}
-                    tickLine={false}
-                  />
-                </>
-              )}
-              <Tooltip
-                formatter={(val) => formatTooltipVal(val, chart.valueFormat)}
-                contentStyle={{
-                  backgroundColor: isDarkMode ? '#14151a' : '#ffffff',
-                  borderColor: isDarkMode ? 'rgba(255,255,255,0.12)' : '#e2e8f0',
-                  borderRadius: 12,
-                  fontSize: 12,
+            {chart.kind === 'area' ? (
+              <AreaChart
+                data={chart.data}
+                margin={{
+                  top: 8,
+                  right: 16,
+                  left: 4,
+                  bottom: 4,
                 }}
-              />
-              <Legend wrapperStyle={{ fontSize: 11.5 }} />
-              {chart.seriesKeys.map((series) => (
-                <Bar
-                  key={series.key}
-                  dataKey={series.key}
-                  name={series.label}
-                  fill={series.color}
-                  radius={isHorizontal ? [0, 5, 5, 0] : [5, 5, 0, 0]}
-                  maxBarSize={32}
-                  isAnimationActive={false}
+              >
+                <CartesianGrid strokeDasharray="3 3" stroke={gridColor} vertical={false} horizontal={true} />
+                <XAxis
+                  dataKey={labelKey}
+                  tick={{ fontSize: 11, fill: tickColor }}
+                  axisLine={false}
+                  tickLine={false}
                 />
-              ))}
-            </BarChart>
+                <YAxis
+                  width={54}
+                  tick={{ fontSize: 11, fill: tickColor }}
+                  tickFormatter={(v) => formatAxisTick(v, chart.valueFormat)}
+                  axisLine={false}
+                  tickLine={false}
+                />
+                <Tooltip
+                  formatter={(val) => formatTooltipVal(val, chart.valueFormat)}
+                  contentStyle={{
+                    backgroundColor: isDarkMode ? '#14151a' : '#ffffff',
+                    borderColor: isDarkMode ? 'rgba(255,255,255,0.12)' : '#e2e8f0',
+                    borderRadius: 12,
+                    fontSize: 12,
+                  }}
+                />
+                <Legend wrapperStyle={{ fontSize: 11.5 }} />
+                {chart.seriesKeys.map((series) => (
+                  <Area
+                    key={series.key}
+                    type="monotone"
+                    dataKey={series.key}
+                    name={series.label}
+                    stroke={series.color}
+                    fill={series.color}
+                    fillOpacity={0.18}
+                    strokeWidth={2}
+                    isAnimationActive={false}
+                  />
+                ))}
+              </AreaChart>
+            ) : (
+              <BarChart
+                data={chart.data}
+                layout={isHorizontal ? 'vertical' : 'horizontal'}
+                margin={{
+                  top: 8,
+                  right: 16,
+                  left: isHorizontal ? 16 : 4,
+                  bottom: 4,
+                }}
+              >
+                <CartesianGrid strokeDasharray="3 3" stroke={gridColor} vertical={!isHorizontal} horizontal={true} />
+                {isHorizontal ? (
+                  <>
+                    <XAxis
+                      type="number"
+                      tick={{ fontSize: 11, fill: tickColor }}
+                      tickFormatter={(v) => formatAxisTick(v, chart.valueFormat)}
+                      axisLine={false}
+                      tickLine={false}
+                    />
+                    <YAxis
+                      type="category"
+                      dataKey={labelKey}
+                      width={118}
+                      tick={{ fontSize: 11, fill: tickColor }}
+                      axisLine={false}
+                      tickLine={false}
+                    />
+                  </>
+                ) : (
+                  <>
+                    <XAxis
+                      dataKey={labelKey}
+                      tick={{ fontSize: 11, fill: tickColor }}
+                      axisLine={false}
+                      tickLine={false}
+                    />
+                    <YAxis
+                      width={54}
+                      tick={{ fontSize: 11, fill: tickColor }}
+                      tickFormatter={(v) => formatAxisTick(v, chart.valueFormat)}
+                      axisLine={false}
+                      tickLine={false}
+                    />
+                  </>
+                )}
+                <Tooltip
+                  formatter={(val) => formatTooltipVal(val, chart.valueFormat)}
+                  contentStyle={{
+                    backgroundColor: isDarkMode ? '#14151a' : '#ffffff',
+                    borderColor: isDarkMode ? 'rgba(255,255,255,0.12)' : '#e2e8f0',
+                    borderRadius: 12,
+                    fontSize: 12,
+                  }}
+                />
+                <Legend wrapperStyle={{ fontSize: 11.5 }} />
+                {chart.seriesKeys.map((series) => (
+                  <Bar
+                    key={series.key}
+                    dataKey={series.key}
+                    name={series.label}
+                    fill={series.color}
+                    radius={isHorizontal ? [0, 5, 5, 0] : [5, 5, 0, 0]}
+                    maxBarSize={32}
+                    isAnimationActive={false}
+                  />
+                ))}
+              </BarChart>
+            )}
           </ResponsiveContainer>
         </div>
       )}
@@ -423,7 +475,7 @@ export const VerticalReportModal: React.FC<VerticalReportModalProps> = ({
                   <div className="flex items-center gap-2">
                     <Layers className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
                     <h2 className="text-[16px] font-semibold leading-tight text-slate-900 dark:text-white">
-                      {report?.businessName || branchName || 'Salon'} Performance Report
+                      {report?.businessName || branchName || 'Workspace'} Performance Report
                     </h2>
                   </div>
                   {report ? (

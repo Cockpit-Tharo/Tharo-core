@@ -17,6 +17,35 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ## Release: v3.9.0-dev (14 December 2026)
 
+### Salon OS Phase B2 — POS Cart & Split Tender Parity, Invoice Tax/KPI Accuracy, Dynamic Payroll Statutory Labels, Live Public Gateway Checkout & Vector PDF Report Wrapping (`web/`)
+* **Author / Contributor**: Ronak Rathod
+* **Date**: 14 December 2026
+* **Feature / Modification**:
+  1. **POS Cart Tax Metadata, Dynamic Coupon Re-Validation, 4-Way Split Tenders & WhatsApp Receipt Lock (`web/src/components/salon/pos/SalonPOSView.tsx`, `web/src/types/salon.ts`):**
+     * Extended `SalonService` with optional `gstRate`, `taxInclusive`, `hsnSac`, and `sacCode` and `SalonInvoice` with `igstAmount` in `web/src/types/salon.ts`; preserved `gstRate`, `taxInclusive`, and `hsnSac` (`matchedSrv?.hsnSac || matchedSrv?.sacCode`) when loading queued appointments into the POS cart (`handleSelectQueueAppointment`).
+     * Replaced render-phase `splitResetKey` `setState` with an effect-synchronized reset and added debounced automatic coupon re-validation against `POST /api/salon/invoices/validate-coupon` whenever cart items, subtotal, or selected client/phone changes (automatically revoking ineligible coupons and notifying staff).
+     * Expanded split payment checkout from 2 inputs to full 4-way split tender inputs (`Cash`, `UPI`, `Card`, `Wallet`) with auto-balancing, client wallet balance guards (`selectedClient.walletBalance`) on both `handleCompleteSale` and `handleMarkCompletedInvoicePaid`, split sum reconciliation against `totalAmount`, and full `splitDetails` (`{ cash, upi, card, wallet }`) forwarding when marking pending POS invoices paid.
+     * Added `isSendingWaReceipt` in-flight lock, button disabled state, and failure notification toasts on `handleSendWhatsAppReceipt`.
+  2. **Invoices KPI Accuracy, Split Tender Breakout & Per-Row Settlement Controls (`web/src/components/salon/invoices/SalonInvoicesView.tsx`):**
+     * Excluded `draft` and `refunded` bills from `totalBilled`, `totalTax` (including `igstAmount`), `avgBill`, active discount/coupon/B2B GSTIN counts, `settledTrend`, and tender-mix percentages while preserving refund tracking in the Discount & Refund Leakage KPI.
+     * Broke out `split` invoices accurately across `cash`, `upi`, `card`, and `wallet` (`otherAmt`) via `inv.splitDetails` instead of lumping split bills under `Other`.
+     * Moved both render-phase `setState` blocks (`invoiceFilterKey` pagination reset and `billSplitResetKey` split reset) into `useEffect`, and added `updatingStatusInvoiceId` per-row busy lock plus a `markPaidMethod` (`UPI` / `Cash` / `Card` / `Wallet`) `SalonSelect` control on `Mark Paid & Activate`.
+  3. **Tax-Inclusive Invoice Reconciliation, Inter-State IGST & Dynamic HSN/SAC Display (`web/src/components/salon/invoices/SalonTaxInvoiceDocument.tsx`):**
+     * Derived `taxableValue = totalTax > 0 ? round2(totalAmount - totalTax) : netAfterDiscount` across thermal print, A4 print, and interactive `SalonTaxInvoiceDocument` views so `Taxable Value + CGST + SGST + IGST === Grand Total` holds strictly for tax-inclusive retail items and mixed carts.
+     * Rendered `IGST` rows whenever `igstAmount > 0`, added per-item HSN/SAC codes to thermal receipt metadata, and replaced the hardcoded `SAC 999721` header badge with a deduplicated per-item HSN/SAC summary (`hsnSacSummary`).
+  4. **Payroll Dynamic Statutory Percentages (`web/src/components/salon/payroll/SalonPayrollView.tsx`):**
+     * Replaced hardcoded `50%`, `12%`, and `0.75%` strings across print payslips (`handlePrintPayslip`), CSV export headers, the Statutory Burden KPI card/tooltip, sortable table column headers, responsive cards, and inspector KV rows with dynamic percentages derived from payslip `basicWage`, `salaryBase`, `epfEmployee`, and `esicEmployee` (`Exempt` when zero), while rendering 100% of server-returned `attributedItems`.
+  5. **Public Salon Invoice Live Gateway Checkout & Reports Modal / Vector PDF Wrapping (`web/src/app/pay/salon/[id]/page.tsx`, `VerticalReportModal.tsx`, `pdfReportExporter.ts`):**
+     * Removed the `/api/salon/public/invoices/:id/capture` dev stub from `pay/salon/[id]/page.tsx`, wired live public Cashfree JS v3 and Razorpay Checkout order initiation & cryptographic verification via `POST /api/salon/public/invoices/:id/checkout` and `POST /api/salon/public/invoices/:id/verify` (auto-selecting from `availableGateways` and supporting `sanitizeHref`-validated external branch payment links), and replaced blank Card and unconfigured-UPI states with actionable checkout panels.
+     * Rendered Recharts `<AreaChart>` / `<Area>` when `chart.kind === 'area'` and replaced the hardcoded `'Salon'` title fallback with `'Workspace'` in `VerticalReportModal.tsx`.
+     * Replaced fixed `.slice(0, 26)` / `.slice(0, 32)` string truncation in `pdfReportExporter.ts` (`renderTable` headers/cells and `section.subtitle`) with `doc.splitTextToSize` multi-line wrapping and dynamic row height calculation.
+* **Verification**:
+  * **Targeted Lint (`npx eslint ... --quiet`):** Passed with `0` errors and `0` warnings across all 8 modified `web/` files.
+  * **Typegen, Typecheck & Production Build (`cd web && npx next typegen && npx tsc --noEmit && npm run build`):** Passed (`exit code 0`).
+  * **Scope Isolation:** Verified zero modifications to `kernel-os/`, CSS stylesheets, or visual theme tokens.
+* **Why Added / Business Necessity**: Prevents coupon leakage after cart edits, wallet overdrafts, inflated revenue/GST KPIs from refunded or draft bills, tax-inclusive `Taxable + GST != Total` invoice discrepancies, misleading hardcoded statutory percentages on custom payroll structures, dead public Card payment tabs, unrendered area charts, and clipped PDF report tables.
+* **Decision Rationale & Architecture**: Pairing `pay/salon/[id]/page.tsx` directly with Phase A2's token-scoped `/api/salon/public/invoices/:id/checkout` and `/verify` endpoints enables unauthenticated WhatsApp clients to settle invoices securely via Cashfree or Razorpay without exposing merchant credentials or requiring a staff JWT.
+
 ### Salon OS Phase A2 — POS Billing, Coupons, Webhooks, Payroll & Inventory Math Hardening (`kernel-os/`)
 * **Author / Contributor**: Himank Lalani
 * **Date**: 14 December 2026

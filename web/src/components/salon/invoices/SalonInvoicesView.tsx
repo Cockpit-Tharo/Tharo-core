@@ -219,6 +219,8 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
     anchorRect: DOMRect | null;
   } | null>(null);
   const [isVoidingInvoice, setIsVoidingInvoice] = useState<boolean>(false);
+  const [updatingStatusInvoiceId, setUpdatingStatusInvoiceId] = useState<string | null>(null);
+  const [markPaidMethod, setMarkPaidMethod] = useState<'upi' | 'cash' | 'card' | 'wallet'>('upi');
   const [isNewBillOpen, setIsNewBillOpen] = useState<boolean>(false);
   const [isSendingWhatsApp, setIsSendingWhatsApp] = useState<boolean>(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -452,40 +454,54 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
   }, [invoices]);
 
   const invoiceFilterKey = `${searchQuery}|${selectedStatus}|${selectedPaymentMethod}|${activeDateWindow?.startIso || ''}|${activeDateWindow?.endIso || ''}|${invoiceSort}`;
-  const [prevInvoiceFilterKey, setPrevInvoiceFilterKey] = useState(invoiceFilterKey);
-  if (prevInvoiceFilterKey !== invoiceFilterKey) {
-    setPrevInvoiceFilterKey(invoiceFilterKey);
-    setCurrentPage(1);
-  }
+  const lastInvoiceFilterKeyRef = useRef(invoiceFilterKey);
+  useEffect(() => {
+    if (lastInvoiceFilterKeyRef.current === invoiceFilterKey) return;
+    lastInvoiceFilterKeyRef.current = invoiceFilterKey;
+    const timer = setTimeout(() => setCurrentPage(1), 0);
+    return () => clearTimeout(timer);
+  }, [invoiceFilterKey]);
 
-  // Aggregate Metrics
+  // Aggregate Metrics (exclude draft and refunded bills from settled revenue, tax, and average-ticket KPIs)
   const metrics = useMemo(() => {
-    const totalBilled = filteredInvoices.reduce((sum, inv) => sum + (inv.totalAmount || 0), 0);
-    const totalTax = filteredInvoices.reduce(
-      (sum, inv) => sum + ((inv.cgstAmount || 0) + (inv.sgstAmount || 0)),
+    const activeInvoices = filteredInvoices.filter((i) => i.status !== 'draft' && i.status !== 'refunded');
+    const paidInvoices = filteredInvoices.filter((i) => i.status === 'paid');
+    const pendingInvoices = filteredInvoices.filter((i) => i.status === 'pending');
+    const refundedInvoices = filteredInvoices.filter((i) => i.status === 'refunded');
+
+    const totalBilled = activeInvoices.reduce((sum, inv) => sum + (inv.totalAmount || 0), 0);
+    const totalTax = activeInvoices.reduce(
+      (sum, inv) => sum + ((inv.cgstAmount || 0) + (inv.sgstAmount || 0) + (inv.igstAmount || 0)),
       0
     );
-    const paidInvoices = filteredInvoices.filter((i) => i.status === 'paid');
-    const pendingInvoices = filteredInvoices.filter((i) => i.status === 'pending' || i.status === 'draft');
-    const refundedInvoices = filteredInvoices.filter((i) => i.status === 'refunded');
     const totalPaid = paidInvoices.reduce((sum, inv) => sum + (inv.totalAmount || 0), 0);
     const pendingAmount = pendingInvoices.reduce((sum, inv) => sum + (inv.totalAmount || 0), 0);
     const refundedAmount = refundedInvoices.reduce((sum, inv) => sum + (inv.totalAmount || 0), 0);
-    const totalDiscountAmount = filteredInvoices.reduce((sum, inv) => sum + (inv.discountAmount || 0), 0);
-    const couponCount = filteredInvoices.filter((i) => Boolean(i.couponCode?.trim())).length;
+    const totalDiscountAmount = activeInvoices.reduce((sum, inv) => sum + (inv.discountAmount || 0), 0);
+    const couponCount = activeInvoices.filter((i) => Boolean(i.couponCode?.trim())).length;
     const totalLeakage = totalDiscountAmount + refundedAmount;
-    const b2bGstinCount = filteredInvoices.filter((i) => Boolean(i.clientGstin?.trim())).length;
+    const b2bGstinCount = activeInvoices.filter((i) => Boolean(i.clientGstin?.trim())).length;
 
     let upiAmt = 0;
     let cardAmt = 0;
     let cashAmt = 0;
     let otherAmt = 0;
-    filteredInvoices.forEach((inv) => {
+    activeInvoices.forEach((inv) => {
       const amt = inv.totalAmount || 0;
-      if (inv.paymentMethod === 'upi') upiAmt += amt;
-      else if (inv.paymentMethod === 'card') cardAmt += amt;
-      else if (inv.paymentMethod === 'cash') cashAmt += amt;
-      else otherAmt += amt;
+      if (inv.paymentMethod === 'split' && inv.splitDetails) {
+        cashAmt += Number(inv.splitDetails.cash || 0);
+        upiAmt += Number(inv.splitDetails.upi || 0);
+        cardAmt += Number(inv.splitDetails.card || 0);
+        otherAmt += Number(inv.splitDetails.wallet || 0);
+      } else if (inv.paymentMethod === 'upi') {
+        upiAmt += amt;
+      } else if (inv.paymentMethod === 'card') {
+        cardAmt += amt;
+      } else if (inv.paymentMethod === 'cash') {
+        cashAmt += amt;
+      } else {
+        otherAmt += amt;
+      }
     });
     const tenderTotal = Math.max(upiAmt + cardAmt + cashAmt + otherAmt, 1);
     const upiPct = Math.round((upiAmt / tenderTotal) * 100);
@@ -493,13 +509,18 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
     const cashPct = Math.round((cashAmt / tenderTotal) * 100);
     const otherPct = Math.max(0, 100 - upiPct - cardPct - cashPct);
 
-    const digitalCount = filteredInvoices.filter((i) =>
+    const digitalCount = activeInvoices.filter((i) =>
       ['upi', 'card', 'split', 'online_link'].includes(i.paymentMethod)
     ).length;
-    const digitalShare = filteredInvoices.length > 0 ? Math.round((digitalCount / filteredInvoices.length) * 100) : 0;
+    const digitalShare = activeInvoices.length > 0 ? Math.round((digitalCount / activeInvoices.length) * 100) : 0;
     const collectionRatePct = totalBilled > 0 ? Math.round((totalPaid / totalBilled) * 100) : 100;
-    const avgBill = filteredInvoices.length > 0 ? Math.round(totalBilled / filteredInvoices.length) : 0;
-    const recentTrend = filteredInvoices
+    const avgBill =
+      paidInvoices.length > 0
+        ? Math.round(totalPaid / paidInvoices.length)
+        : activeInvoices.length > 0
+        ? Math.round(totalBilled / activeInvoices.length)
+        : 0;
+    const recentTrend = activeInvoices
       .slice(0, 6)
       .reverse()
       .map((inv) => Number(inv.totalAmount || 0));
@@ -528,7 +549,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
       collectionRatePct,
       avgBill,
       settledTrend,
-      count: filteredInvoices.length,
+      count: activeInvoices.length,
     };
   }, [filteredInvoices]);
 
@@ -556,14 +577,26 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
     }
   };
 
-  // Status Update (Refund / Void)
-  const handleUpdateStatus = async (invoiceId: string, newStatus: string) => {
+  // Status Update (Refund / Void / Mark Paid) with per-row busy lock
+  const handleUpdateStatus = async (
+    invoiceId: string,
+    newStatus: string,
+    paymentModeOverride?: 'upi' | 'cash' | 'card' | 'wallet'
+  ) => {
+    if (updatingStatusInvoiceId === invoiceId) return;
+    setUpdatingStatusInvoiceId(invoiceId);
     try {
       const res = await apiClient<{ success: boolean; invoice: SalonInvoice }>(
         `/api/salon/invoices/${invoiceId}/status`,
         {
           method: 'PATCH',
-          body: JSON.stringify({ status: newStatus, notes: `Status manually updated to ${newStatus}` })
+          body: JSON.stringify({
+            status: newStatus,
+            ...(paymentModeOverride ? { paymentMethod: paymentModeOverride } : {}),
+            notes: paymentModeOverride
+              ? `Settled via ${paymentModeOverride.toUpperCase()}`
+              : `Status manually updated to ${newStatus}`,
+          })
         }
       );
       if (res && res.success) {
@@ -579,6 +612,8 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
       }
     } catch (err: unknown) {
       showToast(err instanceof Error ? err.message : 'Failed to update invoice status.', true);
+    } finally {
+      setUpdatingStatusInvoiceId(null);
     }
   };
 
@@ -900,15 +935,21 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
   const billTotalAmount = billTax.totalAmount;
 
   const billSplitResetKey = `${billPaymentMethod}|${billTotalAmount}`;
-  const [prevBillSplitResetKey, setPrevBillSplitResetKey] = useState(billSplitResetKey);
-  if (prevBillSplitResetKey !== billSplitResetKey) {
-    setPrevBillSplitResetKey(billSplitResetKey);
-    if (billPaymentMethod === 'split') {
+  const lastBillSplitResetKeyRef = useRef('');
+  useEffect(() => {
+    if (billPaymentMethod !== 'split') {
+      lastBillSplitResetKeyRef.current = '';
+      return;
+    }
+    if (lastBillSplitResetKeyRef.current === billSplitResetKey) return;
+    lastBillSplitResetKeyRef.current = billSplitResetKey;
+    const timer = setTimeout(() => {
       const half = Math.round((billTotalAmount / 2) * 100) / 100;
       setBillSplitCash(half);
       setBillSplitOnline(Math.max(0, Math.round((billTotalAmount - half) * 100) / 100));
-    }
-  }
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [billPaymentMethod, billTotalAmount, billSplitResetKey]);
 
   const handleApplyBillCoupon = async () => {
     const code = billCouponInput.trim().toUpperCase();
@@ -2795,27 +2836,46 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
 
                   {/* Quick Settlement / Void Control */}
                   {(activeInvoice.status === 'pending' || activeInvoice.status === 'paid') && (
-                    <div className="flex items-center justify-end gap-2 text-[11px] px-0.5">
+                    <div className="flex flex-wrap items-center justify-end gap-2 text-[11px] px-0.5">
                       {activeInvoice.status === 'pending' && (
-                        <button
-                          type="button"
-                          onClick={() => void handleUpdateStatus(activeInvoice._id, 'paid')}
-                          className="text-teal-700 dark:text-teal-400 font-semibold hover:underline cursor-pointer"
-                        >
-                          Mark Paid &amp; Activate
-                        </button>
+                        <>
+                          <SalonSelect
+                            aria-label="Settlement payment method"
+                            value={markPaidMethod}
+                            onChange={(e) =>
+                              setMarkPaidMethod(e.target.value as 'upi' | 'cash' | 'card' | 'wallet')
+                            }
+                            className="px-2 py-0.5 rounded-lg border border-slate-200/80 dark:border-white/10 bg-white/85 dark:bg-white/[0.06] text-[11px] text-slate-700 dark:text-slate-200 focus:outline-none cursor-pointer"
+                          >
+                            <option value="upi">UPI</option>
+                            <option value="cash">Cash</option>
+                            <option value="card">Card</option>
+                            <option value="wallet">Wallet</option>
+                          </SalonSelect>
+                          <button
+                            type="button"
+                            disabled={updatingStatusInvoiceId === activeInvoice._id}
+                            onClick={() => void handleUpdateStatus(activeInvoice._id, 'paid', markPaidMethod)}
+                            className="text-teal-700 dark:text-teal-400 font-semibold hover:underline cursor-pointer disabled:opacity-50"
+                          >
+                            {updatingStatusInvoiceId === activeInvoice._id
+                              ? 'Updating...'
+                              : 'Mark Paid & Activate'}
+                          </button>
+                        </>
                       )}
                       {activeInvoice.status === 'paid' && (
                         <RoleGuard allowed={['TENANT_ADMIN', 'SUPER_ADMIN']}>
                           <button
                             type="button"
+                            disabled={updatingStatusInvoiceId === activeInvoice._id}
                             onClick={(e) =>
                               setVoidConfirmTarget({
                                 invoice: activeInvoice,
                                 anchorRect: e.currentTarget.getBoundingClientRect(),
                               })
                             }
-                            className="text-rose-600 dark:text-rose-400 font-semibold hover:underline cursor-pointer"
+                            className="text-rose-600 dark:text-rose-400 font-semibold hover:underline cursor-pointer disabled:opacity-50"
                           >
                             Void / Mark Refunded
                           </button>

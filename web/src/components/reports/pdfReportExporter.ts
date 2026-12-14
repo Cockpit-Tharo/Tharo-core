@@ -336,34 +336,48 @@ export async function exportVerticalReportToPdf(
     if (!table || table.rows.length === 0) return;
     const cols = table.columns;
     const colW = contentWidth / Math.max(cols.length, 1);
+    const maxTextW = Math.max(colW - 4, 8);
 
-    ensureSpace(14);
-    doc.setFillColor(241, 245, 249);
-    doc.rect(marginX, y, contentWidth, 7, 'F');
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(8);
+    const headerWrappedCols: string[][] = cols.map((col) =>
+      doc.splitTextToSize(toPdfSafeText(col.label), maxTextW) as string[]
+    );
+    const maxHeaderLines = Math.max(1, ...headerWrappedCols.map((lines) => Math.max(1, lines.length)));
+    const headerHeight = Math.max(7, maxHeaderLines * 3.6 + 2.6);
+
+    ensureSpace(headerHeight + 7);
+    doc.setFillColor(241, 245, 249);
+    doc.rect(marginX, y, contentWidth, headerHeight, 'F');
     doc.setTextColor(51, 65, 85);
     cols.forEach((col, cIdx) => {
       const x = marginX + cIdx * colW + (col.align === 'right' ? colW - 2 : 2);
-      doc.text(toPdfSafeText(col.label).slice(0, 26), x, y + 4.8, {
+      const lines = headerWrappedCols[cIdx] || [toPdfSafeText(col.label)];
+      doc.text(lines, x, y + 4.4, {
         align: col.align === 'right' ? 'right' : 'left',
       });
     });
-    y += 7;
+    y += headerHeight;
 
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8);
     for (const row of table.rows) {
-      ensureSpace(6.5);
+      const wrappedCells: string[][] = cols.map((col) =>
+        doc.splitTextToSize(toPdfSafeText(String(row[col.key] ?? '-')), maxTextW) as string[]
+      );
+      const maxRowLines = Math.max(1, ...wrappedCells.map((lines) => Math.max(1, lines.length)));
+      const rowHeight = Math.max(6, maxRowLines * 3.6 + 2.4);
+
+      ensureSpace(rowHeight + 0.5);
       doc.setDrawColor(226, 232, 240);
-      doc.line(marginX, y + 6, marginX + contentWidth, y + 6);
+      doc.line(marginX, y + rowHeight, marginX + contentWidth, y + rowHeight);
       doc.setTextColor(30, 41, 59);
       cols.forEach((col, cIdx) => {
-        const val = toPdfSafeText(String(row[col.key] ?? '-')).slice(0, 32);
         const x = marginX + cIdx * colW + (col.align === 'right' ? colW - 2 : 2);
-        doc.text(val, x, y + 4.3, { align: col.align === 'right' ? 'right' : 'left' });
+        const lines = wrappedCells[cIdx] || ['-'];
+        doc.text(lines, x, y + 4.1, { align: col.align === 'right' ? 'right' : 'left' });
       });
-      y += 6;
+      y += rowHeight;
     }
     y += 4;
   };
@@ -391,8 +405,13 @@ export async function exportVerticalReportToPdf(
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8.5);
     doc.setTextColor(100, 116, 139);
-    doc.text(toPdfSafeText(section.subtitle), marginX, y);
-    y += 5;
+    const subtitleLines = doc.splitTextToSize(toPdfSafeText(section.subtitle || ''), contentWidth) as string[];
+    if (subtitleLines.length > 0) {
+      doc.text(subtitleLines, marginX, y);
+      y += subtitleLines.length * 3.9 + 1.5;
+    } else {
+      y += 2;
+    }
 
     renderKpisGrid(section.kpis);
     renderNarratives(section.narratives);
