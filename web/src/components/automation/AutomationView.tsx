@@ -23,6 +23,7 @@ import {
   WORKFLOW_OPEN_TABS_KEY,
   WorkflowClipboardPayload,
   CustomEventDefinition,
+  getPaletteNodesForVertical,
   getPaletteDef,
   getErrorMessage,
   normalizeWorkflowNodes,
@@ -117,10 +118,20 @@ function inferTriggerType(nodes: WorkflowNodeData[]): string {
   return map[firstTrigger.type] || 'keyword_match';
 }
 
-function inferTriggerConfig(nodes: WorkflowNodeData[]): Record<string, unknown> | undefined {
+function inferTriggerConfig(
+  nodes: WorkflowNodeData[],
+  preservedHookSecret?: string | null
+): Record<string, unknown> | undefined {
   const firstTrigger = nodes.find((n) => n.category === 'trigger');
   if (!firstTrigger) return undefined;
   const cfg = firstTrigger.config || {};
+  if (firstTrigger.type === 'trigger_inbound_webhook') {
+    const hookSecret =
+      typeof cfg.hookSecret === 'string' && cfg.hookSecret.trim()
+        ? cfg.hookSecret.trim()
+        : preservedHookSecret || '';
+    return hookSecret ? { ...cfg, hookSecret } : Object.keys(cfg).length > 0 ? cfg : undefined;
+  }
   if (firstTrigger.type === 'trigger_repeat_weekly' || firstTrigger.type === 'repeat_weekly') {
     const weekdays = Array.isArray(cfg.weekdays)
       ? cfg.weekdays.map(Number).filter((d) => Number.isInteger(d) && d >= 0 && d <= 6)
@@ -729,7 +740,12 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
     if (!activeWorkflowId || !activeDraft) return;
     setIsSaving(true);
     try {
-      const triggerConfig = inferTriggerConfig(activeDraft.nodes);
+      const existingWf = workflows.find((w) => w._id === activeWorkflowId);
+      const preservedHookSecret =
+        typeof existingWf?.triggerConfig?.hookSecret === 'string'
+          ? existingWf.triggerConfig.hookSecret
+          : null;
+      const triggerConfig = inferTriggerConfig(activeDraft.nodes, preservedHookSecret);
       const payload = {
         name: activeDraft.name.trim() || 'Untitled Workflow',
         description: activeDraft.description,
@@ -956,7 +972,12 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
     try {
       const updateBody: Record<string, unknown> = { enabled: nextEnabled };
       if (!targetWf && activeDraft?.dirty) {
-        const triggerConfig = inferTriggerConfig(activeDraft.nodes);
+        const existingWf = workflows.find((w) => w._id === id);
+        const preservedHookSecret =
+          typeof existingWf?.triggerConfig?.hookSecret === 'string'
+            ? existingWf.triggerConfig.hookSecret
+            : null;
+        const triggerConfig = inferTriggerConfig(activeDraft.nodes, preservedHookSecret);
         updateBody.name = activeDraft.name.trim() || 'Untitled Workflow';
         updateBody.description = activeDraft.description;
         updateBody.triggerType = inferTriggerType(activeDraft.nodes);
@@ -1477,10 +1498,14 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
 
   const filteredPalette = useMemo(() => {
     const q = paletteSearch.trim().toLowerCase();
-    return PALETTE_NODES.filter(
+    return getPaletteNodesForVertical(tenant?.vertical).filter(
       (p) => !q || p.label.toLowerCase().includes(q) || p.subtitle.toLowerCase().includes(q)
     );
-  }, [paletteSearch]);
+  }, [paletteSearch, tenant?.vertical]);
+
+  const activeWorkflowDoc = activeWorkflowId
+    ? workflows.find((w) => w._id === activeWorkflowId) || null
+    : null;
 
   const diagnostics = validateWorkflowClient(activeNodes, activeEdges);
 
@@ -2177,6 +2202,7 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
                   activeWorkflowId={activeWorkflowId}
                   initialViewTab={libraryLaunchConfig.tab}
                   initialTemplateId={libraryLaunchConfig.templateId}
+                  activeVertical={tenant?.vertical}
                   onSelectWorkflow={(wf) => {
                     openWorkflowInTab(wf);
                     setLibraryOpen(false);
@@ -2198,6 +2224,13 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
                 <NodeInspectorPanel
                   node={inspectedNode}
                   tenant={tenant}
+                  activeWorkflow={{
+                    id: activeWorkflowDoc?._id || activeWorkflowId,
+                    hookSecret:
+                      typeof activeWorkflowDoc?.triggerConfig?.hookSecret === 'string'
+                        ? activeWorkflowDoc.triggerConfig.hookSecret
+                        : null,
+                  }}
                   nodeDiagnostic={diagnostics.byNodeId[inspectedNode.id]}
                   templates={inspectorTemplates}
                   tenantTags={inspectorTags}

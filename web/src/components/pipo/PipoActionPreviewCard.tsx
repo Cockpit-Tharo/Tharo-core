@@ -94,6 +94,7 @@ interface PipoActionPreviewCardProps {
   status: 'PENDING' | 'EXECUTED' | 'CANCELLED';
   executionResults?: PipoExecutedStepResult[];
   isExecuting?: boolean;
+  errorMessage?: string | null;
   undoingStepToken?: string | null;
   vertical?: string;
   onConfirm: (enabledStepIds: string[], inlineOverrides: Record<string, Record<string, string>>) => void;
@@ -144,6 +145,7 @@ export const PipoActionPreviewCard: React.FC<PipoActionPreviewCardProps> = ({
   status,
   executionResults,
   isExecuting = false,
+  errorMessage = null,
   undoingStepToken = null,
   vertical,
   onConfirm,
@@ -166,6 +168,19 @@ export const PipoActionPreviewCard: React.FC<PipoActionPreviewCardProps> = ({
   const [secondsLeft, setSecondsLeft] = useState<number>(isAutoTimer ? stagedAction.countdownSeconds : 0);
   const [isPaused, setIsPaused] = useState<boolean>(!isAutoTimer);
   const autoFiredRef = useRef<boolean>(false);
+  const wasExecutingRef = useRef<boolean>(false);
+
+  // Reset countdown timer & auto-fire guard cleanly if confirm fails and card stays PENDING
+  useEffect(() => {
+    if (wasExecutingRef.current && !isExecuting && status === 'PENDING') {
+      autoFiredRef.current = false;
+      queueMicrotask(() => {
+        setSecondsLeft(isAutoTimer ? stagedAction.countdownSeconds : 0);
+        setIsPaused(true);
+      });
+    }
+    wasExecutingRef.current = isExecuting;
+  }, [isExecuting, status, isAutoTimer, stagedAction.countdownSeconds]);
 
   // Compute effective enabled steps (if an upstream step is unchecked, downstream dependent steps auto-disable)
   const effectiveEnabledMap = useMemo(() => {
@@ -528,6 +543,14 @@ export const PipoActionPreviewCard: React.FC<PipoActionPreviewCardProps> = ({
             );
           })}
         </div>
+
+        {/* Failure Feedback */}
+        {status === 'PENDING' && errorMessage && (
+          <div className="rounded-xl bg-rose-50/90 dark:bg-rose-500/10 border border-rose-200/80 dark:border-rose-500/25 px-2.5 py-2 flex items-start gap-1.5 text-[11px] text-rose-800 dark:text-rose-200 leading-snug">
+            <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
+            <span className="whitespace-normal break-words">{errorMessage}</span>
+          </div>
+        )}
 
         {/* Footer Buttons */}
         <div className="pt-1 flex items-center gap-2">

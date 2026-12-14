@@ -146,6 +146,7 @@ export interface Message {
   };
   transcription?: string;
   mediaUrl?: string;
+  r2Key?: string;
   mimeType?: string;
   fileName?: string;
   errorCode?: number;

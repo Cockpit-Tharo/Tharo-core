@@ -507,7 +507,7 @@ export const DispatchTemplateForm: React.FC<DispatchTemplateFormProps> = ({
         if (/^https?:\/\//i.test(trimmedMediaUrl)) {
           payload.mediaUrl = trimmedMediaUrl;
           payload.mediaType = String(headerFormat).toLowerCase();
-        } else if (!trimmedMediaUrl.startsWith('4::')) {
+        } else {
           payload.headerParams = [
             {
               type: String(headerFormat).toLowerCase(),
@@ -683,7 +683,7 @@ export const DispatchTemplateForm: React.FC<DispatchTemplateFormProps> = ({
         content: (
           <label className="block">
             <span className="font-semibold text-[11.5px] text-slate-700 dark:text-zinc-300 block mb-1">
-              Header Media URL ({headerFormat}, Optional)
+              Header Media URL / Handle ({headerFormat}, Optional)
             </span>
             <div className="relative">
               <ImageIcon className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
@@ -693,14 +693,19 @@ export const DispatchTemplateForm: React.FC<DispatchTemplateFormProps> = ({
                 onChange={(e) => setMediaUrl(e.target.value)}
                 placeholder={
                   headerFormat === 'DOCUMENT'
-                    ? 'https://example.com/receipt.pdf'
+                    ? '4::handle... or https://example.com/receipt.pdf'
                     : headerFormat === 'VIDEO'
-                    ? 'https://example.com/clip.mp4'
-                    : 'https://example.com/header-image.jpg'
+                    ? '4::handle... or https://example.com/clip.mp4'
+                    : '4::handle... or https://example.com/header-image.jpg'
                 }
                 className={`w-full h-9 pl-8.5 pr-3 text-xs text-slate-900 dark:text-white rounded-xl focus:border-slate-400 dark:focus:border-white/30 outline-none transition ${inputSurfaceClass}`}
               />
             </div>
+            {/^4::/i.test(mediaUrl.trim()) && (
+              <span className="text-[10.5px] text-teal-700 dark:text-teal-300 block mt-1">
+                Meta media handle (`4::...`) preserved for dispatch.
+              </span>
+            )}
           </label>
         ),
       });

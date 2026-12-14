@@ -6,7 +6,7 @@ import {
   WorkflowDocument,
   StarterWorkflowTemplate,
   StarterTemplateCategory,
-  STARTER_TEMPLATES
+  filterStarterTemplatesForVertical
 } from './AutomationTypes';
 import {
   X,
@@ -28,6 +28,7 @@ interface WorkflowsLibraryDrawerProps {
   activeWorkflowId: string | null;
   initialViewTab?: 'saved' | 'templates' | 'import';
   initialTemplateId?: string | null;
+  activeVertical?: string | null;
   onSelectWorkflow: (wf: WorkflowDocument) => void;
   onCreateBlank: () => void;
   onCreateFromTemplate: (tpl: StarterWorkflowTemplate) => void;
@@ -45,6 +46,7 @@ export const WorkflowsLibraryDrawer: React.FC<WorkflowsLibraryDrawerProps> = ({
   activeWorkflowId,
   initialViewTab = 'saved',
   initialTemplateId = null,
+  activeVertical,
   onSelectWorkflow,
   onCreateBlank,
   onCreateFromTemplate,
@@ -365,7 +367,7 @@ export const WorkflowsLibraryDrawer: React.FC<WorkflowsLibraryDrawerProps> = ({
           </div>
 
           <div className={`flex-1 overflow-y-auto px-4 pb-5 space-y-2.5 ${styles.customScroll}`}>
-            {STARTER_TEMPLATES.filter(
+            {filterStarterTemplatesForVertical(activeVertical).filter(
               (tpl) => templateCategory === 'All' || tpl.category === templateCategory
             ).map((tpl) => (
             <div

@@ -39,7 +39,10 @@ const STANDARD_FIELDS: Array<{ value: string; label: string }> = [
   { value: 'leadStage', label: 'Lead Stage' },
   { value: 'chatStatus', label: 'Chat Status' },
   { value: 'optInStatus', label: 'Opt-In Status' },
-  { value: 'lastInteractionDays', label: 'Last Active (Days Ago)' },
+  { value: 'lastInteractionDays', label: 'Last Visit / Active (Days Ago)' },
+  { value: 'customFields.totalSpent', label: 'Salon LTV / Total Spend (INR)' },
+  { value: 'customFields.totalVisits', label: 'Total Salon Visits' },
+  { value: 'customFields.membershipTier', label: 'Salon Membership Tier' },
 ];
 
 const SELECT_CLS =

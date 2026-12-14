@@ -1,3 +1,5 @@
+import { resolveVerticalFromHostname } from './verticalHostConfig';
+
 let cachedToken: string | null = null;
 let cachedTenantId: string | null = null;
 let inFlightRefreshPromise: Promise<string> | null = null;
@@ -289,8 +291,10 @@ export async function apiClient<T = any>(path: string, options: RequestInit = {}
   const buildHeaders = (authToken: string): Record<string, string> => {
     const activeVertical =
       typeof window !== 'undefined'
-        ? localStorage.getItem('tharo_active_vertical') || 'dental'
-        : 'dental';
+        ? localStorage.getItem('tharo_active_vertical') ||
+          resolveVerticalFromHostname(window.location.hostname) ||
+          ''
+        : '';
     const activeBranchId =
       typeof window !== 'undefined'
         ? localStorage.getItem('tharo_active_branch_id') || ''
@@ -307,7 +311,7 @@ export async function apiClient<T = any>(path: string, options: RequestInit = {}
     }
     return {
       ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
-      'x-active-vertical': activeVertical,
+      ...(activeVertical ? { 'x-active-vertical': activeVertical } : {}),
       ...(activeBranchId ? { 'x-branch-id': activeBranchId } : {}),
       ...(personaRole ? { 'x-persona-role': personaRole } : {}),
       ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),

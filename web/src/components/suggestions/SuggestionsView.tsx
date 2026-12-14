@@ -413,7 +413,7 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
                     value: salonMetrics.todayUnconfirmedAppointments,
                     caption: `${salonMetrics.overdueAppointmentsCount} overdue · ${salonMetrics.todayInChairCount} in chair`,
                     highlight: salonMetrics.todayUnconfirmedAppointments > 0 || salonMetrics.overdueAppointmentsCount > 0,
-                    target: { targetTab: 'verticals' as TabType, verticalSubTab: 'schedule' },
+                    target: { targetTab: 'salon' as TabType, verticalSubTab: 'schedule' },
                   },
                   {
                     id: 'unbilled',
@@ -421,7 +421,7 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
                     value: salonMetrics.completedUnbilledCount,
                     caption: 'Ready for POS billing',
                     highlight: salonMetrics.completedUnbilledCount > 0,
-                    target: { targetTab: 'verticals' as TabType, verticalSubTab: 'pos' },
+                    target: { targetTab: 'salon' as TabType, verticalSubTab: 'pos' },
                   },
                   {
                     id: 'low_stock',
@@ -432,7 +432,7 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
                         ? `${salonMetrics.outOfStockCount} out · ${salonMetrics.lowStockTopNames.slice(0, 2).join(', ')}`
                         : `${salonMetrics.outOfStockCount} out of stock`,
                     highlight: salonMetrics.lowStockCount > 0 || salonMetrics.outOfStockCount > 0,
-                    target: { targetTab: 'verticals' as TabType, verticalSubTab: 'inventory' },
+                    target: { targetTab: 'salon' as TabType, verticalSubTab: 'inventory' },
                   },
                   {
                     id: 'open_pos',
@@ -440,7 +440,7 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
                     value: salonMetrics.openPurchaseOrdersCount,
                     caption: 'Draft or Sent vendor POs',
                     highlight: salonMetrics.openPurchaseOrdersCount > 0,
-                    target: { targetTab: 'verticals' as TabType, verticalSubTab: 'inventory' },
+                    target: { targetTab: 'salon' as TabType, verticalSubTab: 'inventory' },
                   },
                   {
                     id: 'waitlist',
@@ -448,7 +448,7 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
                     value: salonMetrics.waitingWaitlistCount,
                     caption: 'Guests waiting for a chair',
                     highlight: salonMetrics.waitingWaitlistCount > 0,
-                    target: { targetTab: 'verticals' as TabType, verticalSubTab: 'waitlist' },
+                    target: { targetTab: 'salon' as TabType, verticalSubTab: 'waitlist' },
                   },
                   {
                     id: 'forms',
@@ -456,7 +456,7 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
                     value: salonMetrics.flaggedOrPendingFormsCount,
                     caption: 'Allergy & consent reviews',
                     highlight: salonMetrics.flaggedOrPendingFormsCount > 0,
-                    target: { targetTab: 'verticals' as TabType, verticalSubTab: 'forms' },
+                    target: { targetTab: 'salon' as TabType, verticalSubTab: 'forms' },
                   },
                   {
                     id: 'payroll',
@@ -464,7 +464,7 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
                     value: salonMetrics.draftPayrollsCount,
                     caption: 'Monthly payout drafts pending',
                     highlight: salonMetrics.draftPayrollsCount > 0,
-                    target: { targetTab: 'verticals' as TabType, verticalSubTab: 'payroll' },
+                    target: { targetTab: 'salon' as TabType, verticalSubTab: 'payroll' },
                   },
                   {
                     id: 'invoices',
@@ -472,7 +472,7 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
                     value: salonMetrics.pendingInvoicesCount,
                     caption: 'Unpaid GST or online bills',
                     highlight: salonMetrics.pendingInvoicesCount > 0,
-                    target: { targetTab: 'verticals' as TabType, verticalSubTab: 'invoices' },
+                    target: { targetTab: 'salon' as TabType, verticalSubTab: 'invoices' },
                   },
                 ]
               ).map((card) => (
