@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MotionConfig } from 'framer-motion';
 import { RoleGuard } from '@/components/auth/RoleGuard';
+import { escapeCsvCell } from '@/lib/sanitizeCsv';
 import { apiClient } from '@/lib/api';
 import { Tenant } from '@/types';
 import {
@@ -647,40 +648,42 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
       'PT', 'EPF (Emp)', 'ESIC (Emp)', 'TDS', 'LOP Ded', 'Advance Ded',
       'Net Payable', 'Status', 'Payment Mode', 'UTR / Ref',
     ];
-    const rows = filteredRecords.map((r) => [
-      r.month,
-      r.employeeCode || '',
-      `"${r.staffName.replace(/"/g, '""')}"`,
-      `"${r.role.replace(/"/g, '""')}"`,
-      r.panNumber || '',
-      `"${r.bankDetails?.bankName || ''}"`,
-      r.bankDetails?.accountNumber || '',
-      r.bankDetails?.ifscCode || '',
-      r.presentDays + r.lateDays,
-      r.paidLeaveDays,
-      r.lopDays,
-      r.overtimeHours,
-      r.basicWage,
-      r.hraAllowance,
-      r.otherAllowance,
-      r.overtimePay,
-      r.bonus,
-      r.serviceRevenue,
-      r.serviceCommissionEarned,
-      r.productRevenue,
-      r.productCommissionEarned,
-      r.professionalTax,
-      r.epfEmployee,
-      r.esicEmployee,
-      r.tdsAmount,
-      r.lopDeduction,
-      r.advanceDeduction,
-      r.netPayable,
-      r.status,
-      r.paymentMode,
-      r.transactionRef || '',
-    ]);
-    const csv = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
+    const rows = filteredRecords.map((r) =>
+      [
+        r.month,
+        r.employeeCode || '',
+        r.staffName,
+        r.role,
+        r.panNumber || '',
+        r.bankDetails?.bankName || '',
+        r.bankDetails?.accountNumber || '',
+        r.bankDetails?.ifscCode || '',
+        r.presentDays + r.lateDays,
+        r.paidLeaveDays,
+        r.lopDays,
+        r.overtimeHours,
+        r.basicWage,
+        r.hraAllowance,
+        r.otherAllowance,
+        r.overtimePay,
+        r.bonus,
+        r.serviceRevenue,
+        r.serviceCommissionEarned,
+        r.productRevenue,
+        r.productCommissionEarned,
+        r.professionalTax,
+        r.epfEmployee,
+        r.esicEmployee,
+        r.tdsAmount,
+        r.lopDeduction,
+        r.advanceDeduction,
+        r.netPayable,
+        r.status,
+        r.paymentMode,
+        r.transactionRef || '',
+      ].map(escapeCsvCell)
+    );
+    const csv = [headers.map(escapeCsvCell).join(','), ...rows.map((r) => r.join(','))].join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');

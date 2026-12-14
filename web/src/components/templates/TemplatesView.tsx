@@ -2648,7 +2648,7 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
                           data-tahoe-grid-table="true"
                           className="w-full text-left text-xs border-collapse"
                         >
-                          <thead className="sticky top-0 z-10 backdrop-blur-sm">
+                          <thead className="sticky top-0 z-10 bg-white/95 dark:bg-[#171920]/95 backdrop-blur-sm">
                             <tr className="text-slate-500 dark:text-zinc-400 font-semibold text-[11px]">
                               <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap">
                                 <SalonSortableHeader

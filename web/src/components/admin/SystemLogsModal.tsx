@@ -514,9 +514,9 @@ export const SystemLogsModal: React.FC<SystemLogsModalProps> = ({
         </div>
 
         {/* ── LOGS LISTING & DUAL-PERSPECTIVE INSPECTOR ── */}
-        <div className="flex-1 flex overflow-hidden min-h-0">
+        <div className="flex-1 flex flex-col md:flex-row overflow-hidden min-h-0">
           {/* Left Column: Event List */}
-          <div className="flex-1 overflow-y-auto p-3 sm:p-5 space-y-2 border-r border-slate-200/60 dark:border-slate-800/80">
+          <div className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-5 space-y-2 border-b md:border-b-0 md:border-r border-slate-200/60 dark:border-slate-800/80">
             {errorBanner ? (
               <div className="p-4 rounded-2xl bg-rose-50/90 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/50 text-rose-800 dark:text-rose-200 text-xs flex items-start justify-between gap-3">
                 <div className="flex items-start gap-2.5">
@@ -638,7 +638,7 @@ export const SystemLogsModal: React.FC<SystemLogsModalProps> = ({
           </div>
 
           {/* Right Column: Detailed Dual-Perspective Inspection Drawer */}
-          <div className="w-full md:w-[480px] lg:w-[520px] bg-slate-50/50 dark:bg-[#0c1322] flex flex-col overflow-hidden shrink-0">
+          <div className="w-full md:w-[480px] lg:w-[520px] max-h-[55%] md:max-h-full min-h-0 bg-slate-50/50 dark:bg-[#0c1322] flex flex-col overflow-hidden shrink-0">
             {selectedLog ? (
               <div className="flex-1 flex flex-col h-full overflow-hidden">
                 {/* Drawer Header & Mode Tabs */}

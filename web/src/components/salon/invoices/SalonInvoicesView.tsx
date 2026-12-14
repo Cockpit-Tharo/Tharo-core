@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { MotionConfig } from 'framer-motion';
 import { RoleGuard } from '@/components/auth/RoleGuard';
+import { escapeCsvCell } from '@/lib/sanitizeCsv';
 import { SalonSelect } from '../shared/SalonSelect';
 import {
   SalonDateFilterSection,
@@ -650,32 +651,33 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
       'WhatsApp Sent'
     ];
 
-    const rows = filteredInvoices.map(i => [
-      i.invoiceId,
-      new Date(i.paidAt || i.createdAt || Date.now()).toLocaleDateString('en-IN'),
-      `"${i.clientName}"`,
-      i.clientPhone,
-      i.subtotal,
-      i.discountAmount,
-      i.cgstAmount,
-      i.sgstAmount,
-      i.totalAmount,
-      i.paymentMethod.toUpperCase(),
-      i.status.toUpperCase(),
-      i.whatsappReceiptSent ? 'YES' : 'NO'
-    ]);
+    const rows = filteredInvoices.map(i =>
+      [
+        i.invoiceId,
+        new Date(i.paidAt || i.createdAt || Date.now()).toLocaleDateString('en-IN'),
+        i.clientName,
+        i.clientPhone,
+        i.subtotal,
+        i.discountAmount,
+        i.cgstAmount,
+        i.sgstAmount,
+        i.totalAmount,
+        i.paymentMethod.toUpperCase(),
+        i.status.toUpperCase(),
+        i.whatsappReceiptSent ? 'YES' : 'NO',
+      ].map(escapeCsvCell)
+    );
 
-    const csvContent =
-      'data:text/csv;charset=utf-8,' +
-      [headers.join(','), ...rows.map(e => e.join(','))].join('\n');
-
-    const encodedUri = encodeURI(csvContent);
+    const csvContent = [headers.map(escapeCsvCell).join(','), ...rows.map(e => e.join(','))].join('\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
+    link.setAttribute('href', url);
     link.setAttribute('download', `salon_invoices_${new Date().toISOString().split('T')[0]}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    URL.revokeObjectURL(url);
 
     showToast('Exported CSV tax report successfully!');
   };

@@ -335,10 +335,10 @@
   }
 }
 
-/* Phones (< 640px): remove top-left corner [X] button in favor of horizontal swipe-to-dismiss */
+/* Phones (< 640px): remove top-left corner [X] button on individual cards in favor of horizontal swipe-to-dismiss, while keeping collapsed stack Clear All accessible */
 @media (max-width: 639px) {
-  .cardWrapper::before,
-  .cornerDismiss {
+  .cardWrapper:not(:has([data-stack-summary="true"]))::before,
+  .cornerDismiss:not([data-stack-summary="true"]) {
     display: none !important;
   }
 }

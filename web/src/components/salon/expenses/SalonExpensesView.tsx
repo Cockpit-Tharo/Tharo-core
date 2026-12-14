@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { MotionConfig } from 'framer-motion';
 import { sanitizeHref } from '@/lib/sanitizeUrl';
+import { escapeCsvCell } from '@/lib/sanitizeCsv';
 import { SalonSelect } from '../shared/SalonSelect';
 import { SalonDatePicker } from '../shared/SalonDatePicker';
 import {
@@ -650,30 +651,31 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
       'Notes'
     ];
 
-    const rows = filteredExpenses.map(e => [
-      `"${e.expenseId}"`,
-      `"${new Date(e.expenseDate).toLocaleDateString('en-IN')}"`,
-      `"${e.title.replace(/"/g, '""')}"`,
-      `"${e.category}"`,
-      `"${(e.paidTo || '').replace(/"/g, '""')}"`,
-      `"${(e.invoiceRefNumber || '').replace(/"/g, '""')}"`,
-      `"${e.paymentMethod}"`,
-      e.amount,
-      `"${e.status}"`,
-      `"${(e.notes || '').replace(/"/g, '""')}"`
-    ]);
+    const rows = filteredExpenses.map(e =>
+      [
+        e.expenseId,
+        new Date(e.expenseDate).toLocaleDateString('en-IN'),
+        e.title,
+        e.category,
+        e.paidTo || '',
+        e.invoiceRefNumber || '',
+        e.paymentMethod,
+        e.amount,
+        e.status,
+        e.notes || '',
+      ].map(escapeCsvCell)
+    );
 
-    const csvContent =
-      'data:text/csv;charset=utf-8,' +
-      [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
-
-    const encodedUri = encodeURI(csvContent);
+    const csvContent = [headers.map(escapeCsvCell).join(','), ...rows.map(r => r.join(','))].join('\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
+    link.setAttribute('href', url);
     link.setAttribute('download', `salon_expenses_${new Date().toISOString().split('T')[0]}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    URL.revokeObjectURL(url);
 
     showToast('Exported expense ledger CSV successfully!');
   };

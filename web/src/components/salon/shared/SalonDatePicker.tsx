@@ -164,10 +164,11 @@ export const SalonDatePicker: React.FC<SalonDatePickerProps> = ({
     const rect = trigger.getBoundingClientRect();
     const vvW = window.visualViewport?.width || window.innerWidth;
     const vvH = window.visualViewport?.height || window.innerHeight;
+    const vvOffsetTop = window.visualViewport?.offsetTop || 0;
     const popWidth = Math.min(282, vvW - 24);
     const estHeight = 336;
-    const spaceBelow = vvH - rect.bottom - 12;
-    const spaceAbove = rect.top - 12;
+    const spaceBelow = vvH + vvOffsetTop - rect.bottom - 12;
+    const spaceAbove = rect.top - vvOffsetTop - 12;
 
     let rawLeft = rect.left;
     if (align === 'right') {
@@ -244,8 +245,8 @@ export const SalonDatePicker: React.FC<SalonDatePickerProps> = ({
   useEffect(() => {
     if (!isOpen) return;
 
-    const handleOutsideClick = (event: MouseEvent) => {
-      const target = event.target as Node;
+    const handleOutsideClick = (event: MouseEvent | PointerEvent | TouchEvent) => {
+      const target = event.target as Node | null;
       if (
         triggerRef.current?.contains(target) ||
         popoverRef.current?.contains(target)
@@ -274,6 +275,8 @@ export const SalonDatePicker: React.FC<SalonDatePickerProps> = ({
       }
     };
 
+    document.addEventListener('pointerdown', handleOutsideClick, true);
+    document.addEventListener('touchstart', handleOutsideClick, { capture: true, passive: true });
     document.addEventListener('mousedown', handleOutsideClick, true);
     window.addEventListener('resize', handleScrollOrResize);
     window.addEventListener('scroll', handleScrollOrResize, true);
@@ -282,6 +285,8 @@ export const SalonDatePicker: React.FC<SalonDatePickerProps> = ({
     document.addEventListener('keydown', handleKeyDown);
 
     return () => {
+      document.removeEventListener('pointerdown', handleOutsideClick, true);
+      document.removeEventListener('touchstart', handleOutsideClick, true);
       document.removeEventListener('mousedown', handleOutsideClick, true);
       window.removeEventListener('resize', handleScrollOrResize);
       window.removeEventListener('scroll', handleScrollOrResize, true);

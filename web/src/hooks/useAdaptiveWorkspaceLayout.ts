@@ -275,22 +275,41 @@ function subscribeWorkspaceObserver(
     };
     const handleBreakpoint = () => emit();
 
-    const targetEl =
+    const resolveTargetEl = () =>
       document.getElementById(workspaceId) ||
       document.getElementById('tharo-bento-viewport');
+    let observedTargetEl: HTMLElement | null = resolveTargetEl();
     let resizeObserver: ResizeObserver | null = null;
-    if (targetEl && typeof ResizeObserver !== 'undefined') {
+    if (typeof ResizeObserver !== 'undefined') {
       resizeObserver = new ResizeObserver(scheduleEmit);
-      resizeObserver.observe(targetEl);
+      if (observedTargetEl) {
+        resizeObserver.observe(observedTargetEl);
+      }
     }
+
+    const syncObservedTarget = () => {
+      const nextTarget = resolveTargetEl();
+      if (resizeObserver && nextTarget !== observedTargetEl) {
+        resizeObserver.disconnect();
+        observedTargetEl = nextTarget;
+        if (nextTarget) {
+          resizeObserver.observe(nextTarget);
+        }
+      }
+      scheduleEmit();
+    };
 
     const bentoEl = document.getElementById('tharo-bento-viewport');
     const pipoEl = document.querySelector('[data-testid="pipo-ai-drawer"]');
     let mutationObserver: MutationObserver | null = null;
     if (typeof MutationObserver !== 'undefined' && (bentoEl || pipoEl)) {
-      mutationObserver = new MutationObserver(() => emit());
+      mutationObserver = new MutationObserver(() => {
+        syncObservedTarget();
+      });
       if (bentoEl) {
         mutationObserver.observe(bentoEl, {
+          childList: true,
+          subtree: true,
           attributes: true,
           attributeFilter: ['data-pipo-open'],
         });

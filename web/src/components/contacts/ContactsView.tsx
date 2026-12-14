@@ -263,7 +263,7 @@ const REAL_ESTATE_SOURCE_CHANNELS: ReadonlyArray<{ value: string; label: string 
 ];
 
 const FILTER_INPUT_CLASS =
-  'w-full min-h-[34px] px-2.5 py-1.5 text-xs rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-slate-400 dark:focus:border-white/30 transition-colors';
+  'w-full min-h-[34px] px-2.5 py-1.5 text-base lg:text-xs rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-slate-400 dark:focus:border-white/30 transition-colors';
 
 const subscribeUserRole = (callback: () => void) => {
   if (typeof window === 'undefined') return () => {};
@@ -403,9 +403,11 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
 
   // Search, View & Pagination State
   const [viewMode, setViewMode] = useState<ContactViewMode>('table');
+  const [savedGridPageSize, setSavedGridPageSize] = useState<number>(12);
   const [searchInput, setSearchInput] = useState<string>('');
   const [debouncedSearch, setDebouncedSearch] = useState<string>('');
   const [page, setPage] = useState<number>(1);
+  const [persistedStages, setPersistedStages] = useState<string[]>([]);
 
   // Directory Data & Summary State
   const [contacts, setContacts] = useState<Customer[]>([]);
@@ -425,7 +427,8 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
 
   // Selection & Bulk Actions
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
-  const [bulkTagInput, setBulkTagInput] = useState<string>('');
+  const [bulkAddTagInput, setBulkAddTagInput] = useState<string>('');
+  const [bulkRemoveTagInput, setBulkRemoveTagInput] = useState<string>('');
   const [isBulkWorking, setIsBulkWorking] = useState<boolean>(false);
   const [availableWorkflows, setAvailableWorkflows] = useState<WorkflowSummary[]>([]);
   const [selectedWorkflowId, setSelectedWorkflowId] = useState<string>('');
@@ -494,11 +497,18 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
     viewMode === 'grid'
   );
 
+  const openAtlasView = useCallback(() => {
+    if (viewMode === 'grid') {
+      setSavedGridPageSize(Math.max(1, dynamicPageSize));
+    }
+    setViewMode('atlas');
+  }, [viewMode, dynamicPageSize]);
+
   useSalonGridZoomGesture({
     containerRef: contactsCanvasRef,
     isGrid: viewMode === 'grid',
     isAtlas: viewMode === 'atlas',
-    onZoomOut: () => setViewMode('atlas'),
+    onZoomOut: openAtlasView,
     onZoomIn: () => setViewMode('grid'),
   });
 
@@ -526,14 +536,21 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
   const availableLeadStages = useMemo(() => {
     const seen = new Set(LEAD_STAGE_OPTIONS.map((o) => o.value));
     const extras: Array<{ value: string; label: string }> = [];
-    for (const c of contacts) {
-      if (c.leadStage && !seen.has(c.leadStage)) {
-        seen.add(c.leadStage);
-        extras.push({ value: c.leadStage, label: formatLeadStageLabel(c.leadStage) });
+    const registerStage = (stage?: string | null) => {
+      if (stage && stage !== 'all' && !seen.has(stage)) {
+        seen.add(stage);
+        extras.push({ value: stage, label: formatLeadStageLabel(stage) });
       }
+    };
+    registerStage(selectedLeadStage);
+    for (const stage of persistedStages) {
+      registerStage(stage);
+    }
+    for (const c of contacts) {
+      registerStage(c.leadStage);
     }
     return [...LEAD_STAGE_OPTIONS, ...extras];
-  }, [contacts]);
+  }, [contacts, persistedStages, selectedLeadStage]);
 
   const availableSourceChannels = useMemo(() => {
     const isRealEstate =
@@ -649,44 +666,52 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
     return () => window.clearTimeout(id);
   }, [fetchCustomAttributes]);
 
-  const fetchContacts = useCallback(async () => {
+  const inFlightContactsKeyRef = useRef<string | null>(null);
+  const fetchContactsRef = useRef<() => Promise<void>>(async () => {});
+
+  const fetchContacts = useCallback(async (force = false) => {
     if (!tenant) return;
+    const parsedInactiveDays =
+      inactiveDays.trim() && Number(inactiveDays) > 0
+        ? parseInt(inactiveDays, 10)
+        : undefined;
+    const isAtlas = viewMode === 'atlas';
+    const queryPage = isAtlas ? 1 : safePage;
+    const queryLimit = isAtlas ? 250 : dynamicPageSize;
+    const queryBody = {
+      tenantId: tenant.id,
+      tags: selectedTags,
+      tagMatch,
+      statuses: selectedStatus === 'all' ? undefined : [selectedStatus],
+      stages: selectedLeadStage === 'all' ? undefined : [selectedLeadStage],
+      sourceChannel: selectedSourceChannel === 'all' ? undefined : selectedSourceChannel,
+      sessionWindow: sessionWindow === 'all' ? undefined : sessionWindow,
+      slaBreachedOnly,
+      optOutMode,
+      ...(leadAssignmentEnabled && selectedOwner !== 'all'
+        ? { assignedTo: selectedOwner }
+        : {}),
+      inactiveDays: parsedInactiveDays,
+      dateFrom: activeDateWindow?.startIso,
+      dateTo: activeDateWindow?.endIso,
+      search: debouncedSearch || undefined,
+      ...(effectiveDynamicRules ? { dynamicRules: effectiveDynamicRules } : {}),
+      sort: sortBy,
+      page: queryPage,
+      limit: queryLimit,
+    };
+    const queryKey = JSON.stringify(queryBody);
+    if (!force && inFlightContactsKeyRef.current === queryKey) {
+      return;
+    }
+    inFlightContactsKeyRef.current = queryKey;
     const seq = ++fetchSeqRef.current;
     setIsLoading(true);
     setLoadError(null);
     try {
-      const parsedInactiveDays =
-        inactiveDays.trim() && Number(inactiveDays) > 0
-          ? parseInt(inactiveDays, 10)
-          : undefined;
-      const isAtlas = viewMode === 'atlas';
-      const queryPage = isAtlas ? 1 : safePage;
-      const queryLimit = isAtlas ? 250 : dynamicPageSize;
-
       const res = await apiClient<ContactsQueryResponse>('/api/customers/contacts-query', {
         method: 'POST',
-        body: JSON.stringify({
-          tenantId: tenant.id,
-          tags: selectedTags,
-          tagMatch,
-          statuses: selectedStatus === 'all' ? undefined : [selectedStatus],
-          stages: selectedLeadStage === 'all' ? undefined : [selectedLeadStage],
-          sourceChannel: selectedSourceChannel === 'all' ? undefined : selectedSourceChannel,
-          sessionWindow: sessionWindow === 'all' ? undefined : sessionWindow,
-          slaBreachedOnly,
-          optOutMode,
-          ...(leadAssignmentEnabled && selectedOwner !== 'all'
-            ? { assignedTo: selectedOwner }
-            : {}),
-          inactiveDays: parsedInactiveDays,
-          dateFrom: activeDateWindow?.startIso,
-          dateTo: activeDateWindow?.endIso,
-          search: debouncedSearch || undefined,
-          ...(effectiveDynamicRules ? { dynamicRules: effectiveDynamicRules } : {}),
-          sort: sortBy,
-          page: queryPage,
-          limit: queryLimit,
-        }),
+        body: queryKey,
       });
 
       if (seq !== fetchSeqRef.current) return;
@@ -708,6 +733,17 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
           : nextTotal * 0.85;
 
       setContacts(list);
+      setPersistedStages((prev) => {
+        const nextSet = new Set(prev);
+        let changed = false;
+        for (const c of list) {
+          if (c.leadStage && !nextSet.has(c.leadStage)) {
+            nextSet.add(c.leadStage);
+            changed = true;
+          }
+        }
+        return changed ? Array.from(nextSet) : prev;
+      });
       setTotalCount(nextTotal);
       setEstimatedCost(formatInrAmount(rawCost));
       setInspectedContact((prev) =>
@@ -719,6 +755,9 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
       setLoadError(msg);
       showNotice(msg, 'error');
     } finally {
+      if (inFlightContactsKeyRef.current === queryKey) {
+        inFlightContactsKeyRef.current = null;
+      }
       if (seq === fetchSeqRef.current) {
         setIsLoading(false);
       }
@@ -747,12 +786,8 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
   ]);
 
   useEffect(() => {
-    const id = window.setTimeout(() => {
-      void fetchTags();
-      void fetchSummary();
-    }, 0);
-    return () => window.clearTimeout(id);
-  }, [fetchTags, fetchSummary]);
+    fetchContactsRef.current = () => fetchContacts(true);
+  }, [fetchContacts]);
 
   useEffect(() => {
     const id = window.setTimeout(() => {
@@ -761,24 +796,39 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
     return () => window.clearTimeout(id);
   }, [fetchContacts]);
 
+  const tenantId = tenant?.id;
+  const tenantSlug = tenant?.slug;
+
   useEffect(() => {
-    if (!tenant) return;
-    apiClient<TemplatesListResponse>(`/api/tenants/${tenant.slug}/templates?status=APPROVED`)
-      .then((res) => setApprovedTemplates(res?.templates || []))
-      .catch(() => setApprovedTemplates([]));
+    if (!tenantId || !tenantSlug) return;
+    let cancelled = false;
+    const initTimer = window.setTimeout(() => {
+      if (cancelled) return;
+      void fetchTags();
+      void fetchSummary();
+      apiClient<TemplatesListResponse>(`/api/tenants/${tenantSlug}/templates?status=APPROVED`)
+        .then((res) => {
+          if (!cancelled) setApprovedTemplates(res?.templates || []);
+        })
+        .catch(() => {
+          if (!cancelled) setApprovedTemplates([]);
+        });
+    }, 0);
 
     const handleMetadataSync = () => {
       void fetchTags();
       void fetchSummary();
-      void fetchContacts();
+      void fetchContactsRef.current();
     };
     window.addEventListener('tharo:metadata_updated', handleMetadataSync);
     window.addEventListener('tharo:vertical_changed', handleMetadataSync);
     return () => {
+      cancelled = true;
+      window.clearTimeout(initTimer);
       window.removeEventListener('tharo:metadata_updated', handleMetadataSync);
       window.removeEventListener('tharo:vertical_changed', handleMetadataSync);
     };
-  }, [tenant, fetchTags, fetchSummary, fetchContacts]);
+  }, [tenantId, tenantSlug, fetchTags, fetchSummary]);
 
   useEffect(() => {
     if (!tenant) return;
@@ -822,6 +872,12 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
     sessionWindow !== 'all' ||
     searchInput.trim() !== '';
 
+  const clearSelection = useCallback(() => {
+    setSelectedIds(new Set());
+    setBulkAddTagInput('');
+    setBulkRemoveTagInput('');
+  }, []);
+
   const resetFilters = () => {
     setSelectedTags([]);
     setTagMatch('any');
@@ -840,7 +896,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
     setSearchInput('');
     setDebouncedSearch('');
     setPage(1);
-    setSelectedIds(new Set());
+    clearSelection();
   };
 
   const selectedIdsArray = Array.from(selectedIds);
@@ -884,30 +940,34 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
   };
 
   const toggleRowSelection = (id: string) => {
-    setSelectedIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) {
-        next.delete(id);
-      } else {
-        next.add(id);
-      }
-      return next;
-    });
+    const next = new Set(selectedIds);
+    if (next.has(id)) {
+      next.delete(id);
+    } else {
+      next.add(id);
+    }
+    setSelectedIds(next);
+    if (next.size === 0) {
+      setBulkAddTagInput('');
+      setBulkRemoveTagInput('');
+    }
   };
 
   const allVisibleSelected =
     contacts.length > 0 && contacts.every((c) => selectedIds.has(c._id));
 
   const toggleSelectAllVisible = () => {
-    setSelectedIds((prev) => {
-      const next = new Set(prev);
-      if (allVisibleSelected) {
-        contacts.forEach((c) => next.delete(c._id));
-      } else {
-        contacts.forEach((c) => next.add(c._id));
-      }
-      return next;
-    });
+    const next = new Set(selectedIds);
+    if (allVisibleSelected) {
+      contacts.forEach((c) => next.delete(c._id));
+    } else {
+      contacts.forEach((c) => next.add(c._id));
+    }
+    setSelectedIds(next);
+    if (next.size === 0) {
+      setBulkAddTagInput('');
+      setBulkRemoveTagInput('');
+    }
   };
 
   const closeInspector = useCallback(() => {
@@ -975,7 +1035,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
 
   const runBulkLabels = async (action: 'add' | 'remove', explicitTag?: string) => {
     if (!tenant || selectedIds.size === 0) return;
-    const rawTags = explicitTag ?? bulkTagInput;
+    const rawTags = explicitTag ?? (action === 'add' ? bulkAddTagInput : bulkRemoveTagInput);
     if (!rawTags.trim()) return;
 
     setIsBulkWorking(true);
@@ -992,7 +1052,10 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
           }),
         }
       );
-      if (!explicitTag) setBulkTagInput('');
+      if (!explicitTag) {
+        if (action === 'add') setBulkAddTagInput('');
+        else setBulkRemoveTagInput('');
+      }
       setIsBulkMoreOpen(false);
       showNotice(res?.message || 'Labels updated', 'success');
       if (action === 'add') {
@@ -2107,7 +2170,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                     currentPage={safePage}
                     pageSize={dynamicPageSize}
                     onPageChange={setPage}
-                    onOpenAtlas={() => setViewMode('atlas')}
+                    onOpenAtlas={openAtlasView}
                     isAtlasMode={viewMode === 'atlas'}
                   />
 
@@ -2208,7 +2271,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                             ? 'Atlas Zoom View (Double-click for Card Grid)'
                             : 'Grid View (Double-click for Atlas Zoom)',
                         onDoubleClick: () =>
-                          setViewMode((prev) => (prev === 'atlas' ? 'grid' : 'atlas')),
+                          viewMode === 'atlas' ? setViewMode('grid') : openAtlasView(),
                       },
                     ]}
                   />
@@ -2244,7 +2307,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                       </span>
                       <button
                         type="button"
-                        onClick={() => setSelectedIds(new Set())}
+                        onClick={clearSelection}
                         className="text-xs font-medium text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white cursor-pointer whitespace-nowrap"
                       >
                         Clear
@@ -2267,10 +2330,10 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                             type="text"
                             placeholder="Label name"
                             aria-label="Bulk label name"
-                            value={bulkTagInput}
-                            onChange={(e) => setBulkTagInput(e.target.value)}
+                            value={bulkAddTagInput}
+                            onChange={(e) => setBulkAddTagInput(e.target.value)}
                             onKeyDown={(e) => {
-                              if (e.key === 'Enter' && bulkTagInput.trim()) {
+                              if (e.key === 'Enter' && bulkAddTagInput.trim()) {
                                 e.preventDefault();
                                 void runBulkLabels('add');
                               }
@@ -2279,7 +2342,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                           />
                           <button
                             type="button"
-                            disabled={isBulkWorking || !bulkTagInput.trim()}
+                            disabled={isBulkWorking || !bulkAddTagInput.trim()}
                             onClick={() => void runBulkLabels('add')}
                             className="tahoe-touch-target min-h-[36px] lg:min-h-0 h-9 lg:h-7 px-2.5 text-xs font-semibold rounded-lg bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white transition cursor-pointer disabled:opacity-45 whitespace-nowrap shrink-0"
                           >
@@ -2414,11 +2477,15 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                     <SalonSemanticAtlas
                       layoutId="contacts-atlas"
                       domainLabel="Segment"
-                      gridPageSize={dynamicPageSize}
+                      gridPageSize={savedGridPageSize}
                       items={atlasContactItems}
-                      onSelectItem={(item, targetPage) => {
+                      onSelectItem={(item) => {
                         const target = contacts[item.index];
-                        setPage(targetPage);
+                        const computedPage = Math.max(
+                          1,
+                          Math.floor(item.index / Math.max(1, savedGridPageSize)) + 1
+                        );
+                        setPage(computedPage);
                         setViewMode('grid');
                         triggerContactPulse(item.id);
                         if (target) {
@@ -3247,13 +3314,13 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                 type="text"
                 placeholder="Label to remove"
                 aria-label="Bulk remove label name"
-                value={bulkTagInput}
-                onChange={(e) => setBulkTagInput(e.target.value)}
-                className="w-full h-7 px-2 text-xs rounded-lg bg-white dark:bg-[#14161c] border border-slate-200/85 dark:border-white/12 text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none"
+                value={bulkRemoveTagInput}
+                onChange={(e) => setBulkRemoveTagInput(e.target.value)}
+                className="w-full h-9 lg:h-7 px-2.5 text-base lg:text-xs rounded-lg bg-white dark:bg-[#14161c] border border-slate-200/85 dark:border-white/12 text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none"
               />
               <button
                 type="button"
-                disabled={isBulkWorking || !bulkTagInput.trim()}
+                disabled={isBulkWorking || !bulkRemoveTagInput.trim()}
                 onClick={() => void runBulkLabels('remove')}
                 className="w-full h-7 px-2.5 rounded-lg border border-slate-200/85 dark:border-white/12 bg-white dark:bg-white/[0.06] hover:bg-slate-50 dark:hover:bg-white/10 text-xs font-medium text-slate-700 dark:text-zinc-200 transition cursor-pointer disabled:opacity-45 text-left"
               >

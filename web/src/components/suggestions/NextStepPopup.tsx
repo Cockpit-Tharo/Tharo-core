@@ -112,6 +112,7 @@ export const NextStepPopup: React.FC<NextStepPopupProps> = ({
   onExecuteTarget,
 }) => {
   const [studioRightOccupied, setStudioRightOccupied] = useState(false);
+  const [splitInspectorOccupied, setSplitInspectorOccupied] = useState(false);
   const currentPageKey = frictionSignal?.pageKey ?? pageGuide?.key ?? String(activeTab || '');
   const currentSignalId = frictionSignal?.id ?? null;
   const [manualGuideState, setManualGuideState] = useState<{
@@ -146,6 +147,27 @@ export const NextStepPopup: React.FC<NextStepPopupProps> = ({
     window.addEventListener('tharo:studio_right_panel', onPanelState);
     return () => window.removeEventListener('tharo:studio_right_panel', onPanelState);
   }, []);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const syncSplitInspector = () => {
+      const inspectorEl = document.querySelector<HTMLElement>('[data-paged-form-root="true"]');
+      if (!inspectorEl) {
+        setSplitInspectorOccupied(false);
+        return;
+      }
+      const rect = inspectorEl.getBoundingClientRect();
+      setSplitInspectorOccupied(rect.width > 120 && rect.height > 120);
+    };
+    syncSplitInspector();
+    const observer = new MutationObserver(syncSplitInspector);
+    observer.observe(document.body, { childList: true, subtree: true, attributes: true });
+    window.addEventListener('resize', syncSplitInspector);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', syncSplitInspector);
+    };
+  }, [activeTab]);
 
   const topId = suggestions[0]?.id;
   const [cursorState, setCursorState] = useState<{ topId: string | undefined; index: number }>({
@@ -221,6 +243,7 @@ export const NextStepPopup: React.FC<NextStepPopupProps> = ({
   );
 
   const shouldYieldStudioPanel = activeTab === 'automation' && studioRightOccupied;
+  const shouldYieldRightPanel = shouldYieldStudioPanel || splitInspectorOccupied;
   const showGuideView = isGuideMode && Boolean(pageGuide);
   const shouldRender = isVisible && (activeItem !== null || (Boolean(frictionSignal) && Boolean(pageGuide)));
 
@@ -255,8 +278,8 @@ export const NextStepPopup: React.FC<NextStepPopupProps> = ({
             role="complementary"
             aria-label="Next step guide"
             data-testid="next-step-popup"
-            className={`fixed z-30 w-[372px] max-w-[calc(100vw-2rem)] select-none transform-gpu will-change-transform transition-[right,bottom] duration-200 ${shouldYieldStudioPanel
-                ? 'hidden xl:block xl:bottom-5 xl:right-[428px]'
+            className={`fixed z-30 w-[372px] max-w-[calc(100vw-2rem)] select-none transform-gpu will-change-transform transition-[right,bottom] duration-200 ${shouldYieldRightPanel
+                ? 'bottom-24 right-4 sm:right-5 lg:bottom-5 lg:right-[436px] xl:right-[440px] block'
                 : isMobileChat
                   ? 'hidden xl:block xl:bottom-5 xl:right-5'
                   : 'bottom-24 right-4 sm:right-5 lg:bottom-5 lg:right-5 block'
