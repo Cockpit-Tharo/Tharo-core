@@ -1,9 +1,17 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import mongoose from 'mongoose';
+import multer from 'multer';
 import SalonSettings from '../../models/salon/SalonSettings';
 import { requireAuth, requireRole, enforceTenantScope, requireTenantEntitlement } from '../auth/authMiddleware';
 import { appendPublicLinkToken, enforcePublicLinkAccess, extractPublicLinkToken, signPublicLinkToken, verifyPublicLinkToken } from '../security/publicLinkToken';
 import { safeAxiosRequest, safeFollowGet, SsrfBlockedError } from '../security/safeHttpClient';
+import { uploadDirectBufferToR2 } from '../media/r2StorageService';
+import { recordCustomerPhoneUnmask } from '../logging/CustomerUnmaskAudit';
+import {
+  mergeSalonPolicyHierarchy,
+  resolveEffectiveSalonPolicy,
+  sanitizeSalonPolicyPatch,
+} from './salonPolicy';
 import { SalonAdapter } from '../../adapters/salon/SalonAdapter';
 import {
   buildSalonFilter,
@@ -2612,6 +2620,71 @@ router.put('/clients/:id', async (req: Request, res: Response) => {
       return res.status(404).json({ success: false, error: 'Client not found.' });
     }
     return res.status(200).json({ success: true, client: updated });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * POST /api/salon/clients/:id/unmask
+ * Audited phone reveal for a CRM SalonClient; triggers owner real-time alert on bulk unmasks.
+ */
+router.post('/clients/:id/unmask', async (req: Request, res: Response) => {
+  try {
+    const actorUserId = String((req as any).user?.userId || '');
+    const actorRole = String((req as any).user?.role || 'AGENT').toUpperCase();
+    if (actorRole === 'VIEWER') {
+      return res.status(403).json({ success: false, error: 'Read-only accounts cannot unmask client phone numbers.' });
+    }
+    if (!actorUserId || !mongoose.Types.ObjectId.isValid(actorUserId)) {
+      return res.status(401).json({ success: false, error: 'Authenticated userId is required.' });
+    }
+    const tenantId = getTenantId(req);
+    const branchId = extractBranchId(req);
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(404).json({ success: false, error: 'Client not found.' });
+    }
+    const client = await SalonClient.findOne(
+      await buildSalonFilter(tenantId, { branchId, extra: { _id: req.params.id } })
+    ).lean();
+    if (!client) {
+      return res.status(404).json({ success: false, error: 'Client not found.' });
+    }
+
+    const { mongoTenantId } = await resolveMongoTenantId(tenantId);
+    const effectiveAuditTenantId =
+      mongoTenantId && mongoose.Types.ObjectId.isValid(mongoTenantId)
+        ? mongoTenantId
+        : mongoose.Types.ObjectId.isValid(tenantId)
+        ? tenantId
+        : null;
+
+    let recentCount = 1;
+    let alertTriggered = false;
+    if (effectiveAuditTenantId) {
+      const unmaskRes = await recordCustomerPhoneUnmask({
+        tenantId: effectiveAuditTenantId,
+        actorUserId,
+        actorName: String((req as any).user?.name || (req as any).user?.email || 'Salon Staff'),
+        actorRole,
+        targetType: 'salon_client',
+        targetId: String((client as any)._id),
+        targetName: (client as any).name || '',
+        reason: typeof req.body?.reason === 'string' ? req.body.reason : '',
+        branchId,
+        ipAddress: req.ip || '',
+      });
+      recentCount = unmaskRes.recentCount;
+      alertTriggered = unmaskRes.alertTriggered;
+    }
+
+    return res.status(200).json({
+      success: true,
+      clientId: String((client as any)._id),
+      phone: (client as any).phone,
+      recentCount,
+      alertTriggered,
+    });
   } catch (err: any) {
     return res.status(500).json({ success: false, error: err.message });
   }
@@ -5706,7 +5779,7 @@ router.get('/schedule/settings', async (req: Request, res: Response) => {
     const { mongoTenantId } = await resolveMongoTenantId(tenantId);
     const tenantDoc: any = mongoTenantId
       ? await Tenant.findById(mongoTenantId)
-          .select('settings.holidays settings.weeklyOffDays settings.businessHours paymentGateways.upiDirect')
+          .select('settings.holidays settings.weeklyOffDays settings.businessHours settings.salonPolicy paymentGateways.upiDirect')
           .lean()
       : null;
     const holidays =
@@ -5743,6 +5816,10 @@ router.get('/schedule/settings', async (req: Request, res: Response) => {
           : tenantDoc?.settings?.businessHours || { start: '09:00', end: '20:00', timezone: 'Asia/Kolkata' },
         defaultSlotDurationMinutes: settings.defaultSlotDurationMinutes ?? 30,
         defaultCapacityCount: settings.defaultCapacityCount ?? 3,
+        salonPolicy: mergeSalonPolicyHierarchy(
+          tenantDoc?.settings?.salonPolicy || null,
+          isPrimarySalonBranchId(branchId) ? null : ((settings as any).salonPolicy || null)
+        ),
       },
     });
   } catch (err: any) {
@@ -5759,7 +5836,7 @@ router.put('/schedule/settings', requireSalonAdmin, async (req: Request, res: Re
     const tenantId = getTenantId(req);
     const branchId = extractBranchId(req);
     const settings = await getOrCreateSalonSettings(tenantId, branchId);
-    const { holidays, weeklyOffDays, holidayWorkOverrides, branchName, gstin, address, phone, email, upiVpa, reviewUrl, mapsUrl } = req.body;
+    const { holidays, weeklyOffDays, holidayWorkOverrides, branchName, gstin, address, phone, email, upiVpa, reviewUrl, mapsUrl, salonPolicy: incomingSalonPolicy } = req.body;
 
     if (Array.isArray(holidays)) {
       const inverted = findInvertedHalfDayHoliday(holidays);
@@ -5801,14 +5878,23 @@ router.put('/schedule/settings', requireSalonAdmin, async (req: Request, res: Re
       };
     }
 
+    const hasPolicyPatch = Boolean(incomingSalonPolicy && typeof incomingSalonPolicy === 'object');
+    if (hasPolicyPatch && !isPrimarySalonBranchId(branchId)) {
+      (settings as any).salonPolicy = sanitizeSalonPolicyPatch(
+        incomingSalonPolicy,
+        ((settings as any).salonPolicy || {}) as any
+      );
+      settings.markModified('salonPolicy');
+    }
+
     await settings.save();
 
-    // Sync primary branch holidays, weekly off days, UPI VPA & Google Review URL back to Tenant defaults without clobbering secondary branches
+    // Sync primary branch holidays, weekly off days, UPI VPA, Google Review URL & workspace salonPolicy back to Tenant defaults without clobbering secondary branches
     const { mongoTenantId } = await resolveMongoTenantId(tenantId);
     if (
       mongoTenantId &&
       isPrimarySalonBranchId(branchId) &&
-      (Array.isArray(holidays) || Array.isArray(weeklyOffDays) || upiVpa !== undefined || reviewUrl !== undefined)
+      (Array.isArray(holidays) || Array.isArray(weeklyOffDays) || upiVpa !== undefined || reviewUrl !== undefined || hasPolicyPatch)
     ) {
       const tenantSet: Record<string, any> = {};
       if (Array.isArray(holidays)) tenantSet['settings.holidays'] = settings.holidays;
@@ -5818,10 +5904,21 @@ router.put('/schedule/settings', requireSalonAdmin, async (req: Request, res: Re
         tenantSet['ecosystemConnectors.googleReviews.reviewUrl'] = settings.googleProfile?.reviewUrl || '';
         tenantSet['ecosystemConnectors.googleReviews.enabled'] = Boolean(settings.googleProfile?.reviewUrl);
       }
+      if (hasPolicyPatch) {
+        const existingTenant: any = await Tenant.findById(mongoTenantId).select('settings.salonPolicy').lean().catch(() => null);
+        tenantSet['settings.salonPolicy'] = sanitizeSalonPolicyPatch(
+          incomingSalonPolicy,
+          existingTenant?.settings?.salonPolicy || {}
+        );
+      }
       await Tenant.updateOne({ _id: mongoTenantId }, { $set: tenantSet });
     }
 
-    return res.status(200).json({ success: true, settings });
+    const effectivePolicyAfterSave = await resolveEffectiveSalonPolicy(tenantId, branchId);
+    const settingsObj = typeof (settings as any).toObject === 'function' ? (settings as any).toObject() : { ...settings };
+    settingsObj.salonPolicy = effectivePolicyAfterSave;
+
+    return res.status(200).json({ success: true, settings: settingsObj, salonPolicy: effectivePolicyAfterSave });
   } catch (err: any) {
     return res.status(500).json({ success: false, error: err.message });
   }
@@ -6025,6 +6122,35 @@ router.post('/appointments', async (req: Request, res: Response) => {
         code: 'CLIENT_DOUBLE_BOOKING',
         error: `${String(clientName).trim()} already has an appointment booked during this time slot.`
       });
+    }
+
+    const effBookingPolicy = await resolveEffectiveSalonPolicy(tenantId, branchId);
+    if (effBookingPolicy.requireConsentForChemical && !req.body?.consentOverride) {
+      const svcCatText = `${serviceCategory || ''} ${serviceName || ''}`;
+      const isChemicalService = /color|keratin|botox|smoothen|rebond|bleach|chemical|perm|peel|balayage|highlight/i.test(
+        svcCatText
+      );
+      if (isChemicalService) {
+        const consentCutoff = new Date(Date.now() - 180 * 24 * 60 * 60 * 1000);
+        const signedConsent = await SalonFormSubmission.findOne({
+          tenantId: tenantScope,
+          clientPhone: cleanPhone,
+          status: 'signed',
+          $or: [
+            { submittedAt: { $gte: consentCutoff } },
+            { createdAt: { $gte: consentCutoff } },
+          ],
+        })
+          .select('_id')
+          .lean();
+        if (!signedConsent) {
+          return res.status(409).json({
+            success: false,
+            code: 'CHEMICAL_CONSENT_REQUIRED',
+            error: 'A signed digital patch-test / chemical consent form is required before booking this chemical treatment.',
+          });
+        }
+      }
     }
 
     const appointment = await SalonAppointment.create({
@@ -9321,6 +9447,57 @@ async function evaluateAndValidateSalonCoupon({
     };
   }
 
+  if (Array.isArray(coupon.validDaysOfWeek) && coupon.validDaysOfWeek.length > 0) {
+    const allowedDays = coupon.validDaysOfWeek
+      .map((d: any) => Number(d))
+      .filter((d: number) => Number.isInteger(d) && d >= 0 && d <= 6);
+    if (allowedDays.length > 0) {
+      const istDow = new Date(`${todayIso}T12:00:00Z`).getUTCDay();
+      if (!allowedDays.includes(istDow)) {
+        return {
+          valid: false,
+          status: 400,
+          error: `Promo code "${normalizedCode}" is only valid on scheduled Happy Hour days.`,
+        };
+      }
+    }
+  }
+
+  if (coupon.firstVisitOnly) {
+    const cleanPhoneFv = normalizeIndianPhone(String(clientPhone || '')) || String(clientPhone || '').trim();
+    const rawDigitsFv = cleanPhoneFv.replace(/\D/g, '');
+    const isPlaceholderFv = !rawDigitsFv || rawDigitsFv === '9800000000' || rawDigitsFv === '919800000000';
+    if (!clientId && isPlaceholderFv) {
+      return {
+        valid: false,
+        status: 400,
+        error: `Select a CRM client or enter client phone to verify ${normalizedCode} (first-visit offer).`,
+      };
+    }
+    const fvScope = await getTenantQueryValue(tenantId);
+    const [existingVisitsClient, priorPaidInvoice] = await Promise.all([
+      clientId && mongoose.Types.ObjectId.isValid(String(clientId))
+        ? SalonClient.findOne({ _id: clientId, tenantId: fvScope }).select('totalVisits').lean()
+        : SalonClient.findOne({ tenantId: fvScope, phone: cleanPhoneFv }).select('totalVisits').lean(),
+      SalonInvoice.findOne({
+        tenantId: fvScope,
+        status: 'paid',
+        ...(clientId && mongoose.Types.ObjectId.isValid(String(clientId))
+          ? { $or: [{ clientId: String(clientId) }, ...(cleanPhoneFv ? [{ clientPhone: cleanPhoneFv }] : [])] }
+          : { clientPhone: cleanPhoneFv }),
+      })
+        .select('_id')
+        .lean(),
+    ]);
+    if (Number((existingVisitsClient as any)?.totalVisits || 0) > 0 || Boolean(priorPaidInvoice)) {
+      return {
+        valid: false,
+        status: 400,
+        error: `Promo code "${normalizedCode}" is valid exclusively for first-visit clients.`,
+      };
+    }
+  }
+
   const scope = (coupon.applicableTo || 'all') as CouponApplicableScope;
   const matchedItemType: 'service' | 'product' | 'package' | null =
     scope === 'packages'
@@ -9621,7 +9798,7 @@ router.post('/invoices', async (req: Request, res: Response) => {
       ['SUPER_ADMIN', 'TENANT_ADMIN', 'MANAGER'].includes(callerRole);
 
     // Resolve authoritative Staff, Service, Product & Package metadata onto invoice line items
-    const [invStaffDocs, invServiceDocs, invProductDocs, invPackageDocs, salonSnapshot, invSettings] = await Promise.all([
+    const [invStaffDocs, invServiceDocs, invProductDocs, invPackageDocs, salonSnapshot, invSettings, effPosPolicy] = await Promise.all([
       SalonStaff.find(await buildSalonFilter(tenantId, { branchId, extra: { isActive: true } }))
         .select('_id name commissionRate productCommissionRate commissionRules')
         .lean(),
@@ -9636,6 +9813,7 @@ router.post('/invoices', async (req: Request, res: Response) => {
         .lean(),
       resolveSalonInvoiceSnapshot(tenantId, branchId),
       getResolvedInventorySettings(tenantId, branchId),
+      resolveEffectiveSalonPolicy(tenantId, branchId),
     ]);
     const invStaffById = new Map<string, any>();
     const invStaffByName = new Map<string, any>();
@@ -9817,6 +9995,38 @@ router.post('/invoices', async (req: Request, res: Response) => {
           Math.max(0, round2(Number(discountAmount) || 0))
         );
       }
+
+      // Automatic Membership Tier Discount when no promo coupon or manual discount was supplied
+      if (verifiedDiscountAmount <= 0 && computedSubtotal > 0) {
+        const tierLookupClient: any =
+          clientId && mongoose.Types.ObjectId.isValid(String(clientId))
+            ? await SalonClient.findOne({ _id: clientId, tenantId: tenantScope }).select('membershipTier').lean()
+            : await SalonClient.findOne({ tenantId: tenantScope, phone: normalizedPhone }).select('membershipTier').lean();
+        const tierKey = String(tierLookupClient?.membershipTier || '').trim().toLowerCase();
+        const autoTierPct =
+          tierKey === 'silver' || tierKey === 'gold' || tierKey === 'platinum'
+            ? Number(effPosPolicy.tierAutoDiscounts?.[tierKey] || 0)
+            : 0;
+        if (autoTierPct > 0) {
+          verifiedDiscountAmount = round2((computedSubtotal * Math.min(100, autoTierPct)) / 100);
+        }
+      } else if (verifiedDiscountAmount > 0 && computedSubtotal > 0) {
+        // Enforce role-based manual discount cap (Admins bypass cap)
+        const roleCapPct =
+          callerRole === 'SUPER_ADMIN' || callerRole === 'TENANT_ADMIN'
+            ? 100
+            : callerRole === 'MANAGER'
+            ? Number(effPosPolicy.roleMaxDiscountPct?.manager ?? 30)
+            : Number(effPosPolicy.roleMaxDiscountPct?.cashier ?? 10);
+        const requestedDiscountPct = round2((verifiedDiscountAmount / computedSubtotal) * 100);
+        if (requestedDiscountPct > roleCapPct + 0.01) {
+          return res.status(403).json({
+            success: false,
+            code: 'ROLE_DISCOUNT_LIMIT_EXCEEDED',
+            error: `Discount of ${requestedDiscountPct}% exceeds maximum ${roleCapPct}% allowed for ${callerRole || 'cashier'}.`,
+          });
+        }
+      }
     }
 
     // Pro-rata discount allocation strictly across matching scope items (or all items if unscoped) + GST after discount
@@ -9830,7 +10040,7 @@ router.post('/invoices', async (req: Request, res: Response) => {
     const reqFallbackGst =
       taxPercentage !== undefined && Number.isFinite(Number(taxPercentage)) && Number(taxPercentage) > 0
         ? Number(taxPercentage)
-        : Number(invSettings.defaultGstRate ?? 18);
+        : Number(invSettings.defaultGstRate ?? effPosPolicy.defaultGstSlab ?? 18);
 
     const discountEligibleIndexes: number[] = [];
     baseLineItems.forEach((li: any, idx: number) => {
@@ -10215,6 +10425,15 @@ router.patch('/invoices/:id/status', requireSalonManager, async (req: Request, r
         code: 'INVOICE_ALREADY_REFUNDED',
       });
     }
+    const statusPolicy = await resolveEffectiveSalonPolicy(tenantId, invoice.branchId || branchId);
+    const refundReasonText = String(notes || req.body?.refundReason || req.body?.reason || '').trim();
+    if (status === 'refunded' && statusPolicy.requireVoidRefundReason && refundReasonText.length < 3) {
+      return res.status(400).json({
+        success: false,
+        code: 'REFUND_REASON_REQUIRED',
+        error: 'A void/refund reason is required by workspace policy before issuing a refund.',
+      });
+    }
     if (status === 'paid' && previousStatus !== 'paid' && !invoice.inventoryDeducted) {
       const stockCheck = await validateRetailCheckoutAvailability({
         tenantId,
@@ -10583,7 +10802,9 @@ router.post('/expenses', requireSalonManager, async (req: Request, res: Response
       expenseDate,
       receiptUrl,
       status,
-      notes
+      notes,
+      isRecurring,
+      recurrenceRule
     } = req.body;
 
     if (!title || amount === undefined) {
@@ -10605,6 +10826,8 @@ router.post('/expenses', requireSalonManager, async (req: Request, res: Response
       expenseDate: expenseDate ? new Date(expenseDate) : new Date(),
       receiptUrl: receiptUrl || '',
       status: status || 'paid',
+      isRecurring: Boolean(isRecurring),
+      recurrenceRule: recurrenceRule ? String(recurrenceRule).trim() : '',
       notes: notes?.trim() || ''
     });
 
@@ -10637,6 +10860,8 @@ router.put('/expenses/:id', requireSalonManager, async (req: Request, res: Respo
       'receiptUrl',
       'status',
       'notes',
+      'isRecurring',
+      'recurrenceRule',
       'branchId'
     ]);
 
@@ -10646,6 +10871,12 @@ router.put('/expenses/:id', requireSalonManager, async (req: Request, res: Respo
     }
     if (updateData.amount !== undefined) {
       updateData.amount = Number(updateData.amount);
+    }
+    if (updateData.isRecurring !== undefined) {
+      updateData.isRecurring = Boolean(updateData.isRecurring);
+    }
+    if (updateData.recurrenceRule !== undefined) {
+      updateData.recurrenceRule = String(updateData.recurrenceRule || '').trim();
     }
 
     const updated = await SalonExpense.findOneAndUpdate(
@@ -10664,6 +10895,66 @@ router.put('/expenses/:id', requireSalonManager, async (req: Request, res: Respo
     return res.status(500).json({ success: false, error: err.message });
   }
 });
+
+const salonReceiptUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 10 * 1024 * 1024 },
+});
+
+/**
+ * POST /api/salon/expenses/receipt-upload
+ * Upload an expense invoice/receipt image or PDF cleanly to Cloudflare R2 (local dev fallback).
+ */
+router.post(
+  '/expenses/receipt-upload',
+  requireSalonManager,
+  salonReceiptUpload.single('file'),
+  async (req: Request, res: Response) => {
+    try {
+      const tenantId = getTenantId(req);
+      const uploaded = req.file;
+      if (!uploaded || !uploaded.buffer || uploaded.buffer.length === 0) {
+        return res.status(400).json({ success: false, error: 'Multipart receipt file ("file") is required.' });
+      }
+      const allowedMimes = new Set([
+        'image/jpeg',
+        'image/jpg',
+        'image/png',
+        'image/webp',
+        'application/pdf',
+      ]);
+      const mime = String(uploaded.mimetype || 'application/octet-stream').toLowerCase();
+      if (!allowedMimes.has(mime)) {
+        return res.status(400).json({
+          success: false,
+          error: 'Only JPEG, PNG, WebP images or PDF receipts are supported.',
+        });
+      }
+      const { mongoTenantId } = await resolveMongoTenantId(tenantId);
+      const uploadTenantKey = mongoTenantId || tenantId;
+      const receiptUrl = await uploadDirectBufferToR2(
+        uploadTenantKey,
+        uploaded.originalname || `salon-receipt-${Date.now()}.pdf`,
+        uploaded.buffer,
+        mime,
+        {
+          r2Subdir: 'salon-receipts',
+          localSubdir: 'salon-receipts',
+          localUrlPrefix: '/api/salon/expenses/receipt-files',
+        }
+      );
+      return res.status(200).json({
+        success: true,
+        receiptUrl,
+        fileName: uploaded.originalname,
+        mimeType: mime,
+        sizeBytes: uploaded.size,
+      });
+    } catch (err: any) {
+      return res.status(err?.status || 500).json({ success: false, error: err?.message || 'Failed to upload receipt.' });
+    }
+  }
+);
 
 /**
  * PATCH /api/salon/expenses/:id/status
@@ -11469,6 +11760,7 @@ router.post('/packages/templates', async (req: Request, res: Response) => {
       originalValue,
       savingsAmount,
       servicesIncluded,
+      includedServices,
       badgeText
     } = req.body;
 
@@ -11482,6 +11774,9 @@ router.post('/packages/templates', async (req: Request, res: Response) => {
       0,
       savingsAmount !== undefined ? Number(savingsAmount) : numericOriginal - numericPrice
     );
+    const normalizedIncludedServices = Array.isArray(includedServices)
+      ? Array.from(new Set(includedServices.map((s: any) => String(s || '').trim()).filter(Boolean)))
+      : [];
 
     const newTemplate = await SalonPackageTemplate.create({
       tenantId,
@@ -11495,6 +11790,7 @@ router.post('/packages/templates', async (req: Request, res: Response) => {
       originalValue: numericOriginal,
       savingsAmount: computedSavings,
       servicesIncluded: Array.isArray(servicesIncluded) ? servicesIncluded : [],
+      includedServices: normalizedIncludedServices,
       badgeText: badgeText || 'Popular Pass',
       isActive: true
     });
@@ -11527,10 +11823,16 @@ router.put('/packages/templates/:id', async (req: Request, res: Response) => {
       'originalValue',
       'savingsAmount',
       'servicesIncluded',
+      'includedServices',
       'badgeText',
       'isActive',
       'branchId'
     ]);
+    if (Array.isArray(updateData.includedServices)) {
+      updateData.includedServices = Array.from(
+        new Set(updateData.includedServices.map((s: any) => String(s || '').trim()).filter(Boolean))
+      );
+    }
     if (updateData.sessionsCount !== undefined) {
       updateData.sessionsCount = Math.max(1, Math.round(Number(updateData.sessionsCount) || 1));
     }
@@ -11723,9 +12025,22 @@ router.post('/packages/sell', async (req: Request, res: Response) => {
       resolvedTemplateId = template._id.toString();
     }
 
-    const normalizedMode = ['UPI', 'Cash', 'Card', 'Wallet', 'Complimentary'].includes(String(paymentMethod))
-      ? String(paymentMethod)
-      : 'UPI';
+    const rawModeStr = String(paymentMethod || '').trim().toLowerCase();
+    const normalizedMode =
+      rawModeStr === 'cash'
+        ? 'Cash'
+        : rawModeStr === 'card'
+        ? 'Card'
+        : rawModeStr === 'wallet'
+        ? 'Wallet'
+        : rawModeStr === 'split'
+        ? 'Split'
+        : rawModeStr === 'complimentary'
+        ? 'Complimentary'
+        : 'UPI';
+
+    const pkgSplitRaw = req.body?.splitDetails;
+    let sanitizedPkgSplit: { cash: number; card: number; upi: number; wallet: number } | undefined;
 
     let appliedCouponDoc: ISalonCoupon | null = null;
     let couponDiscountAmount = 0;
@@ -11776,6 +12091,44 @@ router.post('/packages/sell', async (req: Request, res: Response) => {
       });
     }
 
+    if (normalizedMode === 'Split' && netPayable > 0) {
+      if (!pkgSplitRaw || typeof pkgSplitRaw !== 'object') {
+        return res.status(400).json({
+          success: false,
+          error: 'splitDetails breakdown is required for split package payments.',
+        });
+      }
+      const sCash = round2(Number(pkgSplitRaw.cash ?? 0));
+      const sUpi = round2(Number(pkgSplitRaw.upi ?? 0));
+      const sCard = round2(Number(pkgSplitRaw.card ?? 0));
+      const sWallet = round2(Number(pkgSplitRaw.wallet ?? 0));
+      if (
+        !Number.isFinite(sCash) || sCash < 0 ||
+        !Number.isFinite(sUpi) || sUpi < 0 ||
+        !Number.isFinite(sCard) || sCard < 0 ||
+        !Number.isFinite(sWallet) || sWallet < 0
+      ) {
+        return res.status(400).json({
+          success: false,
+          error: 'Split payment tender amounts must be non-negative numbers.',
+        });
+      }
+      const splitSum = round2(sCash + sUpi + sCard + sWallet);
+      if (Math.abs(splitSum - netPayable) > 1) {
+        return res.status(400).json({
+          success: false,
+          error: `Split tender breakdown (${splitSum}) must match net payable (${netPayable}).`,
+        });
+      }
+      if (sWallet > 0 && round2(Number(client.walletBalance || 0)) < sWallet) {
+        return res.status(400).json({
+          success: false,
+          error: `Insufficient wallet balance. ${client.name} has ₹${(client.walletBalance || 0).toLocaleString('en-IN')} available.`,
+        });
+      }
+      sanitizedPkgSplit = { cash: sCash, card: sCard, upi: sUpi, wallet: sWallet };
+    }
+
     const expiryDate = new Date();
     expiryDate.setDate(expiryDate.getDate() + days);
 
@@ -11789,6 +12142,8 @@ router.post('/packages/sell', async (req: Request, res: Response) => {
           ? 'card'
           : normalizedMode === 'Wallet'
           ? 'wallet'
+          : normalizedMode === 'Split'
+          ? 'split'
           : 'upi';
 
       createdInvoice = await SalonInvoice.create({
@@ -11833,6 +12188,7 @@ router.post('/packages/sell', async (req: Request, res: Response) => {
         igstAmount: pkgIgst,
         totalAmount: netPayable,
         paymentMethod: invoicePaymentMethod,
+        ...(sanitizedPkgSplit ? { splitDetails: sanitizedPkgSplit } : {}),
         status: 'paid',
         paidAt: new Date(),
         packagesProvisioned: true,
@@ -11867,6 +12223,8 @@ router.post('/packages/sell', async (req: Request, res: Response) => {
       client.loyaltyPoints = (client.loyaltyPoints || 0) + Math.floor(netPayable / 100);
       if (normalizedMode === 'Wallet') {
         client.walletBalance = Math.max(0, (client.walletBalance || 0) - netPayable);
+      } else if (normalizedMode === 'Split' && sanitizedPkgSplit?.wallet) {
+        client.walletBalance = Math.max(0, round2((client.walletBalance || 0) - sanitizedPkgSplit.wallet));
       }
       client.lastVisit = new Date();
       if (!client.branchId) client.branchId = branchId;
@@ -11966,13 +12324,40 @@ router.post('/packages/redeem', async (req: Request, res: Response) => {
     }
 
     let resolvedServiceName = typeof serviceName === 'string' && serviceName.trim() ? serviceName.trim() : '';
-    if (!resolvedServiceName && pkg.templateId && mongoose.Types.ObjectId.isValid(String(pkg.templateId))) {
-      const tpl: any = await SalonPackageTemplate.findOne({ _id: pkg.templateId, tenantId: tenantScope })
-        .select('servicesIncluded name')
+    let resolvedPkgTpl: any = null;
+    if (pkg.templateId && mongoose.Types.ObjectId.isValid(String(pkg.templateId))) {
+      resolvedPkgTpl = await SalonPackageTemplate.findOne({ _id: pkg.templateId, tenantId: tenantScope })
+        .select('servicesIncluded includedServices name')
         .lean()
         .catch(() => null);
-      if (tpl?.servicesIncluded?.[0]?.serviceName) {
-        resolvedServiceName = String(tpl.servicesIncluded[0].serviceName).trim();
+    }
+    if (!resolvedServiceName && resolvedPkgTpl) {
+      if (resolvedPkgTpl.includedServices?.length > 0) {
+        resolvedServiceName = String(resolvedPkgTpl.includedServices[0]).trim();
+      } else if (resolvedPkgTpl.servicesIncluded?.[0]?.serviceName) {
+        resolvedServiceName = String(resolvedPkgTpl.servicesIncluded[0].serviceName).trim();
+      }
+    }
+
+    // BUG-97 BE: Enforce package includedServices whitelist when configured on the template
+    const allowedIncludedList: string[] = Array.isArray(resolvedPkgTpl?.includedServices)
+      ? resolvedPkgTpl.includedServices.map((s: any) => String(s || '').trim()).filter(Boolean)
+      : [];
+    if (allowedIncludedList.length > 0) {
+      let checkName = resolvedServiceName;
+      if (!checkName && serviceId && mongoose.Types.ObjectId.isValid(String(serviceId))) {
+        const svcDoc: any = await SalonService.findOne({ _id: serviceId, tenantId: tenantScope }).select('name').lean().catch(() => null);
+        if (svcDoc?.name) checkName = String(svcDoc.name).trim();
+      }
+      if (checkName) {
+        const normalizedAllowed = new Set(allowedIncludedList.map((s) => s.toLowerCase()));
+        if (!normalizedAllowed.has(checkName.toLowerCase())) {
+          return res.status(400).json({
+            success: false,
+            code: 'SERVICE_NOT_IN_PACKAGE',
+            error: `"${checkName}" is not eligible for package "${pkg.name}". Allowed services: ${allowedIncludedList.join(', ')}.`,
+          });
+        }
       }
     }
     const historyServiceLabel = resolvedServiceName || `${pkg.name} (Session)`;
@@ -12136,6 +12521,8 @@ router.post('/coupons', requireSalonManager, async (req: Request, res: Response)
       applicableTo,
       validFrom,
       validUntil,
+      firstVisitOnly,
+      validDaysOfWeek,
       perUserLimit,
       totalMaxUses,
       active,
@@ -12181,6 +12568,10 @@ router.post('/coupons', requireSalonManager, async (req: Request, res: Response)
         : 'all',
       validFrom: fromStr,
       validUntil: untilStr,
+      firstVisitOnly: Boolean(firstVisitOnly),
+      validDaysOfWeek: Array.isArray(validDaysOfWeek)
+        ? Array.from(new Set(validDaysOfWeek.map((d: any) => Number(d)).filter((d: number) => Number.isInteger(d) && d >= 0 && d <= 6)))
+        : [],
       perUserLimit: Math.max(0, Math.round(Number(perUserLimit) || 0)),
       totalMaxUses: Math.max(0, Math.round(Number(totalMaxUses) || 0)),
       usedCount: 0,
@@ -12231,10 +12622,20 @@ router.put('/coupons/:id', requireSalonManager, async (req: Request, res: Respon
       'applicableTo',
       'validFrom',
       'validUntil',
+      'firstVisitOnly',
+      'validDaysOfWeek',
       'perUserLimit',
       'totalMaxUses',
       'active',
     ]);
+    if (updateData.firstVisitOnly !== undefined) {
+      updateData.firstVisitOnly = Boolean(updateData.firstVisitOnly);
+    }
+    if (Array.isArray(updateData.validDaysOfWeek)) {
+      updateData.validDaysOfWeek = Array.from(
+        new Set(updateData.validDaysOfWeek.map((d: any) => Number(d)).filter((d: number) => Number.isInteger(d) && d >= 0 && d <= 6))
+      );
+    }
 
     if (updateData.code !== undefined) {
       updateData.code = String(updateData.code).trim().toUpperCase().replace(/\s+/g, '');

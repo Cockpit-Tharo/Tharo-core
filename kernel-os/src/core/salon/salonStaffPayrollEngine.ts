@@ -31,6 +31,7 @@ import {
   round2,
 } from './salonInventoryAccounting';
 import { invalidateSalonReportCache } from './salonReportService';
+import { resolveEffectiveSalonPolicy } from './salonPolicy';
 
 const INDIAN_FATHERS_OR_SPOUSE = [
   'Farhan Khan',
@@ -790,9 +791,7 @@ export async function reconcileSalonPayrollForMonth(params: {
 
   const staffDocs = await SalonStaff.find(staffFilter).sort({ name: 1 });
 
-  const resolvedTenantMeta = await resolveMongoTenantId(tenantId);
-  const mongoTenantIdStr = resolvedTenantMeta?.mongoTenantId || '';
-  const [attendanceDocs, appointments, invoices, serviceCatalogDocs, productCatalogDocs, packageCatalogDocs, existingPayrolls, inventorySettings, tenantMeta] =
+  const [attendanceDocs, appointments, invoices, serviceCatalogDocs, productCatalogDocs, packageCatalogDocs, existingPayrolls, inventorySettings, effectivePolicy] =
     await Promise.all([
       SalonAttendance.find(attFilter).lean(),
       SalonAppointment.find(apptFilter).lean(),
@@ -804,9 +803,7 @@ export async function reconcileSalonPayrollForMonth(params: {
         await buildSalonFilter(tenantId, { branchId: effectiveBranch, extra: { month: `${yearStr}-${monStr}` } })
       ),
       getResolvedInventorySettings(tenantId, effectiveBranch),
-      mongoTenantIdStr && mongoose.Types.ObjectId.isValid(mongoTenantIdStr)
-        ? Tenant.findById(mongoTenantIdStr).select('settings.salonPolicy').lean()
-        : Promise.resolve(null),
+      resolveEffectiveSalonPolicy(tenantId, effectiveBranch),
     ]);
 
   const serviceById = new Map<string, { _id: any; name: string; category: string; price?: number; costPrice?: number; productLoadCost?: number }>();
@@ -825,10 +822,15 @@ export async function reconcileSalonPayrollForMonth(params: {
 
   const rawRule =
     params.packageRedemptionCommissionRule ||
-    (tenantMeta as any)?.settings?.salonPolicy?.packageRedemptionCommissionRule ||
+    effectivePolicy?.packageRedemptionCommissionRule ||
     (inventorySettings as any)?.packageRedemptionCommissionRule;
   const packageRedemptionRule: 'zero' | 'prorated' | 'full_menu' =
     rawRule === 'zero' || rawRule === 'full_menu' || rawRule === 'prorated' ? rawRule : 'prorated';
+  const sortedTieredSlabs = Array.isArray(effectivePolicy?.tieredSlabs)
+    ? [...effectivePolicy.tieredSlabs]
+        .filter((s) => s && Number.isFinite(Number(s.minRevenue)) && Number.isFinite(Number(s.rate)))
+        .sort((a, b) => Number(a.minRevenue) - Number(b.minRevenue))
+    : [];
 
   const productById = new Map<string, { _id: any; name: string; category: string; commissionRate?: number | null; gstRate?: number; taxInclusive?: boolean }>();
   const productByName = new Map<string, { _id: any; name: string; category: string; commissionRate?: number | null; gstRate?: number; taxInclusive?: boolean }>();
@@ -1040,6 +1042,22 @@ export async function reconcileSalonPayrollForMonth(params: {
       });
     });
 
+    // Apply workspace tiered commission slabs when stylist crosses monthly service revenue thresholds
+    if (sortedTieredSlabs.length > 0 && serviceRevenue > 0) {
+      let matchedSlabRate: number | null = null;
+      for (const slab of sortedTieredSlabs) {
+        if (serviceRevenue >= Number(slab.minRevenue)) {
+          matchedSlabRate = Math.min(100, Math.max(0, Number(slab.rate)));
+        }
+      }
+      if (matchedSlabRate !== null) {
+        const tieredServiceCommission = Math.round((serviceRevenue * matchedSlabRate) / 100);
+        if (tieredServiceCommission > serviceCommissionEarned) {
+          serviceCommissionEarned = tieredServiceCommission;
+        }
+      }
+    }
+
     const serviceRate =
       serviceRevenue > 0
         ? Math.round((serviceCommissionEarned / serviceRevenue) * 1000) / 10
@@ -1068,8 +1086,9 @@ export async function reconcileSalonPayrollForMonth(params: {
 
     // Statutory Employee & Employer PF (12% on capped ₹15,000 Basic) and ESIC (0.75% / 3.25% evaluated against gross earned wages <= ₹21,000)
     const epfBase = Math.min(salStruct.basicWage, 15000);
-    const epfEmployee = salStruct.epfEnabled ? Math.round(epfBase * 0.12) : 0;
-    const epfEmployer = salStruct.epfEnabled ? Math.round(epfBase * 0.12) : 0;
+    const policyEpf = effectivePolicy?.epfEnabled !== false && salStruct.epfEnabled;
+    const epfEmployee = policyEpf ? Math.round(epfBase * 0.12) : 0;
+    const epfEmployer = policyEpf ? Math.round(epfBase * 0.12) : 0;
     const grossEarnedWages = Math.max(
       0,
       Math.round(
@@ -1081,9 +1100,10 @@ export async function reconcileSalonPayrollForMonth(params: {
           lopDeduction
       )
     );
-    const esicEligible = salStruct.esicEnabled && grossEarnedWages > 0 && grossEarnedWages <= 21000;
+    const esicEligible = effectivePolicy?.esicEnabled !== false && salStruct.esicEnabled && grossEarnedWages > 0 && grossEarnedWages <= 21000;
     const esicEmployee = esicEligible ? Math.round(grossEarnedWages * 0.0075) : 0;
     const esicEmployer = esicEligible ? Math.round(grossEarnedWages * 0.0325) : 0;
+    const effectivePt = effectivePolicy?.ptEnabled === false ? 0 : salStruct.professionalTax;
 
     const tdsRate =
       existing && existing.notes?.includes('[tds_override]') && existing.tdsRate !== undefined
@@ -1095,7 +1115,7 @@ export async function reconcileSalonPayrollForMonth(params: {
       bonus,
       serviceCommissionEarned,
       productCommissionEarned,
-      professionalTax: salStruct.professionalTax,
+      professionalTax: effectivePt,
       epfEmployee,
       esicEmployee,
       tdsRate,
@@ -1141,7 +1161,7 @@ export async function reconcileSalonPayrollForMonth(params: {
       productCommissionEarned,
       attributedItems,
       attributedItemsTotalCount: attributedItems.length,
-      professionalTax: salStruct.professionalTax,
+      professionalTax: effectivePt,
       epfEmployee,
       epfEmployer,
       esicEmployee,

@@ -1884,6 +1884,8 @@ export async function confirmBrokerStagedAction(params: {
   executedCount: number;
   skippedCount: number;
   failedCount: number;
+  rolledBack?: boolean;
+  rolledBackStepIds?: string[];
   executionResults: IExecutedStepRecord[];
 }> {
   const now = new Date();
@@ -1961,7 +1963,38 @@ export async function confirmBrokerStagedAction(params: {
   const stepOutputs: Record<string, Record<string, any>> = {};
   const skippedOrFailedIds = new Set<string>();
   const results: IExecutedStepRecord[] = [];
+  const executedUndoStack: Array<{ stepId: string; undoToken: string; title: string }> = [];
   const contextUpdates: Record<string, any> = {};
+  let rolledBack = false;
+  const rolledBackStepIds: string[] = [];
+
+  const rollbackMidDagOnFailure = async (failedStepTitle: string) => {
+    if (executedUndoStack.length === 0) return;
+    rolledBack = true;
+    for (const prevEntry of [...executedUndoStack].reverse()) {
+      try {
+        const undoRes = await undoBrokerPipoV2Step({
+          tenantId: params.tenantId,
+          userId: params.userId,
+          userRole: params.rawJwtRole,
+          undoToken: prevEntry.undoToken,
+        });
+        if (undoRes.success) {
+          rolledBackStepIds.push(prevEntry.stepId);
+          const idx = results.findIndex((r) => r.stepId === prevEntry.stepId);
+          if (idx >= 0) {
+            results[idx] = {
+              ...results[idx],
+              status: 'UNDONE',
+              summary: `[Rolled back after "${failedStepTitle}" failed] ${results[idx].summary}`,
+            };
+          }
+        }
+      } catch (rbErr: any) {
+        console.warn(`[PipoV2 Orchestrator] Rollback warning for step ${prevEntry.stepId}:`, rbErr?.message || rbErr);
+      }
+    }
+  };
 
   for (const step of stagedStepsList) {
     // 1. Check if user opted to skip ("let one go")
@@ -2121,7 +2154,8 @@ export async function confirmBrokerStagedAction(params: {
           undoSupported: false,
           error: execRes.error || execRes.summary
         });
-        continue;
+        await rollbackMidDagOnFailure(step.title || step.toolName);
+        break;
       }
 
       if (execRes.outputs) {
@@ -2208,6 +2242,9 @@ export async function confirmBrokerStagedAction(params: {
         outputs: execRes.outputs,
         deepLinkTab: execRes.deepLinkTab || step.deepLinkTab
       });
+      if (canUndo && undoToken) {
+        executedUndoStack.push({ stepId: step.stepId, undoToken, title: step.title });
+      }
     } catch (err: any) {
       skippedOrFailedIds.add(step.stepId);
       results.push({
@@ -2219,13 +2256,21 @@ export async function confirmBrokerStagedAction(params: {
         undoSupported: false,
         error: err.message
       });
+      await rollbackMidDagOnFailure(step.title || step.toolName);
+      break;
     }
   }
 
   const executedCount = results.filter((r) => r.status === 'EXECUTED').length;
   const skippedCount = results.filter((r) => r.status === 'SKIPPED').length;
   const failedCount = results.filter((r) => r.status === 'FAILED').length;
-  const finalStatus = executedCount === 0 && failedCount > 0 ? 'CANCELLED' : skippedCount > 0 || failedCount > 0 ? 'PARTIAL' : 'EXECUTED';
+  const finalStatus = rolledBack
+    ? 'CANCELLED'
+    : executedCount === 0 && failedCount > 0
+    ? 'CANCELLED'
+    : skippedCount > 0 || failedCount > 0
+    ? 'PARTIAL'
+    : 'EXECUTED';
 
   await PipoStagedAction.updateOne(
     { _id: staged._id },
@@ -2257,15 +2302,16 @@ export async function confirmBrokerStagedAction(params: {
     );
   }
 
-  const message =
-    executedCount > 0
-      ? `Completed ${executedCount} task${executedCount > 1 ? 's' : ''}${skippedCount ? `, skipped ${skippedCount}` : ''}${failedCount ? `, ${failedCount} failed` : ''}.`
-      : skippedCount > 0 && failedCount === 0
-      ? `Skipped all ${skippedCount} task(s). Nothing was modified.`
-      : 'No tasks succeeded. Review step errors below.';
+  const message = rolledBack
+    ? `Rolled back ${rolledBackStepIds.length} completed step(s) after a mid-workflow failure.`
+    : executedCount > 0
+    ? `Completed ${executedCount} task${executedCount > 1 ? 's' : ''}${skippedCount ? `, skipped ${skippedCount}` : ''}${failedCount ? `, ${failedCount} failed` : ''}.`
+    : skippedCount > 0 && failedCount === 0
+    ? `Skipped all ${skippedCount} task(s). Nothing was modified.`
+    : 'No tasks succeeded. Review step errors below.';
 
   return {
-    success: executedCount > 0 || (skippedCount > 0 && failedCount === 0),
+    success: !rolledBack && (executedCount > 0 || (skippedCount > 0 && failedCount === 0)),
     statusCode: 200,
     message,
     stagedActionId: staged.stagedActionId,
@@ -2275,6 +2321,8 @@ export async function confirmBrokerStagedAction(params: {
     executedCount,
     skippedCount,
     failedCount,
+    rolledBack,
+    rolledBackStepIds,
     executionResults: results
   };
 }

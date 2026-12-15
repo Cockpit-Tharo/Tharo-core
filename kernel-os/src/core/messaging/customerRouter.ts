@@ -19,6 +19,7 @@ import { generateAndStorePdfDocument } from '../../connectors/documents/pdfConne
 import { sendWhatsAppSmartMessage, sendTypingIndicator } from './smartInterceptor';
 import SavedInboxView from './SavedInboxView';
 import UnmaskAuditLog from '../logging/UnmaskAuditLog';
+import { recordCustomerPhoneUnmask } from '../logging/CustomerUnmaskAudit';
 import { checkWhatsAppNumberExists } from './numberVerifier';
 import { triggerWorkflowsForEvent } from '../automation/workflowEngine';
 import RealEstateLead from '../../models/real_estate/RealEstateLead';
@@ -4529,6 +4530,23 @@ router.post('/:id/unmask', async (req: Request, res: Response) => {
       ...(reason ? { reason } : {}),
       ip,
     });
+
+    let bulkAlertResult = { recentCount: 1, alertTriggered: false };
+    try {
+      const custRes = await recordCustomerPhoneUnmask({
+        tenantId,
+        actorUserId: req.user.userId,
+        actorName: userName,
+        actorRole: req.user.role || 'AGENT',
+        targetType: 'customer',
+        targetId: customer._id.toString(),
+        targetName: customer.name || '',
+        maskedPhone: '',
+        reason: reason || fieldType,
+        ipAddress: ip,
+      });
+      bulkAlertResult = { recentCount: custRes.recentCount, alertTriggered: custRes.alertTriggered };
+    } catch {}
 
     const unmaskedCustomFields = normalizeCustomFields(customer.customFields);
 

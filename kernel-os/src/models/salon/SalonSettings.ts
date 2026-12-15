@@ -1,5 +1,6 @@
 import mongoose, { Schema, Document } from 'mongoose';
 import { tenantQueryPlugin } from '../../core/auth/tenantQueryPlugin';
+import type { ISalonPolicy } from '../../core/salon/salonPolicy';
 
 export interface ISalonHoliday {
   date: string; // YYYY-MM-DD
@@ -60,6 +61,7 @@ export interface ISalonSettings extends Document {
   holidayWorkOverrides: string[];
   googleProfile: ISalonGoogleProfile;
   coupons: ISalonCoupon[];
+  salonPolicy?: Partial<ISalonPolicy>;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -139,6 +141,7 @@ const SalonSettingsSchema = new Schema<ISalonSettings>(
       type: [SalonCouponSchema],
       default: DEFAULT_SALON_COUPONS,
     },
+    salonPolicy: { type: Schema.Types.Mixed, default: {} },
   },
   { timestamps: true }
 );

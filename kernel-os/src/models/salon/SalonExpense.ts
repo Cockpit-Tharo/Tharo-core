@@ -26,6 +26,8 @@ export interface ISalonExpense extends Document {
   purchaseOrderId?: string;
   supplierId?: string;
   stockMovementId?: string;
+  isRecurring?: boolean;
+  recurrenceRule?: string;
   notes?: string;
   createdAt: Date;
   updatedAt: Date;
@@ -72,6 +74,8 @@ const SalonExpenseSchema = new Schema<ISalonExpense>(
     purchaseOrderId: { type: String, trim: true, index: true },
     supplierId: { type: String, trim: true, index: true },
     stockMovementId: { type: String, trim: true },
+    isRecurring: { type: Boolean, default: false },
+    recurrenceRule: { type: String, trim: true, default: '' },
     notes: { type: String, trim: true }
   },
   {

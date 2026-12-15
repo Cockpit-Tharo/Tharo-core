@@ -17,6 +17,24 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ## Release: v3.11.0-dev (15 December 2026)
 
+### Pass 3 Wave 3 (C3-A) — 7-Group Salon Governance, Real TOTP 2FA, Bulk Unmask Alert & BUG-97 Backend (`kernel-os/`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 15 December 2026
+* **Feature / Modification**:
+  1. **7-Group Salon Governance Schema & Hierarchical API (`salonPolicy.ts`, `Tenant.ts`, `SalonSettings.ts`, `server.ts`, `salonRouter.ts`):**
+     * Created centralized `ISalonPolicy` / `DEFAULT_SALON_POLICY` / `sanitizeSalonPolicyPatch` / `resolveEffectiveSalonPolicy` across all 7 operational groups (POS & Anti-Theft, Commission & Payroll, Booking & Safety, CRM/Loyalty & Anti-Leak, Inventory & Supply, Upper Bar & Pipo, White-Label & Security) with additive backwards-compatible defaults.
+     * Wired `Tenant.settings.salonPolicy` workspace defaults and `SalonSettings.salonPolicy` secondary-branch overrides cleanly into `GET`/`PUT /api/tenants/:slug/settings` and `GET`/`PUT /api/salon/schedule/settings`.
+  2. **`CustomerUnmaskAudit` & Real TOTP 2FA (`CustomerUnmaskAudit.ts`, `User.ts`, `authRouter.ts`, `customerRouter.ts`, `salonRouter.ts`):**
+     * Created `CustomerUnmaskAudit` (with `tenantQueryPlugin`) and `recordCustomerPhoneUnmask` wired into `POST /api/customers/:id/unmask` and `POST /api/salon/clients/:id/unmask`, emitting `security:bulk_unmask_alert` via `emitTenantEvent` once hourly unmasks cross `bulkUnmaskAlertThreshold`.
+     * Added `User.totpSecretEnc` (`select: false`) and `twoFactorEnabled` (`default: false`) alongside `POST /api/auth/2fa/enroll`, `/2fa/verify`, `/2fa/disable` (backed by AES-256-GCM encryption + RFC 6238 `totpService`) and enforced 2FA verification on `POST /api/auth/login` when enabled.
+  3. **Runtime Policy Enforcement, Quick Wins, BUG-97 BE & Pipo Mid-DAG Rollback (`salonRouter.ts`, `SalonCoupon.ts`, `SalonPackage.ts`, `SalonExpense.ts`, `salonStaffPayrollEngine.ts`, `dispatchEngine.ts`, `smartInterceptor.ts`, `orchestrator.ts`):**
+     * Enforced `roleMaxDiscountPct` caps, automatic `tierAutoDiscounts` (when no coupon/manual discount is applied), `requireVoidRefundReason`, and `requireConsentForChemical` in `salonRouter.ts`.
+     * Added 4-way `splitDetails` support in `POST /api/salon/packages/sell`, `firstVisitOnly` + `validDaysOfWeek` (Happy Hour IST weekday) rules on `SalonCoupon` CRUD/validation, `tieredSlabs` + EPF/ESIC/PT toggles in `reconcileSalonPayrollForMonth`, and `whatsappQuietHours` + `notificationTemplateMap` resolution across `dispatchEngine.ts` and `smartInterceptor.ts`.
+     * Added `SalonPackageTemplate.includedServices` eligibility validation on `POST /api/salon/packages/redeem`, recurring expense flags (`isRecurring`, `recurrenceRule`), `POST /api/salon/expenses/receipt-upload` (R2 with dev fallback) + `purpose=expense_receipt` in `/api/media/upload`, and automatic reverse compensating rollback in `confirmBrokerStagedAction` (`orchestrator.ts`) on mid-DAG step failures.
+  4. **Verification:** Added and passed `testPhaseC3SettingsAndTOTP.ts` (registered in `package.json`), re-verified `testSalonFinancialMath.ts`, `testSalonSyncAndSettings.ts`, `testPhaseA4PipoBarsBackend.ts`, and `npx tsc --noEmit && npm run build` with `0` edits inside `web/`.
+* **Why Added / Business Necessity**: Enables per-workspace and per-branch Salon governance guardrails, cryptographically verified TOTP 2FA, bulk-unmask anti-leak detection, package service scoping, recurring expenses + R2 receipts, quiet hours, and atomic multi-step Pipo failure recovery without altering refined Salon frontend views.
+* **Decision Rationale & Architecture**: Centralized policy schema defaults and sanitization inside `salonPolicy.ts` with backwards-compatible defaults so existing `tharo-demo` and Wave 1/2 billing, refund, and booking tests preserve 100% behavioral parity while Wave 4 (`C3-B`) UI consumes live typed contracts directly from `develop`.
+
 ### Pass 3 Wave 2 (C2-A) — Salon OS P1 Core Parity, IST Analytics, Bot Filtering & Domain Hygiene (`kernel-os/`)
 * **Author / Contributor**: Himank Lalani
 * **Date**: 15 December 2026

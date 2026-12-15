@@ -1,5 +1,6 @@
 import mongoose, { Schema, Document } from 'mongoose';
 import { invalidateAuthStatusCache, clearTenantAuthStatusCache } from '../auth/authStatusCache';
+import type { ISalonPolicy } from '../salon/salonPolicy';
 
 export type WhatsAppConnectionMode = 'cloud_api' | 'coex' | 'cloud_api_only' | 'coexistence';
 export type TenantVertical =
@@ -214,6 +215,7 @@ export interface ITenant extends Document {
     twoFactorEnabled?: boolean;
     supportAccessAllowed?: boolean;
     campaignRequireApproval?: boolean;
+    salonPolicy?: Partial<ISalonPolicy>;
     businessHours: {
       start: string; // "09:00"
       end: string;   // "20:00"

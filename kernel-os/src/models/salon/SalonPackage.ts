@@ -13,6 +13,7 @@ export interface ISalonPackageTemplate extends Document {
   originalValue: number;
   savingsAmount: number;
   servicesIncluded: Array<{ serviceName: string; quantity: number }>;
+  includedServices?: string[];
   badgeText?: string;
   isActive: boolean;
   createdAt: Date;
@@ -37,6 +38,7 @@ const SalonPackageTemplateSchema = new Schema<ISalonPackageTemplate>(
         quantity: { type: Number, default: 1 }
       }
     ],
+    includedServices: { type: [String], default: [] },
     badgeText: { type: String, default: 'Popular Pass' },
     isActive: { type: Boolean, default: true }
   },

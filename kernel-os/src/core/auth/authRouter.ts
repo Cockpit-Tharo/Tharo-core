@@ -22,6 +22,8 @@ import { isSafeExternalWebhookUrl } from '../automation/workflowValidator';
 import DentalStaff from '../../models/dental/DentalStaff';
 import SalonStaff from '../../models/salon/SalonStaff';
 import { isDemoTenantId } from '../salon/salonHelpers';
+import { buildOtpAuthUri, generateTotpSecret, verifyTotpCode } from '../hq/totpService';
+import { decryptSecret, encryptSecret } from '../security/secretCrypto';
 
 export function getRefreshCookieOptions(includeMaxAge = true): CookieOptions {
   const isProd = process.env.NODE_ENV === 'production';
@@ -112,7 +114,8 @@ async function resolveUserBranchBinding(user: any): Promise<{ assignedBranchId: 
 // ── Validation Schemas ──────────────────────────────────────────────────────
 const LoginSchema = z.object({
   email: z.string().email('Invalid email format'),
-  password: z.string().min(8, 'Password must be at least 8 characters')
+  password: z.string().min(8, 'Password must be at least 8 characters'),
+  totpCode: z.string().optional(),
 });
 
 const RegisterSchema = z.object({
@@ -322,7 +325,7 @@ router.post('/login', async (req: Request, res: Response) => {
 
   try {
     // Include passwordHash (selected: false by default via mongoose is NOT set here :  it's required: true)
-    const user = await User.findOne({ email, isActive: true });
+    const user = await User.findOne({ email, isActive: true }).select('+totpSecretEnc');
     if (!user) {
       // Constant-time response to prevent email enumeration
       await bcryptDelay();
@@ -332,6 +335,24 @@ router.post('/login', async (req: Request, res: Response) => {
     const isValid = await verifyPassword(password, user.passwordHash);
     if (!isValid) {
       return res.status(401).json({ error: 'Invalid email or password.' });
+    }
+
+    if (user.twoFactorEnabled && user.totpSecretEnc) {
+      const providedTotp = String(parseResult.data.totpCode || req.body?.code || '').trim();
+      if (!providedTotp) {
+        return res.status(401).json({
+          error: 'Two-factor authentication code is required.',
+          code: 'TOTP_REQUIRED',
+          requires2FA: true,
+        });
+      }
+      const decryptedSecret = decryptSecret(user.totpSecretEnc);
+      if (!decryptedSecret || !verifyTotpCode(decryptedSecret, providedTotp)) {
+        return res.status(401).json({
+          error: 'Invalid two-factor authentication code.',
+          code: 'INVALID_TOTP',
+        });
+      }
     }
 
     const { activeWorkspaces, pendingInvites } = await buildUserWorkspaceContext(user);
@@ -414,6 +435,7 @@ router.post('/login', async (req: Request, res: Response) => {
         tenantId: effectiveTenantId,
         assignedBranchId: branchBinding.assignedBranchId,
         assignedBranchName: branchBinding.assignedBranchName,
+        twoFactorEnabled: Boolean(user.twoFactorEnabled),
       },
       activeWorkspaces,
       pendingInvites,
@@ -873,6 +895,151 @@ router.put('/security-policy', requireAuth, requireRole('TENANT_ADMIN', 'SUPER_A
     return res.status(200).json({ success: true, securityPolicy: policy });
   } catch (err: any) {
     return res.status(400).json({ error: err.message });
+  }
+});
+
+// ── POST /api/auth/2fa/enroll ────────────────────────────────────────────────
+router.post('/2fa/enroll', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const user = await User.findById(req.user!.userId).select('+totpSecretEnc');
+    if (!user || !user.isActive) {
+      return res.status(404).json({ error: 'User not found.' });
+    }
+
+    const secretBase32 = generateTotpSecret(20);
+    user.totpSecretEnc = encryptSecret(secretBase32);
+    // Keep twoFactorEnabled false until caller confirms a live 6-digit TOTP code via /2fa/verify
+    if (!user.twoFactorEnabled) {
+      user.twoFactorEnabled = false;
+    }
+    await user.save();
+
+    const issuer = String(req.body?.issuer || 'Tharo OS').trim() || 'Tharo OS';
+    const otpauthUrl = buildOtpAuthUri({
+      secret: secretBase32,
+      accountName: user.email,
+      issuer,
+    });
+
+    return res.status(200).json({
+      success: true,
+      secretBase32,
+      otpauthUrl,
+      twoFactorEnabled: Boolean(user.twoFactorEnabled),
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Failed to enroll TOTP 2FA.' });
+  }
+});
+
+// ── POST /api/auth/2fa/verify ────────────────────────────────────────────────
+router.post('/2fa/verify', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const code = String(req.body?.code || req.body?.totpCode || '').replace(/\s+/g, '').trim();
+    if (!/^\d{6}$/.test(code)) {
+      return res.status(400).json({ error: 'A valid 6-digit TOTP verification code is required.' });
+    }
+
+    const user = await User.findById(req.user!.userId).select('+totpSecretEnc');
+    if (!user || !user.isActive) {
+      return res.status(404).json({ error: 'User not found.' });
+    }
+
+    const decryptedSecret = decryptSecret(user.totpSecretEnc);
+    if (!decryptedSecret) {
+      return res.status(400).json({ error: '2FA enrollment not initialized. Call /api/auth/2fa/enroll first.' });
+    }
+
+    const isValid = verifyTotpCode(decryptedSecret, code);
+    if (!isValid) {
+      return res.status(400).json({ error: 'Invalid or expired 6-digit TOTP verification code.', code: 'INVALID_TOTP' });
+    }
+
+    user.twoFactorEnabled = true;
+    await user.save();
+
+    if (user.tenantId && (req.user?.role === 'TENANT_ADMIN' || req.user?.role === 'SUPER_ADMIN')) {
+      const updatedTenant = await Tenant.findByIdAndUpdate(
+        user.tenantId,
+        { $set: { 'settings.twoFactorEnabled': true } },
+        { new: true }
+      );
+      if (updatedTenant) {
+        await invalidateTenantCache(updatedTenant);
+      }
+    }
+
+    systemLogService.logSecurity(
+      'AUTH',
+      'USER_TOTP_2FA_ENABLED',
+      `User ${user.email} enabled TOTP two-factor authentication.`,
+      {
+        tenantId: user.tenantId || null,
+        actor: { userId: user._id, name: user.name, email: user.email, role: user.role },
+        req,
+      }
+    );
+
+    return res.status(200).json({
+      success: true,
+      twoFactorEnabled: true,
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Failed to verify TOTP 2FA.' });
+  }
+});
+
+// ── POST /api/auth/2fa/disable ───────────────────────────────────────────────
+router.post('/2fa/disable', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const code = String(req.body?.code || req.body?.totpCode || '').replace(/\s+/g, '').trim();
+    const password = String(req.body?.password || '');
+
+    if (!code && !password) {
+      return res.status(400).json({ error: 'Current 6-digit TOTP code or account password is required to disable 2FA.' });
+    }
+
+    const user = await User.findById(req.user!.userId).select('+totpSecretEnc');
+    if (!user || !user.isActive) {
+      return res.status(404).json({ error: 'User not found.' });
+    }
+
+    let authorized = false;
+    if (code && user.totpSecretEnc) {
+      const secret = decryptSecret(user.totpSecretEnc);
+      if (secret && verifyTotpCode(secret, code)) {
+        authorized = true;
+      }
+    }
+    if (!authorized && password) {
+      authorized = await verifyPassword(password, user.passwordHash);
+    }
+
+    if (!authorized) {
+      return res.status(401).json({ error: 'Invalid TOTP code or password. Cannot disable 2FA.' });
+    }
+
+    user.twoFactorEnabled = false;
+    user.totpSecretEnc = undefined;
+    await user.save();
+
+    systemLogService.logSecurity(
+      'AUTH',
+      'USER_TOTP_2FA_DISABLED',
+      `User ${user.email} disabled TOTP two-factor authentication.`,
+      {
+        tenantId: user.tenantId || null,
+        actor: { userId: user._id, name: user.name, email: user.email, role: user.role },
+        req,
+      }
+    );
+
+    return res.status(200).json({
+      success: true,
+      twoFactorEnabled: false,
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Failed to disable TOTP 2FA.' });
   }
 });
 

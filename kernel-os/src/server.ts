@@ -61,6 +61,7 @@ import metaLegalRouter from './core/meta/metaLegalRouter';
 import { requireAuth, requireRole, requireActiveBilling } from './core/auth/authMiddleware';
 import { encryptSecret, resolveChannelAccessToken } from './core/security/secretCrypto';
 import { assertSafeOutboundUrlSyntax } from './core/security/safeHttpClient';
+import { mergeSalonPolicyHierarchy, sanitizeSalonPolicyPatch } from './core/salon/salonPolicy';
 import { tenantApiLimiter, leakyBucketPacer, authRefreshLimiter, publicEndpointLimiter } from './core/resilience/rateLimiter';
 
 // Feature Routers
@@ -577,13 +578,25 @@ app.post(
           ? req.query.channelId
           : undefined;
 
-      const result = await uploadWhatsAppMedia({
-        tenantId: targetTenantId,
-        channelId,
-        buffer: uploadedFile.buffer,
-        mimeType: uploadedFile.mimetype || 'application/octet-stream',
-        fileName: uploadedFile.originalname,
-      });
+      const result =
+        String(req.body?.purpose || '') === 'expense_receipt'
+          ? {
+              mediaUrl: await uploadDirectBufferToR2(
+                targetTenantId,
+                uploadedFile.originalname || `receipt-${Date.now()}`,
+                uploadedFile.buffer,
+                uploadedFile.mimetype || 'application/octet-stream',
+                { r2Subdir: 'salon-receipts', localSubdir: 'salon-receipts', localUrlPrefix: '/api/salon/expenses/receipt-files' }
+              ),
+              storageMode: 'r2_receipt',
+            }
+          : await uploadWhatsAppMedia({
+              tenantId: targetTenantId,
+              channelId,
+              buffer: uploadedFile.buffer,
+              mimeType: uploadedFile.mimetype || 'application/octet-stream',
+              fileName: uploadedFile.originalname,
+            });
 
       return res.status(200).json({
         success: true,
@@ -2128,6 +2141,10 @@ app.get('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
         twoFactorEnabled: Boolean(tenant.settings?.twoFactorEnabled),
         supportAccessAllowed: Boolean(tenant.settings?.supportAccessAllowed),
         campaignRequireApproval: Boolean(tenant.settings?.campaignRequireApproval),
+        salonPolicy: mergeSalonPolicyHierarchy(
+          (tenant.settings as any)?.salonPolicy || null,
+          !isAllBranchScope ? (salonFallback?.salonPolicy || null) : null
+        ),
         weeklyOffDays: effectiveWeeklyOffDays,
         holidays: effectiveHolidays,
         defaultSlotDurationMinutes:
@@ -2199,7 +2216,13 @@ app.put('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
       return res.status(403).json({ error: 'Access denied.' });
     }
 
-    const { settings, aiConfig, paymentGateways, invoicing, widgetConfig, branchId, googleProfile: bodyGoogleProfile, reviewUrl: bodyReviewUrl, ecosystemConnectors: bodyEcosystem } = req.body || {};
+    const { settings, aiConfig, paymentGateways, invoicing, widgetConfig, branchId, googleProfile: bodyGoogleProfile, reviewUrl: bodyReviewUrl, ecosystemConnectors: bodyEcosystem, salonPolicy: bodySalonPolicy } = req.body || {};
+    const incomingSalonPolicy =
+      settings?.salonPolicy && typeof settings.salonPolicy === 'object'
+        ? settings.salonPolicy
+        : bodySalonPolicy && typeof bodySalonPolicy === 'object'
+          ? bodySalonPolicy
+          : undefined;
 
     const isAdminOrSuper = req.user!.role === 'SUPER_ADMIN' || req.user!.role === 'TENANT_ADMIN';
     if (!isAdminOrSuper) {
@@ -2210,6 +2233,7 @@ app.put('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
         !paymentGateways &&
         !invoicing &&
         !widgetConfig &&
+        !bodySalonPolicy &&
         settingsKeys.length > 0 &&
         settingsKeys.every((k) => k === 'quickReplyPresets');
       if (!isQuickReplyPresetOnly) {
@@ -2343,6 +2367,13 @@ app.put('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
       }
       if (settings.campaignRequireApproval !== undefined) {
         tenant.settings.campaignRequireApproval = Boolean(settings.campaignRequireApproval);
+      }
+      if (updateGlobalBranchDefaults && incomingSalonPolicy) {
+        (tenant.settings as any).salonPolicy = sanitizeSalonPolicyPatch(
+          incomingSalonPolicy,
+          ((tenant.settings as any).salonPolicy || {}) as any
+        );
+        tenant.markModified('settings');
       }
       if (updateGlobalBranchDefaults) {
         if (normalizedWeeklyOffs !== undefined) {
@@ -2492,7 +2523,8 @@ app.put('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
         settings?.businessHours !== undefined ||
         settings?.defaultSlotDurationMinutes !== undefined ||
         settings?.defaultCapacityCount !== undefined ||
-        hasGoogleReviewUpdate
+        hasGoogleReviewUpdate ||
+        Boolean(incomingSalonPolicy && !isPrimaryBranch)
       ) {
         const effectiveSalonBranch = !branchId || branchId === 'all' ? 'main' : normalizedReqBranch;
         const targetIds = tenant.slug === 'tharo-demo' ? [tenantIdStr, 'tharo-demo'] : [tenantIdStr];
@@ -2529,6 +2561,13 @@ app.put('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
           }
           if (settings?.defaultCapacityCount !== undefined) {
             salonSettingsDoc.defaultCapacityCount = Math.max(1, Math.min(50, Number(settings.defaultCapacityCount) || 3));
+          }
+          if (incomingSalonPolicy && !isPrimaryBranch) {
+            salonSettingsDoc.salonPolicy = sanitizeSalonPolicyPatch(
+              incomingSalonPolicy,
+              (salonSettingsDoc as any).salonPolicy || {}
+            );
+            salonSettingsDoc.markModified('salonPolicy');
           }
           if (hasGoogleReviewUpdate) {
             salonSettingsDoc.googleProfile = {
@@ -2592,10 +2631,28 @@ app.put('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
       // Non-blocking vertical sync
     }
 
+    const mergedSalonPolicy = mergeSalonPolicyHierarchy(
+      (tenant.settings as any)?.salonPolicy || null,
+      !isPrimaryBranch && branchId && branchId !== 'all'
+        ? await (async () => {
+            try {
+              const { default: SalonSettingsModel } = await import('./models/salon/SalonSettings');
+              const bDoc: any = await SalonSettingsModel.findOne({ tenantId: tenant._id.toString(), branchId: normalizedReqBranch }).select('salonPolicy').lean();
+              return bDoc?.salonPolicy || null;
+            } catch {
+              return null;
+            }
+          })()
+        : null
+    );
+
     return res.status(200).json({
       success: true,
       message: 'Workspace settings saved.',
-      settings: tenant.settings,
+      settings: {
+        ...(tenant.settings || {}),
+        salonPolicy: mergedSalonPolicy,
+      },
       aiConfig: sanitizeAiConfigResponse(tenant.aiConfig),
       invoicing: tenant.invoicing,
       widgetConfig: tenant.widgetConfig

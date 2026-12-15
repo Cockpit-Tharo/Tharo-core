@@ -129,6 +129,52 @@ function getNextQuietHoursEnd(fromDate: Date, timeZone?: string): Date {
   return new Date(candidateMs);
 }
 
+function parseHHMMMinutes(hhmm?: string, fallbackHour = 21): number {
+  const m = String(hhmm || '').trim().match(/^(\d{1,2}):(\d{2})$/);
+  if (!m) return fallbackHour * 60;
+  const h = Math.max(0, Math.min(23, Number(m[1])));
+  const min = Math.max(0, Math.min(59, Number(m[2])));
+  return h * 60 + min;
+}
+
+function isWithinPolicyQuietHours(
+  date: Date,
+  qh?: { enabled?: boolean; start?: string; end?: string; timezone?: string } | null
+): { inQuietHours: boolean; timeZone: string; endMinutes: number } {
+  if (!qh?.enabled) {
+    return { inQuietHours: false, timeZone: qh?.timezone || DEFAULT_CAMPAIGN_TIMEZONE, endMinutes: 9 * 60 };
+  }
+  const parts = getZonedDateTimeParts(date, qh.timezone || DEFAULT_CAMPAIGN_TIMEZONE);
+  const currentMin = parts.hour * 60 + parts.minute;
+  const startMin = parseHHMMMinutes(qh.start, 21);
+  const endMin = parseHHMMMinutes(qh.end, 9);
+  const inQuiet =
+    startMin === endMin
+      ? false
+      : startMin > endMin
+      ? currentMin >= startMin || currentMin < endMin
+      : currentMin >= startMin && currentMin < endMin;
+  return { inQuietHours: inQuiet, timeZone: parts.timeZone, endMinutes: endMin };
+}
+
+function getNextPolicyQuietHoursEnd(fromDate: Date, endMinutes: number, timeZone?: string): Date {
+  const parts = getZonedDateTimeParts(fromDate, timeZone);
+  const currentMin = parts.hour * 60 + parts.minute;
+  const targetDay = currentMin >= endMinutes ? parts.day + 1 : parts.day;
+  const targetH = Math.floor(endMinutes / 60);
+  const targetM = endMinutes % 60;
+  const targetLocalAsUtcMs = Date.UTC(parts.year, parts.month - 1, targetDay, targetH, targetM, 0, 0);
+  let candidateMs = targetLocalAsUtcMs;
+  for (let pass = 0; pass < 2; pass++) {
+    const check = getZonedDateTimeParts(new Date(candidateMs), parts.timeZone);
+    const checkAsUtcMs = Date.UTC(check.year, check.month - 1, check.day, check.hour, check.minute, check.second, 0);
+    candidateMs = targetLocalAsUtcMs - (checkAsUtcMs - candidateMs);
+  }
+  return !Number.isFinite(candidateMs) || candidateMs <= fromDate.getTime()
+    ? new Date(fromDate.getTime() + 60 * 60 * 1000)
+    : new Date(candidateMs);
+}
+
 async function acquireChannelDispatchSlot(
   lockedJob: IScheduledMessage,
   campaignRatePerSecond?: number,
@@ -276,7 +322,7 @@ export async function executeClaimedScheduledJob(
 
   // Subscription lapse protection: gracefully defer outbound/AI/workflow jobs instead of failing permanently
   const subTenant = await Tenant.findById(lockedJob.tenantId)
-    .select('name slug active billingStatus subscriptionStatus')
+    .select('name slug active billingStatus subscriptionStatus settings.salonPolicy')
     .lean();
   if (subTenant && !isWorkspaceBillingActive(subTenant as any)) {
     lockedJob.status = 'pending';
@@ -285,6 +331,20 @@ export async function executeClaimedScheduledJob(
     lockedJob.lastError = getSubscriptionLapseReason(subTenant as any);
     await lockedJob.save();
     return { outcome: 'deferred', error: lockedJob.lastError };
+  }
+
+  // Salon governance quiet hours: defer scheduled outbound messages when policy quiet hours are active
+  const policyQuiet = (subTenant as any)?.settings?.salonPolicy?.whatsappQuietHours;
+  if (policyQuiet?.enabled) {
+    const qCheck = isWithinPolicyQuietHours(now, policyQuiet);
+    if (qCheck.inQuietHours) {
+      const nextEnd = getNextPolicyQuietHoursEnd(now, qCheck.endMinutes, qCheck.timeZone);
+      lockedJob.status = 'pending';
+      lockedJob.lockedAt = undefined;
+      lockedJob.scheduledAt = nextEnd;
+      await lockedJob.save();
+      return { outcome: 'deferred', error: 'DEFERRED_QUIET_HOURS' };
+    }
   }
 
   if (lockedJob.jobType === 'ai_auto_reply') {
@@ -1235,11 +1295,24 @@ export async function runSalonSweeps(tenantId?: string): Promise<SalonSweepSumma
     reminderSentAt: { $exists: false },
     scheduledTime: { $gt: now, $lte: in24h },
   }).limit(100);
+  const reminderPolicyCache = new Map<string, any>();
 
   for (const appt of upcomingAppts) {
     try {
       if (mongoose.Types.ObjectId.isValid(appt.tenantId)) {
         const tenantObjId = new mongoose.Types.ObjectId(appt.tenantId);
+        const tidKey = String(appt.tenantId);
+        if (!reminderPolicyCache.has(tidKey)) {
+          const tPolicyDoc: any = await Tenant.findById(tenantObjId).select('settings.salonPolicy').lean().catch(() => null);
+          reminderPolicyCache.set(tidKey, tPolicyDoc?.settings?.salonPolicy || {});
+        }
+        const tPolicy = reminderPolicyCache.get(tidKey) || {};
+        const msUntilAppt = new Date(appt.scheduledTime).getTime() - now.getTime();
+        const mappedReminderTemplate =
+          msUntilAppt > 4 * 60 * 60 * 1000
+            ? String(tPolicy?.notificationTemplateMap?.reminder24h || tPolicy?.notificationTemplateMap?.reminder2h || 'salon_appointment_reminder_2h').trim()
+            : String(tPolicy?.notificationTemplateMap?.reminder2h || 'salon_appointment_reminder_2h').trim();
+
         let cust = null;
         if (appt.clientPhone) {
           cust = await Customer.findOne({ tenantId: tenantObjId, phone: appt.clientPhone });
@@ -1259,7 +1332,7 @@ export async function runSalonSweeps(tenantId?: string): Promise<SalonSweepSumma
             scheduledAt: now,
             status: 'pending',
             payload: {
-              templateName: 'salon_appointment_reminder_2h',
+              templateName: mappedReminderTemplate || 'salon_appointment_reminder_2h',
               templateLanguage: 'en',
               customText: `Hello ${appt.clientName}, reminder: your ${appt.serviceName} appointment with ${appt.stylistName} is scheduled at ${timeLabel}. Reply YES to confirm.`,
               components: [appt.clientName, appt.serviceName, appt.stylistName, timeLabel],
