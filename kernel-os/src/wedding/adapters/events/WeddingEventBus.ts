@@ -1,13 +1,138 @@
 import { EventEmitter } from 'node:events';
+import crypto from 'node:crypto';
 import axios from 'axios';
 import Pusher from 'pusher';
+import type Redis from 'ioredis';
 import { WeddingDomainEventPayload } from '../interfaces';
 import getActivityLogModel from '../../models/ActivityLog';
 import getWebhookSubscriptionModel from '../../models/WebhookSubscription';
 import { signHmacSha256 } from '../../utils/cryptoUtils';
+import { getRedisClient } from '../../../core/resilience/redisClient';
 
 const weddingEmitter = new EventEmitter();
 weddingEmitter.setMaxListeners(1000);
+
+const WEDDING_SSE_REDIS_CHANNEL = 'wed:sse:pubsub';
+const REPLAY_BUFFER_MAX = 100;
+const REPLAY_TTL_SECONDS = 300;
+const memoryReplayBuffers = new Map<string, WeddingDomainEventPayload[]>();
+let eventSeq = 0;
+let redisSubscriber: Redis | null = null;
+let redisSubInitialized = false;
+
+function nextWeddingEventId(): string {
+  eventSeq = (eventSeq + 1) % 1000000;
+  return `${Date.now()}-${String(eventSeq).padStart(6, '0')}-${crypto.randomBytes(2).toString('hex')}`;
+}
+
+function appendMemoryReplay(channelKey: string, payload: WeddingDomainEventPayload): void {
+  const buf = memoryReplayBuffers.get(channelKey) || [];
+  buf.push(payload);
+  if (buf.length > REPLAY_BUFFER_MAX) {
+    buf.splice(0, buf.length - REPLAY_BUFFER_MAX);
+  }
+  memoryReplayBuffers.set(channelKey, buf);
+}
+
+function ensureRedisPubSubInitialized(): void {
+  if (redisSubInitialized) return;
+  const client = getRedisClient();
+  if (!client || client.status !== 'ready') return;
+  redisSubInitialized = true;
+  try {
+    redisSubscriber = client.duplicate({ lazyConnect: false });
+    redisSubscriber.on('error', () => {});
+    redisSubscriber.subscribe(WEDDING_SSE_REDIS_CHANNEL).catch(() => {});
+    redisSubscriber.on('message', (channel, raw) => {
+      if (channel !== WEDDING_SSE_REDIS_CHANNEL) return;
+      try {
+        const parsed = JSON.parse(raw) as {
+          channelKey?: string;
+          payload?: WeddingDomainEventPayload;
+        };
+        if (parsed?.channelKey && parsed?.payload) {
+          weddingEmitter.emit(parsed.channelKey, parsed.payload);
+        }
+      } catch {
+        // Ignore malformed pubsub frame
+      }
+    });
+  } catch {
+    redisSubInitialized = false;
+    redisSubscriber = null;
+  }
+}
+
+async function publishChannelEvent(
+  channelKey: string,
+  payload: WeddingDomainEventPayload
+): Promise<void> {
+  appendMemoryReplay(channelKey, payload);
+  const client = getRedisClient();
+  if (client && client.status === 'ready') {
+    ensureRedisPubSubInitialized();
+    try {
+      const replayKey = `wed:sse:replay:${channelKey}`;
+      await Promise.all([
+        client.rpush(replayKey, JSON.stringify(payload)),
+        client.ltrim(replayKey, -REPLAY_BUFFER_MAX, -1),
+        client.expire(replayKey, REPLAY_TTL_SECONDS),
+        client.publish(WEDDING_SSE_REDIS_CHANNEL, JSON.stringify({ channelKey, payload })),
+      ]);
+      if (redisSubscriber && redisSubInitialized) {
+        // Redis subscriber fan-out will emit locally across all instances including this one
+        return;
+      }
+    } catch {
+      // Fall through to local EventEmitter
+    }
+  }
+  weddingEmitter.emit(channelKey, payload);
+}
+
+export async function replayWeddingSseEvents(
+  channelKey: string,
+  lastEventId?: string | null
+): Promise<WeddingDomainEventPayload[]> {
+  const cleanId = typeof lastEventId === 'string' ? lastEventId.trim() : '';
+  if (!cleanId) return [];
+
+  let items: WeddingDomainEventPayload[] = [];
+  const client = getRedisClient();
+  if (client && client.status === 'ready') {
+    try {
+      const raw = await client.lrange(`wed:sse:replay:${channelKey}`, 0, -1);
+      if (Array.isArray(raw) && raw.length > 0) {
+        items = raw
+          .map((s) => {
+            try {
+              return JSON.parse(s) as WeddingDomainEventPayload;
+            } catch {
+              return null;
+            }
+          })
+          .filter((x): x is WeddingDomainEventPayload => Boolean(x?.eventId));
+      }
+    } catch {
+      // Fallback to memory buffer
+    }
+  }
+
+  if (items.length === 0) {
+    items = memoryReplayBuffers.get(channelKey) || [];
+  }
+
+  const idx = items.findIndex((p) => p.eventId === cleanId);
+  if (idx >= 0) {
+    return items.slice(idx + 1);
+  }
+  const tsPart = cleanId.split('-')[0];
+  const lastTs = /^\d+$/.test(tsPart) ? Number(tsPart) : NaN;
+  if (Number.isFinite(lastTs) && lastTs >= 0) {
+    return items.filter((p) => Number(String(p.eventId || '').split('-')[0]) > lastTs);
+  }
+  return [];
+}
 
 let weddingPusher: Pusher | null = null;
 if (process.env.PUSHER_APP_ID && process.env.PUSHER_KEY && process.env.PUSHER_SECRET) {
@@ -24,6 +149,7 @@ export function subscribeWeddingSse(
   channelKey: string,
   listener: (payload: WeddingDomainEventPayload) => void
 ): () => void {
+  ensureRedisPubSubInitialized();
   weddingEmitter.on(channelKey, listener);
   return () => {
     weddingEmitter.off(channelKey, listener);
@@ -55,6 +181,7 @@ export interface EmitWeddingEventInput {
  */
 export async function emitWeddingDomainEvent(input: EmitWeddingEventInput): Promise<void> {
   const payload: WeddingDomainEventPayload = {
+    eventId: nextWeddingEventId(),
     agencyId: input.agencyId,
     weddingId: input.weddingId,
     eventName: input.eventName,
@@ -87,15 +214,16 @@ export async function emitWeddingDomainEvent(input: EmitWeddingEventInput): Prom
   }
 
   // 2. Role-scoped SSE emit (Strict Role Isolation: Guest never receives Planner/Host private events)
-  weddingEmitter.emit(`wed:${input.weddingId}:planner`, payload);
+  const targetChannels: string[] = [`wed:${input.weddingId}:planner`];
   if (input.audience === 'host' || input.audience === 'all') {
-    weddingEmitter.emit(`wed:${input.weddingId}:host`, payload);
+    targetChannels.push(`wed:${input.weddingId}:host`);
   }
   if (input.audience === 'all') {
-    weddingEmitter.emit(`wed:${input.weddingId}:guests_public`, payload);
+    targetChannels.push(`wed:${input.weddingId}:guests_public`);
   } else if (input.audience === 'household' && input.householdId) {
-    weddingEmitter.emit(`wed:${input.weddingId}:household:${input.householdId}`, payload);
+    targetChannels.push(`wed:${input.weddingId}:household:${input.householdId}`);
   }
+  await Promise.all(targetChannels.map((ch) => publishChannelEvent(ch, payload)));
 
   // 3. Optional Pusher fan-out when configured
   if (weddingPusher) {

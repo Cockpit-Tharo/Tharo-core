@@ -585,6 +585,20 @@ export async function queueWeddingInviteCampaign(input: {
   return { invitesQueued, nudgesQueued };
 }
 
+async function acquireWeddingMetaPace(
+  phoneNumberId: string,
+  maxInlineSleepMs = 5000
+): Promise<{ delayMs: number; deferred: boolean }> {
+  const pace = await redisLeakyBucketAcquire(`wed:${phoneNumberId}`, 68, 68).catch(() => null);
+  const delayMs = Number(pace?.delayMs || 0);
+  if (delayMs <= 0) return { delayMs: 0, deferred: false };
+  if (delayMs <= maxInlineSleepMs) {
+    await new Promise((resolve) => setTimeout(resolve, delayMs));
+    return { delayMs, deferred: false };
+  }
+  return { delayMs, deferred: true };
+}
+
 /**
  * Atomic ticker processor for due Wedding `MessageJob`s.
  * Respects `isDemo: true` -> `MockMessagingAdapter` (zero external charges) and Redis leaky bucket pacing.
@@ -703,10 +717,17 @@ export async function dispatchDueWeddingMessageJobs(limit = 50, scopedWeddingId?
         }
       }
 
-      // Pacing check via shared Redis leaky bucket (fails open if Redis offline)
+      // Pacing check via shared Redis leaky bucket (actually sleeps or defers when delayMs > 0; fails open if Redis offline)
       const effectiveWaba = resolveEffectiveWabaForWedding(agency, wedding);
       const phoneNumberId = effectiveWaba.phoneNumberId;
-      await redisLeakyBucketAcquire(`wed:${phoneNumberId}`, 68, 68).catch(() => null);
+      const pace = await acquireWeddingMetaPace(phoneNumberId, 5000);
+      if (pace.deferred) {
+        locked.status = 'queued';
+        locked.scheduledFor = new Date(Date.now() + pace.delayMs);
+        locked.lockedAt = undefined;
+        await locked.save();
+        continue;
+      }
 
       const accessToken = effectiveWaba.accessToken;
       const adapter = resolveMessagingAdapter(Boolean(wedding.isDemo), Boolean(accessToken));
@@ -748,19 +769,36 @@ export async function dispatchDueWeddingMessageJobs(limit = 50, scopedWeddingId?
             autoStage: locked.autoStage,
           },
         }).catch(() => null);
+      } else if (sendResult.retryable === false) {
+        // Permanent Meta error (e.g. 131042 billing/eligibility, 131026 undeliverable, 132000 template mismatch) -> dead-letter immediately
+        locked.attempts += 1;
+        locked.status = 'failed';
+        locked.deliveryStatus = 'failed';
+        locked.lastError = sendResult.error || 'Permanent Meta dispatch failure';
+        locked.lockedAt = undefined;
+        await locked.save();
+        failedCount += 1;
       } else {
-        throw new Error(sendResult.error || 'Dispatch error');
+        const err: any = new Error(sendResult.error || 'Dispatch error');
+        err.retryAfterMs = sendResult.retryAfterMs;
+        throw err;
       }
     } catch (err: any) {
       locked.attempts += 1;
       locked.lastError = err.message;
       if (locked.attempts >= 3) {
         locked.status = 'failed';
+        locked.deliveryStatus = 'failed';
+        locked.lockedAt = undefined;
         failedCount += 1;
       } else {
-        // Exponential backoff (60s, 120s) so one transient Meta hiccup never burns all 3 retries inside the same loop
+        // Honor Meta Retry-After or jittered exponential backoff (60s, 120s)
+        const backoffMs =
+          typeof err?.retryAfterMs === 'number' && err.retryAfterMs > 0
+            ? err.retryAfterMs
+            : locked.attempts * 60 * 1000 + Math.floor(Math.random() * 5000);
         locked.status = 'queued';
-        locked.scheduledFor = new Date(Date.now() + locked.attempts * 60 * 1000);
+        locked.scheduledFor = new Date(Date.now() + backoffMs);
         locked.lockedAt = undefined;
       }
       await locked.save();
@@ -840,7 +878,13 @@ export async function syncHouseholdPrepReminders(input: {
     const leadMs = Math.max(15, Math.min(360, Number(leadMinutes))) * 60 * 1000;
     const effectiveStart = new Date(new Date(ceremony.startTime).getTime() + delayMs);
     const scheduledFor = new Date(effectiveStart.getTime() - leadMs);
-    if (effectiveStart.getTime() <= now.getTime()) {
+    // Skip ceremonies that have already started (or start in < 5 mins so late RSVPs don't fire stale prep blasts)
+    if (effectiveStart.getTime() <= now.getTime() + 5 * 60 * 1000) {
+      continue;
+    }
+    // Rolling 7-day lookahead for prep_t2h so distant ceremonies don't pile up stale queued jobs weeks early
+    const sevenDaysAheadMs = now.getTime() + 7 * 24 * 60 * 60 * 1000;
+    if (scheduledFor.getTime() > sevenDaysAheadMs) {
       continue;
     }
 
@@ -1138,7 +1182,14 @@ export async function getWeddingChatTimeline(input: {
   const Household = getHouseholdModel();
 
   const [jobs, replies, householdDocs] = await Promise.all([
-    MessageJob.find({ weddingId: input.weddingId, agencyId: input.agencyId })
+    MessageJob.find({
+      weddingId: input.weddingId,
+      agencyId: input.agencyId,
+      $or: [
+        { status: { $in: ['sent', 'simulated'] } },
+        { triggerType: 'manual_custom', status: 'queued' },
+      ],
+    })
       .sort({ createdAt: -1 })
       .limit(450)
       .select(
@@ -1238,7 +1289,14 @@ export async function getMultiWeddingChatsOverview(input: {
         '_id weddingId householdName salutation primaryPhoneE164 rsvpStatus side hasUnreviewedReply lastInboundAt chatResolved chatDeskTag internalNotes'
       )
       .lean(),
-    MessageJob.find({ agencyId: input.agencyId, weddingId: { $in: weddingIds } })
+    MessageJob.find({
+      agencyId: input.agencyId,
+      weddingId: { $in: weddingIds },
+      $or: [
+        { status: { $in: ['sent', 'simulated'] } },
+        { triggerType: 'manual_custom', status: 'queued' },
+      ],
+    })
       .sort({ createdAt: -1 })
       .limit(500)
       .select('_id weddingId householdId recipientPhoneE164 recipientName resolvedBody status sentAt createdAt autoStage')
@@ -1412,7 +1470,7 @@ export async function sendWeddingDirectChatMessage(input: {
   const accessToken = effectiveWaba.accessToken;
 
   const adapter = resolveMessagingAdapter(Boolean(wedding.isDemo), Boolean(accessToken));
-  await redisLeakyBucketAcquire(`wed:${phoneNumberId}`, 68, 68).catch(() => null);
+  await acquireWeddingMetaPace(phoneNumberId, 2500);
 
   const templateVars = [wedding.title, renderedBody, portalLink || recipientName];
   const scheduledFuture =

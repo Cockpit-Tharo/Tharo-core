@@ -4185,6 +4185,232 @@ async function main() {
       assert.equal(agencyAfterAtomic?.entitlements?.eventCreditsRemaining, 0);
 
       console.log('✓ 13r. Slice 1.1 Core Bridge Security, RBAC Closure, Bounded Host Permissions, Host CRUD, Atomic Credits & Demo Isolation verified');
+
+      // 13s. Slice 1.2: RSVP Reminder Storm Fix, Ceremony Delete Job Cancel, False venue_swap Guard,
+      // SSE Last-Event-ID Replay, /me/events/stream, GET /planner/notifications & Multi-Wedding Inbound Collision
+      console.log('13s. Testing Slice 1.2 reminder storm filter, ceremony-delete cleanup, SSE replay, /me stream & notifications...');
+
+      // (a) Chat timeline & overview must NEVER show queued/cancelled automated reminders as sent chat bubbles
+      const { getWeddingChatTimeline, getMultiWeddingChatsOverview } = await import('../services/messagingOrchestrator');
+      const stormHh = (await Household.findOne({ weddingId: realWedding._id }).lean())!;
+      const queuedStormJob = await getMessageJobModel().create({
+        agencyId,
+        weddingId: realWedding._id,
+        householdId: stormHh._id,
+        recipientPhoneE164: stormHh.primaryPhoneE164,
+        recipientName: stormHh.householdName,
+        idempotencyKey: `storm_test_queued:${Date.now()}`,
+        triggerType: 'auto',
+        autoStage: 'prep_t2h',
+        ceremonyId: ceremonies[0]._id,
+        templateCategory: 'utility_template',
+        resolvedBody: 'STORM_QUEUED_SHOULD_NOT_RENDER_IN_CHAT',
+        templateVariables: [],
+        scheduledFor: new Date(Date.now() + 3600 * 1000),
+        priority: 2,
+        status: 'queued',
+        isDemoSimulated: false,
+      });
+      const cancelledStormJob = await getMessageJobModel().create({
+        agencyId,
+        weddingId: realWedding._id,
+        householdId: stormHh._id,
+        recipientPhoneE164: stormHh.primaryPhoneE164,
+        recipientName: stormHh.householdName,
+        idempotencyKey: `storm_test_cancelled:${Date.now()}`,
+        triggerType: 'auto',
+        autoStage: 'rsvp_nudge',
+        templateCategory: 'utility_template',
+        resolvedBody: 'STORM_CANCELLED_SHOULD_NOT_RENDER_IN_CHAT',
+        templateVariables: [],
+        scheduledFor: new Date(Date.now() + 3600 * 1000),
+        priority: 4,
+        status: 'cancelled',
+        isDemoSimulated: false,
+      });
+      const timelineClean = await getWeddingChatTimeline({
+        agencyId,
+        weddingId: String(realWedding._id),
+      });
+      assert.ok(
+        !timelineClean.outboundMessages.some(
+          (m: any) =>
+            m.resolvedBody === 'STORM_QUEUED_SHOULD_NOT_RENDER_IN_CHAT' ||
+            m.resolvedBody === 'STORM_CANCELLED_SHOULD_NOT_RENDER_IN_CHAT'
+        ),
+        'Chat timeline must exclude queued/cancelled automated reminder jobs'
+      );
+      const overviewClean = await getMultiWeddingChatsOverview({
+        agencyId,
+        accessibleWeddings: [realWedding],
+        weddingId: String(realWedding._id),
+      });
+      assert.ok(
+        !overviewClean.threads.some(
+          (t: any) =>
+            t.lastMessageText === 'STORM_QUEUED_SHOULD_NOT_RENDER_IN_CHAT' ||
+            t.lastMessageText === 'STORM_CANCELLED_SHOULD_NOT_RENDER_IN_CHAT'
+        ),
+        'Multi-wedding chat overview must exclude queued/cancelled automated reminder jobs'
+      );
+      await getMessageJobModel().deleteMany({ _id: { $in: [queuedStormJob._id, cancelledStormJob._id] } });
+
+      // (b) False venue_swap blast guard on action='live' + DELETE ceremony cancels queued jobs
+      const tempCer = await Ceremony.create({
+        agencyId,
+        weddingId: realWedding._id,
+        title: 'Temp Slice12 Ceremony',
+        phaseKey: 'haldi',
+        sortOrder: 99,
+        startTime: new Date(Date.now() + 3 * 3600 * 1000),
+        endTime: new Date(Date.now() + 5 * 3600 * 1000),
+        venueName: 'Garden Courtyard',
+        dressCode: 'Yellow',
+        themeTokens: realWedding.baseThemeTokens,
+      });
+      await applyPlannerCeremonyOverride({
+        agencyId,
+        weddingId: String(realWedding._id),
+        ceremonyId: String(tempCer._id),
+        action: 'live',
+        notifyAttendingGuests: true,
+        actorUserId: plannerAuth.user.userId,
+        actorName: 'Planner Test',
+      });
+      const falseVenueSwapCount = await getMessageJobModel().countDocuments({
+        weddingId: realWedding._id,
+        ceremonyId: tempCer._id,
+        autoStage: 'venue_swap',
+      });
+      assert.equal(falseVenueSwapCount, 0, 'action="live" must NEVER queue a false venue_swap blast');
+
+      const queuedTempJob = await getMessageJobModel().create({
+        agencyId,
+        weddingId: realWedding._id,
+        householdId: stormHh._id,
+        recipientPhoneE164: stormHh.primaryPhoneE164,
+        recipientName: stormHh.householdName,
+        idempotencyKey: `temp_cer_del:${Date.now()}`,
+        triggerType: 'auto',
+        autoStage: 'prep_t2h',
+        ceremonyId: tempCer._id,
+        templateCategory: 'utility_template',
+        resolvedBody: 'Should be cancelled on ceremony delete',
+        templateVariables: [],
+        scheduledFor: new Date(Date.now() + 2 * 3600 * 1000),
+        priority: 2,
+        status: 'queued',
+        isDemoSimulated: false,
+      });
+      const delCerRes = await fetch(
+        `${baseUrl}/planner/weddings/${String(realWedding._id)}/ceremonies/${String(tempCer._id)}`,
+        { method: 'DELETE', headers: { Cookie: plannerCookie } }
+      );
+      assert.equal(delCerRes.status, 200);
+      const cancelledAfterDel = await getMessageJobModel().findById(queuedTempJob._id).lean();
+      assert.equal(cancelledAfterDel?.status, 'cancelled');
+      assert.equal(cancelledAfterDel?.lastError, 'CEREMONY_DELETED');
+
+      // (c) GET /planner/notifications returns ActivityLog entries & blocks unassigned weddings
+      const notifRes = await fetch(
+        `${baseUrl}/planner/notifications?weddingId=${String(realWedding._id)}&limit=15`,
+        { headers: { Cookie: plannerCookie } }
+      );
+      assert.equal(notifRes.status, 200);
+      const notifJson = (await notifRes.json()) as any;
+      assert.ok(Array.isArray(notifJson.notifications) && notifJson.notifications.length >= 1);
+
+      const unauthNotifAdminRes = await fetch(
+        `${baseUrl}/planner/notifications?weddingId=${String(demoWedding!._id)}`,
+        { headers: { Authorization: `Bearer ${adminToken}` } }
+      );
+      assert.equal(unauthNotifAdminRes.status, 403);
+
+      // (d) SSE Last-Event-ID replay buffer + /guest/portal/:slug/me/events/stream
+      const { emitWeddingDomainEvent, replayWeddingSseEvents } = await import('../adapters/events/WeddingEventBus');
+      await emitWeddingDomainEvent({
+        agencyId,
+        weddingId: String(realWedding._id),
+        eventName: 'rsvp.updated',
+        audience: 'all',
+        data: { marker: 'ev_1' },
+      });
+      const firstReplay = await replayWeddingSseEvents(`wed:${String(realWedding._id)}:guests_public`, '0-000000');
+      assert.ok(firstReplay.length >= 1 && firstReplay[0].eventId);
+      const firstEvId = firstReplay[firstReplay.length - 1].eventId!;
+      await emitWeddingDomainEvent({
+        agencyId,
+        weddingId: String(realWedding._id),
+        eventName: 'room.published',
+        audience: 'all',
+        data: { marker: 'ev_2' },
+      });
+      const secondReplay = await replayWeddingSseEvents(`wed:${String(realWedding._id)}:guests_public`, firstEvId);
+      assert.ok(
+        secondReplay.some((e) => e.eventName === 'room.published' && e.data?.marker === 'ev_2'),
+        'replayWeddingSseEvents must replay events after Last-Event-ID'
+      );
+
+      // Unauthenticated /me/events/stream -> 401
+      const unauthMeStream = await fetch(
+        `${baseUrl}/guest/portal/${encodeURIComponent(realWedding.subdomainSlug)}/me/events/stream`
+      );
+      assert.equal(unauthMeStream.status, 401);
+
+      // (e) Multi-wedding shared-WABA inbound collision without prior outbound still links & flags needsWeddingTag
+      const collisionPhone = '+919820055111';
+      await Household.create({
+        agencyId,
+        weddingId: realWedding._id,
+        householdName: 'Collision Test Family W1',
+        side: 'bride',
+        primaryPhoneE164: collisionPhone,
+        accessToken: `col_w1_${Date.now()}`,
+        familyInviteCode: `CW1${Date.now().toString().slice(-4)}`,
+        members: [{ fullName: 'Asha Collision', ageGroup: 'adult', rsvpStatus: 'pending' }],
+      });
+      await Household.create({
+        agencyId,
+        weddingId: w2._id,
+        householdName: 'Collision Test Family W2',
+        side: 'groom',
+        primaryPhoneE164: collisionPhone,
+        accessToken: `col_w2_${Date.now()}`,
+        familyInviteCode: `CW2${Date.now().toString().slice(-4)}`,
+        members: [{ fullName: 'Asha Collision', ageGroup: 'adult', rsvpStatus: 'pending' }],
+      });
+      const colWamid = `wamid.col_${Date.now()}`;
+      await processWeddingInboundWebhook({
+        object: 'whatsapp_business_account',
+        entry: [
+          {
+            changes: [
+              {
+                field: 'messages',
+                value: {
+                  metadata: { phone_number_id: process.env.WEDDING_SHARED_PHONE_NUMBER_ID || 'wedding_shared_channel' },
+                  contacts: [{ profile: { name: 'Asha' }, wa_id: '919820055111' }],
+                  messages: [
+                    {
+                      id: colWamid,
+                      from: '919820055111',
+                      type: 'text',
+                      text: { body: 'Confirming our arrival!' },
+                      timestamp: String(Math.floor(Date.now() / 1000)),
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        ],
+      });
+      const colReply = await getInboundReplyModel().findOne({ wamid: colWamid }).lean();
+      assert.ok(colReply, 'Collision inbound reply must be stored');
+      assert.equal(colReply!.needsWeddingTag, true, 'Multi-wedding collision must flag needsWeddingTag=true');
+      assert.ok(colReply!.weddingId, 'Multi-wedding collision without outbound must still link deterministically to a matching wedding');
+
+      console.log('✓ 13s. Slice 1.2 Reminder Storm Filter, Ceremony-Delete Cleanup, False venue_swap Guard, SSE Replay, /me Stream, Notifications & Multi-Wedding Inbound verified');
     } finally {
       httpServer.close();
     }

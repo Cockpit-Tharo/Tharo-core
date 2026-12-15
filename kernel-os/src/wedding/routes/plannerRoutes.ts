@@ -45,6 +45,8 @@ import getCrewPassModel from '../models/CrewPass';
 import getHostGuestRequestModel from '../models/HostGuestRequest';
 import getWeddingUserModel from '../models/WeddingUser';
 import getGuestSessionModel from '../models/GuestSession';
+import getActivityLogModel from '../models/ActivityLog';
+import getMessageJobModel from '../models/MessageJob';
 import {
   assertCanCreateWedding,
   consumeCreditForWeddingCreation,
@@ -124,7 +126,11 @@ import {
   streamPlannerHotelCheckInPackZip,
   updateWeddingRetentionPolicy,
 } from '../services/mediaAndArchiveService';
-import { emitWeddingDomainEvent, subscribeWeddingSse } from '../adapters/events/WeddingEventBus';
+import {
+  emitWeddingDomainEvent,
+  replayWeddingSseEvents,
+  subscribeWeddingSse,
+} from '../adapters/events/WeddingEventBus';
 import { cacheDel } from '../../core/resilience/redisClient';
 import { generateUrlToken } from '../utils/cryptoUtils';
 import { normalizeToE164 } from '../utils/phoneUtils';
@@ -1993,15 +1999,25 @@ router.delete('/weddings/:weddingId/ceremonies/:ceremonyId', async (req: Request
     if (!ceremony) return res.status(404).json({ error: 'Ceremony not found.' });
 
     const cidObj = ceremony._id as Types.ObjectId;
-    await getHouseholdModel().updateMany(
-      { weddingId: wedding._id },
-      {
-        $pull: {
-          'members.$[].invitedCeremonyIds': cidObj,
-          'members.$[].ceremonyRsvps': { ceremonyId: cidObj },
+    await Promise.all([
+      getHouseholdModel().updateMany(
+        { weddingId: wedding._id },
+        {
+          $pull: {
+            'members.$[].invitedCeremonyIds': cidObj,
+            'members.$[].ceremonyRsvps': { ceremonyId: cidObj },
+          },
+        }
+      ),
+      getMessageJobModel().updateMany(
+        {
+          weddingId: wedding._id,
+          ceremonyId: cidObj,
+          status: 'queued',
         },
-      }
-    );
+        { $set: { status: 'cancelled', lastError: 'CEREMONY_DELETED' } }
+      ),
+    ]);
     if (Array.isArray(wedding.inviteTiers) && wedding.inviteTiers.length > 0) {
       wedding.inviteTiers = wedding.inviteTiers.map((t) => ({
         ...t,
@@ -3385,18 +3401,83 @@ router.get('/weddings/:weddingId/preview-household/:householdId', async (req: Re
   }
 });
 
+router.get('/notifications', async (req: Request, res: Response) => {
+  try {
+    const user = req.weddingUser!;
+    const agencyId = user.agencyId;
+    const isSuperAdmin = (user.agencyRole || 'super_admin') === 'super_admin';
+    const limit = Math.min(100, Math.max(5, Number(req.query.limit || 40)));
+    const weddingIdParam = typeof req.query.weddingId === 'string' ? req.query.weddingId.trim() : '';
+
+    const query: Record<string, any> = { agencyId };
+    if (weddingIdParam && Types.ObjectId.isValid(weddingIdParam)) {
+      if (!canUserAccessWedding(user, agencyId, weddingIdParam)) {
+        return res.status(403).json({ code: 'WEDDING_ACCESS_DENIED', error: 'Forbidden.' });
+      }
+      query.weddingId = new Types.ObjectId(weddingIdParam);
+    } else if (!isSuperAdmin) {
+      const scopedIds = Array.from(
+        new Set([
+          ...(user.allowedWeddingIds || []),
+          ...((user.weddingPermissions || []).map((p) => p.weddingId)),
+        ])
+      )
+        .filter((id) => Types.ObjectId.isValid(String(id)))
+        .map((id) => new Types.ObjectId(String(id)));
+      query.weddingId = { $in: scopedIds };
+    }
+
+    const logs = await getActivityLogModel()
+      .find(query)
+      .sort({ createdAt: -1 })
+      .limit(limit)
+      .lean();
+
+    return res.json({
+      notifications: logs.map((l: any) => ({
+        id: String(l._id),
+        weddingId: String(l.weddingId),
+        action: l.action,
+        summary: l.summary,
+        actorRole: l.actorRole,
+        actorName: l.actorName,
+        entityType: l.entityType,
+        entityId: l.entityId || null,
+        metadata: l.metadata || {},
+        hostVisible: Boolean(l.hostVisible),
+        createdAt: l.createdAt,
+      })),
+    });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
 router.get('/weddings/:weddingId/events/stream', async (req: Request, res: Response) => {
   try {
     const wedding = await loadPlannerScopedWedding(req);
+    const channelKey = `wed:${String(wedding._id)}:planner`;
+    const writeSseFrame = (payload: any) => {
+      if (payload?.eventId) res.write(`id: ${payload.eventId}\n`);
+      res.write(`event: ${payload.eventName}\ndata: ${JSON.stringify(payload)}\n\n`);
+    };
+
     res.setHeader('Content-Type', 'text/event-stream');
     res.setHeader('Cache-Control', 'no-cache, no-transform');
     res.setHeader('Connection', 'keep-alive');
     res.flushHeaders?.();
     res.write(`event: connected\ndata: ${JSON.stringify({ role: 'planner', weddingId: String(wedding._id) })}\n\n`);
 
-    const unsub = subscribeWeddingSse(`wed:${String(wedding._id)}:planner`, (payload) => {
-      res.write(`event: ${payload.eventName}\ndata: ${JSON.stringify(payload)}\n\n`);
-    });
+    const lastEventId =
+      (typeof req.headers['last-event-id'] === 'string' && req.headers['last-event-id']) ||
+      (typeof req.query.lastEventId === 'string' && req.query.lastEventId) ||
+      null;
+    const missed = await replayWeddingSseEvents(channelKey, lastEventId);
+    for (const ev of missed) {
+      writeSseFrame(ev);
+    }
+
+    const unsub = subscribeWeddingSse(channelKey, writeSseFrame);
     const hb = setInterval(() => res.write(`: heartbeat ${Date.now()}\n\n`), 25000);
     req.on('close', () => {
       clearInterval(hb);

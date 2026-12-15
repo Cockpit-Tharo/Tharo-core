@@ -398,10 +398,13 @@ export async function processWeddingInboundWebhook(payload: any) {
         resolvedWeddingId = matchingHouseholds[0].weddingId;
         resolvedHouseholdId = matchingHouseholds[0]._id as Types.ObjectId;
       } else if (matchingHouseholds.length > 1) {
-        // Multi-wedding collision: check most recent outbound MessageJob to pick best candidate, AND flag if ambiguous
+        // Multi-wedding collision: check most recent SENT/SIMULATED outbound MessageJob scoped to this agency
+        // (never queued/cancelled future reminders), AND flag needsWeddingTag for planner triage.
         const latestOutbound = await MessageJob.findOne({
+          agencyId: resolvedAgencyId,
           recipientPhoneE164: fromPhoneE164,
           weddingId: { $in: matchingHouseholds.map((m) => m.weddingId) },
+          status: { $in: ['sent', 'simulated'] },
         })
           .sort({ sentAt: -1, createdAt: -1 })
           .lean();
@@ -409,6 +412,15 @@ export async function processWeddingInboundWebhook(payload: any) {
         if (latestOutbound) {
           resolvedWeddingId = latestOutbound.weddingId;
           resolvedHouseholdId = latestOutbound.householdId || null;
+        } else {
+          // Deterministic fallback to most recently updated matching household so reply isn't lost from wedding inboxes
+          const sortedMatches = [...matchingHouseholds].sort(
+            (a, b) =>
+              new Date((b as any).updatedAt || 0).getTime() -
+              new Date((a as any).updatedAt || 0).getTime()
+          );
+          resolvedWeddingId = sortedMatches[0].weddingId;
+          resolvedHouseholdId = sortedMatches[0]._id as Types.ObjectId;
         }
         needsWeddingTag = true;
       } else {

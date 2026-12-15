@@ -22,6 +22,10 @@ export interface MessagingSendResult {
   wamid?: string;
   simulated: boolean;
   error?: string;
+  httpStatus?: number;
+  metaErrorCode?: number;
+  retryable?: boolean;
+  retryAfterMs?: number;
 }
 
 export interface ParsedWebhookInboundEvent {
@@ -77,6 +81,7 @@ export interface IWeddingStorageAdapter {
 }
 
 export interface WeddingDomainEventPayload {
+  eventId?: string;
   agencyId: string;
   weddingId: string;
   eventName: string;

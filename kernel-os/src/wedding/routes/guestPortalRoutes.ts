@@ -9,7 +9,11 @@ import getTravelBatchModel from '../models/TravelBatch';
 import getMediaPostModel from '../models/MediaPost';
 import getWeddingGameModel from '../models/WeddingGame';
 import getWeddingBlessingModel from '../models/WeddingBlessing';
-import { emitWeddingDomainEvent, subscribeWeddingSse } from '../adapters/events/WeddingEventBus';
+import {
+  emitWeddingDomainEvent,
+  replayWeddingSseEvents,
+  subscribeWeddingSse,
+} from '../adapters/events/WeddingEventBus';
 import {
   getWeddingSessionCookieName,
   buildFirstPartyCookieOptions,
@@ -820,18 +824,38 @@ router.get('/portal/:slug/g/:accessToken/events/stream', async (req: Request, re
     });
   }
 
+  const pubChannel = `wed:${String(wedding._id)}:guests_public`;
+  const hhChannel = `wed:${String(wedding._id)}:household:${String(household._id)}`;
+  const writeSseFrame = (payload: any) => {
+    if (payload?.eventId) res.write(`id: ${payload.eventId}\n`);
+    res.write(`event: ${payload.eventName}\ndata: ${JSON.stringify(payload)}\n\n`);
+  };
+
   res.setHeader('Content-Type', 'text/event-stream');
   res.setHeader('Cache-Control', 'no-cache, no-transform');
   res.setHeader('Connection', 'keep-alive');
   res.flushHeaders?.();
   res.write(`event: connected\ndata: ${JSON.stringify({ weddingId: String(wedding._id), householdId: String(household._id) })}\n\n`);
 
-  const unsubPub = subscribeWeddingSse(`wed:${String(wedding._id)}:guests_public`, (payload) => {
-    res.write(`event: ${payload.eventName}\ndata: ${JSON.stringify(payload)}\n\n`);
-  });
-  const unsubHh = subscribeWeddingSse(`wed:${String(wedding._id)}:household:${String(household._id)}`, (payload) => {
-    res.write(`event: ${payload.eventName}\ndata: ${JSON.stringify(payload)}\n\n`);
-  });
+  const lastEventId =
+    (typeof req.headers['last-event-id'] === 'string' && req.headers['last-event-id']) ||
+    (typeof req.query.lastEventId === 'string' && req.query.lastEventId) ||
+    null;
+  if (lastEventId) {
+    const [missedPub, missedHh] = await Promise.all([
+      replayWeddingSseEvents(pubChannel, lastEventId),
+      replayWeddingSseEvents(hhChannel, lastEventId),
+    ]);
+    const combined = [...missedPub, ...missedHh].sort((a, b) =>
+      String(a.eventId || '').localeCompare(String(b.eventId || ''))
+    );
+    for (const ev of combined) {
+      writeSseFrame(ev);
+    }
+  }
+
+  const unsubPub = subscribeWeddingSse(pubChannel, writeSseFrame);
+  const unsubHh = subscribeWeddingSse(hhChannel, writeSseFrame);
   const hb = setInterval(() => res.write(`: heartbeat ${Date.now()}\n\n`), 25000);
   req.on('close', () => {
     clearInterval(hb);
@@ -899,6 +923,56 @@ async function resolveAuthenticatedPortalContext(req: Request, res: Response) {
     sessionIdentifier: scoped?.verifiedIdentifier,
   };
 }
+
+router.get('/portal/:slug/me/events/stream', async (req: Request, res: Response) => {
+  const ctx = await resolveAuthenticatedPortalContext(req, res);
+  if (!ctx) return;
+
+  const { wedding, household } = ctx;
+  const pubChannel = `wed:${String(wedding._id)}:guests_public`;
+  const hhChannel = `wed:${String(wedding._id)}:household:${String(household._id)}`;
+  const writeSseFrame = (payload: any) => {
+    if (payload?.eventId) res.write(`id: ${payload.eventId}\n`);
+    res.write(`event: ${payload.eventName}\ndata: ${JSON.stringify(payload)}\n\n`);
+  };
+
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.flushHeaders?.();
+  res.write(
+    `event: connected\ndata: ${JSON.stringify({
+      weddingId: String(wedding._id),
+      householdId: String(household._id),
+    })}\n\n`
+  );
+
+  const lastEventId =
+    (typeof req.headers['last-event-id'] === 'string' && req.headers['last-event-id']) ||
+    (typeof req.query.lastEventId === 'string' && req.query.lastEventId) ||
+    null;
+  if (lastEventId) {
+    const [missedPub, missedHh] = await Promise.all([
+      replayWeddingSseEvents(pubChannel, lastEventId),
+      replayWeddingSseEvents(hhChannel, lastEventId),
+    ]);
+    const combined = [...missedPub, ...missedHh].sort((a, b) =>
+      String(a.eventId || '').localeCompare(String(b.eventId || ''))
+    );
+    for (const ev of combined) {
+      writeSseFrame(ev);
+    }
+  }
+
+  const unsubPub = subscribeWeddingSse(pubChannel, writeSseFrame);
+  const unsubHh = subscribeWeddingSse(hhChannel, writeSseFrame);
+  const hb = setInterval(() => res.write(`: heartbeat ${Date.now()}\n\n`), 25000);
+  req.on('close', () => {
+    clearInterval(hb);
+    unsubPub();
+    unsubHh();
+  });
+});
 
 router.get('/portal/:slug/me', async (req: Request, res: Response) => {
   const ctx = await resolveAuthenticatedPortalContext(req, res);

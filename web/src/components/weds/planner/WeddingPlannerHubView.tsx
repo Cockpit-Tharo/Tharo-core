@@ -459,22 +459,54 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
     const refresh = () => {
       loadActiveWeddingDetails(activeWeddingId);
     };
+    const dispatchBell = (
+      title: string,
+      body: string,
+      actionSubTab: string,
+      opts?: { type?: 'message' | 'system'; priority?: 'high' | 'normal'; id?: string }
+    ) => {
+      window.dispatchEvent(
+        new CustomEvent('tharo:wedding-notification', {
+          detail: {
+            id: opts?.id,
+            title,
+            body,
+            actionSubTab,
+            type: opts?.type || 'system',
+            priority: opts?.priority || 'normal',
+            category: `Wedding OS · ${activeWedding?.title || 'Live'}`,
+          },
+        })
+      );
+    };
+    const refreshWithNotif = (title: string, body: string, subTab: string, high = false) => (ev: any) => {
+      let evId: string | undefined;
+      try {
+        const parsed = JSON.parse(ev?.data || '{}');
+        if (parsed?.eventId) evId = `wed_sse_${parsed.eventId}`;
+      } catch {}
+      dispatchBell(title, body, subTab, { priority: high ? 'high' : 'normal', id: evId });
+      refresh();
+    };
     es.addEventListener('connected', () => setSseConnected(true));
-    es.addEventListener('host.design_requested', refresh);
-    es.addEventListener('wedding.esign_approved', refresh);
-    es.addEventListener('host.esign_approved', refresh);
-    es.addEventListener('host.invite_draft_uploaded', refresh);
-    es.addEventListener('family_member_joined', refresh);
-    es.addEventListener('family_slot_claimed', refresh);
-    es.addEventListener('ceremony.status_changed', refresh);
-    es.addEventListener('room.published', refresh);
+    es.addEventListener('host.design_requested', refreshWithNotif('Host Theme Request', 'Family Host requested a stationery/theme update.', 'theme_design', true));
+    es.addEventListener('wedding.esign_approved', refreshWithNotif('Host E-Sign Approved', 'Invite proof was approved by Family Host.', 'theme_design'));
+    es.addEventListener('host.esign_approved', refreshWithNotif('Host E-Sign Approved', 'Invite proof was approved by Family Host.', 'theme_design'));
+    es.addEventListener('host.invite_draft_uploaded', refreshWithNotif('Host Draft Uploaded', 'Custom invite draft ready for Planner review.', 'theme_design'));
+    es.addEventListener('family_member_joined', refreshWithNotif('Family Member Joined', 'A guest joined via Family Invite Code.', 'households'));
+    es.addEventListener('family_slot_claimed', refreshWithNotif('Family Slot Claimed', 'A guest verified and claimed their family slot.', 'households'));
+    es.addEventListener('ceremony.status_changed', refreshWithNotif('Ceremony Updated', 'Live ceremony schedule or contingency changed.', 'live_control'));
+    es.addEventListener('room.published', refreshWithNotif('Rooms Revealed', 'Hotel room assignments were revealed to guests.', 'rooms'));
     es.addEventListener('room.updated', refresh);
     es.addEventListener('pickup.updated', refresh);
-    es.addEventListener('rsvp.updated', refresh);
+    es.addEventListener('rsvp.updated', refreshWithNotif('RSVP Updated', 'A family updated their ceremony RSVP.', 'households'));
+    es.addEventListener('reply.audio_received', refreshWithNotif('Inbound Voice Note', 'New WhatsApp voice reply metadata received.', 'triage', true));
+    es.addEventListener('reply.text_received', refreshWithNotif('Inbound WhatsApp Reply', 'New guest WhatsApp message received.', 'triage'));
     es.addEventListener('wedding.theme_published', refresh);
     es.addEventListener('guest.blessing_posted', refresh);
     es.addEventListener('media.moderated', refresh);
     es.addEventListener('edit_access.requested', () => {
+      dispatchBell('Edit Access Requested', 'An Event Lead requested edit permissions.', 'dashboard', { priority: 'high' });
       void loadPortfolio();
       void loadAgencyOverview();
     });
@@ -487,6 +519,10 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
         const parsed = JSON.parse(ev.data || '{}');
         const hName = parsed?.data?.householdName || 'a new family';
         setLiveToastNotice(`Host suggested adding "${hName}" — ready for tier review.`);
+        dispatchBell('Host Guest Suggestion', `Host suggested adding "${hName}" for tier review.`, 'households', {
+          priority: 'high',
+          id: parsed?.eventId ? `wed_sse_${parsed.eventId}` : undefined,
+        });
       } catch {
         setLiveToastNotice('Host suggested a new family for guest review.');
       }

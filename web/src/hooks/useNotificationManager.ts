@@ -125,46 +125,32 @@ function playSyntheticChime() {
 
 const DEFAULT_NOTIFICATIONS: AppNotification[] = [];
 
-const WEDDING_DEFAULT_NOTIFICATIONS: AppNotification[] = [
-  {
-    id: 'wed_notif_1',
-    type: 'message',
-    sourceApp: 'wedding_os',
-    category: 'Event Planner OS · Reply Triage',
-    title: 'Inbound Voice Note — Singhania Parivar',
-    body: 'Metadata captured under Zero-Audio policy. Tap to listen in WhatsApp & apply official RSVP.',
-    timestamp: new Date(Date.now() - 5 * 60 * 1000),
-    read: false,
-    actionTab: 'wedding_os',
-    actionSubTab: 'triage',
-    priority: 'high'
-  },
-  {
-    id: 'wed_notif_2',
-    type: 'system',
-    sourceApp: 'wedding_os',
-    category: 'Event Planner OS · Rooms',
-    title: 'Reveal Lock Active (6 Draft Suites)',
-    body: 'Six assigned Heritage Lake Resort rooms are staged in Draft mode awaiting guest release.',
-    timestamp: new Date(Date.now() - 28 * 60 * 1000),
-    read: false,
-    actionTab: 'wedding_os',
-    actionSubTab: 'rooms',
-    priority: 'normal'
-  },
-  {
-    id: 'wed_notif_3',
-    type: 'system',
-    sourceApp: 'wedding_os',
-    category: 'Event Planner OS · Senders',
-    title: 'Wedding Invite Sender Ready',
-    body: 'Shared "Wedding Invite" line active — switch anytime to Your Own Number in Connectors.',
-    timestamp: new Date(Date.now() - 75 * 60 * 1000),
-    read: true,
-    actionTab: 'connectors',
-    priority: 'normal'
+const WEDDING_READ_IDS_STORAGE_KEY = 'tharo_wedding_read_notif_ids_v1';
+
+function readWeddingReadIdSet(): Set<string> {
+  if (typeof window === 'undefined') return new Set();
+  try {
+    const raw = window.localStorage.getItem(WEDDING_READ_IDS_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return new Set(Array.isArray(parsed) ? parsed.map(String) : []);
+  } catch {
+    return new Set();
   }
-];
+}
+
+function mapWeddingActionToSubTab(action: string, entityType?: string): string {
+  if (action.startsWith('reply.')) return 'triage';
+  if (action.startsWith('ceremony.')) return 'live_control';
+  if (action.startsWith('room.')) return 'rooms';
+  if (action.startsWith('pickup.') || action.startsWith('crew.')) return 'pickups';
+  if (action.startsWith('host.design') || action.startsWith('wedding.theme')) return 'theme_design';
+  if (action.startsWith('wedding.esign') || action.startsWith('host.invite_draft')) return 'theme_design';
+  if (action.startsWith('rsvp.') || action.startsWith('host.guest') || action.startsWith('family_')) {
+    return 'households';
+  }
+  if (entityType === 'ceremony') return 'ceremonies';
+  return 'dashboard';
+}
 
 export function useNotificationManager(activeVertical?: IndustryVerticalId) {
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
@@ -199,7 +185,7 @@ export function useNotificationManager(activeVertical?: IndustryVerticalId) {
       }
 
       const persisted = readPersistedNotifications(activeVertical);
-      const defaults = activeVertical === 'wedding_os' ? WEDDING_DEFAULT_NOTIFICATIONS : DEFAULT_NOTIFICATIONS;
+      const defaults = activeVertical === 'wedding_os' ? [] : DEFAULT_NOTIFICATIONS;
       setNotifications([...persisted, ...defaults]);
     });
 
@@ -216,6 +202,84 @@ export function useNotificationManager(activeVertical?: IndustryVerticalId) {
 
     return () => {
       isCancelled = true;
+    };
+  }, [activeVertical]);
+
+  // Live Wedding OS ActivityLog hydration + SSE event listener (strictly gated to wedding_os)
+  useEffect(() => {
+    if (typeof window === 'undefined' || activeVertical !== 'wedding_os') return;
+    let cancelled = false;
+
+    const apiBase = (process.env.NEXT_PUBLIC_API_URL || '').trim().replace(/\/+$/, '');
+    const hydrateWeddingActivity = async () => {
+      try {
+        const res = await fetch(`${apiBase}/api/wedding/planner/notifications?limit=30`, {
+          credentials: 'include',
+        });
+        if (!res.ok || cancelled) return;
+        const json = await res.json();
+        const rows: any[] = Array.isArray(json?.notifications) ? json.notifications : [];
+        const readIds = readWeddingReadIdSet();
+        const mapped: AppNotification[] = rows.map((row) => ({
+          id: `wed_act_${row.id}`,
+          type: String(row.action || '').startsWith('reply.') ? 'message' : 'system',
+          sourceApp: 'wedding_os',
+          category: `Wedding OS · ${String(row.actorRole || 'system').toUpperCase()}`,
+          title: row.actorName ? `${row.actorName}` : 'Wedding Update',
+          body: String(row.summary || row.action || 'Activity recorded'),
+          timestamp: row.createdAt ? new Date(row.createdAt) : new Date(),
+          read: readIds.has(`wed_act_${row.id}`),
+          actionTab: 'wedding_os',
+          actionSubTab: mapWeddingActionToSubTab(String(row.action || ''), row.entityType),
+          priority:
+            String(row.action || '').startsWith('reply.audio') ||
+            String(row.action || '').startsWith('edit_access.') ||
+            String(row.action || '').startsWith('host.guest')
+              ? 'high'
+              : 'normal',
+          persist: false,
+        }));
+        if (!cancelled) {
+          setNotifications((prev) => {
+            const liveNonActivity = prev.filter((n) => !n.id.startsWith('wed_act_'));
+            return [...mapped, ...liveNonActivity].slice(0, 60);
+          });
+        }
+      } catch {
+        // Non-blocking fallback when unauthenticated during bootstrap
+      }
+    };
+
+    void hydrateWeddingActivity();
+
+    const onWeddingLiveNotif = (ev: Event) => {
+      const detail = (ev as CustomEvent<any>)?.detail;
+      if (!detail || !detail.title) return;
+      setNotifications((prev) => {
+        const nextId = detail.id || `wed_sse_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+        if (prev.some((n) => n.id === nextId)) return prev;
+        const item: AppNotification = {
+          id: nextId,
+          type: detail.type === 'message' ? 'message' : 'system',
+          sourceApp: 'wedding_os',
+          category: detail.category || 'Wedding OS · Live',
+          title: detail.title,
+          body: detail.body || '',
+          timestamp: new Date(),
+          read: false,
+          actionTab: 'wedding_os',
+          actionSubTab: detail.actionSubTab || 'dashboard',
+          priority: detail.priority === 'high' ? 'high' : 'normal',
+          persist: false,
+        };
+        return [item, ...prev].slice(0, 60);
+      });
+    };
+
+    window.addEventListener('tharo:wedding-notification', onWeddingLiveNotif);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('tharo:wedding-notification', onWeddingLiveNotif);
     };
   }, [activeVertical]);
 
@@ -341,6 +405,16 @@ export function useNotificationManager(activeVertical?: IndustryVerticalId) {
   );
 
   const markAsRead = useCallback((id: string) => {
+    if (activeVerticalRef.current === 'wedding_os' && id.startsWith('wed_act_')) {
+      try {
+        const set = readWeddingReadIdSet();
+        set.add(id);
+        window.localStorage.setItem(
+          WEDDING_READ_IDS_STORAGE_KEY,
+          JSON.stringify(Array.from(set).slice(-150))
+        );
+      } catch {}
+    }
     setNotifications((prev) => {
       const next = prev.map((n) => (n.id === id ? { ...n, read: true } : n));
       writePersistedNotifications(next, activeVerticalRef.current);
@@ -350,6 +424,18 @@ export function useNotificationManager(activeVertical?: IndustryVerticalId) {
 
   const markAllAsRead = useCallback(() => {
     setNotifications((prev) => {
+      if (activeVerticalRef.current === 'wedding_os') {
+        try {
+          const set = readWeddingReadIdSet();
+          for (const n of prev) {
+            if (n.id.startsWith('wed_act_')) set.add(n.id);
+          }
+          window.localStorage.setItem(
+            WEDDING_READ_IDS_STORAGE_KEY,
+            JSON.stringify(Array.from(set).slice(-150))
+          );
+        } catch {}
+      }
       const next = prev.map((n) => ({ ...n, read: true }));
       writePersistedNotifications(next, activeVerticalRef.current);
       return next;

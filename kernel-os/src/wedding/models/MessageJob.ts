@@ -106,9 +106,11 @@ const MessageJobSchema = new Schema<IMessageJob>(
   { timestamps: true }
 );
 
-MessageJobSchema.index({ status: 1, scheduledFor: 1, priority: 1 });
+MessageJobSchema.index({ status: 1, priority: 1, scheduledFor: 1 });
+MessageJobSchema.index({ weddingId: 1, status: 1, priority: 1, scheduledFor: 1 });
 MessageJobSchema.index({ weddingId: 1, householdId: 1, autoStage: 1, status: 1 });
 MessageJobSchema.index({ sentAt: 1 }, { expireAfterSeconds: 30 * 24 * 60 * 60 });
+MessageJobSchema.index({ updatedAt: 1 }, { expireAfterSeconds: 90 * 24 * 60 * 60 });
 MessageJobSchema.index({ weddingId: 1, ceremonyId: 1, autoStage: 1, status: 1 });
 
 export default function getMessageJobModel() {

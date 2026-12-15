@@ -44,7 +44,11 @@ import {
   getUnifiedGamesAndActivityLeaderboard,
   issuePresignedUploadUrl,
 } from '../services/mediaAndArchiveService';
-import { emitWeddingDomainEvent, subscribeWeddingSse } from '../adapters/events/WeddingEventBus';
+import {
+  emitWeddingDomainEvent,
+  replayWeddingSseEvents,
+  subscribeWeddingSse,
+} from '../adapters/events/WeddingEventBus';
 import { cacheDel } from '../../core/resilience/redisClient';
 
 const router = Router();
@@ -990,15 +994,28 @@ router.patch('/weddings/:weddingId/blessings/:blessingId/moderation', async (req
 router.get('/weddings/:weddingId/events/stream', async (req: Request, res: Response) => {
   try {
     const wedding = await loadHostScopedWedding(req);
+    const channelKey = `wed:${String(wedding._id)}:host`;
+    const writeSseFrame = (payload: any) => {
+      if (payload?.eventId) res.write(`id: ${payload.eventId}\n`);
+      res.write(`event: ${payload.eventName}\ndata: ${JSON.stringify(payload)}\n\n`);
+    };
+
     res.setHeader('Content-Type', 'text/event-stream');
     res.setHeader('Cache-Control', 'no-cache, no-transform');
     res.setHeader('Connection', 'keep-alive');
     res.flushHeaders?.();
     res.write(`event: connected\ndata: ${JSON.stringify({ role: 'host', weddingId: String(wedding._id) })}\n\n`);
 
-    const unsub = subscribeWeddingSse(`wed:${String(wedding._id)}:host`, (payload) => {
-      res.write(`event: ${payload.eventName}\ndata: ${JSON.stringify(payload)}\n\n`);
-    });
+    const lastEventId =
+      (typeof req.headers['last-event-id'] === 'string' && req.headers['last-event-id']) ||
+      (typeof req.query.lastEventId === 'string' && req.query.lastEventId) ||
+      null;
+    const missed = await replayWeddingSseEvents(channelKey, lastEventId);
+    for (const ev of missed) {
+      writeSseFrame(ev);
+    }
+
+    const unsub = subscribeWeddingSse(channelKey, writeSseFrame);
     const hb = setInterval(() => res.write(`: heartbeat ${Date.now()}\n\n`), 25000);
     req.on('close', () => {
       clearInterval(hb);

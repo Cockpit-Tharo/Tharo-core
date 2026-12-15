@@ -423,19 +423,28 @@ export async function applyPlannerCeremonyOverride(input: {
   }
 
   if (input.notifyAttendingGuests) {
-    const isVenueSwitchAction = input.action !== 'delay';
-    const alertRes = await queueCeremonyLiveAlert({
-      agencyId: input.agencyId,
-      wedding,
-      ceremony,
-      autoStage: isVenueSwitchAction ? 'venue_swap' : 'delay_alert',
-      includePending: Boolean(isVenueSwitchAction && input.includePendingForVenueAlert),
-      reasonLabel: ceremony.activeNoticeReason || input.customReason || input.reason,
-      customWhatsappMessage: alertMessageTemplate,
-    });
-    queuedAlerts = alertRes.queuedAlerts;
-    if (queuedAlerts > 0) {
-      await dispatchDueWeddingMessageJobs(25, String(wedding._id)).catch(() => null);
+    const isVenueSwitchAction = [
+      'rain_venue_swap',
+      'rain_swap',
+      'venue_swap',
+      'contingency',
+      'restore_primary',
+    ].includes(input.action);
+    const isDelayAction = input.action === 'delay';
+    if (isVenueSwitchAction || isDelayAction) {
+      const alertRes = await queueCeremonyLiveAlert({
+        agencyId: input.agencyId,
+        wedding,
+        ceremony,
+        autoStage: isVenueSwitchAction ? 'venue_swap' : 'delay_alert',
+        includePending: Boolean(isVenueSwitchAction && input.includePendingForVenueAlert),
+        reasonLabel: ceremony.activeNoticeReason || input.customReason || input.reason,
+        customWhatsappMessage: alertMessageTemplate,
+      });
+      queuedAlerts = alertRes.queuedAlerts;
+      if (queuedAlerts > 0) {
+        await dispatchDueWeddingMessageJobs(25, String(wedding._id)).catch(() => null);
+      }
     }
   }
 
