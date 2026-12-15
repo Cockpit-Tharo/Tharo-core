@@ -9,6 +9,7 @@ import Tenant from '../tenant/Tenant';
 import WalletTransaction from '../wallet/WalletTransaction';
 import { requireAuth } from '../auth/authMiddleware';
 import { enforceTenantScope } from '../auth/enforceTenantScope';
+import { getIstDayBounds } from '../salon/salonHelpers';
 
 const router = Router();
 router.use(requireAuth);
@@ -34,7 +35,7 @@ router.get('/dashboard', async (req: Request, res: Response) => {
     const tId = new mongoose.Types.ObjectId(tenantId);
     const now = new Date();
     const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
-    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const { start: todayStart } = getIstDayBounds(now);
 
     const [
       totalCustomers,
@@ -225,7 +226,10 @@ router.get('/agents', async (req: Request, res: Response) => {
               isDeleted: { $ne: true },
               assignedTo: { $ne: null },
               chatStatus: 'resolved',
-              updatedAt: { $gte: since },
+              $or: [
+                { resolvedAt: { $gte: since } },
+                { resolvedAt: { $exists: false }, updatedAt: { $gte: since } },
+              ],
             },
           },
           {
@@ -236,7 +240,7 @@ router.get('/agents', async (req: Request, res: Response) => {
                   0,
                   {
                     $divide: [
-                      { $subtract: ['$updatedAt', '$createdAt'] },
+                      { $subtract: [{ $ifNull: ['$resolvedAt', '$updatedAt'] }, '$createdAt'] },
                       60000,
                     ],
                   },

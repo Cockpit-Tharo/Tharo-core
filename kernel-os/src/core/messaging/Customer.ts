@@ -44,6 +44,7 @@ export interface ICustomer extends Document {
   lastMessageSentAt?: Date;
   ctwaFreeEntryPointExpiresAt?: Date; // Active 72-hour Click-to-WhatsApp Ad free window
   lastInteraction: Date;
+  resolvedAt?: Date;
   slaBreached: boolean;
   needsReply?: boolean;
   slaReassignedAt?: Date;
@@ -115,6 +116,7 @@ const CustomerSchema = new Schema<ICustomer>({
   lastMessageSentAt: { type: Date },
   ctwaFreeEntryPointExpiresAt: { type: Date },
   lastInteraction: { type: Date, default: Date.now },
+  resolvedAt: { type: Date, index: true },
   slaBreached: { type: Boolean, default: false, index: true },
   needsReply: { type: Boolean, default: false, index: true },
   slaReassignedAt: { type: Date },

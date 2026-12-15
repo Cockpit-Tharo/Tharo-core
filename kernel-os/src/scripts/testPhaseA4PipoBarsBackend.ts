@@ -30,6 +30,8 @@ import SalonProduct from '../models/salon/SalonProduct';
 import SalonInventoryBatch from '../models/salon/SalonInventoryBatch';
 import SalonStockMovement from '../models/salon/SalonStockMovement';
 import SalonSettings from '../models/salon/SalonSettings';
+import ScheduledMessage from '../core/queue/ScheduledMessage';
+import { getIstDateKey } from '../core/salon/salonHelpers';
 import { hashPassword, signAccessToken } from '../core/auth/authService';
 import { disconnectRedis } from '../core/resilience/redisClient';
 import { ensureSalonPipoV2Initialized, undoBrokerPipoV2Step } from '../core/pipo/v2';
@@ -637,6 +639,139 @@ async function run() {
       await triggerWorkflowsForEvent(tid, 'manual', bookCustomer!, { workflowId: bookWf._id.toString() });
       const conflictRunCountAfter = await SalonAppointment.countDocuments({ tenantId: tid, serviceName: 'Keratin Spa' });
       assert.equal(conflictRunCountAfter, 1, 'Overlapping second book_slot_action must be blocked cleanly');
+    }
+
+    // 6. Wave 2: BUG-84 Pipo CRM Sync, BUG-85 Dynamic Birthday Template, BUG-91 ShortLink Bot Filter, BUG-92 IST Analytics
+    {
+      console.log('6. Testing Wave 2 fixes (BUG-84 Pipo sync, BUG-85 birthday template, BUG-91 bot filter, BUG-92 ART)...');
+      // BUG-84: Pipo send_approved_template respects ctx.branchId, stamps 'Salon Client' + vertical='salon' & syncs SalonClient
+      const branchClient = await SalonClient.create({
+        tenantId: tid,
+        branchId: 'branch_east',
+        name: 'East Branch Guest',
+        phone: '+919820009770',
+        segment: 'New',
+      });
+      await MetaTemplate.findOneAndUpdate(
+        { tenantId: tenant._id, wabaId: 'waba_test_1', name: 'salon_booking_confirmation', language: 'en' },
+        { $set: { status: 'APPROVED', category: 'UTILITY', bodyText: 'Hi {{1}}' } },
+        { upsert: true }
+      );
+      const waTool = getToolForVertical('salon', 'salon.whatsapp.send_approved_template')!;
+      await waTool.execute(
+        {
+          resolvedClientId: branchClient._id.toString(),
+          resolvedPhone: '+919820009770',
+          resolvedClientName: 'East Branch Guest',
+          templateName: 'salon_booking_confirmation',
+          templateLanguage: 'en',
+          templateParams: ['East Branch Guest'],
+        },
+        {
+          tenantId: tid,
+          userId: admin._id.toString(),
+          userRole: 'principal',
+          rawJwtRole: 'TENANT_ADMIN',
+          branchId: 'branch_east',
+        }
+      ).catch(() => {});
+      const syncedCust: any = await Customer.findOne({ tenantId: tenant._id, phone: '+919820009770' }).lean();
+      assert(syncedCust, 'BUG-84: Customer created for East Branch Guest');
+      assert(Array.isArray(syncedCust.tags) && syncedCust.tags.includes('Salon Client'), 'BUG-84: Stamps Salon Client tag');
+      assert.equal(syncedCust.customFields?.vertical, 'salon', 'BUG-84: Stamps vertical=salon');
+
+      // BUG-85: Birthday sweep skips outside 24h when no APPROVED template exists, and uses custom salonPolicy mapping when approved
+      const todayMmDd = getIstDateKey().slice(5, 10);
+      await SalonClient.create({
+        tenantId: tid,
+        branchId: 'main',
+        name: 'Bday Unapproved Outside24h',
+        phone: '+919820009771',
+        dateOfBirth: `1996-${todayMmDd}`,
+      });
+      await Customer.create({
+        tenantId: tenant._id,
+        name: 'Bday Unapproved Outside24h',
+        phone: '+919820009771',
+        lastMessageReceivedAt: new Date(Date.now() - 48 * 3600 * 1000),
+      });
+      const skipSweep = await runSalonSweeps(tid);
+      assert.equal(skipSweep.birthdaysTriggered, 0, 'BUG-85: Skips birthday dispatch without approved template outside 24h');
+
+      await MetaTemplate.create({
+        tenantId: tenant._id,
+        wabaId: 'waba_test_1',
+        metaTemplateId: 'tpl_vip_bday_custom',
+        name: 'vip_bday_custom',
+        category: 'MARKETING',
+        language: 'en',
+        status: 'APPROVED',
+        bodyText: 'Happy Birthday {{1}}!',
+      });
+      await Tenant.updateOne(
+        { _id: tenant._id },
+        { $set: { 'settings.salonPolicy.notificationTemplateMap.birthday': 'vip_bday_custom' } }
+      );
+      await SalonClient.create({
+        tenantId: tid,
+        branchId: 'main',
+        name: 'Bday Approved Custom',
+        phone: '+919820009772',
+        dateOfBirth: `1995-${todayMmDd}`,
+      });
+      const okSweep = await runSalonSweeps(tid);
+      assert.equal(okSweep.birthdaysTriggered, 1, 'BUG-85: Triggers approved mapped birthday template');
+      const queuedBday: any = await ScheduledMessage.findOne({
+        tenantId: tenant._id,
+        recipientPhone: '+919820009772',
+        'payload.templateName': 'vip_bday_custom',
+      }).lean();
+      assert(queuedBday, 'BUG-85: Enqueues mapped APPROVED birthday template');
+
+      // BUG-91: ShortLink skips clickCount increments for bots & HEAD, while validating safety first
+      const botShort = await ShortLink.create({
+        shortCode: 'botfilter1',
+        tenantId: tenant._id,
+        targetUrl: 'https://example.com/offer',
+        clickCount: 0,
+      });
+      const waPreviewRes = await fetch(`${baseUrl}/r/botfilter1`, {
+        headers: { 'User-Agent': 'WhatsApp/2.24.1 N' },
+        redirect: 'manual',
+      });
+      assert.equal(waPreviewRes.status, 302);
+      const headRes = await fetch(`${baseUrl}/r/botfilter1`, {
+        method: 'HEAD',
+        headers: { 'User-Agent': 'Mozilla/5.0' },
+        redirect: 'manual',
+      });
+      assert.equal(headRes.status, 302);
+      const afterBot: any = await ShortLink.findById(botShort._id).setOptions({ controlPlaneBypass: true } as any).lean();
+      assert.equal(afterBot.clickCount, 0, 'BUG-91: Bot and HEAD requests must not increment clickCount');
+
+      const humanRes = await fetch(`${baseUrl}/r/botfilter1`, {
+        headers: { 'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)' },
+        redirect: 'manual',
+      });
+      assert.equal(humanRes.status, 302);
+      const afterHuman: any = await ShortLink.findById(botShort._id).setOptions({ controlPlaneBypass: true } as any).lean();
+      assert.equal(afterHuman.clickCount, 1, 'BUG-91: Real human click increments clickCount once');
+
+      // BUG-92: Analytics ART prefers resolvedAt over updatedAt
+      const resCust = await Customer.create({
+        tenantId: tenant._id,
+        name: 'ART Check Client',
+        phone: '+919820009773',
+        assignedTo: admin._id,
+        chatStatus: 'resolved',
+        createdAt: new Date(Date.now() - 40 * 60000),
+        resolvedAt: new Date(Date.now() - 20 * 60000),
+      });
+      assert(resCust._id);
+      const agentAnalyticsRes = await httpJson(baseUrl, 'GET', '/api/analytics/agents?days=7', { headers: adminHeaders });
+      assert.equal(agentAnalyticsRes.status, 200);
+      const adminAgentStats = agentAnalyticsRes.data.agents.find((a: any) => a.agentId === admin._id.toString());
+      assert(adminAgentStats && adminAgentStats.avgResolutionMinutes >= 15 && adminAgentStats.avgResolutionMinutes <= 25, 'BUG-92: Uses resolvedAt - createdAt (~20m)');
     }
 
     console.log('✅ All Phase A4 Pipo AI, Automate, Broadcast & Connectors assertions passed!');

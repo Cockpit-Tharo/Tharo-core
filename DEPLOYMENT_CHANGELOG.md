@@ -15,6 +15,28 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+## Release: v3.11.0-dev (15 December 2026)
+
+### Pass 3 Wave 2 (C2-A) — Salon OS P1 Core Parity, IST Analytics, Bot Filtering & Domain Hygiene (`kernel-os/`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 15 December 2026
+* **Feature / Modification**:
+  1. **Walk-in Client Optional DOB, Leaderboard-Payroll Commission Parity & IST Helpers (`salonRouter.ts`, `salonStaffPayrollEngine.ts`, `salonHelpers.ts`, BUG-78/80/82):**
+     * Made `dateOfBirth` optional on `POST /api/salon/clients` (validating `yyyy-mm-dd` only when provided) and normalized `'all'` `branchId` to `'main'`.
+     * Extracted shared `computeLineItemCommission(...)` and `computeCompletedAppointmentCommission(...)` helpers from `salonStaffPayrollEngine.ts` and wired them into `GET /api/salon/widgets-telemetry` so dashboard stylist leaderboard commissions match official payroll 1:1.
+     * Added `getIstDayBounds(yyyyMmDd)` alongside `getIstDateKey`/`getIstMonthKey` in `salonHelpers.ts` and replaced remaining server-local/UTC `.setHours`, `T00:00:00`, `T23:59:59`, and `.toISOString().slice(...)` calls across `salonRouter.ts`.
+  2. **Shared Form Allergy Flagging, Pipo CRM Sync & Dynamic Birthday Templates (`salonRouter.ts`, `salonWhatsappTools.ts`, `dispatchEngine.ts`, `Tenant.ts`, BUG-83/84/85):**
+     * Expanded form template lookup on `POST /api/salon/forms/submit` and public submit fallback to include `'default'` shared templates and flagged descriptive non-negative answers on `isAllergyTrigger` fields.
+     * Passed `ctx.branchId` into `salonWhatsappTools.ts`, stamped `'Salon Client'` tag and `customFields.vertical = 'salon'`, and synced via `syncCustomerToSalonClient`.
+     * Added `Tenant.settings.salonPolicy` schema persistence and updated `runSalonSweeps` birthday dispatch to resolve `notificationTemplateMap.birthday` / `'salon_birthday_wish'` `APPROVED` templates and skip safely with an ops log outside the 24h window when unapproved.
+  3. **2FA Default, Canonical `roleId`, Domain Hygiene, ShortLink Bot Guard, IST ART/FRT & `onlineBookable` (`Tenant.ts`, `SalonStaff.ts`, `SalonService.ts`, `Customer.ts`, `customerRouter.ts`, `rolesRouter.ts`, `adminRouter.ts`, `r2StorageService.ts`, `errorTaxonomy.ts`, `analyticsRouter.ts`, `server.ts`, BUG-87/89/90/91/92/93):**
+     * Defaulted `settings.twoFactorEnabled` to `false`, added `SalonStaff.roleId` + canonical `roleId` lookup in `rolesRouter.ts` so role renames keep permissions, purged hardcoded `'dental'`/patient defaults across `adminRouter.ts`, `rolesRouter.ts`, `r2StorageService.ts`, and `errorTaxonomy.ts`.
+     * Validated `ShortLink` target safety before DB writes in `GET /r/:shortCode` and excluded `HEAD` requests plus link-preview/crawler bots from `clickCount`/`buttonClickCount` increments; tracked `Customer.resolvedAt` for `analyticsRouter.ts` ART alongside IST `todayStart`.
+     * Added `onlineBookable` (`default: true`) on `SalonService`, persisted it in `POST`/`PUT /api/salon/services`, and respected `onlineBookable: { $ne: false }` on `GET /api/salon/public/info`.
+  4. **Verification:** Extended `testSalonSyncAndSettings.ts` and `testPhaseA4PipoBarsBackend.ts`; `cd kernel-os && npx tsc --noEmit && npm run build && npx ts-node src/scripts/testSalonSyncAndSettings.ts && npx ts-node src/scripts/testPhaseA4PipoBarsBackend.ts` all passed (`0` edits in `web/`).
+* **Why Added / Business Necessity**: Eliminates Pass 3 Wave 2 payroll/dashboard commission mismatches, UTC midnight skews, walk-in form friction, unapproved birthday dispatch failures, link-preview click inflation, and Dental default leakage.
+* **Decision Rationale & Architecture**: Kept changes strictly inside `kernel-os/` and shared `salonStaffPayrollEngine.ts` + `salonHelpers.ts` calculation primitives so Wave 3 governance & frontend views consume single-source-of-truth APIs.
+
 ## Release: v3.9.2-dev (16 December 2026)
 
 ### Salon OS Wave 2 C2 — Walk-in Client Fields, Vertical/Invite Persistence, Truthful 2FA Status & Legacy Overlay Polish (`web/`)

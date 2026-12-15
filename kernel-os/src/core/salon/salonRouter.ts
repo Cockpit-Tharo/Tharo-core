@@ -12,6 +12,7 @@ import {
   findInvertedHalfDayHoliday,
   generateSalonCode,
   getIstDateKey,
+  getIstDayBounds,
   getIstMonthKey,
   getPublicAppBaseUrl,
   getTenantQueryValue,
@@ -50,6 +51,8 @@ import SalonAttendance from '../../models/salon/SalonAttendance';
 import SalonPayroll from '../../models/salon/SalonPayroll';
 import {
   buildNormalizedSalaryStructure,
+  computeCompletedAppointmentCommission,
+  computeLineItemCommission,
   computeShiftHoursDuration,
   computeWorkedAndOvertimeHours,
   evaluateClockInPunctuality,
@@ -131,6 +134,13 @@ import UserSession from '../auth/UserSession';
 import { invalidateAuthStatusCache } from '../auth/authMiddleware';
 import { terminateUserTenantStreams } from '../events/realtimeEventHub';
 import { buildSalonGreetingBenchmarks } from './salonGreetingBenchmarks';
+
+const isDescriptiveAllergyPositive = (val: unknown): boolean => {
+  if (val === true) return true;
+  if (val === false || val === null || val === undefined) return false;
+  const normalized = String(val).trim().toLowerCase();
+  return !['no', 'none', 'nil', 'n/a', 'false', ''].includes(normalized);
+};
 
 async function checkSalonClientDoubleBooking(params: {
   tenantScope: string | { $in: string[] };
@@ -769,7 +779,7 @@ router.get('/public/info', async (req: Request, res: Response) => {
     }
 
     const [services, stylists, settings, tenantMeta] = await Promise.all([
-      SalonService.find(await buildSalonFilter(tenantId, { branchId, extra: { isActive: true } })).sort({ category: 1, name: 1 }).lean(),
+      SalonService.find(await buildSalonFilter(tenantId, { branchId, extra: { isActive: true, onlineBookable: { $ne: false } } })).sort({ category: 1, name: 1 }).lean(),
       SalonStaff.find(await buildSalonFilter(tenantId, { branchId, extra: { isActive: true } }))
         .select('name role chairNumber specialties status avatarUrl')
         .sort({ name: 1 })
@@ -780,8 +790,7 @@ router.get('/public/info', async (req: Request, res: Response) => {
         : Tenant.findOne({ slug: tenantId }).select('settings.businessHours settings.defaultSlotDurationMinutes settings.holidays settings.weeklyOffDays').lean()),
     ]);
 
-    const dayStart = new Date(`${dateStr}T00:00:00`);
-    const dayEnd = new Date(`${dateStr}T23:59:59.999`);
+    const { start: dayStart, end: dayEnd } = getIstDayBounds(dateStr);
     const bookedSlots = await SalonAppointment.find(
       await buildSalonFilter(tenantId, {
         branchId,
@@ -802,7 +811,7 @@ router.get('/public/info', async (req: Request, res: Response) => {
       : Array.isArray((tenantMeta as any)?.settings?.weeklyOffDays)
         ? (tenantMeta as any).settings.weeklyOffDays
         : [];
-    const parsedDate = new Date(`${dateStr}T12:00:00`);
+    const parsedDate = new Date(`${dateStr}T12:00:00+05:30`);
     const weekday = Number.isNaN(parsedDate.getTime()) ? -1 : parsedDate.getDay();
     const isOverrideOpen = (settings.holidayWorkOverrides || []).includes(dateStr);
     const holidayMatch: any = mergedHolidays.find((h: any) => h.date === dateStr);
@@ -891,10 +900,15 @@ router.post('/public/book', async (req: Request, res: Response) => {
     );
 
     const effectiveTimeSlot = timeSlot || timeStr;
+    const normalizedSlot = effectiveTimeSlot
+      ? String(effectiveTimeSlot).trim().length === 5
+        ? `${String(effectiveTimeSlot).trim()}:00`
+        : String(effectiveTimeSlot).trim()
+      : '';
     const apptDateTime = scheduledTime
       ? new Date(scheduledTime)
-      : date && effectiveTimeSlot
-        ? new Date(`${date}T${effectiveTimeSlot}:00`)
+      : date && normalizedSlot
+        ? new Date(`${String(date).trim()}T${normalizedSlot}+05:30`)
         : null;
 
     if (!apptDateTime || Number.isNaN(apptDateTime.getTime())) {
@@ -1405,7 +1419,7 @@ router.post('/public/forms/:id/submit', async (req: Request, res: Response) => {
       if (existingSub.templateId && mongoose.Types.ObjectId.isValid(String(existingSub.templateId))) {
         const subTplQ = SalonFormTemplate.findOne({
           _id: existingSub.templateId,
-          ...(existingSub.tenantId ? { tenantId: String(existingSub.tenantId) } : {}),
+          ...(existingSub.tenantId ? { tenantId: { $in: [String(existingSub.tenantId), 'default'] } } : {}),
         });
         if (!existingSub.tenantId) subTplQ.setOptions({ controlPlaneBypass: true } as any);
         template = await subTplQ;
@@ -1415,7 +1429,7 @@ router.post('/public/forms/:id/submit', async (req: Request, res: Response) => {
       const allergyDetails: string[] = [];
       if (template?.fields) {
         for (const f of template.fields) {
-          if (f.isAllergyTrigger && (answers[f.id] === true || answers[f.id] === 'Yes')) {
+          if (f.isAllergyTrigger && isDescriptiveAllergyPositive(answers[f.id])) {
             hasAllergies = true;
             allergyDetails.push(f.label);
           }
@@ -1480,7 +1494,7 @@ router.post('/public/forms/:id/submit', async (req: Request, res: Response) => {
     const allergyDetails: string[] = [];
     if (template.fields) {
       for (const f of template.fields) {
-        if (f.isAllergyTrigger && (answers[f.id] === true || answers[f.id] === 'Yes')) {
+        if (f.isAllergyTrigger && isDescriptiveAllergyPositive(answers[f.id])) {
           hasAllergies = true;
           allergyDetails.push(f.label);
         }
@@ -2203,7 +2217,7 @@ router.post('/services', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     const branchId = extractBranchId(req);
-    const { name, category, description, durationMinutes, price, costPrice, commissionRate, bufferTimeMinutes } = req.body;
+    const { name, category, description, durationMinutes, price, costPrice, commissionRate, bufferTimeMinutes, onlineBookable } = req.body;
 
     if (!name || !category || price === undefined) {
       return res.status(400).json({ success: false, error: 'Name, category, and price are required.' });
@@ -2220,6 +2234,7 @@ router.post('/services', async (req: Request, res: Response) => {
       costPrice: Number(costPrice) || 0,
       commissionRate: commissionRate !== undefined && commissionRate !== null && commissionRate !== '' ? Number(commissionRate) : 0,
       bufferTimeMinutes: Number(bufferTimeMinutes) || 5,
+      onlineBookable: onlineBookable !== undefined ? Boolean(onlineBookable) : true,
       isActive: true
     });
 
@@ -2248,6 +2263,7 @@ router.put('/services/:id', async (req: Request, res: Response) => {
       'costPrice',
       'commissionRate',
       'bufferTimeMinutes',
+      'onlineBookable',
       'isActive',
       'branchId'
     ]);
@@ -2352,14 +2368,15 @@ router.get('/clients', async (req: Request, res: Response) => {
 router.post('/clients', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
-    const branchId = extractBranchId(req);
+    const rawBranch = normalizeSalonBranchId(extractBranchId(req));
+    const branchId = rawBranch === 'all' ? 'main' : rawBranch;
     const { name, phone, email, gender, dateOfBirth, segment, membershipTier, preferredStylist, colorFormulaNotes, patchTestAlert, generalNotes, tags } = req.body;
 
     if (!name || !phone) {
       return res.status(400).json({ success: false, error: 'Name and phone number are required.' });
     }
     const cleanDob = typeof dateOfBirth === 'string' ? dateOfBirth.trim() : '';
-    if (!cleanDob || !/^\d{4}-\d{2}-\d{2}$/.test(cleanDob)) {
+    if (cleanDob && !/^\d{4}-\d{2}-\d{2}$/.test(cleanDob)) {
       return res.status(400).json({ success: false, error: 'Valid date of birth (yyyy-mm-dd) is required.' });
     }
 
@@ -2370,7 +2387,7 @@ router.post('/clients', async (req: Request, res: Response) => {
       phone: normalizeIndianPhone(String(phone)) || String(phone).trim(),
       email: email ? String(email).trim() : undefined,
       gender: gender || 'female',
-      dateOfBirth: cleanDob,
+      ...(cleanDob ? { dateOfBirth: cleanDob } : {}),
       segment: segment || 'New',
       membershipTier: membershipTier || 'None',
       preferredStylist,
@@ -2912,7 +2929,7 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
 
     const tenantSettingsDoc: any = resolvedTenantInfo?.mongoTenantId
       ? await Tenant.findById(resolvedTenantInfo.mongoTenantId)
-          .select('settings.holidays settings.weeklyOffDays')
+          .select('settings.holidays settings.weeklyOffDays settings.salonPolicy')
           .lean()
           .catch(() => null)
       : null;
@@ -2950,7 +2967,7 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
     const prevExpenses = expenses.filter((e: any) => e.status !== 'cancelled' && isDateInRange(e.expenseDate || e.createdAt, win.prevStart, win.prevEnd));
     const scopedAttendance = allAttendanceDocs.filter((a: any) => {
       if (!a.date) return false;
-      return isDateInRange(new Date(`${a.date}T12:00:00`), win.scopeStart, win.scopeEnd);
+      return isDateInRange(new Date(`${a.date}T12:00:00+05:30`), win.scopeStart, win.scopeEnd);
     });
 
     const grossRevenue = settledInvoices.reduce((s: number, inv: any) => s + Number(inv.totalAmount || 0), 0);
@@ -3516,32 +3533,111 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
       return sum + Number(svc?.price || 0);
     }, 0);
 
-    // Stylist Leaderboard with Revenue/Hr & Accrued Commission
+    // Stylist Leaderboard with Revenue/Hr & Accrued Commission (1:1 parity with Payroll Engine)
     const staffWorkedHoursMap = new Map<string, number>();
     scopedAttendance.forEach((att: any) => {
       const sid = String(att.staffId || '');
       if (sid) staffWorkedHoursMap.set(sid, (staffWorkedHoursMap.get(sid) || 0) + Number(att.workingHours || 0));
     });
 
+    const serviceCatalogById = new Map<string, any>();
+    services.forEach((sv: any) => {
+      serviceCatalogById.set(String(sv._id), sv);
+    });
+    const productCatalogById = new Map<string, any>();
+    const productCatalogByName = new Map<string, any>();
+    products.forEach((pr: any) => {
+      productCatalogById.set(String(pr._id), pr);
+      if (pr.name) productCatalogByName.set(String(pr.name).trim().toLowerCase(), pr);
+    });
+    const pkgTplById = new Map<string, any>();
+    const pkgTplByName = new Map<string, any>();
+    packageTemplates.forEach((pk: any) => {
+      pkgTplById.set(String(pk._id), pk);
+      if (pk.name) pkgTplByName.set(String(pk.name).trim().toLowerCase(), pk);
+    });
+    const allPaidApptIds = new Set<string>(paidApptIds);
+    invoices.forEach((inv: any) => {
+      if (inv.status === 'paid' && inv.appointmentId) {
+        allPaidApptIds.add(String(inv.appointmentId));
+      }
+    });
+    const rawTelemetryPkgRule =
+      tenantSettingsDoc?.settings?.salonPolicy?.packageRedemptionCommissionRule ||
+      (inventorySettings as any)?.packageRedemptionCommissionRule;
+    const telemetryPkgRule: 'zero' | 'prorated' | 'full_menu' =
+      rawTelemetryPkgRule === 'zero' || rawTelemetryPkgRule === 'full_menu' || rawTelemetryPkgRule === 'prorated'
+        ? rawTelemetryPkgRule
+        : 'prorated';
+
     const stylistsPayload = staffDocs.map((s: any) => {
       const sid = String(s._id);
+      const staffNameNorm = String(s.name || '').trim().toLowerCase();
       const doneForStaff = scopedAppts.filter(
-        (a: any) => (a.stylistId === sid || a.stylistName === s.name) && a.status === 'completed'
+        (a: any) => (a.stylistId === sid || String(a.stylistName || '').trim().toLowerCase() === staffNameNorm) && a.status === 'completed'
       ).length;
       let revForStaff = 0;
       let commForStaff = 0;
+      const invoicedServiceDateKeys = new Set<string>();
       settledInvoices.forEach((inv: any) => {
+        const invDateIso = getIstDateKey(inv.paidAt || inv.createdAt);
         (inv.lineItems || []).forEach((li: any) => {
-          if (li.staffId === sid || li.staffName === s.name) {
-            const lineTotal = Number(li.totalPrice || 0);
-            revForStaff += lineTotal;
-            const rate =
-              li.commissionRate !== undefined && li.commissionRate !== null
-                ? Number(li.commissionRate)
-                : Number(s.commissionRate || 0);
-            commForStaff += Math.round((lineTotal * rate) / 100);
+          const matchesStaff =
+            String(li.staffId || '') === sid ||
+            String(li.staffName || '').trim().toLowerCase() === staffNameNorm;
+          if (!matchesStaff) return;
+          const matchedProd =
+            li.itemType === 'product'
+              ? (li.itemId ? productCatalogById.get(String(li.itemId)) : undefined) ||
+                (li.name ? productCatalogByName.get(String(li.name).trim().toLowerCase()) : undefined)
+              : undefined;
+          const matchedSvc =
+            li.itemType !== 'product' && li.itemType !== 'package'
+              ? (li.itemId ? serviceCatalogById.get(String(li.itemId)) : undefined) ||
+                (li.name ? serviceCatalogByName.get(String(li.name).trim().toLowerCase()) : undefined)
+              : undefined;
+          const commRes = computeLineItemCommission({
+            lineItem: li,
+            invoice: inv,
+            staff: s,
+            matchedProduct: matchedProd,
+            matchedService: matchedSvc,
+            inventorySettings,
+          });
+          revForStaff += commRes.afterDisc;
+          commForStaff += commRes.commission;
+          if (commRes.itemType === 'service') {
+            invoicedServiceDateKeys.add(`${invDateIso}::${String(li.name || '').trim().toLowerCase()}`);
           }
         });
+      });
+
+      scopedAppts.forEach((a: any) => {
+        const matchesStaff =
+          String(a.stylistId || '') === sid ||
+          String(a.stylistName || '').trim().toLowerCase() === staffNameNorm;
+        if (!matchesStaff || a.status !== 'completed') return;
+        if (a.crmRecordedByInvoice === true || allPaidApptIds.has(String(a._id))) return;
+        const apptDateIso = getIstDateKey(a.scheduledTime);
+        const apptKey = `${apptDateIso}::${String(a.serviceName || '').trim().toLowerCase()}`;
+        if (invoicedServiceDateKeys.has(apptKey)) return;
+        const matchedSvc =
+          (a.serviceId ? serviceCatalogById.get(String(a.serviceId)) : undefined) ||
+          (a.serviceName ? serviceCatalogByName.get(String(a.serviceName).trim().toLowerCase()) : undefined);
+        const pkgMatch = String(a.notes || '').match(/Package Redemption:\s*([^\n(]+)/i);
+        const pkgNameKey = pkgMatch ? pkgMatch[1].trim().toLowerCase() : '';
+        const matchedPkg =
+          (a.packageTemplateId ? pkgTplById.get(String(a.packageTemplateId)) : undefined) ||
+          (pkgNameKey ? pkgTplByName.get(pkgNameKey) : undefined);
+        const apptComm = computeCompletedAppointmentCommission({
+          appointment: a,
+          staff: s,
+          matchedService: matchedSvc,
+          matchedPackage: matchedPkg,
+          packageRedemptionRule: telemetryPkgRule,
+        });
+        revForStaff += apptComm.price;
+        commForStaff += apptComm.commission;
       });
       const workedHrs = Math.round((staffWorkedHoursMap.get(sid) || 0) * 10) / 10;
       const effectiveHrs = workedHrs > 0 ? workedHrs : Math.max(doneForStaff * 1, 1);
@@ -4644,10 +4740,10 @@ const seedStaffIfEmpty = async (tenantId: string) => {
 const seedAttendanceIfEmpty = async (tenantId: string, targetDate: string) => {
   if (!(await isDemoTenantId(tenantId)) || (await isSmallSeedMode(tenantId, 'salon'))) return;
   const staffList = await SalonStaff.find({ tenantId, isActive: true });
+  const checkInIst = getIstComponents(new Date());
   for (let idx = 0; idx < staffList.length; idx++) {
     const st = staffList[idx];
-    const checkIn = new Date();
-    checkIn.setHours(9, 30 + (idx * 6), 0, 0);
+    const checkIn = makeIstDate(checkInIst.year, checkInIst.month, checkInIst.day, 9, 30 + idx * 6, 0, 0);
     const status = idx === 4 ? 'Late' : 'Present';
 
     await SalonAttendance.findOneAndUpdate(
@@ -5371,12 +5467,9 @@ const seedAppointmentsIfEmpty = async (tenantId: string) => {
   const count = await SalonAppointment.countDocuments({ tenantId: tenantScope });
   if (count === 0) {
     console.log(`[SalonRouter] Seeding initial appointment schedule for tenant: ${tenantId}...`);
-    const today = new Date();
-    const setTime = (hours: number, minutes: number) => {
-      const d = new Date(today);
-      d.setHours(hours, minutes, 0, 0);
-      return d;
-    };
+    const todayIst = getIstComponents(new Date());
+    const setTime = (hours: number, minutes: number) =>
+      makeIstDate(todayIst.year, todayIst.month, todayIst.day, hours, minutes, 0, 0);
 
     const initialAppts = [
       {
@@ -5780,24 +5873,29 @@ router.get('/appointments', async (req: Request, res: Response) => {
     if (startDateQuery || endDateQuery) {
       extra.scheduledTime = {};
       if (startDateQuery) {
-        const s = /^\d{4}-\d{2}-\d{2}$/.test(startDateQuery) ? new Date(`${startDateQuery}T00:00:00`) : new Date(startDateQuery);
-        s.setHours(0, 0, 0, 0);
-        if (!Number.isNaN(s.getTime())) extra.scheduledTime.$gte = s;
+        const raw = String(startDateQuery).trim();
+        const isIso = /^\d{4}-\d{2}-\d{2}$/.test(raw);
+        const parsed = isIso ? null : new Date(raw);
+        if (isIso || (parsed && !Number.isNaN(parsed.getTime()))) {
+          extra.scheduledTime.$gte = getIstDayBounds(isIso ? raw : parsed!).start;
+        }
       }
       if (endDateQuery) {
-        const e = /^\d{4}-\d{2}-\d{2}$/.test(endDateQuery) ? new Date(`${endDateQuery}T23:59:59.999`) : new Date(endDateQuery);
-        e.setHours(23, 59, 59, 999);
-        if (!Number.isNaN(e.getTime())) extra.scheduledTime.$lte = e;
+        const raw = String(endDateQuery).trim();
+        const isIso = /^\d{4}-\d{2}-\d{2}$/.test(raw);
+        const parsed = isIso ? null : new Date(raw);
+        if (isIso || (parsed && !Number.isNaN(parsed.getTime()))) {
+          extra.scheduledTime.$lte = getIstDayBounds(isIso ? raw : parsed!).end;
+        }
       }
       if (Object.keys(extra.scheduledTime).length === 0) delete extra.scheduledTime;
     } else if (dateQuery) {
-      const isIsoDate = /^\d{4}-\d{2}-\d{2}$/.test(dateQuery);
-      const startOfDay = isIsoDate ? new Date(`${dateQuery}T00:00:00`) : new Date(dateQuery);
-      startOfDay.setHours(0, 0, 0, 0);
-      const endOfDay = isIsoDate ? new Date(`${dateQuery}T23:59:59.999`) : new Date(dateQuery);
-      endOfDay.setHours(23, 59, 59, 999);
-      if (!Number.isNaN(startOfDay.getTime())) {
-        extra.scheduledTime = { $gte: startOfDay, $lte: endOfDay };
+      const raw = String(dateQuery).trim();
+      const isIso = /^\d{4}-\d{2}-\d{2}$/.test(raw);
+      const parsed = isIso ? null : new Date(raw);
+      if (isIso || (parsed && !Number.isNaN(parsed.getTime()))) {
+        const { start, end } = getIstDayBounds(isIso ? raw : parsed!);
+        extra.scheduledTime = { $gte: start, $lte: end };
       }
     }
 
@@ -6534,6 +6632,7 @@ router.post('/staff', requireSalonAdmin, async (req: Request, res: Response) => 
       phone,
       email,
       role,
+      roleId,
       chairNumber,
       specialties,
       commissionRate,
@@ -6595,6 +6694,7 @@ router.post('/staff', requireSalonAdmin, async (req: Request, res: Response) => 
       phone: normalizeIndianPhone(String(phone)) || String(phone).trim(),
       email,
       role,
+      ...(roleId ? { roleId: String(roleId).trim() } : {}),
       chairNumber: chairNumber || 'Station 1',
       specialties: Array.isArray(specialties) ? specialties : [],
       commissionRate: parsedCommissionRate,
@@ -6602,8 +6702,8 @@ router.post('/staff', requireSalonAdmin, async (req: Request, res: Response) => 
       salaryBase: numericSalaryBase,
       shiftHours: shiftHours || { start: '09:30', end: '19:30' },
       avatarColor: avatarColor || 'teal',
-      joiningDate: joiningDate || new Date().toISOString().slice(0, 10),
-      hireDate: joiningDate ? new Date(`${joiningDate}T00:00:00`) : new Date(),
+      joiningDate: joiningDate || getIstDateKey(),
+      hireDate: joiningDate ? getIstDayBounds(String(joiningDate).slice(0, 10)).start : new Date(),
       employmentType: empType,
       weeklyOffDay: weeklyOffDay || 'Wednesday',
       breakMinutesDefault: breakMinutesDefault !== undefined ? Number(breakMinutesDefault) : 60,
@@ -6709,6 +6809,7 @@ router.put('/staff/:id', requireSalonAdmin, async (req: Request, res: Response) 
       'phone',
       'email',
       'role',
+      'roleId',
       'chairNumber',
       'specialties',
       'commissionRate',
@@ -6743,7 +6844,7 @@ router.put('/staff/:id', requireSalonAdmin, async (req: Request, res: Response) 
     ]);
 
     if (updateData.joiningDate) {
-      updateData.hireDate = new Date(`${String(updateData.joiningDate).slice(0, 10)}T00:00:00`);
+      updateData.hireDate = getIstDayBounds(String(updateData.joiningDate).slice(0, 10)).start;
     }
     if (req.body.commissionRate !== undefined) {
       const rawRate = req.body.commissionRate;
@@ -6871,7 +6972,7 @@ router.post('/payroll/approve-all', requireSalonAdmin, async (req: Request, res:
     const tenantId = getTenantId(req);
     const branchId = extractBranchId(req);
     const rawMonth = (req.body?.month as string) || (req.query.month as string) || '';
-    const month = rawMonth.trim() || new Date().toISOString().slice(0, 7);
+    const month = rawMonth.trim() || getIstMonthKey();
     const staffId = req.body?.staffId ? String(req.body.staffId).trim() : '';
     const extra: Record<string, any> = { status: 'draft' };
     if (month.toLowerCase() !== 'all') extra.month = month;
@@ -7066,7 +7167,7 @@ router.get('/staff/commissions', async (req: Request, res: Response) => {
     const tenantId = getTenantId(req);
     const branchId = extractBranchId(req);
     await seedStaffIfEmpty(tenantId);
-    const month = (req.query.month as string) || new Date().toISOString().slice(0, 7);
+    const month = (req.query.month as string) || getIstMonthKey();
     const search = req.query.search ? String(req.query.search) : '';
 
     const data = await reconcileSalonPayrollForMonth({
@@ -7600,25 +7701,26 @@ router.get('/products', async (req: Request, res: Response) => {
     if (startDate || endDate) {
       const sRaw = typeof startDate === 'string' ? startDate.trim() : '';
       const eRaw = typeof endDate === 'string' ? endDate.trim() : '';
-      const sBound = sRaw
-        ? /^\d{4}-\d{2}-\d{2}$/.test(sRaw)
-          ? new Date(`${sRaw}T00:00:00`)
-          : new Date(sRaw)
+      const sIsIso = /^\d{4}-\d{2}-\d{2}$/.test(sRaw);
+      const eIsIso = /^\d{4}-\d{2}-\d{2}$/.test(eRaw);
+      const sParsed = sRaw && !sIsIso ? new Date(sRaw) : null;
+      const eParsed = eRaw && !eIsIso ? new Date(eRaw) : null;
+      const sBound = sIsIso
+        ? getIstDayBounds(sRaw).start
+        : sParsed && !Number.isNaN(sParsed.getTime())
+        ? getIstDayBounds(sParsed).start
         : null;
-      const eBound = eRaw
-        ? /^\d{4}-\d{2}-\d{2}$/.test(eRaw)
-          ? new Date(`${eRaw}T23:59:59.999`)
-          : new Date(eRaw)
+      const eBound = eIsIso
+        ? getIstDayBounds(eRaw).end
+        : eParsed && !Number.isNaN(eParsed.getTime())
+        ? getIstDayBounds(eParsed).end
         : null;
-      if (eBound && !/^\d{4}-\d{2}-\d{2}$/.test(eRaw) && !Number.isNaN(eBound.getTime())) {
-        eBound.setHours(23, 59, 59, 999);
-      }
       const inRange = (d?: Date | string | null): boolean => {
         if (!d) return false;
         const dt = d instanceof Date ? d : new Date(d);
         if (Number.isNaN(dt.getTime())) return false;
-        if (sBound && !Number.isNaN(sBound.getTime()) && dt < sBound) return false;
-        if (eBound && !Number.isNaN(eBound.getTime()) && dt > eBound) return false;
+        if (sBound && dt < sBound) return false;
+        if (eBound && dt > eBound) return false;
         return true;
       };
       products = products.filter((p: any) => {
@@ -9007,16 +9109,19 @@ router.get('/invoices', async (req: Request, res: Response) => {
       const dateCond: Record<string, Date> = {};
       if (startDate) {
         const sStr = String(startDate).trim();
-        const sDate = /^\d{4}-\d{2}-\d{2}$/.test(sStr) ? new Date(`${sStr}T00:00:00`) : new Date(sStr);
-        if (!Number.isNaN(sDate.getTime())) dateCond.$gte = sDate;
+        const sIsIso = /^\d{4}-\d{2}-\d{2}$/.test(sStr);
+        const sParsed = sIsIso ? null : new Date(sStr);
+        if (sIsIso || (sParsed && !Number.isNaN(sParsed.getTime()))) {
+          dateCond.$gte = getIstDayBounds(sIsIso ? sStr : sParsed!).start;
+        }
       }
       if (endDate) {
         const eStr = String(endDate).trim();
-        const end = /^\d{4}-\d{2}-\d{2}$/.test(eStr) ? new Date(`${eStr}T23:59:59.999`) : new Date(eStr);
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(eStr) && !Number.isNaN(end.getTime())) {
-          end.setHours(23, 59, 59, 999);
+        const eIsIso = /^\d{4}-\d{2}-\d{2}$/.test(eStr);
+        const eParsed = eIsIso ? null : new Date(eStr);
+        if (eIsIso || (eParsed && !Number.isNaN(eParsed.getTime()))) {
+          dateCond.$lte = getIstDayBounds(eIsIso ? eStr : eParsed!).end;
         }
-        if (!Number.isNaN(end.getTime())) dateCond.$lte = end;
       }
       if (Object.keys(dateCond).length > 0) {
         extra.$or = [{ paidAt: dateCond }, { createdAt: dateCond }];
@@ -10339,16 +10444,19 @@ router.get('/expenses', requireSalonManager, async (req: Request, res: Response)
       const dateCond: Record<string, Date> = {};
       if (startDate) {
         const sStr = String(startDate).trim();
-        const sDate = /^\d{4}-\d{2}-\d{2}$/.test(sStr) ? new Date(`${sStr}T00:00:00`) : new Date(sStr);
-        if (!Number.isNaN(sDate.getTime())) dateCond.$gte = sDate;
+        const sIsIso = /^\d{4}-\d{2}-\d{2}$/.test(sStr);
+        const sParsed = sIsIso ? null : new Date(sStr);
+        if (sIsIso || (sParsed && !Number.isNaN(sParsed.getTime()))) {
+          dateCond.$gte = getIstDayBounds(sIsIso ? sStr : sParsed!).start;
+        }
       }
       if (endDate) {
         const eStr = String(endDate).trim();
-        const end = /^\d{4}-\d{2}-\d{2}$/.test(eStr) ? new Date(`${eStr}T23:59:59.999`) : new Date(eStr);
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(eStr) && !Number.isNaN(end.getTime())) {
-          end.setHours(23, 59, 59, 999);
+        const eIsIso = /^\d{4}-\d{2}-\d{2}$/.test(eStr);
+        const eParsed = eIsIso ? null : new Date(eStr);
+        if (eIsIso || (eParsed && !Number.isNaN(eParsed.getTime()))) {
+          dateCond.$lte = getIstDayBounds(eIsIso ? eStr : eParsed!).end;
         }
-        if (!Number.isNaN(end.getTime())) dateCond.$lte = end;
       }
       if (Object.keys(dateCond).length > 0) {
         extra.expenseDate = dateCond;
@@ -12901,8 +13009,7 @@ router.get('/forms/submissions', async (req: Request, res: Response) => {
 
     // Summary stats
     const allSubs = await SalonFormSubmission.find(baseSubFilter).lean();
-    const startOfToday = new Date();
-    startOfToday.setHours(0, 0, 0, 0);
+    const { start: startOfToday } = getIstDayBounds();
 
     const stats = {
       totalTemplates: await SalonFormTemplate.countDocuments(baseTplFilter),
@@ -12951,15 +13058,19 @@ router.post('/forms/submit', async (req: Request, res: Response) => {
     }
 
     const tenantScope = await getTenantQueryValue(tenantId);
+    const tenantIdsForTpl =
+      typeof tenantScope === 'object' && Array.isArray((tenantScope as any)?.$in)
+        ? Array.from(new Set([...(tenantScope as any).$in, 'default']))
+        : [String(tenantScope), 'default'];
     const template = mongoose.Types.ObjectId.isValid(templateId)
-      ? await SalonFormTemplate.findOne({ _id: templateId, tenantId: tenantScope })
+      ? await SalonFormTemplate.findOne({ _id: templateId, tenantId: { $in: tenantIdsForTpl } })
       : null;
     let hasAllergies = false;
     const allergyDetails: string[] = [];
 
     if (template && template.fields) {
       for (const f of template.fields) {
-        if (f.isAllergyTrigger && (answers[f.id] === true || answers[f.id] === 'Yes')) {
+        if (f.isAllergyTrigger && isDescriptiveAllergyPositive(answers[f.id])) {
           hasAllergies = true;
           allergyDetails.push(f.label);
         }

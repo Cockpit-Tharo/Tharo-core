@@ -26,6 +26,7 @@ export interface ISalonStaff extends Document {
   phone: string;
   email?: string;
   role: string;
+  roleId?: string;
   chairNumber: string;
   specialties: string[];
   commissionRate?: number | null;
@@ -144,6 +145,7 @@ const SalonStaffSchema = new Schema<ISalonStaff>(
     phone: { type: String, required: true, trim: true },
     email: { type: String, trim: true, lowercase: true },
     role: { type: String, required: true, trim: true, default: 'Stylist' },
+    roleId: { type: String, trim: true, index: true },
     chairNumber: { type: String, required: true, trim: true, default: 'Station 1' },
     specialties: [{ type: String, trim: true }],
     commissionRate: { type: Number, default: null, min: 0, max: 100 },

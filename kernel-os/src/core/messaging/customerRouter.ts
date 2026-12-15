@@ -2122,7 +2122,14 @@ router.put('/:id', async (req: Request, res: Response) => {
       customer.email = data.email || undefined;
     }
     if (data.tags !== undefined) customer.tags = data.tags;
-    if (data.chatStatus !== undefined) customer.chatStatus = data.chatStatus;
+    if (data.chatStatus !== undefined) {
+      customer.chatStatus = data.chatStatus;
+      if (data.chatStatus === 'resolved' && prevStatus !== 'resolved') {
+        customer.resolvedAt = new Date();
+      } else if (data.chatStatus !== 'resolved' && prevStatus === 'resolved') {
+        customer.resolvedAt = undefined;
+      }
+    }
     if (data.leadStage !== undefined) customer.leadStage = data.leadStage;
     if (data.chatQueue !== undefined) customer.chatQueue = data.chatQueue;
     if (data.optOut !== undefined) customer.optOut = data.optOut;
@@ -5000,9 +5007,15 @@ router.put('/:id/status', async (req: Request, res: Response) => {
       return res.status(403).json({ error: 'Access denied: conversation is outside your visibility scope.' });
     }
 
+    const statusUpdate: Record<string, any> =
+      chatStatus === 'resolved'
+        ? { $set: { chatStatus, ...(existingCustomer.chatStatus !== 'resolved' ? { resolvedAt: new Date() } : {}) } }
+        : existingCustomer.chatStatus === 'resolved'
+        ? { $set: { chatStatus }, $unset: { resolvedAt: 1 } }
+        : { $set: { chatStatus } };
     const customer = await Customer.findOneAndUpdate(
       { _id: req.params.id, tenantId, isDeleted: { $ne: true } },
-      { $set: { chatStatus } },
+      statusUpdate,
       { new: true }
     );
     if (!customer) return res.status(404).json({ error: 'Customer not found.' });

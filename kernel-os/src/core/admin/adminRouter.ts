@@ -792,8 +792,11 @@ router.get('/logs', async (req: Request, res: Response) => {
   try {
     const rawVertical = typeof req.query.vertical === 'string' ? req.query.vertical.trim().toLowerCase() : '';
     const requestedVertical = normalizeLogVerticalFilter(rawVertical);
-    const effectiveVertical: CanonicalAuditVertical | 'core' | undefined =
-      requestedVertical || (rawVertical === 'all' ? undefined : 'dental');
+    let effectiveVertical: CanonicalAuditVertical | 'core' | undefined = requestedVertical;
+    if (!effectiveVertical && rawVertical !== 'all' && req.user?.tenantId && mongoose.Types.ObjectId.isValid(req.user.tenantId)) {
+      const callerTenant = await Tenant.findById(req.user.tenantId).select('vertical').lean();
+      effectiveVertical = normalizeWorkspaceVertical((callerTenant as any)?.vertical);
+    }
     const accessVertical =
       effectiveVertical && effectiveVertical !== 'core' ? effectiveVertical : undefined;
 
@@ -837,9 +840,11 @@ router.get('/logs', async (req: Request, res: Response) => {
       const targetFilterVertical =
         effectiveVertical && (effectiveVertical !== 'core' || access.isDeveloper)
           ? effectiveVertical
-          : 'dental';
-      const verticalCondition = buildVerticalQueryCondition(targetFilterVertical);
-      if (verticalCondition) andClauses.push(verticalCondition);
+          : access.vertical;
+      if (targetFilterVertical) {
+        const verticalCondition = buildVerticalQueryCondition(targetFilterVertical);
+        if (verticalCondition) andClauses.push(verticalCondition);
+      }
     }
 
     if (scopedTenantId) {
@@ -992,8 +997,11 @@ router.get('/logs/stats', async (req: Request, res: Response) => {
   try {
     const rawVertical = typeof req.query.vertical === 'string' ? req.query.vertical.trim().toLowerCase() : '';
     const requestedVertical = normalizeLogVerticalFilter(rawVertical);
-    const effectiveVertical: CanonicalAuditVertical | 'core' | undefined =
-      requestedVertical || (rawVertical === 'all' ? undefined : 'dental');
+    let effectiveVertical: CanonicalAuditVertical | 'core' | undefined = requestedVertical;
+    if (!effectiveVertical && rawVertical !== 'all' && req.user?.tenantId && mongoose.Types.ObjectId.isValid(req.user.tenantId)) {
+      const callerTenant = await Tenant.findById(req.user.tenantId).select('vertical').lean();
+      effectiveVertical = normalizeWorkspaceVertical((callerTenant as any)?.vertical);
+    }
     const accessVertical =
       effectiveVertical && effectiveVertical !== 'core' ? effectiveVertical : undefined;
 
@@ -1016,7 +1024,7 @@ router.get('/logs/stats', async (req: Request, res: Response) => {
     const baseMatch: any = { timestamp: { $gte: past24h } };
 
     const activeVerticalForStats =
-      rawVertical === 'all' && access.isDeveloper ? undefined : (effectiveVertical || 'dental');
+      rawVertical === 'all' && access.isDeveloper ? undefined : (effectiveVertical || access.vertical);
     const verticalCond = buildVerticalQueryCondition(activeVerticalForStats);
     if (verticalCond) {
       Object.assign(baseMatch, verticalCond);

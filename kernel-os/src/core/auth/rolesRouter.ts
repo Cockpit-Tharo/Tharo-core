@@ -657,14 +657,25 @@ export async function resolveAuditAccess(
       isActive: true
     }).lean<any>();
 
-    if (salonStaff?.role) {
-      const escapedRole = salonStaff.role.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const matchedSalonRole = await WorkspaceRole.findOne({
-        tenantId,
-        vertical: 'salon',
-        isActive: true,
-        $or: [{ roleId: salonStaff.role }, { name: new RegExp(`^${escapedRole}$`, 'i') }]
-      }).lean();
+    if (salonStaff?.roleId || salonStaff?.role) {
+      let matchedSalonRole: any = null;
+      if (salonStaff.roleId) {
+        matchedSalonRole = await WorkspaceRole.findOne({
+          tenantId,
+          vertical: 'salon',
+          roleId: salonStaff.roleId,
+          isActive: true
+        }).lean();
+      }
+      if (!matchedSalonRole && salonStaff.role) {
+        const escapedRole = salonStaff.role.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        matchedSalonRole = await WorkspaceRole.findOne({
+          tenantId,
+          vertical: 'salon',
+          isActive: true,
+          $or: [{ roleId: salonStaff.role }, { name: new RegExp(`^${escapedRole}$`, 'i') }]
+        }).lean();
+      }
       if (matchedSalonRole) {
         mergeGrants(evaluateRoleGrants((matchedSalonRole as any).permissions, (matchedSalonRole as any).additionalPrivileges));
       }
@@ -834,9 +845,11 @@ async function canManageRoles(req: Request, tenantId: string, vertical: Canonica
       email: effectiveEmail,
       isActive: true
     }).lean<any>();
+    const salonCandidates = [salonStaff?.roleId, salonStaff?.role].filter((v): v is string => Boolean(v));
     if (
       salonStaff &&
-      (await hasDelegatedRolePrivilege(tenantId, 'salon', [salonStaff.role || '']))
+      salonCandidates.length > 0 &&
+      (await hasDelegatedRolePrivilege(tenantId, 'salon', salonCandidates))
     ) {
       return true;
     }
@@ -848,7 +861,13 @@ async function canManageRoles(req: Request, tenantId: string, vertical: Canonica
 // ── GET /api/roles/audit-access?vertical=... ─────────────────────────────────
 router.get('/audit-access', async (req: Request, res: Response) => {
   try {
-    const vertical = normalizeWorkspaceVertical(req.query.vertical) || 'dental';
+    let vertical =
+      normalizeWorkspaceVertical(req.query.vertical) ||
+      normalizeWorkspaceVertical(req.headers['x-active-vertical']);
+    if (!vertical && req.user?.tenantId && mongoose.Types.ObjectId.isValid(String(req.user.tenantId))) {
+      const tDoc = await Tenant.findById(req.user.tenantId).select('vertical').lean();
+      vertical = normalizeWorkspaceVertical((tDoc as any)?.vertical);
+    }
     const access = await resolveAuditAccess(req, 'view', vertical);
     return res.status(200).json(access);
   } catch (err: any) {
@@ -861,13 +880,17 @@ router.get('/', async (req: Request, res: Response) => {
   try {
     const tenantId = await resolveTenantId(req, res);
     if (!tenantId) return;
-    const vertical =
+    let vertical =
       normalizeWorkspaceVertical(req.query.vertical) ||
-      normalizeWorkspaceVertical(req.headers['x-active-vertical']) ||
-      'dental';
+      normalizeWorkspaceVertical(req.headers['x-active-vertical']);
+    if (!vertical && mongoose.Types.ObjectId.isValid(tenantId)) {
+      const tDoc = await Tenant.findById(tenantId).select('vertical').lean();
+      vertical = normalizeWorkspaceVertical((tDoc as any)?.vertical);
+    }
+    const effectiveVertical: CanonicalAuditVertical = vertical || 'salon';
 
-    const roles = await ensureRolesSeeded(tenantId, vertical);
-    return res.status(200).json({ roles, vertical });
+    const roles = await ensureRolesSeeded(tenantId, effectiveVertical);
+    return res.status(200).json({ roles, vertical: effectiveVertical });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }

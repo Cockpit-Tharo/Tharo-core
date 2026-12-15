@@ -21,6 +21,7 @@ export interface ISalonService extends Document {
   productLoadCost?: number;
   commissionRate: number; // e.g. 15 for 15%
   consumables?: ISalonServiceConsumable[];
+  onlineBookable?: boolean;
   isActive: boolean;
   bufferTimeMinutes?: number;
   createdAt: Date;
@@ -51,6 +52,7 @@ const SalonServiceSchema = new Schema<ISalonService>(
       ],
       default: [],
     },
+    onlineBookable: { type: Boolean, default: true },
     isActive: { type: Boolean, default: true, index: true },
     bufferTimeMinutes: { type: Number, default: 5 }
   },

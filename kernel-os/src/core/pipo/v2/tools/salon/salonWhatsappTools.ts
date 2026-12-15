@@ -9,6 +9,7 @@ import { isValidIndianPhoneInput, normalizeIndianPhone } from '../../formatters'
 import { isStepRef, resolveApprovedMetaTemplate } from '../../entityResolver';
 import { resolveSalonClient } from '../../salonEntityResolver';
 import SalonClient from '../../../../../models/salon/SalonClient';
+import { syncCustomerToSalonClient } from '../../../../salon/salonCustomerSyncService';
 
 export const salonWhatsappTools: BrokerToolDefinition[] = [
   {
@@ -180,7 +181,7 @@ export const salonWhatsappTools: BrokerToolDefinition[] = [
 
       if (!phone && lookupClientId) {
         const sc = (await SalonClient.findOne(
-          await buildSalonFilter(ctx.tenantId, { extra: { _id: lookupClientId } })
+          await buildSalonFilter(ctx.tenantId, { branchId: ctx.branchId, extra: { _id: lookupClientId } })
         ).lean()) as any;
         if (sc) {
           phone = normalizeIndianPhone(sc.phone);
@@ -196,9 +197,28 @@ export const salonWhatsappTools: BrokerToolDefinition[] = [
           phone,
           name,
           chatStatus: 'open',
-          tags: ['#salon-client']
+          tags: ['Salon Client'],
+          customFields: { vertical: 'salon' }
         });
+      } else {
+        const existingTags = Array.isArray(customer.tags) ? customer.tags : [];
+        let dirty = false;
+        if (!existingTags.includes('Salon Client')) {
+          customer.tags = Array.from(new Set([...existingTags, 'Salon Client']));
+          dirty = true;
+        }
+        const currVert = customer.customFields?.get?.('vertical') ?? (customer.customFields as any)?.vertical;
+        if (!currVert) {
+          if (customer.customFields && typeof customer.customFields.set === 'function') {
+            customer.customFields.set('vertical', 'salon');
+          } else {
+            (customer as any).customFields = { ...(customer.customFields || {}), vertical: 'salon' };
+          }
+          dirty = true;
+        }
+        if (dirty) await customer.save().catch(() => {});
       }
+      await syncCustomerToSalonClient(customer, { branchId: ctx.branchId }).catch(() => null);
 
       await sendWhatsAppSmartMessage({
         tenantId: effectiveTenantId,

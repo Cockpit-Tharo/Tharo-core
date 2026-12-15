@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import mongoose from 'mongoose';
 import { Request, Response } from 'express';
 import ScheduledMessage, { IScheduledMessage } from './ScheduledMessage';
+import MetaTemplate from '../templates/MetaTemplate';
 import { sendWhatsAppSmartMessage } from '../messaging/smartInterceptor';
 import Customer from '../messaging/Customer';
 import Message from '../messaging/Message';
@@ -1393,6 +1394,8 @@ export async function runSalonSweeps(tenantId?: string): Promise<SalonSweepSumma
     .limit(200)
     .lean();
 
+  const bdayTenantPolicyCache = new Map<string, any>();
+
   for (const client of bdayClients as any[]) {
     const tid = String(client.tenantId || '');
     if (!mongoose.Types.ObjectId.isValid(tid)) continue;
@@ -1404,11 +1407,38 @@ export async function runSalonSweeps(tenantId?: string): Promise<SalonSweepSumma
       const cust = await syncSalonClientToCustomer(client, { branchId: client.branchId || 'main', skipBroadcast: true });
       if (!cust || cust.optOut) continue;
 
+      if (!bdayTenantPolicyCache.has(tid)) {
+        const tDoc: any = await Tenant.findById(tid).select('settings.salonPolicy').lean().catch(() => null);
+        bdayTenantPolicyCache.set(tid, tDoc?.settings?.salonPolicy || {});
+      }
+      const salonPolicy = bdayTenantPolicyCache.get(tid) || {};
+      const mappedBdayTpl = typeof salonPolicy?.notificationTemplateMap?.birthday === 'string'
+        ? salonPolicy.notificationTemplateMap.birthday.trim()
+        : '';
+      const tplCandidates = Array.from(new Set([mappedBdayTpl, 'salon_birthday_wish'].filter(Boolean)));
+      const tidObj = new mongoose.Types.ObjectId(tid);
+
+      const approvedBdayTemplates = await MetaTemplate.find({
+        tenantId: tidObj,
+        name: { $in: tplCandidates },
+        status: 'APPROVED',
+      })
+        .select('name language')
+        .lean();
+      const resolvedBdayTpl =
+        (mappedBdayTpl ? approvedBdayTemplates.find((t: any) => t.name === mappedBdayTpl) : undefined) ||
+        approvedBdayTemplates.find((t: any) => t.name === 'salon_birthday_wish') ||
+        approvedBdayTemplates[0] ||
+        null;
+
       const existingBdayMsg = await ScheduledMessage.findOne({
-        tenantId: new mongoose.Types.ObjectId(tid),
+        tenantId: tidObj,
         customerId: cust._id,
-        'payload.templateName': 'salon_birthday_wish',
         createdAt: { $gte: startOfDay },
+        $or: [
+          { 'payload.templateName': { $in: tplCandidates } },
+          { 'payload.customEventKey': 'salon_client_birthday' },
+        ],
       }).lean();
       if (existingBdayMsg) continue;
 
@@ -1420,8 +1450,25 @@ export async function runSalonSweeps(tenantId?: string): Promise<SalonSweepSumma
         branchId: client.branchId || 'main',
       }).catch(() => {});
 
+      const in24hWindow = Boolean(
+        cust.lastMessageReceivedAt && now.getTime() - new Date(cust.lastMessageReceivedAt).getTime() < 24 * 3600 * 1000
+      );
+      if (!resolvedBdayTpl && !in24hWindow) {
+        const targetTplLabel = mappedBdayTpl || 'salon_birthday_wish';
+        console.warn(
+          `[Salon Sweep] Skipped birthday wish for ${client.name} (${cust.phone}) in tenant ${tid}: no APPROVED template (${targetTplLabel}) and 24h customer window closed.`
+        );
+        systemLogService.logInfo(
+          'SALON',
+          'SALON_BIRTHDAY_WISH_SKIPPED',
+          `Skipped birthday wish for ${client.name}: no APPROVED template (${targetTplLabel}) and outside 24h window.`,
+          { tenantId: tid, vertical: 'salon' }
+        );
+        continue;
+      }
+
       await ScheduledMessage.create({
-        tenantId: new mongoose.Types.ObjectId(tid),
+        tenantId: tidObj,
         customerId: cust._id,
         recipientPhone: cust.phone,
         jobType: 'drip_nurture',
@@ -1429,10 +1476,15 @@ export async function runSalonSweeps(tenantId?: string): Promise<SalonSweepSumma
         scheduledAt: now,
         status: 'pending',
         payload: {
-          templateName: 'salon_birthday_wish',
-          templateLanguage: 'en',
+          ...(resolvedBdayTpl
+            ? {
+                templateName: resolvedBdayTpl.name,
+                templateLanguage: resolvedBdayTpl.language || 'en',
+                components: [client.name],
+              }
+            : {}),
+          customEventKey: 'salon_client_birthday',
           customText: `Happy Birthday ${client.name}! Wishing you a wonderful year ahead. Enjoy a complimentary birthday treat on your next visit with us.`,
-          components: [client.name],
         },
       });
       summary.birthdaysTriggered += 1;

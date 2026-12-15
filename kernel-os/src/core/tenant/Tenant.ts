@@ -641,9 +641,10 @@ const TenantSchema = new Schema<ITenant>({
     ],
     defaultSlotDurationMinutes: { type: Number, default: 30 },
     defaultCapacityCount: { type: Number, default: 3 },
-    twoFactorEnabled: { type: Boolean, default: true },
+    twoFactorEnabled: { type: Boolean, default: false },
     supportAccessAllowed: { type: Boolean, default: false },
     campaignRequireApproval: { type: Boolean, default: false },
+    salonPolicy: { type: Schema.Types.Mixed, default: {} },
     businessHours: {
       start: { type: String, default: '09:00' },
       end: { type: String, default: '20:00' },

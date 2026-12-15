@@ -2125,7 +2125,7 @@ app.get('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
         humanTakeoverMuteMinutes: tenant.settings?.humanTakeoverMuteMinutes ?? 45,
         afterHoursAutoReplyEnabled: Boolean(tenant.settings?.afterHoursAutoReplyEnabled),
         afterHoursMessage: tenant.settings?.afterHoursMessage || '',
-        twoFactorEnabled: tenant.settings?.twoFactorEnabled ?? true,
+        twoFactorEnabled: Boolean(tenant.settings?.twoFactorEnabled),
         supportAccessAllowed: Boolean(tenant.settings?.supportAccessAllowed),
         campaignRequireApproval: Boolean(tenant.settings?.campaignRequireApproval),
         weeklyOffDays: effectiveWeeklyOffDays,
@@ -3684,12 +3684,10 @@ app.get('/r/:shortCode', publicEndpointLimiter, async (req, res) => {
   try {
     const code = String(req.params.shortCode || '').trim();
     if (!code) return res.status(404).json({ error: 'Short link not found.' });
-    const now = new Date();
-    const link: any = await ShortLink.findOneAndUpdate(
-      { shortCode: code },
-      { $inc: { clickCount: 1 }, $push: { clickedAtList: now }, $set: { lastClickedAt: now } },
-      { new: true }
-    ).setOptions({ controlPlaneBypass: true } as any);
+
+    const link: any = await ShortLink.findOne({ shortCode: code })
+      .setOptions({ controlPlaneBypass: true } as any)
+      .lean();
     let isSafeTarget = false;
     if (link && isSafeExternalWebhookUrl(link.targetUrl)) {
       try {
@@ -3703,25 +3701,40 @@ app.get('/r/:shortCode', publicEndpointLimiter, async (req, res) => {
       return res.status(404).json({ error: 'Short link not found or unsafe target.' });
     }
 
-    if (link.campaignId) {
-      const campUpdate: Record<string, any> = { $inc: { buttonClickCount: 1 } };
-      if (link.customerId) {
-        campUpdate.$addToSet = { buttonClickedCustomerIds: link.customerId.toString() };
+    const ua = String(req.headers['user-agent'] || '');
+    const isBotOrPreview =
+      req.method === 'HEAD' ||
+      /WhatsApp\/|facebookexternalhit|Slackbot|Twitterbot|Discordbot|\bbot\b|\bcrawler\b/i.test(ua);
+
+    if (!isBotOrPreview) {
+      const now = new Date();
+      await ShortLink.updateOne(
+        { _id: link._id },
+        { $inc: { clickCount: 1 }, $push: { clickedAtList: now }, $set: { lastClickedAt: now } }
+      )
+        .setOptions({ controlPlaneBypass: true } as any)
+        .catch(() => {});
+
+      if (link.campaignId) {
+        const campUpdate: Record<string, any> = { $inc: { buttonClickCount: 1 } };
+        if (link.customerId) {
+          campUpdate.$addToSet = { buttonClickedCustomerIds: link.customerId.toString() };
+        }
+        await BroadcastCampaign.updateOne(
+          { _id: link.campaignId, ...(link.tenantId ? { tenantId: link.tenantId } : {}) },
+          campUpdate,
+          ...(link.tenantId ? [] : [{ controlPlaneBypass: true } as any])
+        ).catch(() => {});
+        await ScheduledMessage.updateMany(
+          {
+            ...(link.tenantId ? { tenantId: link.tenantId } : {}),
+            campaignId: link.campaignId,
+            ...(link.customerId ? { customerId: link.customerId } : {}),
+          },
+          { $set: { clickedAt: now, clickedButtonText: `ShortLink:${code}` } },
+          ...(link.tenantId ? [] : [{ controlPlaneBypass: true } as any])
+        ).catch(() => {});
       }
-      await BroadcastCampaign.updateOne(
-        { _id: link.campaignId, ...(link.tenantId ? { tenantId: link.tenantId } : {}) },
-        campUpdate,
-        ...(link.tenantId ? [] : [{ controlPlaneBypass: true } as any])
-      ).catch(() => {});
-      await ScheduledMessage.updateMany(
-        {
-          ...(link.tenantId ? { tenantId: link.tenantId } : {}),
-          campaignId: link.campaignId,
-          ...(link.customerId ? { customerId: link.customerId } : {}),
-        },
-        { $set: { clickedAt: now, clickedButtonText: `ShortLink:${code}` } },
-        ...(link.tenantId ? [] : [{ controlPlaneBypass: true } as any])
-      ).catch(() => {});
     }
 
     return res.redirect(302, link.targetUrl);
