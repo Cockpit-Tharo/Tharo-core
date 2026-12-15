@@ -1642,7 +1642,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
       {/* 2-Panel POS Layout: Left 62% Catalog, Right 38% Cart / Billing */}
       <div
         data-salon-fold-split="true"
-        className="grid grid-cols-1 lg:grid-cols-12 lg:grid-rows-[minmax(0,1fr)] gap-4 items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible overscroll-contain scrollbar-none"
+        className="grid grid-cols-1 lg:grid-cols-12 lg:grid-rows-[minmax(0,1fr)] gap-3 xl:gap-4 items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible overscroll-contain scrollbar-none"
       >
         {/* ── LEFT PANEL: CATALOG SELECTOR (7 Cols) ────────────────────────────────── */}
         <div className={`${mobilePosTab === 'catalog' ? 'flex flex-col' : 'hidden'} lg:flex lg:flex-col [@media(horizontal-viewport-segments:2)]:flex [@media(horizontal-viewport-segments:2)]:flex-col [@media(horizontal-viewport-segments:2)]:col-span-1 lg:h-full lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible lg:col-span-7 gap-3 @container min-w-0`}>
@@ -1905,7 +1905,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                           }}
                         />
                       </th>
-                      <th className="py-2.5 pl-2 pr-3 @[700px]:px-3.5 text-center align-middle whitespace-nowrap w-[116px]">Cart</th>
+                      <th className="py-2.5 pl-2 pr-3 @[700px]:px-3.5 text-center align-middle whitespace-nowrap w-[100px] @[700px]:w-[116px]">Cart</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-white/[0.06]">
@@ -2608,9 +2608,9 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                 cartItems.map(item => (
                   <div
                     key={item.id}
-                    className="p-2.5 rounded-xl bg-slate-50/70 dark:bg-[#181920]/70 border border-slate-200/60 dark:border-white/[0.09] flex flex-wrap sm:flex-nowrap items-start justify-between gap-2"
+                    className="p-2.5 rounded-xl bg-slate-50/70 dark:bg-[#181920]/70 border border-slate-200/60 dark:border-white/[0.09] flex flex-wrap @[420px]:flex-nowrap items-start justify-between gap-2"
                   >
-                    <div className="min-w-0 flex-1 basis-[180px]">
+                    <div className="min-w-0 flex-1 basis-[160px]">
                       <div className="flex items-center gap-1.5">
                         {item.itemType === 'package' ? (
                           <Gift className="w-3 h-3 text-amber-600 shrink-0" />

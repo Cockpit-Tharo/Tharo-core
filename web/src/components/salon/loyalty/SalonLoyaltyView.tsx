@@ -3412,7 +3412,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
         isOpen={isLoyaltyInspectorOpen}
         panelKey={loyaltyPanelKey}
         onClose={closeAllLoyaltyInspectors}
-        surface={loyaltyPanelKey?.startsWith('loyalty-template-detail-') ? 'slate' : 'glass'}
+        surface="slate"
         size={
           isCreateTemplateModalOpen ||
           isCouponModalOpen ||

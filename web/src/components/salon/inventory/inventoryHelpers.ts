@@ -517,7 +517,7 @@ export function computeCartTaxBreakdown(params: {
       item.gstRate !== undefined && Number.isFinite(Number(item.gstRate))
         ? Math.max(0, Number(item.gstRate))
         : defaultGstRate;
-    const inclusive = item.itemType === 'product' ? Boolean(item.taxInclusive) : false;
+    const inclusive = Boolean(item.taxInclusive);
     const brk = extractTaxBreakdown(afterDiscount, rate, inclusive);
     taxableSum += brk.netExTax;
     gstSum += brk.gstAmount;

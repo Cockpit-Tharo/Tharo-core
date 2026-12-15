@@ -1896,6 +1896,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
               showKpiWidgets={showKpiWidgets}
               onNavigateToSchedule={() => onSubTabChange?.('schedule')}
               onNavigateToChats={onNavigateToChats}
+              onNavigateToInventory={() => onSubTabChange?.('inventory')}
             />
           )}
 

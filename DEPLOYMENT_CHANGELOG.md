@@ -17,6 +17,24 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ## Release: v3.11.0-dev (15 December 2026)
 
+### Pass 3 Wave 3 (C4) — Salon OS Frontend Polish: Service Tax/Recipe Wiring, Tablet POS/Inspector & Loyalty Drawer Parity (`web/`)
+* **Author / Contributor**: Ronak Rathod
+* **Date**: 16 December 2026
+* **Feature / Modification**:
+  1. **Service GST, HSN/SAC, Online Self-Book & Recipe Wiring (`SalonServicesView.tsx`, `SalonHubView.tsx`, `salon.ts`, `inventoryHelpers.ts`, `SalonStaffDossierPanel.tsx`, BUG-93):**
+     * Added `onlineBookable` and `consumables` types to `SalonService` in `web/src/types/salon.ts`.
+     * Added `gstRate` (`0 | 5 | 12 | 18 | 28`), `taxInclusive` switch, `hsnSac`, `onlineBookable` switch, and mapped service recipe summary with `onNavigateToInventory` link into `serviceFormBlocks`, persisted all fields in `handleSaveService`, and rendered `Online Self-Book`, `GST & HSN/SAC`, and `Service Recipe` rows in the Service Detail drawer.
+     * Updated `computeCartTaxBreakdown` in `inventoryHelpers.ts` to respect `Boolean(item.taxInclusive)` across all cart item types (services, packages, and products).
+     * Replaced the hardcoded `"Basic Wage (50%)"` label in `SalonStaffDossierPanel.tsx` with dynamic computation (`Math.round((basicWage / salBase) * 100)%`).
+  2. **Tablet POS & Split Inspector Harmony (`SalonPOSView.tsx`, `SalonSplitInspector.tsx`, BUG-95):**
+     * Tightened split-grid spacing (`lg:gap-3 xl:gap-4`), responsive catalog `Cart` column width (`w-[100px] @[700px]:w-[116px]`), and `flex-wrap @[420px]:flex-nowrap` with `basis-[160px]` on cart item rows so `820px–1023px` tablet viewports wrap cleanly without clipping.
+     * Adjusted `SALON_INSPECTOR_SIZE_MAP` max-widths (`max-w-[32vw]`, `max-w-[34vw]`, `max-w-[36vw]`) alongside `< 1024px` sheet mode (`lg:hidden`).
+  3. **Loyalty Drawer Surface Standardization (`SalonLoyaltyView.tsx`, BUG-96b):**
+     * Standardized `SalonSplitInspector` onto `surface="slate"` across Loyalty View and Add/Edit drawers (paired with recessed `bg-white/82` inputs).
+  4. **Verification:** Passed `npx next typegen`, `npx tsc --noEmit`, `npx eslint src/components/salon/services src/components/salon/inventory src/components/salon/staff src/components/salon/pos src/components/salon/shared src/components/salon/loyalty --quiet`, and `npm run build` inside `web/` with `0` errors.
+* **Why Added / Business Necessity**: Aligns frontend service tax/recipe configuration, cart tax math, and staff wage display with backend POS/payroll calculations, prevents tablet-width POS clipping, and enforces consistent Tahoe `slate` drawer surfaces.
+* **Decision Rationale & Architecture**: Scoped strictly to `web/` on `fix/wave3-c4-polish-frontend` while preserving existing Tahoe Liquid Glass aesthetics and desktop layouts.
+
 ### Pass 3 Wave 3 (C3-A) — 7-Group Salon Governance, Real TOTP 2FA, Bulk Unmask Alert & BUG-97 Backend (`kernel-os/`)
 * **Author / Contributor**: Himank Lalani
 * **Date**: 15 December 2026

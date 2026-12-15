@@ -20,9 +20,9 @@ export const SALON_INSPECTOR_SPRING = {
 export type SalonInspectorSize = 'compact' | 'standard' | 'wide';
 
 const SALON_INSPECTOR_SIZE_MAP: Record<SalonInspectorSize, string> = {
-  compact: 'w-[288px] xl:w-[310px] max-w-[33vw]',
-  standard: 'w-[312px] xl:w-[344px] max-w-[35vw]',
-  wide: 'w-[336px] xl:w-[372px] max-w-[37vw]',
+  compact: 'w-[288px] xl:w-[310px] max-w-[32vw]',
+  standard: 'w-[312px] xl:w-[344px] max-w-[34vw]',
+  wide: 'w-[336px] xl:w-[372px] max-w-[36vw]',
 };
 
 export type SalonInspectorSurface = 'default' | 'slate' | 'glass';

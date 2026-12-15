@@ -28,6 +28,14 @@ export interface SalonService {
   taxInclusive?: boolean;
   hsnSac?: string;
   sacCode?: string;
+  onlineBookable?: boolean;
+  consumables?: Array<{
+    productId: string;
+    productName: string;
+    sku: string;
+    qtyPerService: number;
+    unit: string;
+  }>;
   isActive: boolean;
   bufferTimeMinutes?: number;
   createdAt?: string;
