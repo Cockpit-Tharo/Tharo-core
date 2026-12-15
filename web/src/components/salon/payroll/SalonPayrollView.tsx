@@ -188,6 +188,10 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
   // Right Inspector State
   const [selectedRecord, setSelectedRecord] = useState<SalonPayrollRecord | null>(null);
   const [inspectorTab, setInspectorTab] = useState<'payslip' | 'disburse'>('payslip');
+  const [attributedPageState, setAttributedPageState] = useState<{ recordId: string; page: number }>({
+    recordId: '',
+    page: 1,
+  });
   const [disburseError, setDisburseError] = useState<string | null>(null);
   const [adjustForm, setAdjustForm] = useState({
     bonus: 0,
@@ -788,6 +792,18 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
     () => selectedRecord?.attributedItems || [],
     [selectedRecord]
   );
+  const ATTRIBUTED_PAGE_SIZE = 25;
+  const attributedTotalCount = selectedRecord?.attributedItemsTotalCount || attributedLines.length;
+  const totalAttributedPages = Math.max(1, Math.ceil(attributedLines.length / ATTRIBUTED_PAGE_SIZE));
+  const rawAttributedPage =
+    selectedRecord && attributedPageState.recordId === selectedRecord._id
+      ? attributedPageState.page
+      : 1;
+  const safeAttributedPage = Math.min(Math.max(1, rawAttributedPage), totalAttributedPages);
+  const pagedAttributedLines = useMemo(() => {
+    const start = (safeAttributedPage - 1) * ATTRIBUTED_PAGE_SIZE;
+    return attributedLines.slice(start, start + ATTRIBUTED_PAGE_SIZE);
+  }, [attributedLines, safeAttributedPage]);
 
   const disburseFormBlocks = useMemo<SalonPagedFormBlock[]>(() => {
     if (!selectedRecord) return [];
@@ -2072,36 +2088,77 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                       </SalonInspectorOverviewCard>
 
                       <div className="rounded-2xl bg-white/80 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10 px-3.5 py-2.5 space-y-1.5">
-                        <div className="text-[11.5px] font-semibold text-slate-500 dark:text-zinc-400 pb-1.5 border-b border-slate-200/70 dark:border-white/10 flex items-center justify-between">
+                        <div className="text-[11.5px] font-semibold text-slate-500 dark:text-zinc-400 pb-1.5 border-b border-slate-200/70 dark:border-white/10 flex items-center justify-between gap-2">
                           <span>Attributed Service &amp; Retail Lines</span>
-                          <span className="tabular-nums">{attributedLines.length} items</span>
+                          <span className="tabular-nums">
+                            {attributedTotalCount} {attributedTotalCount === 1 ? 'item' : 'items'}
+                          </span>
                         </div>
                         {attributedLines.length > 0 ? (
-                          <div className="max-h-36 overflow-y-auto overscroll-contain scrollbar-none space-y-1 text-xs tabular-nums">
-                            {attributedLines.map((it, idx) => (
-                              <div
-                                key={`${it.invoiceId}-${idx}`}
-                                className="flex items-center justify-between gap-2 py-1 border-b border-slate-200/50 dark:border-white/[0.06] last:border-b-0"
-                              >
-                                <div className="min-w-0">
-                                  <div className="font-semibold text-slate-800 dark:text-slate-200 whitespace-normal break-words">
-                                    {it.itemName}
+                          <>
+                            <div className="max-h-36 overflow-y-auto overscroll-contain scrollbar-none space-y-1 text-xs tabular-nums">
+                              {pagedAttributedLines.map((it, idx) => (
+                                <div
+                                  key={`${it.invoiceId}-${safeAttributedPage}-${idx}`}
+                                  className="flex items-center justify-between gap-2 py-1 border-b border-slate-200/50 dark:border-white/[0.06] last:border-b-0"
+                                >
+                                  <div className="min-w-0">
+                                    <div className="font-semibold text-slate-800 dark:text-slate-200 whitespace-normal break-words">
+                                      {it.itemName}
+                                    </div>
+                                    <div className="text-[11px] text-slate-500 dark:text-zinc-400">
+                                      {it.invoiceId} | {it.itemType === 'product' ? 'Retail' : 'Service'} ({it.rate}%)
+                                    </div>
                                   </div>
-                                  <div className="text-[11px] text-slate-500 dark:text-zinc-400">
-                                    {it.invoiceId} | {it.itemType === 'product' ? 'Retail' : 'Service'} ({it.rate}%)
+                                  <div className="text-right shrink-0">
+                                    <div className="font-bold text-teal-700 dark:text-teal-400">
+                                      +₹{it.commission.toLocaleString('en-IN')}
+                                    </div>
+                                    <div className="text-[11px] text-slate-500 dark:text-zinc-400">
+                                      on ₹{it.amount.toLocaleString('en-IN')}
+                                    </div>
                                   </div>
                                 </div>
-                                <div className="text-right shrink-0">
-                                  <div className="font-bold text-teal-700 dark:text-teal-400">
-                                    +₹{it.commission.toLocaleString('en-IN')}
-                                  </div>
-                                  <div className="text-[11px] text-slate-500 dark:text-zinc-400">
-                                    on ₹{it.amount.toLocaleString('en-IN')}
-                                  </div>
+                              ))}
+                            </div>
+                            {totalAttributedPages > 1 && selectedRecord && (
+                              <div className="pt-1.5 border-t border-slate-200/70 dark:border-white/10 flex items-center justify-between gap-2 text-[11px] tabular-nums">
+                                <span className="text-slate-500 dark:text-zinc-400">
+                                  Page {safeAttributedPage} of {totalAttributedPages}
+                                </span>
+                                <div className="flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    disabled={safeAttributedPage <= 1}
+                                    onClick={() =>
+                                      setAttributedPageState({
+                                        recordId: selectedRecord._id,
+                                        page: Math.max(1, safeAttributedPage - 1),
+                                      })
+                                    }
+                                    className="tahoe-touch-target px-2 py-1 rounded-lg border border-slate-200/80 dark:border-white/10 bg-white/80 dark:bg-white/[0.06] text-slate-700 dark:text-zinc-200 font-semibold inline-flex items-center gap-0.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                                  >
+                                    <ChevronLeft className="w-3 h-3" />
+                                    <span>Previous</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={safeAttributedPage >= totalAttributedPages}
+                                    onClick={() =>
+                                      setAttributedPageState({
+                                        recordId: selectedRecord._id,
+                                        page: Math.min(totalAttributedPages, safeAttributedPage + 1),
+                                      })
+                                    }
+                                    className="tahoe-touch-target px-2 py-1 rounded-lg border border-slate-200/80 dark:border-white/10 bg-white/80 dark:bg-white/[0.06] text-slate-700 dark:text-zinc-200 font-semibold inline-flex items-center gap-0.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                                  >
+                                    <span>Next</span>
+                                    <ChevronRight className="w-3 h-3" />
+                                  </button>
                                 </div>
                               </div>
-                            ))}
-                          </div>
+                            )}
+                          </>
                         ) : (
                           <p className="text-xs text-slate-500 dark:text-zinc-400 py-1">
                             No completed POS lines or treatments attributed yet this month.

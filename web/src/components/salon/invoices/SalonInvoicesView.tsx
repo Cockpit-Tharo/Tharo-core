@@ -221,7 +221,11 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
   } | null>(null);
   const [isVoidingInvoice, setIsVoidingInvoice] = useState<boolean>(false);
   const [updatingStatusInvoiceId, setUpdatingStatusInvoiceId] = useState<string | null>(null);
-  const [markPaidMethod, setMarkPaidMethod] = useState<'upi' | 'cash' | 'card' | 'wallet'>('upi');
+  const [markPaidMethod, setMarkPaidMethod] = useState<'upi' | 'cash' | 'card' | 'wallet' | 'split'>('upi');
+  const [markPaidSplitCash, setMarkPaidSplitCash] = useState<number>(0);
+  const [markPaidSplitUpi, setMarkPaidSplitUpi] = useState<number>(0);
+  const [markPaidSplitCard, setMarkPaidSplitCard] = useState<number>(0);
+  const [markPaidSplitWallet, setMarkPaidSplitWallet] = useState<number>(0);
   const [isNewBillOpen, setIsNewBillOpen] = useState<boolean>(false);
   const [isSendingWhatsApp, setIsSendingWhatsApp] = useState<boolean>(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -250,6 +254,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
   const [selectedServiceToAdd, setSelectedServiceToAdd] = useState<string>('');
   const [billPaymentMethod, setBillPaymentMethod] = useState<'upi' | 'cash' | 'card' | 'wallet' | 'split' | 'online_link'>('upi');
   const [billStatusMode, setBillStatusMode] = useState<'paid' | 'pending'>('paid');
+  const [billDiscountType, setBillDiscountType] = useState<'fixed' | 'percentage'>('fixed');
   const [billDiscountValue, setBillDiscountValue] = useState<number>(0);
   const [billCouponInput, setBillCouponInput] = useState<string>('');
   const [billAppliedCoupon, setBillAppliedCoupon] = useState<{
@@ -261,7 +266,9 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
   const [billCouponError, setBillCouponError] = useState<string | null>(null);
   const [isValidatingBillCoupon, setIsValidatingBillCoupon] = useState<boolean>(false);
   const [billSplitCash, setBillSplitCash] = useState<number>(0);
-  const [billSplitOnline, setBillSplitOnline] = useState<number>(0);
+  const [billSplitUpi, setBillSplitUpi] = useState<number>(0);
+  const [billSplitCard, setBillSplitCard] = useState<number>(0);
+  const [billSplitWallet, setBillSplitWallet] = useState<number>(0);
   const [billApplyGST, setBillApplyGST] = useState<boolean>(true);
   const [billNotes, setBillNotes] = useState<string>('');
   const [billFormError, setBillFormError] = useState<string | null>(null);
@@ -578,13 +585,57 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
     }
   };
 
-  // Status Update (Refund / Void / Mark Paid) with per-row busy lock
+  // Status Update (Refund / Void / Mark Paid) with per-row busy lock & split validation
   const handleUpdateStatus = async (
     invoiceId: string,
     newStatus: string,
-    paymentModeOverride?: 'upi' | 'cash' | 'card' | 'wallet'
+    paymentModeOverride?: 'upi' | 'cash' | 'card' | 'wallet' | 'split',
+    splitDetailsOverride?: { cash: number; upi: number; card: number; wallet: number }
   ) => {
     if (updatingStatusInvoiceId === invoiceId) return;
+    const targetInvoice =
+      activeInvoice && activeInvoice._id === invoiceId
+        ? activeInvoice
+        : invoices.find(i => i._id === invoiceId) || null;
+    if (newStatus === 'paid' && paymentModeOverride === 'split') {
+      const splitTotal =
+        Number(splitDetailsOverride?.cash || 0) +
+        Number(splitDetailsOverride?.upi || 0) +
+        Number(splitDetailsOverride?.card || 0) +
+        Number(splitDetailsOverride?.wallet || 0);
+      const expectedTotal = Number(targetInvoice?.totalAmount || 0);
+      if (!splitDetailsOverride || Math.abs(splitTotal - expectedTotal) > 1) {
+        showToast(
+          `Split amounts (₹${splitTotal.toLocaleString('en-IN')}) must match invoice total ₹${expectedTotal.toLocaleString('en-IN')}.`,
+          true
+        );
+        return;
+      }
+    }
+    if (
+      newStatus === 'paid' &&
+      (paymentModeOverride === 'wallet' ||
+        (paymentModeOverride === 'split' && Number(splitDetailsOverride?.wallet || 0) > 0))
+    ) {
+      const matchedClient = targetInvoice
+        ? crmClients.find(
+            c =>
+              (targetInvoice.clientId && c._id === targetInvoice.clientId) ||
+              (targetInvoice.clientPhone && c.phone === targetInvoice.clientPhone)
+          )
+        : undefined;
+      const requestedWallet =
+        paymentModeOverride === 'wallet'
+          ? Number(targetInvoice?.totalAmount || 0)
+          : Number(splitDetailsOverride?.wallet || 0);
+      if (matchedClient && requestedWallet > Number(matchedClient.walletBalance ?? 0) + 0.01) {
+        showToast(
+          `Insufficient client wallet balance (₹${Number(matchedClient.walletBalance ?? 0).toLocaleString('en-IN')} available).`,
+          true
+        );
+        return;
+      }
+    }
     setUpdatingStatusInvoiceId(invoiceId);
     try {
       const res = await apiClient<{ success: boolean; invoice: SalonInvoice }>(
@@ -594,6 +645,9 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
           body: JSON.stringify({
             status: newStatus,
             ...(paymentModeOverride ? { paymentMethod: paymentModeOverride } : {}),
+            ...(paymentModeOverride === 'split' && splitDetailsOverride
+              ? { splitDetails: splitDetailsOverride }
+              : {}),
             notes: paymentModeOverride
               ? `Settled via ${paymentModeOverride.toUpperCase()}`
               : `Status manually updated to ${newStatus}`,
@@ -917,10 +971,15 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
       ) {
         disc = Math.min(disc, billAppliedCoupon.maxDiscountAmount);
       }
-      return Math.min(disc, billSubtotal);
+      return Math.min(Math.round(disc * 100) / 100, billSubtotal);
     }
-    return Math.min(billDiscountValue || 0, billSubtotal);
-  }, [billAppliedCoupon, billDiscountValue, billSubtotal]);
+    if ((billDiscountValue || 0) <= 0) return 0;
+    const rawDisc =
+      billDiscountType === 'percentage'
+        ? (billSubtotal * Math.min(100, billDiscountValue)) / 100
+        : billDiscountValue;
+    return Math.min(Math.round(rawDisc * 100) / 100, billSubtotal);
+  }, [billAppliedCoupon, billDiscountType, billDiscountValue, billSubtotal]);
 
   const billTax = useMemo(
     () =>
@@ -935,6 +994,25 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
   const billCGST = billTax.cgstAmount;
   const billSGST = billTax.sgstAmount;
   const billTotalAmount = billTax.totalAmount;
+  const isBillInterstate = useMemo(() => {
+    const branchState = branchMeta.gstin?.trim().slice(0, 2) || '';
+    const clientState = billClientGstin.trim().slice(0, 2);
+    return Boolean(
+      /^\d{2}$/.test(branchState) &&
+      /^\d{2}$/.test(clientState) &&
+      branchState !== clientState
+    );
+  }, [branchMeta.gstin, billClientGstin]);
+  const hasMixedBillGstSlabs = useMemo(() => {
+    const rates = new Set(
+      billItems.map((bi) =>
+        bi.gstRate !== undefined && Number.isFinite(Number(bi.gstRate))
+          ? Math.max(0, Number(bi.gstRate))
+          : 18
+      )
+    );
+    return rates.size > 1;
+  }, [billItems]);
 
   const billSplitResetKey = `${billPaymentMethod}|${billTotalAmount}`;
   const lastBillSplitResetKeyRef = useRef('');
@@ -948,10 +1026,32 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
     const timer = setTimeout(() => {
       const half = Math.round((billTotalAmount / 2) * 100) / 100;
       setBillSplitCash(half);
-      setBillSplitOnline(Math.max(0, Math.round((billTotalAmount - half) * 100) / 100));
+      setBillSplitUpi(Math.max(0, Math.round((billTotalAmount - half) * 100) / 100));
+      setBillSplitCard(0);
+      setBillSplitWallet(0);
     }, 0);
     return () => clearTimeout(timer);
   }, [billPaymentMethod, billTotalAmount, billSplitResetKey]);
+
+  const markPaidSplitResetKey = `${activeInvoice?._id || ''}|${activeInvoice?.totalAmount || 0}|${markPaidMethod}`;
+  const lastMarkPaidSplitKeyRef = useRef('');
+  useEffect(() => {
+    if (markPaidMethod !== 'split' || !activeInvoice) {
+      lastMarkPaidSplitKeyRef.current = '';
+      return;
+    }
+    if (lastMarkPaidSplitKeyRef.current === markPaidSplitResetKey) return;
+    lastMarkPaidSplitKeyRef.current = markPaidSplitResetKey;
+    const total = Number(activeInvoice.totalAmount || 0);
+    const timer = setTimeout(() => {
+      const half = Math.round((total / 2) * 100) / 100;
+      setMarkPaidSplitCash(half);
+      setMarkPaidSplitUpi(Math.max(0, Math.round((total - half) * 100) / 100));
+      setMarkPaidSplitCard(0);
+      setMarkPaidSplitWallet(0);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [markPaidMethod, activeInvoice, markPaidSplitResetKey]);
 
   const handleApplyBillCoupon = async () => {
     const code = billCouponInput.trim().toUpperCase();
@@ -1020,9 +1120,41 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
       return;
     }
 
+    const isOnlinePending = billStatusMode === 'pending';
+    if (!isOnlinePending && billPaymentMethod === 'split') {
+      const splitSum = billSplitCash + billSplitUpi + billSplitCard + billSplitWallet;
+      if (Math.abs(splitSum - billTotalAmount) > 1) {
+        setBillFormError(
+          `Split amounts (₹${splitSum.toLocaleString('en-IN')}) must match total ₹${billTotalAmount.toLocaleString('en-IN')}.`
+        );
+        return;
+      }
+    }
+    if (
+      !isOnlinePending &&
+      (billPaymentMethod === 'wallet' || (billPaymentMethod === 'split' && billSplitWallet > 0))
+    ) {
+      const matchedClient = billClientId
+        ? crmClients.find(c => c._id === billClientId)
+        : crmClients.find(c => c.phone && c.phone === billClientPhone.trim());
+      if (!matchedClient) {
+        setBillFormError('Select a saved CRM client before paying with Wallet.');
+        return;
+      }
+      const requestedWallet =
+        billPaymentMethod === 'wallet' ? billTotalAmount : billSplitWallet;
+      const availWallet = Number(matchedClient.walletBalance ?? 0);
+      if (requestedWallet > availWallet + 0.01) {
+        setBillFormError(
+          `Insufficient client wallet balance (₹${availWallet.toLocaleString('en-IN')} available).`
+        );
+        return;
+      }
+    }
+
     setIsCreatingBill(true);
     try {
-      const isOnlinePending = billStatusMode === 'pending';
+      const totalTaxSum = Math.round((billCGST + billSGST) * 100) / 100;
       const payload = {
         clientId: billClientId || undefined,
         clientName: billClientName.trim(),
@@ -1030,18 +1162,24 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
         ...(billClientGstin.trim() ? { clientGstin: billClientGstin.trim().toUpperCase() } : {}),
         lineItems: billItems,
         subtotal: billSubtotal,
-        discountType: billAppliedCoupon ? billAppliedCoupon.discountType : ('fixed' as const),
-        discountValue: billAppliedCoupon ? billAppliedCoupon.value : billDiscountAmount,
+        discountType: billAppliedCoupon ? billAppliedCoupon.discountType : billDiscountType,
+        discountValue: billAppliedCoupon ? billAppliedCoupon.value : billDiscountValue,
         discountAmount: billDiscountAmount,
         ...(billAppliedCoupon ? { couponCode: billAppliedCoupon.code } : {}),
         taxPercentage: billTaxRate,
-        cgstAmount: billCGST,
-        sgstAmount: billSGST,
+        cgstAmount: isBillInterstate ? 0 : billCGST,
+        sgstAmount: isBillInterstate ? 0 : billSGST,
+        ...(isBillInterstate ? { igstAmount: totalTaxSum } : {}),
         totalAmount: billTotalAmount,
         paymentMethod: isOnlinePending ? 'online_link' : billPaymentMethod,
         splitDetails:
           !isOnlinePending && billPaymentMethod === 'split'
-            ? { cash: billSplitCash, upi: billSplitOnline }
+            ? {
+                cash: billSplitCash,
+                upi: billSplitUpi,
+                card: billSplitCard,
+                wallet: billSplitWallet,
+              }
             : undefined,
         status: billStatusMode,
         sendWhatsApp: isOnlinePending,
@@ -1066,7 +1204,12 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
         setIsDetailModalOpen(true);
         setBillItems([]);
         setBillNotes('');
+        setBillDiscountType('fixed');
         setBillDiscountValue(0);
+        setBillSplitCash(0);
+        setBillSplitUpi(0);
+        setBillSplitCard(0);
+        setBillSplitWallet(0);
         setBillAppliedCoupon(null);
         setBillCouponInput('');
         setBillCouponError(null);
@@ -2472,16 +2615,53 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                           </div>
                         ) : (
                           <div className="flex items-center justify-between gap-2">
-                            <span className="text-[11px] text-slate-600 dark:text-slate-300">Flat Discount (₹):</span>
-                            <input
-                              type="number"
-                              min="0"
-                              step="any"
-                              value={billDiscountValue || ''}
-                              onChange={e => setBillDiscountValue(Math.max(0, Number(e.target.value) || 0))}
-                              placeholder="0"
-                              className="w-28 sm:w-24 min-w-0 px-2 py-1.5 sm:py-1 rounded-lg border border-slate-200/85 dark:border-white/10 bg-white/85 dark:bg-white/[0.06] text-right tabular-nums text-base sm:text-xs focus:outline-none focus:ring-1 focus:ring-slate-400"
-                            />
+                            <span className="text-[11px] text-slate-600 dark:text-slate-300 shrink-0">Manual Discount</span>
+                            <div className="flex items-center gap-1.5">
+                              <div className="inline-flex rounded-lg bg-slate-100 dark:bg-[#22242c] p-0.5 border border-slate-200/70 dark:border-white/[0.09]">
+                                <button
+                                  type="button"
+                                  onClick={() => setBillDiscountType('fixed')}
+                                  className={`px-2 py-0.5 rounded-md font-bold text-[10.5px] transition cursor-pointer ${
+                                    billDiscountType === 'fixed'
+                                      ? 'bg-white dark:bg-[#323440] text-slate-900 dark:text-white shadow-2xs'
+                                      : 'text-slate-500 dark:text-slate-400'
+                                  }`}
+                                >
+                                  ₹
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setBillDiscountType('percentage')}
+                                  className={`px-2 py-0.5 rounded-md font-bold text-[10.5px] transition cursor-pointer ${
+                                    billDiscountType === 'percentage'
+                                      ? 'bg-white dark:bg-[#323440] text-slate-900 dark:text-white shadow-2xs'
+                                      : 'text-slate-500 dark:text-slate-400'
+                                  }`}
+                                >
+                                  %
+                                </button>
+                              </div>
+                              <input
+                                type="number"
+                                min={0}
+                                max={billDiscountType === 'percentage' ? 100 : undefined}
+                                step="any"
+                                aria-label="Manual discount amount"
+                                value={billDiscountValue || ''}
+                                onChange={e => {
+                                  const raw = Number(e.target.value);
+                                  if (!Number.isFinite(raw) || raw <= 0) {
+                                    setBillDiscountValue(0);
+                                    return;
+                                  }
+                                  setBillDiscountValue(
+                                    billDiscountType === 'percentage' ? Math.min(100, raw) : raw
+                                  );
+                                }}
+                                placeholder="0"
+                                className="w-24 min-w-0 px-2 py-1.5 sm:py-1 rounded-lg border border-slate-200/85 dark:border-white/10 bg-white/85 dark:bg-white/[0.06] text-right tabular-nums text-base sm:text-xs focus:outline-none focus:ring-1 focus:ring-slate-400"
+                              />
+                            </div>
                           </div>
                         )}
                       </div>
@@ -2535,7 +2715,10 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                               </button>
                             ))}
                           </div>
-                          {billPaymentMethod === 'split' && (
+                          {billPaymentMethod === 'split' && (() => {
+                            const matchedClient = billClientId ? crmClients.find(c => c._id === billClientId) : undefined;
+                            const availWallet = matchedClient ? Number(matchedClient.walletBalance ?? 0) : billTotalAmount;
+                            return (
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 p-2.5 rounded-xl bg-white/75 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/10 text-xs">
                               <div className="min-w-0">
                                 <label className="block text-[10px] font-medium text-slate-500 mb-0.5">Cash (₹)</label>
@@ -2547,28 +2730,75 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                                   onChange={e => {
                                     const val = Math.min(billTotalAmount, Math.max(0, Number(e.target.value) || 0));
                                     setBillSplitCash(val);
-                                    setBillSplitOnline(Math.max(0, Math.round((billTotalAmount - val) * 100) / 100));
+                                    setBillSplitUpi(
+                                      Math.max(0, Math.round((billTotalAmount - val - billSplitCard - billSplitWallet) * 100) / 100)
+                                    );
                                   }}
                                   className="w-full min-w-0 min-h-[40px] lg:min-h-0 px-2 py-1 rounded-lg border border-slate-200/85 dark:border-white/10 bg-white dark:bg-[#14151b] text-base lg:text-xs tabular-nums"
                                 />
                               </div>
                               <div className="min-w-0">
-                                <label className="block text-[10px] font-medium text-slate-500 mb-0.5">UPI / Card (₹)</label>
+                                <label className="block text-[10px] font-medium text-slate-500 mb-0.5">UPI (₹)</label>
                                 <input
                                   type="number"
                                   min={0}
                                   max={billTotalAmount}
-                                  value={billSplitOnline}
+                                  value={billSplitUpi}
                                   onChange={e => {
                                     const val = Math.min(billTotalAmount, Math.max(0, Number(e.target.value) || 0));
-                                    setBillSplitOnline(val);
-                                    setBillSplitCash(Math.max(0, Math.round((billTotalAmount - val) * 100) / 100));
+                                    setBillSplitUpi(val);
+                                    setBillSplitCash(
+                                      Math.max(0, Math.round((billTotalAmount - val - billSplitCard - billSplitWallet) * 100) / 100)
+                                    );
+                                  }}
+                                  className="w-full min-w-0 min-h-[40px] lg:min-h-0 px-2 py-1 rounded-lg border border-slate-200/85 dark:border-white/10 bg-white dark:bg-[#14151b] text-base lg:text-xs tabular-nums"
+                                />
+                              </div>
+                              <div className="min-w-0">
+                                <label className="block text-[10px] font-medium text-slate-500 mb-0.5">Card (₹)</label>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  max={billTotalAmount}
+                                  value={billSplitCard}
+                                  onChange={e => {
+                                    const val = Math.min(billTotalAmount, Math.max(0, Number(e.target.value) || 0));
+                                    setBillSplitCard(val);
+                                    setBillSplitUpi(
+                                      Math.max(0, Math.round((billTotalAmount - billSplitCash - val - billSplitWallet) * 100) / 100)
+                                    );
+                                  }}
+                                  className="w-full min-w-0 min-h-[40px] lg:min-h-0 px-2 py-1 rounded-lg border border-slate-200/85 dark:border-white/10 bg-white dark:bg-[#14151b] text-base lg:text-xs tabular-nums"
+                                />
+                              </div>
+                              <div className="min-w-0">
+                                <label className="block text-[10px] font-medium text-slate-500 mb-0.5">
+                                  Wallet (₹){matchedClient ? ` · Avail ₹${availWallet.toLocaleString('en-IN')}` : ''}
+                                </label>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  max={matchedClient ? Math.min(billTotalAmount, availWallet) : billTotalAmount}
+                                  value={billSplitWallet}
+                                  onChange={e => {
+                                    const raw = Math.max(0, Number(e.target.value) || 0);
+                                    const val = matchedClient ? Math.min(billTotalAmount, availWallet, raw) : Math.min(billTotalAmount, raw);
+                                    if (matchedClient && raw > availWallet) {
+                                      setBillFormError(`Wallet balance is ₹${availWallet.toLocaleString('en-IN')}`);
+                                    } else if (billFormError) {
+                                      setBillFormError(null);
+                                    }
+                                    setBillSplitWallet(val);
+                                    setBillSplitUpi(
+                                      Math.max(0, Math.round((billTotalAmount - billSplitCash - billSplitCard - val) * 100) / 100)
+                                    );
                                   }}
                                   className="w-full min-w-0 min-h-[40px] lg:min-h-0 px-2 py-1 rounded-lg border border-slate-200/85 dark:border-white/10 bg-white dark:bg-[#14151b] text-base lg:text-xs tabular-nums"
                                 />
                               </div>
                             </div>
-                          )}
+                            );
+                          })()}
                         </>
                       )}
                     </div>
@@ -2603,18 +2833,31 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                           <span className="tabular-nums">-₹{billDiscountAmount.toLocaleString('en-IN')}</span>
                         </div>
                       )}
-                      {billApplyGST && (
-                        <>
-                          <div className="flex justify-between text-[10px] text-slate-400">
-                            <span>CGST (9%)</span>
-                            <span className="tabular-nums">₹{billCGST.toLocaleString('en-IN')}</span>
-                          </div>
-                          <div className="flex justify-between text-[10px] text-slate-400">
-                            <span>SGST (9%)</span>
-                            <span className="tabular-nums">₹{billSGST.toLocaleString('en-IN')}</span>
-                          </div>
-                        </>
-                      )}
+                      {billApplyGST && (() => {
+                        const rateLabel = Number(billTaxRate.toFixed(2));
+                        const halfLabel = Number((billTaxRate / 2).toFixed(2));
+                        const totalBillTax = Math.round((billCGST + billSGST) * 100) / 100;
+                        if (isBillInterstate) {
+                          return (
+                            <div className="flex justify-between text-[10px] text-slate-400">
+                              <span>{hasMixedBillGstSlabs ? 'IGST (Tax-wise Split)' : `IGST (${rateLabel}%)`}</span>
+                              <span className="tabular-nums">₹{totalBillTax.toLocaleString('en-IN')}</span>
+                            </div>
+                          );
+                        }
+                        return (
+                          <>
+                            <div className="flex justify-between text-[10px] text-slate-400">
+                              <span>{hasMixedBillGstSlabs ? 'CGST (Tax-wise Split)' : `CGST (${halfLabel}%)`}</span>
+                              <span className="tabular-nums">₹{billCGST.toLocaleString('en-IN')}</span>
+                            </div>
+                            <div className="flex justify-between text-[10px] text-slate-400">
+                              <span>{hasMixedBillGstSlabs ? 'SGST (Tax-wise Split)' : `SGST (${halfLabel}%)`}</span>
+                              <span className="tabular-nums">₹{billSGST.toLocaleString('en-IN')}</span>
+                            </div>
+                          </>
+                        );
+                      })()}
                       <div className="pt-2 border-t border-slate-200/80 dark:border-white/10 flex justify-between items-baseline">
                         <span className="font-bold text-xs text-slate-900 dark:text-white">Total Amount</span>
                         <span className="font-extrabold text-base text-slate-900 dark:text-white tabular-nums">
@@ -2838,51 +3081,166 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
 
                   {/* Quick Settlement / Void Control */}
                   {(activeInvoice.status === 'pending' || activeInvoice.status === 'paid') && (
-                    <div className="flex flex-wrap items-center justify-end gap-2 text-[11px] px-0.5">
-                      {activeInvoice.status === 'pending' && (
-                        <>
-                          <SalonSelect
-                            aria-label="Settlement payment method"
-                            value={markPaidMethod}
-                            onChange={(e) =>
-                              setMarkPaidMethod(e.target.value as 'upi' | 'cash' | 'card' | 'wallet')
-                            }
-                            className="px-2 py-0.5 rounded-lg border border-slate-200/80 dark:border-white/10 bg-white/85 dark:bg-white/[0.06] text-[11px] text-slate-700 dark:text-slate-200 focus:outline-none cursor-pointer"
-                          >
-                            <option value="upi">UPI</option>
-                            <option value="cash">Cash</option>
-                            <option value="card">Card</option>
-                            <option value="wallet">Wallet</option>
-                          </SalonSelect>
-                          <button
-                            type="button"
-                            disabled={updatingStatusInvoiceId === activeInvoice._id}
-                            onClick={() => void handleUpdateStatus(activeInvoice._id, 'paid', markPaidMethod)}
-                            className="text-teal-700 dark:text-teal-400 font-semibold hover:underline cursor-pointer disabled:opacity-50"
-                          >
-                            {updatingStatusInvoiceId === activeInvoice._id
-                              ? 'Updating...'
-                              : 'Mark Paid & Activate'}
-                          </button>
-                        </>
-                      )}
-                      {activeInvoice.status === 'paid' && (
-                        <RoleGuard allowed={['TENANT_ADMIN', 'SUPER_ADMIN']}>
-                          <button
-                            type="button"
-                            disabled={updatingStatusInvoiceId === activeInvoice._id}
-                            onClick={(e) =>
-                              setVoidConfirmTarget({
-                                invoice: activeInvoice,
-                                anchorRect: e.currentTarget.getBoundingClientRect(),
-                              })
-                            }
-                            className="text-rose-600 dark:text-rose-400 font-semibold hover:underline cursor-pointer disabled:opacity-50"
-                          >
-                            Void / Mark Refunded
-                          </button>
-                        </RoleGuard>
-                      )}
+                    <div className="space-y-2 text-[11px] px-0.5">
+                      <div className="flex flex-wrap items-center justify-end gap-2">
+                        {activeInvoice.status === 'pending' && (
+                          <>
+                            <SalonSelect
+                              aria-label="Settlement payment method"
+                              value={markPaidMethod}
+                              onChange={(e) =>
+                                setMarkPaidMethod(e.target.value as 'upi' | 'cash' | 'card' | 'wallet' | 'split')
+                              }
+                              className="px-2 py-0.5 rounded-lg border border-slate-200/80 dark:border-white/10 bg-white/85 dark:bg-white/[0.06] text-[11px] text-slate-700 dark:text-slate-200 focus:outline-none cursor-pointer"
+                            >
+                              <option value="upi">UPI</option>
+                              <option value="cash">Cash</option>
+                              <option value="card">Card</option>
+                              <option value="wallet">Wallet</option>
+                              <option value="split">Split</option>
+                            </SalonSelect>
+                            <button
+                              type="button"
+                              disabled={updatingStatusInvoiceId === activeInvoice._id}
+                              onClick={() =>
+                                void handleUpdateStatus(
+                                  activeInvoice._id,
+                                  'paid',
+                                  markPaidMethod,
+                                  markPaidMethod === 'split'
+                                    ? {
+                                        cash: markPaidSplitCash,
+                                        upi: markPaidSplitUpi,
+                                        card: markPaidSplitCard,
+                                        wallet: markPaidSplitWallet,
+                                      }
+                                    : undefined
+                                )
+                              }
+                              className="text-teal-700 dark:text-teal-400 font-semibold hover:underline cursor-pointer disabled:opacity-50"
+                            >
+                              {updatingStatusInvoiceId === activeInvoice._id
+                                ? 'Updating...'
+                                : 'Mark Paid & Activate'}
+                            </button>
+                          </>
+                        )}
+                        {activeInvoice.status === 'paid' && (
+                          <RoleGuard allowed={['TENANT_ADMIN', 'SUPER_ADMIN']}>
+                            <button
+                              type="button"
+                              disabled={updatingStatusInvoiceId === activeInvoice._id}
+                              onClick={(e) =>
+                                setVoidConfirmTarget({
+                                  invoice: activeInvoice,
+                                  anchorRect: e.currentTarget.getBoundingClientRect(),
+                                })
+                              }
+                              className="text-rose-600 dark:text-rose-400 font-semibold hover:underline cursor-pointer disabled:opacity-50"
+                            >
+                              Void / Mark Refunded
+                            </button>
+                          </RoleGuard>
+                        )}
+                      </div>
+
+                      {activeInvoice.status === 'pending' && markPaidMethod === 'split' && (() => {
+                        const invTotal = Number(activeInvoice.totalAmount || 0);
+                        const matchedClient = crmClients.find(
+                          c =>
+                            (activeInvoice.clientId && c._id === activeInvoice.clientId) ||
+                            (activeInvoice.clientPhone && c.phone === activeInvoice.clientPhone)
+                        );
+                        const availWallet = matchedClient ? Number(matchedClient.walletBalance ?? 0) : invTotal;
+                        const splitSum =
+                          markPaidSplitCash + markPaidSplitUpi + markPaidSplitCard + markPaidSplitWallet;
+                        const splitBalanced = Math.abs(splitSum - invTotal) <= 1;
+                        return (
+                          <div className="p-2.5 rounded-xl bg-white/75 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/10 space-y-2 text-xs">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                              <div className="min-w-0">
+                                <label className="block text-[10px] font-medium text-slate-500 mb-0.5">Cash (₹)</label>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  max={invTotal}
+                                  value={markPaidSplitCash}
+                                  onChange={e => {
+                                    const val = Math.min(invTotal, Math.max(0, Number(e.target.value) || 0));
+                                    setMarkPaidSplitCash(val);
+                                    setMarkPaidSplitUpi(
+                                      Math.max(0, Math.round((invTotal - val - markPaidSplitCard - markPaidSplitWallet) * 100) / 100)
+                                    );
+                                  }}
+                                  className="w-full min-w-0 min-h-[40px] lg:min-h-0 px-2 py-1 rounded-lg border border-slate-200/85 dark:border-white/10 bg-white dark:bg-[#14151b] text-base lg:text-xs tabular-nums"
+                                />
+                              </div>
+                              <div className="min-w-0">
+                                <label className="block text-[10px] font-medium text-slate-500 mb-0.5">UPI (₹)</label>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  max={invTotal}
+                                  value={markPaidSplitUpi}
+                                  onChange={e => {
+                                    const val = Math.min(invTotal, Math.max(0, Number(e.target.value) || 0));
+                                    setMarkPaidSplitUpi(val);
+                                    setMarkPaidSplitCash(
+                                      Math.max(0, Math.round((invTotal - val - markPaidSplitCard - markPaidSplitWallet) * 100) / 100)
+                                    );
+                                  }}
+                                  className="w-full min-w-0 min-h-[40px] lg:min-h-0 px-2 py-1 rounded-lg border border-slate-200/85 dark:border-white/10 bg-white dark:bg-[#14151b] text-base lg:text-xs tabular-nums"
+                                />
+                              </div>
+                              <div className="min-w-0">
+                                <label className="block text-[10px] font-medium text-slate-500 mb-0.5">Card (₹)</label>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  max={invTotal}
+                                  value={markPaidSplitCard}
+                                  onChange={e => {
+                                    const val = Math.min(invTotal, Math.max(0, Number(e.target.value) || 0));
+                                    setMarkPaidSplitCard(val);
+                                    setMarkPaidSplitUpi(
+                                      Math.max(0, Math.round((invTotal - markPaidSplitCash - val - markPaidSplitWallet) * 100) / 100)
+                                    );
+                                  }}
+                                  className="w-full min-w-0 min-h-[40px] lg:min-h-0 px-2 py-1 rounded-lg border border-slate-200/85 dark:border-white/10 bg-white dark:bg-[#14151b] text-base lg:text-xs tabular-nums"
+                                />
+                              </div>
+                              <div className="min-w-0">
+                                <label className="block text-[10px] font-medium text-slate-500 mb-0.5">
+                                  Wallet (₹){matchedClient ? ` · Avail ₹${availWallet.toLocaleString('en-IN')}` : ''}
+                                </label>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  max={matchedClient ? Math.min(invTotal, availWallet) : invTotal}
+                                  value={markPaidSplitWallet}
+                                  onChange={e => {
+                                    const raw = Math.max(0, Number(e.target.value) || 0);
+                                    const val = matchedClient ? Math.min(invTotal, availWallet, raw) : Math.min(invTotal, raw);
+                                    if (matchedClient && raw > availWallet) {
+                                      showToast(`Wallet balance is ₹${availWallet.toLocaleString('en-IN')}`, true);
+                                    }
+                                    setMarkPaidSplitWallet(val);
+                                    setMarkPaidSplitUpi(
+                                      Math.max(0, Math.round((invTotal - markPaidSplitCash - markPaidSplitCard - val) * 100) / 100)
+                                    );
+                                  }}
+                                  className="w-full min-w-0 min-h-[40px] lg:min-h-0 px-2 py-1 rounded-lg border border-slate-200/85 dark:border-white/10 bg-white dark:bg-[#14151b] text-base lg:text-xs tabular-nums"
+                                />
+                              </div>
+                            </div>
+                            {!splitBalanced && (
+                              <p className="text-[10.5px] font-medium text-amber-800 dark:text-amber-300 tabular-nums">
+                                Split total ₹{splitSum.toLocaleString('en-IN')} must equal invoice total ₹{invTotal.toLocaleString('en-IN')}
+                              </p>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </div>
                   )}
                 </div>

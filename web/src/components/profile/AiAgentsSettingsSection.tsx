@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Tenant } from '@/types';
-import { apiClient, getStoredTenantId } from '@/lib/api';
+import { apiClient, fetchVerifiedUserRole, getStoredTenantId, getVerifiedUserRole } from '@/lib/api';
 import { useBranch } from '@/context/BranchContext';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
@@ -281,26 +281,32 @@ export const AiAgentsSettingsSection: React.FC<AiAgentsSettingsSectionProps> = (
     return params.toString();
   }, [effectiveTenantId, tenantSlug]);
 
-  const [storedRole, setStoredRole] = useState<string>('');
+  const [verifiedRole, setVerifiedRole] = useState<string>(() => getVerifiedUserRole());
   useEffect(() => {
     let active = true;
-    queueMicrotask(() => {
-      if (active && typeof window !== 'undefined') {
-        setStoredRole(window.localStorage.getItem('tharo_user_role') || '');
-      }
+    const syncRole = () => {
+      if (active) setVerifiedRole(getVerifiedUserRole());
+    };
+    syncRole();
+    void fetchVerifiedUserRole().then((resolved) => {
+      if (active) setVerifiedRole(resolved);
     });
+    window.addEventListener('tharo:role_verified', syncRole);
+    window.addEventListener('tharo:auth_changed', syncRole);
     return () => {
       active = false;
+      window.removeEventListener('tharo:role_verified', syncRole);
+      window.removeEventListener('tharo:auth_changed', syncRole);
     };
   }, []);
 
   const canConfigureKeys = useMemo(() => {
-    const resolved = String(userRole || storedRole || '').trim();
+    const resolved = String(userRole || verifiedRole || 'VIEWER').trim();
     if (isSuperAdmin) return true;
     if (!resolved) return false;
     if (/^(agent|viewer|staff|receptionist)$/i.test(resolved)) return false;
-    return /^(super_admin|tenant_admin|admin|owner)$/i.test(resolved) || /admin|super|owner/i.test(resolved);
-  }, [userRole, storedRole, isSuperAdmin]);
+    return /^(super_admin|tenant_admin|admin|owner)$/i.test(resolved);
+  }, [userRole, verifiedRole, isSuperAdmin]);
 
   const canViewUsage = canConfigureKeys;
 
