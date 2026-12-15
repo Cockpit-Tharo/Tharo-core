@@ -3,6 +3,7 @@ import { tenantQueryPlugin } from '../../core/auth/tenantQueryPlugin';
 
 export type SalonValuationMethod = 'fefo' | 'fifo' | 'wac';
 export type SalonCommissionBasis = 'net_ex_gst' | 'net_after_discount' | 'gross_selling';
+export type SalonPackageCommissionRule = 'zero' | 'prorated' | 'full_menu';
 
 export interface ISalonInventorySettings extends Document {
   tenantId: string;
@@ -16,6 +17,7 @@ export interface ISalonInventorySettings extends Document {
   defaultGstRate: number;
   defaultHsnCode: string;
   commissionBasis: SalonCommissionBasis;
+  packageRedemptionCommissionRule?: SalonPackageCommissionRule;
   deductBackbarFromServiceCommission: boolean;
   defaultLeadTimeDays: number;
   defaultSafetyStockDays: number;
@@ -57,6 +59,11 @@ const SalonInventorySettingsSchema = new Schema<ISalonInventorySettings>(
       type: String,
       enum: ['net_ex_gst', 'net_after_discount', 'gross_selling'],
       default: 'net_ex_gst',
+    },
+    packageRedemptionCommissionRule: {
+      type: String,
+      enum: ['zero', 'prorated', 'full_menu'],
+      default: 'prorated',
     },
     deductBackbarFromServiceCommission: { type: Boolean, default: false },
     defaultLeadTimeDays: { type: Number, default: 7, min: 0, max: 365 },

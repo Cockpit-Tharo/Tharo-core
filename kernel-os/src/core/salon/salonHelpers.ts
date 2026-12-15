@@ -206,6 +206,16 @@ export function getPublicAppBaseUrl(req?: Request): string {
 
 const HHMM_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
+export function getIstDateKey(input: Date | string | number = new Date()): string {
+  const dt = input instanceof Date ? input : new Date(input);
+  const safe = Number.isNaN(dt.getTime()) ? new Date() : dt;
+  return getIstComponents(safe).isoDate;
+}
+
+export function getIstMonthKey(input: Date | string | number = new Date()): string {
+  return getIstDateKey(input).slice(0, 7);
+}
+
 export function parseHHMMToMinutes(hhmm?: string): number | null {
   if (!hhmm || typeof hhmm !== 'string') return null;
   const m = hhmm.trim().match(HHMM_RE);

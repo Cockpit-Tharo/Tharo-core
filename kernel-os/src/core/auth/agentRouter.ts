@@ -8,6 +8,7 @@ import { enforceTenantScope } from './enforceTenantScope';
 import { broadcastRealtimeEvent } from '../events/pusherService';
 import DentalStaff from '../../models/dental/DentalStaff';
 import SalonStaff from '../../models/salon/SalonStaff';
+import { isDemoTenantId } from '../salon/salonHelpers';
 
 const router = Router();
 router.use(requireAuth);
@@ -45,7 +46,10 @@ async function resolveAssignedBranchForUser(params: {
     }
     if (emailLower) {
       const salonQuery: any = { email: emailLower, isActive: true };
-      if (tenantIdStr) salonQuery.tenantId = { $in: Array.from(new Set([tenantIdStr, 'tharo-demo'])) };
+      if (tenantIdStr) {
+        const isDemo = await isDemoTenantId(tenantIdStr);
+        salonQuery.tenantId = isDemo ? { $in: Array.from(new Set([tenantIdStr, 'tharo-demo'])) } : tenantIdStr;
+      }
       const sStaff: any = await SalonStaff.findOne(salonQuery).select('branchId').lean();
       if (sStaff?.branchId && sStaff.branchId !== 'all') {
         return {

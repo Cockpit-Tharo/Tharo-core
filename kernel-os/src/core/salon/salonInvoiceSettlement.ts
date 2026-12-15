@@ -4,7 +4,7 @@ import SalonClient from '../../models/salon/SalonClient';
 import SalonAppointment from '../../models/salon/SalonAppointment';
 import SalonProduct from '../../models/salon/SalonProduct';
 import SalonPackageTemplate from '../../models/salon/SalonPackage';
-import { getTenantQueryValue, normalizeIndianPhone } from './salonHelpers';
+import { getIstMonthKey, getTenantQueryValue, normalizeIndianPhone } from './salonHelpers';
 import {
   deductAppointmentBackbarConsumables,
   deductServiceRecipeConsumables,
@@ -347,7 +347,7 @@ export async function settleSalonInvoiceSideEffects(params: {
   // 4. Reconcile payroll for settlement month & invalidate reports cache
   try {
     const settleDate = invoice.paidAt || invoice.createdAt || new Date();
-    const targetMonth = new Date(settleDate).toISOString().slice(0, 7);
+    const targetMonth = getIstMonthKey(settleDate);
     await reconcileSalonPayrollForMonth({ tenantId, branchId: effectiveBranch, month: targetMonth });
   } catch (payErr) {
     console.warn('[SalonSettlement] Auto payroll reconciliation warning:', payErr);

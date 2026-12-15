@@ -1,4 +1,5 @@
 import mongoose, { Schema, Document } from 'mongoose';
+import { tenantQueryPlugin } from '../../core/auth/tenantQueryPlugin';
 
 export type CallSentiment =
   | 'POSITIVE'
@@ -129,6 +130,7 @@ CallRecordSchema.index({ tenantId: 1, vertical: 1, createdAt: -1 });
 CallRecordSchema.index({ tenantId: 1, leadId: 1, createdAt: -1 });
 CallRecordSchema.index({ tenantId: 1, customerId: 1, createdAt: -1 });
 CallRecordSchema.index({ tenantId: 1, phone: 1, createdAt: -1 });
+CallRecordSchema.plugin(tenantQueryPlugin);
 
 export default mongoose.models.CallRecord ||
   mongoose.model<ICallRecord>('CallRecord', CallRecordSchema);

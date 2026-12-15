@@ -37,7 +37,24 @@ All team members contributing to Tharo Core must append their entries adhering t
 * **Why Added / Business Necessity**: Removes walk-in CRM friction, eliminates Dental-default/local-only invite bugs in Salon workspaces, aligns Security 2FA state with server reality, and brings legacy overlays up to iOS/mobile and URL safety standards.
 * **Decision Rationale & Architecture**: Kept `kernel-os/` untouched, preserved SSR hydration determinism in `BranchContext`, and reused `SalonDatePicker`, `SalonSelect`, and `sanitizeHref()`.
 
----
+## Release: v3.10.0-dev (15 December 2026)
+
+### Pass 3 Wave 1 (C1-A) — Salon OS P0 Backend Security, Split/Refund Settlement & Payroll Precision (`kernel-os/`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 15 December 2026
+* **Feature / Modification**:
+  1. **Split Tender Validation & Refund Unlock/Sync (`salonRouter.ts`, `salonInvoiceSettlement.ts`, `salonHelpers.ts`):**
+     * Validated non-negative 4-way `splitDetails` (`cash`, `upi`, `card`, `wallet` within ₹1 of `totalAmount` and wallet balance sufficiency) on `PATCH /api/salon/invoices/:id/status` before `settleSalonInvoiceSideEffects`.
+     * Reset linked `SalonAppointment` (`crmRecordedByInvoice: false, completionProcessed: false`), synced `revClient` back to `Customer`, and switched payroll reconciliation month/date keys across settlement, refund, and `GET /payroll` to IST (`getIstDateKey`, `getIstMonthKey`, `makeIstDate`).
+  2. **Package Redemption Commissions & Uncapped Payslip Items (`salonStaffPayrollEngine.ts`, `SalonPayroll.ts`, `SalonInventorySettings.ts`):**
+     * Replaced blanket `'Package Redemption:'` skip with configurable `packageRedemptionCommissionRule` (`'prorated' | 'full_menu' | 'zero'`, defaulting to `'prorated'` via linked package `price / sessionsCount` with menu-price fallback) and removed the `.slice(0, 40)` cap on `attributedItems` while storing `attributedItemsTotalCount`.
+  3. **Snippets, Templates, Model Plugins & Branch Isolation (`server.ts`, `WorkspaceRole.ts`, `CallRecord.ts`, `cogsRollupService.ts`, `agentRouter.ts`, `authRouter.ts`, `SalonStaff.ts`, `salonRouter.ts`):**
+     * Blocked non-admin overwrites of global/peer snippets on `POST /snippets` (`SNIPPET_OVERWRITE_FORBIDDEN`) without clobbering `createdBy`, and validated `mediaUrl` on `POST`/`PUT` snippets via `assertSafeOutboundUrlSyntax`.
+     * Blocked foreign `wabaId` injection on `POST /templates` (`403 WABA_ACCESS_DENIED`), surfaced Meta template delete failures explicitly (`502 META_TEMPLATE_DELETE_FAILED`), defaulted `POST /templates/sync` vertical cleanly to tenant/salon across all active channel WABAs, and preserved `'all'` branch scope in `GET /tenants/:slug/settings`.
+     * Registered `tenantQueryPlugin` on `WorkspaceRole` and `CallRecord` (with `{ controlPlaneBypass: true }` on `cogsRollupService.ts` global rollup), gated `'tharo-demo'` query expansion strictly behind `isDemoTenantId(...)` in `agentRouter.ts`/`authRouter.ts`, and closed branch-isolation gaps across `PATCH /staff/status`, `POST /invoices`, `POST /packages/sell`, `/public/info`, `/public/book`, and `Membership.subEntityId` fallback.
+  4. **Verification:** Extended `testSalonSecurityHardening.ts` and `testSalonFinancialMath.ts`; verified `cd kernel-os && npx tsc --noEmit && npm run build && npx ts-node src/scripts/testSalonSecurityHardening.ts && npx ts-node src/scripts/testSalonFinancialMath.ts && npx ts-node src/scripts/testP5BVendorAndCogsRollup.ts` all passed (`0` edits in `web/`).
+* **Why Added / Business Necessity**: Eliminates all Pass 3 Wave 1 P0 blockers around split payment tampering, locked refunded appointments, unpaid package-redemption commissions, truncated payslip breakdowns, snippet/WABA privilege escalation, and cross-branch leaks.
+* **Decision Rationale & Architecture**: Kept changes strictly inside `kernel-os/` (preserving `web/` ownership boundaries and `tharo-demo` compatibility) and centralized IST/branch-resolution helpers for reuse across Wave 2 and Wave 3.
 
 ## Release: v3.9.1-dev (15 December 2026)
 
@@ -58,54 +75,6 @@ All team members contributing to Tharo Core must append their entries adhering t
   5. **Verification:** `npx next typegen && npx tsc --noEmit`, targeted `eslint` on modified files, and `npm run build` (`Next.js 16.4.6 Turbopack`) all passed with 0 errors.
 * **Why Added / Business Necessity**: Closes Wave 1 frontend security, billing split parity, payroll truncation, and Dental-persona leakage defects identified in the Pass 3 audit without altering Tahoe Liquid Glass layouts.
 * **Decision Rationale & Architecture**: Reused `SalonPOSView` split/discount patterns and `RoleGuard`'s server-verified session role store while keeping `kernel-os/` untouched.
-
----
-
-## Release: v3.9.2-dev (16 December 2026)
-
-### Salon OS Wave 2 C2 — Walk-in Client Fields, Vertical/Invite Persistence, Truthful 2FA Status & Legacy Overlay Polish (`web/`)
-* **Author / Contributor**: Ronak Rathod
-* **Date**: 16 December 2026
-* **Feature / Modification**:
-  1. **Walk-in Client Creation & CRM Profile Fields (`SalonClientsView.tsx`, `types/salon.ts`, BUG-78 FE):**
-     * Removed `required` and mandatory validation on `Date of Birth` so walk-in clients can be created without DOB, and guarded `calculateAgeFromDob(dob?: string | null)`.
-     * Added optional `anniversaryDate` (`SalonDatePicker`) and `referralSource` (`SalonSelect`) to `SalonClient`, the client form, payload, and Client 360 Overview card.
-  2. **Vertical Initialization & Persistent Salon Staff Invites (`BranchContext.tsx`, BUG-86):**
-     * Removed hardcoded `'dental'` / `'branch_calicut'` initial defaults; resolved SSR-safe defaults with post-mount URL `?vertical=`, `resolveVerticalFromHostname` (`verticalHostConfig`), and `localStorage['tharo_active_vertical']` hydration.
-     * Wired `inviteStaff` on `'salon'` workspaces to persist invited staff via `POST /api/salon/staff` and refresh staff alongside `/api/team/invites`.
-  3. **Truthful 2FA Status in Security Settings (`UserProfileModal.tsx`, BUG-87 FE):**
-     * Changed initial `twoFactorEnabled` state default from `true` to `false` and updated the Security 2FA badge to reflect `data.settings.twoFactorEnabled` (`'Enrolled (Server Policy)'` vs `'Not Enrolled'`).
-  4. **Legacy Overlays Responsive/iOS Zoom, Tahoe Controls & Safe Links (`CalendarView.tsx`, `SimulatorView.tsx`, `SystemLogsModal.tsx`, BUG-94):**
-     * Replaced hardcoded `"Dr. Arjun Sharma"` / `"Clinical Suite 1"` resources and `"Patient"` / `"Doctor Safe"` copy in `CalendarView.tsx` with active branch `staff`, `unitsCount`, and `terminology` from `BranchContext`.
-     * Upgraded `text-xs` `<input>` / `<textarea>` fields across all 3 views to `text-base sm:text-sm` (`>=16px` mobile), replaced raw `rounded-full` action buttons with `rounded-xl`, and replaced native `<input type="date">` in `CalendarView.tsx` with `SalonDatePicker`.
-     * Applied `sanitizeHref()` to `selectedLog.clientResolution.actionCta.url` in `SystemLogsModal.tsx` and adapted `"Resolution Checklist for Practice Staff"` to vertical-aware copy (`lockedVertical`).
-  5. **Verification:** `npx next typegen && npx tsc --noEmit`, `eslint` on `SystemLogsModal.tsx` & `UserProfileModal.tsx`, and `npm run build` (`Next.js 16.4.6 Turbopack`) all passed with 0 errors.
-* **Why Added / Business Necessity**: Removes walk-in CRM friction, eliminates Dental-default/local-only invite bugs in Salon workspaces, aligns Security 2FA state with server reality, and brings legacy overlays up to iOS/mobile and URL safety standards.
-* **Decision Rationale & Architecture**: Kept `kernel-os/` untouched, preserved SSR hydration determinism in `BranchContext`, and reused `SalonDatePicker`, `SalonSelect`, and `sanitizeHref()`.
-
----
-
-## Release: v3.9.1-dev (15 December 2026)
-
-### Salon OS Wave 1 C1 — Invoices 4-Way Split & Dynamic GST, Payslip Attribution Pagination, AI Settings RBAC & Persona Fallbacks (`web/`)
-* **Author / Contributor**: Ronak Rathod
-* **Date**: 15 December 2026
-* **Feature / Modification**:
-  1. **Invoices Mark-Paid & New POS Bill 4-Way Split + Dynamic GST (`SalonInvoicesView.tsx`, BUG-76 & BUG-79 FE):**
-     * Expanded `markPaidMethod` to support `'split'` with 4-way split inputs (`cash`, `upi`, `card`, `wallet`), client wallet balance validation, and `Math.abs(sum - totalAmount) <= 1` tolerance checks forwarded as `splitDetails` to `PATCH /api/salon/invoices/:id/status`.
-     * Upgraded the `New POS Bill` drawer from 2-way (`billSplitCash` + `billSplitOnline`) to full 4-way split (`cash`, `upi`, `card`, `wallet`) and added `₹` / `%` manual discount controls matching `SalonPOSView.tsx`.
-     * Replaced hardcoded `CGST (9%)` / `SGST (9%)` labels with dynamic `billTax`-derived labels (`Tax-wise Split` for mixed item GST slabs, `IGST (${billTaxRate}%)` for interstate GSTINs, or `CGST (${billTaxRate/2}%)` / `SGST (${billTaxRate/2}%)`).
-  2. **Uncapped Payslip Attribution Pagination (`SalonPayrollView.tsx`, `types/salon.ts`, BUG-81 FE):**
-     * Added optional `attributedItemsTotalCount` on `SalonPayrollRecord` and paginated `attributedLines` in the Payslip inspector at `25` rows/page with Previous / Next controls and `Page X of Y` indicators.
-  3. **Session-Verified AI Settings RBAC (`AiAgentsSettingsSection.tsx`, BUG-89 FE):**
-     * Removed `localStorage['tharo_user_role']` trust and wired `getVerifiedUserRole()` / `fetchVerifiedUserRole()` (listening to `tharo:role_verified` and `tharo:auth_changed`), defaulting unverified states to least-privilege `VIEWER`.
-  4. **Non-Dental Placeholder & Persona Fallbacks (`UserProfileModal.tsx`, `UtilitySidePanels.tsx`, BUG-90 FE):**
-     * Replaced `"Dr. Sharma"` in Custom Habits placeholder (`UserProfileModal.tsx:5470`) with vertical-aware `terminology.staffLabel` copy and wired `authUserProfile` cleanly into `UserProfileModal` and `UtilitySidePanels` profile headers.
-  5. **Verification:** `npx next typegen && npx tsc --noEmit`, targeted `eslint` on modified files, and `npm run build` (`Next.js 16.4.6 Turbopack`) all passed with 0 errors.
-* **Why Added / Business Necessity**: Closes Wave 1 frontend security, billing split parity, payroll truncation, and Dental-persona leakage defects identified in the Pass 3 audit without altering Tahoe Liquid Glass layouts.
-* **Decision Rationale & Architecture**: Reused `SalonPOSView` split/discount patterns and `RoleGuard`'s server-verified session role store while keeping `kernel-os/` untouched.
-
----
 
 ## Release: v3.9.0-dev (14 December 2026)
 

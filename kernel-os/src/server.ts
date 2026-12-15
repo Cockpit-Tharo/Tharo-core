@@ -100,7 +100,7 @@ import { ensureSystemPresetsSeeded } from './wedding/services/demoWeddingSeeder'
 import { backfillExistingWeddingAgenciesToCore } from './wedding/services/coreBridgeService';
 
 // Tenant, Adapters & Wallet
-import Tenant, { invalidateTenantCache } from './core/tenant/Tenant';
+import Tenant, { invalidateTenantCache, DemoOsVertical } from './core/tenant/Tenant';
 import Snippet from './core/messaging/Snippet';
 import Customer from './core/messaging/Customer';
 import Message from './core/messaging/Message';
@@ -1081,9 +1081,19 @@ app.post('/api/tenants/:slug/templates', requireAuth, requireRole('TENANT_ADMIN'
     const matchingChannel = requestedWabaId
       ? (tenant.channels || []).find((c: any) => c.wabaId === requestedWabaId)
       : undefined;
+    if (
+      requestedWabaId &&
+      !matchingChannel &&
+      !(requestedWabaId === 'waba_mock_001' && process.env.NODE_ENV !== 'production')
+    ) {
+      return res.status(403).json({
+        error: 'Access denied: Requested WABA does not belong to this workspace.',
+        code: 'WABA_ACCESS_DENIED',
+      });
+    }
     const wabaId =
       matchingChannel?.wabaId ||
-      (requestedWabaId && !(tenant.channels || []).some((c: any) => Boolean(c?.wabaId)) ? requestedWabaId : '') ||
+      (requestedWabaId === 'waba_mock_001' && process.env.NODE_ENV !== 'production' ? requestedWabaId : '') ||
       (tenant.channels || []).find((c: any) => c.status === 'active' && c.wabaId)?.wabaId ||
       tenant.channels?.[0]?.wabaId ||
       'waba_mock_001';
@@ -1657,6 +1667,7 @@ app.delete('/api/tenants/:slug/templates/:id', requireAuth, requireRole('TENANT_
       tenant.channels?.find((c) => c.wabaId === tpl.wabaId && isLiveChannel(c)) ||
       tenant.channels?.find((c) => isLiveChannel(c));
 
+    let metaDeleteWarning: string | null = null;
     if (liveChannel) {
       try {
         const hsmParam =
@@ -1671,10 +1682,23 @@ app.delete('/api/tenants/:slug/templates/:id', requireAuth, requireRole('TENANT_
           }
         );
       } catch (metaDelErr: any) {
-        console.warn(
-          `[Template Delete] Best-effort Meta Graph API deletion warning for "${tpl.name}":`,
-          metaDelErr?.response?.data?.error?.message || metaDelErr.message
-        );
+        const metaErrData = metaDelErr?.response?.data?.error;
+        const metaMsg = metaErrData?.error_user_msg || metaErrData?.message || metaDelErr?.message || 'Meta template deletion failed.';
+        const isNotFoundOnMeta =
+          metaDelErr?.response?.status === 404 ||
+          Number(metaErrData?.error_subcode) === 2388001 ||
+          String(metaMsg).toLowerCase().includes('does not exist') ||
+          String(metaMsg).toLowerCase().includes('not found');
+        if (!isNotFoundOnMeta) {
+          console.error(`[Template Delete] Meta Graph API deletion failed for "${tpl.name}":`, metaMsg);
+          return res.status(502).json({
+            error: `Failed to delete template on Meta: ${metaMsg}`,
+            code: 'META_TEMPLATE_DELETE_FAILED',
+            metaError: metaErrData || { message: metaMsg },
+          });
+        }
+        metaDeleteWarning = metaMsg;
+        console.warn(`[Template Delete] Meta template "${tpl.name}" already absent:`, metaMsg);
       }
     }
 
@@ -1691,7 +1715,10 @@ app.delete('/api/tenants/:slug/templates/:id', requireAuth, requireRole('TENANT_
       });
     }
 
-    return res.status(200).json({ message: 'Template removed successfully.' });
+    return res.status(200).json({
+      message: 'Template removed successfully.',
+      ...(metaDeleteWarning ? { warning: metaDeleteWarning } : {}),
+    });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }
@@ -1709,13 +1736,30 @@ app.post('/api/tenants/:slug/templates/sync', requireAuth, requireRole('TENANT_A
       });
     }
 
+    const normalizeSyncVertical = (val?: unknown): DemoOsVertical | null => {
+      const s = typeof val === 'string' ? val.trim().toLowerCase() : '';
+      if (s === 'dental' || s === 'clinic') return 'dental';
+      if (s === 'salon') return 'salon';
+      if (s === 'developer_os' || s === 'real_estate') return 'developer_os';
+      if (s === 'broker_os') return 'broker_os';
+      return null;
+    };
     const rawVert = (req.body?.vertical || req.query.vertical || req.headers['x-active-vertical']) as string | undefined;
-    const vertical =
-      rawVert && ['dental', 'salon', 'developer_os', 'broker_os'].includes(rawVert.trim().toLowerCase())
-        ? (rawVert.trim().toLowerCase() as 'dental' | 'salon' | 'developer_os' | 'broker_os')
-        : 'dental';
+    const vertical: DemoOsVertical =
+      normalizeSyncVertical(rawVert) || normalizeSyncVertical(tenant.vertical) || 'salon';
 
-    await seedDefaultTemplatesIfEmpty(tenant._id.toString(), 'waba_mock_001', vertical);
+    const syncWabaIds = Array.from(
+      new Set(
+        (tenant.channels || [])
+          .filter((c: any) => c.status !== 'disconnected' && c.wabaId)
+          .map((c: any) => String(c.wabaId).trim())
+          .filter(Boolean)
+      )
+    );
+    const targetWabas = syncWabaIds.length > 0 ? syncWabaIds : ['waba_mock_001'];
+    for (const targetWabaId of targetWabas) {
+      await seedDefaultTemplatesIfEmpty(tenant._id.toString(), targetWabaId, vertical);
+    }
     if (vertical === 'salon') {
       await ensureAndSubmitSalonFixedTemplates(tenant._id.toString(), {
         trigger: 'templates_sync',
@@ -1978,10 +2022,12 @@ app.get('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
     }
 
     const reqBranchId = typeof req.query.branchId === 'string' && req.query.branchId.trim() ? req.query.branchId.trim() : 'main';
-    const normalizedSalonBranch = normalizeSalonBranchId(reqBranchId === 'all' ? 'main' : reqBranchId);
+    const normalizedReqBranch = normalizeSalonBranchId(reqBranchId);
+    const isAllBranchScope = normalizedReqBranch === 'all';
+    const normalizedSalonBranch = isAllBranchScope ? 'main' : normalizedReqBranch;
     const activeVert = String(req.headers['x-active-vertical'] || tenant.vertical || '').toLowerCase();
     const tenantIdStr = tenant._id.toString();
-    const isSpecificBranch = reqBranchId !== 'all' && !isPrimarySalonBranchId(normalizedSalonBranch);
+    const isSpecificBranch = !isAllBranchScope && !isPrimarySalonBranchId(normalizedSalonBranch);
 
     let salonFallback: any = null;
     let dentalBranch: any = null;
@@ -1996,7 +2042,7 @@ app.get('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
         branchId: { $in: Array.from(new Set(branchCandidates)) }
       }).lean();
 
-      if (reqBranchId !== 'all') {
+      if (!isAllBranchScope) {
         const { default: DentalBranch } = await import('./models/dental/DentalBranch');
         dentalBranch = await DentalBranch.findOne({
           tenantId: tenantIdStr,
@@ -2832,13 +2878,32 @@ app.post('/api/tenants/:slug/snippets', requireAuth, async (req, res) => {
         : undefined;
 
     const cleanMediaUrl = typeof mediaUrl === 'string' && mediaUrl.trim() ? mediaUrl.trim() : undefined;
+    if (cleanMediaUrl) {
+      try {
+        assertSafeOutboundUrlSyntax(cleanMediaUrl, { allowHttp: process.env.NODE_ENV !== 'production' });
+      } catch (urlErr: any) {
+        return res.status(400).json({ error: urlErr?.message || 'Unsafe or invalid mediaUrl.' });
+      }
+    }
+
+    const callerRole = String(req.user!.role || '').toUpperCase();
+    const isWorkspaceAdmin = callerRole === 'SUPER_ADMIN' || callerRole === 'TENANT_ADMIN' || callerRole === 'MANAGER';
+    const existing = await Snippet.findOne({ tenantId: tenant._id, code: cleanCode }).lean();
+    if (existing) {
+      const isCreator = Boolean(existing.createdBy) && String(existing.createdBy) === String(req.user!.userId);
+      if (!isWorkspaceAdmin && !isCreator) {
+        return res.status(403).json({
+          error: 'Access denied: Cannot overwrite global or peer snippets.',
+          code: 'SNIPPET_OVERWRITE_FORBIDDEN',
+        });
+      }
+    }
 
     const setFields: Record<string, any> = {
       title: String(title).trim(),
       content: String(content).trim(),
       category: String(category || 'General').trim() || 'General',
       scope: resolvedScope,
-      ...(callerObjId ? { createdBy: callerObjId } : {}),
     };
     const unsetFields: Record<string, 1> = {};
 
@@ -2860,22 +2925,18 @@ app.post('/api/tenants/:slug/snippets', requireAuth, async (req, res) => {
       unsetFields.mediaType = 1;
     }
 
-    const upsertFilter: Record<string, any> = {
-      tenantId: tenant._id,
-      code: cleanCode,
-      scope: resolvedScope,
-    };
-    if (resolvedScope !== 'everyone' && callerObjId) {
-      upsertFilter.createdBy = callerObjId;
-    }
+    const upsertFilter: Record<string, any> = existing
+      ? { _id: existing._id, tenantId: tenant._id }
+      : { tenantId: tenant._id, code: cleanCode };
 
     const snippet = await Snippet.findOneAndUpdate(
       upsertFilter,
       {
         $set: setFields,
+        ...(callerObjId && !existing ? { $setOnInsert: { createdBy: callerObjId } } : {}),
         ...(Object.keys(unsetFields).length > 0 ? { $unset: unsetFields } : {}),
       },
-      { upsert: true, new: true }
+      { upsert: !existing, new: true }
     );
 
     return res.status(201).json({ message: 'Snippet saved.', snippet });
@@ -2963,6 +3024,11 @@ app.put('/api/tenants/:slug/snippets/:id', requireAuth, async (req, res) => {
     if (mediaUrl !== undefined) {
       const trimmedUrl = typeof mediaUrl === 'string' ? mediaUrl.trim() : '';
       if (trimmedUrl) {
+        try {
+          assertSafeOutboundUrlSyntax(trimmedUrl, { allowHttp: process.env.NODE_ENV !== 'production' });
+        } catch (urlErr: any) {
+          return res.status(400).json({ error: urlErr?.message || 'Unsafe or invalid mediaUrl.' });
+        }
         setFields.mediaUrl = trimmedUrl;
       } else {
         unsetFields.mediaUrl = 1;

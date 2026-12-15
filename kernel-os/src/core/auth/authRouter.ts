@@ -21,6 +21,7 @@ import { systemLogService } from '../logging';
 import { isSafeExternalWebhookUrl } from '../automation/workflowValidator';
 import DentalStaff from '../../models/dental/DentalStaff';
 import SalonStaff from '../../models/salon/SalonStaff';
+import { isDemoTenantId } from '../salon/salonHelpers';
 
 export function getRefreshCookieOptions(includeMaxAge = true): CookieOptions {
   const isProd = process.env.NODE_ENV === 'production';
@@ -90,8 +91,13 @@ async function resolveUserBranchBinding(user: any): Promise<{ assignedBranchId: 
       };
     }
     if (emailLower) {
+      let salonTenantFilter: any = undefined;
+      if (tenantIdStr) {
+        const isDemo = await isDemoTenantId(tenantIdStr);
+        salonTenantFilter = isDemo ? { $in: Array.from(new Set([tenantIdStr, 'tharo-demo'])) } : tenantIdStr;
+      }
       const sStaff: any = await SalonStaff.findOne({
-        ...(tenantIdStr ? { tenantId: { $in: Array.from(new Set([tenantIdStr, 'tharo-demo'])) } } : {}),
+        ...(salonTenantFilter ? { tenantId: salonTenantFilter } : {}),
         email: emailLower,
         isActive: true,
       }).select('branchId').lean();

@@ -11,6 +11,8 @@ import {
   extractBranchId,
   findInvertedHalfDayHoliday,
   generateSalonCode,
+  getIstDateKey,
+  getIstMonthKey,
   getPublicAppBaseUrl,
   getTenantQueryValue,
   isDemoTenantId,
@@ -747,8 +749,8 @@ router.get('/public/info', async (req: Request, res: Response) => {
       return res.status(400).json({ success: false, error: 'Salon slug or public storefront token is required.' });
     }
 
-    const branchId = extractBranchId(req);
-    const dateStr = typeof req.query.date === 'string' ? req.query.date : new Date().toISOString().slice(0, 10);
+    const branchId = normalizeSalonBranchId(extractBranchId(req));
+    const dateStr = typeof req.query.date === 'string' && req.query.date.trim() ? req.query.date.trim() : getIstDateKey();
 
     const tenantDoc: any = await resolvePublicTenantBySlugOrId(slug, publicToken, tokenTenantHint);
     if (!tenantDoc && slug !== 'tharo-salon' && slug !== 'tharo-demo') {
@@ -780,11 +782,15 @@ router.get('/public/info', async (req: Request, res: Response) => {
 
     const dayStart = new Date(`${dateStr}T00:00:00`);
     const dayEnd = new Date(`${dateStr}T23:59:59.999`);
-    const bookedSlots = await SalonAppointment.find({
-      tenantId: tenantScope,
-      scheduledTime: { $gte: dayStart, $lte: dayEnd },
-      status: { $nin: ['cancelled', 'no_show'] },
-    })
+    const bookedSlots = await SalonAppointment.find(
+      await buildSalonFilter(tenantId, {
+        branchId,
+        extra: {
+          scheduledTime: { $gte: dayStart, $lte: dayEnd },
+          status: { $nin: ['cancelled', 'no_show'] },
+        },
+      })
+    )
       .select('stylistId stylistName scheduledTime endTime durationMinutes chairNumber status')
       .lean();
 
@@ -880,7 +886,9 @@ router.post('/public/book', async (req: Request, res: Response) => {
     }
     const resolvedTenantId = tenantDoc ? tenantDoc._id.toString() : 'tharo-demo';
     const tenantScope = await getTenantQueryValue(resolvedTenantId);
-    const branchId = typeof bodyBranchId === 'string' && bodyBranchId.trim() ? bodyBranchId.trim() : 'main';
+    const branchId = normalizeSalonBranchId(
+      typeof bodyBranchId === 'string' && bodyBranchId.trim() ? bodyBranchId.trim() : 'main'
+    );
 
     const effectiveTimeSlot = timeSlot || timeStr;
     const apptDateTime = scheduledTime
@@ -895,9 +903,13 @@ router.post('/public/book', async (req: Request, res: Response) => {
 
     const serviceDoc: any =
       serviceId && mongoose.Types.ObjectId.isValid(serviceId)
-        ? await SalonService.findOne({ _id: serviceId, tenantId: tenantScope }).lean()
+        ? await SalonService.findOne(
+            await buildSalonFilter(resolvedTenantId, { branchId, extra: { _id: serviceId, isActive: true } })
+          ).lean()
         : serviceName
-          ? await SalonService.findOne({ tenantId: tenantScope, name: serviceName }).lean()
+          ? await SalonService.findOne(
+              await buildSalonFilter(resolvedTenantId, { branchId, extra: { name: serviceName, isActive: true } })
+            ).lean()
           : null;
 
     const durationMinutes = Number(serviceDoc?.durationMinutes || 45);
@@ -920,9 +932,13 @@ router.post('/public/book', async (req: Request, res: Response) => {
 
     const staffDoc: any =
       stylistId && mongoose.Types.ObjectId.isValid(stylistId)
-        ? await SalonStaff.findOne({ _id: stylistId, tenantId: tenantScope }).lean()
+        ? await SalonStaff.findOne(
+            await buildSalonFilter(resolvedTenantId, { branchId, extra: { _id: stylistId, isActive: true } })
+          ).lean()
         : stylistName
-          ? await SalonStaff.findOne({ tenantId: tenantScope, name: stylistName }).lean()
+          ? await SalonStaff.findOne(
+              await buildSalonFilter(resolvedTenantId, { branchId, extra: { name: stylistName, isActive: true } })
+            ).lean()
           : null;
 
     if (staffDoc && (staffDoc.status === 'off_duty' || staffDoc.status === 'absent')) {
@@ -935,13 +951,17 @@ router.post('/public/book', async (req: Request, res: Response) => {
     const finalStylistName = staffDoc?.name || stylistName || 'Any Senior Stylist';
 
     if (staffDoc) {
-      const overlap = await SalonAppointment.findOne({
-        tenantId: tenantScope,
-        status: { $nin: ['cancelled', 'no_show', 'completed'] },
-        $or: [{ stylistId: staffDoc._id.toString() }, { stylistName: staffDoc.name }],
-        scheduledTime: { $lt: endTime },
-        endTime: { $gt: apptDateTime },
-      }).lean();
+      const overlap = await SalonAppointment.findOne(
+        await buildSalonFilter(resolvedTenantId, {
+          branchId,
+          extra: {
+            status: { $nin: ['cancelled', 'no_show', 'completed'] },
+            $or: [{ stylistId: staffDoc._id.toString() }, { stylistName: staffDoc.name }],
+            scheduledTime: { $lt: endTime },
+            endTime: { $gt: apptDateTime },
+          },
+        })
+      ).lean();
       if (overlap) {
         return res.status(409).json({
           success: false,
@@ -1139,7 +1159,9 @@ router.post('/public/waitlist', async (req: Request, res: Response) => {
     }
     const resolvedTenantId = tenantDoc ? tenantDoc._id.toString() : 'tharo-demo';
     const tenantScope = await getTenantQueryValue(resolvedTenantId);
-    const branchId = typeof bodyBranchId === 'string' && bodyBranchId.trim() ? bodyBranchId.trim() : 'main';
+    const branchId = normalizeSalonBranchId(
+      typeof bodyBranchId === 'string' && bodyBranchId.trim() ? bodyBranchId.trim() : 'main'
+    );
 
     const cleanPhone = normalizeIndianPhone(String(clientPhone)) || String(clientPhone).trim();
 
@@ -2045,22 +2067,46 @@ router.use(async (req: Request, res: Response, next: NextFunction) => {
   }
 
   // Enforce staff branch binding for non-admin roles when x-branch-id / branchId is specified
-  if (user && !['SUPER_ADMIN', 'TENANT_ADMIN'].includes(String(user.role || '').toUpperCase()) && user.email) {
+  if (user && !['SUPER_ADMIN', 'TENANT_ADMIN'].includes(String(user.role || '').toUpperCase()) && (user.userId || user.email)) {
     try {
       const tenantId = getTenantId(req);
-      const emailLower = String(user.email).trim().toLowerCase();
-      const cacheKey = `${tenantId}:${emailLower}`;
+      const userIdStr = user.userId ? String(user.userId) : '';
+      const emailLower = user.email ? String(user.email).trim().toLowerCase() : '';
+      const cacheKey = `${tenantId}:${userIdStr}:${emailLower}`;
       let cached = salonBranchAccessCache.get(cacheKey);
       if (!cached || Date.now() > cached.expiresAt) {
         const tenantScope = await getTenantQueryValue(tenantId);
-        const sStaff: any = await SalonStaff.findOne({
-          tenantId: tenantScope,
-          email: emailLower,
-          isActive: true,
-        })
-          .select('branchId')
-          .lean();
-        const resolved = sStaff?.branchId && sStaff.branchId !== 'all' ? normalizeSalonBranchId(String(sStaff.branchId)) : null;
+        const staffOr: any[] = [];
+        if (userIdStr) staffOr.push({ userId: userIdStr });
+        if (emailLower) staffOr.push({ email: emailLower });
+        const sStaff: any =
+          staffOr.length > 0
+            ? await SalonStaff.findOne({
+                tenantId: tenantScope,
+                isActive: true,
+                $or: staffOr,
+              })
+                .select('branchId')
+                .lean()
+            : null;
+        let resolved = sStaff?.branchId && sStaff.branchId !== 'all' ? normalizeSalonBranchId(String(sStaff.branchId)) : null;
+        if (
+          !resolved &&
+          userIdStr &&
+          mongoose.Types.ObjectId.isValid(String(tenantId)) &&
+          mongoose.Types.ObjectId.isValid(userIdStr)
+        ) {
+          const membership: any = await Membership.findOne({
+            tenantId,
+            userId: userIdStr,
+            status: 'active',
+          })
+            .select('subEntityId')
+            .lean();
+          if (membership?.subEntityId && membership.subEntityId !== 'all') {
+            resolved = normalizeSalonBranchId(String(membership.subEntityId));
+          }
+        }
         if (salonBranchAccessCache.size >= 1000) {
           const oldest = salonBranchAccessCache.keys().next().value;
           if (oldest !== undefined) salonBranchAccessCache.delete(oldest);
@@ -6601,9 +6647,10 @@ router.post('/staff', requireSalonAdmin, async (req: Request, res: Response) => 
  * PATCH /api/salon/staff/status
  * Update a stylist's live floor status ('available' | 'in_chair' | 'break' | 'off_duty') from Schedule or Staff views.
  */
-router.patch('/staff/status', async (req: Request, res: Response) => {
+router.patch('/staff/status', requireSalonManager, async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
+    const branchId = extractBranchId(req);
     const { staffId, name, stylistName, status } = req.body;
     const allowedStatuses = ['available', 'in_chair', 'break', 'off_duty'];
 
@@ -6611,12 +6658,11 @@ router.patch('/staff/status', async (req: Request, res: Response) => {
       return res.status(400).json({ success: false, error: 'Valid status (available | in_chair | break | off_duty) is required.' });
     }
 
-    const tenantCandidates = await getTenantQueryValue(tenantId);
     let updated = null;
 
     if (staffId && mongoose.Types.ObjectId.isValid(staffId)) {
       updated = await SalonStaff.findOneAndUpdate(
-        { _id: staffId, tenantId: tenantCandidates },
+        await buildSalonFilter(tenantId, { branchId, extra: { _id: staffId } }),
         { $set: { status } },
         { new: true }
       );
@@ -6625,7 +6671,7 @@ router.patch('/staff/status', async (req: Request, res: Response) => {
     const targetName = (name || stylistName || '').trim();
     if (!updated && targetName) {
       updated = await SalonStaff.findOneAndUpdate(
-        { name: targetName, tenantId: tenantCandidates },
+        await buildSalonFilter(tenantId, { branchId, extra: { name: targetName } }),
         { $set: { status } },
         { new: true }
       );
@@ -6784,7 +6830,7 @@ router.get('/payroll', requireSalonManager, async (req: Request, res: Response) 
     const branchId = extractBranchId(req);
     await seedStaffIfEmpty(tenantId);
     const rawMonth = req.query.month ? String(req.query.month).trim() : '';
-    const month = rawMonth || new Date().toISOString().slice(0, 7);
+    const month = rawMonth || getIstMonthKey();
     const search = req.query.search ? String(req.query.search) : '';
     const staffId = req.query.staffId ? String(req.query.staffId).trim() : '';
 
@@ -9392,7 +9438,41 @@ router.post('/invoices/validate-coupon', async (req: Request, res: Response) => 
 router.post('/invoices', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
-    const branchId = extractBranchId(req);
+    let branchId = normalizeSalonBranchId(extractBranchId(req));
+    if (branchId === 'all') {
+      const callerUser = (req as any).user;
+      const callerOr: any[] = [];
+      if (callerUser?.userId) callerOr.push({ userId: String(callerUser.userId) });
+      if (callerUser?.email) callerOr.push({ email: String(callerUser.email).trim().toLowerCase() });
+      let resolvedBranch: string | null = null;
+      if (callerOr.length > 0) {
+        const tScope = await getTenantQueryValue(tenantId);
+        const callerStaff: any = await SalonStaff.findOne({ tenantId: tScope, isActive: true, $or: callerOr })
+          .select('branchId')
+          .lean();
+        if (callerStaff?.branchId && callerStaff.branchId !== 'all') {
+          resolvedBranch = normalizeSalonBranchId(String(callerStaff.branchId));
+        }
+      }
+      if (
+        !resolvedBranch &&
+        callerUser?.userId &&
+        mongoose.Types.ObjectId.isValid(tenantId) &&
+        mongoose.Types.ObjectId.isValid(String(callerUser.userId))
+      ) {
+        const mem: any = await Membership.findOne({
+          tenantId,
+          userId: callerUser.userId,
+          status: 'active',
+        })
+          .select('subEntityId')
+          .lean();
+        if (mem?.subEntityId && mem.subEntityId !== 'all') {
+          resolvedBranch = normalizeSalonBranchId(String(mem.subEntityId));
+        }
+      }
+      branchId = resolvedBranch || 'main';
+    }
     const {
       clientId,
       appointmentId,
@@ -10008,7 +10088,7 @@ router.patch('/invoices/:id/status', requireSalonManager, async (req: Request, r
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
       return res.status(404).json({ success: false, error: 'Invoice not found.' });
     }
-    const { status, notes, paymentMethod } = req.body;
+    const { status, notes, paymentMethod, splitDetails } = req.body;
     if (!['paid', 'pending', 'draft', 'refunded'].includes(String(status || ''))) {
       return res.status(400).json({ success: false, error: 'Invalid invoice status.' });
     }
@@ -10041,10 +10121,67 @@ router.patch('/invoices/:id/status', requireSalonManager, async (req: Request, r
       }
     }
 
+    const effectiveMethod =
+      paymentMethod && ['cash', 'card', 'upi', 'wallet', 'split', 'online_link'].includes(String(paymentMethod))
+        ? String(paymentMethod)
+        : String(invoice.paymentMethod || 'cash');
+
+    let sanitizedSplit: { cash: number; upi: number; card: number; wallet: number } | undefined;
+    if (status === 'paid' && previousStatus !== 'paid' && effectiveMethod === 'split') {
+      const rawSplit = splitDetails !== undefined ? splitDetails : invoice.splitDetails;
+      if (!rawSplit || typeof rawSplit !== 'object') {
+        return res.status(400).json({ success: false, error: 'Split payment breakdown is required.' });
+      }
+      const splitCash = round2(Number(rawSplit.cash ?? 0));
+      const splitUpi = round2(Number(rawSplit.upi ?? 0));
+      const splitCard = round2(Number(rawSplit.card ?? 0));
+      const splitWallet = round2(Number(rawSplit.wallet ?? 0));
+      if (
+        !Number.isFinite(splitCash) ||
+        !Number.isFinite(splitUpi) ||
+        !Number.isFinite(splitCard) ||
+        !Number.isFinite(splitWallet) ||
+        splitCash < 0 ||
+        splitUpi < 0 ||
+        splitCard < 0 ||
+        splitWallet < 0
+      ) {
+        return res.status(400).json({
+          success: false,
+          error: 'Split payment tender amounts must be non-negative finite numbers.',
+        });
+      }
+      const splitSum = round2(splitCash + splitUpi + splitCard + splitWallet);
+      const expectedTotal = round2(Number(invoice.totalAmount || 0));
+      if (Math.abs(splitSum - expectedTotal) > 1) {
+        return res.status(400).json({
+          success: false,
+          error: `Split tender breakdown (${splitSum}) must match invoice total (${expectedTotal}).`,
+        });
+      }
+      if (splitWallet > 0) {
+        const splitPhone =
+          normalizeIndianPhone(String(invoice.clientPhone || '')) || String(invoice.clientPhone || '').trim();
+        const splitClientQuery =
+          invoice.clientId && mongoose.Types.ObjectId.isValid(String(invoice.clientId))
+            ? { _id: invoice.clientId, tenantId: tenantScope }
+            : { tenantId: tenantScope, phone: { $in: [splitPhone, invoice.clientPhone] } };
+        const splitClient: any = await SalonClient.findOne(splitClientQuery).select('walletBalance').lean();
+        if (!splitClient || round2(Number(splitClient.walletBalance || 0)) < splitWallet) {
+          return res.status(400).json({
+            success: false,
+            error: 'Insufficient client wallet balance for split tender.',
+          });
+        }
+      }
+      sanitizedSplit = { cash: splitCash, upi: splitUpi, card: splitCard, wallet: splitWallet };
+    }
+
     invoice.status = status;
     if (notes) invoice.notes = notes;
-    if (paymentMethod && ['cash', 'card', 'upi', 'wallet', 'split', 'online_link'].includes(String(paymentMethod))) {
-      invoice.paymentMethod = paymentMethod;
+    invoice.paymentMethod = effectiveMethod;
+    if (sanitizedSplit) {
+      invoice.splitDetails = sanitizedSplit;
     }
     if (status === 'paid' && previousStatus !== 'paid') {
       invoice.paidAt = new Date();
@@ -10113,6 +10250,13 @@ router.patch('/invoices/:id/status', requireSalonManager, async (req: Request, r
             );
           }
           await revClient.save();
+          await syncSalonClientToCustomer(revClient, { branchId: invoice.branchId || branchId }).catch(() => null);
+        }
+        if (invoice.appointmentId && mongoose.Types.ObjectId.isValid(String(invoice.appointmentId))) {
+          await SalonAppointment.updateOne(
+            { _id: invoice.appointmentId, tenantId: tenantScope },
+            { $set: { crmRecordedByInvoice: false, completionProcessed: false } }
+          ).catch(() => {});
         }
         if (invoice.couponCode) {
           await SalonCoupon.updateOne(
@@ -10136,7 +10280,7 @@ router.patch('/invoices/:id/status', requireSalonManager, async (req: Request, r
         await reconcileSalonPayrollForMonth({
           tenantId,
           branchId: invoice.branchId || branchId,
-          month: new Date(settleDate).toISOString().slice(0, 7),
+          month: getIstMonthKey(settleDate),
         });
       } catch (payErr) {
         console.warn('[SalonRouter] Refund payroll reconciliation warning:', payErr);
@@ -11438,10 +11582,9 @@ router.post('/packages/sell', async (req: Request, res: Response) => {
     }
 
     const tenantScope = await getTenantQueryValue(tenantId);
-    const client = await SalonClient.findOne({
-      _id: clientId,
-      tenantId: tenantScope
-    });
+    const client = await SalonClient.findOne(
+      await buildSalonFilter(tenantId, { branchId, extra: { _id: clientId } })
+    );
 
     if (!client) {
       return res.status(404).json({ success: false, error: 'Client not found.' });
@@ -11458,7 +11601,9 @@ router.post('/packages/sell', async (req: Request, res: Response) => {
       if (!mongoose.Types.ObjectId.isValid(String(templateId))) {
         return res.status(400).json({ success: false, error: 'Invalid package template identifier.' });
       }
-      const template = await SalonPackageTemplate.findOne({ _id: templateId, tenantId: tenantScope });
+      const template = await SalonPackageTemplate.findOne(
+        await buildSalonFilter(tenantId, { branchId, extra: { _id: templateId } })
+      );
       if (!template) {
         return res.status(404).json({ success: false, error: 'Package template not found.' });
       }

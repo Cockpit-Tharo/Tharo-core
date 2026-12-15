@@ -20,6 +20,7 @@ export interface ISalonStaffCommissionRule {
 export interface ISalonStaff extends Document {
   tenantId: string;
   branchId?: string;
+  userId?: string;
   employeeCode?: string;
   name: string;
   phone: string;
@@ -137,6 +138,7 @@ const SalonStaffSchema = new Schema<ISalonStaff>(
   {
     tenantId: { type: String, required: true, index: true },
     branchId: { type: String, trim: true, default: 'main', index: true },
+    userId: { type: String, trim: true, index: true },
     employeeCode: { type: String, trim: true },
     name: { type: String, required: true, trim: true },
     phone: { type: String, required: true, trim: true },

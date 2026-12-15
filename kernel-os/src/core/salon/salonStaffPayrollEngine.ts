@@ -5,6 +5,8 @@ import SalonAppointment from '../../models/salon/SalonAppointment';
 import SalonInvoice from '../../models/salon/SalonInvoice';
 import SalonService from '../../models/salon/SalonService';
 import SalonProduct from '../../models/salon/SalonProduct';
+import SalonPackageTemplate from '../../models/salon/SalonPackage';
+import Tenant from '../tenant/Tenant';
 import SalonPayroll, {
   ISalonPayroll,
   ISalonPayrollAttributedItem,
@@ -14,11 +16,15 @@ import SalonExpense from '../../models/salon/SalonExpense';
 import {
   buildSalonFilter,
   generateSalonCode,
+  getIstDateKey,
+  getIstMonthKey,
   getTenantQueryValue,
   isDemoTenantId,
   normalizeSalonBranchId,
   parseHHMMToMinutes,
+  resolveMongoTenantId,
 } from './salonHelpers';
+import { makeIstDate } from '../analytics/timeScopeBuckets';
 import {
   extractTaxBreakdown,
   getResolvedInventorySettings,
@@ -575,22 +581,23 @@ export async function reconcileSalonPayrollForMonth(params: {
   month: string;
   search?: string;
   staffId?: string;
+  packageRedemptionCommissionRule?: 'zero' | 'prorated' | 'full_menu';
 }) {
   const { tenantId, branchId, month, search = '', staffId = '' } = params;
   const effectiveBranch = normalizeSalonBranchId(branchId || 'main');
   const [yearStr, monStr] = /^\d{4}-\d{2}$/.test(month)
     ? month.split('-')
-    : new Date().toISOString().slice(0, 7).split('-');
+    : getIstMonthKey().split('-');
   const year = Number(yearStr);
   const monIdx = Number(monStr) - 1;
-  const daysInMonth = new Date(year, monIdx + 1, 0).getDate();
+  const daysInMonth = new Date(Date.UTC(year, monIdx + 1, 0)).getUTCDate();
   const workingDaysInMonth = Math.max(22, daysInMonth - 4);
   const dateRange = {
-    $gte: new Date(year, monIdx, 1, 0, 0, 0, 0),
-    $lte: new Date(year, monIdx + 1, 0, 23, 59, 59, 999),
+    $gte: makeIstDate(year, monIdx, 1, 0, 0, 0, 0),
+    $lte: makeIstDate(year, monIdx, daysInMonth, 23, 59, 59, 999),
   };
 
-  const [staffFilter, attFilter, apptFilter, invFilter, svcFilter, prodFilter] = await Promise.all([
+  const [staffFilter, attFilter, apptFilter, invFilter, svcFilter, prodFilter, pkgFilter] = await Promise.all([
     buildSalonFilter(tenantId, { branchId: effectiveBranch, extra: { isActive: true } }),
     buildSalonFilter(tenantId, { branchId: effectiveBranch, extra: { date: { $regex: `^${yearStr}-${monStr}` } } }),
     buildSalonFilter(tenantId, {
@@ -609,29 +616,50 @@ export async function reconcileSalonPayrollForMonth(params: {
     }),
     buildSalonFilter(tenantId, { branchId: effectiveBranch, extra: { isActive: true } }),
     buildSalonFilter(tenantId, { branchId: effectiveBranch, extra: { isActive: true } }),
+    buildSalonFilter(tenantId, { branchId: effectiveBranch }),
   ]);
 
   const staffDocs = await SalonStaff.find(staffFilter).sort({ name: 1 });
 
-  const [attendanceDocs, appointments, invoices, serviceCatalogDocs, productCatalogDocs, existingPayrolls, inventorySettings] =
+  const resolvedTenantMeta = await resolveMongoTenantId(tenantId);
+  const mongoTenantIdStr = resolvedTenantMeta?.mongoTenantId || '';
+  const [attendanceDocs, appointments, invoices, serviceCatalogDocs, productCatalogDocs, packageCatalogDocs, existingPayrolls, inventorySettings, tenantMeta] =
     await Promise.all([
       SalonAttendance.find(attFilter).lean(),
       SalonAppointment.find(apptFilter).lean(),
       SalonInvoice.find(invFilter).lean(),
-      SalonService.find(svcFilter).select('_id name category costPrice productLoadCost').lean(),
+      SalonService.find(svcFilter).select('_id name category price costPrice productLoadCost').lean(),
       SalonProduct.find(prodFilter).select('_id name category commissionRate gstRate taxInclusive').lean(),
+      SalonPackageTemplate.find(pkgFilter).select('_id name price originalValue sessionsCount').lean(),
       SalonPayroll.find(
         await buildSalonFilter(tenantId, { branchId: effectiveBranch, extra: { month: `${yearStr}-${monStr}` } })
       ),
       getResolvedInventorySettings(tenantId, effectiveBranch),
+      mongoTenantIdStr && mongoose.Types.ObjectId.isValid(mongoTenantIdStr)
+        ? Tenant.findById(mongoTenantIdStr).select('settings.salonPolicy').lean()
+        : Promise.resolve(null),
     ]);
 
-  const serviceById = new Map<string, { _id: any; name: string; category: string; costPrice?: number; productLoadCost?: number }>();
-  const serviceByName = new Map<string, { _id: any; name: string; category: string; costPrice?: number; productLoadCost?: number }>();
+  const serviceById = new Map<string, { _id: any; name: string; category: string; price?: number; costPrice?: number; productLoadCost?: number }>();
+  const serviceByName = new Map<string, { _id: any; name: string; category: string; price?: number; costPrice?: number; productLoadCost?: number }>();
   serviceCatalogDocs.forEach((sv: any) => {
     serviceById.set(String(sv._id), sv);
     if (sv.name) serviceByName.set(String(sv.name).trim().toLowerCase(), sv);
   });
+
+  const pkgById = new Map<string, { _id: any; name: string; price: number; sessionsCount: number }>();
+  const pkgByName = new Map<string, { _id: any; name: string; price: number; sessionsCount: number }>();
+  packageCatalogDocs.forEach((pk: any) => {
+    pkgById.set(String(pk._id), pk);
+    if (pk.name) pkgByName.set(String(pk.name).trim().toLowerCase(), pk);
+  });
+
+  const rawRule =
+    params.packageRedemptionCommissionRule ||
+    (tenantMeta as any)?.settings?.salonPolicy?.packageRedemptionCommissionRule ||
+    (inventorySettings as any)?.packageRedemptionCommissionRule;
+  const packageRedemptionRule: 'zero' | 'prorated' | 'full_menu' =
+    rawRule === 'zero' || rawRule === 'full_menu' || rawRule === 'prorated' ? rawRule : 'prorated';
 
   const productById = new Map<string, { _id: any; name: string; category: string; commissionRate?: number | null; gstRate?: number; taxInclusive?: boolean }>();
   const productByName = new Map<string, { _id: any; name: string; category: string; commissionRate?: number | null; gstRate?: number; taxInclusive?: boolean }>();
@@ -730,7 +758,7 @@ export async function reconcileSalonPayrollForMonth(params: {
     const invoicedServiceDateKeys = new Set<string>();
     invoices.forEach((inv: any) => {
       const invDateIso = (inv.paidAt || inv.createdAt)
-        ? new Date(inv.paidAt || inv.createdAt).toISOString().slice(0, 10)
+        ? getIstDateKey(inv.paidAt || inv.createdAt)
         : normalizedMonth + '-01';
       const invSub = Math.max(0, Number(inv.subtotal || 0));
       const invDisc = Math.max(0, Number(inv.discountAmount || 0));
@@ -866,9 +894,9 @@ export async function reconcileSalonPayrollForMonth(params: {
     );
     matchingCompletedAppts.forEach((a: any) => {
       if (a.crmRecordedByInvoice === true || invoicedAppointmentIds.has(String(a._id))) return;
-      if (String(a.notes || '').includes('Package Redemption:')) return;
+      const isPkgRedemption = String(a.notes || '').includes('Package Redemption:');
       const apptDateIso = a.scheduledTime
-        ? new Date(a.scheduledTime).toISOString().slice(0, 10)
+        ? getIstDateKey(a.scheduledTime)
         : normalizedMonth + '-01';
       const apptKey = `${apptDateIso}::${(a.serviceName || '').trim().toLowerCase()}`;
       if (invoicedServiceDateKeys.has(apptKey)) return;
@@ -880,7 +908,26 @@ export async function reconcileSalonPayrollForMonth(params: {
         itemName: a.serviceName,
         category: a.serviceCategory || matchedSvc?.category || '',
       });
-      const price = Number(a.price || 0);
+      let price = Number(a.price || 0);
+      if (isPkgRedemption) {
+        if (packageRedemptionRule === 'zero') {
+          price = 0;
+        } else if (packageRedemptionRule === 'full_menu') {
+          price = Number(a.price || matchedSvc?.price || 0);
+        } else {
+          // Prorated package unit value: offerPrice / totalSessions, fallback to menu price
+          const pkgMatch = String(a.notes || '').match(/Package Redemption:\s*([^\n(]+)/i);
+          const pkgNameKey = pkgMatch ? pkgMatch[1].trim().toLowerCase() : '';
+          const matchedPkg =
+            (a.packageTemplateId ? pkgById.get(String(a.packageTemplateId)) : undefined) ||
+            (pkgNameKey ? pkgByName.get(pkgNameKey) : undefined);
+          if (matchedPkg && Number(matchedPkg.price) > 0 && Number(matchedPkg.sessionsCount) > 0) {
+            price = round2(Number(matchedPkg.price) / Number(matchedPkg.sessionsCount));
+          } else {
+            price = Number(a.price || matchedSvc?.price || 0);
+          }
+        }
+      }
       const comm = Math.round((price * effRate) / 100);
       serviceCount += 1;
       serviceRevenue += price;
@@ -995,7 +1042,8 @@ export async function reconcileSalonPayrollForMonth(params: {
       productRevenue,
       productCommissionRate: productRate,
       productCommissionEarned,
-      attributedItems: attributedItems.slice(0, 40),
+      attributedItems,
+      attributedItemsTotalCount: attributedItems.length,
       professionalTax: salStruct.professionalTax,
       epfEmployee,
       epfEmployer,
@@ -1079,7 +1127,7 @@ export async function getAllMonthsSalonPayroll(params: {
 }) {
   const { tenantId, branchId, search = '', staffId = '' } = params;
   const effectiveBranch = normalizeSalonBranchId(branchId || 'main');
-  const currentMonth = new Date().toISOString().slice(0, 7);
+  const currentMonth = getIstMonthKey();
 
   // Ensure current month drafts are freshly reconciled before loading full history
   await reconcileSalonPayrollForMonth({ tenantId, branchId: effectiveBranch, month: currentMonth });

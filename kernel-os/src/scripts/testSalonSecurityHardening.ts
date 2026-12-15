@@ -43,6 +43,8 @@ import { shouldDeliverRealtimeEvent, maskRealtimePayloadForScope } from '../core
 import { generateUPIPaymentLink } from '../connectors/payments/upiConnector';
 import { sanitizeSupportImpersonationPayload } from '../core/hq/supportImpersonationMiddleware';
 import { exportTenantDataArchive } from '../core/tenant/tenantExportService';
+import WorkspaceRole from '../models/WorkspaceRole';
+import CallRecord from '../models/telephony/CallRecord';
 import { disconnectRedis } from '../core/resilience/redisClient';
 
 async function httpJson(
@@ -630,6 +632,102 @@ async function run() {
       },
     });
     assert.equal(adminCreateDev.status, 201);
+
+    // ── Check Wave 1 P0 fixes (Snippets overwrite/SSRF, WABA injection, WorkspaceRole/CallRecord plugin, Branch binding) ──
+    console.log('13. Verifying Wave 1 P0 hardening (snippets, WABA, WorkspaceRole/CallRecord tenantQueryPlugin, branch lock)...');
+    const createGlobalSnippet = await httpJson(baseUrl, 'POST', `/api/tenants/${tenantA.slug}/snippets`, {
+      headers: { Authorization: `Bearer ${superAdmin.token}` },
+      body: {
+        code: 'promo_global_p0',
+        title: 'Promo Global',
+        content: 'Flat 20% off!',
+        scope: 'everyone',
+        mediaUrl: 'https://cdn.example.com/promo.png',
+      },
+    });
+    assert.equal(createGlobalSnippet.status, 201);
+    assert.equal(String(createGlobalSnippet.data.snippet.createdBy), String(superAdmin.user._id));
+
+    const agentOverwrite = await httpJson(baseUrl, 'POST', `/api/tenants/${tenantA.slug}/snippets`, {
+      headers: { Authorization: `Bearer ${agent.token}` },
+      body: {
+        code: 'promo_global_p0',
+        title: 'Hijacked',
+        content: 'Spam link',
+        scope: 'everyone',
+      },
+    });
+    assert.equal(agentOverwrite.status, 403);
+    assert.equal(agentOverwrite.data.code, 'SNIPPET_OVERWRITE_FORBIDDEN');
+
+    const badSnippetUrl = await httpJson(baseUrl, 'POST', `/api/tenants/${tenantA.slug}/snippets`, {
+      headers: { Authorization: `Bearer ${superAdmin.token}` },
+      body: {
+        code: 'bad_url_p0',
+        title: 'Bad URL',
+        content: 'Test',
+        mediaUrl: 'http://127.0.0.1/internal',
+      },
+    });
+    assert.equal(badSnippetUrl.status, 400);
+
+    const wabaInject = await httpJson(baseUrl, 'POST', `/api/tenants/${tenantA.slug}/templates`, {
+      headers: { Authorization: `Bearer ${superAdmin.token}` },
+      body: {
+        name: 'waba_inject_test',
+        bodyText: 'Hello {{1}}',
+        wabaId: 'waba_foreign_999',
+      },
+    });
+    assert.equal(wabaInject.status, 403);
+    assert.equal(wabaInject.data.code, 'WABA_ACCESS_DENIED');
+
+    await assert.rejects(
+      () => WorkspaceRole.find({}).exec(),
+      /Missing required tenantId filter/,
+      'WorkspaceRole without tenantId filter must reject'
+    );
+    await assert.rejects(
+      () => CallRecord.find({}).exec(),
+      /Missing required tenantId filter/,
+      'CallRecord without tenantId filter must reject'
+    );
+
+    const statusAgentDeny = await httpJson(baseUrl, 'PATCH', '/api/salon/staff/status', {
+      headers: { Authorization: `Bearer ${agent.token}` },
+      body: { name: 'Zoya Khan', status: 'break' },
+    });
+    assert.equal(statusAgentDeny.status, 403);
+
+    const statusWrongBranch = await httpJson(baseUrl, 'PATCH', '/api/salon/staff/status?branchId=branch_south', {
+      headers: { Authorization: `Bearer ${manager.token}` },
+      body: { name: 'Zoya Khan', status: 'break' },
+    });
+    assert.equal(statusWrongBranch.status, 404);
+
+    // Membership.subEntityId branch lock when no SalonStaff row exists
+    const branchLockedRep = await createAuthedUser({
+      tenantId: tenantA._id,
+      email: 'south.rep@alpha.test',
+      role: 'AGENT',
+    });
+    await Membership.create({
+      userId: branchLockedRep.user._id,
+      tenantId: tenantA._id,
+      role: 'sales_rep',
+      status: 'active',
+      subEntityId: 'branch_south',
+    });
+    const crossBranchRepGet = await httpJson(baseUrl, 'GET', '/api/salon/services?branchId=main', {
+      headers: { Authorization: `Bearer ${branchLockedRep.token}` },
+    });
+    assert.equal(crossBranchRepGet.status, 403);
+    assert.equal(crossBranchRepGet.data.code, 'BRANCH_ACCESS_DENIED');
+
+    const ownBranchRepGet = await httpJson(baseUrl, 'GET', '/api/salon/services?branchId=branch_south', {
+      headers: { Authorization: `Bearer ${branchLockedRep.token}` },
+    });
+    assert.equal(ownBranchRepGet.status, 200);
 
     console.log('✅ All Phase A1 Salon Security Hardening assertions passed!');
   } finally {

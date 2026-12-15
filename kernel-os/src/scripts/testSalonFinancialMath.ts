@@ -759,6 +759,169 @@ async function run() {
     const pdfStr = pdfBuf.toString('latin1');
     assert.ok(pdfStr.includes('INR 1,200') || pdfStr.includes('INR 1,416'));
 
+    // ── 9. Wave 1 P0: 4-Way Split on PATCH /status, Refund Appointment Unlock + Customer Sync, Package Redemption Commission & Uncapped Items ──
+    console.log('9. Testing Wave 1 P0: PATCH /invoices/:id/status splitDetails, refund unlock/sync, package commission & >40 items...');
+    const splitClient = await SalonClient.create({
+      tenantId: tid,
+      branchId: 'main',
+      name: 'Split Wallet Client',
+      phone: '+919820007111',
+      walletBalance: 500,
+    });
+    const pendingSplitInvRes = await httpJson(baseUrl, 'POST', '/api/salon/invoices', {
+      headers: authHeaders,
+      body: {
+        clientId: splitClient._id.toString(),
+        clientName: splitClient.name,
+        clientPhone: splitClient.phone,
+        lineItems: [{ itemId: svc._id.toString(), itemType: 'service', name: svc.name, quantity: 1, unitPrice: 1200, totalPrice: 1200, staffId: stylistZeroBase._id.toString(), staffName: stylistZeroBase.name }],
+        status: 'pending',
+        paymentMethod: 'upi',
+      },
+    });
+    assert.equal(pendingSplitInvRes.status, 201);
+    const pendingSplitInvId = pendingSplitInvRes.data.invoice._id;
+
+    const badSumSplit = await httpJson(baseUrl, 'PATCH', `/api/salon/invoices/${pendingSplitInvId}/status`, {
+      headers: authHeaders,
+      body: {
+        status: 'paid',
+        paymentMethod: 'split',
+        splitDetails: { cash: 100, upi: 100, card: 100, wallet: 0 },
+      },
+    });
+    assert.equal(badSumSplit.status, 400);
+
+    const overWalletSplit = await httpJson(baseUrl, 'PATCH', `/api/salon/invoices/${pendingSplitInvId}/status`, {
+      headers: authHeaders,
+      body: {
+        status: 'paid',
+        paymentMethod: 'split',
+        splitDetails: { cash: 400, upi: 200, card: 200, wallet: 616 },
+      },
+    });
+    assert.equal(overWalletSplit.status, 400);
+
+    const okSplitPay = await httpJson(baseUrl, 'PATCH', `/api/salon/invoices/${pendingSplitInvId}/status`, {
+      headers: authHeaders,
+      body: {
+        status: 'paid',
+        paymentMethod: 'split',
+        splitDetails: { cash: 416, upi: 500, card: 200, wallet: 300 },
+      },
+    });
+    assert.equal(okSplitPay.status, 200);
+    assert.equal(okSplitPay.data.invoice.paymentMethod, 'split');
+    assert.equal(okSplitPay.data.invoice.splitDetails.cash, 416);
+    assert.equal(okSplitPay.data.invoice.splitDetails.wallet, 300);
+    const splitClientAfter: any = await SalonClient.findOne({ _id: splitClient._id, tenantId: tid }).lean();
+    assert.equal(splitClientAfter.walletBalance, 200);
+
+    // Refund appointment invoice & assert SalonAppointment unlock + Customer sync
+    const refundApptInvRes = await httpJson(baseUrl, 'PATCH', `/api/salon/invoices/${posApptRes.data.invoice._id}/status`, {
+      headers: authHeaders,
+      body: { status: 'refunded' },
+    });
+    assert.equal(refundApptInvRes.status, 200);
+    const apptAfterRefund: any = await SalonAppointment.findOne({ _id: appt._id, tenantId: tid }).lean();
+    assert.equal(apptAfterRefund.crmRecordedByInvoice, false);
+    assert.equal(apptAfterRefund.completionProcessed, false);
+
+    // Package Redemption Commission (prorated vs full_menu vs zero) & >40 uncapped attributedItems
+    const pkgMenuSvc = await SalonService.create({
+      tenantId: tid,
+      branchId: 'main',
+      name: 'Keratin Spa Therapy',
+      category: svc.category,
+      durationMinutes: 60,
+      price: 1500,
+      isActive: true,
+    });
+    await SalonAppointment.create({
+      tenantId: tid,
+      branchId: 'main',
+      clientId: idempClient._id.toString(),
+      clientName: idempClient.name,
+      clientPhone: idempClient.phone,
+      serviceId: pkgMenuSvc._id.toString(),
+      serviceName: pkgMenuSvc.name,
+      serviceCategory: pkgMenuSvc.category,
+      stylistId: stylistZeroBase._id.toString(),
+      stylistName: stylistZeroBase.name,
+      chairNumber: 'Chair 1',
+      scheduledTime: new Date(),
+      durationMinutes: 60,
+      price: 0,
+      status: 'completed',
+      notes: `Package Redemption: ${pkgTpl.name} (1 left)`,
+    });
+
+    // Add 45 distinct invoice line items for stylistZeroBase to verify >40 attributedItems are NOT truncated
+    const bulkLineItems = Array.from({ length: 45 }, (_, idx) => ({
+      itemId: svc._id.toString(),
+      itemType: 'service' as const,
+      name: `${svc.name} Bulk #${idx + 1}`,
+      category: svc.category,
+      quantity: 1,
+      unitPrice: 100,
+      totalPrice: 100,
+      taxInclusive: false,
+      netTaxableAmount: 100,
+      staffId: stylistZeroBase._id.toString(),
+      staffName: stylistZeroBase.name,
+      commissionRate: 10,
+    }));
+    await SalonInvoice.create({
+      tenantId: tid,
+      branchId: 'main',
+      invoiceId: 'INV-SLN-BULK-45',
+      clientName: 'Bulk Client',
+      clientPhone: '+919820007222',
+      lineItems: bulkLineItems,
+      subtotal: 4500,
+      discountAmount: 0,
+      taxPercentage: 18,
+      cgstAmount: 405,
+      sgstAmount: 405,
+      igstAmount: 0,
+      totalAmount: 5310,
+      paymentMethod: 'cash',
+      status: 'paid',
+      paidAt: new Date(),
+      inventoryDeducted: true,
+      crmSettled: true,
+    });
+
+    const proratedPay = await reconcileSalonPayrollForMonth({
+      tenantId: tid,
+      branchId: 'main',
+      month: curMonth,
+      packageRedemptionCommissionRule: 'prorated',
+    });
+    const recZeroProrated = proratedPay.records.find((r) => r.staffId === stylistZeroBase._id.toString())!;
+    assert.ok(recZeroProrated.attributedItems.length > 40, `Expected >40 items, got ${recZeroProrated.attributedItems.length}`);
+    assert.equal(recZeroProrated.attributedItemsTotalCount, recZeroProrated.attributedItems.length);
+    const pkgItemProrated = recZeroProrated.attributedItems.find((it) => it.amount === 1000 && it.invoiceId.startsWith('APPT-'));
+    assert.ok(pkgItemProrated && pkgItemProrated.commission === 100, 'Expected prorated pkg unit=1000 & comm=100');
+
+    const zeroRulePay = await reconcileSalonPayrollForMonth({
+      tenantId: tid,
+      branchId: 'main',
+      month: curMonth,
+      packageRedemptionCommissionRule: 'zero',
+    });
+    const recZeroNone = zeroRulePay.records.find((r) => r.staffId === stylistZeroBase._id.toString())!;
+    assert.ok(recZeroNone.serviceCommissionEarned < recZeroProrated.serviceCommissionEarned);
+
+    const fullMenuPay = await reconcileSalonPayrollForMonth({
+      tenantId: tid,
+      branchId: 'main',
+      month: curMonth,
+      packageRedemptionCommissionRule: 'full_menu',
+    });
+    const recZeroFull = fullMenuPay.records.find((r) => r.staffId === stylistZeroBase._id.toString())!;
+    assert.ok(recZeroFull.serviceCommissionEarned > recZeroProrated.serviceCommissionEarned);
+
     console.log('✅ All Phase A2 Salon Financial Math & Webhook Precision tests passed!');
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
