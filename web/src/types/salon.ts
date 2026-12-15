@@ -105,6 +105,8 @@ export interface SalonClient {
   email?: string;
   gender?: 'female' | 'male' | 'other';
   dateOfBirth?: string;
+  anniversaryDate?: string;
+  referralSource?: string;
   segment: 'VIP' | 'Regular' | 'New' | 'At-Risk' | 'Inactive';
   membershipTier: 'None' | 'Silver' | 'Gold' | 'Platinum';
   loyaltyPoints: number;

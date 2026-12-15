@@ -138,7 +138,8 @@ function parseIsoDob(dob?: string): { year: number; month: number; day: number }
   return { year, month, day };
 }
 
-function calculateAgeFromDob(dob?: string): number | null {
+function calculateAgeFromDob(dob?: string | null): number | null {
+  if (!dob) return null;
   const parsed = parseIsoDob(dob);
   if (!parsed) return null;
   const today = new Date();
@@ -338,6 +339,8 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
     email: '',
     gender: 'female' as 'female' | 'male' | 'other',
     dateOfBirth: '',
+    anniversaryDate: '',
+    referralSource: '',
     segment: 'New' as SalonClient['segment'],
     membershipTier: 'None' as SalonClient['membershipTier'],
     preferredStylist: '',
@@ -551,6 +554,8 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
       email: '',
       gender: 'female',
       dateOfBirth: '',
+      anniversaryDate: '',
+      referralSource: '',
       segment: 'New',
       membershipTier: 'None',
       preferredStylist: '',
@@ -575,6 +580,8 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
       email: client.email || '',
       gender: client.gender || 'female',
       dateOfBirth: client.dateOfBirth || '',
+      anniversaryDate: client.anniversaryDate || '',
+      referralSource: client.referralSource || '',
       segment: client.segment,
       membershipTier: client.membershipTier,
       preferredStylist: client.preferredStylist || '',
@@ -591,6 +598,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
     const cleanName = formData.name.trim();
     const cleanPhone = formData.phone.trim();
     const cleanDob = formData.dateOfBirth.trim();
+    const cleanAnniversary = formData.anniversaryDate.trim();
     if (!cleanName) {
       setFormError('Client name is required');
       return;
@@ -599,8 +607,12 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
       setFormError('Enter a valid phone number');
       return;
     }
-    if (!cleanDob || !/^\d{4}-\d{2}-\d{2}$/.test(cleanDob)) {
-      setFormError('Date of birth is required');
+    if (cleanDob && !/^\d{4}-\d{2}-\d{2}$/.test(cleanDob)) {
+      setFormError('Enter a valid date of birth (YYYY-MM-DD)');
+      return;
+    }
+    if (cleanAnniversary && !/^\d{4}-\d{2}-\d{2}$/.test(cleanAnniversary)) {
+      setFormError('Enter a valid anniversary date (YYYY-MM-DD)');
       return;
     }
 
@@ -617,7 +629,9 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
       phone: cleanPhone,
       email: formData.email.trim() || undefined,
       gender: formData.gender,
-      dateOfBirth: cleanDob,
+      ...(cleanDob ? { dateOfBirth: cleanDob } : {}),
+      ...(cleanAnniversary ? { anniversaryDate: cleanAnniversary } : {}),
+      ...(formData.referralSource.trim() ? { referralSource: formData.referralSource.trim() } : {}),
       segment: formData.segment,
       membershipTier: formData.membershipTier,
       preferredStylist: formData.preferredStylist.trim() || undefined,
@@ -957,10 +971,9 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
 
             <div className="min-w-0">
               <label className="block text-xs font-medium text-slate-700 dark:text-zinc-300 mb-1">
-                Date of Birth *
+                Date of Birth (Optional)
               </label>
               <SalonDatePicker
-                required
                 value={formData.dateOfBirth}
                 onChange={(e) => setFormData((p) => ({ ...p, dateOfBirth: e.target.value }))}
                 min="1920-01-01"
@@ -969,6 +982,49 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                 placeholder="dd-mm-yyyy"
                 className="w-full min-h-[44px] md:min-h-[34px] px-2.5 py-1.5 text-base md:text-xs rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:border-slate-400"
               />
+            </div>
+          </div>
+        ),
+      },
+      {
+        id: 'client-anniversary-referral',
+        content: (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div className="min-w-0">
+              <label className="block text-xs font-medium text-slate-700 dark:text-zinc-300 mb-1">
+                Anniversary Date (Optional)
+              </label>
+              <SalonDatePicker
+                value={formData.anniversaryDate}
+                onChange={(e) => setFormData((p) => ({ ...p, anniversaryDate: e.target.value }))}
+                min="1950-01-01"
+                max={todayIso}
+                aria-label="Anniversary Date"
+                placeholder="dd-mm-yyyy"
+                className="w-full min-h-[44px] md:min-h-[34px] px-2.5 py-1.5 text-base md:text-xs rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:border-slate-400"
+              />
+            </div>
+
+            <div className="min-w-0">
+              <label className="block text-xs font-medium text-slate-700 dark:text-zinc-300 mb-1">
+                Referral Source (Optional)
+              </label>
+              <SalonSelect
+                aria-label="Referral Source"
+                value={formData.referralSource}
+                onChange={(e) =>
+                  setFormData((p) => ({ ...p, referralSource: e.target.value }))
+                }
+                className="w-full min-h-[44px] md:min-h-[34px] px-3 py-1.5 text-base md:text-xs rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:border-slate-400"
+              >
+                <option value="">Not specified</option>
+                <option value="Walk-in">Walk-in</option>
+                <option value="Instagram">Instagram</option>
+                <option value="Google Search">Google Search</option>
+                <option value="Client Referral">Client Referral</option>
+                <option value="WhatsApp">WhatsApp</option>
+                <option value="Bridal / Event">Bridal / Event</option>
+              </SalonSelect>
             </div>
           </div>
         ),
@@ -1532,6 +1588,15 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                     label="Age"
                     value={clientAge !== null ? clientAge : null}
                     tabular
+                  />
+                  <SalonInspectorKvRow
+                    label="Anniversary"
+                    value={selectedClient.anniversaryDate ? formatShortDate(selectedClient.anniversaryDate) : null}
+                    tabular
+                  />
+                  <SalonInspectorKvRow
+                    label="Referral Source"
+                    value={selectedClient.referralSource?.trim() || null}
                   />
                   <SalonInspectorKvRow
                     label="Phone"

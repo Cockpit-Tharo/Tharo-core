@@ -4364,7 +4364,7 @@ function SectionSecurityPrivacy({ tenant }: { tenant: Tenant | null }) {
             </p>
           </div>
           <span className="shrink-0 text-[10.5px] font-semibold px-2.5 py-1 rounded-full bg-slate-100 text-slate-600 dark:bg-white/[0.07] dark:text-zinc-300">
-            Not Enrolled
+            {data.settings.twoFactorEnabled ? 'Enrolled (Server Policy)' : 'Not Enrolled'}
           </span>
         </div>
       </div>
@@ -4795,7 +4795,7 @@ function useTenantOperationalSettings(tenant: Tenant | null) {
       humanTakeoverMuteMinutes: 45,
       afterHoursAutoReplyEnabled: false,
       afterHoursMessage: '',
-      twoFactorEnabled: true,
+      twoFactorEnabled: false,
       supportAccessAllowed: false,
       weeklyOffDays: [0],
       holidays: [],
