@@ -318,6 +318,7 @@ export interface SalonPayrollRecord {
   productCommissionRate: number;
   productCommissionEarned: number;
   attributedItems: SalonPayrollAttributedItem[];
+  attributedItemsTotalCount?: number;
   professionalTax: number;
   epfEmployee: number;
   epfEmployer: number;

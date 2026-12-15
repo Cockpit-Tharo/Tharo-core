@@ -304,6 +304,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     currentBranch,
     selectedBranchId,
     selectedPersona,
+    authUserProfile,
     presenceStatus,
     setPresenceStatus,
     activeVertical,
@@ -560,8 +561,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       : 'online'
     : presenceStatus;
   const currentPresence = presenceLabels[normalizedPresenceStatus] || presenceLabels.online;
-  const adminName = selectedPersona.name;
-  const dynamicInitials = selectedPersona.avatarInitials || computeInitials(adminName);
+  const adminName =
+    authUserProfile?.name?.trim() ||
+    (activeVertical !== 'dental' && selectedPersona.id === 'super_admin'
+      ? 'Workspace Account'
+      : selectedPersona.name);
+  const adminRole = authUserProfile?.role?.trim() || selectedPersona.role;
+  const dynamicInitials =
+    (authUserProfile?.name?.trim() ? computeInitials(authUserProfile.name) : '') ||
+    selectedPersona.avatarInitials ||
+    computeInitials(adminName);
   const effectiveUserRole = verifiedRole || (isSuperAdmin ? 'SUPER_ADMIN' : 'VIEWER');
 
   return (
@@ -595,7 +604,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   {activeSection ? navCards.find((c) => c.id === activeSection)?.title || 'Settings' : 'Settings'}
                 </h2>
                 <span className="text-[11px] font-medium text-indigo-600 dark:text-indigo-400">
-                  {selectedPersona.role}
+                  {adminRole}
                 </span>
               </div>
 
@@ -5467,7 +5476,7 @@ function SectionAIReceptionist({
                   aiConfig: { ...prev.aiConfig, customHabitsText: e.target.value }
                 }))
               }
-              placeholder="e.g. Always mention free valet parking. Never confirm walk-ins on Mondays without checking Dr. Sharma."
+              placeholder={`e.g. Always mention complimentary valet parking. Never confirm walk-ins on Mondays without checking the lead ${terminology.staffLabel.toLowerCase()}.`}
               className={SETTINGS_FIELD_CLASS}
             />
           </div>

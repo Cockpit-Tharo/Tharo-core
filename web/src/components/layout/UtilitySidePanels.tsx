@@ -102,6 +102,7 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
     setLanguage,
     selectedPersona,
     setSelectedPersona,
+    authUserProfile,
     presenceStatus,
     setPresenceStatus,
     staff,
@@ -264,19 +265,37 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
               className={`fixed left-[60px] top-3 z-50 w-[280px] p-2.5 select-none ${popoverClass}`}
             >
               {/* Identity Summary */}
-              <div className="flex items-center gap-2.5 px-2 py-2 rounded-xl bg-slate-900/4 dark:bg-white/5 mb-2">
-                <div className="w-9 h-9 rounded-full bg-[#008069] text-white text-xs font-semibold flex items-center justify-center shrink-0">
-                  {selectedPersona.avatarInitials}
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="text-[13px] font-semibold text-slate-950 dark:text-white truncate">
-                    {selectedPersona.name}
+              {(() => {
+                const resolvedName =
+                  authUserProfile?.name?.trim() ||
+                  (selectedPersona.id === 'super_admin' ? 'Workspace Account' : selectedPersona.name);
+                const resolvedRole = authUserProfile?.role?.trim() || selectedPersona.role;
+                const resolvedInitials =
+                  (authUserProfile?.name?.trim()
+                    ? authUserProfile.name
+                        .trim()
+                        .split(/\s+/)
+                        .filter(Boolean)
+                        .slice(0, 2)
+                        .map((p) => p[0]?.toUpperCase() || '')
+                        .join('')
+                    : '') || selectedPersona.avatarInitials;
+                return (
+                  <div className="flex items-center gap-2.5 px-2 py-2 rounded-xl bg-slate-900/4 dark:bg-white/5 mb-2">
+                    <div className="w-9 h-9 rounded-full bg-[#008069] text-white text-xs font-semibold flex items-center justify-center shrink-0">
+                      {resolvedInitials}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[13px] font-semibold text-slate-950 dark:text-white truncate">
+                        {resolvedName}
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-zinc-400 truncate">
+                        {resolvedRole} · {currentBranch?.name || terminology.orgEntityNameDefault}
+                      </div>
+                    </div>
                   </div>
-                  <div className="text-[11px] text-slate-500 dark:text-zinc-400 truncate">
-                    {selectedPersona.role} · {currentBranch?.name || terminology.orgEntityNameDefault}
-                  </div>
-                </div>
-              </div>
+                );
+              })()}
 
               {/* Operator Availability */}
               <div className="px-2 py-1 text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
