@@ -5,6 +5,7 @@ import { DentalBranch, DentalStaff, DentalRole } from '@/types/dental';
 import { apiClient } from '@/lib/api';
 import { IndustryVerticalId, VerticalTerminology, VerticalConfig } from '@/config/verticals/types';
 import { getVerticalConfig } from '@/config/verticals';
+import { normalizeFrontendVertical, resolveVerticalFromHostname } from '@/lib/verticalHostConfig';
 
 export type PresenceStatus = 'online' | 'inclinic' | 'away' | 'offline';
 export type DemoPlanTier = 'BASIC' | 'PRO' | 'ULTRA';
@@ -379,6 +380,10 @@ function getStoredRolesForVertical(verticalId: IndustryVerticalId): DentalRole[]
   return getDefaultRolesForVertical(verticalId, isStoredNoDataTier(verticalId) ? 'no_data' : undefined);
 }
 
+function resolveInitialDefaultVertical(controlledVertical?: IndustryVerticalId): IndustryVerticalId {
+  return controlledVertical || 'salon';
+}
+
 const BranchContext = createContext<BranchContextType | undefined>(undefined);
 
 export const BranchProvider: React.FC<BranchProviderProps> = ({
@@ -386,21 +391,22 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
   activeVertical: controlledVertical,
   onVerticalChange
 }) => {
-  // Deterministic default initial state prevents SSR / client hydration mismatches
-  const [internalVertical, setInternalVertical] = useState<IndustryVerticalId>('dental');
+  const [internalVertical, setInternalVertical] = useState<IndustryVerticalId>(() =>
+    resolveInitialDefaultVertical(controlledVertical)
+  );
 
   const activeVertical = controlledVertical || internalVertical;
   const activeVerticalRef = React.useRef<IndustryVerticalId>(activeVertical);
   const verticalConfig = getVerticalConfig(activeVertical);
   const terminology = verticalConfig.terminology;
 
-  // Pure deterministic default states for initial render
-  const [branches, setBranches] = useState<DentalBranch[]>(() => getDefaultBranchesForVertical('dental'));
-  const [staff, setStaff] = useState<DentalStaff[]>(() => getDefaultStaffForVertical('dental'));
-  const [roles, setRoles] = useState<DentalRole[]>(() => getDefaultRolesForVertical('dental'));
+  const [branches, setBranches] = useState<DentalBranch[]>(() => getDefaultBranchesForVertical(activeVertical));
+  const [staff, setStaff] = useState<DentalStaff[]>(() => getDefaultStaffForVertical(activeVertical));
+  const [roles, setRoles] = useState<DentalRole[]>(() => getDefaultRolesForVertical(activeVertical));
   const [selectedBranchId, setSelectedBranchId] = useState<string>(() => {
-    const primary = getDefaultBranchesForVertical('dental').find((b) => b.isPrimary);
-    return primary?.id || primary?.branchId || 'branch_calicut';
+    const defaults = getDefaultBranchesForVertical(activeVertical);
+    const primary = defaults.find((b) => b.isPrimary) || defaults[0];
+    return primary?.id || primary?.branchId || 'main';
   });
 
   const [demoPlan, setDemoPlanState] = useState<DemoPlanTier>('PRO');
@@ -577,11 +583,16 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
     try {
       let currentActive = activeVertical;
 
-      // 1. Check URL ?vertical= first, then localStorage so mount doesn't briefly hydrate dental before switching
+      // 1. Check URL ?vertical= and hostname first, then localStorage
       if (!controlledVertical) {
-        const urlVert = new URLSearchParams(window.location.search).get('vertical') as IndustryVerticalId | null;
-        const storedVert = localStorage.getItem('tharo_active_vertical') as IndustryVerticalId | null;
-        const resolvedVert = urlVert || storedVert;
+        const urlVert = normalizeFrontendVertical(
+          new URLSearchParams(window.location.search).get('vertical')
+        ) as IndustryVerticalId | null;
+        const hostVert = resolveVerticalFromHostname(window.location.hostname) as IndustryVerticalId | null;
+        const storedVert = normalizeFrontendVertical(
+          localStorage.getItem('tharo_active_vertical')
+        ) as IndustryVerticalId | null;
+        const resolvedVert = urlVert || hostVert || storedVert;
         if (resolvedVert && ['dental', 'salon', 'developer_os', 'broker_os', 'real_estate', 'wedding_os'].includes(resolvedVert)) {
           currentActive = resolvedVert;
           activeVerticalRef.current = resolvedVert;
@@ -1590,6 +1601,43 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
           }
         } catch {
           // Non-fatal: real Membership Invite is already created on /api/team/invites
+        }
+      } else if (activeVertical === 'salon') {
+        try {
+          const salonRes = await apiClient<{ success?: boolean; staff?: Record<string, unknown> }>('/api/salon/staff', {
+            method: 'POST',
+            body: JSON.stringify({
+              name: data?.name,
+              email: data?.email,
+              phone: data?.mobile || data?.phone || '',
+              role: data?.roleName || mapRoleToTeamInviteRole(data?.roleId, data?.roleName),
+              branchId: data?.branchId && data.branchId !== 'all' ? data.branchId : undefined,
+              isActive: true,
+            }),
+          });
+          if (salonRes?.staff) {
+            const rawStaff = salonRes.staff;
+            const resolvedStaffId = String(rawStaff._id || rawStaff.id || teamRes?.invite?.id || `stf_${Date.now()}`);
+            createdStaff = {
+              id: resolvedStaffId,
+              staffId: resolvedStaffId,
+              name: String(rawStaff.name || data?.name || ''),
+              email: String(rawStaff.email || data?.email || ''),
+              mobile: String(rawStaff.phone || data?.mobile || ''),
+              roleId: data?.roleId || 'role_super_admin',
+              roleName: String(rawStaff.role || data?.roleName || teamRes?.invite?.role || 'Member'),
+              branchId: String(rawStaff.branchId || data?.branchId || 'all'),
+              branchName: data?.branchName || 'All Branches',
+              accountStatus: 'Pending Invitation',
+              invitationStatus: 'Pending',
+              inviteToken: teamRes?.inviteUrl || '',
+              accountAccess: true,
+              additionalPrivileges: data?.additionalPrivileges || [],
+            };
+            await refreshStaff();
+          }
+        } catch {
+          // Non-fatal: Membership Invite is already persisted on /api/team/invites
         }
       }
 

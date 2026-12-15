@@ -15,6 +15,76 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+## Release: v3.9.2-dev (16 December 2026)
+
+### Salon OS Wave 2 C2 — Walk-in Client Fields, Vertical/Invite Persistence, Truthful 2FA Status & Legacy Overlay Polish (`web/`)
+* **Author / Contributor**: Ronak Rathod
+* **Date**: 16 December 2026
+* **Feature / Modification**:
+  1. **Walk-in Client Creation & CRM Profile Fields (`SalonClientsView.tsx`, `types/salon.ts`, BUG-78 FE):**
+     * Removed `required` and mandatory validation on `Date of Birth` so walk-in clients can be created without DOB, and guarded `calculateAgeFromDob(dob?: string | null)`.
+     * Added optional `anniversaryDate` (`SalonDatePicker`) and `referralSource` (`SalonSelect`) to `SalonClient`, the client form, payload, and Client 360 Overview card.
+  2. **Vertical Initialization & Persistent Salon Staff Invites (`BranchContext.tsx`, BUG-86):**
+     * Removed hardcoded `'dental'` / `'branch_calicut'` initial defaults; resolved SSR-safe defaults with post-mount URL `?vertical=`, `resolveVerticalFromHostname` (`verticalHostConfig`), and `localStorage['tharo_active_vertical']` hydration.
+     * Wired `inviteStaff` on `'salon'` workspaces to persist invited staff via `POST /api/salon/staff` and refresh staff alongside `/api/team/invites`.
+  3. **Truthful 2FA Status in Security Settings (`UserProfileModal.tsx`, BUG-87 FE):**
+     * Changed initial `twoFactorEnabled` state default from `true` to `false` and updated the Security 2FA badge to reflect `data.settings.twoFactorEnabled` (`'Enrolled (Server Policy)'` vs `'Not Enrolled'`).
+  4. **Legacy Overlays Responsive/iOS Zoom, Tahoe Controls & Safe Links (`CalendarView.tsx`, `SimulatorView.tsx`, `SystemLogsModal.tsx`, BUG-94):**
+     * Replaced hardcoded `"Dr. Arjun Sharma"` / `"Clinical Suite 1"` resources and `"Patient"` / `"Doctor Safe"` copy in `CalendarView.tsx` with active branch `staff`, `unitsCount`, and `terminology` from `BranchContext`.
+     * Upgraded `text-xs` `<input>` / `<textarea>` fields across all 3 views to `text-base sm:text-sm` (`>=16px` mobile), replaced raw `rounded-full` action buttons with `rounded-xl`, and replaced native `<input type="date">` in `CalendarView.tsx` with `SalonDatePicker`.
+     * Applied `sanitizeHref()` to `selectedLog.clientResolution.actionCta.url` in `SystemLogsModal.tsx` and adapted `"Resolution Checklist for Practice Staff"` to vertical-aware copy (`lockedVertical`).
+  5. **Verification:** `npx next typegen && npx tsc --noEmit`, `eslint` on `SystemLogsModal.tsx` & `UserProfileModal.tsx`, and `npm run build` (`Next.js 16.4.6 Turbopack`) all passed with 0 errors.
+* **Why Added / Business Necessity**: Removes walk-in CRM friction, eliminates Dental-default/local-only invite bugs in Salon workspaces, aligns Security 2FA state with server reality, and brings legacy overlays up to iOS/mobile and URL safety standards.
+* **Decision Rationale & Architecture**: Kept `kernel-os/` untouched, preserved SSR hydration determinism in `BranchContext`, and reused `SalonDatePicker`, `SalonSelect`, and `sanitizeHref()`.
+
+---
+
+## Release: v3.9.1-dev (15 December 2026)
+
+### Salon OS Wave 1 C1 — Invoices 4-Way Split & Dynamic GST, Payslip Attribution Pagination, AI Settings RBAC & Persona Fallbacks (`web/`)
+* **Author / Contributor**: Ronak Rathod
+* **Date**: 15 December 2026
+* **Feature / Modification**:
+  1. **Invoices Mark-Paid & New POS Bill 4-Way Split + Dynamic GST (`SalonInvoicesView.tsx`, BUG-76 & BUG-79 FE):**
+     * Expanded `markPaidMethod` to support `'split'` with 4-way split inputs (`cash`, `upi`, `card`, `wallet`), client wallet balance validation, and `Math.abs(sum - totalAmount) <= 1` tolerance checks forwarded as `splitDetails` to `PATCH /api/salon/invoices/:id/status`.
+     * Upgraded the `New POS Bill` drawer from 2-way (`billSplitCash` + `billSplitOnline`) to full 4-way split (`cash`, `upi`, `card`, `wallet`) and added `₹` / `%` manual discount controls matching `SalonPOSView.tsx`.
+     * Replaced hardcoded `CGST (9%)` / `SGST (9%)` labels with dynamic `billTax`-derived labels (`Tax-wise Split` for mixed item GST slabs, `IGST (${billTaxRate}%)` for interstate GSTINs, or `CGST (${billTaxRate/2}%)` / `SGST (${billTaxRate/2}%)`).
+  2. **Uncapped Payslip Attribution Pagination (`SalonPayrollView.tsx`, `types/salon.ts`, BUG-81 FE):**
+     * Added optional `attributedItemsTotalCount` on `SalonPayrollRecord` and paginated `attributedLines` in the Payslip inspector at `25` rows/page with Previous / Next controls and `Page X of Y` indicators.
+  3. **Session-Verified AI Settings RBAC (`AiAgentsSettingsSection.tsx`, BUG-89 FE):**
+     * Removed `localStorage['tharo_user_role']` trust and wired `getVerifiedUserRole()` / `fetchVerifiedUserRole()` (listening to `tharo:role_verified` and `tharo:auth_changed`), defaulting unverified states to least-privilege `VIEWER`.
+  4. **Non-Dental Placeholder & Persona Fallbacks (`UserProfileModal.tsx`, `UtilitySidePanels.tsx`, BUG-90 FE):**
+     * Replaced `"Dr. Sharma"` in Custom Habits placeholder (`UserProfileModal.tsx:5470`) with vertical-aware `terminology.staffLabel` copy and wired `authUserProfile` cleanly into `UserProfileModal` and `UtilitySidePanels` profile headers.
+  5. **Verification:** `npx next typegen && npx tsc --noEmit`, targeted `eslint` on modified files, and `npm run build` (`Next.js 16.4.6 Turbopack`) all passed with 0 errors.
+* **Why Added / Business Necessity**: Closes Wave 1 frontend security, billing split parity, payroll truncation, and Dental-persona leakage defects identified in the Pass 3 audit without altering Tahoe Liquid Glass layouts.
+* **Decision Rationale & Architecture**: Reused `SalonPOSView` split/discount patterns and `RoleGuard`'s server-verified session role store while keeping `kernel-os/` untouched.
+
+---
+
+## Release: v3.9.2-dev (16 December 2026)
+
+### Salon OS Wave 2 C2 — Walk-in Client Fields, Vertical/Invite Persistence, Truthful 2FA Status & Legacy Overlay Polish (`web/`)
+* **Author / Contributor**: Ronak Rathod
+* **Date**: 16 December 2026
+* **Feature / Modification**:
+  1. **Walk-in Client Creation & CRM Profile Fields (`SalonClientsView.tsx`, `types/salon.ts`, BUG-78 FE):**
+     * Removed `required` and mandatory validation on `Date of Birth` so walk-in clients can be created without DOB, and guarded `calculateAgeFromDob(dob?: string | null)`.
+     * Added optional `anniversaryDate` (`SalonDatePicker`) and `referralSource` (`SalonSelect`) to `SalonClient`, the client form, payload, and Client 360 Overview card.
+  2. **Vertical Initialization & Persistent Salon Staff Invites (`BranchContext.tsx`, BUG-86):**
+     * Removed hardcoded `'dental'` / `'branch_calicut'` initial defaults; resolved SSR-safe defaults with post-mount URL `?vertical=`, `resolveVerticalFromHostname` (`verticalHostConfig`), and `localStorage['tharo_active_vertical']` hydration.
+     * Wired `inviteStaff` on `'salon'` workspaces to persist invited staff via `POST /api/salon/staff` and refresh staff alongside `/api/team/invites`.
+  3. **Truthful 2FA Status in Security Settings (`UserProfileModal.tsx`, BUG-87 FE):**
+     * Changed initial `twoFactorEnabled` state default from `true` to `false` and updated the Security 2FA badge to reflect `data.settings.twoFactorEnabled` (`'Enrolled (Server Policy)'` vs `'Not Enrolled'`).
+  4. **Legacy Overlays Responsive/iOS Zoom, Tahoe Controls & Safe Links (`CalendarView.tsx`, `SimulatorView.tsx`, `SystemLogsModal.tsx`, BUG-94):**
+     * Replaced hardcoded `"Dr. Arjun Sharma"` / `"Clinical Suite 1"` resources and `"Patient"` / `"Doctor Safe"` copy in `CalendarView.tsx` with active branch `staff`, `unitsCount`, and `terminology` from `BranchContext`.
+     * Upgraded `text-xs` `<input>` / `<textarea>` fields across all 3 views to `text-base sm:text-sm` (`>=16px` mobile), replaced raw `rounded-full` action buttons with `rounded-xl`, and replaced native `<input type="date">` in `CalendarView.tsx` with `SalonDatePicker`.
+     * Applied `sanitizeHref()` to `selectedLog.clientResolution.actionCta.url` in `SystemLogsModal.tsx` and adapted `"Resolution Checklist for Practice Staff"` to vertical-aware copy (`lockedVertical`).
+  5. **Verification:** `npx next typegen && npx tsc --noEmit`, `eslint` on `SystemLogsModal.tsx` & `UserProfileModal.tsx`, and `npm run build` (`Next.js 16.4.6 Turbopack`) all passed with 0 errors.
+* **Why Added / Business Necessity**: Removes walk-in CRM friction, eliminates Dental-default/local-only invite bugs in Salon workspaces, aligns Security 2FA state with server reality, and brings legacy overlays up to iOS/mobile and URL safety standards.
+* **Decision Rationale & Architecture**: Kept `kernel-os/` untouched, preserved SSR hydration determinism in `BranchContext`, and reused `SalonDatePicker`, `SalonSelect`, and `sanitizeHref()`.
+
+---
+
 ## Release: v3.9.1-dev (15 December 2026)
 
 ### Salon OS Wave 1 C1 — Invoices 4-Way Split & Dynamic GST, Payslip Attribution Pagination, AI Settings RBAC & Persona Fallbacks (`web/`)

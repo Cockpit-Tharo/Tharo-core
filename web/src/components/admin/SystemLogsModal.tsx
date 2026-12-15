@@ -23,6 +23,7 @@ import {
   Save
 } from 'lucide-react';
 import { apiClient } from '@/lib/api';
+import { sanitizeHref } from '@/lib/sanitizeUrl';
 
 type CanonicalAuditVertical = 'dental' | 'salon' | 'developer_os' | 'broker_os';
 type ResolutionStatus = 'open' | 'investigating' | 'resolved' | 'archived';
@@ -451,7 +452,7 @@ export const SystemLogsModal: React.FC<SystemLogsModalProps> = ({
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search action, tenant, email, reference code..."
-              className="w-full pl-8 pr-3 py-1.5 text-xs rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white placeholder:text-slate-400 outline-none focus:border-indigo-500 transition shadow-2xs"
+              className="w-full pl-8 pr-3 py-1.5 text-base sm:text-sm rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white placeholder:text-slate-400 outline-none focus:border-indigo-500 transition shadow-2xs"
             />
           </div>
         </div>
@@ -731,7 +732,11 @@ export const SystemLogsModal: React.FC<SystemLogsModalProps> = ({
                           {/* Ordered Action Steps */}
                           <div className="p-4 rounded-2xl bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 shadow-2xs space-y-2.5">
                             <h4 className="font-bold text-xs text-slate-900 dark:text-white">
-                              Resolution Checklist for Practice Staff
+                              {lockedVertical === 'salon'
+                                ? 'Resolution Checklist for Salon Team'
+                                : lockedVertical === 'dental'
+                                ? 'Resolution Checklist for Practice Staff'
+                                : 'Resolution Checklist for Operations Team'}
                             </h4>
                             <div className="space-y-2">
                               {selectedLog.clientResolution.actionSteps.map((step, idx) => (
@@ -746,39 +751,42 @@ export const SystemLogsModal: React.FC<SystemLogsModalProps> = ({
                           </div>
 
                           {/* Action CTA Button */}
-                          {selectedLog.clientResolution.actionCta && (
-                            <div className="pt-1">
-                              {selectedLog.clientResolution.actionCta.url ? (
-                                <a
-                                  href={selectedLog.clientResolution.actionCta.url}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="w-full py-2.5 px-4 rounded-xl bg-[#008069] hover:bg-[#00725c] text-white text-xs font-bold shadow-xs flex items-center justify-center gap-1.5 transition cursor-pointer"
-                                >
-                                  <span>{selectedLog.clientResolution.actionCta.label}</span>
-                                  <ExternalLink className="w-3.5 h-3.5" />
-                                </a>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      const cta = selectedLog.clientResolution?.actionCta;
-                                      if (!cta) return;
-                                      if (onResolveAction) {
-                                        onResolveAction(cta);
-                                      } else if (cta.actionType === 'RETRY_ACTION') {
-                                        void fetchLogs();
-                                      } else if (cta.url) {
-                                        window.open(cta.url, '_blank', 'noopener,noreferrer');
-                                      }
-                                    }}
-                                    className="w-full py-2.5 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-100 text-white dark:text-slate-900 text-xs font-bold shadow-xs transition cursor-pointer"
-                                  >
-                                    {selectedLog.clientResolution.actionCta.label}
-                                  </button>
-                                )}
-                            </div>
-                          )}
+                          {selectedLog.clientResolution.actionCta && (() => {
+                            const cta = selectedLog.clientResolution.actionCta;
+                            const safeCtaUrl = cta.url ? sanitizeHref(cta.url) : undefined;
+                            if (!cta.url || safeCtaUrl) {
+                              return (
+                                <div className="pt-1">
+                                  {safeCtaUrl ? (
+                                    <a
+                                      href={safeCtaUrl}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="w-full py-2.5 px-4 rounded-xl bg-[#008069] hover:bg-[#00725c] text-white text-xs font-bold shadow-xs flex items-center justify-center gap-1.5 transition cursor-pointer"
+                                    >
+                                      <span>{cta.label}</span>
+                                      <ExternalLink className="w-3.5 h-3.5" />
+                                    </a>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        if (onResolveAction) {
+                                          onResolveAction(cta);
+                                        } else if (cta.actionType === 'RETRY_ACTION') {
+                                          void fetchLogs();
+                                        }
+                                      }}
+                                      className="w-full py-2.5 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-100 text-white dark:text-slate-900 text-xs font-bold shadow-xs transition cursor-pointer"
+                                    >
+                                      {cta.label}
+                                    </button>
+                                  )}
+                                </div>
+                              );
+                            }
+                            return null;
+                          })()}
                         </>
                       ) : (
                         /* Rich Milestone Event Detail Card for Clean & Standard Events */
@@ -908,7 +916,7 @@ export const SystemLogsModal: React.FC<SystemLogsModalProps> = ({
                               value={editNote}
                               onChange={(e) => setEditNote(e.target.value)}
                               placeholder="Add investigation findings, root cause, or follow-up note..."
-                              className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white placeholder:text-slate-400 outline-none focus:border-indigo-500 resize-none"
+                              className="w-full px-3 py-2 text-base sm:text-sm rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white placeholder:text-slate-400 outline-none focus:border-indigo-500 resize-none"
                             />
 
                             <div className="flex items-center justify-between gap-2">

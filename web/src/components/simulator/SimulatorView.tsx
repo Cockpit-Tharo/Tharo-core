@@ -240,7 +240,7 @@ export const SimulatorView: React.FC<SimulatorViewProps> = ({
                         type="text"
                         value={phone}
                         onChange={(e) => setPhone(e.target.value)}
-                        className="w-full px-3.5 py-2 text-xs bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80 rounded-xl focus:outline-none focus:border-slate-400 dark:focus:border-slate-500 text-slate-900 dark:text-white transition"
+                        className="w-full px-3.5 py-2 text-base sm:text-sm bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80 rounded-xl focus:outline-none focus:border-slate-400 dark:focus:border-slate-500 text-slate-900 dark:text-white transition tabular-nums"
                         required
                       />
                     </div>
@@ -252,7 +252,7 @@ export const SimulatorView: React.FC<SimulatorViewProps> = ({
                         type="text"
                         value={customerName}
                         onChange={(e) => setCustomerName(e.target.value)}
-                        className="w-full px-3.5 py-2 text-xs bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80 rounded-xl focus:outline-none focus:border-slate-400 dark:focus:border-slate-500 text-slate-900 dark:text-white transition"
+                        className="w-full px-3.5 py-2 text-base sm:text-sm bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80 rounded-xl focus:outline-none focus:border-slate-400 dark:focus:border-slate-500 text-slate-900 dark:text-white transition"
                       />
                     </div>
                   </div>
@@ -265,7 +265,7 @@ export const SimulatorView: React.FC<SimulatorViewProps> = ({
                       rows={2}
                       value={inboundText}
                       onChange={(e) => setInboundText(e.target.value)}
-                      className="w-full px-3.5 py-2 text-xs bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80 rounded-xl focus:outline-none focus:border-slate-400 dark:focus:border-slate-500 text-slate-900 dark:text-white transition resize-none"
+                      className="w-full px-3.5 py-2 text-base sm:text-sm bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80 rounded-xl focus:outline-none focus:border-slate-400 dark:focus:border-slate-500 text-slate-900 dark:text-white transition resize-none"
                       required
                     />
                   </div>
@@ -310,7 +310,7 @@ export const SimulatorView: React.FC<SimulatorViewProps> = ({
                       type="text"
                       value={buttonTitle}
                       onChange={(e) => setButtonTitle(e.target.value)}
-                      className="w-full px-3.5 py-2 text-xs bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80 rounded-xl focus:outline-none focus:border-slate-400 dark:focus:border-slate-500 text-slate-900 dark:text-white transition"
+                      className="w-full px-3.5 py-2 text-base sm:text-sm bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80 rounded-xl focus:outline-none focus:border-slate-400 dark:focus:border-slate-500 text-slate-900 dark:text-white transition"
                       required
                     />
                   </div>
@@ -323,7 +323,7 @@ export const SimulatorView: React.FC<SimulatorViewProps> = ({
                       type="text"
                       value={buttonId}
                       onChange={(e) => setButtonId(e.target.value)}
-                      className="w-full px-3.5 py-2 text-xs bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80 rounded-xl focus:outline-none focus:border-slate-400 dark:focus:border-slate-500 text-slate-900 dark:text-white transition"
+                      className="w-full px-3.5 py-2 text-base sm:text-sm bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80 rounded-xl focus:outline-none focus:border-slate-400 dark:focus:border-slate-500 text-slate-900 dark:text-white transition"
                       required
                     />
                   </div>
@@ -386,9 +386,11 @@ export const SimulatorView: React.FC<SimulatorViewProps> = ({
               </div>
 
               <button
+                type="button"
                 onClick={() => setLogs([])}
-                className="w-8 h-8 rounded-full flex items-center justify-center text-slate-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/40 transition cursor-pointer"
+                className="w-8 h-8 rounded-xl flex items-center justify-center text-slate-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/40 transition cursor-pointer"
                 title="Clear Logs"
+                aria-label="Clear Logs"
               >
                 <Trash2 className="w-4 h-4" />
               </button>
