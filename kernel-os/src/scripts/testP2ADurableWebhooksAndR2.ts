@@ -29,7 +29,7 @@ import { signAccessToken } from '../core/auth/authService';
 import { createSimplePdfBuffer } from '../connectors/documents/pdfConnector';
 import {
   assertValidWeddingStorageKey,
-  buildWatermarkedIdSvg,
+  buildWatermarkedIdAsset,
 } from '../wedding/adapters/storage/PrivateR2WeddingAdapter';
 
 async function runTests() {
@@ -324,8 +324,9 @@ async function runTests() {
       'wedding/agA/wedA/private-sensitive/id.jpg'
     );
 
-    const wmSvg = buildWatermarkedIdSvg(Buffer.from('fakeimg'), 'image/jpeg', 'Desk #1 | Pass 123456').toString('utf8');
-    assert.ok(wmSvg.includes('<svg') && wmSvg.includes('Desk #1 | Pass 123456') && wmSvg.includes('data:image/jpeg;base64,'));
+    const wmAsset = await buildWatermarkedIdAsset(pdfBuf, 'application/pdf', 'Desk #1 | Pass 123456');
+    assert.equal(wmAsset.contentType, 'application/pdf');
+    assert.equal(wmAsset.buffer.subarray(0, 5).toString('ascii'), '%PDF-');
     console.log('  4. PDF exact startxref & Wedding R2 isolation/watermark passed.');
 
     console.log('🎉 ALL P2-A DURABLE WEBHOOKS & R2 STREAMING TESTS PASSED!');

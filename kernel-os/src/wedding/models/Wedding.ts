@@ -283,6 +283,9 @@ export interface IWedding extends Document {
     storageKey?: string;
     fileCount?: number;
     builtAt?: Date;
+    startedAt?: Date;
+    consentAcceptedAt?: Date;
+    consentedByUserId?: Types.ObjectId;
     error?: string;
   };
   createdAt: Date;
@@ -530,6 +533,9 @@ const WeddingSchema = new Schema<IWedding>(
       storageKey: { type: String },
       fileCount: { type: Number },
       builtAt: { type: Date },
+      startedAt: { type: Date },
+      consentAcceptedAt: { type: Date },
+      consentedByUserId: { type: Schema.Types.ObjectId },
       error: { type: String },
     },
   },

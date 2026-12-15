@@ -72,7 +72,13 @@ export interface IWeddingOtpAdapter {
 
 export interface IWeddingStorageAdapter {
   readonly adapterName: string;
-  createPresignedUploadUrl(key: string, mimeType: string, expiresInSeconds?: number): Promise<string>;
+  createPresignedUploadUrl(
+    key: string,
+    mimeType: string,
+    expiresInSeconds?: number,
+    contentLengthBytes?: number,
+    maxBytesCeiling?: number
+  ): Promise<string>;
   createPresignedDownloadUrl(key: string, expiresInSeconds?: number, downloadFileName?: string): Promise<string>;
   putBuffer(key: string, buffer: Buffer, mimeType: string): Promise<void>;
   getObjectStream(key: string): Promise<Readable | null>;

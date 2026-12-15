@@ -122,6 +122,7 @@ import {
   computeRetentionSchedule,
   getUnifiedGamesAndActivityLeaderboard,
   issuePresignedUploadUrl,
+  markPendingUploadsAttached,
   publishPostWeddingMemories,
   streamPlannerHotelCheckInPackZip,
   updateWeddingRetentionPolicy,
@@ -1626,6 +1627,9 @@ router.post('/weddings/:weddingId/invite-media/publish', async (req: Request, re
       wedding.customInviteMedia.updatedAt = new Date();
     }
     await wedding.save();
+    if (req.body.storageKey) {
+      await markPendingUploadsAttached([req.body.storageKey]);
+    }
     return res.json({ customInviteMedia: wedding.customInviteMedia });
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message });
@@ -3266,10 +3270,44 @@ router.post('/weddings/:weddingId/memories/zip/:ceremonyId', async (req: Request
       agencyId: req.weddingUser!.agencyId,
       weddingId: String(req.params.weddingId),
       ceremonyId: String(req.params.ceremonyId),
+      forceRebuild: req.body?.rebuild === true || req.query.rebuild === '1',
+      statusOnly: req.body?.statusOnly === true || req.query.statusOnly === '1',
     });
-    return res.json(out);
+    return res.status(out.status === 'building' ? 202 : 200).json(out);
   } catch (err: any) {
-    return res.status(err.status || 400).json({ error: err.message });
+    return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
+  }
+});
+
+router.get('/weddings/:weddingId/memories/zip/:ceremonyId', async (req: Request, res: Response) => {
+  try {
+    await loadPlannerScopedWedding(req);
+    const out = await buildCeremonyZipArchive({
+      agencyId: req.weddingUser!.agencyId,
+      weddingId: String(req.params.weddingId),
+      ceremonyId: String(req.params.ceremonyId),
+      statusOnly: req.query.statusOnly === '1',
+      forceRebuild: req.query.rebuild === '1',
+    });
+    return res.status(out.status === 'building' ? 202 : 200).json(out);
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
+  }
+});
+
+router.post('/weddings/:weddingId/archive/build', async (req: Request, res: Response) => {
+  try {
+    await loadPlannerScopedWedding(req);
+    const out = await buildOrGetMasterKeepsakeArchive({
+      agencyId: req.weddingUser!.agencyId,
+      weddingId: String(req.params.weddingId),
+      forceRebuild: Boolean(req.body?.rebuild),
+      consentAccepted: req.body?.consentAccepted === true,
+      actorUserId: req.weddingUser!.userId,
+    });
+    return res.status(out.status === 'building' ? 202 : 200).json(out);
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
   }
 });
 
@@ -3280,10 +3318,13 @@ router.get('/weddings/:weddingId/archive/download', async (req: Request, res: Re
       agencyId: req.weddingUser!.agencyId,
       weddingId: String(req.params.weddingId),
       forceRebuild: req.query.rebuild === '1',
+      statusOnly: req.query.statusOnly === '1',
+      consentAccepted: req.query.consentAccepted === '1',
+      actorUserId: req.weddingUser!.userId,
     });
-    return res.json(out);
+    return res.status(out.status === 'building' ? 202 : 200).json(out);
   } catch (err: any) {
-    return res.status(err.status || 400).json({ error: err.message });
+    return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
   }
 });
 
@@ -3313,10 +3354,12 @@ router.post('/weddings/:weddingId/upload-url', async (req: Request, res: Respons
       category: req.body.category || 'bts_media',
       fileName: req.body.fileName || 'upload.bin',
       mimeType: req.body.mimeType || 'application/octet-stream',
+      fileSizeBytes:
+        req.body.fileSizeBytes !== undefined ? Number(req.body.fileSizeBytes) : undefined,
     });
     return res.json(out);
   } catch (err: any) {
-    return res.status(err.status || 400).json({ error: err.message });
+    return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
   }
 });
 

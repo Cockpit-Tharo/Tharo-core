@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Camera,
+  Check,
   ChevronLeft,
   ChevronRight,
   Clock,
@@ -70,6 +71,16 @@ export function GuestMomentsView({ slug, host, weddingId, coupleLabel }: GuestMo
   const [notice, setNotice] = useState<string | null>(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [zipLoadingId, setZipLoadingId] = useState<string | null>(null);
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedPostIds, setSelectedPostIds] = useState<Record<string, boolean>>({});
+  const [downloadingBatch, setDownloadingBatch] = useState(false);
+  const zipPollTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (zipPollTimerRef.current) window.clearTimeout(zipPollTimerRef.current);
+    };
+  }, []);
 
   // Optimistic `:heart` state keyed by postId
   const [optimisticHearts, setOptimisticHearts] = useState<
@@ -197,6 +208,7 @@ export function GuestMomentsView({ slug, host, weddingId, coupleLabel }: GuestMo
               category: 'guest_cam',
               fileName: prepared.thumbnailFile.name,
               mimeType: 'image/jpeg',
+              fileSizeBytes: prepared.thumbnailFile.size,
             }),
           }
         );
@@ -217,6 +229,7 @@ export function GuestMomentsView({ slug, host, weddingId, coupleLabel }: GuestMo
             category: 'guest_cam',
             fileName: prepared.file.name,
             mimeType: prepared.mimeType,
+            fileSizeBytes: prepared.file.size,
           }),
         }
       );
@@ -288,19 +301,103 @@ export function GuestMomentsView({ slug, host, weddingId, coupleLabel }: GuestMo
     }
   };
 
+  const pollCeremonyZipStatus = (ceremonyId: string, attempt = 0) => {
+    if (attempt >= 30) {
+      setZipLoadingId(null);
+      setNotice('Ceremony ZIP is still preparing — please tap again in a moment.');
+      return;
+    }
+    zipPollTimerRef.current = window.setTimeout(async () => {
+      try {
+        const res = await weddingApiFetch<{ status?: string; signedDownloadUrl?: string; error?: string }>(
+          `/guest/portal/${encodeURIComponent(slug)}/me/ceremony-zip/${encodeURIComponent(ceremonyId)}?statusOnly=1`
+        );
+        if (res.status === 'building') {
+          pollCeremonyZipStatus(ceremonyId, attempt + 1);
+          return;
+        }
+        if (res.status === 'ready') {
+          const downloadRes = await weddingApiFetch<{ signedDownloadUrl?: string }>(
+            `/guest/portal/${encodeURIComponent(slug)}/me/ceremony-zip/${encodeURIComponent(ceremonyId)}`
+          );
+          if (downloadRes.signedDownloadUrl) {
+            window.open(downloadRes.signedDownloadUrl, '_blank', 'noopener,noreferrer');
+          }
+          setZipLoadingId(null);
+          return;
+        }
+        setZipLoadingId(null);
+        setErrorBanner(res.error || 'Ceremony ZIP could not be prepared.');
+      } catch (err: any) {
+        setZipLoadingId(null);
+        setErrorBanner(err?.message || 'Ceremony ZIP is not ready yet.');
+      }
+    }, 2500);
+  };
+
   const handleDownloadCeremonyZip = async (ceremonyId: string) => {
     setZipLoadingId(ceremonyId);
+    setErrorBanner(null);
     try {
-      const res = await weddingApiFetch<{ signedDownloadUrl?: string }>(
+      const res = await weddingApiFetch<{ status?: string; signedDownloadUrl?: string; error?: string }>(
         `/guest/portal/${encodeURIComponent(slug)}/me/ceremony-zip/${encodeURIComponent(ceremonyId)}`
       );
+      if (res.status === 'building') {
+        pollCeremonyZipStatus(ceremonyId, 0);
+        return;
+      }
       if (res.signedDownloadUrl) {
         window.open(res.signedDownloadUrl, '_blank', 'noopener,noreferrer');
+      } else if (res.status === 'failed') {
+        setErrorBanner(res.error || 'Ceremony ZIP failed to prepare.');
       }
+      setZipLoadingId(null);
     } catch (err: any) {
       setErrorBanner(err?.message || 'Ceremony ZIP is not ready yet.');
-    } finally {
       setZipLoadingId(null);
+    }
+  };
+
+  const triggerSingleMediaDownload = async (post: any) => {
+    const url = post?.signedUrl;
+    if (!url) return;
+    const ext = post.mimeType?.includes('mp4') ? 'mp4' : post.mimeType?.includes('png') ? 'png' : 'jpg';
+    const fileName = `${String(post.authorName || 'moment').replace(/[^a-zA-Z0-9_-]/g, '_')}-${String(post._id).slice(-5)}.${ext}`;
+    try {
+      const resp = await fetch(url);
+      if (!resp.ok) throw new Error('download failed');
+      const blob = await resp.blob();
+      const objUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = objUrl;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.setTimeout(() => URL.revokeObjectURL(objUrl), 2500);
+    } catch {
+      window.open(url, '_blank', 'noopener,noreferrer');
+    }
+  };
+
+  const handleBatchDownloadSelected = async () => {
+    const selected = btsFeed.filter(
+      (p) => selectedPostIds[String(p._id)] && p.signedUrl && p.mimeType?.startsWith('image/')
+    );
+    if (selected.length === 0) return;
+    setDownloadingBatch(true);
+    try {
+      for (let i = 0; i < selected.length; i++) {
+        await triggerSingleMediaDownload(selected[i]);
+        if (i < selected.length - 1) {
+          await new Promise((r) => setTimeout(r, 300));
+        }
+      }
+      setNotice(`Downloaded ${selected.length} selected photo(s).`);
+      setSelectMode(false);
+      setSelectedPostIds({});
+    } finally {
+      setDownloadingBatch(false);
     }
   };
 
@@ -541,6 +638,41 @@ export function GuestMomentsView({ slug, host, weddingId, coupleLabel }: GuestMo
                 </section>
               )}
 
+              {btsFeed.some((p) => p.signedUrl && p.mimeType?.startsWith('image/')) && (
+                <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectMode((v) => !v);
+                        setSelectedPostIds({});
+                      }}
+                      className="min-h-[38px] px-3.5 rounded-full border border-[color:var(--wed-accent)]/35 bg-[color:var(--wed-surface)] text-xs font-semibold text-[color:var(--wed-ink)] cursor-pointer"
+                    >
+                      {selectMode ? 'Cancel Selection' : 'Select Photos to Save'}
+                    </button>
+                    {selectMode &&
+                      Object.values(selectedPostIds).filter(Boolean).length > 0 && (
+                        <button
+                          type="button"
+                          disabled={downloadingBatch}
+                          onClick={handleBatchDownloadSelected}
+                          className="min-h-[38px] px-4 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                        >
+                          <Download className="w-3.5 h-3.5 shrink-0" />
+                          <span>
+                            {downloadingBatch
+                              ? 'Saving...'
+                              : `Download Selected (${
+                                  Object.values(selectedPostIds).filter(Boolean).length
+                                })`}
+                          </span>
+                        </button>
+                      )}
+                  </div>
+                </div>
+              )}
+
               {/* Editorial Guest Feed with Optimistic `:heart` Reactions */}
               {btsFeed.length === 0 ? (
                 <div className="weds-ornamental-card rounded-[26px] p-10 text-center space-y-2">
@@ -564,11 +696,17 @@ export function GuestMomentsView({ slug, host, weddingId, coupleLabel }: GuestMo
                       ? ceremonyTitleById.get(String(post.ceremonyId))
                       : null;
                     const initial = String(post.authorName || 'G').trim().charAt(0).toUpperCase();
+                    const isDownloadablePhoto = Boolean(
+                      post.signedUrl && post.mimeType?.startsWith('image/')
+                    );
+                    const isSelected = Boolean(selectedPostIds[postId]);
 
                     return (
                       <article
                         key={postId}
-                        className="weds-ornamental-card rounded-[26px] overflow-hidden flex flex-col"
+                        className={`weds-ornamental-card rounded-[26px] overflow-hidden flex flex-col transition ${
+                          selectMode && isSelected ? 'ring-2 ring-[color:var(--wed-primary)]' : ''
+                        }`}
                       >
                         {/* Author Header */}
                         <div className="px-4 py-3 flex items-center justify-between gap-2">
@@ -585,11 +723,33 @@ export function GuestMomentsView({ slug, host, weddingId, coupleLabel }: GuestMo
                               </p>
                             </div>
                           </div>
-                          {cerName && (
-                            <span className="rounded-full px-2.5 py-0.5 text-[11px] font-semibold bg-[color:var(--wed-badge-neutral-bg)] text-[color:var(--wed-badge-neutral-ink)] shrink-0">
-                              {cerName}
-                            </span>
-                          )}
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {selectMode && isDownloadablePhoto && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setSelectedPostIds((prev) => ({
+                                    ...prev,
+                                    [postId]: !prev[postId],
+                                  }))
+                                }
+                                aria-pressed={isSelected}
+                                aria-label={isSelected ? 'Deselect photo' : 'Select photo'}
+                                className={`w-8 h-8 rounded-full border inline-flex items-center justify-center cursor-pointer transition ${
+                                  isSelected
+                                    ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] border-transparent'
+                                    : 'bg-[color:var(--wed-bg)] text-[color:var(--wed-muted-ink)] border-[color:var(--wed-accent)]/40'
+                                }`}
+                              >
+                                <Check className="w-4 h-4" />
+                              </button>
+                            )}
+                            {cerName && (
+                              <span className="rounded-full px-2.5 py-0.5 text-[11px] font-semibold bg-[color:var(--wed-badge-neutral-bg)] text-[color:var(--wed-badge-neutral-ink)] shrink-0">
+                                {cerName}
+                              </span>
+                            )}
+                          </div>
                         </div>
 
                         {/* Media Surface (Poster-Backed Video with preload="none") */}
@@ -622,7 +782,7 @@ export function GuestMomentsView({ slug, host, weddingId, coupleLabel }: GuestMo
                               {post.caption}
                             </p>
                           )}
-                          <div className="mt-auto pt-1 flex items-center justify-between">
+                          <div className="mt-auto pt-1 flex items-center justify-between gap-2">
                             <button
                               type="button"
                               disabled={isReadOnlyPreview}
@@ -640,6 +800,17 @@ export function GuestMomentsView({ slug, host, weddingId, coupleLabel }: GuestMo
                               />
                               <span>{heartState.count}</span>
                             </button>
+                            {isDownloadablePhoto && (
+                              <button
+                                type="button"
+                                onClick={() => triggerSingleMediaDownload(post)}
+                                aria-label="Save photo"
+                                className="min-h-[40px] px-3.5 rounded-full border border-[color:var(--wed-accent)]/30 bg-[color:var(--wed-bg)] text-xs font-semibold text-[color:var(--wed-ink)] inline-flex items-center gap-1.5 cursor-pointer"
+                              >
+                                <Download className="w-3.5 h-3.5 shrink-0" />
+                                <span>Save</span>
+                              </button>
+                            )}
                           </div>
                         </div>
                       </article>

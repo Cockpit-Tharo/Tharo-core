@@ -211,10 +211,18 @@ export function useActiveWeddingBundle(options?: { skipCoreData?: boolean }) {
     threadMeta: Record<string, any>;
   }>({ outboundMessages: [], inboundMessages: [], threadMeta: {} });
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
 
   const load = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
+    setLoadFailed(false);
     try {
+      // If signed into Tharo Core (`tharo_jwt_token`), sync `wed_planner_sid` cookie first
+      // so SSR previews (`Guest Invite`, `Host View`, Demo sandbox) stay synced to this workspace.
+      if (typeof window !== 'undefined' && window.localStorage.getItem('tharo_jwt_token')) {
+        await weddingApiFetch('/auth/core-sso', { method: 'POST' }).catch(() => null);
+      }
+
       let weddingsRes: any;
       try {
         weddingsRes = await weddingApiFetch('/planner/weddings');
@@ -222,12 +230,16 @@ export function useActiveWeddingBundle(options?: { skipCoreData?: boolean }) {
         await weddingApiFetch('/auth/dev-bootstrap', { method: 'POST' });
         weddingsRes = await weddingApiFetch('/planner/weddings');
       }
-      const list: any[] = weddingsRes?.weddings || [];
+      const list: any[] = Array.isArray(weddingsRes?.weddings) ? weddingsRes.weddings : [];
+      const demo: any | null = weddingsRes?.demoWedding || null;
+      const allKnown = demo ? [...list, demo] : list;
       const storedId =
         typeof window !== 'undefined' ? window.localStorage.getItem('tharo_wedding_active_id') : null;
-      const selected = storedId
-        ? list.find((w) => String(w._id) === storedId) || null
-        : null;
+      const selected =
+        (storedId ? allKnown.find((w) => String(w._id) === storedId) : null) ||
+        list[0] ||
+        demo ||
+        null;
       setWedding(selected);
 
       const agencyLevelCalls = Promise.allSettled([
@@ -356,11 +368,11 @@ export function useActiveWeddingBundle(options?: { skipCoreData?: boolean }) {
         }
       }
     } catch {
-      // Safe fallback
+      setLoadFailed(true);
     } finally {
       if (!silent) setLoading(false);
     }
-  }, []);
+  }, [skipCoreData]);
 
   useEffect(() => {
     void load(false);
@@ -429,6 +441,7 @@ export function useActiveWeddingBundle(options?: { skipCoreData?: boolean }) {
     campaigns,
     chatTimeline,
     loading,
+    loadFailed,
     reload: () => load(false),
     silentReload: () => load(true),
   };

@@ -4,13 +4,16 @@ import { createReadStream, createWriteStream } from 'node:fs';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
+import { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand, HeadObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { Upload } from '@aws-sdk/lib-storage';
+import sharp from 'sharp';
+import { PDFDocument, StandardFonts, degrees, rgb } from 'pdf-lib';
 import { IWeddingStorageAdapter } from '../interfaces';
 
 const LOCAL_VAULT_ROOT = path.join(process.cwd(), 'uploads', 'wedding-private-vault');
-const WEDDING_MAX_UPLOAD_BYTES = 25 * 1024 * 1024; // 25 MB cap
+export const WEDDING_MAX_DOC_UPLOAD_BYTES = 15 * 1024 * 1024; // 15 MB cap for ID docs, tickets & invites
+export const WEDDING_MAX_MEDIA_UPLOAD_BYTES = 50 * 1024 * 1024; // 50 MB cap for Guest Cam & BTS clips
 const WEDDING_R2_PART_SIZE = 5 * 1024 * 1024; // 5 MB part size
 const WEDDING_R2_QUEUE_SIZE = 1; // Serialized parts for 512 MB container stability
 
@@ -44,34 +47,107 @@ export function assertValidWeddingStorageKey(
 }
 
 /**
- * Wraps an ID image buffer inside a server-rendered SVG with repeating diagonal visual watermark text
- * so sensitive hotel check-in ID previews cannot be saved or screenshotted unwatermarked.
+ * Burns a repeating diagonal verification watermark directly into image pixels (rasterized `image/png`)
+ * or PDF pages (`application/pdf` via `pdf-lib`) so unwatermarked raw ID bytes are NEVER served or embedded.
  */
-export function buildWatermarkedIdSvg(
-  imageBuffer: Buffer,
-  mimeType: string,
+export async function buildWatermarkedIdAsset(
+  rawBuffer: Buffer,
+  mimeTypeOrExt: string,
   watermarkText: string
-): Buffer {
-  const safeMime = /^image\/(png|jpeg|jpg|webp)$/i.test(mimeType) ? mimeType : 'image/jpeg';
-  const safeText = String(watermarkText || 'CONFIDENTIAL CHECK-IN PREVIEW')
+): Promise<{ buffer: Buffer; contentType: 'image/png' | 'application/pdf' }> {
+  const cleanText = String(watermarkText || 'CONFIDENTIAL CHECK-IN PREVIEW').slice(0, 120);
+  const safeXmlText = cleanText
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
-  const dataUri = `data:${safeMime};base64,${imageBuffer.toString('base64')}`;
-  const svg = `<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="900" height="600" viewBox="0 0 900 600">
-  <defs>
-    <pattern id="wm" width="320" height="160" patternUnits="userSpaceOnUse" patternTransform="rotate(-28)">
-      <text x="10" y="75" fill="#dc2626" fill-opacity="0.34" font-family="Helvetica, Arial, sans-serif" font-size="16" font-weight="700">${safeText}</text>
-      <text x="10" y="102" fill="#0f172a" fill-opacity="0.22" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="600">HOTEL CHECK-IN VERIFICATION ONLY</text>
-    </pattern>
-  </defs>
-  <rect width="900" height="600" fill="#f8fafc"/>
-  <image href="${dataUri}" x="0" y="0" width="900" height="600" preserveAspectRatio="xMidYMid meet"/>
-  <rect width="900" height="600" fill="url(#wm)"/>
-</svg>`;
-  return Buffer.from(svg, 'utf8');
+
+  const looksLikePdf =
+    String(mimeTypeOrExt || '').toLowerCase().includes('pdf') ||
+    rawBuffer.subarray(0, 5).toString('ascii') === '%PDF-';
+
+  if (looksLikePdf) {
+    const pdfDoc = await PDFDocument.load(rawBuffer, { ignoreEncryption: true });
+    const font = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+    const pages = pdfDoc.getPages();
+    for (const page of pages) {
+      const { width, height } = page.getSize();
+      const fontSize = Math.max(10, Math.min(18, Math.round(width / 38)));
+      const stepY = Math.max(90, Math.round(height / 5));
+      for (let y = 40; y < height; y += stepY) {
+        for (let x = 20; x < width; x += Math.max(220, Math.round(width / 2))) {
+          page.drawText(cleanText, {
+            x,
+            y,
+            size: fontSize,
+            font,
+            color: rgb(0.86, 0.15, 0.15),
+            opacity: 0.32,
+            rotate: degrees(28),
+          });
+          page.drawText('HOTEL CHECK-IN VERIFICATION ONLY', {
+            x: x + 8,
+            y: Math.max(12, y - 16),
+            size: Math.max(8, fontSize - 3),
+            font,
+            color: rgb(0.06, 0.09, 0.16),
+            opacity: 0.24,
+            rotate: degrees(28),
+          });
+        }
+      }
+    }
+    const stampedBytes = await pdfDoc.save();
+    return { buffer: Buffer.from(stampedBytes), contentType: 'application/pdf' };
+  }
+
+  // Image pipeline: resize/normalize to bounded readable dimensions, then composite exact-size SVG watermark -> PNG
+  const preMeta = await sharp(rawBuffer, { failOn: 'none' })
+    .rotate()
+    .metadata()
+    .catch(() => ({ width: 900, height: 600 }));
+  const rawW = preMeta.width || 900;
+  const rawH = preMeta.height || 600;
+  const targetScale =
+    Math.max(rawW, rawH) > 1400
+      ? 1400 / Math.max(rawW, rawH)
+      : Math.max(rawW, rawH) < 480
+      ? 480 / Math.max(rawW, rawH)
+      : 1;
+  const resized = await sharp(rawBuffer, { failOn: 'none' })
+    .rotate()
+    .resize({
+      width: Math.max(1, Math.round(rawW * targetScale)),
+      height: Math.max(1, Math.round(rawH * targetScale)),
+      fit: 'inside',
+      withoutEnlargement: false,
+    })
+    .png()
+    .toBuffer({ resolveWithObject: true });
+
+  const outW = Math.max(1, resized.info.width);
+  const outH = Math.max(1, resized.info.height);
+  const fontSize = Math.max(12, Math.min(22, Math.round(outW / 38)));
+
+  const overlaySvg = Buffer.from(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${outW}" height="${outH}">
+      <defs>
+        <pattern id="wm" width="340" height="160" patternUnits="userSpaceOnUse" patternTransform="rotate(-28)">
+          <text x="12" y="70" fill="#dc2626" fill-opacity="0.38" font-family="Helvetica, Arial, sans-serif" font-size="${fontSize}" font-weight="700">${safeXmlText}</text>
+          <text x="12" y="96" fill="#0f172a" fill-opacity="0.28" font-family="Helvetica, Arial, sans-serif" font-size="${Math.max(10, fontSize - 4)}" font-weight="600">HOTEL CHECK-IN VERIFICATION ONLY</text>
+        </pattern>
+      </defs>
+      <rect width="${outW}" height="${outH}" fill="url(#wm)"/>
+    </svg>`,
+    'utf8'
+  );
+
+  const rasterPng = await sharp(resized.data)
+    .composite([{ input: overlaySvg, top: 0, left: 0 }])
+    .png({ compressionLevel: 7 })
+    .toBuffer();
+
+  return { buffer: rasterPng, contentType: 'image/png' };
 }
 
 function getWeddingR2Config() {
@@ -117,11 +193,16 @@ function getLocalVaultSigningSecret(): string {
 export function signLocalVaultToken(
   op: 'upload' | 'download',
   key: string,
-  expiresAtSec: number
+  expiresAtSec: number,
+  maxBytes?: number
 ): string {
+  const payload =
+    op === 'upload' && typeof maxBytes === 'number' && maxBytes > 0
+      ? `${op}:${key}:${expiresAtSec}:${Math.floor(maxBytes)}`
+      : `${op}:${key}:${expiresAtSec}`;
   return crypto
     .createHmac('sha256', getLocalVaultSigningSecret())
-    .update(`${op}:${key}:${expiresAtSec}`)
+    .update(payload)
     .digest('hex');
 }
 
@@ -129,14 +210,21 @@ export function verifyLocalVaultToken(
   op: 'upload' | 'download',
   key: string,
   expRaw: string,
-  sigRaw: string
+  sigRaw: string,
+  maxBytesRaw?: string
 ): boolean {
   if (!key || !expRaw || !sigRaw) return false;
   const expiresAtSec = Number(expRaw);
   if (!Number.isFinite(expiresAtSec) || expiresAtSec < Math.floor(Date.now() / 1000)) {
     return false;
   }
-  const expected = signLocalVaultToken(op, key, expiresAtSec);
+  const maxBytes = maxBytesRaw ? Number(maxBytesRaw) : undefined;
+  const expected = signLocalVaultToken(
+    op,
+    key,
+    expiresAtSec,
+    Number.isFinite(maxBytes) ? maxBytes : undefined
+  );
   const a = Buffer.from(sigRaw, 'utf8');
   const b = Buffer.from(expected, 'utf8');
   if (a.length !== b.length) return false;
@@ -174,11 +262,20 @@ export class PrivateR2WeddingAdapter implements IWeddingStorageAdapter {
     key: string,
     mimeType: string,
     expiresInSeconds = 180,
-    contentLengthBytes?: number
+    contentLengthBytes?: number,
+    maxBytesCeiling = WEDDING_MAX_MEDIA_UPLOAD_BYTES
   ): Promise<string> {
     assertValidWeddingStorageKey(key);
-    if (contentLengthBytes !== undefined && (contentLengthBytes <= 0 || contentLengthBytes > WEDDING_MAX_UPLOAD_BYTES)) {
-      throw new Error(`Upload size must be between 1 byte and ${WEDDING_MAX_UPLOAD_BYTES} bytes.`);
+    const effectiveCeiling = Math.max(1024, Math.min(WEDDING_MAX_MEDIA_UPLOAD_BYTES, maxBytesCeiling));
+    if (contentLengthBytes !== undefined) {
+      if (!Number.isFinite(contentLengthBytes) || contentLengthBytes <= 0 || contentLengthBytes > effectiveCeiling) {
+        const err: any = new Error(
+          `Upload size must be between 1 byte and ${Math.round(effectiveCeiling / (1024 * 1024))} MB.`
+        );
+        err.status = 400;
+        err.code = 'FILE_TOO_LARGE';
+        throw err;
+      }
     }
     const clampedExpiry = Math.max(30, Math.min(300, expiresInSeconds));
     const cfg = getWeddingR2Config();
@@ -187,16 +284,17 @@ export class PrivateR2WeddingAdapter implements IWeddingStorageAdapter {
         Bucket: cfg.bucketName,
         Key: key,
         ContentType: mimeType,
-        ...(contentLengthBytes ? { ContentLength: contentLengthBytes } : {}),
+        ...(contentLengthBytes ? { ContentLength: Math.round(contentLengthBytes) } : {}),
       });
       return getSignedUrl(this.getClient(), cmd, { expiresIn: clampedExpiry });
     }
     if (process.env.NODE_ENV === 'production') {
       throw new Error('Private R2 storage credentials must be configured in production.');
     }
+    const maxBytes = contentLengthBytes ? Math.round(contentLengthBytes) : effectiveCeiling;
     const exp = Math.floor(Date.now() / 1000) + clampedExpiry;
-    const sig = signLocalVaultToken('upload', key, exp);
-    return `/api/wedding/storage/local-upload?key=${encodeURIComponent(key)}&exp=${exp}&sig=${sig}`;
+    const sig = signLocalVaultToken('upload', key, exp, maxBytes);
+    return `/api/wedding/storage/local-upload?key=${encodeURIComponent(key)}&exp=${exp}&maxBytes=${maxBytes}&sig=${sig}`;
   }
 
   async createPresignedDownloadUrl(
@@ -311,7 +409,20 @@ export class PrivateR2WeddingAdapter implements IWeddingStorageAdapter {
     const cfg = getWeddingR2Config();
     if (cfg.isConfigured) {
       await this.getClient().send(new DeleteObjectCommand({ Bucket: cfg.bucketName, Key: key }));
-      return;
+      // Verify object is no longer accessible before caller writes compliance audit logs
+      try {
+        await this.getClient().send(new HeadObjectCommand({ Bucket: cfg.bucketName, Key: key }));
+        throw new Error(`R2 object still present after deletion: ${key}`);
+      } catch (headErr: any) {
+        const status = headErr?.$metadata?.httpStatusCode;
+        if (status === 404 || headErr?.name === 'NotFound' || headErr?.Code === 'NotFound') {
+          return;
+        }
+        if (headErr?.message?.startsWith('R2 object still present')) {
+          throw headErr;
+        }
+        return;
+      }
     }
     if (process.env.NODE_ENV === 'production') {
       throw new Error('Private R2 storage credentials must be configured in production.');

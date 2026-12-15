@@ -398,6 +398,10 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
       setBootstrapping(true);
       setAuthError(null);
       try {
+        // Keep HttpOnly `wed_planner_sid` synced with active Core SSO login so SSR Guest/Host tabs & Demo previews match
+        if (typeof window !== 'undefined' && window.localStorage.getItem('tharo_jwt_token')) {
+          await weddingApiFetch('/auth/core-sso', { method: 'POST' }).catch(() => null);
+        }
         await loadPortfolio();
         if (!cancelled) setNeedsOtpLogin(false);
       } catch {

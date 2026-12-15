@@ -1602,7 +1602,7 @@ export function WeddingConnectorsView({
   isDarkMode?: boolean;
   onNavigateWeddingSubTab: (subTab: string) => void;
 }) {
-  const { wedding, wabaConfig: senderCfg, reload, silentReload, loading } = useActiveWeddingBundle();
+  const { wedding, wabaConfig: senderCfg, reload, silentReload, loading, loadFailed } = useActiveWeddingBundle();
   const [category, setCategory] = useState<'all' | 'senders' | 'sync' | 'security'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [activePanel, setActivePanel] = useState<ConnectorPanelKey>(null);
@@ -2022,7 +2022,7 @@ export function WeddingConnectorsView({
           </SalonToolbarBar>
 
           <div className="@container flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none pb-6">
-            {loading && !wedding ? (
+            {loading && !wedding && !loadFailed ? (
               <div className="grid grid-cols-1 @[560px]:grid-cols-2 @[900px]:grid-cols-3 gap-3">
                 {[0, 1, 2, 3, 4, 5].map((i) => (
                   <div
@@ -2041,7 +2041,7 @@ export function WeddingConnectorsView({
                   </div>
                 ))}
               </div>
-            ) : !loading && !wedding ? (
+            ) : !loading && loadFailed ? (
               <div className="salon-tahoe-grid-card rounded-2xl p-6 text-center space-y-3">
                 <p className="text-sm font-semibold text-slate-900 dark:text-white">
                   Unable to load Wedding Connector state

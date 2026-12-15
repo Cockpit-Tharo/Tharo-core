@@ -21,7 +21,9 @@ export async function weddingApiFetch<T = any>(
   path: string,
   init?: RequestInit
 ): Promise<T> {
-  const url = path.startsWith('/api/wedding') ? path : `/api/wedding${path.startsWith('/') ? path : `/${path}`}`;
+  const normalizedPath = path.startsWith('/api/wedding')
+    ? path
+    : `/api/wedding${path.startsWith('/') ? path : `/${path}`}`;
   const isFormData = typeof FormData !== 'undefined' && init?.body instanceof FormData;
 
   const headers: Record<string, string> = {
@@ -29,7 +31,27 @@ export async function weddingApiFetch<T = any>(
     ...((init?.headers as Record<string, string>) || {}),
   };
 
-  const res = await fetch(url, {
+  // Forward Core JWT only for Planner/Host/SSO routes when no explicit Authorization header is set,
+  // keeping Planner CSR APIs & SSR cookies synced to the same workspace without affecting Guest/Crew auth.
+  if (
+    typeof window !== 'undefined' &&
+    !headers['Authorization'] &&
+    !headers['authorization'] &&
+    (normalizedPath.startsWith('/api/wedding/planner/') ||
+      normalizedPath.startsWith('/api/wedding/host/') ||
+      normalizedPath.startsWith('/api/wedding/auth/core-sso'))
+  ) {
+    try {
+      const coreToken = window.localStorage.getItem('tharo_jwt_token');
+      if (coreToken && coreToken.trim()) {
+        headers['Authorization'] = `Bearer ${coreToken.trim()}`;
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+  }
+
+  const res = await fetch(normalizedPath, {
     ...init,
     credentials: 'include',
     headers,

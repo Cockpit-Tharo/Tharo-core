@@ -11,7 +11,9 @@ import {
   buildFirstPartyCookieOptions,
   buildClearCookieOptions,
   requireWeddingHostOrPlanner,
+  signWeddingUserJwt,
 } from '../middleware/weddingAuth';
+import { resolveWeddingUserFromCoreToken } from '../services/coreBridgeService';
 
 const router = Router();
 
@@ -69,6 +71,28 @@ router.post('/logout', (req: Request, res: Response) => {
 
 router.get('/me', requireWeddingHostOrPlanner, (req: Request, res: Response) => {
   return res.json({ user: req.weddingUser });
+});
+
+/**
+ * Core SSO -> Wedding Cookie Bridge (`POST /api/wedding/auth/core-sso`):
+ * Exchanges a valid Core JWT (`Authorization: Bearer ...` or `accessToken` cookie) for
+ * a matching `wed_planner_sid` / `wed_host_sid` HttpOnly cookie so Next.js SSR Host/Guest tabs
+ * and Planner APIs stay 100% synced to the exact Core workspace.
+ */
+router.post('/core-sso', async (req: Request, res: Response) => {
+  try {
+    const ssoUser = await resolveWeddingUserFromCoreToken(req, { allowHost: true });
+    if (!ssoUser) {
+      return res.status(401).json({ error: 'Valid Core workspace session required.' });
+    }
+    const token = signWeddingUserJwt(ssoUser);
+    const expiresAt = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000);
+    const cookieName = ssoUser.role === 'host' ? HOST_COOKIE_NAME : PLANNER_COOKIE_NAME;
+    res.cookie(cookieName, token, buildFirstPartyCookieOptions(expiresAt, req));
+    return res.json({ user: ssoUser, synced: true });
+  } catch (err: any) {
+    return res.status(err.status || 401).json({ error: err.message || 'Core SSO bridge failed.' });
+  }
 });
 
 /**

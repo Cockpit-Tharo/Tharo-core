@@ -44,7 +44,7 @@ router.post('/webhooks/whatsapp', verifyMetaSignature, async (req: Request, res:
  */
 router.put(
   '/storage/local-upload',
-  express.raw({ type: '*/*', limit: '50mb' }),
+  express.raw({ type: '*/*', limit: '51mb' }),
   async (req: Request, res: Response) => {
     if (process.env.NODE_ENV === 'production') {
       return res.status(403).json({ error: 'Local storage endpoint is disabled in production.' });
@@ -52,17 +52,25 @@ router.put(
     const key = String(req.query.key || '');
     const exp = String(req.query.exp || '');
     const sig = String(req.query.sig || '');
+    const maxBytesRaw = req.query.maxBytes ? String(req.query.maxBytes) : undefined;
     if (!key) return res.status(400).json({ error: 'key query required' });
-    if (!verifyLocalVaultToken('upload', key, exp, sig)) {
+    if (!verifyLocalVaultToken('upload', key, exp, sig, maxBytesRaw)) {
       return res.status(403).json({ error: 'Invalid or expired local vault upload signature.' });
     }
     const buf = Buffer.isBuffer(req.body) ? req.body : Buffer.from(req.body || '');
+    const maxBytes = maxBytesRaw ? Number(maxBytesRaw) : 50 * 1024 * 1024;
+    if (Number.isFinite(maxBytes) && maxBytes > 0 && buf.length > maxBytes) {
+      return res.status(413).json({
+        error: `Upload exceeds signed byte limit (${buf.length} > ${maxBytes}).`,
+        code: 'FILE_TOO_LARGE',
+      });
+    }
     await getStorageAdapter().putBuffer(
       key,
       buf,
       String(req.headers['content-type'] || 'application/octet-stream')
     );
-    return res.json({ ok: true, key });
+    return res.json({ ok: true, key, sizeBytes: buf.length });
   }
 );
 

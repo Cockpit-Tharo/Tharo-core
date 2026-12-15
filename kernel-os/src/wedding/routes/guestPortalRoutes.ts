@@ -43,6 +43,7 @@ import {
   getUnifiedGamesAndActivityLeaderboard,
   issuePresignedUploadUrl,
   isSolemnRitualCurrentlyActive,
+  markPendingUploadsAttached,
   purgeMemberIdDocument,
   sanitizeGamesForGuest,
   submitGameResponse,
@@ -631,10 +632,12 @@ router.post('/portal/:slug/g/:accessToken/upload-url', async (req: Request, res:
       category,
       fileName: req.body.fileName || 'guest-upload.jpg',
       mimeType: req.body.mimeType || 'image/jpeg',
+      fileSizeBytes:
+        req.body.fileSizeBytes !== undefined ? Number(req.body.fileSizeBytes) : undefined,
     });
     return res.json(signed);
   } catch (err: any) {
-    return res.status(err.status || 400).json({ error: err.message });
+    return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
   }
 });
 
@@ -674,6 +677,9 @@ router.post('/portal/:slug/g/:accessToken/member-docs', async (req: Request, res
     member.idConsentPurpose = 'hotel_checkin';
   }
   await ctx.household.save();
+  if (idDocKey) {
+    await markPendingUploadsAttached([String(idDocKey)]);
+  }
   return res.json({
     ok: true,
     memberId: String(member._id),
@@ -687,6 +693,7 @@ router.post('/portal/:slug/g/:accessToken/media', async (req: Request, res: Resp
   const ctx = await requireVerifiedGuest(req, res);
   if (!ctx) return;
 
+  let rawMediaKeys: string[] | undefined;
   try {
     assertValidWeddingStorageKey(req.body.storageKey, {
       agencyId: String(ctx.wedding.agencyId),
@@ -698,8 +705,20 @@ router.post('/portal/:slug/g/:accessToken/media', async (req: Request, res: Resp
         weddingId: String(ctx.wedding._id),
       });
     }
+    if (Array.isArray(req.body.mediaKeys)) {
+      rawMediaKeys = req.body.mediaKeys
+        .slice(0, 5)
+        .map((k: any) => String(k || '').trim())
+        .filter(Boolean);
+      for (const mk of rawMediaKeys!) {
+        assertValidWeddingStorageKey(mk, {
+          agencyId: String(ctx.wedding.agencyId),
+          weddingId: String(ctx.wedding._id),
+        });
+      }
+    }
   } catch (keyErr: any) {
-    return res.status(keyErr.status || 400).json({ error: keyErr.message });
+    return res.status(keyErr.status || 400).json({ error: keyErr.message, ...(keyErr.code ? { code: keyErr.code } : {}) });
   }
 
   const moderationStatus =
@@ -716,11 +735,16 @@ router.post('/portal/:slug/g/:accessToken/media', async (req: Request, res: Resp
       : 'photo',
     storageKey: req.body.storageKey,
     thumbnailKey: req.body.thumbnailKey,
-    mediaKeys: Array.isArray(req.body.mediaKeys) ? req.body.mediaKeys.slice(0, 5) : undefined,
+    mediaKeys: rawMediaKeys,
     mimeType: req.body.mimeType || 'image/jpeg',
     caption: req.body.caption,
     moderationStatus,
   });
+  await markPendingUploadsAttached([
+    req.body.storageKey,
+    req.body.thumbnailKey,
+    ...(rawMediaKeys || []),
+  ]);
   return res.status(201).json({ post });
 });
 
@@ -752,6 +776,12 @@ router.post('/portal/:slug/g/:accessToken/games/:gameId/submit', async (req: Req
   if (!ctx) return;
 
   try {
+    if (req.body.photoStorageKey) {
+      assertValidWeddingStorageKey(req.body.photoStorageKey, {
+        agencyId: String(ctx.wedding.agencyId),
+        weddingId: String(ctx.wedding._id),
+      });
+    }
     const out = await submitGameResponse({
       weddingId: String(ctx.wedding._id),
       gameId: String(req.params.gameId),
@@ -761,9 +791,12 @@ router.post('/portal/:slug/g/:accessToken/games/:gameId/submit', async (req: Req
       answers: req.body.answers || {},
       photoStorageKey: req.body.photoStorageKey,
     });
+    if (req.body.photoStorageKey) {
+      await markPendingUploadsAttached([req.body.photoStorageKey]);
+    }
     return res.json(out);
   } catch (err: any) {
-    return res.status(err.status || 400).json({ error: err.message });
+    return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
   }
 });
 
@@ -1438,10 +1471,12 @@ router.post('/portal/:slug/me/upload-url', async (req: Request, res: Response) =
       category,
       fileName: req.body.fileName || 'guest-upload.jpg',
       mimeType: req.body.mimeType || 'image/jpeg',
+      fileSizeBytes:
+        req.body.fileSizeBytes !== undefined ? Number(req.body.fileSizeBytes) : undefined,
     });
     return res.json(signed);
   } catch (err: any) {
-    return res.status(err.status || 400).json({ error: err.message });
+    return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
   }
 });
 
@@ -1508,6 +1543,10 @@ router.post('/portal/:slug/me/member-docs', async (req: Request, res: Response) 
     }
   }
   await ctx.household.save();
+  await markPendingUploadsAttached([
+    idDocKey ? String(idDocKey) : null,
+    ticketStorageKey ? String(ticketStorageKey) : null,
+  ]);
   return res.json({
     ok: true,
     memberId: String(member._id),
@@ -1604,6 +1643,7 @@ router.post('/portal/:slug/me/media', async (req: Request, res: Response) => {
   const ctx = await resolveAuthenticatedPortalContext(req, res);
   if (!ctx) return;
   if (!assertGuestWriteAllowed(ctx, res)) return;
+  let rawMediaKeys: string[] | undefined;
   try {
     assertValidWeddingStorageKey(req.body.storageKey, {
       agencyId: String(ctx.wedding.agencyId),
@@ -1615,8 +1655,20 @@ router.post('/portal/:slug/me/media', async (req: Request, res: Response) => {
         weddingId: String(ctx.wedding._id),
       });
     }
+    if (Array.isArray(req.body.mediaKeys)) {
+      rawMediaKeys = req.body.mediaKeys
+        .slice(0, 5)
+        .map((k: any) => String(k || '').trim())
+        .filter(Boolean);
+      for (const mk of rawMediaKeys!) {
+        assertValidWeddingStorageKey(mk, {
+          agencyId: String(ctx.wedding.agencyId),
+          weddingId: String(ctx.wedding._id),
+        });
+      }
+    }
   } catch (keyErr: any) {
-    return res.status(keyErr.status || 400).json({ error: keyErr.message });
+    return res.status(keyErr.status || 400).json({ error: keyErr.message, ...(keyErr.code ? { code: keyErr.code } : {}) });
   }
   const moderationStatus =
     ctx.wedding.guestCamMode === 'auto_live' ? 'published' : 'pending_review';
@@ -1632,11 +1684,16 @@ router.post('/portal/:slug/me/media', async (req: Request, res: Response) => {
       : 'photo',
     storageKey: req.body.storageKey,
     thumbnailKey: req.body.thumbnailKey,
-    mediaKeys: Array.isArray(req.body.mediaKeys) ? req.body.mediaKeys.slice(0, 5) : undefined,
+    mediaKeys: rawMediaKeys,
     mimeType: req.body.mimeType || 'image/jpeg',
     caption: req.body.caption,
     moderationStatus,
   });
+  await markPendingUploadsAttached([
+    req.body.storageKey,
+    req.body.thumbnailKey,
+    ...(rawMediaKeys || []),
+  ]);
   return res.status(201).json({ post });
 });
 
@@ -1669,6 +1726,12 @@ router.post('/portal/:slug/me/games/:gameId/submit', async (req: Request, res: R
   if (!ctx) return;
   if (!assertGuestWriteAllowed(ctx, res)) return;
   try {
+    if (req.body.photoStorageKey) {
+      assertValidWeddingStorageKey(req.body.photoStorageKey, {
+        agencyId: String(ctx.wedding.agencyId),
+        weddingId: String(ctx.wedding._id),
+      });
+    }
     const out = await submitGameResponse({
       weddingId: String(ctx.wedding._id),
       gameId: String(req.params.gameId),
@@ -1678,9 +1741,12 @@ router.post('/portal/:slug/me/games/:gameId/submit', async (req: Request, res: R
       answers: req.body.answers || {},
       photoStorageKey: req.body.photoStorageKey,
     });
+    if (req.body.photoStorageKey) {
+      await markPendingUploadsAttached([req.body.photoStorageKey]);
+    }
     return res.json(out);
   } catch (err: any) {
-    return res.status(err.status || 400).json({ error: err.message });
+    return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
   }
 });
 
@@ -1742,8 +1808,10 @@ router.get('/portal/:slug/me/ceremony-zip/:ceremonyId', async (req: Request, res
       agencyId: String(ctx.wedding.agencyId),
       weddingId: String(ctx.wedding._id),
       ceremonyId: String(req.params.ceremonyId),
+      statusOnly: req.query.statusOnly === '1',
+      forceRebuild: req.query.rebuild === '1',
     });
-    return res.json(out);
+    return res.status(out.status === 'building' ? 202 : 200).json(out);
   } catch (err: any) {
     return res.status(400).json({ error: err.message });
   }

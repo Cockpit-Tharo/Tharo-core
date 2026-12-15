@@ -1,7 +1,7 @@
 import { Router, Request, Response } from 'express';
 import {
   assertValidWeddingStorageKey,
-  buildWatermarkedIdSvg,
+  buildWatermarkedIdAsset,
 } from '../adapters/storage/PrivateR2WeddingAdapter';
 import { Types } from 'mongoose';
 import getTravelBatchModel from '../models/TravelBatch';
@@ -15,7 +15,10 @@ import {
   validateCrewPassAccess,
 } from '../services/pickupClusterService';
 import getCeremonyModel from '../models/Ceremony';
-import { issuePresignedUploadUrl } from '../services/mediaAndArchiveService';
+import {
+  issuePresignedUploadUrl,
+  markPendingUploadsAttached,
+} from '../services/mediaAndArchiveService';
 import { getStorageAdapter } from '../adapters';
 import { emitWeddingDomainEvent } from '../adapters/events/WeddingEventBus';
 
@@ -218,6 +221,10 @@ router.post('/:passToken/members/:memberId/id-view', async (req: Request, res: R
       }
     }
 
+    assertValidWeddingStorageKey(member.idDocKey, {
+      agencyId: String(wedding.agencyId),
+      weddingId: String(pass.weddingId),
+    });
     const stream = await getStorageAdapter().getObjectStream(member.idDocKey);
     if (!stream) {
       return res.status(404).json({ error: 'ID file no longer exists in private vault.' });
@@ -227,7 +234,13 @@ router.post('/:passToken/members/:memberId/id-view', async (req: Request, res: R
     const extMatch = member.idDocKey.match(/\.([a-zA-Z0-9]{2,5})$/);
     const ext = extMatch ? extMatch[1].toLowerCase() : 'jpg';
     const contentType =
-      ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
+      ext === 'pdf'
+        ? 'application/pdf'
+        : ext === 'png'
+        ? 'image/png'
+        : ext === 'webp'
+        ? 'image/webp'
+        : 'image/jpeg';
 
     await emitWeddingDomainEvent({
       agencyId: String(wedding.agencyId),
@@ -252,24 +265,20 @@ router.post('/:passToken/members/:memberId/id-view', async (req: Request, res: R
       },
     });
 
-    assertValidWeddingStorageKey(member.idDocKey, {
-      agencyId: String(wedding.agencyId),
-      weddingId: String(pass.weddingId),
-    });
     const watermarkText = `${pass.label} | Pass ${String(pass._id).slice(-6)} | ${viewedAt.toISOString()}`;
     const chunks: Buffer[] = [];
     for await (const chunk of stream) {
       chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
     }
     const rawIdBuffer = Buffer.concat(chunks);
-    const watermarkedSvg = buildWatermarkedIdSvg(rawIdBuffer, contentType, watermarkText);
+    const watermarked = await buildWatermarkedIdAsset(rawIdBuffer, contentType, watermarkText);
 
-    res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
+    res.setHeader('Content-Type', watermarked.contentType);
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
     res.setHeader('Pragma', 'no-cache');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Watermark-Text', watermarkText);
-    return res.status(200).send(watermarkedSvg);
+    return res.status(200).send(watermarked.buffer);
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message, code: err.code });
   }
@@ -328,6 +337,8 @@ router.post('/:passToken/bts/upload-url', async (req: Request, res: Response) =>
       category: 'bts_media',
       fileName: req.body.fileName || 'bts-reel.mp4',
       mimeType: req.body.mimeType || 'video/mp4',
+      fileSizeBytes:
+        req.body.fileSizeBytes !== undefined ? Number(req.body.fileSizeBytes) : undefined,
     });
     return res.json(out);
   } catch (err: any) {
@@ -355,6 +366,17 @@ router.post('/:passToken/bts/publish', async (req: Request, res: Response) => {
         weddingId: String(pass.weddingId),
       });
     }
+    const rawMediaKeys = Array.isArray(req.body.mediaKeys)
+      ? req.body.mediaKeys.slice(0, 10).map((k: any) => String(k || '').trim()).filter(Boolean)
+      : undefined;
+    if (rawMediaKeys && rawMediaKeys.length > 0) {
+      for (const mk of rawMediaKeys) {
+        assertValidWeddingStorageKey(mk, {
+          agencyId: String(pass.agencyId),
+          weddingId: String(pass.weddingId),
+        });
+      }
+    }
     const rawMediaType = String(req.body.mediaType || 'reel');
     const safeMediaType = ['story_video', 'photo', 'carousel', 'reel'].includes(rawMediaType)
       ? rawMediaType
@@ -369,7 +391,7 @@ router.post('/:passToken/bts/publish', async (req: Request, res: Response) => {
       storyTitle: req.body.storyTitle ? String(req.body.storyTitle).trim().slice(0, 60) : undefined,
       storageKey: req.body.storageKey,
       thumbnailKey: req.body.thumbnailKey,
-      mediaKeys: Array.isArray(req.body.mediaKeys) ? req.body.mediaKeys.slice(0, 10) : undefined,
+      mediaKeys: rawMediaKeys,
       mimeType: req.body.mimeType || 'video/mp4',
       caption: req.body.caption,
       moderationStatus: 'published', // Official BTS uploads auto-publish
@@ -380,6 +402,11 @@ router.post('/:passToken/bts/publish', async (req: Request, res: Response) => {
             : new Date(Date.now() + 24 * 3600 * 1000)
           : undefined,
     });
+    await markPendingUploadsAttached([
+      req.body.storageKey,
+      req.body.thumbnailKey,
+      ...(rawMediaKeys || []),
+    ]);
     return res.status(201).json({ post });
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message, code: err.code });

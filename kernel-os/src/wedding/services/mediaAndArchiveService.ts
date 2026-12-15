@@ -11,7 +11,14 @@ import getWeddingGameModel from '../models/WeddingGame';
 import getMessageJobModel from '../models/MessageJob';
 import getActivityLogModel from '../models/ActivityLog';
 import getTravelBatchModel from '../models/TravelBatch';
+import getPendingMediaUploadModel from '../models/PendingMediaUpload';
 import { getStorageAdapter } from '../adapters';
+import {
+  assertValidWeddingStorageKey,
+  WEDDING_MAX_DOC_UPLOAD_BYTES,
+  WEDDING_MAX_MEDIA_UPLOAD_BYTES,
+} from '../adapters/storage/PrivateR2WeddingAdapter';
+import { acquireLock } from '../../core/resilience/redisClient';
 import { generateUrlToken } from '../utils/cryptoUtils';
 import { emitWeddingDomainEvent } from '../adapters/events/WeddingEventBus';
 import { buildGuestPortalUrl } from './messagingOrchestrator';
@@ -41,9 +48,11 @@ export async function issuePresignedUploadUrl(input: {
   fileName: string;
   mimeType: string;
   householdId?: string;
+  fileSizeBytes?: number;
 }) {
   const normalizedMime = String(input.mimeType || '').trim().toLowerCase();
-  if (input.category === 'guest_cam' || input.category === 'bts_media') {
+  const isMediaCategory = input.category === 'guest_cam' || input.category === 'bts_media';
+  if (isMediaCategory) {
     const allowed =
       normalizedMime.startsWith('image/') ||
       ALLOWED_MEDIA_MIME_TYPES.has(normalizedMime);
@@ -64,6 +73,28 @@ export async function issuePresignedUploadUrl(input: {
     }
   }
 
+  const maxBytesCeiling = isMediaCategory
+    ? WEDDING_MAX_MEDIA_UPLOAD_BYTES
+    : WEDDING_MAX_DOC_UPLOAD_BYTES;
+  let declaredBytes: number | undefined;
+  if (input.fileSizeBytes !== undefined && input.fileSizeBytes !== null) {
+    const parsedBytes = Number(input.fileSizeBytes);
+    if (!Number.isFinite(parsedBytes) || parsedBytes <= 0) {
+      const err: any = new Error('fileSizeBytes must be a positive number.');
+      err.status = 400;
+      throw err;
+    }
+    if (parsedBytes > maxBytesCeiling) {
+      const err: any = new Error(
+        `File exceeds the ${Math.round(maxBytesCeiling / (1024 * 1024))} MB upload limit.`
+      );
+      err.status = 413;
+      err.code = 'FILE_TOO_LARGE';
+      throw err;
+    }
+    declaredBytes = Math.round(parsedBytes);
+  }
+
   const safeName = input.fileName.replace(/[^a-zA-Z0-9._-]/g, '_');
   const scopePrefix = input.category === 'id_doc' || input.category === 'travel_ticket'
     ? 'private-sensitive'
@@ -73,10 +104,43 @@ export async function issuePresignedUploadUrl(input: {
   const uploadUrl = await getStorageAdapter().createPresignedUploadUrl(
     storageKey,
     normalizedMime || input.mimeType,
-    180
+    180,
+    declaredBytes,
+    maxBytesCeiling
   );
 
-  return { storageKey, uploadUrl, expiresInSeconds: 180 };
+  await getPendingMediaUploadModel().create({
+    agencyId: input.agencyId,
+    weddingId: input.weddingId,
+    householdId: input.householdId,
+    storageKey,
+    category: input.category,
+    mimeType: normalizedMime || input.mimeType,
+    fileSizeBytes: declaredBytes,
+    maxBytesCeiling,
+    status: 'pending',
+  });
+
+  return { storageKey, uploadUrl, expiresInSeconds: 180, maxBytesCeiling };
+}
+
+export async function markPendingUploadsAttached(
+  storageKeys: Array<string | undefined | null>
+): Promise<number> {
+  const cleanKeys = Array.from(
+    new Set(
+      storageKeys
+        .map((k) => String(k || '').trim())
+        .filter((k) => k.length > 0)
+    )
+  );
+  if (cleanKeys.length === 0) return 0;
+
+  const res = await getPendingMediaUploadModel().updateMany(
+    { storageKey: { $in: cleanKeys }, status: 'pending' },
+    { $set: { status: 'attached', attachedAt: new Date() } }
+  );
+  return res.modifiedCount || 0;
 }
 
 /**
@@ -144,10 +208,35 @@ export async function getGuestMediaFeed(input: {
  * Streaming ZIP builder for Post-Wedding Ceremony Albums (~40 MB RAM footprint).
  * Builds ONCE per ceremony and caches in Cloudflare R2 so repeated guest downloads pay $0 server compute & $0 egress.
  */
+const STALE_ARCHIVE_BUILD_MS = 10 * 60 * 1000;
+const activeCeremonyZipJobs = new Map<string, Promise<void>>();
+const activeMasterZipJobs = new Map<string, Promise<void>>();
+
+function guessMediaExt(key: string, mimeType?: string): string {
+  const extMatch = String(key || '').match(/\.([a-zA-Z0-9]{2,5})$/);
+  if (extMatch) return extMatch[1].toLowerCase();
+  const mime = String(mimeType || '').toLowerCase();
+  if (mime.includes('mp4')) return 'mp4';
+  if (mime.includes('quicktime') || mime.includes('mov')) return 'mov';
+  if (mime.includes('webm')) return 'webm';
+  if (mime.includes('png')) return 'png';
+  if (mime.includes('webp')) return 'webp';
+  return 'jpg';
+}
+
+function isBuildActivelyRunning(startedAt?: Date | string | null, fallbackUpdatedAt?: Date | string | null): boolean {
+  const ref = startedAt || fallbackUpdatedAt;
+  if (!ref) return false;
+  const ageMs = Date.now() - new Date(ref).getTime();
+  return ageMs >= 0 && ageMs <= STALE_ARCHIVE_BUILD_MS;
+}
+
 export async function buildCeremonyZipArchive(input: {
   agencyId: string;
   weddingId: string;
   ceremonyId: string;
+  statusOnly?: boolean;
+  forceRebuild?: boolean;
 }) {
   const Ceremony = getCeremonyModel();
   const ceremony = await Ceremony.findOne({
@@ -155,85 +244,170 @@ export async function buildCeremonyZipArchive(input: {
     weddingId: input.weddingId,
     agencyId: input.agencyId,
   });
-  if (!ceremony) throw new Error('Ceremony not found.');
-
-  if (ceremony.zipArchive?.status === 'ready' && ceremony.zipArchive.storageKey) {
-    const signedDownloadUrl = await getStorageAdapter().createPresignedDownloadUrl(
-      ceremony.zipArchive.storageKey,
-      120,
-      `${ceremony.title.replace(/[^a-zA-Z0-9_-]/g, '_')}.zip`
-    );
-    return { status: 'ready', storageKey: ceremony.zipArchive.storageKey, signedDownloadUrl, cached: true };
+  if (!ceremony) {
+    const err: any = new Error('Ceremony not found.');
+    err.status = 404;
+    throw err;
   }
-
-  ceremony.zipArchive = { status: 'building', error: undefined };
-  await ceremony.save();
-
-  const posts = await getMediaPostModel()
-    .find({
-      weddingId: input.weddingId,
-      ceremonyId: input.ceremonyId,
-      moderationStatus: 'published',
-    })
-    .lean();
 
   const storage = getStorageAdapter();
-  const zipKey = `wedding/${input.agencyId}/${input.weddingId}/archives/ceremony-${input.ceremonyId}.zip`;
+  const downloadFileName = `${safeFileSegment(ceremony.title)}.zip`;
 
-  const passThrough = new PassThrough();
-  const archive = new ZipArchive({ zlib: { level: 6 } });
-  const uploadPromise = storage.uploadStream(zipKey, passThrough, 'application/zip');
-
-  archive.on('error', (err: Error) => {
-    passThrough.destroy(err);
-  });
-  archive.pipe(passThrough);
-
-  let includedFiles = 0;
-  for (let i = 0; i < posts.length; i++) {
-    const p = posts[i];
-    const objStream = await storage.getObjectStream(p.storageKey);
-    if (objStream) {
-      const ext = p.mimeType?.includes('mp4') ? 'mp4' : 'jpg';
-      archive.append(objStream, { name: `${String(i + 1).padStart(3, '0')}-${p.authorName.replace(/[^a-zA-Z0-9]/g, '_')}.${ext}` });
-      includedFiles += 1;
-    }
+  if (!input.forceRebuild && ceremony.zipArchive?.status === 'ready' && ceremony.zipArchive.storageKey) {
+    const signedDownloadUrl = await storage.createPresignedDownloadUrl(
+      ceremony.zipArchive.storageKey,
+      120,
+      downloadFileName
+    );
+    return {
+      status: 'ready' as const,
+      storageKey: ceremony.zipArchive.storageKey,
+      fileCount: ceremony.zipArchive.fileCount || 0,
+      builtAt: ceremony.zipArchive.builtAt || new Date(),
+      signedDownloadUrl,
+      cached: true,
+    };
   }
 
-  // Always include a small manifest readme inside ZIP even if no cloud files yet
-  archive.append(
-    `Wedding Ceremony Archive: ${ceremony.title}\nGenerated: ${new Date().toISOString()}\nFiles: ${includedFiles}\n`,
-    { name: 'README.txt' }
-  );
+  const jobKey = `${input.weddingId}:${input.ceremonyId}`;
+  if (
+    activeCeremonyZipJobs.has(jobKey) ||
+    (ceremony.zipArchive?.status === 'building' && isBuildActivelyRunning(ceremony.zipArchive.startedAt))
+  ) {
+    return {
+      status: 'building' as const,
+      startedAt: ceremony.zipArchive?.startedAt || new Date(),
+      cached: false,
+    };
+  }
 
-  await archive.finalize();
-  await uploadPromise;
+  if (input.statusOnly) {
+    return {
+      status: (ceremony.zipArchive?.status || 'idle') as 'idle' | 'building' | 'ready' | 'failed',
+      error: ceremony.zipArchive?.error,
+      fileCount: ceremony.zipArchive?.fileCount || 0,
+      builtAt: ceremony.zipArchive?.builtAt,
+      cached: false,
+    };
+  }
 
-  ceremony.zipArchive = {
-    status: 'ready',
-    storageKey: zipKey,
-    fileCount: includedFiles,
-    builtAt: new Date(),
-  };
+  const startedAt = new Date();
+  ceremony.zipArchive = { status: 'building', startedAt, error: undefined };
   await ceremony.save();
 
-  const signedDownloadUrl = await storage.createPresignedDownloadUrl(
-    zipKey,
-    120,
-    `${ceremony.title.replace(/[^a-zA-Z0-9_-]/g, '_')}.zip`
-  );
+  const jobPromise = Promise.resolve()
+    .then(async () => {
+      const posts = await getMediaPostModel()
+        .find({
+          weddingId: input.weddingId,
+          ceremonyId: input.ceremonyId,
+          moderationStatus: 'published',
+        })
+        .sort({ createdAt: 1 })
+        .lean();
 
-  return { status: 'ready', storageKey: zipKey, fileCount: includedFiles, signedDownloadUrl, cached: false };
+      const zipKey = `wedding/${input.agencyId}/${input.weddingId}/archives/ceremony-${input.ceremonyId}.zip`;
+      const passThrough = new PassThrough();
+      const archive = new ZipArchive({ zlib: { level: 6 } });
+      const uploadPromise = storage.uploadStream(zipKey, passThrough, 'application/zip');
+
+      archive.on('error', (err: Error) => {
+        passThrough.destroy(err);
+      });
+      archive.pipe(passThrough);
+
+      let includedFiles = 0;
+      for (let i = 0; i < posts.length; i++) {
+        const p = posts[i];
+        const postKeys = Array.from(
+          new Set(
+            [p.storageKey, ...(Array.isArray(p.mediaKeys) ? p.mediaKeys : [])]
+              .map((k) => String(k || '').trim())
+              .filter(Boolean)
+          )
+        );
+        for (let kIdx = 0; kIdx < postKeys.length; kIdx++) {
+          const itemKey = postKeys[kIdx];
+          try {
+            assertValidWeddingStorageKey(itemKey, {
+              agencyId: input.agencyId,
+              weddingId: input.weddingId,
+            });
+          } catch {
+            continue;
+          }
+          const objStream = await storage.getObjectStream(itemKey);
+          if (objStream) {
+            const ext = guessMediaExt(itemKey, kIdx === 0 ? p.mimeType : undefined);
+            const itemSuffix = postKeys.length > 1 ? `-${String(kIdx + 1).padStart(2, '0')}` : '';
+            archive.append(objStream, {
+              name: `${String(i + 1).padStart(3, '0')}${itemSuffix}-${safeFileSegment(p.authorName)}.${ext}`,
+            });
+            includedFiles += 1;
+          }
+        }
+      }
+
+      archive.append(
+        `Wedding Ceremony Archive: ${ceremony.title}\nGenerated: ${new Date().toISOString()}\nFiles: ${includedFiles}\n`,
+        { name: 'README.txt' }
+      );
+
+      await archive.finalize();
+      await uploadPromise;
+
+      await Ceremony.updateOne(
+        { _id: ceremony._id },
+        {
+          $set: {
+            zipArchive: {
+              status: 'ready',
+              storageKey: zipKey,
+              fileCount: includedFiles,
+              startedAt,
+              builtAt: new Date(),
+              error: undefined,
+            },
+          },
+        }
+      );
+    })
+    .catch(async (err: any) => {
+      await Ceremony.updateOne(
+        { _id: ceremony._id },
+        {
+          $set: {
+            'zipArchive.status': 'failed',
+            'zipArchive.error': err?.message || 'Failed to build ceremony archive.',
+          },
+        }
+      ).catch(() => {});
+    })
+    .finally(() => {
+      activeCeremonyZipJobs.delete(jobKey);
+    });
+
+  activeCeremonyZipJobs.set(jobKey, jobPromise);
+
+  return {
+    status: 'building' as const,
+    startedAt,
+    cached: false,
+  };
 }
 
 /**
- * Builds or reuses the Master Wedding Keepsake ZIP across all published photos/videos & ceremonies
- * and returns a short-lived signed download URL (`GET /weddings/:weddingId/archive/download`).
+ * Starts, monitors, or downloads the async Master Wedding Keepsake ZIP across all published
+ * photos/videos & ceremonies (`POST /archive/build` + `GET /weddings/:weddingId/archive/download`).
+ * Requires explicit Planner privacy consent before initiating a build.
  */
 export async function buildOrGetMasterKeepsakeArchive(input: {
   agencyId: string;
   weddingId: string;
   forceRebuild?: boolean;
+  statusOnly?: boolean;
+  consentAccepted?: boolean;
+  actorUserId?: string;
 }) {
   const Wedding = getWeddingModelDef();
   const wedding = await Wedding.findOne({ _id: input.weddingId, agencyId: input.agencyId });
@@ -261,87 +435,184 @@ export async function buildOrGetMasterKeepsakeArchive(input: {
       storageKey: wedding.masterArchive.storageKey,
       fileCount: wedding.masterArchive.fileCount || 0,
       builtAt: wedding.masterArchive.builtAt || new Date(),
+      consentAcceptedAt: wedding.masterArchive.consentAcceptedAt,
+      consentedByUserId: wedding.masterArchive.consentedByUserId,
       signedDownloadUrl,
       cached: true,
     };
   }
 
+  const jobKey = `${input.agencyId}:${input.weddingId}`;
+  if (
+    activeMasterZipJobs.has(jobKey) ||
+    (wedding.masterArchive?.status === 'building' && isBuildActivelyRunning(wedding.masterArchive.startedAt))
+  ) {
+    return {
+      status: 'building' as const,
+      startedAt: wedding.masterArchive?.startedAt || new Date(),
+      consentAcceptedAt: wedding.masterArchive?.consentAcceptedAt,
+      consentedByUserId: wedding.masterArchive?.consentedByUserId,
+      cached: false,
+    };
+  }
+
+  if (input.statusOnly) {
+    return {
+      status: (wedding.masterArchive?.status || 'idle') as 'idle' | 'building' | 'ready' | 'failed',
+      error: wedding.masterArchive?.error,
+      fileCount: wedding.masterArchive?.fileCount || 0,
+      builtAt: wedding.masterArchive?.builtAt,
+      consentAcceptedAt: wedding.masterArchive?.consentAcceptedAt,
+      consentedByUserId: wedding.masterArchive?.consentedByUserId,
+      cached: false,
+    };
+  }
+
+  const hasPriorConsent = Boolean(wedding.masterArchive?.consentAcceptedAt);
+  const consentedNow = input.consentAccepted === true;
+  if (!consentedNow && !hasPriorConsent) {
+    const err: any = new Error(
+      'Planner privacy consent is required before generating the Master Keepsake Archive ZIP.'
+    );
+    err.status = 400;
+    err.code = 'ARCHIVE_CONSENT_REQUIRED';
+    throw err;
+  }
+
+  const startedAt = new Date();
+  const consentAcceptedAt = consentedNow
+    ? new Date()
+    : wedding.masterArchive?.consentAcceptedAt || new Date();
+  const consentedByUserId =
+    input.actorUserId && Types.ObjectId.isValid(input.actorUserId)
+      ? new Types.ObjectId(input.actorUserId)
+      : wedding.masterArchive?.consentedByUserId || undefined;
+
   wedding.masterArchive = {
     ...(wedding.masterArchive || {}),
     status: 'building',
+    startedAt,
+    consentAcceptedAt,
+    consentedByUserId,
     error: undefined,
   };
   await wedding.save();
 
-  const [ceremonies, posts] = await Promise.all([
-    getCeremonyModel().find({ weddingId: wedding._id }).sort({ sortOrder: 1 }).lean(),
-    getMediaPostModel()
-      .find({ weddingId: wedding._id, moderationStatus: 'published' })
-      .sort({ createdAt: 1 })
-      .lean(),
-  ]);
+  const jobPromise = Promise.resolve()
+    .then(async () => {
+      const [ceremonies, posts] = await Promise.all([
+        getCeremonyModel().find({ weddingId: wedding._id }).sort({ sortOrder: 1 }).lean(),
+        getMediaPostModel()
+          .find({ weddingId: wedding._id, moderationStatus: 'published' })
+          .sort({ createdAt: 1 })
+          .lean(),
+      ]);
 
-  const ceremonyNameById = new Map(
-    ceremonies.map((c) => [String(c._id), safeFileSegment(c.title)])
-  );
+      const ceremonyNameById = new Map(
+        ceremonies.map((c) => [String(c._id), safeFileSegment(c.title)])
+      );
 
-  const zipKey = `wedding/${input.agencyId}/${input.weddingId}/archives/master-keepsake.zip`;
-  const passThrough = new PassThrough();
-  const archive = new ZipArchive({ zlib: { level: 6 } });
-  const uploadPromise = storage.uploadStream(zipKey, passThrough, 'application/zip');
+      const zipKey = `wedding/${input.agencyId}/${input.weddingId}/archives/master-keepsake.zip`;
+      const passThrough = new PassThrough();
+      const archive = new ZipArchive({ zlib: { level: 6 } });
+      const uploadPromise = storage.uploadStream(zipKey, passThrough, 'application/zip');
 
-  archive.on('error', (err: Error) => {
-    passThrough.destroy(err);
-  });
-  archive.pipe(passThrough);
-
-  let includedFiles = 0;
-  for (let i = 0; i < posts.length; i++) {
-    const p = posts[i];
-    const objStream = await storage.getObjectStream(p.storageKey);
-    if (objStream) {
-      const ext = p.mimeType?.includes('mp4') ? 'mp4' : 'jpg';
-      const folder = p.ceremonyId
-        ? ceremonyNameById.get(String(p.ceremonyId)) || 'Ceremony'
-        : 'Highlights';
-      archive.append(objStream, {
-        name: `${folder}/${String(i + 1).padStart(3, '0')}-${safeFileSegment(p.authorName)}.${ext}`,
+      archive.on('error', (err: Error) => {
+        passThrough.destroy(err);
       });
-      includedFiles += 1;
-    }
-  }
+      archive.pipe(passThrough);
 
-  archive.append(
-    [
-      `Master Keepsake Archive — ${wedding.title}`,
-      `Couple: ${wedding.coupleNames.partner1} & ${wedding.coupleNames.partner2}`,
-      `City: ${wedding.venueCity}`,
-      `Generated: ${new Date().toISOString()}`,
-      `Included Media Files: ${includedFiles}`,
-    ].join('\n'),
-    { name: 'README-KEEPSAKE.txt' }
-  );
+      let includedFiles = 0;
+      for (let i = 0; i < posts.length; i++) {
+        const p = posts[i];
+        const postKeys = Array.from(
+          new Set(
+            [p.storageKey, ...(Array.isArray(p.mediaKeys) ? p.mediaKeys : [])]
+              .map((k) => String(k || '').trim())
+              .filter(Boolean)
+          )
+        );
+        const folder = p.ceremonyId
+          ? ceremonyNameById.get(String(p.ceremonyId)) || 'Ceremony'
+          : 'Highlights';
 
-  await archive.finalize();
-  await uploadPromise;
+        for (let kIdx = 0; kIdx < postKeys.length; kIdx++) {
+          const itemKey = postKeys[kIdx];
+          try {
+            assertValidWeddingStorageKey(itemKey, {
+              agencyId: input.agencyId,
+              weddingId: input.weddingId,
+            });
+          } catch {
+            continue;
+          }
+          const objStream = await storage.getObjectStream(itemKey);
+          if (objStream) {
+            const ext = guessMediaExt(itemKey, kIdx === 0 ? p.mimeType : undefined);
+            const itemSuffix = postKeys.length > 1 ? `-${String(kIdx + 1).padStart(2, '0')}` : '';
+            archive.append(objStream, {
+              name: `${folder}/${String(i + 1).padStart(3, '0')}${itemSuffix}-${safeFileSegment(p.authorName)}.${ext}`,
+            });
+            includedFiles += 1;
+          }
+        }
+      }
 
-  const builtAt = new Date();
-  wedding.masterArchive = {
-    status: 'ready',
-    storageKey: zipKey,
-    fileCount: includedFiles,
-    builtAt,
-  };
-  await wedding.save();
+      archive.append(
+        [
+          `Master Keepsake Archive — ${wedding.title}`,
+          `Couple: ${wedding.coupleNames.partner1} & ${wedding.coupleNames.partner2}`,
+          `City: ${wedding.venueCity}`,
+          `Generated: ${new Date().toISOString()}`,
+          `Included Media Files: ${includedFiles}`,
+        ].join('\n'),
+        { name: 'README-KEEPSAKE.txt' }
+      );
 
-  const signedDownloadUrl = await storage.createPresignedDownloadUrl(zipKey, 180, fileName);
+      await archive.finalize();
+      await uploadPromise;
+
+      const builtAt = new Date();
+      await Wedding.updateOne(
+        { _id: wedding._id },
+        {
+          $set: {
+            masterArchive: {
+              status: 'ready',
+              storageKey: zipKey,
+              fileCount: includedFiles,
+              startedAt,
+              builtAt,
+              consentAcceptedAt,
+              consentedByUserId,
+              error: undefined,
+            },
+          },
+        }
+      );
+    })
+    .catch(async (err: any) => {
+      await Wedding.updateOne(
+        { _id: wedding._id },
+        {
+          $set: {
+            'masterArchive.status': 'failed',
+            'masterArchive.error': err?.message || 'Failed to build Master Keepsake archive.',
+          },
+        }
+      ).catch(() => {});
+    })
+    .finally(() => {
+      activeMasterZipJobs.delete(jobKey);
+    });
+
+  activeMasterZipJobs.set(jobKey, jobPromise);
 
   return {
-    status: 'ready' as const,
-    storageKey: zipKey,
-    fileCount: includedFiles,
-    builtAt,
-    signedDownloadUrl,
+    status: 'building' as const,
+    startedAt,
+    consentAcceptedAt,
+    consentedByUserId,
     cached: false,
   };
 }
@@ -921,17 +1192,37 @@ export async function updateWeddingRetentionPolicy(input: {
  * - Step 1: ID/Ticket pre-deletion reminder + Day-`idRetentionDays` (default 10d) fast purge.
  * - Step 2: Gallery/ZIP pre-deletion reminder + Day-`galleryRetentionDays` (default 45d) purge.
  */
-export async function runWeddingRetentionSweep(now = new Date()) {
+export async function runWeddingRetentionSweep(
+  now = new Date(),
+  opts: { force?: boolean } = {}
+) {
+  if (!opts.force) {
+    const sweepLock = await acquireLock('wed:retention:sweep:lock', 900);
+    if (!sweepLock) {
+      return {
+        idRemindersSent: 0,
+        galleryRemindersSent: 0,
+        idPurgedCount: 0,
+        galleryPurgedCount: 0,
+        abandonedUploadsPurged: 0,
+        throttled: true,
+      };
+    }
+  }
+
   const Wedding = getWeddingModelDef();
   const Household = getHouseholdModel();
   const MediaPost = getMediaPostModel();
   const Ceremony = getCeremonyModel();
+  const WeddingGame = getWeddingGameModel();
+  const PendingMediaUpload = getPendingMediaUploadModel();
   const storage = getStorageAdapter();
 
   let idRemindersSent = 0;
   let galleryRemindersSent = 0;
   let idPurgedCount = 0;
   let galleryPurgedCount = 0;
+  let abandonedUploadsPurged = 0;
 
   const weddings = await Wedding.find({
     isDemo: false,
@@ -988,59 +1279,73 @@ export async function runWeddingRetentionSweep(now = new Date()) {
       idRemindersSent += 1;
     }
 
-    // 1B. ID/Ticket Purge (leaves Gallery intact!)
+    // 1B. ID/Ticket Purge (leaves Gallery intact! Verifies storage deletion before stamping idPurgedAt)
     if (!w.retentionState?.idPurgedAt && now.getTime() >= new Date(idPurgeAt).getTime()) {
       const households = await Household.find({ weddingId: w._id });
       let purgedIdDocs = 0;
       let purgedTickets = 0;
+      let hadDeleteFailure = false;
       for (const hh of households) {
         let changed = false;
         for (const m of hh.members) {
           if (m.idDocKey) {
-            await storage.deleteObject(m.idDocKey).catch(() => {});
-            m.idDocKey = undefined;
-            m.idDocUploadedAt = undefined;
-            m.idDocumentType = undefined;
-            changed = true;
-            purgedIdDocs += 1;
+            try {
+              await storage.deleteObject(m.idDocKey);
+              m.idDocKey = undefined;
+              m.idDocUploadedAt = undefined;
+              m.idDocumentType = undefined;
+              m.idConsentAcceptedAt = undefined;
+              m.idConsentVersion = undefined;
+              m.idConsentPurpose = undefined;
+              changed = true;
+              purgedIdDocs += 1;
+            } catch {
+              hadDeleteFailure = true;
+            }
           }
           for (const leg of m.travelLegs || []) {
             if (leg.ticketStorageKey) {
-              await storage.deleteObject(leg.ticketStorageKey).catch(() => {});
-              leg.ticketStorageKey = undefined;
-              changed = true;
-              purgedTickets += 1;
+              try {
+                await storage.deleteObject(leg.ticketStorageKey);
+                leg.ticketStorageKey = undefined;
+                changed = true;
+                purgedTickets += 1;
+              } catch {
+                hadDeleteFailure = true;
+              }
             }
           }
         }
         if (changed) await hh.save();
       }
 
-      await Wedding.updateOne(
-        { _id: w._id },
-        { $set: { 'retentionState.idPurgedAt': now } }
-      );
-      await emitWeddingDomainEvent({
-        agencyId: String(w.agencyId),
-        weddingId: String(w._id),
-        eventName: 'ID_DOC_PURGED',
-        audience: 'planner',
-        data: {
-          reason: 'retention_sweep',
-          purgedIdDocs,
-          purgedTickets,
-          purgedAt: now.toISOString(),
-        },
-        activity: {
-          actorRole: 'system',
-          actorName: 'Retention Guard',
-          summary: `DPDP retention sweep permanently purged ${purgedIdDocs} guest ID document(s) and ${purgedTickets} travel ticket(s).`,
-          entityType: 'wedding',
-          entityId: String(w._id),
-          hostVisible: false,
-        },
-      });
-      idPurgedCount += 1;
+      if (!hadDeleteFailure) {
+        await Wedding.updateOne(
+          { _id: w._id },
+          { $set: { 'retentionState.idPurgedAt': now } }
+        );
+        await emitWeddingDomainEvent({
+          agencyId: String(w.agencyId),
+          weddingId: String(w._id),
+          eventName: 'ID_DOC_PURGED',
+          audience: 'planner',
+          data: {
+            reason: 'retention_sweep',
+            purgedIdDocs,
+            purgedTickets,
+            purgedAt: now.toISOString(),
+          },
+          activity: {
+            actorRole: 'system',
+            actorName: 'Retention Guard',
+            summary: `DPDP retention sweep permanently purged ${purgedIdDocs} guest ID document(s) and ${purgedTickets} travel ticket(s).`,
+            entityType: 'wedding',
+            entityId: String(w._id),
+            hostVisible: false,
+          },
+        });
+        idPurgedCount += 1;
+      }
     }
 
     // 2A. Gallery Pre-Deletion Reminder
@@ -1078,20 +1383,55 @@ export async function runWeddingRetentionSweep(now = new Date()) {
       galleryRemindersSent += 1;
     }
 
-    // 2B. Gallery Media & Cached ZIP Purge
+    // 2B. Gallery Media, Game Photos & Cached ZIP Purge
     if (!w.retentionState?.mediaPurgedAt && now.getTime() >= new Date(galleryPurgeAt).getTime()) {
       const posts = await MediaPost.find({ weddingId: w._id }).lean();
       for (const p of posts) {
-        await storage.deleteObject(p.storageKey).catch(() => {});
-        if (p.thumbnailKey) await storage.deleteObject(p.thumbnailKey).catch(() => {});
+        const postKeys = Array.from(
+          new Set(
+            [p.storageKey, p.thumbnailKey, ...(Array.isArray(p.mediaKeys) ? p.mediaKeys : [])]
+              .map((k) => String(k || '').trim())
+              .filter(Boolean)
+          )
+        );
+        for (const k of postKeys) {
+          await storage.deleteObject(k).catch(() => {});
+        }
       }
       await MediaPost.deleteMany({ weddingId: w._id });
 
-      const ceremoniesWithZips = await Ceremony.find({ weddingId: w._id, 'zipArchive.storageKey': { $exists: true } }).lean();
+      const games = await WeddingGame.find({
+        weddingId: w._id,
+        'responses.photoStorageKey': { $exists: true },
+      });
+      for (const game of games) {
+        let gameChanged = false;
+        for (const resp of game.responses || []) {
+          if (resp.photoStorageKey) {
+            await storage.deleteObject(resp.photoStorageKey).catch(() => {});
+            resp.photoStorageKey = undefined;
+            gameChanged = true;
+          }
+        }
+        if (gameChanged) await game.save();
+      }
+
+      const ceremoniesWithZips = await Ceremony.find({
+        weddingId: w._id,
+        'zipArchive.storageKey': { $exists: true },
+      }).lean();
       for (const c of ceremoniesWithZips) {
         if (c.zipArchive?.storageKey) {
           await storage.deleteObject(c.zipArchive.storageKey).catch(() => {});
         }
+      }
+      await Ceremony.updateMany(
+        { weddingId: w._id, 'zipArchive.storageKey': { $exists: true } },
+        { $set: { 'zipArchive.status': 'idle' }, $unset: { 'zipArchive.storageKey': 1 } }
+      );
+
+      if (w.masterArchive?.storageKey) {
+        await storage.deleteObject(w.masterArchive.storageKey).catch(() => {});
       }
 
       await Wedding.updateOne(
@@ -1100,6 +1440,10 @@ export async function runWeddingRetentionSweep(now = new Date()) {
           $set: {
             status: 'archived',
             'retentionState.mediaPurgedAt': now,
+            'masterArchive.status': 'idle',
+          },
+          $unset: {
+            'masterArchive.storageKey': 1,
           },
         }
       );
@@ -1107,7 +1451,33 @@ export async function runWeddingRetentionSweep(now = new Date()) {
     }
   }
 
-  return { idRemindersSent, galleryRemindersSent, idPurgedCount, galleryPurgedCount };
+  // 3. Purge abandoned R2 uploads (>24h unattached)
+  const orphanCutoff = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+  const abandonedUploads = await PendingMediaUpload.find({
+    status: 'pending',
+    createdAt: { $lte: orphanCutoff },
+  })
+    .limit(200)
+    .lean();
+
+  for (const orphan of abandonedUploads) {
+    try {
+      await storage.deleteObject(orphan.storageKey);
+      await PendingMediaUpload.deleteOne({ _id: orphan._id });
+      abandonedUploadsPurged += 1;
+    } catch {
+      // Retry on a later sweep if storage deletion fails
+    }
+  }
+
+  return {
+    idRemindersSent,
+    galleryRemindersSent,
+    idPurgedCount,
+    galleryPurgedCount,
+    abandonedUploadsPurged,
+    throttled: false,
+  };
 }
 
 /**
@@ -1140,7 +1510,7 @@ export async function purgeMemberIdDocument(input: {
 
   const oldKey = member.idDocKey;
   if (oldKey) {
-    await getStorageAdapter().deleteObject(oldKey).catch(() => {});
+    await getStorageAdapter().deleteObject(oldKey);
   }
 
   member.idDocKey = undefined;
@@ -1249,6 +1619,15 @@ export async function streamPlannerHotelCheckInPackZip(input: {
 
     for (const m of hh.members || []) {
       if (!m.idDocKey) {
+        missingIdCount += 1;
+        continue;
+      }
+      try {
+        assertValidWeddingStorageKey(m.idDocKey, {
+          agencyId: String(wedding.agencyId),
+          weddingId: String(wedding._id),
+        });
+      } catch {
         missingIdCount += 1;
         continue;
       }

@@ -43,6 +43,7 @@ import { createCrewPass } from '../services/pickupClusterService';
 import {
   getUnifiedGamesAndActivityLeaderboard,
   issuePresignedUploadUrl,
+  markPendingUploadsAttached,
 } from '../services/mediaAndArchiveService';
 import {
   emitWeddingDomainEvent,
@@ -525,6 +526,8 @@ router.post('/weddings/:weddingId/invite-draft/upload-url', async (req: Request,
       category: 'custom_invite',
       fileName: req.body.fileName || 'host-invite-draft.pdf',
       mimeType: req.body.mimeType || 'application/pdf',
+      fileSizeBytes:
+        req.body.fileSizeBytes !== undefined ? Number(req.body.fileSizeBytes) : undefined,
     });
     return res.json(signed);
   } catch (err: any) {
@@ -553,6 +556,9 @@ router.post('/weddings/:weddingId/invite-draft', async (req: Request, res: Respo
       updatedAt: new Date(),
     };
     await wedding.save();
+    if (req.body.storageKey) {
+      await markPendingUploadsAttached([req.body.storageKey]);
+    }
     await emitWeddingDomainEvent({
       agencyId: String(wedding.agencyId),
       weddingId: String(wedding._id),

@@ -131,7 +131,10 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
   const [idViewError, setIdViewError] = useState<{ code?: string; message: string } | null>(null);
   const [idViewReady, setIdViewReady] = useState(false);
   const [idViewRevealed, setIdViewRevealed] = useState(false);
+  const [idViewMimeType, setIdViewMimeType] = useState<'image/png' | 'application/pdf'>('image/png');
+  const [idViewPdfUrl, setIdViewPdfUrl] = useState<string | null>(null);
   const idCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const idPdfUrlRef = useRef<string | null>(null);
 
   useEffect(() => {
     registerWeddingServiceWorker();
@@ -151,6 +154,10 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
     return () => {
       document.removeEventListener('visibilitychange', onBlurOrHide);
       window.removeEventListener('blur', onBlurOrHide);
+      if (idPdfUrlRef.current) {
+        URL.revokeObjectURL(idPdfUrlRef.current);
+        idPdfUrlRef.current = null;
+      }
     };
   }, []);
 
@@ -393,6 +400,7 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
               pin: unlockedPin,
               fileName: prepared.thumbnailFile.name,
               mimeType: 'image/jpeg',
+              fileSizeBytes: prepared.thumbnailFile.size,
             }),
           }
         );
@@ -410,6 +418,7 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
             pin: unlockedPin,
             fileName: prepared.file.name,
             mimeType: prepared.mimeType,
+            fileSizeBytes: prepared.file.size,
           }),
         }
       );
@@ -453,10 +462,16 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
       setIdViewError(null);
       setIdViewReady(false);
       setIdViewRevealed(false);
+      setIdViewMimeType('image/png');
+      if (idPdfUrlRef.current) {
+        URL.revokeObjectURL(idPdfUrlRef.current);
+        idPdfUrlRef.current = null;
+      }
+      setIdViewPdfUrl(null);
 
       const controller = new AbortController();
       const timeoutId = window.setTimeout(() => controller.abort(), 9000);
-      let objectUrl: string | null = null;
+      let tempImageUrl: string | null = null;
 
       try {
         const res = await fetch(
@@ -515,17 +530,29 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
           return;
         }
 
+        const respContentType = String(res.headers.get('content-type') || '').toLowerCase();
+        const blob = await res.blob();
+
+        if (respContentType.includes('application/pdf')) {
+          const pdfObjectUrl = URL.createObjectURL(blob);
+          idPdfUrlRef.current = pdfObjectUrl;
+          setIdViewMimeType('application/pdf');
+          setIdViewPdfUrl(pdfObjectUrl);
+          setIdViewReady(true);
+          return;
+        }
+
         const watermarkText =
           res.headers.get('X-Watermark-Text') ||
           `${manifest?.pass?.label || 'Hotel Desk'} · ${new Date().toLocaleTimeString('en-IN')}`;
-        const blob = await res.blob();
-        objectUrl = URL.createObjectURL(blob);
+        tempImageUrl = URL.createObjectURL(blob);
+        setIdViewMimeType('image/png');
 
         const img = await new Promise<HTMLImageElement>((resolve, reject) => {
           const el = new Image();
           el.onload = () => resolve(el);
           el.onerror = () => reject(new Error('Could not decode ID image.'));
-          el.src = objectUrl!;
+          el.src = tempImageUrl!;
         });
 
         const canvas = idCanvasRef.current;
@@ -539,16 +566,18 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
           const ctx = canvas.getContext('2d');
           if (ctx) {
             ctx.drawImage(img, 0, 0, w, h);
-            ctx.save();
-            ctx.translate(w / 2, h / 2);
-            ctx.rotate(-Math.PI / 6);
-            ctx.fillStyle = 'rgba(220, 38, 38, 0.34)';
-            ctx.font = `700 ${Math.max(14, Math.round(w / 28))}px ui-sans-serif, system-ui, sans-serif`;
-            ctx.textAlign = 'center';
-            for (let y = -h; y <= h; y += Math.max(64, Math.round(h / 5))) {
-              ctx.fillText(watermarkText, 0, y);
+            if (!respContentType.includes('image/png')) {
+              ctx.save();
+              ctx.translate(w / 2, h / 2);
+              ctx.rotate(-Math.PI / 6);
+              ctx.fillStyle = 'rgba(220, 38, 38, 0.34)';
+              ctx.font = `700 ${Math.max(14, Math.round(w / 28))}px ui-sans-serif, system-ui, sans-serif`;
+              ctx.textAlign = 'center';
+              for (let y = -h; y <= h; y += Math.max(64, Math.round(h / 5))) {
+                ctx.fillText(watermarkText, 0, y);
+              }
+              ctx.restore();
             }
-            ctx.restore();
           }
         }
         setIdViewReady(true);
@@ -562,7 +591,7 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
         }
       } finally {
         window.clearTimeout(timeoutId);
-        if (objectUrl) URL.revokeObjectURL(objectUrl);
+        if (tempImageUrl) URL.revokeObjectURL(tempImageUrl);
         setIdViewLoading(false);
       }
     },
@@ -574,6 +603,11 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
     setIdViewReady(false);
     setIdViewError(null);
     setIdModalTarget(null);
+    if (idPdfUrlRef.current) {
+      URL.revokeObjectURL(idPdfUrlRef.current);
+      idPdfUrlRef.current = null;
+    }
+    setIdViewPdfUrl(null);
     const canvas = idCanvasRef.current;
     if (canvas) {
       const ctx = canvas.getContext('2d');
@@ -1288,12 +1322,26 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
             </div>
 
             <div className="relative rounded-2xl bg-slate-950 border border-slate-800 p-3 flex items-center justify-center min-h-[220px] overflow-hidden">
-              <canvas
-                ref={idCanvasRef}
-                className={`max-w-full max-h-[48dvh] w-auto h-auto rounded-lg select-none transition-all duration-150 ${
-                  idViewReady ? (idViewRevealed ? 'blur-0 opacity-100' : 'blur-xl opacity-45') : 'hidden'
-                }`}
-              />
+              {idViewMimeType === 'application/pdf' && idViewPdfUrl ? (
+                <iframe
+                  src={`${idViewPdfUrl}#toolbar=0&navpanes=0`}
+                  title="Watermarked Guest ID PDF"
+                  className={`w-full h-[46dvh] rounded-lg bg-white select-none transition-all duration-150 ${
+                    idViewReady
+                      ? idViewRevealed
+                        ? 'blur-0 opacity-100'
+                        : 'blur-xl opacity-45 pointer-events-none'
+                      : 'hidden'
+                  }`}
+                />
+              ) : (
+                <canvas
+                  ref={idCanvasRef}
+                  className={`max-w-full max-h-[48dvh] w-auto h-auto rounded-lg select-none transition-all duration-150 ${
+                    idViewReady ? (idViewRevealed ? 'blur-0 opacity-100' : 'blur-xl opacity-45') : 'hidden'
+                  }`}
+                />
+              )}
               {idViewLoading && (
                 <p className="text-xs text-slate-300">Fetching audited ID preview (9s timeout)...</p>
               )}

@@ -10,6 +10,7 @@ import {
   ExternalLink,
   Printer,
   QrCode,
+  RefreshCw,
   ShieldCheck,
   Sparkles,
   X,
@@ -19,7 +20,7 @@ import { buildWeddingAbsoluteUrl } from '@/weds/lib/routing';
 import { WeddingQrCode } from '@/weds/lib/qrSvg';
 import { buildWeddingThemeCssVars, resolveThemeTokens } from '@/weds/lib/themeEngine';
 import { SalonKpiCard, SalonKpiStrip } from '@/components/salon/shared/SalonKpiStrip';
-import { WEDDING_SLATE_INPUT_CLASS } from './WeddingFormControls';
+import { WEDDING_SLATE_INPUT_CLASS, WeddingTahoeToggle } from './WeddingFormControls';
 
 interface WeddingRetentionArchiveViewProps {
   wedding: any;
@@ -43,6 +44,28 @@ export function WeddingRetentionArchiveView({
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const tableQrRef = useRef<HTMLDivElement | null>(null);
+  const [masterConsent, setMasterConsent] = useState<boolean>(
+    Boolean(wedding?.masterArchive?.consentAcceptedAt)
+  );
+  const [masterArchiveState, setMasterArchiveState] = useState<any>(
+    () => wedding?.masterArchive || null
+  );
+  const [ceremonyZipState, setCeremonyZipState] = useState<Record<string, any>>({});
+  const pollTimerRef = useRef<Record<string, number>>({});
+
+  useEffect(() => {
+    setMasterArchiveState(wedding?.masterArchive || null);
+    if (wedding?.masterArchive?.consentAcceptedAt) {
+      setMasterConsent(true);
+    }
+  }, [wedding?.masterArchive]);
+
+  useEffect(() => {
+    const timers = pollTimerRef.current;
+    return () => {
+      Object.values(timers).forEach((id) => window.clearTimeout(id));
+    };
+  }, []);
 
   useEffect(() => {
     setIdDays(wedding.idRetentionDays || 10);
@@ -82,8 +105,8 @@ export function WeddingRetentionArchiveView({
       explicitPurge && !Number.isNaN(explicitPurge.getTime())
         ? explicitPurge
         : endDt && !Number.isNaN(endDt.getTime())
-        ? new Date(endDt.getTime() + retentionWindow * 86400000)
-        : null;
+          ? new Date(endDt.getTime() + retentionWindow * 86400000)
+          : null;
 
     if (!purgeDate) {
       return {
@@ -122,18 +145,71 @@ export function WeddingRetentionArchiveView({
     return buildWeddingAbsoluteUrl(slug, 'moments', host);
   }, [wedding?.subdomainSlug]);
 
-  const handleDownloadMasterArchive = async () => {
+  const pollMasterArchiveUntilReady = (attempt = 0) => {
+    if (attempt >= 30) {
+      setNotice('Master keepsake ZIP is still building in the background. Check back shortly.');
+      return;
+    }
+    pollTimerRef.current.master = window.setTimeout(async () => {
+      try {
+        const res = await weddingApiFetch(
+          `/planner/weddings/${encodeURIComponent(wedding._id)}/archive/download?statusOnly=1`
+        );
+        setMasterArchiveState(res);
+        if (res?.status === 'building') {
+          pollMasterArchiveUntilReady(attempt + 1);
+          return;
+        }
+        if (res?.status === 'ready') {
+          const downloadRes = await weddingApiFetch(
+            `/planner/weddings/${encodeURIComponent(wedding._id)}/archive/download`
+          );
+          setMasterArchiveState(downloadRes);
+          if (downloadRes?.signedDownloadUrl) {
+            window.open(downloadRes.signedDownloadUrl, '_blank', 'noopener,noreferrer');
+          }
+          setNotice(
+            `Master keepsake ZIP ready (${downloadRes?.fileCount ?? res?.fileCount ?? 0} files) — download started.`
+          );
+          await onRefresh();
+          return;
+        }
+        if (res?.status === 'failed') {
+          setNotice(res?.error || 'Master keepsake ZIP build failed. Tap Retry to build again.');
+        }
+      } catch (err: any) {
+        setNotice(err?.message || 'Unable to check Master ZIP status');
+      }
+    }, 2500);
+  };
+
+  const handleDownloadMasterArchive = async (forceRebuild = false) => {
+    const alreadyReady = !forceRebuild && masterArchiveState?.status === 'ready';
+    if (!alreadyReady && !masterConsent) {
+      setNotice('Please confirm guest privacy consent before generating the Master Keepsake ZIP.');
+      return;
+    }
     setBusy(true);
     setNotice(null);
     try {
       const out = await weddingApiFetch(
-        `/planner/weddings/${encodeURIComponent(wedding._id)}/archive/download`
+        `/planner/weddings/${encodeURIComponent(wedding._id)}/archive/build`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ consentAccepted: masterConsent, rebuild: forceRebuild }),
+        }
       );
-      if (out?.signedDownloadUrl) {
+      setMasterArchiveState(out);
+      if (out?.status === 'ready' && out?.signedDownloadUrl) {
         window.open(out.signedDownloadUrl, '_blank', 'noopener,noreferrer');
+        setNotice(`Master keepsake ZIP ready (${out?.fileCount ?? 0} files) — download started.`);
+        await onRefresh();
+      } else if (out?.status === 'building') {
+        setNotice('Building Master Keepsake ZIP in background — download will start automatically...');
+        pollMasterArchiveUntilReady(0);
+      } else if (out?.status === 'failed') {
+        setNotice(out?.error || 'Master keepsake ZIP build failed.');
       }
-      setNotice(`Master keepsake ZIP ready (${out?.fileCount ?? 0} files) — download started.`);
-      await onRefresh();
     } catch (err: any) {
       setNotice(err?.message || 'Unable to generate master keepsake archive');
     } finally {
@@ -156,8 +232,7 @@ export function WeddingRetentionArchiveView({
         }),
       });
       setNotice(
-        `Saved retention policy (IDs: ${idDays}d, Gallery: ${galleryDays}d)${
-          officialAlbumUrl.trim() ? ' & Official Photographer Album link live.' : '.'
+        `Saved retention policy (IDs: ${idDays}d, Gallery: ${galleryDays}d)${officialAlbumUrl.trim() ? ' & Official Photographer Album link live.' : '.'
         }`
       );
       await onRefresh();
@@ -286,19 +361,64 @@ export function WeddingRetentionArchiveView({
     }
   };
 
-  const handleBuildZip = async (ceremonyId: string, ceremonyTitle: string) => {
+  const pollCeremonyZipUntilReady = (ceremonyId: string, ceremonyTitle: string, attempt = 0) => {
+    if (attempt >= 30) {
+      setNotice(`"${ceremonyTitle}" ZIP is still building in the background.`);
+      return;
+    }
+    pollTimerRef.current[ceremonyId] = window.setTimeout(async () => {
+      try {
+        const res = await weddingApiFetch(
+          `/planner/weddings/${encodeURIComponent(wedding._id)}/memories/zip/${encodeURIComponent(ceremonyId)}?statusOnly=1`
+        );
+        setCeremonyZipState((prev) => ({ ...prev, [ceremonyId]: res }));
+        if (res?.status === 'building') {
+          pollCeremonyZipUntilReady(ceremonyId, ceremonyTitle, attempt + 1);
+          return;
+        }
+        if (res?.status === 'ready') {
+          const downloadRes = await weddingApiFetch(
+            `/planner/weddings/${encodeURIComponent(wedding._id)}/memories/zip/${encodeURIComponent(ceremonyId)}`
+          );
+          setCeremonyZipState((prev) => ({ ...prev, [ceremonyId]: downloadRes }));
+          if (downloadRes?.signedDownloadUrl) {
+            window.open(downloadRes.signedDownloadUrl, '_blank', 'noopener,noreferrer');
+          }
+          setNotice(`Built ZIP archive for "${ceremonyTitle}" (${downloadRes?.fileCount ?? res?.fileCount ?? 0} files)`);
+          await onRefresh();
+          return;
+        }
+        if (res?.status === 'failed') {
+          setNotice(res?.error || `Failed to build "${ceremonyTitle}" ZIP.`);
+        }
+      } catch (err: any) {
+        setNotice(err?.message || 'Unable to check ceremony archive status');
+      }
+    }, 2500);
+  };
+
+  const handleBuildZip = async (ceremonyId: string, ceremonyTitle: string, forceRebuild = false) => {
     setBusy(true);
     setNotice(null);
     try {
       const out = await weddingApiFetch(
         `/planner/weddings/${encodeURIComponent(wedding._id)}/memories/zip/${encodeURIComponent(ceremonyId)}`,
-        { method: 'POST' }
+        {
+          method: 'POST',
+          body: JSON.stringify({ rebuild: forceRebuild }),
+        }
       );
-      if (out?.signedDownloadUrl) {
+      setCeremonyZipState((prev) => ({ ...prev, [ceremonyId]: out }));
+      if (out?.status === 'ready' && out?.signedDownloadUrl) {
         window.open(out.signedDownloadUrl, '_blank', 'noopener,noreferrer');
+        setNotice(`Built ZIP archive for "${ceremonyTitle}" (${out.fileCount ?? 0} files)`);
+        await onRefresh();
+      } else if (out?.status === 'building') {
+        setNotice(`Building ZIP archive for "${ceremonyTitle}" in background...`);
+        pollCeremonyZipUntilReady(ceremonyId, ceremonyTitle, 0);
+      } else if (out?.status === 'failed') {
+        setNotice(out?.error || `Failed to build "${ceremonyTitle}" ZIP.`);
       }
-      setNotice(`Built ZIP archive for "${ceremonyTitle}" (${out.fileCount ?? 0} files)`);
-      await onRefresh();
     } catch (err: any) {
       setNotice(err?.message || 'Unable to build ceremony archive');
     } finally {
@@ -624,40 +744,116 @@ export function WeddingRetentionArchiveView({
 
         <section className="lg:col-span-2 salon-tahoe-grid-card rounded-2xl p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-sm font-semibold text-slate-950 dark:text-white flex items-center gap-1.5">
-              <Archive className="w-4 h-4 text-teal-600 dark:text-teal-400" />
-              Ceremony &amp; Master Keepsake ZIP Archives
-            </h3>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={handleDownloadMasterArchive}
-              className="h-8 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>Download Master ZIP</span>
-            </button>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-            {ceremonies.map((c) => (
-              <div
-                key={String(c._id)}
-                className="salon-tahoe-inset-well rounded-xl p-3 flex flex-col justify-between gap-2.5"
-              >
-                <div>
-                  <p className="text-xs font-semibold text-slate-900 dark:text-white">{c.title}</p>
-                  <p className="text-[11px] text-slate-500 dark:text-zinc-400 capitalize">{c.phaseKey}</p>
-                </div>
+            <div>
+              <h3 className="text-sm font-semibold text-slate-950 dark:text-white flex items-center gap-1.5">
+                <Archive className="w-4 h-4 text-teal-600 dark:text-teal-400" />
+                Ceremony &amp; Master Keepsake ZIP Archives
+              </h3>
+              <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 tabular-nums">
+                {masterArchiveState?.status === 'building'
+                  ? 'Building Master Keepsake ZIP in the background...'
+                  : masterArchiveState?.status === 'failed'
+                  ? `Build failed: ${masterArchiveState?.error || 'Try again'}`
+                  : masterArchiveState?.status === 'ready'
+                  ? `Master ZIP ready (${masterArchiveState?.fileCount ?? 0} files)`
+                  : 'Async R2 archive generation — guests download individual photos cleanly from Moments.'}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {masterArchiveState?.status === 'ready' && (
                 <button
                   type="button"
                   disabled={busy}
-                  onClick={() => handleBuildZip(String(c._id), c.title)}
-                  className="h-8 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white dark:bg-white/[0.06] text-xs font-semibold text-slate-800 dark:text-zinc-100 hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer"
+                  onClick={() => handleDownloadMasterArchive(true)}
+                  className="h-8 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
-                  Build Ceremony ZIP
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>Rebuild</span>
                 </button>
-              </div>
-            ))}
+              )}
+              <button
+                type="button"
+                disabled={
+                  busy ||
+                  masterArchiveState?.status === 'building' ||
+                  (masterArchiveState?.status !== 'ready' && !masterConsent)
+                }
+                onClick={() => handleDownloadMasterArchive(false)}
+                className="h-8 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>
+                  {masterArchiveState?.status === 'building'
+                    ? 'Preparing ZIP...'
+                    : masterArchiveState?.status === 'failed'
+                    ? 'Retry Master ZIP'
+                    : 'Download Master ZIP'}
+                </span>
+              </button>
+            </div>
+          </div>
+
+          <WeddingTahoeToggle
+            checked={masterConsent}
+            onChange={setMasterConsent}
+            compact
+            label="Guest Privacy Consent Confirmed"
+            description="Required before compiling guest Moments photos/videos into a bulk Master Keepsake ZIP for the host family."
+          />
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            {ceremonies.map((c) => {
+              const cid = String(c._id);
+              const zipMeta = ceremonyZipState[cid] || c.zipArchive || { status: 'idle' };
+              const zipStatus = zipMeta?.status || 'idle';
+              return (
+                <div
+                  key={cid}
+                  className="salon-tahoe-inset-well rounded-xl p-3 flex flex-col justify-between gap-2.5"
+                >
+                  <div>
+                    <p className="text-xs font-semibold text-slate-900 dark:text-white">{c.title}</p>
+                    <p className="text-[11px] text-slate-500 dark:text-zinc-400 capitalize tabular-nums">
+                      {zipStatus === 'building'
+                        ? 'Building ZIP...'
+                        : zipStatus === 'ready'
+                        ? `Ready · ${zipMeta?.fileCount ?? 0} files`
+                        : zipStatus === 'failed'
+                        ? 'Build failed'
+                        : c.phaseKey}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={busy || zipStatus === 'building'}
+                      onClick={() => handleBuildZip(cid, c.title, false)}
+                      className="flex-1 h-8 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white dark:bg-white/[0.06] text-xs font-semibold text-slate-800 dark:text-zinc-100 hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer disabled:opacity-50"
+                    >
+                      {zipStatus === 'building'
+                        ? 'Preparing...'
+                        : zipStatus === 'ready'
+                        ? 'Download ZIP'
+                        : zipStatus === 'failed'
+                        ? 'Retry ZIP'
+                        : 'Build Ceremony ZIP'}
+                    </button>
+                    {zipStatus === 'ready' && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => handleBuildZip(cid, c.title, true)}
+                        aria-label={`Rebuild ${c.title} ZIP`}
+                        data-tahoe-tooltip="Rebuild ZIP"
+                        className="h-8 w-8 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white dark:bg-white/[0.06] text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-white/10 inline-flex items-center justify-center cursor-pointer"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </section>
       </div>

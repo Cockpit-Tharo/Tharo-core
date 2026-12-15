@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import express from 'express';
 import cookieParser from 'cookie-parser';
 import mongoose from 'mongoose';
+import sharp from 'sharp';
+import { PDFDocument } from 'pdf-lib';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import { initWeddingConnection } from '../db/weddingConnection';
 import weddingRouter from '../routes';
@@ -41,6 +43,9 @@ import getHostGuestRequestModel from '../models/HostGuestRequest';
 import getWeddingBlessingModel from '../models/WeddingBlessing';
 import getTravelBatchModel from '../models/TravelBatch';
 import getGuestSessionModel from '../models/GuestSession';
+import getPendingMediaUploadModel from '../models/PendingMediaUpload';
+import { Readable } from 'node:stream';
+import { getStorageAdapter } from '../adapters';
 
 async function main() {
   console.log('=== THARO WEDDING OS — 150-GUEST END-TO-END BACKEND STRESS TEST ===');
@@ -670,19 +675,29 @@ async function main() {
       moderationStatus: 'published',
     });
 
-    const zipOut = await buildCeremonyZipArchive({
+    let zipOut: any = await buildCeremonyZipArchive({
       agencyId,
       weddingId: String(realWedding._id),
       ceremonyId: String(ceremonies[2]._id),
     });
+    assert.ok(zipOut.status === 'building' || zipOut.status === 'ready');
+    for (let attempt = 0; attempt < 25 && zipOut.status === 'building'; attempt++) {
+      await new Promise((r) => setTimeout(r, 80));
+      zipOut = await buildCeremonyZipArchive({
+        agencyId,
+        weddingId: String(realWedding._id),
+        ceremonyId: String(ceremonies[2]._id),
+        statusOnly: true,
+      });
+    }
     assert.equal(zipOut.status, 'ready');
-    assert.equal(zipOut.cached, false);
 
     const zipCached = await buildCeremonyZipArchive({
       agencyId,
       weddingId: String(realWedding._id),
       ceremonyId: String(ceremonies[2]._id),
     });
+    assert.equal(zipCached.status, 'ready');
     assert.equal(zipCached.cached, true);
 
     await publishPostWeddingMemories({
@@ -721,12 +736,12 @@ async function main() {
     assert.equal(retUpdated.idRetentionDays, 5);
     assert.equal(retUpdated.galleryRetentionDays, 45);
 
-    const sweepReminder = await runWeddingRetentionSweep(new Date());
+    const sweepReminder = await runWeddingRetentionSweep(new Date(), { force: true });
     assert.equal(sweepReminder.idRemindersSent, 1);
     assert.equal(sweepReminder.idPurgedCount, 0);
 
     // At Day +6 post-wedding: sensitive IDs purge fast, while gallery photos remain live!
-    const sweepIdPurge = await runWeddingRetentionSweep(new Date(Date.now() + 3 * 24 * 3600 * 1000));
+    const sweepIdPurge = await runWeddingRetentionSweep(new Date(Date.now() + 3 * 24 * 3600 * 1000), { force: true });
     assert.equal(sweepIdPurge.idPurgedCount, 1);
     assert.equal(sweepIdPurge.galleryPurgedCount, 0);
 
@@ -736,7 +751,7 @@ async function main() {
     assert.equal(await getMediaPostModel().countDocuments({ weddingId: realWedding._id }), 1);
 
     // At Day +46 post-wedding: gallery media purges & wedding archives cleanly
-    const sweepGalleryPurge = await runWeddingRetentionSweep(new Date(Date.now() + 43 * 24 * 3600 * 1000));
+    const sweepGalleryPurge = await runWeddingRetentionSweep(new Date(Date.now() + 43 * 24 * 3600 * 1000), { force: true });
     assert.equal(sweepGalleryPurge.galleryPurgedCount, 1);
     const archived = await Wedding.findById(realWedding._id).lean();
     assert.equal(archived!.status, 'archived');
@@ -1507,11 +1522,32 @@ async function main() {
         { headers: { Cookie: recCookie } }
       );
       assert.equal(zipGate1Block.status, 403, 'Tier-excluded ceremony-zip must return 403 Gate 1 block');
-      const zipAllowed = await fetch(
+      let zipAllowed = await fetch(
         `${baseUrl}/guest/portal/priyawedspravin/me/ceremony-zip/${String(receptionCeremony._id)}`,
         { headers: { Cookie: recCookie } }
       );
-      assert.equal(zipAllowed.status, 200, 'Invited household must access ceremony-zip');
+      assert.ok(
+        zipAllowed.status === 200 || zipAllowed.status === 202,
+        'Invited household must start or download ceremony-zip'
+      );
+      let zipAllowedJson = (await zipAllowed.json()) as any;
+      for (let attempt = 0; attempt < 25 && zipAllowedJson.status === 'building'; attempt++) {
+        await new Promise((r) => setTimeout(r, 80));
+        zipAllowed = await fetch(
+          `${baseUrl}/guest/portal/priyawedspravin/me/ceremony-zip/${String(receptionCeremony._id)}?statusOnly=1`,
+          { headers: { Cookie: recCookie } }
+        );
+        zipAllowedJson = (await zipAllowed.json()) as any;
+      }
+      assert.equal(zipAllowedJson.status, 'ready', 'Ceremony ZIP background job must complete cleanly');
+      const zipAllowedDownload = await fetch(
+        `${baseUrl}/guest/portal/priyawedspravin/me/ceremony-zip/${String(receptionCeremony._id)}`,
+        { headers: { Cookie: recCookie } }
+      );
+      assert.equal(zipAllowedDownload.status, 200);
+      const zipAllowedDownloadJson = (await zipAllowedDownload.json()) as any;
+      assert.equal(zipAllowedDownloadJson.status, 'ready');
+      assert.ok(zipAllowedDownloadJson.signedDownloadUrl);
 
       // Submit late arrival for Nikhil & Meera Shah twice -> replaces leg in-place (count=1), suppresses prep_t2h (Gate 3) & surfaces travelGateNotices
       const lateArrival1 = new Date(futureEnd.getTime() + 60 * 60 * 1000);
@@ -2413,10 +2449,15 @@ async function main() {
       assert.equal(((await badPrefixRes.json()) as any).code, 'INVALID_STORAGE_KEY');
 
       // Valid signed PUT + consented metadata save
+      const sampleJpeg = await sharp({
+        create: { width: 64, height: 48, channels: 3, background: { r: 230, g: 235, b: 240 } },
+      })
+        .jpeg()
+        .toBuffer();
       const putIdRes = await fetch(`${baseUrl.replace('/api/wedding', '')}${uploadUrlJson.uploadUrl}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'image/jpeg' },
-        body: Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46]),
+        body: new Uint8Array(sampleJpeg),
       });
       assert.equal(putIdRes.status, 200);
 
@@ -3000,6 +3041,38 @@ async function main() {
         partnerUserDoc?.allowedWeddingIds?.some((id: any) => String(id) === String(realWedding._id)),
         'Lead Partner WeddingUser must include weddingId in allowedWeddingIds'
       );
+
+      const noConsentMasterRes = await fetch(
+        `${baseUrl}/planner/weddings/${String(realWedding._id)}/archive/build`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+          body: JSON.stringify({ consentAccepted: false }),
+        }
+      );
+      assert.equal(noConsentMasterRes.status, 400);
+      const noConsentMasterJson = (await noConsentMasterRes.json()) as any;
+      assert.equal(noConsentMasterJson.code, 'ARCHIVE_CONSENT_REQUIRED');
+
+      const buildMasterRes = await fetch(
+        `${baseUrl}/planner/weddings/${String(realWedding._id)}/archive/build`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+          body: JSON.stringify({ consentAccepted: true }),
+        }
+      );
+      assert.ok(buildMasterRes.status === 200 || buildMasterRes.status === 202);
+      let masterPollJson = (await buildMasterRes.json()) as any;
+      for (let attempt = 0; attempt < 25 && masterPollJson.status === 'building'; attempt++) {
+        await new Promise((r) => setTimeout(r, 80));
+        const pollRes = await fetch(
+          `${baseUrl}/planner/weddings/${String(realWedding._id)}/archive/download?statusOnly=1`,
+          { headers: { Cookie: plannerCookie } }
+        );
+        masterPollJson = (await pollRes.json()) as any;
+      }
+      assert.equal(masterPollJson.status, 'ready');
 
       const masterZipRes = await fetch(
         `${baseUrl}/planner/weddings/${String(realWedding._id)}/archive/download`,
@@ -4411,11 +4484,262 @@ async function main() {
       assert.ok(colReply!.weddingId, 'Multi-wedding collision without outbound must still link deterministically to a matching wedding');
 
       console.log('✓ 13s. Slice 1.2 Reminder Storm Filter, Ceremony-Delete Cleanup, False venue_swap Guard, SSE Replay, /me Stream, Notifications & Multi-Wedding Inbound verified');
+
+      // 13t. Slice 1.3 Private R2 Media Security, Sharp/PDF Watermarking, Async ZIPs, Consent & DPDP Sweep
+      console.log('13t. Testing Slice 1.3 Byte Caps, mediaKeys IDOR, Sharp/PDF ID Watermarking, Async ZIP Recovery, Consent & 24h Orphan Purge...');
+
+      // (a) Category byte cap enforcement & PendingMediaUpload tracking -> attachment lifecycle
+      const oversizedDocRes = await fetch(`${baseUrl}/guest/portal/priyawedspravin/me/upload-url`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: recCookie },
+        body: JSON.stringify({
+          category: 'id_doc',
+          fileName: 'huge-passport.pdf',
+          mimeType: 'application/pdf',
+          fileSizeBytes: 20 * 1024 * 1024,
+        }),
+      });
+      assert.equal(oversizedDocRes.status, 413);
+      const oversizedDocJson = (await oversizedDocRes.json()) as any;
+      assert.equal(oversizedDocJson.code, 'FILE_TOO_LARGE');
+
+      // Test small PNG ID upload via signed local-upload URL + size cap reject on /storage/local-upload
+      const tinyPng = await sharp({
+        create: { width: 96, height: 64, channels: 3, background: { r: 215, g: 224, b: 235 } },
+      })
+        .png()
+        .toBuffer();
+
+      const validIdSignRes = await fetch(`${baseUrl}/guest/portal/priyawedspravin/me/upload-url`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: recCookie },
+        body: JSON.stringify({
+          category: 'id_doc',
+          fileName: 'aadhaar-masked.png',
+          mimeType: 'image/png',
+          fileSizeBytes: tinyPng.length,
+        }),
+      });
+      assert.equal(validIdSignRes.status, 200);
+      const validIdSign = (await validIdSignRes.json()) as any;
+      const pendingDocBeforeAttach = await getPendingMediaUploadModel()
+        .findOne({ storageKey: validIdSign.storageKey })
+        .lean();
+      assert.equal(pendingDocBeforeAttach?.status, 'pending');
+
+      const signedUrlObj = new URL(validIdSign.uploadUrl, baseUrl);
+      const localUploadEndpoint = `http://127.0.0.1:${addr.port}${signedUrlObj.pathname}${signedUrlObj.search}`;
+
+      // Uploading a payload larger than signed maxBytes bound -> 413
+      const tooLargeLocalPut = await fetch(localUploadEndpoint, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'image/png' },
+        body: Buffer.alloc(Math.max(4096, tinyPng.length + 512), 1),
+      });
+      assert.equal(tooLargeLocalPut.status, 413);
+
+      const goodLocalPut = await fetch(localUploadEndpoint, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'image/png' },
+        body: new Uint8Array(tinyPng),
+      });
+      assert.equal(goodLocalPut.status, 200);
+
+      const attachIdRes = await fetch(`${baseUrl}/guest/portal/priyawedspravin/me/member-docs`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: recCookie },
+        body: JSON.stringify({
+          memberId: String(recHousehold!.members[0]._id),
+          idDocKey: validIdSign.storageKey,
+          idDocumentType: 'aadhaar_masked',
+          consentAccepted: true,
+        }),
+      });
+      assert.equal(attachIdRes.status, 200);
+      const pendingDocAfterAttach = await getPendingMediaUploadModel()
+        .findOne({ storageKey: validIdSign.storageKey })
+        .lean();
+      assert.equal(pendingDocAfterAttach?.status, 'attached');
+
+      // (b) Cross-wedding IDOR rejection on mediaKeys[] and game photoStorageKey
+      const ownMediaSignRes = await fetch(`${baseUrl}/guest/portal/priyawedspravin/me/upload-url`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: recCookie },
+        body: JSON.stringify({
+          category: 'guest_cam',
+          fileName: 'dance.png',
+          mimeType: 'image/png',
+          fileSizeBytes: tinyPng.length,
+        }),
+      });
+      assert.equal(ownMediaSignRes.status, 200);
+      const ownMediaSign = (await ownMediaSignRes.json()) as any;
+      const ownMediaUrlObj = new URL(ownMediaSign.uploadUrl, baseUrl);
+      await fetch(`http://127.0.0.1:${addr.port}${ownMediaUrlObj.pathname}${ownMediaUrlObj.search}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'image/png' },
+        body: new Uint8Array(tinyPng),
+      });
+
+      const idorMediaKeysRes = await fetch(`${baseUrl}/guest/portal/priyawedspravin/me/media`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: recCookie },
+        body: JSON.stringify({
+          storageKey: ownMediaSign.storageKey,
+          mediaKeys: [`wedding/${agencyId}/${String(w2._id)}/wedding-media/guest_cam/stolen.jpg`],
+          mediaType: 'carousel',
+          mimeType: 'image/png',
+        }),
+      });
+      assert.equal(idorMediaKeysRes.status, 403, 'Alien wedding key inside mediaKeys[] must be rejected with 403');
+
+      const testGame = await getWeddingGameModel().findOne({ weddingId: realWedding._id }).lean();
+      if (testGame) {
+        const idorGamePhotoRes = await fetch(
+          `${baseUrl}/guest/portal/priyawedspravin/me/games/${String(testGame._id)}/submit`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Cookie: recCookie },
+            body: JSON.stringify({
+              answers: { q1: 'A' },
+              photoStorageKey: `wedding/${agencyId}/${String(w2._id)}/private-sensitive/id_doc/leak.jpg`,
+            }),
+          }
+        );
+        assert.equal(idorGamePhotoRes.status, 403, 'Alien photoStorageKey in game submit must return 403');
+      }
+
+      // (c) Real server-rasterized sharp PNG & pdf-lib PDF watermarking on crew /id-view (no SVG!)
+      const crewPassCreated = await createCrewPass({
+        agencyId,
+        weddingId: String(realWedding._id),
+        role: 'hotel_desk',
+        label: 'Taj Lobby Desk',
+        pin: '4321',
+        createdByRole: 'planner',
+        createdByUserId: plannerAuth.user.userId,
+      });
+      await Wedding.updateOne({ _id: realWedding._id }, { $set: { allowCrewWatermarkedIdView: true } });
+
+      const pngIdViewRes = await fetch(
+        `${baseUrl}/crew/${encodeURIComponent(crewPassCreated.pass.passToken)}/members/${String(recHousehold!.members[0]._id)}/id-view`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ pin: '4321' }),
+        }
+      );
+      assert.equal(pngIdViewRes.status, 200);
+      assert.equal(pngIdViewRes.headers.get('content-type'), 'image/png');
+      const pngIdBytes = Buffer.from(await pngIdViewRes.arrayBuffer());
+      assert.deepEqual(Array.from(pngIdBytes.subarray(0, 4)), [0x89, 0x50, 0x4e, 0x47], 'Must return real raster PNG binary, not SVG');
+      assert.ok(!pngIdBytes.toString('utf8').includes('<svg'), 'Must never embed base64 SVG wrapper');
+
+      // Now test PDF ID document -> server returns real pdf-lib stamped PDF binary
+      const pdfDoc = await PDFDocument.create();
+      pdfDoc.addPage([280, 180]);
+      const samplePdfBytes = Buffer.from(await pdfDoc.save());
+      const pdfSignRes = await fetch(`${baseUrl}/guest/portal/priyawedspravin/me/upload-url`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: recCookie },
+        body: JSON.stringify({
+          category: 'id_doc',
+          fileName: 'passport-copy.pdf',
+          mimeType: 'application/pdf',
+          fileSizeBytes: samplePdfBytes.length,
+        }),
+      });
+      assert.equal(pdfSignRes.status, 200);
+      const pdfSign = (await pdfSignRes.json()) as any;
+      const pdfUrlObj = new URL(pdfSign.uploadUrl, baseUrl);
+      await fetch(`http://127.0.0.1:${addr.port}${pdfUrlObj.pathname}${pdfUrlObj.search}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/pdf' },
+        body: new Uint8Array(samplePdfBytes),
+      });
+      await fetch(`${baseUrl}/guest/portal/priyawedspravin/me/member-docs`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: recCookie },
+        body: JSON.stringify({
+          memberId: String(recHousehold!.members[0]._id),
+          idDocKey: pdfSign.storageKey,
+          idDocumentType: 'passport',
+          consentAccepted: true,
+        }),
+      });
+
+      const pdfIdViewRes = await fetch(
+        `${baseUrl}/crew/${encodeURIComponent(crewPassCreated.pass.passToken)}/members/${String(recHousehold!.members[0]._id)}/id-view`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ pin: '4321' }),
+        }
+      );
+      assert.equal(pdfIdViewRes.status, 200);
+      assert.equal(pdfIdViewRes.headers.get('content-type'), 'application/pdf');
+      const stampedPdfBytes = Buffer.from(await pdfIdViewRes.arrayBuffer());
+      assert.equal(stampedPdfBytes.subarray(0, 5).toString('ascii'), '%PDF-', 'PDF ID preview must return stamped PDF binary');
+
+      // (d) Stale 'building' (>10 min) Ceremony ZIP recovery -> transitions cleanly back to ready
+      await Ceremony.updateOne(
+        { _id: receptionCeremony._id },
+        {
+          $set: {
+            zipArchive: {
+              status: 'building',
+              startedAt: new Date(Date.now() - 15 * 60 * 1000),
+            },
+          },
+        }
+      );
+      const retryZipRes = await fetch(
+        `${baseUrl}/planner/weddings/${String(realWedding._id)}/memories/zip/${String(receptionCeremony._id)}`,
+        { method: 'POST', headers: { Cookie: plannerCookie } }
+      );
+      assert.ok(retryZipRes.status === 200 || retryZipRes.status === 202);
+      let retryZipJson = (await retryZipRes.json()) as any;
+      for (let attempt = 0; attempt < 25 && retryZipJson.status === 'building'; attempt++) {
+        await new Promise((r) => setTimeout(r, 80));
+        const r = await fetch(
+          `${baseUrl}/planner/weddings/${String(realWedding._id)}/memories/zip/${String(receptionCeremony._id)}?statusOnly=1`,
+          { headers: { Cookie: plannerCookie } }
+        );
+        retryZipJson = (await r.json()) as any;
+      }
+      assert.equal(retryZipJson.status, 'ready', 'Stale building ceremony ZIP must recover to ready');
+
+      // (e) 24-hour Abandoned R2 Upload Sweep + Retention Cron Throttling
+      const orphanKey = `wedding/${agencyId}/${String(realWedding._id)}/wedding-media/guest_cam/orphan-${Date.now()}.png`;
+      await getStorageAdapter().uploadStream(orphanKey, Readable.from(tinyPng), 'image/png');
+      const staleTime = new Date(Date.now() - 26 * 60 * 60 * 1000);
+      await getPendingMediaUploadModel().collection.insertOne({
+        agencyId: new mongoose.Types.ObjectId(agencyId),
+        weddingId: realWedding._id,
+        storageKey: orphanKey,
+        category: 'guest_cam',
+        mimeType: 'image/png',
+        maxBytesCeiling: 50 * 1024 * 1024,
+        status: 'pending',
+        createdAt: staleTime,
+        updatedAt: staleTime,
+      });
+
+      const firstSweep = await runWeddingRetentionSweep(new Date());
+      assert.equal(firstSweep.throttled, false);
+      assert.ok(firstSweep.abandonedUploadsPurged >= 1, 'Unattached >24h R2 upload must be purged');
+      const orphanStreamAfter = await getStorageAdapter().getObjectStream(orphanKey);
+      assert.equal(orphanStreamAfter, null, 'Orphan object must be removed from vault storage');
+
+      const secondSweepThrottled = await runWeddingRetentionSweep(new Date());
+      assert.equal(secondSweepThrottled.throttled, true, 'Repeated sweep inside 15m window must be throttled via Redis/memory lock');
+
+      console.log('✓ 13t. Slice 1.3 Private R2 Media Security, Sharp/PDF Watermarking, Async ZIPs, Consent & 24h Orphan Purge verified');
     } finally {
       httpServer.close();
     }
 
-    console.log('\nALL 13 PHASE 1.5 STRESS TEST SUITES + ENTRY 024 & ENTRY 025 SUITES PASSED SUCCESSFULLY (ZERO FAILURES).');
+    console.log('\nALL 13 PHASE 1.5 STRESS TEST SUITES + ENTRY 024 & ENTRY 025 + SLICE 1.1–1.3 SUITES PASSED SUCCESSFULLY (ZERO FAILURES).');
   } finally {
     await mongoose.disconnect();
     await mongod.stop();

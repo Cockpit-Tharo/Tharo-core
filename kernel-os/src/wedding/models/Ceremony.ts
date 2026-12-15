@@ -61,6 +61,7 @@ export interface ICeremony extends Document {
     storageKey?: string;
     fileCount?: number;
     builtAt?: Date;
+    startedAt?: Date;
     error?: string;
   };
   createdAt: Date;
@@ -164,6 +165,7 @@ const CeremonySchema = new Schema<ICeremony>(
       storageKey: { type: String },
       fileCount: { type: Number },
       builtAt: { type: Date },
+      startedAt: { type: Date },
       error: { type: String },
     },
   },
