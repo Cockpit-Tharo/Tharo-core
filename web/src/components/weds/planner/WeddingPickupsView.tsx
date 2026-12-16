@@ -1,0 +1,2239 @@
+'use client';
+
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertCircle,
+  Car,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Clock,
+  Copy,
+  Download,
+  ExternalLink,
+  KeyRound,
+  ListChecks,
+  MessageCircle,
+  PanelLeftClose,
+  Pencil,
+  Phone,
+  Plane,
+  Plus,
+  ShieldCheck,
+  Trash2,
+  UserMinus,
+  Users,
+  Wand2,
+  X,
+} from 'lucide-react';
+import { weddingApiFetch, WEDDING_API_BASE } from '@/weds/lib/apiClient';
+import { buildWeddingHref, copyTextSafe } from '@/weds/lib/routing';
+import { SalonKpiCard, SalonKpiStrip } from '@/components/salon/shared/SalonKpiStrip';
+import { MicroProportionalTrack } from '@/components/widgets/SalonBentoCharts';
+import {
+  paginateSalonItems,
+  SalonAdaptiveFilterDrawer,
+  SalonFilterDisclosureSection,
+  SalonFiltersToggleButton,
+  SalonListPagination,
+  SalonToolbarBar,
+  SalonToolbarOverflowMenu,
+  SalonToolbarPrimaryButton,
+  SalonToolbarSearch,
+  useSalonDynamicPageSize,
+  useSalonFilterController,
+} from '@/components/salon/shared/SalonToolbarPrimitives';
+import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
+import { SalonSplitInspector } from '@/components/salon/shared/SalonSplitInspector';
+import { SalonSelect } from '@/components/salon/shared/SalonSelect';
+import { SalonPagedForm, type SalonPagedFormBlock } from '@/components/salon/shared/SalonPagedForm';
+import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
+import {
+  WEDDING_SLATE_INPUT_CLASS,
+  WEDDING_SLATE_TEXTAREA_CLASS,
+} from './WeddingFormControls';
+
+export interface WeddingPickupsViewProps {
+  wedding: any;
+  host: string;
+  rooms: any[];
+  households: any[];
+  batches: any[];
+  crewPasses: any[];
+  showKpiWidgets?: boolean;
+  isReadOnly?: boolean;
+  onRefresh: () => Promise<void> | void;
+}
+
+type VehicleType = 'sedan' | 'suv' | 'tempo_traveller' | 'bus' | 'coach' | 'other';
+type BatchStatus = 'scheduled' | 'en_route' | 'picked_up' | 'dropped';
+type PickupInspectorMode = null | 'view_batch' | 'create_batch' | 'edit_batch' | 'issue_crew';
+
+interface PickupQueueItem {
+  householdId: string;
+  householdName: string;
+  primaryPhoneE164?: string;
+  guestOrigin?: string;
+  needsPickup?: string;
+  memberCount: number;
+  carrierCode?: string;
+  mode?: string;
+  terminalOrStation?: string;
+  scheduledTime?: string | null;
+  earlyArrivalRequested?: boolean;
+  assignedBatchIds?: string[];
+}
+
+const VEHICLE_TYPE_LABELS: Record<VehicleType, string> = {
+  sedan: 'Sedan',
+  suv: 'SUV',
+  tempo_traveller: 'Tempo Traveller',
+  bus: 'Bus',
+  coach: 'Coach',
+  other: 'Vehicle',
+};
+
+const VEHICLE_DEFAULT_CAPACITY: Record<VehicleType, number> = {
+  sedan: 4,
+  suv: 6,
+  tempo_traveller: 12,
+  bus: 32,
+  coach: 40,
+  other: 6,
+};
+
+const STATUS_META: Record<BatchStatus, { label: string; badgeClass: string }> = {
+  scheduled: {
+    label: 'Scheduled',
+    badgeClass:
+      'bg-slate-100 dark:bg-white/[0.08] text-slate-700 dark:text-zinc-200 border border-slate-200/80 dark:border-white/10',
+  },
+  en_route: {
+    label: 'En Route',
+    badgeClass:
+      'bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 border border-blue-500/25',
+  },
+  picked_up: {
+    label: 'Picked Up',
+    badgeClass:
+      'bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border border-amber-500/25',
+  },
+  dropped: {
+    label: 'Dropped Off',
+    badgeClass:
+      'bg-teal-50 dark:bg-teal-950/40 text-teal-700 dark:text-teal-300 border border-teal-500/25',
+  },
+};
+
+function formatVehicleType(raw?: string): string {
+  const key = String(raw || 'suv').toLowerCase() as VehicleType;
+  return VEHICLE_TYPE_LABELS[key] || 'Vehicle';
+}
+
+function formatDateTime(raw?: string | Date | null, tz = 'Asia/Kolkata'): string {
+  if (!raw) return 'Time TBA';
+  const dt = new Date(raw);
+  if (Number.isNaN(dt.getTime())) return 'Time TBA';
+  try {
+    return new Intl.DateTimeFormat('en-IN', {
+      timeZone: tz,
+      day: '2-digit',
+      month: 'short',
+      hour: 'numeric',
+      minute: '2-digit',
+      hour12: true,
+    }).format(dt);
+  } catch {
+    return dt.toLocaleString('en-IN');
+  }
+}
+
+function toDatetimeLocalValue(raw?: string | Date | null): string {
+  if (!raw) return '';
+  const dt = new Date(raw);
+  if (Number.isNaN(dt.getTime())) return '';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}T${pad(dt.getHours())}:${pad(
+    dt.getMinutes()
+  )}`;
+}
+
+function normalizeWaPhone(phone?: string): string {
+  const digits = String(phone || '').replace(/\D/g, '');
+  if (!digits) return '';
+  return digits.length === 10 ? `91${digits}` : digits;
+}
+
+export function WeddingPickupsView({
+  wedding,
+  host,
+  rooms,
+  households,
+  batches,
+  crewPasses,
+  showKpiWidgets = true,
+  isReadOnly = false,
+  onRefresh,
+}: WeddingPickupsViewProps) {
+  const venueTimezone = wedding?.timezone || 'Asia/Kolkata';
+
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const [activeTab, setActiveTab] = useState<'arrivals' | 'departures' | 'crew'>('arrivals');
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | BatchStatus>('all');
+  const [vehicleTypeFilter, setVehicleTypeFilter] = useState<'all' | VehicleType>('all');
+  const [driverFilter, setDriverFilter] = useState<'all' | 'assigned' | 'unassigned'>('all');
+  const [crewRoleFilter, setCrewRoleFilter] = useState<string>('all');
+  const [statusSectionOpen, setStatusSectionOpen] = useState(true);
+  const [vehicleSectionOpen, setVehicleSectionOpen] = useState(true);
+  const [driverSectionOpen, setDriverSectionOpen] = useState(false);
+  const [crewRoleSectionOpen, setCrewRoleSectionOpen] = useState(true);
+  const [showQueuePanel, setShowQueuePanel] = useState(true);
+  const [queueBucketTab, setQueueBucketTab] = useState<'ready' | 'pending'>('ready');
+  const [currentPage, setCurrentPage] = useState(1);
+
+  // Live queues from backend (`GET /pickups/queues`)
+  const [serverQueues, setServerQueues] = useState<{
+    readyToCluster: PickupQueueItem[];
+    flightDetailsPending: PickupQueueItem[];
+  } | null>(null);
+  const [queuesLoading, setQueuesLoading] = useState(false);
+
+  // Inspector state
+  const [inspectorMode, setInspectorMode] = useState<PickupInspectorMode>(null);
+  const [selectedBatchId, setSelectedBatchId] = useState<string | null>(null);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const deleteAnchorRef = useRef<HTMLButtonElement | null>(null);
+  const listContainerRef = useRef<HTMLDivElement | null>(null);
+
+  // Create / Edit Vehicle form state
+  const [vehDirection, setVehDirection] = useState<'arrival' | 'departure'>('arrival');
+  const [vehType, setVehType] = useState<VehicleType>('suv');
+  const [vehLabel, setVehLabel] = useState('');
+  const [vehPlate, setVehPlate] = useState('');
+  const [vehCapacity, setVehCapacity] = useState('6');
+  const [vehBatchLabel, setVehBatchLabel] = useState('');
+  const [vehPickupGate, setVehPickupGate] = useState('Arrival Gate 1');
+  const [vehWindowStart, setVehWindowStart] = useState('');
+  const [vehDriverName, setVehDriverName] = useState('');
+  const [vehDriverPhone, setVehDriverPhone] = useState('');
+  const [vehStatus, setVehStatus] = useState<BatchStatus>('scheduled');
+  const [vehNotes, setVehNotes] = useState('');
+  const [vehSelectedHouseholdIds, setVehSelectedHouseholdIds] = useState<string[]>([]);
+  const [quickAssignHhId, setQuickAssignHhId] = useState('');
+
+  // Ground Crew Pass form state
+  const [crewRole, setCrewRole] = useState<'airport_desk' | 'hotel_desk' | 'bts_uploader' | 'family_helper'>(
+    'airport_desk'
+  );
+  const [crewLabel, setCrewLabel] = useState('');
+  const [crewPin, setCrewPin] = useState('1234');
+  const [crewPhone, setCrewPhone] = useState('');
+  const [crewAssignedHotels, setCrewAssignedHotels] = useState<string[]>([]);
+  const [crewAssignedBatchIds, setCrewAssignedBatchIds] = useState<string[]>([]);
+  const [lastIssuedPass, setLastIssuedPass] = useState<{ passToken: string; pin: string; label: string } | null>(null);
+  const [resetPinResult, setResetPinResult] = useState<{ passId: string; pin: string } | null>(null);
+  const [copiedUrl, setCopiedUrl] = useState<string | null>(null);
+
+  const isInspectorOpen = inspectorMode !== null;
+  const filterController = useSalonFilterController(
+    'wedding-pickups-filters-v24',
+    false,
+    isInspectorOpen,
+    'wedding-os-workspace'
+  );
+
+  const activeDirection: 'arrival' | 'departure' = activeTab === 'departures' ? 'departure' : 'arrival';
+
+  const fetchQueues = useCallback(async () => {
+    if (!wedding?._id) return;
+    setQueuesLoading(true);
+    try {
+      const res = await weddingApiFetch(
+        `/planner/weddings/${encodeURIComponent(wedding._id)}/pickups/queues?direction=${activeDirection}`
+      );
+      if (res && Array.isArray(res.readyToCluster) && Array.isArray(res.flightDetailsPending)) {
+        setServerQueues({
+          readyToCluster: res.readyToCluster,
+          flightDetailsPending: res.flightDetailsPending,
+        });
+      }
+    } catch {
+      // Fallback to client-computed queue seamlessly
+    } finally {
+      setQueuesLoading(false);
+    }
+  }, [wedding?._id, activeDirection]);
+
+  useEffect(() => {
+    void fetchQueues();
+  }, [fetchQueues, batches.length, households.length]);
+
+  // Client fallback queue computation while loading or offline
+  const computedFallbackQueues = useMemo(() => {
+    const dirBatches = batches.filter((b) => (b.direction || 'arrival') === activeDirection);
+    const assignedHhSet = new Set<string>();
+    for (const b of dirBatches) {
+      for (const stop of b.memberStops || []) {
+        if (stop?.householdId) assignedHhSet.add(String(stop.householdId));
+      }
+    }
+
+    const readyToCluster: PickupQueueItem[] = [];
+    const flightDetailsPending: PickupQueueItem[] = [];
+
+    for (const hh of households) {
+      const hhId = String(hh._id);
+      if (assignedHhSet.has(hhId)) continue;
+      const np = String(hh.needsPickup || 'unknown');
+      const origin = String(hh.guestOrigin || 'outstation');
+      if (np === 'not_needed' || np === 'self_arranged') continue;
+      if (np !== 'yes' && origin === 'local') continue;
+
+      const members = Array.isArray(hh.members) ? hh.members : [];
+      const matchingLeg = members
+        .flatMap((m: any) => (Array.isArray(m.travelLegs) ? m.travelLegs : []))
+        .find((leg: any) => {
+          const legDir = leg?.direction || 'arrival';
+          if (legDir !== activeDirection) return false;
+          const ts = activeDirection === 'departure' ? leg.departureTime || leg.arrivalTime : leg.arrivalTime;
+          return Boolean(ts);
+        });
+
+      const baseItem: PickupQueueItem = {
+        householdId: hhId,
+        householdName: hh.householdName || 'Unnamed Family',
+        primaryPhoneE164: hh.primaryPhoneE164,
+        guestOrigin: origin,
+        needsPickup: np,
+        memberCount: members.length || 1,
+        earlyArrivalRequested: Boolean(hh.earlyArrivalRequested),
+      };
+
+      if (matchingLeg) {
+        const ts =
+          activeDirection === 'departure'
+            ? matchingLeg.departureTime || matchingLeg.arrivalTime
+            : matchingLeg.arrivalTime;
+        readyToCluster.push({
+          ...baseItem,
+          carrierCode: matchingLeg.carrierCode,
+          mode: matchingLeg.mode,
+          terminalOrStation: matchingLeg.terminalOrStation,
+          scheduledTime: ts ? new Date(ts).toISOString() : null,
+        });
+      } else if (np === 'yes') {
+        flightDetailsPending.push(baseItem);
+      }
+    }
+
+    readyToCluster.sort((a, b) => {
+      const ta = a.scheduledTime ? new Date(a.scheduledTime).getTime() : Number.MAX_SAFE_INTEGER;
+      const tb = b.scheduledTime ? new Date(b.scheduledTime).getTime() : Number.MAX_SAFE_INTEGER;
+      return ta - tb;
+    });
+
+    return { readyToCluster, flightDetailsPending };
+  }, [households, batches, activeDirection]);
+
+  const queues = serverQueues || computedFallbackQueues;
+
+  const hhMap = useMemo(() => {
+    const m = new Map<string, any>();
+    for (const h of households) m.set(String(h._id), h);
+    return m;
+  }, [households]);
+
+  const uniqueHotels = useMemo(
+    () => Array.from(new Set(rooms.map((r) => String(r.hotelName || 'Main Hotel')))).sort(),
+    [rooms]
+  );
+
+  const arrivalBatches = useMemo(
+    () => batches.filter((b) => (b.direction || 'arrival') === 'arrival'),
+    [batches]
+  );
+  const departureBatches = useMemo(
+    () => batches.filter((b) => b.direction === 'departure'),
+    [batches]
+  );
+  const directionBatches = activeTab === 'departures' ? departureBatches : arrivalBatches;
+
+  const selectedBatch = useMemo(
+    () => batches.find((b) => String(b._id) === String(selectedBatchId)) || null,
+    [batches, selectedBatchId]
+  );
+
+  // Filtered vehicles
+  const filteredBatches = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return directionBatches.filter((b) => {
+      if (statusFilter !== 'all' && String(b.status || 'scheduled') !== statusFilter) return false;
+      if (vehicleTypeFilter !== 'all' && String(b.vehicleType || 'suv') !== vehicleTypeFilter) return false;
+      const hasDriver =
+        Boolean(b.driverName) &&
+        String(b.driverName).toLowerCase() !== 'unassigned driver' &&
+        String(b.driverName).toLowerCase() !== 'unassigned';
+      if (driverFilter === 'assigned' && !hasDriver) return false;
+      if (driverFilter === 'unassigned' && hasDriver) return false;
+
+      if (!q) return true;
+      return (
+        String(b.batchLabel || '').toLowerCase().includes(q) ||
+        String(b.driverName || '').toLowerCase().includes(q) ||
+        String(b.driverPhoneE164 || '').toLowerCase().includes(q) ||
+        String(b.vehicleLabel || '').toLowerCase().includes(q) ||
+        String(b.vehiclePlate || '').toLowerCase().includes(q) ||
+        String(b.pickupGate || '').toLowerCase().includes(q) ||
+        (b.memberStops || []).some(
+          (s: any) =>
+            String(s.memberName || '').toLowerCase().includes(q) ||
+            String(s.householdName || '').toLowerCase().includes(q)
+        )
+      );
+    });
+  }, [directionBatches, search, statusFilter, vehicleTypeFilter, driverFilter]);
+
+  const filteredCrew = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return crewPasses.filter((p) => {
+      if (crewRoleFilter !== 'all' && String(p.role || '') !== crewRoleFilter) return false;
+      if (!q) return true;
+      return (
+        String(p.label || '').toLowerCase().includes(q) ||
+        String(p.role || '').toLowerCase().includes(q) ||
+        String(p.phone || '').toLowerCase().includes(q)
+      );
+    });
+  }, [crewPasses, crewRoleFilter, search]);
+
+  const pageSize = useSalonDynamicPageSize({
+    viewMode: 'grid',
+    isFilterRailDocked: filterController.isInlineDocked,
+    isRightInspectorOpen: isInspectorOpen,
+    hasKpiRow: showKpiWidgets,
+    gridCardHeight: 210,
+    maxGridCols: 3,
+    containerRef: listContainerRef,
+  });
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [activeTab, search, statusFilter, vehicleTypeFilter, driverFilter, crewRoleFilter]);
+
+  const activeItems = activeTab === 'crew' ? filteredCrew : filteredBatches;
+  const paginated = useMemo(
+    () => paginateSalonItems(activeItems, currentPage, pageSize),
+    [activeItems, currentPage, pageSize]
+  );
+
+  // KPI metrics
+  const completedCount = useMemo(
+    () => batches.filter((b) => b.status === 'picked_up' || b.status === 'dropped').length,
+    [batches]
+  );
+  const activeFilterCount = useMemo(() => {
+    if (activeTab === 'crew') return crewRoleFilter !== 'all' ? 1 : 0;
+    let c = 0;
+    if (statusFilter !== 'all') c++;
+    if (vehicleTypeFilter !== 'all') c++;
+    if (driverFilter !== 'all') c++;
+    return c;
+  }, [activeTab, crewRoleFilter, statusFilter, vehicleTypeFilter, driverFilter]);
+
+  // Households eligible for vehicle assignment (prioritize needsPickup !== 'not_needed')
+  const assignableHouseholds = useMemo(() => {
+    return [...households].sort((a, b) => {
+      const score = (h: any) => (h.needsPickup === 'yes' ? 0 : h.guestOrigin !== 'local' ? 1 : 2);
+      const diff = score(a) - score(b);
+      if (diff !== 0) return diff;
+      return String(a.householdName || '').localeCompare(String(b.householdName || ''));
+    });
+  }, [households]);
+
+  // ── Handlers ────────────────────────────────────────────────────────────────
+
+  const openCreateVehicle = (preselectHouseholdIds: string[] = []) => {
+    setSelectedBatchId(null);
+    setVehDirection(activeDirection);
+    setVehType('suv');
+    setVehLabel('');
+    setVehPlate('');
+    setVehCapacity('6');
+    setVehBatchLabel('');
+    setVehPickupGate(activeDirection === 'departure' ? 'Main Hotel Porch' : 'Arrival Gate 1');
+    setVehWindowStart('');
+    setVehDriverName('');
+    setVehDriverPhone('');
+    setVehStatus('scheduled');
+    setVehNotes('');
+    setVehSelectedHouseholdIds(preselectHouseholdIds);
+    setInspectorMode('create_batch');
+  };
+
+  const openViewVehicle = (batch: any) => {
+    setSelectedBatchId(String(batch._id));
+    setQuickAssignHhId('');
+    setConfirmDeleteOpen(false);
+    setInspectorMode('view_batch');
+  };
+
+  const openEditVehicle = (batch: any) => {
+    setSelectedBatchId(String(batch._id));
+    setVehDirection((batch.direction || 'arrival') as 'arrival' | 'departure');
+    setVehType((batch.vehicleType || 'suv') as VehicleType);
+    setVehLabel(batch.vehicleLabel || '');
+    setVehPlate(batch.vehiclePlate || '');
+    setVehCapacity(String(batch.capacity || VEHICLE_DEFAULT_CAPACITY[(batch.vehicleType as VehicleType) || 'suv'] || 6));
+    setVehBatchLabel(batch.batchLabel || '');
+    setVehPickupGate(batch.pickupGate || 'Arrival Gate 1');
+    setVehWindowStart(toDatetimeLocalValue(batch.windowStart));
+    const dn = String(batch.driverName || '');
+    setVehDriverName(dn.toLowerCase() === 'unassigned driver' ? '' : dn);
+    setVehDriverPhone(batch.driverPhoneE164 || '');
+    setVehStatus((batch.status || 'scheduled') as BatchStatus);
+    setVehNotes(batch.notes || '');
+    const assignedIds: string[] = Array.from(
+      new Set((batch.memberStops || []).map((s: any) => String(s.householdId)).filter(Boolean))
+    );
+    setVehSelectedHouseholdIds(assignedIds);
+    setInspectorMode('edit_batch');
+  };
+
+  const handleAutoCluster = async () => {
+    setBusy(true);
+    setNotice(null);
+    try {
+      const out = await weddingApiFetch(
+        `/planner/weddings/${encodeURIComponent(wedding._id)}/pickups/auto-cluster`,
+        { method: 'POST', body: JSON.stringify({ windowMinutes: 45, direction: activeDirection }) }
+      );
+      const count = Number(out.createdBatchesCount ?? out.createdBatches ?? out.batches?.length ?? 0);
+      setNotice(
+        count > 0
+          ? `Auto-clustered ${count} ${activeDirection} vehicle batch${count === 1 ? '' : 'es'}.`
+          : `All confirmed ${activeDirection} flights and trains are already grouped into vehicles.`
+      );
+      await onRefresh();
+      await fetchQueues();
+    } catch (err: any) {
+      setNotice(err?.message || 'Unable to auto-cluster pickups');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSaveVehicle = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setNotice(null);
+    try {
+      const parsedCap = Math.max(1, Math.min(80, Number(vehCapacity) || VEHICLE_DEFAULT_CAPACITY[vehType] || 6));
+      const payload: Record<string, any> = {
+        direction: vehDirection,
+        vehicleType: vehType,
+        vehicleLabel: vehLabel.trim() || `${formatVehicleType(vehType)} Transfer`,
+        vehiclePlate: vehPlate.trim() || undefined,
+        capacity: parsedCap,
+        batchLabel: vehBatchLabel.trim() || undefined,
+        pickupGate: vehPickupGate.trim() || (vehDirection === 'departure' ? 'Main Hotel Porch' : 'Arrival Gate 1'),
+        windowStart: vehWindowStart ? new Date(vehWindowStart).toISOString() : undefined,
+        driverName: vehDriverName.trim() || 'Unassigned Driver',
+        driverPhoneE164: vehDriverPhone.trim(),
+        status: vehStatus,
+        notes: vehNotes.trim() || undefined,
+      };
+
+      if (inspectorMode === 'create_batch') {
+        payload.householdIds = vehSelectedHouseholdIds;
+        const created = await weddingApiFetch(
+          `/planner/weddings/${encodeURIComponent(wedding._id)}/pickup-batches`,
+          { method: 'POST', body: JSON.stringify(payload) }
+        );
+        const newBatch = created?.batch;
+        setNotice(`Added vehicle "${newBatch?.vehicleLabel || payload.vehicleLabel}".`);
+        if (newBatch?._id) {
+          setSelectedBatchId(String(newBatch._id));
+          setInspectorMode('view_batch');
+        } else {
+          setInspectorMode(null);
+        }
+      } else if (inspectorMode === 'edit_batch' && selectedBatch) {
+        const existingIds = new Set<string>(
+          (selectedBatch.memberStops || []).map((s: any) => String(s.householdId)).filter(Boolean)
+        );
+        const nextIds = new Set<string>(vehSelectedHouseholdIds);
+        const addHouseholdIds = Array.from(nextIds).filter((id) => !existingIds.has(id));
+        const removeHouseholdIds = Array.from(existingIds).filter((id) => !nextIds.has(id));
+        if (addHouseholdIds.length > 0) payload.addHouseholdIds = addHouseholdIds;
+        if (removeHouseholdIds.length > 0) payload.removeHouseholdIds = removeHouseholdIds;
+
+        await weddingApiFetch(
+          `/planner/weddings/${encodeURIComponent(wedding._id)}/pickup-batches/${encodeURIComponent(selectedBatch._id)}`,
+          { method: 'PATCH', body: JSON.stringify(payload) }
+        );
+        setNotice(`Saved vehicle "${payload.vehicleLabel}".`);
+        setInspectorMode('view_batch');
+      }
+
+      await onRefresh();
+      await fetchQueues();
+    } catch (err: any) {
+      setNotice(err?.message || 'Could not save vehicle details');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handlePatchBatchQuick = async (batchId: string, body: Record<string, any>, successMsg: string) => {
+    setBusy(true);
+    setNotice(null);
+    try {
+      await weddingApiFetch(
+        `/planner/weddings/${encodeURIComponent(wedding._id)}/pickup-batches/${encodeURIComponent(batchId)}`,
+        { method: 'PATCH', body: JSON.stringify(body) }
+      );
+      setNotice(successMsg);
+      await onRefresh();
+      await fetchQueues();
+    } catch (err: any) {
+      setNotice(err?.message || 'Unable to update vehicle dispatch');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDeleteVehicle = async () => {
+    if (!selectedBatch?._id) return;
+    setBusy(true);
+    setNotice(null);
+    try {
+      await weddingApiFetch(
+        `/planner/weddings/${encodeURIComponent(wedding._id)}/pickup-batches/${encodeURIComponent(selectedBatch._id)}`,
+        { method: 'DELETE' }
+      );
+      setNotice(`Removed vehicle "${selectedBatch.vehicleLabel || selectedBatch.batchLabel}".`);
+      setConfirmDeleteOpen(false);
+      setSelectedBatchId(null);
+      setInspectorMode(null);
+      await onRefresh();
+      await fetchQueues();
+    } catch (err: any) {
+      setNotice(err?.message || 'Could not delete vehicle');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const buildGuestPortalUrl = () => {
+    const path = buildWeddingHref(host, wedding.subdomainSlug, '');
+    return typeof window !== 'undefined' ? `${window.location.origin}${path}` : path;
+  };
+
+  const openWhatsAppFlightReminder = (item: PickupQueueItem) => {
+    const waPhone = normalizeWaPhone(item.primaryPhoneE164);
+    const coupleTitle = wedding?.coupleNames || wedding?.title || 'the wedding';
+    const portalUrl = buildGuestPortalUrl();
+    const text = [
+      `Namaste ${item.householdName},`,
+      `We are arranging your ${activeDirection === 'departure' ? 'airport/station drop' : 'chauffeur pickup'} for ${coupleTitle}.`,
+      `Could you please add your flight/train number and timing on your wedding invite portal so we can confirm your car & driver?`,
+      portalUrl,
+    ].join('\n');
+    const url = waPhone
+      ? `https://wa.me/${waPhone}?text=${encodeURIComponent(text)}`
+      : `https://wa.me/?text=${encodeURIComponent(text)}`;
+    window.open(url, '_blank', 'noopener,noreferrer');
+  };
+
+  const openWhatsAppDriverCard = (batch: any, stop: any) => {
+    const hh = stop?.householdId ? hhMap.get(String(stop.householdId)) : null;
+    const waPhone = normalizeWaPhone(stop?.phoneE164 || hh?.primaryPhoneE164);
+    const coupleTitle = wedding?.coupleNames || wedding?.title || 'the wedding';
+    const driverLabel =
+      batch.driverName && String(batch.driverName).toLowerCase() !== 'unassigned driver'
+        ? batch.driverName
+        : 'Chauffeur (to be confirmed)';
+    const vehicleDesc = [formatVehicleType(batch.vehicleType), batch.vehicleLabel, batch.vehiclePlate]
+      .filter(Boolean)
+      .join(' · ');
+    const text = [
+      `Namaste ${stop.householdName || stop.memberName || 'Guest'},`,
+      `Here are your ${batch.direction === 'departure' ? 'drop-off' : 'pickup'} vehicle details for ${coupleTitle}:`,
+      `Vehicle: ${vehicleDesc}`,
+      `Driver: ${driverLabel}${batch.driverPhoneE164 ? ` (${batch.driverPhoneE164})` : ''}`,
+      `Pickup Point: ${batch.pickupGate || 'Main Arrival Gate'}`,
+      batch.windowStart ? `Scheduled Time: ${formatDateTime(batch.windowStart, venueTimezone)}` : null,
+      `Have a comfortable journey!`,
+    ]
+      .filter(Boolean)
+      .join('\n');
+    const url = waPhone
+      ? `https://wa.me/${waPhone}?text=${encodeURIComponent(text)}`
+      : `https://wa.me/?text=${encodeURIComponent(text)}`;
+    window.open(url, '_blank', 'noopener,noreferrer');
+  };
+
+  const handleDownloadExport = (exportType: 'pickup' | 'caterer') => {
+    const url = `${WEDDING_API_BASE}/planner/weddings/${encodeURIComponent(wedding._id)}/exports/${exportType}?format=xlsx`;
+    window.open(url, '_blank', 'noopener,noreferrer');
+  };
+
+  // Crew pass handlers (preserved 100%)
+  const handleResetCrewPin = async (passId: string, label: string) => {
+    setBusy(true);
+    setNotice(null);
+    try {
+      const res = await weddingApiFetch(
+        `/planner/weddings/${encodeURIComponent(wedding._id)}/crew-passes/${encodeURIComponent(passId)}/reset-pin`,
+        { method: 'POST', body: JSON.stringify({}) }
+      );
+      if (res?.plainPin) {
+        setResetPinResult({ passId, pin: String(res.plainPin) });
+        setNotice(`Reset PIN for "${label}": ${res.plainPin}`);
+      }
+      await onRefresh();
+    } catch (err: any) {
+      setNotice(err?.message || 'Unable to reset crew pass PIN');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCreateCrewPass = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setNotice(null);
+    try {
+      const out = await weddingApiFetch(
+        `/planner/weddings/${encodeURIComponent(wedding._id)}/crew-passes`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            role: crewRole,
+            label: crewLabel.trim() || 'Ground Crew Desk',
+            pin: crewPin.trim() || '1234',
+            pinRequired: true,
+            phone: crewPhone.trim() || undefined,
+            ...(crewRole === 'hotel_desk' && crewAssignedHotels.length > 0
+              ? { assignedHotelNames: crewAssignedHotels }
+              : {}),
+            ...(crewRole === 'airport_desk' && crewAssignedBatchIds.length > 0
+              ? { assignedBatchIds: crewAssignedBatchIds }
+              : {}),
+          }),
+        }
+      );
+      const token = out.pass?.passToken || out.passToken;
+      if (token) {
+        setLastIssuedPass({
+          passToken: token,
+          pin: out.plainPin || crewPin || '1234',
+          label: out.pass?.label || crewLabel,
+        });
+      }
+      setCrewLabel('');
+      setCrewPhone('');
+      setCrewAssignedHotels([]);
+      setCrewAssignedBatchIds([]);
+      setNotice('72-Hour Offline Crew Pass issued');
+      setInspectorMode(null);
+      await onRefresh();
+    } catch (err: any) {
+      setNotice(err?.message || 'Could not issue crew pass');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const copyCrewUrl = async (passToken: string) => {
+    const path = buildWeddingHref(host, wedding.subdomainSlug, `crew/${encodeURIComponent(passToken)}`);
+    const full = typeof window !== 'undefined' ? `${window.location.origin}${path}` : path;
+    if (await copyTextSafe(full)) {
+      setCopiedUrl(passToken);
+      setTimeout(() => setCopiedUrl(null), 1800);
+    }
+  };
+
+  // ── SalonPagedForm Blocks: Add / Edit Vehicle & Driver ──────────────────────
+  const vehicleFormBlocks: SalonPagedFormBlock[] = [
+    {
+      id: 'veh-basics',
+      pageGroup: 0,
+      content: (
+        <div className="space-y-2.5">
+          <div className="grid grid-cols-2 gap-2">
+            <div className="space-y-1">
+              <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300 block">Trip Type</span>
+              <SalonSelect
+                aria-label="Trip direction"
+                value={vehDirection}
+                onChange={(e) => setVehDirection(e.target.value as 'arrival' | 'departure')}
+                className="w-full h-9 rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
+              >
+                <option value="arrival">Arrival Pickup</option>
+                <option value="departure">Departure Drop</option>
+              </SalonSelect>
+            </div>
+            <div className="space-y-1">
+              <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300 block">Vehicle Type</span>
+              <SalonSelect
+                aria-label="Vehicle type"
+                value={vehType}
+                onChange={(e) => {
+                  const next = e.target.value as VehicleType;
+                  setVehType(next);
+                  setVehCapacity(String(VEHICLE_DEFAULT_CAPACITY[next] || 6));
+                }}
+                className="w-full h-9 rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
+              >
+                <option value="sedan">Sedan (4 pax)</option>
+                <option value="suv">SUV / Innova (6 pax)</option>
+                <option value="tempo_traveller">Tempo Traveller (12 pax)</option>
+                <option value="bus">Bus (32 pax)</option>
+                <option value="coach">Luxury Coach (40 pax)</option>
+              </SalonSelect>
+            </div>
+          </div>
+
+          <label className="block space-y-1">
+            <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+              Vehicle Name / Label
+            </span>
+            <input
+              type="text"
+              required
+              value={vehLabel}
+              onChange={(e) => setVehLabel(e.target.value)}
+              placeholder="e.g. Innova Crysta #1 or Tempo Traveller A"
+              className={WEDDING_SLATE_INPUT_CLASS}
+            />
+          </label>
+
+          <div className="grid grid-cols-2 gap-2">
+            <label className="block space-y-1">
+              <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                Number Plate
+              </span>
+              <input
+                type="text"
+                value={vehPlate}
+                onChange={(e) => setVehPlate(e.target.value.toUpperCase())}
+                placeholder="RJ-27-TA-4401"
+                className={`${WEDDING_SLATE_INPUT_CLASS} font-mono tabular-nums`}
+              />
+            </label>
+            <label className="block space-y-1">
+              <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                Seat Capacity
+              </span>
+              <input
+                type="number"
+                min={1}
+                max={80}
+                value={vehCapacity}
+                onChange={(e) => setVehCapacity(e.target.value)}
+                className={`${WEDDING_SLATE_INPUT_CLASS} tabular-nums`}
+              />
+            </label>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <label className="block space-y-1">
+              <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                Pickup / Drop Point
+              </span>
+              <input
+                type="text"
+                value={vehPickupGate}
+                onChange={(e) => setVehPickupGate(e.target.value)}
+                placeholder="Airport Gate 2"
+                className={WEDDING_SLATE_INPUT_CLASS}
+              />
+            </label>
+            <label className="block space-y-1">
+              <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                Scheduled Time
+              </span>
+              <input
+                type="datetime-local"
+                value={vehWindowStart}
+                onChange={(e) => setVehWindowStart(e.target.value)}
+                className={`${WEDDING_SLATE_INPUT_CLASS} tabular-nums`}
+              />
+            </label>
+          </div>
+        </div>
+      ),
+    },
+    {
+      id: 'veh-driver-guests',
+      pageGroup: 1,
+      strictPageBreak: true,
+      content: (
+        <div className="space-y-2.5">
+          <div className="grid grid-cols-2 gap-2">
+            <label className="block space-y-1">
+              <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">Driver Name</span>
+              <input
+                type="text"
+                value={vehDriverName}
+                onChange={(e) => setVehDriverName(e.target.value)}
+                placeholder="e.g. Mahendra Singh"
+                className={WEDDING_SLATE_INPUT_CLASS}
+              />
+            </label>
+            <label className="block space-y-1">
+              <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">Driver Phone</span>
+              <input
+                type="tel"
+                value={vehDriverPhone}
+                onChange={(e) => setVehDriverPhone(e.target.value)}
+                placeholder="+91 98290 11223"
+                className={`${WEDDING_SLATE_INPUT_CLASS} tabular-nums`}
+              />
+            </label>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <div className="space-y-1">
+              <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300 block">Dispatch Status</span>
+              <SalonSelect
+                aria-label="Dispatch status"
+                value={vehStatus}
+                onChange={(e) => setVehStatus(e.target.value as BatchStatus)}
+                className="w-full h-9 rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
+              >
+                <option value="scheduled">Scheduled</option>
+                <option value="en_route">En Route</option>
+                <option value="picked_up">Picked Up</option>
+                <option value="dropped">Dropped Off</option>
+              </SalonSelect>
+            </div>
+            <label className="block space-y-1">
+              <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                Batch Title (Optional)
+              </span>
+              <input
+                type="text"
+                value={vehBatchLabel}
+                onChange={(e) => setVehBatchLabel(e.target.value)}
+                placeholder="Auto-generated if empty"
+                className={WEDDING_SLATE_INPUT_CLASS}
+              />
+            </label>
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                Assign Guest Families ({vehSelectedHouseholdIds.length} selected)
+              </span>
+            </div>
+            <div className="max-h-36 overflow-y-auto scrollbar-none space-y-1 rounded-xl bg-white/70 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/10 p-1.5">
+              {assignableHouseholds.map((hh) => {
+                const hhId = String(hh._id);
+                const selected = vehSelectedHouseholdIds.includes(hhId);
+                return (
+                  <button
+                    key={hhId}
+                    type="button"
+                    onClick={() =>
+                      setVehSelectedHouseholdIds((prev) =>
+                        prev.includes(hhId) ? prev.filter((id) => id !== hhId) : [...prev, hhId]
+                      )
+                    }
+                    className={`w-full px-2.5 py-1.5 rounded-lg text-left text-[11.5px] font-medium flex items-center justify-between gap-2 transition cursor-pointer ${
+                      selected
+                        ? 'bg-teal-600 text-white'
+                        : 'hover:bg-slate-100/90 dark:hover:bg-white/[0.06] text-slate-800 dark:text-zinc-200'
+                    }`}
+                  >
+                    <span className="truncate">
+                      {hh.householdName} ({(hh.members || []).length || 1} pax)
+                    </span>
+                    <span className="shrink-0 inline-flex items-center gap-1 text-[10px] opacity-85">
+                      {hh.needsPickup === 'yes' ? 'Needs Pickup' : hh.guestOrigin || ''}
+                      {selected && <Check className="w-3.5 h-3.5" />}
+                    </span>
+                  </button>
+                );
+              })}
+              {assignableHouseholds.length === 0 && (
+                <p className="py-3 text-center text-[11px] text-slate-500 dark:text-zinc-400">
+                  No guest families added yet
+                </p>
+              )}
+            </div>
+          </div>
+
+          <label className="block space-y-1">
+            <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">Driver / Desk Notes</span>
+            <textarea
+              rows={2}
+              value={vehNotes}
+              onChange={(e) => setVehNotes(e.target.value)}
+              placeholder="Placard text, luggage rack, VIP instructions..."
+              className={WEDDING_SLATE_TEXTAREA_CLASS}
+            />
+          </label>
+        </div>
+      ),
+    },
+  ];
+
+  // ── SalonPagedForm Blocks: Issue 72h Offline Crew Pass ──────────────────────
+  const issueCrewBlocks: SalonPagedFormBlock[] = [
+    {
+      id: 'crew-identity',
+      pageGroup: 0,
+      content: (
+        <div className="space-y-2.5">
+          <div className="space-y-1">
+            <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300 block">Desk Role</span>
+            <SalonSelect
+              aria-label="Crew Desk Role"
+              value={crewRole}
+              onChange={(e) => setCrewRole(e.target.value as any)}
+              className="w-full h-9 rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
+            >
+              <option value="airport_desk">Airport &amp; Station Runner Desk</option>
+              <option value="hotel_desk">Hotel Check-In &amp; Hamper Desk</option>
+              <option value="bts_uploader">Official BTS Content Creator</option>
+              <option value="family_helper">Family Helper</option>
+            </SalonSelect>
+          </div>
+          <label className="block space-y-1">
+            <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+              Person / Desk Label
+            </span>
+            <input
+              type="text"
+              required
+              value={crewLabel}
+              onChange={(e) => setCrewLabel(e.target.value)}
+              placeholder="e.g. Udaipur Airport Gate 2 — Ravi"
+              className={WEDDING_SLATE_INPUT_CLASS}
+            />
+          </label>
+          <div className="grid grid-cols-2 gap-2">
+            <label className="block space-y-1">
+              <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">4-Digit PIN</span>
+              <input
+                type="text"
+                required
+                maxLength={6}
+                value={crewPin}
+                onChange={(e) => setCrewPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                placeholder="1234"
+                className={`${WEDDING_SLATE_INPUT_CLASS} font-mono tabular-nums`}
+              />
+            </label>
+            <label className="block space-y-1">
+              <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                Phone (Optional)
+              </span>
+              <input
+                type="tel"
+                value={crewPhone}
+                onChange={(e) => setCrewPhone(e.target.value)}
+                placeholder="+91 98201 77777"
+                className={`${WEDDING_SLATE_INPUT_CLASS} tabular-nums`}
+              />
+            </label>
+          </div>
+        </div>
+      ),
+    },
+    ...(crewRole === 'hotel_desk' || crewRole === 'airport_desk'
+      ? [
+          {
+            id: 'crew-scope',
+            pageGroup: 1,
+            strictPageBreak: true,
+            content: (
+              <div className="space-y-2.5">
+                {crewRole === 'hotel_desk' ? (
+                  <div className="space-y-2">
+                    <div>
+                      <p className="text-xs font-semibold text-slate-900 dark:text-white">
+                        Restrict Hotel Scope (Optional)
+                      </p>
+                      <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                        Select specific hotel(s) this check-in desk manages. Leave none selected for all properties.
+                      </p>
+                    </div>
+                    <div className="space-y-1.5 max-h-48 overflow-y-auto scrollbar-none">
+                      {uniqueHotels.map((h) => {
+                        const on = crewAssignedHotels.includes(h);
+                        return (
+                          <button
+                            key={h}
+                            type="button"
+                            onClick={() =>
+                              setCrewAssignedHotels((prev) =>
+                                prev.includes(h) ? prev.filter((item) => item !== h) : [...prev, h]
+                              )
+                            }
+                            className={`w-full px-3 py-2 rounded-xl text-left text-xs font-medium flex items-center justify-between border transition cursor-pointer ${
+                              on
+                                ? 'bg-teal-600 text-white border-teal-600'
+                                : 'bg-white/80 dark:bg-white/[0.06] text-slate-800 dark:text-zinc-200 border-slate-200/80 dark:border-white/10'
+                            }`}
+                          >
+                            <span>{h}</span>
+                            {on && <Check className="w-3.5 h-3.5" />}
+                          </button>
+                        );
+                      })}
+                      {uniqueHotels.length === 0 && (
+                        <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                          No hotels configured yet — pass will apply to all check-ins.
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    <div>
+                      <p className="text-xs font-semibold text-slate-900 dark:text-white">
+                        Restrict Vehicle Scope (Optional)
+                      </p>
+                      <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                        Select specific vehicles this airport runner handles. Leave none selected for all pickups.
+                      </p>
+                    </div>
+                    <div className="space-y-1.5 max-h-48 overflow-y-auto scrollbar-none">
+                      {batches.map((b) => {
+                        const id = String(b._id);
+                        const on = crewAssignedBatchIds.includes(id);
+                        return (
+                          <button
+                            key={id}
+                            type="button"
+                            onClick={() =>
+                              setCrewAssignedBatchIds((prev) =>
+                                prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+                              )
+                            }
+                            className={`w-full px-3 py-2 rounded-xl text-left text-xs font-medium flex items-center justify-between border transition cursor-pointer ${
+                              on
+                                ? 'bg-teal-600 text-white border-teal-600'
+                                : 'bg-white/80 dark:bg-white/[0.06] text-slate-800 dark:text-zinc-200 border-slate-200/80 dark:border-white/10'
+                            }`}
+                          >
+                            <span className="truncate">{b.vehicleLabel || b.batchLabel}</span>
+                            {on && <Check className="w-3.5 h-3.5 shrink-0" />}
+                          </button>
+                        );
+                      })}
+                      {batches.length === 0 && (
+                        <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                          No vehicles scheduled yet — pass will cover all arrivals and departures.
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            ),
+          } as SalonPagedFormBlock,
+        ]
+      : []),
+  ];
+
+  // Filter Drawer Content
+  const filterDrawerContent = (
+    <div className="flex flex-col h-full">
+      <div className="px-3.5 pt-3.5 pb-2 flex items-center justify-between gap-2 shrink-0">
+        <span className="text-xs font-semibold text-slate-900 dark:text-white">Filters</span>
+        <div className="flex items-center gap-1.5">
+          {activeFilterCount > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setStatusFilter('all');
+                setVehicleTypeFilter('all');
+                setDriverFilter('all');
+                setCrewRoleFilter('all');
+              }}
+              className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 hover:underline cursor-pointer"
+            >
+              Reset
+            </button>
+          )}
+          {filterController.mode === 'docked' && (
+            <button
+              type="button"
+              aria-label="Hide filters"
+              data-tahoe-tooltip="Hide Filters"
+              onClick={filterController.toggleFilters}
+              className="w-6 h-6 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer"
+            >
+              <PanelLeftClose className="w-3.5 h-3.5 text-slate-600 dark:text-zinc-300" />
+            </button>
+          )}
+          {filterController.mode === 'mobile' && (
+            <button
+              type="button"
+              aria-label="Close filters"
+              onClick={filterController.closeOverlay}
+              className="w-6 h-6 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5 text-slate-600 dark:text-zinc-300" />
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="flex-1 overflow-y-auto px-3.5 pb-4 space-y-3 scrollbar-none">
+        {activeTab === 'crew' ? (
+          <SalonFilterDisclosureSection
+            title="Crew Role"
+            isOpen={crewRoleSectionOpen}
+            onToggle={() => setCrewRoleSectionOpen((v) => !v)}
+          >
+            <div className="space-y-1">
+              {[
+                { value: 'all', label: 'All Roles' },
+                { value: 'airport_desk', label: 'Airport Runner' },
+                { value: 'hotel_desk', label: 'Hotel Desk' },
+                { value: 'bts_uploader', label: 'BTS Uploader' },
+                { value: 'family_helper', label: 'Family Helper' },
+              ].map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => setCrewRoleFilter(opt.value)}
+                  className={`w-full px-2.5 py-1.5 rounded-lg text-left text-xs font-medium transition cursor-pointer ${
+                    crewRoleFilter === opt.value
+                      ? 'bg-teal-600 text-white'
+                      : 'text-slate-700 dark:text-zinc-300 hover:bg-slate-200/60 dark:hover:bg-white/[0.06]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </SalonFilterDisclosureSection>
+        ) : (
+          <>
+            <SalonFilterDisclosureSection
+              title="Dispatch Status"
+              isOpen={statusSectionOpen}
+              onToggle={() => setStatusSectionOpen((v) => !v)}
+            >
+              <div className="space-y-1">
+                {(
+                  [
+                    { value: 'all', label: 'All Statuses' },
+                    { value: 'scheduled', label: 'Scheduled' },
+                    { value: 'en_route', label: 'En Route' },
+                    { value: 'picked_up', label: 'Picked Up' },
+                    { value: 'dropped', label: 'Dropped Off' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setStatusFilter(opt.value)}
+                    className={`w-full px-2.5 py-1.5 rounded-lg text-left text-xs font-medium transition cursor-pointer ${
+                      statusFilter === opt.value
+                        ? 'bg-teal-600 text-white'
+                        : 'text-slate-700 dark:text-zinc-300 hover:bg-slate-200/60 dark:hover:bg-white/[0.06]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </SalonFilterDisclosureSection>
+
+            <SalonFilterDisclosureSection
+              title="Vehicle Type"
+              isOpen={vehicleSectionOpen}
+              onToggle={() => setVehicleSectionOpen((v) => !v)}
+            >
+              <div className="space-y-1">
+                {(
+                  [
+                    { value: 'all', label: 'All Vehicles' },
+                    { value: 'sedan', label: 'Sedan' },
+                    { value: 'suv', label: 'SUV / Innova' },
+                    { value: 'tempo_traveller', label: 'Tempo Traveller' },
+                    { value: 'bus', label: 'Bus' },
+                    { value: 'coach', label: 'Coach' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setVehicleTypeFilter(opt.value)}
+                    className={`w-full px-2.5 py-1.5 rounded-lg text-left text-xs font-medium transition cursor-pointer ${
+                      vehicleTypeFilter === opt.value
+                        ? 'bg-teal-600 text-white'
+                        : 'text-slate-700 dark:text-zinc-300 hover:bg-slate-200/60 dark:hover:bg-white/[0.06]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </SalonFilterDisclosureSection>
+
+            <SalonFilterDisclosureSection
+              title="Driver Assignment"
+              isOpen={driverSectionOpen}
+              onToggle={() => setDriverSectionOpen((v) => !v)}
+            >
+              <div className="space-y-1">
+                {(
+                  [
+                    { value: 'all', label: 'Any' },
+                    { value: 'assigned', label: 'Driver Assigned' },
+                    { value: 'unassigned', label: 'Needs Driver' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setDriverFilter(opt.value)}
+                    className={`w-full px-2.5 py-1.5 rounded-lg text-left text-xs font-medium transition cursor-pointer ${
+                      driverFilter === opt.value
+                        ? 'bg-teal-600 text-white'
+                        : 'text-slate-700 dark:text-zinc-300 hover:bg-slate-200/60 dark:hover:bg-white/[0.06]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </SalonFilterDisclosureSection>
+          </>
+        )}
+      </div>
+    </div>
+  );
+
+  const totalQueueCount = queues.readyToCluster.length + queues.flightDetailsPending.length;
+  const completedPct = batches.length > 0 ? Math.round((completedCount / batches.length) * 100) : 0;
+
+  return (
+    <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+      <SalonKpiStrip visible={showKpiWidgets} columns={4}>
+        <SalonKpiCard
+          label="Active Vehicles"
+          value={batches.length}
+          subtext={`${arrivalBatches.length} arrivals · ${departureBatches.length} departures`}
+          tone="teal"
+        />
+        <SalonKpiCard
+          label="Ready to Cluster"
+          value={queues.readyToCluster.length}
+          subtext="Confirmed flights needing a car"
+          tone="blue"
+        />
+        <SalonKpiCard
+          label="Flight Details Pending"
+          value={queues.flightDetailsPending.length}
+          subtext="Needs pickup · send WhatsApp nudge"
+          tone="amber"
+        />
+        <SalonKpiCard
+          label="Picked Up / Dropped"
+          value={`${completedCount} / ${batches.length}`}
+          subtext={`${completedPct}% live dispatch progress`}
+          tone="purple"
+          bottomVisual={
+            <MicroProportionalTrack
+              segments={[
+                { label: 'Completed', pct: completedPct, tone: 'teal' },
+                { label: 'Remaining', pct: Math.max(0, 100 - completedPct), tone: 'amber' },
+              ]}
+            />
+          }
+        />
+      </SalonKpiStrip>
+
+      <div className="relative flex-1 min-h-0 flex items-stretch overflow-hidden">
+        <SalonAdaptiveFilterDrawer
+          mode={filterController.mode}
+          isDockedOpen={filterController.isDockedOpen}
+          isOverlayOpen={filterController.isOverlayOpen}
+          onCloseOverlay={filterController.closeOverlay}
+          width={252}
+        >
+          {filterDrawerContent}
+        </SalonAdaptiveFilterDrawer>
+
+        <div className="flex-1 min-w-0 min-h-0 flex flex-col gap-3 overflow-hidden">
+          <SalonToolbarBar workspaceId="wedding-os-workspace">
+            <div className="flex items-center gap-2 min-w-0">
+              {!filterController.isInlineDocked && (
+                <SalonFiltersToggleButton
+                  activeCount={activeFilterCount}
+                  isOpen={filterController.mode !== 'docked' && filterController.isOverlayOpen}
+                  onClick={filterController.toggleFilters}
+                />
+              )}
+              <SalonSegmentedControl
+                layoutId="wedding-pickups-3tabs-v24"
+                ariaLabel="Pickups and vehicles tab"
+                equalWidth={false}
+                value={activeTab}
+                onChange={(v) => setActiveTab(v as 'arrivals' | 'departures' | 'crew')}
+                options={[
+                  { value: 'arrivals', label: `Arrivals (${arrivalBatches.length})` },
+                  { value: 'departures', label: `Departures (${departureBatches.length})` },
+                  { value: 'crew', label: `Ground Crew (${crewPasses.length})` },
+                ]}
+              />
+              {activeTab !== 'crew' && !isReadOnly && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={handleAutoCluster}
+                  className="h-8 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center gap-1.5 cursor-pointer shrink-0 disabled:opacity-50"
+                >
+                  <Wand2 className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                  <span className="hidden @[860px]:inline">Auto-Cluster</span>
+                </button>
+              )}
+              {activeTab !== 'crew' && totalQueueCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setShowQueuePanel((v) => !v)}
+                  className="h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center gap-1.5 cursor-pointer shrink-0 tabular-nums"
+                >
+                  <Plane className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                  <span>Queue ({totalQueueCount})</span>
+                  {showQueuePanel ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                </button>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <SalonToolbarSearch
+                value={search}
+                onChange={setSearch}
+                placeholder={
+                  activeTab === 'crew'
+                    ? 'Search crew name, role, phone'
+                    : 'Search vehicle, plate, driver, family'
+                }
+              />
+              {activeItems.length > pageSize && (
+                <SalonListPagination
+                  totalItems={activeItems.length}
+                  currentPage={paginated.safePage}
+                  pageSize={pageSize}
+                  onPageChange={setCurrentPage}
+                  compact
+                />
+              )}
+              <SalonToolbarOverflowMenu
+                items={[
+                  {
+                    id: 'export-pickup',
+                    label: 'Download Pickup Sheet (.xlsx)',
+                    icon: <Download className="w-3.5 h-3.5" />,
+                    onClick: () => handleDownloadExport('pickup'),
+                  },
+                  {
+                    id: 'export-caterer',
+                    label: 'Download Caterer Sheet (.xlsx)',
+                    icon: <Download className="w-3.5 h-3.5" />,
+                    onClick: () => handleDownloadExport('caterer'),
+                  },
+                ]}
+              />
+              {!isReadOnly && activeTab !== 'crew' && inspectorMode !== 'create_batch' && (
+                <SalonToolbarPrimaryButton
+                  label="Add Vehicle"
+                  icon={<Plus className="w-3.5 h-3.5" />}
+                  onClick={() => openCreateVehicle()}
+                />
+              )}
+              {!isReadOnly && activeTab === 'crew' && inspectorMode !== 'issue_crew' && (
+                <SalonToolbarPrimaryButton
+                  label="Issue Crew Pass"
+                  icon={<KeyRound className="w-3.5 h-3.5" />}
+                  onClick={() => {
+                    setSelectedBatchId(null);
+                    setInspectorMode('issue_crew');
+                  }}
+                />
+              )}
+            </div>
+          </SalonToolbarBar>
+
+          {notice && (
+            <div className="shrink-0 rounded-xl bg-amber-50/90 dark:bg-amber-950/40 border border-amber-200/80 dark:border-amber-500/25 px-3.5 py-2 text-xs font-medium text-amber-950 dark:text-amber-200 flex items-center justify-between gap-2">
+              <span>{notice}</span>
+              <button
+                type="button"
+                aria-label="Dismiss notice"
+                data-tahoe-tooltip="Dismiss"
+                onClick={() => setNotice(null)}
+                className="cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+
+          {lastIssuedPass && activeTab === 'crew' && (
+            <div className="shrink-0 rounded-2xl bg-white/95 dark:bg-[#14151a] border border-teal-500/30 p-3 text-xs flex flex-wrap items-center justify-between gap-2">
+              <p className="font-semibold text-slate-900 dark:text-white">
+                Issued Pass: {lastIssuedPass.label} (PIN:{' '}
+                <span className="font-mono text-teal-700 dark:text-teal-300 tabular-nums">
+                  {lastIssuedPass.pin}
+                </span>
+                )
+              </p>
+              <div className="flex items-center gap-2">
+                <a
+                  href={buildWeddingHref(host, wedding.subdomainSlug, `crew/${encodeURIComponent(lastIssuedPass.passToken)}`)}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-teal-700 dark:text-teal-300 underline font-semibold inline-flex items-center gap-1"
+                >
+                  <span>Open Crew PWA</span>
+                  <ExternalLink className="w-3 h-3" />
+                </a>
+                <button
+                  type="button"
+                  onClick={() => copyCrewUrl(lastIssuedPass.passToken)}
+                  className="h-7 px-2.5 rounded-lg bg-white dark:bg-white/10 border border-slate-200/80 dark:border-white/15 font-semibold text-slate-800 dark:text-white inline-flex items-center gap-1 cursor-pointer"
+                >
+                  {copiedUrl === lastIssuedPass.passToken ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                  <span>Copy Link</span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Two-Bucket Guest Queue Strip (`Ready to Cluster` vs `Flight Details Pending`) */}
+          {activeTab !== 'crew' && showQueuePanel && totalQueueCount > 0 && (
+            <section className="shrink-0 salon-tahoe-grid-card rounded-2xl p-3 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <SalonSegmentedControl
+                    layoutId="wedding-pickup-queue-buckets"
+                    ariaLabel="Pickup guest queue bucket"
+                    equalWidth={false}
+                    value={queueBucketTab}
+                    onChange={(v) => setQueueBucketTab(v as 'ready' | 'pending')}
+                    options={[
+                      { value: 'ready', label: `Ready to Cluster (${queues.readyToCluster.length})` },
+                      { value: 'pending', label: `Flight Details Pending (${queues.flightDetailsPending.length})` },
+                    ]}
+                  />
+                  {queuesLoading && (
+                    <span className="text-[11px] text-slate-400 dark:text-zinc-500">Syncing...</span>
+                  )}
+                </div>
+                {queueBucketTab === 'ready' && queues.readyToCluster.length > 0 && !isReadOnly && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={handleAutoCluster}
+                    className="h-7 px-2.5 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                  >
+                    <Wand2 className="w-3 h-3" />
+                    <span>Auto-Cluster All ({queues.readyToCluster.length})</span>
+                  </button>
+                )}
+              </div>
+
+              <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-none">
+                {queueBucketTab === 'ready' ? (
+                  queues.readyToCluster.length > 0 ? (
+                    queues.readyToCluster.map((item) => (
+                      <div
+                        key={item.householdId}
+                        className="w-[260px] shrink-0 rounded-xl bg-white/90 dark:bg-[#1a1c22] border border-slate-200/80 dark:border-white/10 p-2.5 flex flex-col justify-between gap-2"
+                      >
+                        <div className="space-y-0.5">
+                          <div className="flex items-center justify-between gap-1.5">
+                            <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                              {item.householdName}
+                            </p>
+                            <span className="text-[10.5px] font-semibold text-teal-700 dark:text-teal-300 tabular-nums shrink-0">
+                              {item.memberCount} pax
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-slate-600 dark:text-zinc-300 tabular-nums">
+                            {item.carrierCode ? `${item.carrierCode} · ` : ''}
+                            {formatDateTime(item.scheduledTime, venueTimezone)}
+                          </p>
+                          {item.terminalOrStation && (
+                            <p className="text-[10.5px] text-slate-500 dark:text-zinc-400 truncate">
+                              {item.terminalOrStation}
+                            </p>
+                          )}
+                        </div>
+                        {!isReadOnly && (
+                          <div className="flex items-center gap-1.5">
+                            {directionBatches.length > 0 ? (
+                              <SalonSelect
+                                aria-label={`Assign ${item.householdName} to vehicle`}
+                                value=""
+                                onChange={(e) => {
+                                  const bid = e.target.value;
+                                  if (!bid) return;
+                                  void handlePatchBatchQuick(
+                                    bid,
+                                    { addHouseholdIds: [item.householdId] },
+                                    `Assigned ${item.householdName} to vehicle.`
+                                  );
+                                }}
+                                className="flex-1 h-7 rounded-lg bg-white dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2 text-[11px] font-medium"
+                              >
+                                <option value="">Assign to vehicle...</option>
+                                {directionBatches.map((b) => (
+                                  <option key={String(b._id)} value={String(b._id)}>
+                                    {b.vehicleLabel || b.batchLabel}
+                                  </option>
+                                ))}
+                              </SalonSelect>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => openCreateVehicle([item.householdId])}
+                                className="flex-1 h-7 px-2 rounded-lg bg-teal-600/10 text-teal-700 dark:text-teal-300 text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer"
+                              >
+                                <Plus className="w-3 h-3" />
+                                <span>Create Vehicle</span>
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    ))
+                  ) : (
+                    <p className="text-xs text-slate-500 dark:text-zinc-400 py-2">
+                      No unclustered families with confirmed flight times right now.
+                    </p>
+                  )
+                ) : queues.flightDetailsPending.length > 0 ? (
+                  queues.flightDetailsPending.map((item) => (
+                    <div
+                      key={item.householdId}
+                      className="w-[260px] shrink-0 rounded-xl bg-amber-50/75 dark:bg-[#221d16] border border-amber-200/80 dark:border-amber-500/20 p-2.5 flex flex-col justify-between gap-2"
+                    >
+                      <div className="space-y-0.5">
+                        <div className="flex items-center justify-between gap-1.5">
+                          <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                            {item.householdName}
+                          </p>
+                          <span className="text-[10.5px] font-semibold text-amber-800 dark:text-amber-300 tabular-nums shrink-0">
+                            {item.memberCount} pax
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-amber-900/80 dark:text-amber-200/80 inline-flex items-center gap-1">
+                          <AlertCircle className="w-3 h-3 shrink-0" />
+                          <span>Needs pickup · flight/train time missing</span>
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => openWhatsAppFlightReminder(item)}
+                          className="flex-1 h-7 px-2.5 rounded-lg bg-[#25D366] hover:bg-[#1ebe5d] text-white text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer"
+                        >
+                          <MessageCircle className="w-3 h-3" />
+                          <span>WhatsApp Reminder</span>
+                        </button>
+                        {!isReadOnly && (
+                          <button
+                            type="button"
+                            onClick={() => openCreateVehicle([item.householdId])}
+                            aria-label={`Assign ${item.householdName} manually`}
+                            data-tahoe-tooltip="Assign to new vehicle"
+                            className="h-7 w-7 rounded-lg bg-white dark:bg-white/10 border border-slate-200/80 dark:border-white/15 inline-flex items-center justify-center text-slate-700 dark:text-zinc-200 cursor-pointer shrink-0"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))
+                ) : (
+                  <p className="text-xs text-slate-500 dark:text-zinc-400 py-2">
+                    Every family requesting pickup has shared their arrival or departure time.
+                  </p>
+                )}
+              </div>
+            </section>
+          )}
+
+          {/* Main Grid Area */}
+          <div ref={listContainerRef} className="flex-1 min-h-0 overflow-y-auto scrollbar-none pb-4">
+            {activeTab === 'crew' ? (
+              <div className="grid grid-cols-1 @[680px]:grid-cols-2 @[1060px]:grid-cols-3 gap-3">
+                {paginated.pagedItems.map((p: any) => {
+                  const hotelScope = Array.isArray(p.assignedHotelNames) ? p.assignedHotelNames : [];
+                  const batchScope = Array.isArray(p.assignedBatchIds) ? p.assignedBatchIds : [];
+                  return (
+                    <article
+                      key={String(p._id)}
+                      className="h-full salon-tahoe-grid-card rounded-2xl p-4 flex flex-col justify-between gap-3"
+                    >
+                      <div className="space-y-1.5">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <h4 className="text-sm font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
+                              {p.label}
+                            </h4>
+                            <p className="text-[11px] text-slate-500 dark:text-zinc-400 capitalize">
+                              {String(p.role || 'crew').replace(/_/g, ' ')}
+                              {p.phone ? ` · ${p.phone}` : ''}
+                            </p>
+                          </div>
+                          <span className="px-2 py-0.5 rounded-lg bg-teal-50 dark:bg-teal-950/40 text-teal-700 dark:text-teal-300 text-[10.5px] font-semibold shrink-0 tabular-nums">
+                            Exp{' '}
+                            {new Date(p.expiresAt).toLocaleDateString('en-IN', {
+                              day: 'numeric',
+                              month: 'short',
+                            })}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-600 dark:text-zinc-300 inline-flex items-center gap-1">
+                          <ShieldCheck className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+                          <span>
+                            {hotelScope.length > 0
+                              ? `Scoped Hotels: ${hotelScope.join(', ')}`
+                              : batchScope.length > 0
+                              ? `Scoped to ${batchScope.length} vehicle${batchScope.length === 1 ? '' : 's'}`
+                              : 'Full wedding desk scope'}
+                          </span>
+                        </p>
+                        {resetPinResult?.passId === String(p._id) && (
+                          <div className="px-2.5 py-1 rounded-lg bg-amber-100 dark:bg-amber-900/50 text-amber-900 dark:text-amber-100 text-[11px] font-mono font-bold tabular-nums inline-block">
+                            New PIN: {resetPinResult.pin}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="mt-auto pt-2.5 border-t border-slate-200/70 dark:border-white/[0.07] flex flex-wrap items-center gap-1.5">
+                        {!isReadOnly && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => handleResetCrewPin(String(p._id), p.label)}
+                            className="h-7 px-2.5 rounded-lg border border-slate-200/85 dark:border-white/10 bg-white dark:bg-white/[0.06] text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <KeyRound className="w-3 h-3" />
+                            <span>Reset PIN</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => copyCrewUrl(p.passToken)}
+                          className="h-7 px-2.5 rounded-lg border border-slate-200/85 dark:border-white/10 bg-white dark:bg-white/[0.06] text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          {copiedUrl === p.passToken ? <Check className="w-3 h-3 text-teal-600" /> : <Copy className="w-3 h-3" />}
+                          <span>Copy Link</span>
+                        </button>
+                        <a
+                          href={buildWeddingHref(host, wedding.subdomainSlug, `crew/${encodeURIComponent(p.passToken)}`)}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="ml-auto h-7 px-2.5 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-[11px] font-semibold inline-flex items-center gap-1"
+                        >
+                          <span>Open</span>
+                          <ExternalLink className="w-3 h-3" />
+                        </a>
+                      </div>
+                    </article>
+                  );
+                })}
+                {paginated.pagedItems.length === 0 && (
+                  <div className="col-span-full py-12 text-center text-xs text-slate-500 dark:text-zinc-400 salon-tahoe-grid-card rounded-2xl">
+                    No ground crew passes match the current filters — click Issue Crew Pass to generate a 72h runner link.
+                  </div>
+                )}
+              </div>
+            ) : directionBatches.length === 0 ? (
+              /* Calm Zero-State Onboarding Card */
+              <div className="salon-tahoe-grid-card rounded-2xl p-8 max-w-xl mx-auto my-6 text-center space-y-4">
+                <div className="w-12 h-12 rounded-2xl bg-teal-50 dark:bg-teal-950/50 border border-teal-500/20 mx-auto flex items-center justify-center text-teal-700 dark:text-teal-300">
+                  <Car className="w-6 h-6" />
+                </div>
+                <div className="space-y-1">
+                  <h3 className="text-base font-semibold text-slate-900 dark:text-white">
+                    No {activeTab === 'departures' ? 'departure' : 'arrival'} vehicles dispatched yet
+                  </h3>
+                  <p className="text-xs text-slate-600 dark:text-zinc-300 max-w-md mx-auto">
+                    Add your hired cars, tempo travellers, and drivers manually, or auto-cluster families who already submitted flight and train timings.
+                  </p>
+                </div>
+                {!isReadOnly && (
+                  <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => openCreateVehicle()}
+                      className="h-9 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Plus className="w-4 h-4" />
+                      <span>Add Vehicle &amp; Driver</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={handleAutoCluster}
+                      className="h-9 px-4 rounded-xl bg-white dark:bg-white/[0.08] border border-slate-200/85 dark:border-white/15 text-xs font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    >
+                      <Wand2 className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                      <span>Auto-Cluster Flights</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 @[720px]:grid-cols-2 @[1120px]:grid-cols-3 gap-3">
+                {paginated.pagedItems.map((b: any) => {
+                  const statusKey = (b.status || 'scheduled') as BatchStatus;
+                  const meta = STATUS_META[statusKey] || STATUS_META.scheduled;
+                  const stops = Array.isArray(b.memberStops) ? b.memberStops : [];
+                  const hasDriver =
+                    Boolean(b.driverName) &&
+                    String(b.driverName).toLowerCase() !== 'unassigned driver' &&
+                    String(b.driverName).toLowerCase() !== 'unassigned';
+                  const isSelected = String(selectedBatchId) === String(b._id) && isInspectorOpen;
+
+                  return (
+                    <article
+                      key={String(b._id)}
+                      onClick={() => openViewVehicle(b)}
+                      className={`h-full salon-tahoe-grid-card rounded-2xl p-4 flex flex-col justify-between gap-3 cursor-pointer transition ${
+                        isSelected ? 'ring-2 ring-teal-600 dark:ring-teal-400' : ''
+                      }`}
+                    >
+                      <div className="space-y-2">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <h4 className="text-sm font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
+                              {b.vehicleLabel || b.batchLabel}
+                            </h4>
+                            <p className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
+                              {formatVehicleType(b.vehicleType)}
+                              {b.vehiclePlate ? ` · ${b.vehiclePlate}` : ''}
+                              {b.capacity ? ` · ${stops.length}/${b.capacity} seats` : ''}
+                            </p>
+                          </div>
+                          <span className={`px-2 py-0.5 rounded-lg text-[10.5px] font-semibold shrink-0 ${meta.badgeClass}`}>
+                            {meta.label}
+                          </span>
+                        </div>
+
+                        <p className="text-[11.5px] text-slate-600 dark:text-zinc-300 inline-flex items-center gap-1.5 tabular-nums">
+                          <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                          <span>
+                            {formatDateTime(b.windowStart, venueTimezone)} · {b.pickupGate || 'Main Arrival Gate'}
+                          </span>
+                        </p>
+
+                        <div className="text-xs text-slate-700 dark:text-zinc-200">
+                          Driver:{' '}
+                          <span className={hasDriver ? 'font-semibold' : 'text-amber-700 dark:text-amber-300 font-medium'}>
+                            {hasDriver ? b.driverName : 'Not assigned yet'}
+                          </span>
+                          {b.driverPhoneE164 ? (
+                            <span className="text-slate-500 dark:text-zinc-400 tabular-nums"> · {b.driverPhoneE164}</span>
+                          ) : null}
+                        </div>
+
+                        <p className="text-[11px] text-slate-500 dark:text-zinc-400 inline-flex items-start gap-1.5">
+                          <Users className="w-3.5 h-3.5 mt-0.5 shrink-0 opacity-75" />
+                          <span className="whitespace-normal break-words max-h-14 overflow-y-auto scrollbar-none">
+                            {stops.length > 0
+                              ? stops.map((s: any) => s.householdName || s.memberName).join(', ')
+                              : 'No guest families assigned yet'}
+                          </span>
+                        </p>
+                      </div>
+
+                      <div className="mt-auto pt-2.5 border-t border-slate-200/70 dark:border-white/[0.07] flex items-center justify-between gap-2">
+                        <span className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
+                          {stops.length} stop{stops.length === 1 ? '' : 's'}
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          {b.driverPhoneE164 && (
+                            <a
+                              href={`tel:${b.driverPhoneE164}`}
+                              onClick={(e) => e.stopPropagation()}
+                              aria-label={`Call driver ${b.driverName || ''}`}
+                              data-tahoe-tooltip="Call Driver"
+                              className="h-7 w-7 rounded-lg border border-slate-200/80 dark:border-white/10 bg-white dark:bg-white/[0.06] inline-flex items-center justify-center text-teal-700 dark:text-teal-300"
+                            >
+                              <Phone className="w-3.5 h-3.5" />
+                            </a>
+                          )}
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openViewVehicle(b);
+                            }}
+                            aria-label={`Inspect ${b.vehicleLabel || b.batchLabel}`}
+                            data-tahoe-tooltip="Inspect Vehicle & Dispatch"
+                            className="h-7 px-2.5 rounded-lg border border-slate-200/80 dark:border-white/10 bg-white dark:bg-white/[0.06] text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <ListChecks className="w-3 h-3" />
+                            <span>Inspect</span>
+                          </button>
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })}
+                {paginated.pagedItems.length === 0 && (
+                  <div className="col-span-full py-10 text-center text-xs text-slate-500 dark:text-zinc-400 salon-tahoe-grid-card rounded-2xl">
+                    No vehicles match the active search or filters.
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Right Split Inspector (`surface="slate"`) */}
+        <SalonSplitInspector
+          isOpen={isInspectorOpen}
+          panelKey={
+            inspectorMode === 'view_batch'
+              ? `view-batch-${selectedBatch?._id}`
+              : inspectorMode === 'edit_batch'
+              ? `edit-batch-${selectedBatch?._id}`
+              : inspectorMode === 'create_batch'
+              ? 'create-batch'
+              : 'issue-crew'
+          }
+          onClose={() => {
+            setInspectorMode(null);
+            setConfirmDeleteOpen(false);
+          }}
+          surface="slate"
+          size="standard"
+          workspaceId="wedding-os-workspace"
+          ariaLabel={
+            inspectorMode === 'view_batch'
+              ? 'Vehicle and dispatch details'
+              : inspectorMode === 'edit_batch'
+              ? 'Edit vehicle and driver'
+              : inspectorMode === 'create_batch'
+              ? 'Add vehicle and driver'
+              : 'Issue 72-hour crew pass'
+          }
+        >
+          {inspectorMode === 'view_batch' && selectedBatch ? (
+            <div className="flex flex-col flex-1 min-h-0">
+              <div className="px-4 pt-4 pb-2 flex items-start justify-between gap-2 shrink-0">
+                <div className="min-w-0">
+                  <h3 className="text-sm font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
+                    {selectedBatch.vehicleLabel || selectedBatch.batchLabel}
+                  </h3>
+                  <p className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
+                    {formatVehicleType(selectedBatch.vehicleType)}
+                    {selectedBatch.vehiclePlate ? ` · ${selectedBatch.vehiclePlate}` : ''}
+                    {selectedBatch.capacity ? ` · ${selectedBatch.capacity} seats` : ''}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Close vehicle inspector"
+                  data-tahoe-tooltip="Close"
+                  onClick={() => setInspectorMode(null)}
+                  className="w-7 h-7 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer shrink-0"
+                >
+                  <X className="w-4 h-4 text-slate-600 dark:text-zinc-300" />
+                </button>
+              </div>
+
+              <div className="flex-1 overflow-y-auto px-4 py-2 space-y-3 scrollbar-none">
+                {/* Live Dispatch Status Switcher */}
+                <div className="rounded-xl bg-white/85 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10 p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                      Live Dispatch Status
+                    </span>
+                    <span className="text-[11px] text-slate-500 dark:text-zinc-400 capitalize">
+                      {selectedBatch.direction || 'arrival'}
+                    </span>
+                  </div>
+                  <SalonSelect
+                    aria-label="Live dispatch status"
+                    disabled={isReadOnly || busy}
+                    value={String(selectedBatch.status || 'scheduled')}
+                    onChange={(e) =>
+                      void handlePatchBatchQuick(
+                        String(selectedBatch._id),
+                        { status: e.target.value },
+                        `Vehicle status updated to ${e.target.value.replace(/_/g, ' ')}.`
+                      )
+                    }
+                    className="w-full h-9 rounded-xl bg-white dark:bg-white/[0.08] border border-slate-200/80 dark:border-white/15 px-2.5 text-xs font-semibold"
+                  >
+                    <option value="scheduled">Scheduled</option>
+                    <option value="en_route">En Route</option>
+                    <option value="picked_up">Picked Up</option>
+                    <option value="dropped">Dropped Off</option>
+                  </SalonSelect>
+                </div>
+
+                {/* Driver & Schedule Card */}
+                <div className="rounded-xl bg-white/85 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10 p-3 space-y-1.5 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
+                      Driver &amp; Pickup Point
+                    </span>
+                    {selectedBatch.driverPhoneE164 && (
+                      <a
+                        href={`tel:${selectedBatch.driverPhoneE164}`}
+                        className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 inline-flex items-center gap-1 hover:underline"
+                      >
+                        <Phone className="w-3 h-3" />
+                        <span>Call Driver</span>
+                      </a>
+                    )}
+                  </div>
+                  <p className="font-semibold text-slate-900 dark:text-white">
+                    {selectedBatch.driverName && String(selectedBatch.driverName).toLowerCase() !== 'unassigned driver'
+                      ? selectedBatch.driverName
+                      : 'Driver not assigned yet'}
+                    {selectedBatch.driverPhoneE164 ? ` · ${selectedBatch.driverPhoneE164}` : ''}
+                  </p>
+                  <p className="text-[11px] text-slate-600 dark:text-zinc-300 tabular-nums">
+                    {formatDateTime(selectedBatch.windowStart, venueTimezone)} ·{' '}
+                    {selectedBatch.pickupGate || 'Main Arrival Gate'}
+                  </p>
+                  {selectedBatch.notes && (
+                    <p className="text-[11px] text-slate-500 dark:text-zinc-400 pt-1 border-t border-slate-200/60 dark:border-white/[0.08]">
+                      {selectedBatch.notes}
+                    </p>
+                  )}
+                </div>
+
+                {/* Assigned Guest Stops + 1-Tap WhatsApp Driver Share */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                      Assigned Families ({(selectedBatch.memberStops || []).length})
+                    </span>
+                  </div>
+                  {(selectedBatch.memberStops || []).length > 0 ? (
+                    <div className="space-y-1.5">
+                      {(selectedBatch.memberStops || []).map((stop: any, idx: number) => (
+                        <div
+                          key={`${stop.householdId || idx}-${idx}`}
+                          className="rounded-xl bg-white/85 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10 p-2.5 flex items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0">
+                            <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                              {stop.householdName || stop.memberName}
+                            </p>
+                            <p className="text-[10.5px] text-slate-500 dark:text-zinc-400 tabular-nums">
+                              {stop.carrierCode ? `${stop.carrierCode} · ` : ''}
+                              {stop.scheduledArrival ? formatDateTime(stop.scheduledArrival, venueTimezone) : 'Assigned stop'}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => openWhatsAppDriverCard(selectedBatch, stop)}
+                              aria-label={`Send driver details to ${stop.householdName || stop.memberName}`}
+                              data-tahoe-tooltip="Send Driver & Cab Details on WhatsApp"
+                              className="h-7 px-2 rounded-lg bg-[#25D366] hover:bg-[#1ebe5d] text-white text-[10.5px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <MessageCircle className="w-3 h-3" />
+                              <span>Share</span>
+                            </button>
+                            {!isReadOnly && stop.householdId && (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() =>
+                                  void handlePatchBatchQuick(
+                                    String(selectedBatch._id),
+                                    { removeHouseholdIds: [String(stop.householdId)] },
+                                    `Removed ${stop.householdName || 'family'} from vehicle.`
+                                  )
+                                }
+                                aria-label={`Remove ${stop.householdName || 'family'}`}
+                                data-tahoe-tooltip="Remove from vehicle"
+                                className="h-7 w-7 rounded-lg bg-white dark:bg-white/[0.08] border border-slate-200/80 dark:border-white/10 text-slate-600 dark:text-zinc-300 hover:text-red-600 inline-flex items-center justify-center cursor-pointer"
+                              >
+                                <UserMinus className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-xs text-slate-500 dark:text-zinc-400 rounded-xl bg-white/60 dark:bg-white/[0.04] p-3 text-center">
+                      No guest families assigned to this vehicle yet.
+                    </p>
+                  )}
+
+                  {!isReadOnly && (
+                    <div className="flex items-center gap-1.5 pt-1">
+                      <SalonSelect
+                        aria-label="Add family to vehicle"
+                        value={quickAssignHhId}
+                        onChange={(e) => setQuickAssignHhId(e.target.value)}
+                        className="flex-1 h-8 rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
+                      >
+                        <option value="">Add a family to this vehicle...</option>
+                        {assignableHouseholds
+                          .filter(
+                            (h) =>
+                              !(selectedBatch.memberStops || []).some(
+                                (s: any) => String(s.householdId) === String(h._id)
+                              )
+                          )
+                          .map((h) => (
+                            <option key={String(h._id)} value={String(h._id)}>
+                              {h.householdName} ({(h.members || []).length || 1} pax)
+                            </option>
+                          ))}
+                      </SalonSelect>
+                      <button
+                        type="button"
+                        disabled={!quickAssignHhId || busy}
+                        onClick={() => {
+                          if (!quickAssignHhId) return;
+                          const hhId = quickAssignHhId;
+                          setQuickAssignHhId('');
+                          void handlePatchBatchQuick(
+                            String(selectedBatch._id),
+                            { addHouseholdIds: [hhId] },
+                            'Added family to vehicle.'
+                          );
+                        }}
+                        className="h-8 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-45 shrink-0"
+                      >
+                        Add
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {!isReadOnly && (
+                <div className="px-4 py-3 flex items-center justify-between gap-2 shrink-0">
+                  <button
+                    ref={deleteAnchorRef}
+                    type="button"
+                    onClick={() => setConfirmDeleteOpen(true)}
+                    className="h-9 px-3 rounded-xl bg-white/80 dark:bg-white/[0.08] border border-red-200/80 dark:border-red-500/25 text-xs font-semibold text-red-600 dark:text-red-400 inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Delete</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openEditVehicle(selectedBatch)}
+                    className="h-9 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                    <span>Edit Vehicle</span>
+                  </button>
+                  <TahoeConfirmPopover
+                    open={confirmDeleteOpen}
+                    anchorEl={deleteAnchorRef.current}
+                    title="Delete vehicle dispatch?"
+                    description={`Remove "${selectedBatch.vehicleLabel || selectedBatch.batchLabel}"? Assigned guest families will return to the pickup queue.`}
+                    confirmLabel="Delete Vehicle"
+                    tone="danger"
+                    isBusy={busy}
+                    onCancel={() => setConfirmDeleteOpen(false)}
+                    onConfirm={() => void handleDeleteVehicle()}
+                  />
+                </div>
+              )}
+            </div>
+          ) : inspectorMode === 'create_batch' || inspectorMode === 'edit_batch' ? (
+            <div className="flex flex-col flex-1 min-h-0">
+              <div className="px-4 pt-4 pb-2 flex items-start justify-between gap-2 shrink-0">
+                <div>
+                  <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                    {inspectorMode === 'create_batch' ? 'Add Vehicle & Driver' : 'Edit Vehicle & Driver'}
+                  </h3>
+                  <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                    Syncs live to Guest My Stay and Airport Runner PWA
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Close vehicle form"
+                  data-tahoe-tooltip="Close"
+                  onClick={() =>
+                    setInspectorMode(inspectorMode === 'edit_batch' && selectedBatch ? 'view_batch' : null)
+                  }
+                  className="w-7 h-7 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer"
+                >
+                  <X className="w-4 h-4 text-slate-600 dark:text-zinc-300" />
+                </button>
+              </div>
+              <SalonPagedForm
+                resetKey={`veh-form-${inspectorMode}-${selectedBatch?._id || 'new'}`}
+                blocks={vehicleFormBlocks}
+                onSubmit={handleSaveVehicle}
+                onCancel={() =>
+                  setInspectorMode(inspectorMode === 'edit_batch' && selectedBatch ? 'view_batch' : null)
+                }
+                cancelLabel="Cancel"
+                submitLabel={inspectorMode === 'create_batch' ? 'Add Vehicle' : 'Save Changes'}
+                submittingLabel="Saving..."
+                isSubmitting={busy}
+                submitDisabled={!vehLabel.trim()}
+                bodyClassName="px-4 py-2"
+                footerClassName="!bg-transparent !border-t-0 px-4 py-3"
+              />
+            </div>
+          ) : (
+            <div className="flex flex-col flex-1 min-h-0">
+              <div className="px-4 pt-4 pb-2 flex items-start justify-between gap-2 shrink-0">
+                <div>
+                  <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                    Issue 72h Offline Crew Pass
+                  </h3>
+                  <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                    PIN-locked runner link with role &amp; hotel/vehicle scoping
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Close crew pass drawer"
+                  data-tahoe-tooltip="Close"
+                  onClick={() => setInspectorMode(null)}
+                  className="w-7 h-7 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer"
+                >
+                  <X className="w-4 h-4 text-slate-600 dark:text-zinc-300" />
+                </button>
+              </div>
+              <SalonPagedForm
+                resetKey={`issue-crew-${crewRole}`}
+                blocks={issueCrewBlocks}
+                onSubmit={handleCreateCrewPass}
+                onCancel={() => setInspectorMode(null)}
+                cancelLabel="Cancel"
+                submitLabel="Issue 72h Pass"
+                submittingLabel="Issuing..."
+                isSubmitting={busy}
+                submitDisabled={!crewLabel.trim()}
+                bodyClassName="px-4 py-2"
+                footerClassName="!bg-transparent !border-t-0 px-4 py-3"
+              />
+            </div>
+          )}
+        </SalonSplitInspector>
+      </div>
+    </div>
+  );
+}

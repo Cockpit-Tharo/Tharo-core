@@ -1,6 +1,7 @@
 import { Types } from 'mongoose';
+import ExcelJS from 'exceljs';
 import { parse } from 'csv-parse/sync';
-import getRoomModel, { IWeddingRoom, RoomPreferredSide, RoomUnitType } from '../models/Room';
+import getRoomModel, { IWeddingRoom, RoomPreferredSide, RoomUnitType, RoomVisibility } from '../models/Room';
 import getHouseholdModel from '../models/Household';
 import getWeddingModelDef from '../models/Wedding';
 import { emitWeddingDomainEvent } from '../adapters/events/WeddingEventBus';
@@ -217,6 +218,104 @@ export async function importRoomsFromCsv(input: {
 }
 
 /**
+ * Imports mixed hotel rooms cleanly from an uploaded `.xlsx` or `.csv` file buffer.
+ */
+export async function importRoomsFromFileBuffer(input: {
+  agencyId: string;
+  weddingId: string;
+  fileBuffer: Buffer;
+  fileName: string;
+  defaultHotelName?: string;
+}) {
+  const lower = String(input.fileName || '').toLowerCase();
+  let rows: Record<string, string>[] = [];
+  if (lower.endsWith('.xlsx') || lower.endsWith('.xls')) {
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(input.fileBuffer as any);
+    const sheet = wb.worksheets[0];
+    if (sheet) {
+      const headers: string[] = [];
+      sheet.eachRow((row, rowNum) => {
+        const vals = row.values as any[];
+        if (rowNum === 1) {
+          for (let i = 1; i < vals.length; i++) {
+            headers[i] = String(vals[i] ?? '').trim();
+          }
+        } else {
+          const obj: Record<string, string> = {};
+          for (let i = 1; i < headers.length; i++) {
+            if (headers[i]) obj[headers[i]] = String(vals[i] ?? '').trim();
+          }
+          if (Object.values(obj).some((v) => v !== '')) rows.push(obj);
+        }
+      });
+    }
+  } else {
+    const text = input.fileBuffer.toString('utf8').replace(/^\uFEFF/, '');
+    return importRoomsFromCsv({
+      agencyId: input.agencyId,
+      weddingId: input.weddingId,
+      csvText: text,
+      defaultHotelName: input.defaultHotelName,
+    });
+  }
+
+  const blocks: BulkRoomBlockSpec[] = [];
+  for (const row of rows.slice(0, 400)) {
+    const pick = (...keys: string[]) => {
+      for (const k of keys) {
+        const hit = Object.keys(row).find(
+          (rk) => rk.toLowerCase().replace(/[^a-z0-9]/g, '') === k.toLowerCase().replace(/[^a-z0-9]/g, '')
+        );
+        if (hit && row[hit]) return String(row[hit]).trim();
+      }
+      return '';
+    };
+    const roomNumber = pick('roomNumber', 'room', 'unit', 'roomNo', 'number');
+    if (!roomNumber) continue;
+    blocks.push({
+      hotelName: pick('hotelName', 'hotel', 'property') || input.defaultHotelName || 'Main Resort',
+      wing: pick('wing', 'block', 'zone') || 'Main Wing',
+      floor: pick('floor', 'level') || '1',
+      unitType: (pick('unitType', 'kind') || 'room').toLowerCase() as RoomUnitType,
+      roomListText: roomNumber,
+      roomType: (pick('roomType', 'category') || 'deluxe').toLowerCase() as 'standard' | 'deluxe' | 'suite',
+      capacity: Number(pick('capacity', 'pax')) || 2,
+      preferredSide: (pick('preferredSide', 'side') || 'any').toLowerCase() as RoomPreferredSide,
+      elderFriendly: ['1', 'true', 'yes', 'y'].includes(pick('elderFriendly', 'elder', 'accessible').toLowerCase()),
+      earlyArrivalReserved: ['1', 'true', 'yes', 'y'].includes(
+        pick('earlyArrivalReserved', 'earlyArrival').toLowerCase()
+      ),
+    });
+  }
+
+  const out = await bulkGenerateHotelRooms({
+    agencyId: input.agencyId,
+    weddingId: input.weddingId,
+    blocks,
+  });
+  return { parsedRows: rows.length, createdCount: out.createdCount };
+}
+
+/**
+ * Single source of truth for whether a Household belongs in the Rooms "Needs Room" queue
+ * and is eligible for deterministic Auto-Suggest Rooms.
+ * - Explicitly `needsRoom === 'yes'` -> ELIGIBLE
+ * - Explicitly `needsRoom === 'own_stay' | 'not_needed'` -> EXCLUDED
+ * - Legacy/unknown (`'unknown'` or unset) -> eligible ONLY when `guestOrigin !== 'local'`
+ */
+export function doesHouseholdNeedRoom(hh: {
+  needsRoom?: string;
+  guestOrigin?: string;
+  rsvpStatus?: string;
+}): boolean {
+  if (hh.rsvpStatus === 'declined') return false;
+  if (hh.needsRoom === 'yes') return true;
+  if (hh.needsRoom === 'own_stay' || hh.needsRoom === 'not_needed') return false;
+  return hh.guestOrigin !== 'local';
+}
+
+/**
  * Deterministic Auto-Suggest Room Allotment Engine (Zero AI):
  * - Manual assignment by default: runs ONLY when planner explicitly triggers Auto-Assign.
  * - Strictly excludes Early-Arrival / Late-Checkout households and rooms so Early Arrival remains 100% manual.
@@ -270,8 +369,13 @@ export async function autoSuggestRoomAllotment(input: {
   };
 
   let skippedEarlyArrivalCount = 0;
+  let skippedNotNeedingRoomCount = 0;
   const unassignedHouseholds = households.filter((hh) => {
     if (hh.roomIds && hh.roomIds.length > 0) return false;
+    if (!doesHouseholdNeedRoom(hh as any)) {
+      skippedNotNeedingRoomCount += 1;
+      return false;
+    }
     if (isEarlyOrLateHousehold(hh)) {
       skippedEarlyArrivalCount += 1;
       return false;
@@ -391,6 +495,7 @@ export async function autoSuggestRoomAllotment(input: {
     assignedHouseholds: assignments.length,
     assignedCount: assignments.length,
     skippedEarlyArrivalCount,
+    skippedNotNeedingRoomCount,
     remainingAvailableRooms: pool.length,
     assignments,
   };
@@ -404,7 +509,10 @@ export async function assignOrUnassignRoom(input: {
   weddingId: string;
   roomId: string;
   assignedHouseholdId?: string | null;
-  visibility?: 'available' | 'draft_assigned' | 'published';
+  visibility?: RoomVisibility;
+  expectedVersion?: number;
+  keyHandedOver?: boolean;
+  hamperPlaced?: boolean;
   hotelName?: string;
   wing?: string;
   floor?: string | number;
@@ -431,6 +539,17 @@ export async function assignOrUnassignRoom(input: {
   if (!room) {
     const err: any = new Error('Room not found.');
     err.status = 404;
+    throw err;
+  }
+
+  if (
+    input.expectedVersion !== undefined &&
+    Number.isFinite(Number(input.expectedVersion)) &&
+    room.version !== Number(input.expectedVersion)
+  ) {
+    const err: any = new Error('Another planner just updated this room. Please refresh and try again.');
+    err.status = 409;
+    err.code = 'ROOM_VERSION_CONFLICT';
     throw err;
   }
 
@@ -500,6 +619,18 @@ export async function assignOrUnassignRoom(input: {
   if (input.hostPreferenceNote !== undefined) {
     room.hostPreferenceNote = String(input.hostPreferenceNote).trim().slice(0, 240);
   }
+  if (input.hamperPlaced !== undefined) {
+    room.hamperPlaced = Boolean(input.hamperPlaced);
+  }
+  if (input.keyHandedOver !== undefined) {
+    room.keyHandedOver = Boolean(input.keyHandedOver);
+    room.keyHandedOverAt = room.keyHandedOver ? new Date() : null;
+    if (room.keyHandedOver && room.assignedHouseholdId) {
+      room.visibility = 'checked_in';
+    } else if (!room.keyHandedOver && room.visibility === 'checked_in' && room.assignedHouseholdId) {
+      room.visibility = 'published';
+    }
+  }
 
   room.version += 1;
   await room.save();
@@ -531,12 +662,14 @@ export async function assignOrUnassignRoom(input: {
     );
   }
 
+  const sseAudience =
+    room.visibility === 'published' || room.visibility === 'checked_in' ? 'household' : 'host';
   await emitWeddingDomainEvent({
     agencyId: input.agencyId,
     weddingId: input.weddingId,
     eventName: 'room.updated',
-    audience: 'all',
-    householdId: nextHouseholdId || prevHouseholdId || undefined,
+    audience: sseAudience,
+    householdId: sseAudience === 'household' ? nextHouseholdId || prevHouseholdId || undefined : undefined,
     data: {
       roomId: String(room._id),
       roomNumber: room.roomNumber,

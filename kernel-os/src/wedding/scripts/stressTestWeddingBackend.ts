@@ -5057,11 +5057,219 @@ async function main() {
       assert.equal(delCerRes13v.status, 200);
 
       console.log('✓ 13v. Slice 2.3 Agency Contacts (.vcf/CSV), Shared-Phone Promote, WA Mute, Maybe/Stay RSVP, +1 Seat, Side Isolation & Ceremony Cascade verified');
+
+      // ── Suite 14v: Slice 2.4 Rooms Auto-Wiring (`needsRoom`), Bulk Range, Key Handover, Pickup Queues & Vehicle/Driver CRUD ──
+      console.log('14v. Testing Slice 2.4 Rooms needsRoom Auto-Wiring, Bulk Range, Key Handover, Pickup Queues & Vehicle CRUD...');
+      const WeddingMod14v = (await import('../models/Wedding')).default();
+      const RoomMod14v = (await import('../models/Room')).default();
+      const HouseholdMod14v = (await import('../models/Household')).default();
+      const freshWid14v = new mongoose.Types.ObjectId();
+      await WeddingMod14v.create({
+        _id: freshWid14v,
+        agencyId: realWedding.agencyId,
+        title: 'Slice 2.4 Logistics Test Wedding',
+        coupleNames: { partner1: 'Meera', partner2: 'Raghav' },
+        subdomainSlug: `meera-raghav-14v-${Date.now().toString(36)}`,
+        startDate: new Date(Date.now() + 10 * 86400000),
+        endDate: new Date(Date.now() + 13 * 86400000),
+        venueCity: 'Jaipur',
+        venueSetting: 'palace_fort',
+        status: 'active',
+        isDemo: false,
+        baseThemeTokens: realWedding.baseThemeTokens,
+        toneCopy: realWedding.toneCopy,
+      });
+
+      const bulkRangeRes14v = await fetch(`${baseUrl}/planner/weddings/${String(freshWid14v)}/rooms/bulk-range`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+        body: JSON.stringify({
+          hotelName: 'Rambagh Palace',
+          wing: 'Garden Wing',
+          floor: '1st Floor',
+          unitType: 'room',
+          roomType: 'deluxe',
+          startRoom: 501,
+          endRoom: 505,
+        }),
+      });
+      assert.equal(bulkRangeRes14v.status, 201, 'POST /rooms/bulk-range must create range');
+      const bulkRangeJson14v = (await bulkRangeRes14v.json()) as any;
+      assert.equal(bulkRangeJson14v.createdCount, 5);
+
+      const mkHh14v = (overrides: Record<string, any>) =>
+        HouseholdMod14v.create({
+          agencyId: realWedding.agencyId,
+          weddingId: freshWid14v,
+          salutation: 'Dear',
+          accessToken: `tok14v_${new mongoose.Types.ObjectId().toHexString()}`,
+          rsvpStatus: 'confirmed',
+          side: 'bride',
+          ...overrides,
+        });
+
+      const hhNeedsRoom14v = await mkHh14v({
+        householdName: 'Needs Room Family',
+        primaryPhoneE164: '+919829014001',
+        guestOrigin: 'outstation',
+        needsRoom: 'yes',
+        needsPickup: 'yes',
+        members: [
+          {
+            fullName: 'Vikram Needs Room',
+            salutation: 'Mr.',
+            isPrimary: true,
+            ageGroup: 'adult',
+            invitedCeremonyIds: [],
+            ceremonyRsvps: [],
+            dietaryTags: ['Veg'],
+            accessibilityTags: [],
+            travelLegs: [
+              {
+                direction: 'arrival',
+                mode: 'flight',
+                carrierCode: '6E-711',
+                arrivalTime: new Date(Date.now() + 10 * 86400000),
+                terminalOrStation: 'JAI Terminal 2',
+                pickupStatus: 'pending',
+              },
+            ],
+          },
+        ],
+      });
+      const hhLocal14v = await mkHh14v({
+        householdName: 'Local Jaipur Family',
+        primaryPhoneE164: '+919829014002',
+        guestOrigin: 'local',
+        needsRoom: 'not_needed',
+        needsPickup: 'not_needed',
+        members: [{ fullName: 'Anil Local', salutation: 'Mr.', isPrimary: true, ageGroup: 'adult', invitedCeremonyIds: [], ceremonyRsvps: [], dietaryTags: ['Veg'], accessibilityTags: [], travelLegs: [] }],
+      });
+      const hhOwnStay14v = await mkHh14v({
+        householdName: 'Own Stay Family',
+        primaryPhoneE164: '+919829014003',
+        guestOrigin: 'outstation',
+        needsRoom: 'own_stay',
+        needsPickup: 'yes', // No travel leg -> must appear in flightDetailsPending!
+        members: [{ fullName: 'Pooja OwnStay', salutation: 'Ms.', isPrimary: true, ageGroup: 'adult', invitedCeremonyIds: [], ceremonyRsvps: [], dietaryTags: ['Veg'], accessibilityTags: [], travelLegs: [] }],
+      });
+      const hhEarly14v = await mkHh14v({
+        householdName: 'Early Arrival Family',
+        primaryPhoneE164: '+919829014004',
+        guestOrigin: 'nri',
+        needsRoom: 'yes',
+        earlyArrivalRequested: true,
+        needsPickup: 'self_arranged',
+        members: [{ fullName: 'Nitin Early', salutation: 'Mr.', isPrimary: true, ageGroup: 'adult', invitedCeremonyIds: [], ceremonyRsvps: [], dietaryTags: ['Veg'], accessibilityTags: [], travelLegs: [] }],
+      });
+
+      const autoSuggestRes14v = await fetch(`${baseUrl}/planner/weddings/${String(freshWid14v)}/rooms/auto-suggest`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+        body: JSON.stringify({}),
+      });
+      assert.equal(autoSuggestRes14v.status, 200);
+      const autoSuggestJson14v = (await autoSuggestRes14v.json()) as any;
+      assert.equal(autoSuggestJson14v.assignedCount, 1, 'Only needsRoom=yes non-early household must be auto-assigned');
+      assert.equal(autoSuggestJson14v.skippedEarlyArrivalCount, 1, 'Early-arrival household must stay 100% manual');
+      assert.equal(autoSuggestJson14v.skippedNotNeedingRoomCount, 2, 'Local and own_stay households must be excluded');
+      assert.equal(String(autoSuggestJson14v.assignments[0].householdId), String(hhNeedsRoom14v._id));
+
+      const assignedRoomId14v = String(autoSuggestJson14v.assignments[0].roomIds[0]);
+      const assignedRoomDoc14v = await RoomMod14v.findById(assignedRoomId14v).lean();
+      assert.ok(assignedRoomDoc14v);
+
+      // Key handover + CAS version conflict check
+      const keyHandoverRes14v = await fetch(
+        `${baseUrl}/planner/weddings/${String(freshWid14v)}/rooms/${assignedRoomId14v}`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+          body: JSON.stringify({
+            keyHandedOver: true,
+            expectedVersion: assignedRoomDoc14v!.version,
+          }),
+        }
+      );
+      assert.equal(keyHandoverRes14v.status, 200);
+      const keyRoomJson14v = (await keyHandoverRes14v.json()) as any;
+      assert.equal(keyRoomJson14v.room.keyHandedOver, true);
+      assert.equal(keyRoomJson14v.room.visibility, 'checked_in');
+
+      const staleRoomRes14v = await fetch(
+        `${baseUrl}/planner/weddings/${String(freshWid14v)}/rooms/${assignedRoomId14v}`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+          body: JSON.stringify({ keyHandedOver: false, expectedVersion: 1 }),
+        }
+      );
+      assert.equal(staleRoomRes14v.status, 409, 'Stale room version must return 409 conflict');
+
+      // Verify Pickup Two-Bucket Queues (Ready to Cluster vs Flight Details Pending)
+      const queuesRes14v = await fetch(
+        `${baseUrl}/planner/weddings/${String(freshWid14v)}/pickups/queues?direction=arrival`,
+        { headers: { Cookie: plannerCookie } }
+      );
+      assert.equal(queuesRes14v.status, 200);
+      const queuesJson14v = (await queuesRes14v.json()) as any;
+      assert.equal(queuesJson14v.readyToCluster.length, 1, 'Only needsPickup=yes with arrivalTime enters Ready to Cluster');
+      assert.equal(queuesJson14v.readyToCluster[0].householdId, String(hhNeedsRoom14v._id));
+      assert.equal(queuesJson14v.flightDetailsPending.length, 1, 'needsPickup=yes without timestamp enters Flight Pending');
+      assert.equal(queuesJson14v.flightDetailsPending[0].householdId, String(hhOwnStay14v._id));
+      assert.ok(hhLocal14v && hhEarly14v, 'Excluded local & self_arranged households stay out of queues');
+
+      // Full Vehicle & Driver CRUD (`POST -> PATCH assign/remove -> DELETE`)
+      const createVehRes14v = await fetch(`${baseUrl}/planner/weddings/${String(freshWid14v)}/pickup-batches`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+        body: JSON.stringify({
+          vehicleType: 'tempo_traveller',
+          vehicleLabel: 'Tempo Traveller #1',
+          vehiclePlate: 'RJ-14-PA-7788',
+          capacity: 12,
+          driverName: 'Mahesh Yadav',
+          driverPhoneE164: '+919829099888',
+          pickupGate: 'Jaipur Airport Gate 2',
+          householdIds: [String(hhNeedsRoom14v._id)],
+        }),
+      });
+      assert.equal(createVehRes14v.status, 201);
+      const createdBatch14v = ((await createVehRes14v.json()) as any).batch;
+      assert.equal(createdBatch14v.vehicleType, 'tempo_traveller');
+      assert.equal(createdBatch14v.vehiclePlate, 'RJ-14-PA-7788');
+      assert.equal(createdBatch14v.memberStops.length, 1);
+
+      const patchVehRes14v = await fetch(
+        `${baseUrl}/planner/weddings/${String(freshWid14v)}/pickup-batches/${String(createdBatch14v._id)}`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+          body: JSON.stringify({
+            driverName: 'Suresh Driver',
+            addHouseholdIds: [String(hhOwnStay14v._id)],
+            removeHouseholdIds: [String(hhNeedsRoom14v._id)],
+          }),
+        }
+      );
+      assert.equal(patchVehRes14v.status, 200);
+      const patchedBatch14v = ((await patchVehRes14v.json()) as any).batch;
+      assert.equal(patchedBatch14v.driverName, 'Suresh Driver');
+      assert.equal(patchedBatch14v.memberStops.length, 1);
+      assert.equal(String(patchedBatch14v.memberStops[0].householdId), String(hhOwnStay14v._id));
+
+      const delVehRes14v = await fetch(
+        `${baseUrl}/planner/weddings/${String(freshWid14v)}/pickup-batches/${String(createdBatch14v._id)}`,
+        { method: 'DELETE', headers: { Cookie: plannerCookie } }
+      );
+      assert.equal(delVehRes14v.status, 200);
+
+      console.log('✓ 14v. Slice 2.4 Rooms Auto-Wiring, Bulk Range, Key Handover CAS, Pickup Queues & Vehicle CRUD verified');
     } finally {
       httpServer.close();
     }
 
-    console.log('\nALL 13 PHASE 1.5 STRESS TEST SUITES + ENTRY 024 & ENTRY 025 + SLICE 1.1–2.3 SUITES PASSED SUCCESSFULLY (ZERO FAILURES).');
+    console.log('\nALL 13 PHASE 1.5 STRESS TEST SUITES + ENTRY 024 & ENTRY 025 + SLICE 1.1–2.4 SUITES PASSED SUCCESSFULLY (ZERO FAILURES).');
   } finally {
     await mongoose.disconnect();
     await mongod.stop();

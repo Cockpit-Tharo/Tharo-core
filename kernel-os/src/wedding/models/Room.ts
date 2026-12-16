@@ -1,7 +1,7 @@
 import { Schema, Document, Types } from 'mongoose';
 import { getWeddingModel } from '../db/weddingConnection';
 
-export type RoomVisibility = 'available' | 'draft_assigned' | 'published' | 'checked_in';
+export type RoomVisibility = 'available' | 'draft_assigned' | 'published' | 'checked_in' | 'maintenance';
 export type RoomUnitType = 'room' | 'villa' | 'cottage' | 'suite' | 'tent';
 export type RoomPreferredSide = 'any' | 'bride' | 'groom' | 'vip';
 
@@ -25,6 +25,8 @@ export interface IWeddingRoom extends Document {
   earlyArrivalReserved?: boolean;
   lateCheckoutReserved?: boolean;
   visibility: RoomVisibility;
+  keyHandedOver: boolean;
+  keyHandedOverAt?: Date | null;
   hamperPlaced: boolean;
   hostPreferenceNote?: string;
   version: number;
@@ -58,9 +60,11 @@ const RoomSchema = new Schema<IWeddingRoom>(
     lateCheckoutReserved: { type: Boolean, default: false },
     visibility: {
       type: String,
-      enum: ['available', 'draft_assigned', 'published', 'checked_in'],
+      enum: ['available', 'draft_assigned', 'published', 'checked_in', 'maintenance'],
       default: 'available',
     },
+    keyHandedOver: { type: Boolean, default: false },
+    keyHandedOverAt: { type: Date, default: null },
     hamperPlaced: { type: Boolean, default: false },
     hostPreferenceNote: { type: String, trim: true },
     version: { type: Number, default: 1 },

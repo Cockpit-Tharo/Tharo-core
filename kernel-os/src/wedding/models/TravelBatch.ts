@@ -2,6 +2,7 @@ import { Schema, Document, Types } from 'mongoose';
 import { getWeddingModel } from '../db/weddingConnection';
 
 export type TravelBatchStatus = 'scheduled' | 'en_route' | 'picked_up' | 'dropped';
+export type TravelVehicleType = 'sedan' | 'suv' | 'tempo_traveller' | 'bus' | 'coach' | 'other';
 
 export interface ITravelBatchStop {
   householdId: Types.ObjectId;
@@ -22,11 +23,14 @@ export interface ITravelBatch extends Document {
   carrierCode?: string;
   windowStart: Date;
   windowEnd: Date;
+  vehicleType?: TravelVehicleType;
   vehicleLabel: string;
   vehiclePlate?: string;
+  capacity?: number;
   driverName: string;
   driverPhoneE164: string;
   pickupGate?: string;
+  notes?: string;
   assignedCrewPassId?: Types.ObjectId | null;
   memberStops: ITravelBatchStop[];
   status: TravelBatchStatus;
@@ -45,11 +49,18 @@ const TravelBatchSchema = new Schema<ITravelBatch>(
     carrierCode: { type: String, trim: true },
     windowStart: { type: Date, required: true },
     windowEnd: { type: Date, required: true },
+    vehicleType: {
+      type: String,
+      enum: ['sedan', 'suv', 'tempo_traveller', 'bus', 'coach', 'other'],
+      default: 'suv',
+    },
     vehicleLabel: { type: String, required: true, trim: true },
     vehiclePlate: { type: String, trim: true },
-    driverName: { type: String, required: true, trim: true },
-    driverPhoneE164: { type: String, required: true, trim: true },
+    capacity: { type: Number, default: 4, min: 1, max: 60 },
+    driverName: { type: String, default: 'Unassigned Driver', trim: true },
+    driverPhoneE164: { type: String, default: '', trim: true },
     pickupGate: { type: String, trim: true },
+    notes: { type: String, trim: true, maxlength: 300 },
     assignedCrewPassId: { type: Schema.Types.ObjectId, default: null },
     memberStops: [
       {

@@ -1,6 +1,6 @@
 import { Types } from 'mongoose';
 import getHouseholdModel from '../models/Household';
-import getTravelBatchModel from '../models/TravelBatch';
+import getTravelBatchModel, { TravelVehicleType } from '../models/TravelBatch';
 import getCrewPassModel, { CrewRole } from '../models/CrewPass';
 import getCrewSyncReceiptModel from '../models/CrewSyncReceipt';
 import getRoomModel from '../models/Room';
@@ -47,6 +47,8 @@ export async function autoClusterArrivalBatches(input: {
 
   const unbatched: UnbatchedLeg[] = [];
   for (const hh of households) {
+    // Respect explicit pickup opt-out (`self_arranged` / `not_needed`) and local guests without explicit legs
+    if (hh.needsPickup === 'self_arranged' || hh.needsPickup === 'not_needed') continue;
     for (const m of hh.members || []) {
       for (const leg of m.travelLegs || []) {
         const targetTime =
@@ -75,11 +77,15 @@ export async function autoClusterArrivalBatches(input: {
   const clusters: UnbatchedLeg[][] = [];
   for (const leg of unbatched) {
     const match = clusters.find((group) => {
-      if (group.length >= 4) return false; // 4 passengers max per Innova batch
+      if (group.length >= 4) return false; // 4 passengers max per SUV batch
       const first = group[0];
-      const sameCarrier = first.carrierCode === leg.carrierCode;
-      const withinWindow = Math.abs(leg.scheduledTime.getTime() - first.scheduledTime.getTime()) <= windowMs;
-      return first.mode === leg.mode && (sameCarrier || withinWindow);
+      const deltaMs = Math.abs(leg.scheduledTime.getTime() - first.scheduledTime.getTime());
+      const sameRealCarrier =
+        first.carrierCode !== 'GENERIC' &&
+        first.carrierCode === leg.carrierCode &&
+        deltaMs <= windowMs * 2;
+      const withinWindow = deltaMs <= windowMs;
+      return first.mode === leg.mode && (sameRealCarrier || withinWindow);
     });
 
     if (match) match.push(leg);
@@ -99,15 +105,19 @@ export async function autoClusterArrivalBatches(input: {
     const batch = await TravelBatch.create({
       agencyId: input.agencyId,
       weddingId: input.weddingId,
-      batchLabel: `${labelPrefix} #${idx + 1} (${group[0].carrierCode})`,
+      batchLabel: `${labelPrefix} #${idx + 1}${group[0].carrierCode !== 'GENERIC' ? ` (${group[0].carrierCode})` : ''}`,
       direction,
       mode: group[0].mode,
-      carrierCode: group[0].carrierCode,
+      carrierCode: group[0].carrierCode !== 'GENERIC' ? group[0].carrierCode : undefined,
       windowStart: start,
       windowEnd: end,
-      vehicleLabel: `Innova #${idx + 1}`,
-      driverName: input.defaultDriverName || 'Assigned Wedding Fleet',
-      driverPhoneE164: input.defaultDriverPhoneE164 || '+919820000101',
+      vehicleType: 'suv',
+      vehicleLabel: `SUV #${idx + 1}`,
+      capacity: 4,
+      driverName: input.defaultDriverName?.trim() || 'Unassigned Driver',
+      driverPhoneE164: input.defaultDriverPhoneE164
+        ? normalizeToE164(input.defaultDriverPhoneE164, 'IN') || ''
+        : '',
       pickupGate:
         group[0].terminalOrStation ||
         (direction === 'departure' ? 'Hotel Main Porch' : 'Main Arrival Gate'),
@@ -158,6 +168,380 @@ export async function autoClusterArrivalBatches(input: {
 }
 
 export const autoClusterTravelBatches = autoClusterArrivalBatches;
+
+/**
+ * Computes the two Slice 2.4 Pickup Queues (`readyToCluster` vs `flightDetailsPending`)
+ * strictly from `needsPickup === 'yes'` households (and legacy non-local households with travel legs).
+ */
+export async function getPickupQueuesForWedding(input: {
+  agencyId: string;
+  weddingId: string;
+  direction?: 'arrival' | 'departure';
+}) {
+  const direction: 'arrival' | 'departure' = input.direction === 'departure' ? 'departure' : 'arrival';
+  const households = await getHouseholdModel()
+    .find({
+      agencyId: input.agencyId,
+      weddingId: input.weddingId,
+      rsvpStatus: { $in: ['confirmed', 'partial', 'pending', 'maybe'] },
+    })
+    .select(
+      'householdName salutation primaryPhoneE164 side guestOrigin rsvpStatus needsPickup whatsappOptOut members'
+    )
+    .lean();
+
+  const readyToCluster: Array<{
+    householdId: string;
+    householdName: string;
+    primaryPhoneE164: string;
+    side: string;
+    guestOrigin: string;
+    memberId: string;
+    memberName: string;
+    travelLegId: string;
+    mode: string;
+    carrierCode?: string;
+    scheduledTime: string;
+    terminalOrStation?: string;
+    originCity?: string;
+  }> = [];
+
+  const flightDetailsPending: Array<{
+    householdId: string;
+    householdName: string;
+    primaryPhoneE164: string;
+    side: string;
+    guestOrigin: string;
+    memberCount: number;
+    rsvpStatus: string;
+    whatsappOptOut: boolean;
+  }> = [];
+
+  for (const hh of households) {
+    if (hh.needsPickup === 'self_arranged' || hh.needsPickup === 'not_needed') continue;
+    let hasAnyLegForDirection = false;
+    let hasUnbatchedTimestamp = false;
+    for (const m of hh.members || []) {
+      for (const leg of m.travelLegs || []) {
+        if (leg.direction !== direction) continue;
+        const targetTime =
+          direction === 'departure'
+            ? leg.departureTime || leg.arrivalTime
+            : leg.arrivalTime || leg.departureTime;
+        if (targetTime) {
+          hasAnyLegForDirection = true;
+          if (!leg.batchId) {
+            hasUnbatchedTimestamp = true;
+            readyToCluster.push({
+              householdId: String(hh._id),
+              householdName: hh.householdName,
+              primaryPhoneE164: hh.primaryPhoneE164,
+              side: hh.side,
+              guestOrigin: hh.guestOrigin || 'outstation',
+              memberId: String(m._id),
+              memberName: m.fullName,
+              travelLegId: String(leg._id),
+              mode: leg.mode || 'flight',
+              carrierCode: leg.carrierCode,
+              scheduledTime: new Date(targetTime).toISOString(),
+              terminalOrStation: leg.terminalOrStation,
+              originCity: leg.originCity,
+            });
+          }
+        }
+      }
+    }
+
+    if (hh.needsPickup === 'yes' && !hasAnyLegForDirection && !hasUnbatchedTimestamp) {
+      flightDetailsPending.push({
+        householdId: String(hh._id),
+        householdName: hh.householdName,
+        primaryPhoneE164: hh.primaryPhoneE164,
+        side: hh.side,
+        guestOrigin: hh.guestOrigin || 'outstation',
+        memberCount: (hh.members || []).length || 1,
+        rsvpStatus: hh.rsvpStatus,
+        whatsappOptOut: Boolean(hh.whatsappOptOut),
+      });
+    }
+  }
+
+  readyToCluster.sort((a, b) => new Date(a.scheduledTime).getTime() - new Date(b.scheduledTime).getTime());
+  return { direction, readyToCluster, flightDetailsPending };
+}
+
+/**
+ * Full Vehicle & Driver CRUD (`POST /pickups` or `/pickup-batches`).
+ */
+export async function createManualTravelBatch(input: {
+  agencyId: string;
+  weddingId: string;
+  batchLabel?: string;
+  direction?: 'arrival' | 'departure';
+  mode?: 'flight' | 'train' | 'road';
+  vehicleType?: TravelVehicleType;
+  vehicleLabel: string;
+  vehiclePlate?: string;
+  capacity?: number;
+  driverName?: string;
+  driverPhoneE164?: string;
+  pickupGate?: string;
+  notes?: string;
+  windowStart?: string | Date;
+  windowEnd?: string | Date;
+  householdIds?: string[];
+  actorName: string;
+}) {
+  const TravelBatch = getTravelBatchModel();
+  const Household = getHouseholdModel();
+  const direction: 'arrival' | 'departure' = input.direction === 'departure' ? 'departure' : 'arrival';
+  const mode: 'flight' | 'train' | 'road' =
+    input.mode === 'train' || input.mode === 'road' ? input.mode : 'flight';
+  const vehicleType: TravelVehicleType = [
+    'sedan',
+    'suv',
+    'tempo_traveller',
+    'bus',
+    'coach',
+    'other',
+  ].includes(String(input.vehicleType || ''))
+    ? (input.vehicleType as TravelVehicleType)
+    : 'suv';
+  const start = input.windowStart ? new Date(input.windowStart) : new Date();
+  const end = input.windowEnd ? new Date(input.windowEnd) : new Date(start.getTime() + 45 * 60 * 1000);
+  const driverPhoneClean = input.driverPhoneE164
+    ? normalizeToE164(String(input.driverPhoneE164), 'IN') || String(input.driverPhoneE164).trim()
+    : '';
+  const vehicleLabel = String(input.vehicleLabel || '').trim() || 'Wedding Cab';
+
+  const batch = await TravelBatch.create({
+    agencyId: input.agencyId,
+    weddingId: input.weddingId,
+    batchLabel: String(input.batchLabel || '').trim() || `${vehicleLabel} · ${direction === 'departure' ? 'Drop-Off' : 'Pickup'}`,
+    direction,
+    mode,
+    vehicleType,
+    vehicleLabel,
+    vehiclePlate: input.vehiclePlate ? String(input.vehiclePlate).trim().toUpperCase() : undefined,
+    capacity: Math.max(1, Math.min(60, Number(input.capacity || (vehicleType === 'tempo_traveller' ? 12 : vehicleType === 'bus' || vehicleType === 'coach' ? 32 : 4)))),
+    driverName: String(input.driverName || '').trim() || 'Unassigned Driver',
+    driverPhoneE164: driverPhoneClean,
+    pickupGate: String(input.pickupGate || '').trim() || (direction === 'departure' ? 'Hotel Main Porch' : 'Airport Arrival Gate'),
+    notes: input.notes ? String(input.notes).trim().slice(0, 300) : undefined,
+    windowStart: start,
+    windowEnd: end,
+    memberStops: [],
+    status: 'scheduled',
+  });
+
+  if (Array.isArray(input.householdIds) && input.householdIds.length > 0) {
+    await assignHouseholdsToTravelBatch({
+      agencyId: input.agencyId,
+      weddingId: input.weddingId,
+      batchId: String(batch._id),
+      addHouseholdIds: input.householdIds,
+      actorName: input.actorName,
+    });
+    const refreshed = await TravelBatch.findById(batch._id);
+    if (refreshed) return { batch: refreshed };
+  }
+
+  await emitWeddingDomainEvent({
+    agencyId: input.agencyId,
+    weddingId: input.weddingId,
+    eventName: 'pickup.updated',
+    audience: 'all',
+    data: { batchId: String(batch._id), action: 'created', direction },
+    activity: {
+      actorRole: 'planner',
+      actorName: input.actorName,
+      summary: `Added vehicle "${batch.vehicleLabel}" (${batch.driverName})`,
+      entityType: 'travel_batch',
+      entityId: String(batch._id),
+      hostVisible: true,
+    },
+  });
+
+  return { batch };
+}
+
+/**
+ * Updates vehicle/driver metadata and/or assigns/removes households cleanly on a TravelBatch.
+ */
+export async function assignHouseholdsToTravelBatch(input: {
+  agencyId: string;
+  weddingId: string;
+  batchId: string;
+  batchLabel?: string;
+  vehicleType?: TravelVehicleType;
+  vehicleLabel?: string;
+  vehiclePlate?: string;
+  capacity?: number;
+  driverName?: string;
+  driverPhoneE164?: string;
+  pickupGate?: string;
+  notes?: string;
+  windowStart?: string | Date;
+  windowEnd?: string | Date;
+  status?: 'scheduled' | 'en_route' | 'picked_up' | 'dropped';
+  addHouseholdIds?: string[];
+  removeHouseholdIds?: string[];
+  actorName: string;
+}) {
+  const TravelBatch = getTravelBatchModel();
+  const Household = getHouseholdModel();
+  const batch = await TravelBatch.findOne({
+    _id: input.batchId,
+    agencyId: input.agencyId,
+    weddingId: input.weddingId,
+  });
+  if (!batch) {
+    const err: any = new Error('Vehicle / pickup batch not found.');
+    err.status = 404;
+    throw err;
+  }
+
+  if (input.batchLabel !== undefined && String(input.batchLabel).trim()) batch.batchLabel = String(input.batchLabel).trim();
+  if (input.vehicleType && ['sedan', 'suv', 'tempo_traveller', 'bus', 'coach', 'other'].includes(input.vehicleType)) {
+    batch.vehicleType = input.vehicleType;
+  }
+  if (input.vehicleLabel !== undefined && String(input.vehicleLabel).trim()) batch.vehicleLabel = String(input.vehicleLabel).trim();
+  if (input.vehiclePlate !== undefined) batch.vehiclePlate = String(input.vehiclePlate).trim().toUpperCase() || undefined;
+  if (input.capacity !== undefined && Number.isFinite(Number(input.capacity))) {
+    batch.capacity = Math.max(1, Math.min(60, Number(input.capacity)));
+  }
+  if (input.driverName !== undefined) batch.driverName = String(input.driverName).trim() || 'Unassigned Driver';
+  if (input.driverPhoneE164 !== undefined) {
+    batch.driverPhoneE164 = input.driverPhoneE164
+      ? normalizeToE164(String(input.driverPhoneE164), 'IN') || String(input.driverPhoneE164).trim()
+      : '';
+  }
+  if (input.pickupGate !== undefined) batch.pickupGate = String(input.pickupGate).trim();
+  if (input.notes !== undefined) batch.notes = String(input.notes).trim().slice(0, 300) || undefined;
+  if (input.windowStart) batch.windowStart = new Date(input.windowStart);
+  if (input.windowEnd) batch.windowEnd = new Date(input.windowEnd);
+  if (input.status && ['scheduled', 'en_route', 'picked_up', 'dropped'].includes(input.status)) {
+    batch.status = input.status;
+  }
+
+  // Remove households
+  if (Array.isArray(input.removeHouseholdIds) && input.removeHouseholdIds.length > 0) {
+    const removeSet = new Set(input.removeHouseholdIds.map(String));
+    batch.memberStops = (batch.memberStops || []).filter((s) => !removeSet.has(String(s.householdId)));
+    await Household.updateMany(
+      {
+        _id: { $in: input.removeHouseholdIds.filter((id) => Types.ObjectId.isValid(id)) },
+        agencyId: input.agencyId,
+        weddingId: input.weddingId,
+      },
+      { $set: { 'members.$[].travelLegs.$[leg].batchId': null } },
+      { arrayFilters: [{ 'leg.batchId': batch._id }] }
+    );
+  }
+
+  // Add households
+  if (Array.isArray(input.addHouseholdIds) && input.addHouseholdIds.length > 0) {
+    const validIds = input.addHouseholdIds.filter((id) => Types.ObjectId.isValid(id));
+    const hhs = await Household.find({
+      _id: { $in: validIds },
+      agencyId: input.agencyId,
+      weddingId: input.weddingId,
+    });
+    for (const hh of hhs) {
+      const existingStop = (batch.memberStops || []).some((s) => String(s.householdId) === String(hh._id));
+      if (existingStop) continue;
+      const primaryMember = hh.members?.[0];
+      if (!primaryMember) continue;
+      let matchingLeg = (primaryMember.travelLegs || []).find((l) => l.direction === batch.direction);
+      if (!matchingLeg) {
+        const newLegId = new Types.ObjectId();
+        primaryMember.travelLegs.push({
+          _id: newLegId,
+          direction: batch.direction,
+          mode: batch.mode || 'flight',
+          ...(batch.direction === 'departure'
+            ? { departureTime: batch.windowStart }
+            : { arrivalTime: batch.windowStart }),
+          batchId: batch._id as Types.ObjectId,
+          pickupStatus: 'pending',
+        });
+        matchingLeg = primaryMember.travelLegs[primaryMember.travelLegs.length - 1];
+      } else {
+        matchingLeg.batchId = batch._id as Types.ObjectId;
+      }
+      await hh.save();
+      batch.memberStops.push({
+        householdId: hh._id as Types.ObjectId,
+        memberId: primaryMember._id as Types.ObjectId,
+        travelLegId: matchingLeg._id as Types.ObjectId,
+        memberName: primaryMember.fullName,
+        householdName: hh.householdName,
+        paxCount: Math.max(1, hh.members.length),
+        arrivalTime: matchingLeg.arrivalTime || matchingLeg.departureTime || batch.windowStart,
+      });
+    }
+  }
+
+  batch.version += 1;
+  await batch.save();
+
+  await emitWeddingDomainEvent({
+    agencyId: input.agencyId,
+    weddingId: input.weddingId,
+    eventName: 'pickup.updated',
+    audience: 'all',
+    data: { batchId: String(batch._id), status: batch.status, direction: batch.direction },
+    dispatchOutboundWebhooks: false,
+  });
+
+  return { batch };
+}
+
+/**
+ * Deletes a TravelBatch cleanly and releases any linked travel legs back to `batchId: null`.
+ */
+export async function deleteTravelBatch(input: {
+  agencyId: string;
+  weddingId: string;
+  batchId: string;
+  actorName: string;
+}) {
+  const TravelBatch = getTravelBatchModel();
+  const batch = await TravelBatch.findOneAndDelete({
+    _id: input.batchId,
+    agencyId: input.agencyId,
+    weddingId: input.weddingId,
+  });
+  if (!batch) {
+    const err: any = new Error('Vehicle / pickup batch not found.');
+    err.status = 404;
+    throw err;
+  }
+
+  await getHouseholdModel().updateMany(
+    { agencyId: input.agencyId, weddingId: input.weddingId },
+    { $set: { 'members.$[].travelLegs.$[leg].batchId': null } },
+    { arrayFilters: [{ 'leg.batchId': batch._id }] }
+  );
+
+  await emitWeddingDomainEvent({
+    agencyId: input.agencyId,
+    weddingId: input.weddingId,
+    eventName: 'pickup.updated',
+    audience: 'all',
+    data: { batchId: String(batch._id), action: 'deleted', direction: batch.direction },
+    activity: {
+      actorRole: 'planner',
+      actorName: input.actorName,
+      summary: `Removed vehicle "${batch.vehicleLabel}"`,
+      entityType: 'travel_batch',
+      entityId: String(batch._id),
+      hostVisible: true,
+    },
+  });
+
+  return { deleted: true, batchId: String(batch._id) };
+}
 
 /**
  * Planner manual status update for a pickup or departure shuttle batch.

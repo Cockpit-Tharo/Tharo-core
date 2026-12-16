@@ -897,3 +897,27 @@
   - `web`: `npx next typegen`, `npx tsc --noEmit`, and `npm run build` — **Passed (`exit 0`)**.
   - `git status --short`: **Zero Salon OS / shared primitive / `globals.css` / Core Chats edits confirmed.**
 - **Next Planned Milestone:** **Slice 2.4** (`Rooms & Keys` auto-reading `needsRoom === 'yes'`, `Pickups & Vehicles` full Vehicle/Driver CRUD + Pending Flight queue, Read-Only Caterer Link & `Memories & Archive` polish).
+
+---
+
+## Entry 025.13 (Slice 2.4) — 2026-12-16 — `Rooms & Keys` Auto-Wiring + `Pickups & Vehicles` Full Vehicle/Driver CRUD & Two-Bucket Queues
+
+- **Who:** User + AI Coding Assistant
+- **What Changed (Strict Wedding OS Isolation — Zero Salon OS / Shared Primitive / `globals.css` / Core Chats / Shared Shell Edits):**
+  1. **Rooms Auto-Wiring, Bulk Range, `.xlsx/.csv` Rooming Sheet Import & Key Handover CAS ([Room.ts](file:///d:/tharo%20projects/tharo-core/Tharo-core/kernel-os/src/wedding/models/Room.ts), [roomAllocatorService.ts](file:///d:/tharo%20projects/tharo-core/Tharo-core/kernel-os/src/wedding/services/roomAllocatorService.ts), [plannerRoutes.ts](file:///d:/tharo%20projects/tharo-core/Tharo-core/kernel-os/src/wedding/routes/plannerRoutes.ts)):**
+     - Added `'maintenance'` visibility and `keyHandedOver` / `keyHandedOverAt` tracking on `Room`.
+     - Filtered `autoSuggestRoomAllotment` strictly to `needsRoom === 'yes'` (or legacy `unknown` where `guestOrigin !== 'local'`), automatically excluding `'local'` and `'own_stay'` households while keeping Early Check-In 100% manual (`skippedNotNeedingRoomCount`, `skippedEarlyArrivalCount`).
+     - Added `POST /weddings/:weddingId/rooms/bulk-range`, `POST /weddings/:weddingId/rooms/import-file` (`.xlsx`/`.csv`), `DELETE /weddings/:weddingId/rooms/:roomId`, and optimistic `expectedVersion` CAS (`409 ROOM_VERSION_CONFLICT`) + `keyHandedOver`/`hamperPlaced` toggles + household-scoped SSE updates on `PATCH /rooms/:roomId`.
+  2. **Pickups Two-Bucket Queues, Bug Fixes & Full Vehicle/Driver CRUD ([TravelBatch.ts](file:///d:/tharo%20projects/tharo-core/Tharo-core/kernel-os/src/wedding/models/TravelBatch.ts), [pickupClusterService.ts](file:///d:/tharo%20projects/tharo-core/Tharo-core/kernel-os/src/wedding/services/pickupClusterService.ts), [plannerRoutes.ts](file:///d:/tharo%20projects/tharo-core/Tharo-core/kernel-os/src/wedding/routes/plannerRoutes.ts), [stressTestWeddingBackend.ts](file:///d:/tharo%20projects/tharo-core/Tharo-core/kernel-os/src/wedding/scripts/stressTestWeddingBackend.ts)):**
+     - Added `vehicleType` (`sedan | suv | tempo_traveller | bus | coach | other`), `capacity`, and `notes` to `TravelBatch`; fixed the `'GENERIC'` carrier clustering bug and removed the hardcoded fake driver phone `+919820000101`.
+     - Added `GET /weddings/:weddingId/pickups/queues` separating `needsPickup === 'yes'` families into **Ready to Cluster** (confirmed arrival/departure timestamps) and **Flight Details Pending** (missing timestamps).
+     - Added full Vehicle & Driver CRUD (`POST / PATCH / DELETE` on `/weddings/:weddingId/pickup-batches` and `/pickups` aliases) supporting driver updates, vehicle metadata, and incremental `addHouseholdIds` / `removeHouseholdIds`, verified end-to-end by new **Suite 14v** in `stressTestWeddingBackend.ts`.
+  3. **Frontend `Rooms & Keys` & `Pickups & Vehicles` Overhaul ([WeddingRoomsView.tsx](file:///d:/tharo%20projects/tharo-core/Tharo-core/web/src/components/weds/planner/WeddingRoomsView.tsx), [WeddingPickupsView.tsx](file:///d:/tharo%20projects/tharo-core/Tharo-core/web/src/components/weds/planner/WeddingPickupsView.tsx), [PlannerLogisticsTab.tsx](file:///d:/tharo%20projects/tharo-core/Tharo-core/web/src/components/weds/planner/PlannerLogisticsTab.tsx)):**
+     - Created dedicated `WeddingRoomsView.tsx` featuring a calm 0-room onboarding card (`Add Room Range`, `Upload Rooming Sheet (.xlsx/.csv)`, `Download Sample Sheet`), 4-card KPI strip (`Total Rooms | Allocated | Available | Needs Room Queue` drawer), Table & Property Tiles layouts, Swap Mode, 1-click Auto-Suggest & Publish, and strict View vs Edit Room Inspector (`Key Handed Over` & `Welcome Hamper Placed` toggles, 1-tap WhatsApp Room Card share, Edit/Delete via `TahoeConfirmPopover`).
+     - Created dedicated `WeddingPickupsView.tsx` featuring 3 tabs (`Arrivals | Departures | Ground Crew`), 4-card KPI strip, collapsible Two-Bucket Queue strip (`Ready to Cluster` with inline Assign-to-Vehicle & 1-click Auto-Cluster vs `Flight Details Pending` with 1-tap WhatsApp reminder), full **`+ Add Vehicle / Driver`** 2-page `SalonPagedForm`, strict View vs Edit/Delete Vehicle Inspector with 1-tap **`Send Driver & Cab Details`** WhatsApp share per assigned family, preserved 72h Crew Pass creation & PIN reset, and Pickup/Caterer `.xlsx` exports.
+     - Converted `PlannerLogisticsTab.tsx` from a 2,496-line monolith into a clean 48-line delegating wrapper preserving exact prop compatibility.
+- **Verification Results (Observed 2026-12-16):**
+  - `kernel-os`: `npx tsc --noEmit`, `npm run build`, and `stressTestWeddingBackend.ts` (all suites **1–14v** including new **Suite 14v**) — **Passed (`exit 0`)**.
+  - `web`: `npx next typegen`, `npx tsc --noEmit`, and `npm run build` — **Passed (`exit 0`)**.
+  - `git status --short`: **Zero Salon OS / shared primitive / `globals.css` / Core Chats / shared shell edits confirmed.**
+- **Next Planned Milestone:** **Phase 3 (Slice 3.1)** — Elder-Friendly Guest Portal, Bounded Host Lounge & Instant Table QR Moments.

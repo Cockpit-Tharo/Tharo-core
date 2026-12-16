@@ -90,13 +90,18 @@ import {
   autoSuggestRoomAllotment,
   bulkGenerateHotelRooms,
   importRoomsFromCsv,
+  importRoomsFromFileBuffer,
   publishAssignedRooms,
   swapAssignedRooms,
 } from '../services/roomAllocatorService';
 import {
+  assignHouseholdsToTravelBatch,
   autoClusterArrivalBatches,
   computeCrewPassTelemetryForPass,
   createCrewPass,
+  createManualTravelBatch,
+  deleteTravelBatch,
+  getPickupQueuesForWedding,
   resetCrewPassPin,
   updateTravelBatchStatus,
 } from '../services/pickupClusterService';
@@ -2874,6 +2879,60 @@ router.post('/weddings/:weddingId/rooms/bulk', async (req: Request, res: Respons
   }
 });
 
+router.post('/weddings/:weddingId/rooms/bulk-range', async (req: Request, res: Response) => {
+  try {
+    await loadPlannerScopedWedding(req);
+    const b = req.body || {};
+    const blocks = Array.isArray(b.blocks)
+      ? b.blocks
+      : [
+          {
+            hotelName: b.hotelName,
+            wing: b.wing,
+            floor: b.floor,
+            unitType: b.unitType,
+            roomType: b.roomType,
+            startRoom: b.startRoom !== undefined ? Number(b.startRoom) : undefined,
+            endRoom: b.endRoom !== undefined ? Number(b.endRoom) : undefined,
+            startNumber: b.startNumber !== undefined ? Number(b.startNumber) : undefined,
+            count: b.count !== undefined ? Number(b.count) : undefined,
+            roomListText: b.roomListText,
+            capacity: b.capacity !== undefined ? Number(b.capacity) : undefined,
+            preferredSide: b.preferredSide,
+            elderFriendly: Boolean(b.elderFriendly),
+            earlyArrivalReserved: Boolean(b.earlyArrivalReserved),
+          },
+        ];
+    const out = await bulkGenerateHotelRooms({
+      agencyId: req.weddingUser!.agencyId,
+      weddingId: String(req.params.weddingId),
+      blocks,
+    });
+    return res.status(201).json(out);
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+router.post('/weddings/:weddingId/rooms/import-file', upload.single('file'), async (req: Request, res: Response) => {
+  try {
+    await loadPlannerScopedWedding(req);
+    if (!req.file?.buffer) {
+      return res.status(400).json({ error: 'Upload an .xlsx or .csv rooming sheet file.' });
+    }
+    const out = await importRoomsFromFileBuffer({
+      agencyId: req.weddingUser!.agencyId,
+      weddingId: String(req.params.weddingId),
+      fileBuffer: req.file.buffer,
+      fileName: req.file.originalname || 'rooms.csv',
+      defaultHotelName: req.body?.defaultHotelName,
+    });
+    return res.status(201).json(out);
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
 router.post('/weddings/:weddingId/rooms/import-csv', async (req: Request, res: Response) => {
   try {
     await loadPlannerScopedWedding(req);
@@ -2939,6 +2998,10 @@ router.patch('/weddings/:weddingId/rooms/:roomId', async (req: Request, res: Res
   try {
     await loadPlannerScopedWedding(req);
     const body = req.body || {};
+    const mappedVisibility =
+      body.visibility === 'allocated'
+        ? 'draft_assigned'
+        : body.visibility;
     const out = await assignOrUnassignRoom({
       agencyId: req.weddingUser!.agencyId,
       weddingId: String(req.params.weddingId),
@@ -2946,7 +3009,10 @@ router.patch('/weddings/:weddingId/rooms/:roomId', async (req: Request, res: Res
       ...('assignedHouseholdId' in body
         ? { assignedHouseholdId: body.assignedHouseholdId ? String(body.assignedHouseholdId) : null }
         : {}),
-      visibility: body.visibility,
+      visibility: mappedVisibility,
+      expectedVersion: body.expectedVersion !== undefined ? Number(body.expectedVersion) : undefined,
+      keyHandedOver: body.keyHandedOver !== undefined ? Boolean(body.keyHandedOver) : undefined,
+      hamperPlaced: body.hamperPlaced !== undefined ? Boolean(body.hamperPlaced) : undefined,
       hotelName: body.hotelName,
       wing: body.wing,
       floor: body.floor !== undefined ? String(body.floor) : undefined,
@@ -2964,9 +3030,132 @@ router.patch('/weddings/:weddingId/rooms/:roomId', async (req: Request, res: Res
     });
     return res.json(out);
   } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
+  }
+});
+
+router.delete('/weddings/:weddingId/rooms/:roomId', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    const room = await getRoomModel().findOneAndDelete({
+      _id: req.params.roomId,
+      weddingId: wedding._id,
+      agencyId: wedding.agencyId,
+    });
+    if (!room) return res.status(404).json({ error: 'Room not found.' });
+    if (room.assignedHouseholdId) {
+      await getHouseholdModel().updateOne(
+        { _id: room.assignedHouseholdId, weddingId: wedding._id, agencyId: wedding.agencyId },
+        { $pull: { roomIds: room._id } }
+      );
+    }
+    return res.json({ deleted: true, roomId: String(room._id) });
+  } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message });
   }
 });
+
+router.get('/weddings/:weddingId/pickups/queues', async (req: Request, res: Response) => {
+  try {
+    await loadPlannerScopedWedding(req);
+    const direction = req.query.direction === 'departure' ? 'departure' : 'arrival';
+    const [queues, batches] = await Promise.all([
+      getPickupQueuesForWedding({
+        agencyId: req.weddingUser!.agencyId,
+        weddingId: String(req.params.weddingId),
+        direction,
+      }),
+      getTravelBatchModel()
+        .find({ agencyId: req.weddingUser!.agencyId, weddingId: String(req.params.weddingId), direction })
+        .sort({ windowStart: 1 })
+        .lean(),
+    ]);
+    return res.json({ ...queues, batches });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+const handleCreatePickupBatch = async (req: Request, res: Response) => {
+  try {
+    await loadPlannerScopedWedding(req);
+    const b = req.body || {};
+    const out = await createManualTravelBatch({
+      agencyId: req.weddingUser!.agencyId,
+      weddingId: String(req.params.weddingId),
+      batchLabel: b.batchLabel,
+      direction: b.direction === 'departure' ? 'departure' : 'arrival',
+      mode: b.mode,
+      vehicleType: b.vehicleType,
+      vehicleLabel: String(b.vehicleLabel || b.vehicleName || 'Wedding Cab'),
+      vehiclePlate: b.vehiclePlate,
+      capacity: b.capacity !== undefined ? Number(b.capacity) : undefined,
+      driverName: b.driverName,
+      driverPhoneE164: b.driverPhoneE164 || b.driverPhone,
+      pickupGate: b.pickupGate,
+      notes: b.notes,
+      windowStart: b.windowStart,
+      windowEnd: b.windowEnd,
+      householdIds: Array.isArray(b.householdIds) ? b.householdIds.map(String) : undefined,
+      actorName: req.weddingUser!.name || 'Planner',
+    });
+    return res.status(201).json(out);
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+};
+
+const handleUpdatePickupBatch = async (req: Request, res: Response) => {
+  try {
+    await loadPlannerScopedWedding(req);
+    const b = req.body || {};
+    const out = await assignHouseholdsToTravelBatch({
+      agencyId: req.weddingUser!.agencyId,
+      weddingId: String(req.params.weddingId),
+      batchId: String(req.params.batchId),
+      batchLabel: b.batchLabel,
+      vehicleType: b.vehicleType,
+      vehicleLabel: b.vehicleLabel,
+      vehiclePlate: b.vehiclePlate,
+      capacity: b.capacity !== undefined ? Number(b.capacity) : undefined,
+      driverName: b.driverName,
+      driverPhoneE164: b.driverPhoneE164 ?? b.driverPhone,
+      pickupGate: b.pickupGate,
+      notes: b.notes,
+      windowStart: b.windowStart,
+      windowEnd: b.windowEnd,
+      status: b.status,
+      addHouseholdIds: Array.isArray(b.addHouseholdIds) ? b.addHouseholdIds.map(String) : undefined,
+      removeHouseholdIds: Array.isArray(b.removeHouseholdIds) ? b.removeHouseholdIds.map(String) : undefined,
+      actorName: req.weddingUser!.name || 'Planner',
+    });
+    return res.json(out);
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+};
+
+const handleDeletePickupBatch = async (req: Request, res: Response) => {
+  try {
+    await loadPlannerScopedWedding(req);
+    const out = await deleteTravelBatch({
+      agencyId: req.weddingUser!.agencyId,
+      weddingId: String(req.params.weddingId),
+      batchId: String(req.params.batchId),
+      actorName: req.weddingUser!.name || 'Planner',
+    });
+    return res.json(out);
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+};
+
+router.post('/weddings/:weddingId/pickups', handleCreatePickupBatch);
+router.post('/weddings/:weddingId/pickup-batches', handleCreatePickupBatch);
+router.patch('/weddings/:weddingId/pickups/:batchId', handleUpdatePickupBatch);
+router.patch('/weddings/:weddingId/pickup-batches/:batchId', handleUpdatePickupBatch);
+router.delete('/weddings/:weddingId/pickups/:batchId', handleDeletePickupBatch);
+router.delete('/weddings/:weddingId/pickup-batches/:batchId', handleDeletePickupBatch);
 
 router.post('/weddings/:weddingId/pickups/auto-cluster', async (req: Request, res: Response) => {
   try {
