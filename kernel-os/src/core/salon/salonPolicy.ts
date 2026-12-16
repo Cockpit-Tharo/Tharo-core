@@ -511,3 +511,42 @@ export async function resolveEffectiveSalonPolicy(
     (branchSettings as any)?.salonPolicy || null
   );
 }
+
+/**
+ * Deferred governance keys that currently persist metadata only (surfaced honestly in Settings UI as "Coming Soon").
+ */
+export const UNIMPLEMENTED_SALON_POLICY_KEYS = [
+  'tipPromptEnabled',
+  'tipPresets',
+  'tipPoolingMode',
+  'autoBufferMinutes',
+  'highTicketDepositThreshold',
+  'highTicketDepositPct',
+  'cancellationForfeitHours',
+  'pointsExpiryDays',
+  'backbarAutoDeductOn',
+  'autoDraftPoOnLowStock',
+  'pipoConfirmLockHighRisk',
+  'pipoTonePreset',
+  'customBookingDomain',
+  'brandAccentHex',
+  'sharedDeskIdleLockHours',
+  'cashRegisterIpAllowlist',
+  'maskCustomerPhoneForNonAdmin',
+] as const;
+
+export type UnimplementedSalonPolicyKey = (typeof UNIMPLEMENTED_SALON_POLICY_KEYS)[number];
+
+/**
+ * Safe canonical entrypoint for resolving effective Salon governance policy across routes and engines.
+ */
+export async function getEffectiveSalonPolicy(
+  tenantId: string,
+  branchId?: string
+): Promise<ISalonPolicy> {
+  try {
+    return await resolveEffectiveSalonPolicy(tenantId, branchId);
+  } catch {
+    return mergeSalonPolicyHierarchy(null, null);
+  }
+}

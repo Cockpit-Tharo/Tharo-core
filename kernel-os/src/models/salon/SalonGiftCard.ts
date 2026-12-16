@@ -22,6 +22,8 @@ export interface ISalonGiftCard extends Document {
   purchaserPhone?: string;
   recipientName?: string;
   recipientPhone?: string;
+  issuedBy?: string;
+  paymentMethod?: 'cash' | 'upi' | 'card' | 'complimentary';
   redemptions: ISalonGiftCardRedemption[];
   notes?: string;
   createdAt: Date;
@@ -58,6 +60,12 @@ const SalonGiftCardSchema = new Schema<ISalonGiftCard>(
     purchaserPhone: { type: String, trim: true, default: '' },
     recipientName: { type: String, trim: true, default: '' },
     recipientPhone: { type: String, trim: true, default: '' },
+    issuedBy: { type: String, trim: true, default: '' },
+    paymentMethod: {
+      type: String,
+      enum: ['cash', 'upi', 'card', 'complimentary'],
+      default: 'upi',
+    },
     redemptions: { type: [SalonGiftCardRedemptionSchema], default: [] },
     notes: { type: String, trim: true, default: '' },
   },

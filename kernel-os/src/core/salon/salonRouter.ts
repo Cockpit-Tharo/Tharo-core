@@ -1494,10 +1494,25 @@ router.post('/public/forms/:id/submit', async (req: Request, res: Response) => {
       return res.status(400).json({ success: false, error: 'Client name and phone are required.' });
     }
 
-    let resolvedTenantId = String(template.tenantId || 'tharo-demo');
-    if (resolvedTenantId === 'default') {
-      const demoT: any = await Tenant.findOne({ slug: 'tharo-demo' }).select('_id').lean();
-      if (demoT?._id) resolvedTenantId = demoT._id.toString();
+    let resolvedTenantId = String(template.tenantId || '').trim();
+    if (!resolvedTenantId || resolvedTenantId === 'default') {
+      const requestedSlug = String(req.body?.tenantSlug || req.query?.tenantSlug || '').trim().toLowerCase();
+      if (!requestedSlug) {
+        return res.status(400).json({
+          success: false,
+          code: 'TENANT_SLUG_REQUIRED',
+          error: 'tenantSlug is required to submit a default public salon form.',
+        });
+      }
+      const matchedTenant: any = await Tenant.findOne({ slug: requestedSlug }).select('_id active').lean();
+      if (!matchedTenant?._id || matchedTenant.active === false) {
+        return res.status(400).json({
+          success: false,
+          code: 'TENANT_SLUG_REQUIRED',
+          error: `No active workspace found for tenantSlug "${requestedSlug}".`,
+        });
+      }
+      resolvedTenantId = matchedTenant._id.toString();
     }
 
     let hasAllergies = false;
@@ -2227,11 +2242,31 @@ router.post('/services', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     const branchId = extractBranchId(req);
-    const { name, category, description, durationMinutes, price, costPrice, commissionRate, bufferTimeMinutes, onlineBookable } = req.body;
+    const {
+      name,
+      category,
+      description,
+      durationMinutes,
+      price,
+      costPrice,
+      commissionRate,
+      gstRate,
+      taxInclusive,
+      hsnSac,
+      bufferTimeMinutes,
+      onlineBookable,
+    } = req.body;
 
     if (!name || !category || price === undefined) {
       return res.status(400).json({ success: false, error: 'Name, category, and price are required.' });
     }
+
+    const parsedGstRate =
+      gstRate !== undefined && gstRate !== null && gstRate !== '' && Number.isFinite(Number(gstRate))
+        ? Math.max(0, Math.min(100, Number(gstRate)))
+        : 18;
+    const parsedTaxInclusive = taxInclusive !== undefined ? Boolean(taxInclusive) : false;
+    const cleanHsnSac = hsnSac !== undefined && hsnSac !== null ? String(hsnSac).trim() : '';
 
     const service = await SalonService.create({
       tenantId,
@@ -2243,6 +2278,9 @@ router.post('/services', async (req: Request, res: Response) => {
       price: Number(price) || 0,
       costPrice: Number(costPrice) || 0,
       commissionRate: commissionRate !== undefined && commissionRate !== null && commissionRate !== '' ? Number(commissionRate) : 0,
+      gstRate: parsedGstRate,
+      taxInclusive: parsedTaxInclusive,
+      hsnSac: cleanHsnSac,
       bufferTimeMinutes: Number(bufferTimeMinutes) || 5,
       onlineBookable: onlineBookable !== undefined ? Boolean(onlineBookable) : true,
       isActive: true
@@ -2272,11 +2310,29 @@ router.put('/services/:id', async (req: Request, res: Response) => {
       'price',
       'costPrice',
       'commissionRate',
+      'gstRate',
+      'taxInclusive',
+      'hsnSac',
       'bufferTimeMinutes',
       'onlineBookable',
       'isActive',
       'branchId'
     ]);
+
+    if (updateData.gstRate !== undefined) {
+      const nGst = Number(updateData.gstRate);
+      if (Number.isFinite(nGst)) {
+        updateData.gstRate = Math.max(0, Math.min(100, nGst));
+      } else {
+        delete updateData.gstRate;
+      }
+    }
+    if (updateData.taxInclusive !== undefined) {
+      updateData.taxInclusive = Boolean(updateData.taxInclusive);
+    }
+    if (updateData.hsnSac !== undefined) {
+      updateData.hsnSac = String(updateData.hsnSac ?? '').trim();
+    }
 
     const updated = await SalonService.findOneAndUpdate(
       await buildSalonFilter(tenantId, { branchId, extra: { _id: id } }),
@@ -2380,7 +2436,22 @@ router.post('/clients', async (req: Request, res: Response) => {
     const tenantId = getTenantId(req);
     const rawBranch = normalizeSalonBranchId(extractBranchId(req));
     const branchId = rawBranch === 'all' ? 'main' : rawBranch;
-    const { name, phone, email, gender, dateOfBirth, segment, membershipTier, preferredStylist, colorFormulaNotes, patchTestAlert, generalNotes, tags } = req.body;
+    const {
+      name,
+      phone,
+      email,
+      gender,
+      dateOfBirth,
+      anniversaryDate,
+      referralSource,
+      segment,
+      membershipTier,
+      preferredStylist,
+      colorFormulaNotes,
+      patchTestAlert,
+      generalNotes,
+      tags,
+    } = req.body;
 
     if (!name || !phone) {
       return res.status(400).json({ success: false, error: 'Name and phone number are required.' });
@@ -2389,6 +2460,16 @@ router.post('/clients', async (req: Request, res: Response) => {
     if (cleanDob && !/^\d{4}-\d{2}-\d{2}$/.test(cleanDob)) {
       return res.status(400).json({ success: false, error: 'Valid date of birth (yyyy-mm-dd) is required.' });
     }
+    const cleanAnniversary =
+      typeof anniversaryDate === 'string'
+        ? anniversaryDate.trim().slice(0, 10)
+        : anniversaryDate instanceof Date && !Number.isNaN(anniversaryDate.getTime())
+        ? anniversaryDate.toISOString().slice(0, 10)
+        : '';
+    if (cleanAnniversary && !/^\d{4}-\d{2}-\d{2}$/.test(cleanAnniversary)) {
+      return res.status(400).json({ success: false, error: 'Valid anniversary date (yyyy-mm-dd) is required.' });
+    }
+    const cleanReferral = typeof referralSource === 'string' ? referralSource.trim() : '';
 
     const client = await SalonClient.create({
       tenantId,
@@ -2398,6 +2479,8 @@ router.post('/clients', async (req: Request, res: Response) => {
       email: email ? String(email).trim() : undefined,
       gender: gender || 'female',
       ...(cleanDob ? { dateOfBirth: cleanDob } : {}),
+      ...(cleanAnniversary ? { anniversaryDate: cleanAnniversary } : {}),
+      ...(cleanReferral ? { referralSource: cleanReferral } : {}),
       segment: segment || 'New',
       membershipTier: membershipTier || 'None',
       preferredStylist,
@@ -2591,6 +2674,8 @@ router.put('/clients/:id', async (req: Request, res: Response) => {
       'email',
       'gender',
       'dateOfBirth',
+      'anniversaryDate',
+      'referralSource',
       'segment',
       'membershipTier',
       'preferredStylist',
@@ -2600,6 +2685,59 @@ router.put('/clients/:id', async (req: Request, res: Response) => {
       'tags',
       'branchId'
     ]);
+
+    const CLEARABLE_CLIENT_FIELDS = [
+      'email',
+      'dateOfBirth',
+      'anniversaryDate',
+      'referralSource',
+      'preferredStylist',
+      'colorFormulaNotes',
+      'patchTestAlert',
+      'generalNotes',
+    ] as const;
+    const clearSet = new Set<string>();
+    if (Array.isArray(req.body?.clearFields)) {
+      for (const rawField of req.body.clearFields) {
+        const key = String(rawField || '').trim();
+        if ((CLEARABLE_CLIENT_FIELDS as readonly string[]).includes(key)) {
+          clearSet.add(key);
+        }
+      }
+    }
+    for (const key of CLEARABLE_CLIENT_FIELDS) {
+      if (Object.prototype.hasOwnProperty.call(req.body || {}, key)) {
+        const val = req.body[key];
+        if (val === null || (typeof val === 'string' && val.trim() === '')) {
+          clearSet.add(key);
+        }
+      }
+    }
+
+    const unsetData: Record<string, 1> = {};
+    for (const key of clearSet) {
+      delete updateData[key];
+      unsetData[key] = 1;
+    }
+
+    if (updateData.dateOfBirth !== undefined) {
+      const dobStr = String(updateData.dateOfBirth).trim();
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dobStr)) {
+        return res.status(400).json({ success: false, error: 'Valid date of birth (yyyy-mm-dd) is required.' });
+      }
+      updateData.dateOfBirth = dobStr;
+    }
+    if (updateData.anniversaryDate !== undefined) {
+      const rawAnniv = updateData.anniversaryDate;
+      const annivStr =
+        rawAnniv instanceof Date && !Number.isNaN(rawAnniv.getTime())
+          ? rawAnniv.toISOString().slice(0, 10)
+          : String(rawAnniv).trim().slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(annivStr)) {
+        return res.status(400).json({ success: false, error: 'Valid anniversary date (yyyy-mm-dd) is required.' });
+      }
+      updateData.anniversaryDate = annivStr;
+    }
     if (updateData.phone !== undefined) {
       const normalizedPhone = normalizeIndianPhone(String(updateData.phone));
       if (!normalizedPhone || normalizedPhone.replace(/\D/g, '').length < 8) {
@@ -2607,11 +2745,16 @@ router.put('/clients/:id', async (req: Request, res: Response) => {
       }
       updateData.phone = normalizedPhone;
     }
-    const updated = await SalonClient.findOneAndUpdate(
-      await buildSalonFilter(tenantId, { branchId, extra: { _id: req.params.id } }),
-      { $set: updateData },
-      { new: true }
-    );
+
+    const updateQuery: Record<string, any> = {};
+    if (Object.keys(updateData).length > 0) updateQuery.$set = updateData;
+    if (Object.keys(unsetData).length > 0) updateQuery.$unset = unsetData;
+
+    const clientFilter = await buildSalonFilter(tenantId, { branchId, extra: { _id: req.params.id } });
+    const updated =
+      Object.keys(updateQuery).length > 0
+        ? await SalonClient.findOneAndUpdate(clientFilter, updateQuery, { new: true })
+        : await SalonClient.findOne(clientFilter);
     if (updated) {
       await syncSalonClientToCustomer(updated, {
         branchId,
@@ -14606,13 +14749,126 @@ router.delete('/branches/:id', requireSalonAdmin, async (req: Request, res: Resp
 // CASH REGISTER SHIFT CLOSE & Z-REPORT (WAVE 4 C5.1)
 // ─────────────────────────────────────────────────────────────────────────────
 
+async function computeLiveCashShiftSummary(params: {
+  tenantId: string;
+  tenantScope: any;
+  branchId: string;
+  openedAt: Date;
+  closedAt: Date;
+  openingCash: number;
+}) {
+  const { tenantScope, branchId, openedAt, closedAt, openingCash } = params;
+
+  const [paidCashInvoices, refundedCashInvoices, pettyCashExpensesDocs, cashGiftCardsDocs] = await Promise.all([
+    SalonInvoice.find({
+      tenantId: tenantScope,
+      branchId,
+      status: 'paid',
+      paymentMethod: { $in: ['cash', 'split'] },
+      $or: [
+        { paidAt: { $gte: openedAt, $lte: closedAt } },
+        { paidAt: { $exists: false }, createdAt: { $gte: openedAt, $lte: closedAt } },
+      ],
+    })
+      .select('paymentMethod totalAmount splitDetails giftCardAmount')
+      .lean(),
+    SalonInvoice.find({
+      tenantId: tenantScope,
+      branchId,
+      status: 'refunded',
+      paymentMethod: { $in: ['cash', 'split'] },
+      updatedAt: { $gte: openedAt, $lte: closedAt },
+    })
+      .select('paymentMethod totalAmount splitDetails giftCardAmount')
+      .lean(),
+    SalonExpense.find({
+      tenantId: tenantScope,
+      branchId,
+      status: 'paid',
+      paymentMethod: { $in: ['cash', 'petty_cash'] },
+      expenseDate: { $gte: openedAt, $lte: closedAt },
+    })
+      .select('amount')
+      .lean(),
+    SalonGiftCard.find({
+      tenantId: tenantScope,
+      branchId,
+      paymentMethod: 'cash',
+      createdAt: { $gte: openedAt, $lte: closedAt },
+    })
+      .select('initialBalance')
+      .lean(),
+  ]);
+
+  const cashSales = round2(
+    paidCashInvoices.reduce((sum: number, inv: any) => {
+      if (inv.paymentMethod === 'cash') {
+        return sum + Math.max(0, round2(Number(inv.totalAmount || 0) - Number(inv.giftCardAmount || 0)));
+      }
+      if (inv.paymentMethod === 'split') {
+        return sum + Math.max(0, Number(inv.splitDetails?.cash || 0));
+      }
+      return sum;
+    }, 0)
+  );
+  const cashRefunds = round2(
+    refundedCashInvoices.reduce((sum: number, inv: any) => {
+      if (inv.paymentMethod === 'cash') {
+        return sum + Math.max(0, round2(Number(inv.totalAmount || 0) - Number(inv.giftCardAmount || 0)));
+      }
+      if (inv.paymentMethod === 'split') {
+        return sum + Math.max(0, Number(inv.splitDetails?.cash || 0));
+      }
+      return sum;
+    }, 0)
+  );
+  const giftCardCashSales = round2(
+    cashGiftCardsDocs.reduce((sum: number, gc: any) => sum + Math.max(0, Number(gc.initialBalance || 0)), 0)
+  );
+  const pettyCashExpenses = round2(
+    pettyCashExpensesDocs.reduce((sum: number, exp: any) => sum + Math.max(0, Number(exp.amount || 0)), 0)
+  );
+  const expectedCash = round2(
+    Number(openingCash || 0) + cashSales + giftCardCashSales - pettyCashExpenses - cashRefunds
+  );
+
+  return {
+    cashSales,
+    giftCardCashSales,
+    cashRefunds,
+    pettyCashExpenses,
+    expectedCash,
+  };
+}
+
 router.get('/cash-shifts', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     const branchId = extractBranchId(req);
     const filter = await buildSalonFilter(tenantId, { branchId });
     const shifts = await SalonCashShift.find(filter).sort({ openedAt: -1 }).limit(30).lean();
-    return res.status(200).json({ success: true, shifts });
+
+    const openShift: any = shifts.find((s: any) => s.status === 'open') || null;
+    let liveSummary: {
+      cashSales: number;
+      giftCardCashSales: number;
+      cashRefunds: number;
+      pettyCashExpenses: number;
+      expectedCash: number;
+    } | null = null;
+    if (openShift) {
+      const tenantScope = await getTenantQueryValue(tenantId);
+      liveSummary = await computeLiveCashShiftSummary({
+        tenantId,
+        tenantScope,
+        branchId: openShift.branchId || 'main',
+        openedAt: new Date(openShift.openedAt),
+        closedAt: new Date(),
+        openingCash: Number(openShift.openingCash || 0),
+      });
+    }
+
+    return res.status(200).json({ success: true, shifts, liveSummary });
   } catch (err: any) {
     return res.status(500).json({ success: false, error: err.message });
   }
@@ -14680,58 +14936,15 @@ router.post('/cash-shifts/close', async (req: Request, res: Response) => {
     const closedAt = new Date();
     const tenantScope = await getTenantQueryValue(tenantId);
 
-    const [paidCashInvoices, refundedCashInvoices, pettyCashExpensesDocs] = await Promise.all([
-      SalonInvoice.find({
-        tenantId: tenantScope,
+    const { cashSales, giftCardCashSales, cashRefunds, pettyCashExpenses, expectedCash } =
+      await computeLiveCashShiftSummary({
+        tenantId,
+        tenantScope,
         branchId: shift.branchId,
-        status: 'paid',
-        paymentMethod: { $in: ['cash', 'split'] },
-        $or: [
-          { paidAt: { $gte: openedAt, $lte: closedAt } },
-          { paidAt: { $exists: false }, createdAt: { $gte: openedAt, $lte: closedAt } },
-        ],
-      })
-        .select('paymentMethod totalAmount splitDetails')
-        .lean(),
-      SalonInvoice.find({
-        tenantId: tenantScope,
-        branchId: shift.branchId,
-        status: 'refunded',
-        paymentMethod: { $in: ['cash', 'split'] },
-        updatedAt: { $gte: openedAt, $lte: closedAt },
-      })
-        .select('paymentMethod totalAmount splitDetails')
-        .lean(),
-      SalonExpense.find({
-        tenantId: tenantScope,
-        branchId: shift.branchId,
-        status: 'paid',
-        paymentMethod: { $in: ['cash', 'petty_cash'] },
-        expenseDate: { $gte: openedAt, $lte: closedAt },
-      })
-        .select('amount')
-        .lean(),
-    ]);
-
-    const cashSales = round2(
-      paidCashInvoices.reduce((sum: number, inv: any) => {
-        if (inv.paymentMethod === 'cash') return sum + Math.max(0, Number(inv.totalAmount || 0));
-        if (inv.paymentMethod === 'split') return sum + Math.max(0, Number(inv.splitDetails?.cash || 0));
-        return sum;
-      }, 0)
-    );
-    const cashRefunds = round2(
-      refundedCashInvoices.reduce((sum: number, inv: any) => {
-        if (inv.paymentMethod === 'cash') return sum + Math.max(0, Number(inv.totalAmount || 0));
-        if (inv.paymentMethod === 'split') return sum + Math.max(0, Number(inv.splitDetails?.cash || 0));
-        return sum;
-      }, 0)
-    );
-    const pettyCashExpenses = round2(
-      pettyCashExpensesDocs.reduce((sum: number, exp: any) => sum + Math.max(0, Number(exp.amount || 0)), 0)
-    );
-
-    const expectedCash = round2(Number(shift.openingCash || 0) + cashSales - pettyCashExpenses - cashRefunds);
+        openedAt,
+        closedAt,
+        openingCash: Number(shift.openingCash || 0),
+      });
 
     const notesObj = countedNotes && typeof countedNotes === 'object' ? countedNotes : {};
     const sanitizedNotes = {
@@ -14761,6 +14974,7 @@ router.post('/cash-shifts/close', async (req: Request, res: Response) => {
     shift.status = 'closed';
     shift.closedAt = closedAt;
     shift.cashSales = cashSales;
+    shift.giftCardCashSales = giftCardCashSales;
     shift.pettyCashExpenses = pettyCashExpenses;
     shift.cashRefunds = cashRefunds;
     shift.expectedCash = expectedCash;
@@ -14786,7 +15000,7 @@ router.post('/cash-shifts/close', async (req: Request, res: Response) => {
           tenantId,
           clientName: 'Salon Owner',
           clientPhone: ownerPhone,
-          text: `Z-Report (${shift.branchId}): Opening ₹${shift.openingCash}, Cash Sales ₹${cashSales}, Petty Cash ₹${pettyCashExpenses}, Refunds ₹${cashRefunds}. Expected ₹${expectedCash}, Actual ₹${actualCash}, Variance ₹${variance}.`,
+          text: `Z-Report (${shift.branchId}): Opening ₹${shift.openingCash}, Cash Sales ₹${cashSales}, Gift Card Cash ₹${giftCardCashSales}, Petty Cash ₹${pettyCashExpenses}, Refunds ₹${cashRefunds}. Expected ₹${expectedCash}, Actual ₹${actualCash}, Variance ₹${variance}.`,
           sourceTag: 'Cash Shift Z-Report',
         }).catch(() => {});
       }
@@ -14831,6 +15045,8 @@ router.get('/gift-cards', async (req: Request, res: Response) => {
         card.status === 'active' && card.expiresAt && new Date(card.expiresAt).getTime() <= nowMs;
       return {
         ...card,
+        issuedBy: card.issuedBy || '',
+        paymentMethod: card.paymentMethod || 'upi',
         effectiveStatus: isExpired ? 'expired' : card.status,
       };
     });
@@ -14880,6 +15096,8 @@ router.get('/gift-cards/lookup', async (req: Request, res: Response) => {
       success: true,
       giftCard: {
         ...card,
+        issuedBy: card.issuedBy || '',
+        paymentMethod: card.paymentMethod || 'upi',
         effectiveStatus,
         redeemable,
       },
@@ -14912,8 +15130,21 @@ router.post('/gift-cards', async (req: Request, res: Response) => {
       purchaserName,
       recipientName,
       recipientPhone,
+      paymentMethod: requestedGiftPaymentMethod,
       notes,
     } = req.body || {};
+
+    const rawGiftPayMethod = String(requestedGiftPaymentMethod || 'upi').trim().toLowerCase();
+    const allowedGiftPayMethods = new Set(['cash', 'upi', 'card', 'complimentary']);
+    if (requestedGiftPaymentMethod !== undefined && !allowedGiftPayMethods.has(rawGiftPayMethod)) {
+      return res.status(400).json({
+        success: false,
+        error: 'Gift card paymentMethod must be cash, upi, card, or complimentary.',
+      });
+    }
+    const cleanGiftPayMethod = (allowedGiftPayMethods.has(rawGiftPayMethod)
+      ? rawGiftPayMethod
+      : 'upi') as 'cash' | 'upi' | 'card' | 'complimentary';
 
     const balance = round2(Number(initialBalance));
     if (!Number.isFinite(balance) || balance <= 0) {
@@ -14961,6 +15192,7 @@ router.post('/gift-cards', async (req: Request, res: Response) => {
       recipientName: recipientName ? String(recipientName).trim() : undefined,
       recipientPhone: normalizedRecipientPhone,
       issuedBy: String((req as any).user?.name || (req as any).user?.email || 'Salon Staff'),
+      paymentMethod: cleanGiftPayMethod,
       notes: notes ? String(notes).trim() : undefined,
       redemptions: [],
     });

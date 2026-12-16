@@ -61,7 +61,7 @@ import metaLegalRouter from './core/meta/metaLegalRouter';
 import { requireAuth, requireRole, requireActiveBilling } from './core/auth/authMiddleware';
 import { encryptSecret, resolveChannelAccessToken } from './core/security/secretCrypto';
 import { assertSafeOutboundUrlSyntax } from './core/security/safeHttpClient';
-import { mergeSalonPolicyHierarchy, sanitizeSalonPolicyPatch } from './core/salon/salonPolicy';
+import { mergeSalonPolicyHierarchy, sanitizeSalonPolicyPatch, UNIMPLEMENTED_SALON_POLICY_KEYS } from './core/salon/salonPolicy';
 import { tenantApiLimiter, leakyBucketPacer, authRefreshLimiter, publicEndpointLimiter } from './core/resilience/rateLimiter';
 
 // Feature Routers
@@ -2197,7 +2197,8 @@ app.get('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
         invoicePrefix: tenant.invoicing?.invoicePrefix || 'TH-INV',
         defaultTaxRate: tenant.invoicing?.defaultTaxRate ?? 18,
         receiptFooterText: tenant.invoicing?.receiptFooterText || ''
-      }
+      },
+      unimplementedSalonPolicyKeys: [...UNIMPLEMENTED_SALON_POLICY_KEYS],
     });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });

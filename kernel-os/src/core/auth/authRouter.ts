@@ -116,6 +116,7 @@ const LoginSchema = z.object({
   email: z.string().email('Invalid email format'),
   password: z.string().min(8, 'Password must be at least 8 characters'),
   totpCode: z.string().optional(),
+  code: z.string().optional(),
 });
 
 const RegisterSchema = z.object({
@@ -338,7 +339,9 @@ router.post('/login', async (req: Request, res: Response) => {
     }
 
     if (user.twoFactorEnabled && user.totpSecretEnc) {
-      const providedTotp = String(parseResult.data.totpCode || req.body?.code || '').trim();
+      const providedTotp = String(parseResult.data.totpCode || parseResult.data.code || req.body?.code || '')
+        .replace(/\s+/g, '')
+        .trim();
       if (!providedTotp) {
         return res.status(401).json({
           error: 'Two-factor authentication code is required.',
@@ -904,6 +907,33 @@ router.post('/2fa/enroll', requireAuth, async (req: Request, res: Response) => {
     const user = await User.findById(req.user!.userId).select('+totpSecretEnc');
     if (!user || !user.isActive) {
       return res.status(404).json({ error: 'User not found.' });
+    }
+
+    // BUG-98 BE: Prevent silent 2FA secret overwrite when 2FA is already active without re-authentication
+    if (user.twoFactorEnabled === true && user.totpSecretEnc) {
+      const currentPassword = typeof req.body?.currentPassword === 'string' ? req.body.currentPassword : '';
+      const currentTotpCode = String(
+        req.body?.currentTotpCode || req.body?.totpCode || req.body?.code || ''
+      )
+        .replace(/\s+/g, '')
+        .trim();
+
+      let isReauthenticated = false;
+      if (currentPassword) {
+        isReauthenticated = await verifyPassword(currentPassword, user.passwordHash);
+      }
+      if (!isReauthenticated && /^\d{6}$/.test(currentTotpCode)) {
+        const existingSecret = decryptSecret(user.totpSecretEnc);
+        if (existingSecret && verifyTotpCode(existingSecret, currentTotpCode)) {
+          isReauthenticated = true;
+        }
+      }
+      if (!isReauthenticated) {
+        return res.status(403).json({
+          error: 'Confirm your password or current authenticator code before rotating 2FA.',
+          code: 'REAUTH_REQUIRED',
+        });
+      }
     }
 
     const secretBase32 = generateTotpSecret(20);

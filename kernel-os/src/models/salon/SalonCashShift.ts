@@ -19,6 +19,7 @@ export interface ISalonCashShift extends Document {
   status: 'open' | 'closed';
   openingCash: number;
   cashSales: number;
+  giftCardCashSales?: number;
   pettyCashExpenses: number;
   cashRefunds: number;
   expectedCash: number;
@@ -41,6 +42,7 @@ const SalonCashShiftSchema = new Schema<ISalonCashShift>(
     status: { type: String, enum: ['open', 'closed'], default: 'open', index: true },
     openingCash: { type: Number, required: true, default: 0, min: 0 },
     cashSales: { type: Number, default: 0 },
+    giftCardCashSales: { type: Number, default: 0 },
     pettyCashExpenses: { type: Number, default: 0 },
     cashRefunds: { type: Number, default: 0 },
     expectedCash: { type: Number, default: 0 },

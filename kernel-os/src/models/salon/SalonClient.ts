@@ -40,6 +40,8 @@ export interface ISalonClient extends Document {
   email?: string;
   gender?: 'female' | 'male' | 'other';
   dateOfBirth?: string;
+  anniversaryDate?: string;
+  referralSource?: string;
   segment: 'VIP' | 'Regular' | 'New' | 'At-Risk' | 'Inactive';
   membershipTier: 'None' | 'Silver' | 'Gold' | 'Platinum';
   loyaltyPoints: number;
@@ -68,6 +70,8 @@ const SalonClientSchema = new Schema<ISalonClient>(
     email: { type: String, trim: true, lowercase: true },
     gender: { type: String, enum: ['female', 'male', 'other'], default: 'female' },
     dateOfBirth: { type: String, trim: true },
+    anniversaryDate: { type: String, trim: true },
+    referralSource: { type: String, trim: true },
     segment: {
       type: String,
       enum: ['VIP', 'Regular', 'New', 'At-Risk', 'Inactive'],

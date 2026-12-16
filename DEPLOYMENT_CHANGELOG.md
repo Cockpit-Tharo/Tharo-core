@@ -15,6 +15,28 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+## Release: v3.12.0-dev (16 December 2026)
+
+### Pass 4 Round 1 — Salon UI-Blocking Backend Contracts: 2FA Re-Auth, Schema Persistence, Client Clearables, Gift Card Cash Shift & Policy Metadata (`kernel-os/`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 16 December 2026
+* **Feature / Modification**:
+  1. **TOTP 2FA Re-Auth & Login Contract (`authRouter.ts` — `BUG-98` BE):**
+     * Guarded `POST /api/auth/2fa/enroll` so active 2FA users must confirm `currentPassword` or a live 6-digit `currentTotpCode` (`403 REAUTH_REQUIRED`) before rotating secrets; verified `POST /api/auth/login` accepts `totpCode || code` and returns `401 TOTP_REQUIRED` (`requires2FA: true`).
+  2. **Model Schema Parity & Optional Field Clearing (`SalonService.ts`, `SalonClient.ts`, `SalonGiftCard.ts`, `salonRouter.ts`, `salonCustomerSyncService.ts` — `BUG-100`, `BUG-78` BE):**
+     * Added `gstRate`, `taxInclusive`, and `hsnSac` to `SalonService` + `POST`/`PUT /api/salon/services`.
+     * Added `anniversaryDate` and `referralSource` to `SalonClient` + `POST`/`PUT /api/salon/clients`, with `$unset` support via `clearFields[]` or `null`/`""` and synchronized clearing in `syncSalonClientToCustomer`.
+     * Added `issuedBy` and `paymentMethod` (`cash | upi | card | complimentary`) to `SalonGiftCard` + `POST`/`GET /api/salon/gift-cards` and `/lookup` without creating duplicate `SalonInvoice` documents.
+  3. **Cash Shift Z-Report Net Gift-Card Math & `liveSummary` (`SalonCashShift.ts`, `salonRouter.ts` — `BUG-101` BE):**
+     * Added `giftCardCashSales` to `SalonCashShift` and extracted `computeLiveCashShiftSummary` subtracting `giftCardAmount` from `cash` invoices/refunds, adding `cash` Gift Card sales, subtracting `pettyCashExpenses`, and returning `liveSummary` in `GET /api/salon/cash-shifts` + persisting on `POST /cash-shifts/close`.
+  4. **Unified `SalonPolicy` Resolver & Deferred Metadata (`salonPolicy.ts`, `server.ts` — `BUG-99`):**
+     * Exported `getEffectiveSalonPolicy` and `UNIMPLEMENTED_SALON_POLICY_KEYS`, surfacing `unimplementedSalonPolicyKeys` in `GET /api/tenants/:slug/settings`.
+  5. **Public `'default'` Form Tenant Resolution (`salonRouter.ts` — `BUG-83` BE):**
+     * Required explicit `tenantSlug` (`400 TENANT_SLUG_REQUIRED`) when submitting `'default'` public consent forms instead of falling back to `'tharo-demo'`.
+  6. **Verification:** Passed `cd kernel-os && npx tsc --noEmit && npm run build`.
+* **Why Added / Business Necessity**: Unblocks Round 2 frontend wiring (`web/`) for TOTP login, clearable client profiles, accurate GST service persistence, Gift Card cash-drawer reconciliation, and honest Settings governance tags.
+* **Decision Rationale & Architecture**: Avoided creating duplicate `SalonInvoice` records for Gift Card sales (preventing double-counted revenue/GST) by feeding `giftCardCashSales` directly into `SalonCashShift`.
+
 ## Release: v3.11.0-dev (15 December 2026)
 
 ### Pass 3 Wave 6 — Full-Suite Backend & Frontend Regression Verification + Conflict/Import Fixes (`kernel-os/`)
