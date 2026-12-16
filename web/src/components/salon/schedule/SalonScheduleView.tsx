@@ -2822,6 +2822,8 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                         Service (Optional)
                       </label>
                       <SalonSelect
+                        searchable
+                        searchPlaceholder="Any Service — type treatment name"
                         hoverHighlightTone="mint"
                         value={quickServiceId}
                         onChange={(e) => setQuickServiceId(e.target.value)}
@@ -2840,6 +2842,8 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                         Stylist (Optional)
                       </label>
                       <SalonSelect
+                        searchable
+                        searchPlaceholder="Client Chooses Stylist — type name"
                         hoverHighlightTone="mint"
                         value={quickStylistName}
                         onChange={(e) => setQuickStylistName(e.target.value)}
@@ -3003,6 +3007,8 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
               </div>
               <SalonSelect
                 required
+                searchable
+                searchPlaceholder="Select service — type name"
                 aria-label="Service"
                 hoverHighlightTone="mint"
                 value={bookingForm.serviceId}
@@ -3068,6 +3074,8 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
               </label>
               <SalonSelect
                 required
+                searchable
+                searchPlaceholder="Select stylist — type name"
                 aria-label="Stylist"
                 hoverHighlightTone="mint"
                 value={bookingForm.stylistName}
@@ -3508,6 +3516,8 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                       </label>
                       <SalonSelect
                         required
+                        searchable
+                        searchPlaceholder="Assigned Stylist — type name"
                         aria-label="Assigned Stylist"
                         hoverHighlightTone="mint"
                         value={assignStylistVal}

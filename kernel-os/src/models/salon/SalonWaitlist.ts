@@ -17,6 +17,8 @@ export interface ISalonWaitlist extends Document {
   status: 'Waiting' | 'Notified' | 'Booked' | 'Cancelled';
   notifiedAt?: Date;
   notifiedMessage?: string;
+  holdMinutes?: number;
+  offerExpiresAt?: Date;
   bookedAppointmentId?: string;
   createdAt: Date;
   updatedAt: Date;
@@ -44,6 +46,8 @@ const SalonWaitlistSchema = new Schema<ISalonWaitlist>(
     },
     notifiedAt: { type: Date },
     notifiedMessage: { type: String },
+    holdMinutes: { type: Number, default: 30, min: 5, max: 1440 },
+    offerExpiresAt: { type: Date, index: true },
     bookedAppointmentId: { type: String }
   },
   { timestamps: true }

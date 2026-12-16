@@ -2366,6 +2366,8 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                       </div>
                       {crmClients.length > 0 && (
                         <SalonSelect
+                          searchable
+                          searchPlaceholder="Select CRM client — type name or phone"
                           value={billClientId}
                           onChange={(e) => {
                             const selectedId = e.target.value;
@@ -2445,6 +2447,8 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                       </div>
                       <div className="flex items-center gap-2">
                         <SalonSelect
+                          searchable
+                          searchPlaceholder="Add service, retail item, or package — type name"
                           value={selectedServiceToAdd}
                           onChange={e => {
                             if (e.target.value) handleAddItem(e.target.value);

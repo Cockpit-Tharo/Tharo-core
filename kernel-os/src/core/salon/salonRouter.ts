@@ -106,6 +106,7 @@ import {
 } from './salonInventoryAccounting';
 import SalonInvoice from '../../models/salon/SalonInvoice';
 import SalonExpense from '../../models/salon/SalonExpense';
+import SalonCashShift from '../../models/salon/SalonCashShift';
 import SalonWaitlist from '../../models/salon/SalonWaitlist';
 import SalonPackageTemplate from '../../models/salon/SalonPackage';
 import SalonCoupon, { ISalonCoupon, CouponApplicableScope } from '../../models/salon/SalonCoupon';
@@ -6030,10 +6031,12 @@ router.post('/appointments', async (req: Request, res: Response) => {
       price,
       notes,
       allowHolidayOverride,
-      source
+      source,
+      services: rawServices
     } = req.body;
 
-    if (!clientName || !clientPhone || !serviceName || !stylistName || !scheduledTime) {
+    const hasMultiServices = Array.isArray(rawServices) && rawServices.length > 0;
+    if (!clientName || !clientPhone || !scheduledTime || (!hasMultiServices && (!serviceName || !stylistName))) {
       return res.status(400).json({
         success: false,
         error: 'Missing required booking fields (clientName, clientPhone, serviceName, stylistName, scheduledTime).'
@@ -6045,8 +6048,59 @@ router.post('/appointments', async (req: Request, res: Response) => {
       return res.status(400).json({ success: false, error: 'Invalid appointment date/time.' });
     }
 
-    const dur = Math.min(240, Math.max(10, Number(durationMinutes) || 45));
-    const endDt = new Date(startDt.getTime() + dur * 60000);
+    const normalizedSegments: Array<{
+      serviceId?: string;
+      serviceName: string;
+      category?: string;
+      stylistId?: string;
+      stylistName: string;
+      chairNumber: string;
+      durationMinutes: number;
+      bufferMinutes: number;
+      price: number;
+      gstRate?: number;
+      taxInclusive?: boolean;
+      startTime: Date;
+      endTime: Date;
+    }> = [];
+
+    let dur = Math.min(240, Math.max(10, Number(durationMinutes) || 45));
+    let endDt = new Date(startDt.getTime() + dur * 60000);
+    if (hasMultiServices) {
+      let cursor = new Date(startDt.getTime());
+      for (const seg of rawServices) {
+        const sName = String(seg?.serviceName || '').trim();
+        const sStylist = String(seg?.stylistName || stylistName || '').trim();
+        if (!sName || !sStylist) {
+          return res.status(400).json({
+            success: false,
+            error: 'Each service item in services[] requires serviceName and stylistName.',
+          });
+        }
+        const sDur = Math.min(240, Math.max(10, Number(seg?.durationMinutes) || 30));
+        const sBuf = Math.max(0, Math.min(60, Number(seg?.bufferMinutes) || 0));
+        const segStart = new Date(cursor.getTime());
+        const segEnd = new Date(segStart.getTime() + sDur * 60000);
+        normalizedSegments.push({
+          serviceId: seg?.serviceId ? String(seg.serviceId) : undefined,
+          serviceName: sName,
+          category: seg?.category ? String(seg.category) : serviceCategory || 'Haircuts & Styling',
+          stylistId: seg?.stylistId ? String(seg.stylistId) : undefined,
+          stylistName: sStylist,
+          chairNumber: String(seg?.chairNumber || chairNumber || 'Station 1').trim(),
+          durationMinutes: sDur,
+          bufferMinutes: sBuf,
+          price: Math.max(0, Number(seg?.price) || 0),
+          ...(seg?.gstRate !== undefined ? { gstRate: Number(seg.gstRate) } : {}),
+          ...(seg?.taxInclusive !== undefined ? { taxInclusive: Boolean(seg.taxInclusive) } : {}),
+          startTime: segStart,
+          endTime: segEnd,
+        });
+        cursor = new Date(segEnd.getTime() + sBuf * 60000);
+      }
+      endDt = normalizedSegments[normalizedSegments.length - 1].endTime;
+      dur = Math.max(10, Math.round((endDt.getTime() - startDt.getTime()) / 60000));
+    }
     const dateStr = getIstComponents(startDt).isoDate;
 
     // Check holiday / weekly off closures unless overridden
@@ -6067,40 +6121,80 @@ router.post('/appointments', async (req: Request, res: Response) => {
       }
     }
 
-    // Check stylist off-duty / absent status & time slot conflict
-    const staffDoc: any =
-      stylistId && mongoose.Types.ObjectId.isValid(String(stylistId))
-        ? await SalonStaff.findOne({ _id: stylistId, tenantId: tenantScope }).lean()
-        : await SalonStaff.findOne({ tenantId: tenantScope, name: stylistName }).lean();
+    // Check stylist off-duty / absent status & time slot conflict (across single or multi-service segments)
+    const segmentsToCheck =
+      normalizedSegments.length > 0
+        ? normalizedSegments
+        : [
+            {
+              stylistId,
+              stylistName,
+              chairNumber: chairNumber || 'Station 1',
+              startTime: startDt,
+              endTime: endDt,
+            },
+          ];
 
-    if (staffDoc && (staffDoc.status === 'off_duty' || staffDoc.status === 'absent')) {
-      return res.status(409).json({
-        success: false,
-        error: `${staffDoc.name} is currently absent or off duty.`
-      });
-    }
+    let primaryStaffDoc: any = null;
+    for (let i = 0; i < segmentsToCheck.length; i++) {
+      const seg = segmentsToCheck[i];
+      const staffDoc: any =
+        seg.stylistId && mongoose.Types.ObjectId.isValid(String(seg.stylistId))
+          ? await SalonStaff.findOne({ _id: seg.stylistId, tenantId: tenantScope }).lean()
+          : await SalonStaff.findOne({ tenantId: tenantScope, name: seg.stylistName }).lean();
 
-    const overlapQuery: any = {
-      tenantId: tenantScope,
-      status: { $nin: ['cancelled', 'no_show', 'completed'] },
-      scheduledTime: { $lt: endDt },
-      $or: [
-        ...(staffDoc ? [{ stylistId: String(staffDoc._id) }, { stylistName: staffDoc.name }] : [{ stylistName }])
-      ]
-    };
-    const potentialConflicts = await SalonAppointment.find(overlapQuery).lean();
-    const hasConflict = potentialConflicts.some((a: any) => {
-      const existingEnd = a.endTime
-        ? new Date(a.endTime)
-        : new Date(new Date(a.scheduledTime).getTime() + Number(a.durationMinutes || 45) * 60000);
-      return new Date(a.scheduledTime) < endDt && existingEnd > startDt;
-    });
-    if (hasConflict) {
-      return res.status(409).json({
-        success: false,
-        error: `${stylistName} already has a booking during this time slot.`
-      });
+      if (i === 0) primaryStaffDoc = staffDoc;
+      if (staffDoc && (staffDoc.status === 'off_duty' || staffDoc.status === 'absent')) {
+        return res.status(409).json({
+          success: false,
+          error: `${staffDoc.name} is currently absent or off duty.`
+        });
+      }
+
+      const activeDayAppts = await SalonAppointment.find({
+        tenantId: tenantScope,
+        status: { $nin: ['cancelled', 'no_show', 'completed'] },
+        scheduledTime: { $lt: seg.endTime },
+      }).lean();
+
+      for (const a of activeDayAppts as any[]) {
+        const existingSegs =
+          Array.isArray(a.services) && a.services.length > 0
+            ? a.services
+            : [
+                {
+                  stylistId: a.stylistId,
+                  stylistName: a.stylistName,
+                  chairNumber: a.chairNumber,
+                  startTime: a.scheduledTime,
+                  endTime: a.endTime || new Date(new Date(a.scheduledTime).getTime() + Number(a.durationMinutes || 45) * 60000),
+                },
+              ];
+        for (const es of existingSegs) {
+          const esStart = new Date(es.startTime || a.scheduledTime);
+          const esEnd = new Date(es.endTime || a.endTime || esStart.getTime() + Number(es.durationMinutes || a.durationMinutes || 45) * 60000);
+          if (!(esStart < seg.endTime && esEnd > seg.startTime)) continue;
+
+          const sameStylist =
+            (staffDoc && (String(es.stylistId || '') === String(staffDoc._id) || es.stylistName === staffDoc.name)) ||
+            es.stylistName === seg.stylistName;
+          if (sameStylist) {
+            return res.status(409).json({
+              success: false,
+              error: `${seg.stylistName} already has a booking during this time slot.`
+            });
+          }
+          if (seg.chairNumber && es.chairNumber && seg.chairNumber === es.chairNumber) {
+            return res.status(409).json({
+              success: false,
+              code: 'CHAIR_CONFLICT',
+              error: `${seg.chairNumber} is already occupied during this time slot.`
+            });
+          }
+        }
+      }
     }
+    const staffDoc = primaryStaffDoc;
 
     const cleanPhone = normalizeIndianPhone(String(clientPhone)) || String(clientPhone).trim();
     let resolvedClientId = clientId;
@@ -6153,22 +6247,32 @@ router.post('/appointments', async (req: Request, res: Response) => {
       }
     }
 
+    const summaryServiceName =
+      normalizedSegments.length > 0
+        ? normalizedSegments.map((s) => s.serviceName).join(' + ')
+        : String(serviceName).trim();
+    const summaryPrice =
+      normalizedSegments.length > 0
+        ? round2(normalizedSegments.reduce((sum, s) => sum + Number(s.price || 0), 0))
+        : Number(price) || 0;
+
     const appointment = await SalonAppointment.create({
       tenantId,
       branchId,
       clientId: resolvedClientId,
       clientName: String(clientName).trim(),
       clientPhone: cleanPhone,
-      serviceId,
-      serviceName: String(serviceName).trim(),
-      serviceCategory: serviceCategory || 'Haircuts & Styling',
-      stylistId: staffDoc?._id?.toString() || stylistId,
-      stylistName: staffDoc?.name || stylistName,
-      chairNumber: chairNumber || staffDoc?.chairNumber || 'Station 1',
+      serviceId: normalizedSegments[0]?.serviceId || serviceId,
+      serviceName: summaryServiceName,
+      serviceCategory: normalizedSegments[0]?.category || serviceCategory || 'Haircuts & Styling',
+      stylistId: staffDoc?._id?.toString() || normalizedSegments[0]?.stylistId || stylistId,
+      stylistName: staffDoc?.name || normalizedSegments[0]?.stylistName || stylistName,
+      chairNumber: normalizedSegments[0]?.chairNumber || chairNumber || staffDoc?.chairNumber || 'Station 1',
       scheduledTime: startDt,
       endTime: endDt,
       durationMinutes: dur,
-      price: Number(price) || 0,
+      price: summaryPrice,
+      services: normalizedSegments,
       status: 'confirmed',
       notes: notes ? String(notes).trim() : '',
       source: source || 'manual'
@@ -6271,6 +6375,38 @@ async function handleUpdateSalonAppointment(req: Request, res: Response) {
       updateFields.price = Number(price);
     }
     if (notes !== undefined) updateFields.notes = notes;
+    if (Array.isArray(req.body?.services) && req.body.services.length > 0) {
+      let cursor = new Date((scheduledTime ? new Date(scheduledTime) : new Date(existingAppt.scheduledTime)).getTime());
+      const nextSegments: any[] = [];
+      for (const seg of req.body.services) {
+        const sDur = Math.min(240, Math.max(10, Number(seg?.durationMinutes) || 30));
+        const sBuf = Math.max(0, Math.min(60, Number(seg?.bufferMinutes) || 0));
+        const segStart = new Date(cursor.getTime());
+        const segEnd = new Date(segStart.getTime() + sDur * 60000);
+        nextSegments.push({
+          serviceId: seg?.serviceId ? String(seg.serviceId) : undefined,
+          serviceName: String(seg?.serviceName || 'Service').trim(),
+          category: seg?.category ? String(seg.category) : existingAppt.serviceCategory,
+          stylistId: seg?.stylistId ? String(seg.stylistId) : undefined,
+          stylistName: String(seg?.stylistName || existingAppt.stylistName).trim(),
+          chairNumber: String(seg?.chairNumber || existingAppt.chairNumber || 'Station 1').trim(),
+          durationMinutes: sDur,
+          bufferMinutes: sBuf,
+          price: Math.max(0, Number(seg?.price) || 0),
+          startTime: segStart,
+          endTime: segEnd,
+        });
+        cursor = new Date(segEnd.getTime() + sBuf * 60000);
+      }
+      updateFields.services = nextSegments;
+      updateFields.serviceName = nextSegments.map((s) => s.serviceName).join(' + ');
+      updateFields.price = round2(nextSegments.reduce((sum, s) => sum + Number(s.price || 0), 0));
+      updateFields.endTime = nextSegments[nextSegments.length - 1].endTime;
+      updateFields.durationMinutes = Math.max(
+        10,
+        Math.round((updateFields.endTime.getTime() - (scheduledTime ? new Date(scheduledTime) : new Date(existingAppt.scheduledTime)).getTime()) / 60000)
+      );
+    }
 
     const hasTimeChange = scheduledTime !== undefined;
     const hasDurationChange = durationMinutes !== undefined;
@@ -6286,14 +6422,23 @@ async function handleUpdateSalonAppointment(req: Request, res: Response) {
     const nextStylistId = stylistId || existingAppt.stylistId;
     const nextStatus = status || existingAppt.status;
     const isCancellingOrInactive = nextStatus === 'cancelled' || nextStatus === 'no_show';
+    const hasServicesUpdate = Array.isArray(req.body?.services) && req.body.services.length > 0;
     const scheduleTouched =
       hasTimeChange ||
       hasDurationChange ||
+      hasServicesUpdate ||
       (stylistName && stylistName !== existingAppt.stylistName) ||
       (stylistId && stylistId !== existingAppt.stylistId);
 
     if (scheduleTouched) {
-      const nextEnd = new Date(nextStart.getTime() + nextDuration * 60000);
+      const nextEnd =
+        hasServicesUpdate && updateFields.endTime
+          ? new Date(updateFields.endTime)
+          : new Date(nextStart.getTime() + nextDuration * 60000);
+      const effectiveDuration =
+        hasServicesUpdate && updateFields.durationMinutes
+          ? updateFields.durationMinutes
+          : nextDuration;
       if (!isCancellingOrInactive) {
         const dateStr = getIstComponents(nextStart).isoDate;
         if (hasTimeChange && !allowHolidayOverride) {
@@ -6313,33 +6458,71 @@ async function handleUpdateSalonAppointment(req: Request, res: Response) {
           }
         }
 
-        const staffDoc: any =
-          nextStylistId && mongoose.Types.ObjectId.isValid(String(nextStylistId))
-            ? await SalonStaff.findOne({ _id: nextStylistId, tenantId: tenantScope }).lean()
-            : await SalonStaff.findOne({ tenantId: tenantScope, name: nextStylist }).lean();
+        const segmentsToValidate =
+          hasServicesUpdate && Array.isArray(updateFields.services)
+            ? updateFields.services
+            : [
+                {
+                  stylistId: nextStylistId,
+                  stylistName: nextStylist,
+                  chairNumber: chairNumber || existingAppt.chairNumber || 'Station 1',
+                  startTime: nextStart,
+                  endTime: nextEnd,
+                },
+              ];
 
-        const overlapQuery: any = {
+        const activeOtherAppts = await SalonAppointment.find({
           _id: { $ne: existingAppt._id },
           tenantId: tenantScope,
           status: { $nin: ['cancelled', 'no_show', 'completed'] },
           scheduledTime: { $lt: nextEnd },
-          $or: [
-            ...(staffDoc ? [{ stylistId: String(staffDoc._id) }, { stylistName: staffDoc.name }] : [{ stylistName: nextStylist }])
-          ]
-        };
-        const potentialConflicts = await SalonAppointment.find(overlapQuery).lean();
-        const hasConflict = potentialConflicts.some((a: any) => {
-          const existingEnd = a.endTime
-            ? new Date(a.endTime)
-            : new Date(new Date(a.scheduledTime).getTime() + Number(a.durationMinutes || 45) * 60000);
-          return new Date(a.scheduledTime) < nextEnd && existingEnd > nextStart;
-        });
-        if (hasConflict) {
-          return res.status(409).json({
-            success: false,
-            code: 'SLOT_CONFLICT',
-            error: `${nextStylist} already has a booking during this time slot.`
-          });
+        }).lean();
+
+        for (const seg of segmentsToValidate) {
+          const segStaff: any =
+            seg.stylistId && mongoose.Types.ObjectId.isValid(String(seg.stylistId))
+              ? await SalonStaff.findOne({ _id: seg.stylistId, tenantId: tenantScope }).lean()
+              : await SalonStaff.findOne({ tenantId: tenantScope, name: seg.stylistName }).lean();
+          const segStart = new Date(seg.startTime || nextStart);
+          const segEnd = new Date(seg.endTime || nextEnd);
+
+          for (const a of activeOtherAppts as any[]) {
+            const existingSegs =
+              Array.isArray(a.services) && a.services.length > 0
+                ? a.services
+                : [
+                    {
+                      stylistId: a.stylistId,
+                      stylistName: a.stylistName,
+                      chairNumber: a.chairNumber,
+                      startTime: a.scheduledTime,
+                      endTime: a.endTime || new Date(new Date(a.scheduledTime).getTime() + Number(a.durationMinutes || 45) * 60000),
+                    },
+                  ];
+            for (const es of existingSegs) {
+              const esStart = new Date(es.startTime || a.scheduledTime);
+              const esEnd = new Date(es.endTime || a.endTime || esStart.getTime() + Number(es.durationMinutes || a.durationMinutes || 45) * 60000);
+              if (!(esStart < segEnd && esEnd > segStart)) continue;
+
+              const sameStylist =
+                (segStaff && (String(es.stylistId || '') === String(segStaff._id) || es.stylistName === segStaff.name)) ||
+                es.stylistName === seg.stylistName;
+              if (sameStylist) {
+                return res.status(409).json({
+                  success: false,
+                  code: 'SLOT_CONFLICT',
+                  error: `${seg.stylistName} already has a booking during this time slot.`
+                });
+              }
+              if (seg.chairNumber && es.chairNumber && seg.chairNumber === es.chairNumber) {
+                return res.status(409).json({
+                  success: false,
+                  code: 'CHAIR_CONFLICT',
+                  error: `${seg.chairNumber} is already occupied during this time slot.`
+                });
+              }
+            }
+          }
         }
 
         const hasClientOverlap = await checkSalonClientDoubleBooking({
@@ -6360,7 +6543,7 @@ async function handleUpdateSalonAppointment(req: Request, res: Response) {
       }
 
       updateFields.scheduledTime = nextStart;
-      updateFields.durationMinutes = nextDuration;
+      updateFields.durationMinutes = effectiveDuration;
       updateFields.endTime = nextEnd;
     }
 
@@ -11358,8 +11541,11 @@ router.post('/waitlist/:id/notify', async (req: Request, res: Response) => {
       sourceTag: 'Waitlist Notify',
     });
 
+    const holdMins = Math.max(5, Math.min(1440, Math.round(Number(req.body?.holdMinutes || entry.holdMinutes || 30))));
     entry.status = 'Notified';
     entry.notifiedAt = new Date();
+    entry.holdMinutes = holdMins;
+    entry.offerExpiresAt = new Date(Date.now() + holdMins * 60000);
     entry.notifiedMessage = customMessage;
     await entry.save();
 
@@ -13977,6 +14163,202 @@ router.delete('/branches/:id', requireSalonAdmin, async (req: Request, res: Resp
     doc.isActive = false;
     await doc.save();
     return res.status(200).json({ success: true, message: 'Salon branch deactivated.' });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// CASH REGISTER SHIFT CLOSE & Z-REPORT (WAVE 4 C5.1)
+// ─────────────────────────────────────────────────────────────────────────────
+
+router.get('/cash-shifts', async (req: Request, res: Response) => {
+  try {
+    const tenantId = getTenantId(req);
+    const branchId = extractBranchId(req);
+    const filter = await buildSalonFilter(tenantId, { branchId });
+    const shifts = await SalonCashShift.find(filter).sort({ openedAt: -1 }).limit(30).lean();
+    return res.status(200).json({ success: true, shifts });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.post('/cash-shifts/open', async (req: Request, res: Response) => {
+  try {
+    if (String((req as any).user?.role || '').toUpperCase() === 'VIEWER') {
+      return res.status(403).json({ success: false, error: 'Read-only accounts cannot open cash shifts.' });
+    }
+    const tenantId = getTenantId(req);
+    const branchId = normalizeSalonBranchId(extractBranchId(req));
+    const effectiveBranch = branchId === 'all' ? 'main' : branchId;
+    const openingCash = Math.max(0, round2(Number(req.body?.openingCash ?? 0)));
+
+    const existingOpen = await SalonCashShift.findOne({
+      tenantId,
+      branchId: effectiveBranch,
+      status: 'open',
+    });
+    if (existingOpen) {
+      return res.status(409).json({
+        success: false,
+        code: 'SHIFT_ALREADY_OPEN',
+        error: 'An open cash shift already exists for this branch. Close it before opening a new shift.',
+        shift: existingOpen,
+      });
+    }
+
+    const shift = await SalonCashShift.create({
+      tenantId,
+      branchId: effectiveBranch,
+      openedAt: new Date(),
+      status: 'open',
+      openingCash,
+      openedBy: String((req as any).user?.name || (req as any).user?.email || 'Cashier'),
+      notes: String(req.body?.notes || '').trim(),
+    });
+    return res.status(201).json({ success: true, shift });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.post('/cash-shifts/close', async (req: Request, res: Response) => {
+  try {
+    if (String((req as any).user?.role || '').toUpperCase() === 'VIEWER') {
+      return res.status(403).json({ success: false, error: 'Read-only accounts cannot close cash shifts.' });
+    }
+    const tenantId = getTenantId(req);
+    const branchId = normalizeSalonBranchId(extractBranchId(req));
+    const effectiveBranch = branchId === 'all' ? 'main' : branchId;
+    const { shiftId, countedNotes, notes } = req.body || {};
+
+    const shiftQuery: Record<string, any> =
+      shiftId && mongoose.Types.ObjectId.isValid(String(shiftId))
+        ? { _id: shiftId, tenantId, status: 'open' }
+        : { tenantId, branchId: effectiveBranch, status: 'open' };
+    const shift: any = await SalonCashShift.findOne(shiftQuery);
+    if (!shift) {
+      return res.status(404).json({ success: false, error: 'No open cash register shift found to close.' });
+    }
+
+    const openedAt = new Date(shift.openedAt);
+    const closedAt = new Date();
+    const tenantScope = await getTenantQueryValue(tenantId);
+
+    const [paidCashInvoices, refundedCashInvoices, pettyCashExpensesDocs] = await Promise.all([
+      SalonInvoice.find({
+        tenantId: tenantScope,
+        branchId: shift.branchId,
+        status: 'paid',
+        paymentMethod: { $in: ['cash', 'split'] },
+        $or: [
+          { paidAt: { $gte: openedAt, $lte: closedAt } },
+          { paidAt: { $exists: false }, createdAt: { $gte: openedAt, $lte: closedAt } },
+        ],
+      })
+        .select('paymentMethod totalAmount splitDetails')
+        .lean(),
+      SalonInvoice.find({
+        tenantId: tenantScope,
+        branchId: shift.branchId,
+        status: 'refunded',
+        paymentMethod: { $in: ['cash', 'split'] },
+        updatedAt: { $gte: openedAt, $lte: closedAt },
+      })
+        .select('paymentMethod totalAmount splitDetails')
+        .lean(),
+      SalonExpense.find({
+        tenantId: tenantScope,
+        branchId: shift.branchId,
+        status: 'paid',
+        paymentMethod: { $in: ['cash', 'petty_cash'] },
+        expenseDate: { $gte: openedAt, $lte: closedAt },
+      })
+        .select('amount')
+        .lean(),
+    ]);
+
+    const cashSales = round2(
+      paidCashInvoices.reduce((sum: number, inv: any) => {
+        if (inv.paymentMethod === 'cash') return sum + Math.max(0, Number(inv.totalAmount || 0));
+        if (inv.paymentMethod === 'split') return sum + Math.max(0, Number(inv.splitDetails?.cash || 0));
+        return sum;
+      }, 0)
+    );
+    const cashRefunds = round2(
+      refundedCashInvoices.reduce((sum: number, inv: any) => {
+        if (inv.paymentMethod === 'cash') return sum + Math.max(0, Number(inv.totalAmount || 0));
+        if (inv.paymentMethod === 'split') return sum + Math.max(0, Number(inv.splitDetails?.cash || 0));
+        return sum;
+      }, 0)
+    );
+    const pettyCashExpenses = round2(
+      pettyCashExpensesDocs.reduce((sum: number, exp: any) => sum + Math.max(0, Number(exp.amount || 0)), 0)
+    );
+
+    const expectedCash = round2(Number(shift.openingCash || 0) + cashSales - pettyCashExpenses - cashRefunds);
+
+    const notesObj = countedNotes && typeof countedNotes === 'object' ? countedNotes : {};
+    const sanitizedNotes = {
+      500: Math.max(0, Math.round(Number(notesObj['500'] ?? 0) || 0)),
+      200: Math.max(0, Math.round(Number(notesObj['200'] ?? 0) || 0)),
+      100: Math.max(0, Math.round(Number(notesObj['100'] ?? 0) || 0)),
+      50: Math.max(0, Math.round(Number(notesObj['50'] ?? 0) || 0)),
+      20: Math.max(0, Math.round(Number(notesObj['20'] ?? 0) || 0)),
+      10: Math.max(0, Math.round(Number(notesObj['10'] ?? 0) || 0)),
+      coins: Math.max(0, round2(Number(notesObj.coins ?? 0) || 0)),
+    };
+    const denomTotal = round2(
+      sanitizedNotes[500] * 500 +
+        sanitizedNotes[200] * 200 +
+        sanitizedNotes[100] * 100 +
+        sanitizedNotes[50] * 50 +
+        sanitizedNotes[20] * 20 +
+        sanitizedNotes[10] * 10 +
+        sanitizedNotes.coins
+    );
+    const actualCash =
+      countedNotes !== undefined
+        ? denomTotal
+        : Math.max(0, round2(Number(req.body?.actualCash ?? expectedCash)));
+    const variance = round2(actualCash - expectedCash);
+
+    shift.status = 'closed';
+    shift.closedAt = closedAt;
+    shift.cashSales = cashSales;
+    shift.pettyCashExpenses = pettyCashExpenses;
+    shift.cashRefunds = cashRefunds;
+    shift.expectedCash = expectedCash;
+    shift.countedNotes = sanitizedNotes;
+    shift.actualCash = actualCash;
+    shift.variance = variance;
+    shift.closedBy = String((req as any).user?.name || (req as any).user?.email || 'Cashier');
+    if (notes !== undefined) shift.notes = String(notes).trim();
+    await shift.save();
+
+    // Dispatch EOD variance summary to owner WhatsApp when configured
+    try {
+      const { mongoTenantId } = await resolveMongoTenantId(tenantId);
+      const [settingsDoc, tenantDoc] = await Promise.all([
+        getOrCreateSalonSettings(tenantId, shift.branchId),
+        mongoTenantId ? Tenant.findById(mongoTenantId).select('settings.slaEscalationPhone').lean() : Promise.resolve(null),
+      ]);
+      const ownerPhone = String(
+        (tenantDoc as any)?.settings?.slaEscalationPhone || (settingsDoc as any)?.phone || ''
+      ).trim();
+      if (ownerPhone) {
+        await dispatchSalonWhatsApp({
+          tenantId,
+          clientName: 'Salon Owner',
+          clientPhone: ownerPhone,
+          text: `Z-Report (${shift.branchId}): Opening ₹${shift.openingCash}, Cash Sales ₹${cashSales}, Petty Cash ₹${pettyCashExpenses}, Refunds ₹${cashRefunds}. Expected ₹${expectedCash}, Actual ₹${actualCash}, Variance ₹${variance}.`,
+          sourceTag: 'Cash Shift Z-Report',
+        }).catch(() => {});
+      }
+    } catch {}
+
+    return res.status(200).json({ success: true, shift });
   } catch (err: any) {
     return res.status(500).json({ success: false, error: err.message });
   }

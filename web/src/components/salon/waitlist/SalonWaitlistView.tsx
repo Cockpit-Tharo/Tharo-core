@@ -2220,6 +2220,8 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                         Desired Service
                       </label>
                       <SalonSelect
+                        searchable
+                        searchPlaceholder="Select treatment — type name"
                         value={formData.serviceName}
                         onChange={e => setFormData({ ...formData, serviceName: e.target.value })}
                         className="w-full min-w-0 min-h-[44px] md:min-h-[34px] px-3 py-1.5 rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:border-slate-400 text-base md:text-xs cursor-pointer"
@@ -2242,6 +2244,8 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                         Requested Stylist
                       </label>
                       <SalonSelect
+                        searchable
+                        searchPlaceholder="Any Senior Stylist — type name"
                         value={formData.stylistName}
                         onChange={e => setFormData({ ...formData, stylistName: e.target.value })}
                         className="w-full min-w-0 min-h-[44px] md:min-h-[34px] px-3 py-1.5 rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:border-slate-400 text-base md:text-xs cursor-pointer"

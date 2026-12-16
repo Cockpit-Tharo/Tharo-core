@@ -999,18 +999,52 @@ export async function reconcileSalonPayrollForMonth(params: {
       });
     });
 
-    // Credit completed schedule visits that were not already invoiced
-    const matchingCompletedAppts = appointments.filter(
-      (a: any) =>
-        (String(a.stylistId || '') === staffIdStr ||
-          (a.stylistName || '').trim().toLowerCase() === staffNameNorm) &&
-        a.status === 'completed'
-    );
-    matchingCompletedAppts.forEach((a: any) => {
+    // Credit completed schedule visits that were not already invoiced (supporting multi-service/multi-stylist carts)
+    appointments.forEach((a: any) => {
+      if (a.status !== 'completed') return;
       if (a.crmRecordedByInvoice === true || invoicedAppointmentIds.has(String(a._id))) return;
       const apptDateIso = a.scheduledTime
         ? getIstDateKey(a.scheduledTime)
         : normalizedMonth + '-01';
+
+      const hasSubServices = Array.isArray(a.services) && a.services.length > 0;
+      if (hasSubServices) {
+        a.services.forEach((seg: any) => {
+          const segMatchesStaff =
+            String(seg.stylistId || '') === staffIdStr ||
+            (seg.stylistName || '').trim().toLowerCase() === staffNameNorm;
+          if (!segMatchesStaff) return;
+          const segKey = `${apptDateIso}::${(seg.serviceName || '').trim().toLowerCase()}`;
+          if (invoicedServiceDateKeys.has(segKey)) return;
+          const matchedSvc =
+            (seg.serviceId ? serviceById.get(String(seg.serviceId)) : undefined) ||
+            (seg.serviceName ? serviceByName.get(String(seg.serviceName).trim().toLowerCase()) : undefined);
+          const { price, effRate, commission: comm } = computeCompletedAppointmentCommission({
+            appointment: { ...a, ...seg, notes: a.notes },
+            staff: st as any,
+            matchedService: matchedSvc,
+            packageRedemptionRule,
+          });
+          serviceCount += 1;
+          serviceRevenue += price;
+          serviceCommissionEarned += comm;
+          attributedItems.push({
+            invoiceId: 'APPT-' + String(a._id).slice(-5).toUpperCase(),
+            date: apptDateIso,
+            itemType: 'service',
+            itemName: seg.serviceName || 'Treatment Session',
+            amount: price,
+            rate: effRate,
+            commission: comm,
+          });
+        });
+        return;
+      }
+
+      const apptMatchesStaff =
+        String(a.stylistId || '') === staffIdStr ||
+        (a.stylistName || '').trim().toLowerCase() === staffNameNorm;
+      if (!apptMatchesStaff) return;
       const apptKey = `${apptDateIso}::${(a.serviceName || '').trim().toLowerCase()}`;
       if (invoicedServiceDateKeys.has(apptKey)) return;
       const matchedSvc =

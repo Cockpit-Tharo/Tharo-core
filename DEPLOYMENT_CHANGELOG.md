@@ -17,6 +17,25 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ## Release: v3.11.0-dev (15 December 2026)
 
+### Pass 3 Wave 4 (C5.1-A) — Multi-Service Cart Appointments, Cash Shift Z-Report & Recovery Sweeps (`kernel-os/`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 16 December 2026
+* **Feature / Modification**:
+  1. **Multi-Service & Multi-Stylist Cart Appointments (`SalonAppointment.ts`, `salonRouter.ts`, `salonStaffPayrollEngine.ts`):**
+     * Added additive `services[]` line items on `SalonAppointment` (`serviceId`, `serviceName`, `category`, `stylistId`, `stylistName`, `chairNumber`, `durationMinutes`, `bufferMinutes`, `price`, `gstRate`, `taxInclusive`, `startTime`, `endTime`).
+     * Computed sequential start/end windows on `POST`/`PUT /api/salon/appointments`, validated stylist, client, and chair (`CHAIR_CONFLICT`) availability across every segment, populated top-level summary fields for legacy/demo compatibility, and updated `reconcileSalonPayrollForMonth` to attribute each stylist's own `services[]` lines (with single-service fallback).
+  2. **Cash Register Shift Close / Z-Report (`SalonCashShift.ts`, `salonRouter.ts`):**
+     * Created `SalonCashShift` (registered with `tenantQueryPlugin`) and added `POST /api/salon/cash-shifts/open`, `POST /api/salon/cash-shifts/close` (server-verified `cashSales`, `pettyCashExpenses`, `cashRefunds`, `expectedCash`, denomination `actualCash`, `variance`, and EOD WhatsApp summary), and `GET /api/salon/cash-shifts`.
+  3. **Waitlist Hold Expiry, T+4h/T+2h Recovery Sweeps & Broadcast Preset (`SalonWaitlist.ts`, `salonRouter.ts`, `dispatchEngine.ts`, `broadcastService.ts`, `campaignRouter.ts`):**
+     * Added `holdMinutes` and `offerExpiresAt` on `SalonWaitlist` (`POST /waitlist/:id/notify`) with automatic expiry in `runSalonSweeps`.
+     * Wired `runSalonSweeps` for T+4h pending online invoice payment recovery (`notificationTemplateMap.paymentRecovery`) and T+2h post-visit review & rebooking nudges (`notificationTemplateMap.rebooking` + `SalonSettings.googleProfile.reviewUrl`).
+     * Added `"Unbilled POS Recovery"` (`preset: 'unbilled_pos_recovery'`) segment query in `broadcastService.ts` and returned `optedOutCount` on `POST /api/campaigns/preview-audience`.
+  4. **Inline Searchable `SalonSelect` Entity Pickers (`web/`):**
+     * Added optional `searchable` and `searchPlaceholder` inline combobox filtering (`role="combobox"`, zero outer focus-ring bleed, keyboard navigation, and `<X />` clear chip) in `SalonSelect.tsx` and enabled it across entity pickers (Clients, Packages, Services, Stylists, Suppliers, Products, and Templates) in `SalonLoyaltyView.tsx`, `SalonPOSView.tsx`, `SalonInvoicesView.tsx`, `SalonScheduleView.tsx`, `SalonWaitlistView.tsx`, `SalonClientsView.tsx`, `DispatchWhatsAppModal.tsx`, `FillFormModal.tsx`, `InventoryDrawers.tsx`, and `SalonPublicBookingPage.tsx`.
+  5. **Verification:** Added and passed `testPhaseC5FloorCash.ts` (registered in `package.json`), plus `npx tsc --noEmit && npm run build` across both `kernel-os/` and `web/`.
+* **Why Added / Business Necessity**: Enables multi-stylist/multi-service booking carts, auditable daily cash drawer Z-reports, automated waitlist hold expiry, and T+4h/T+2h revenue recovery without breaking single-service demo data.
+* **Decision Rationale & Architecture**: Used additive `services[]` arrays with legacy top-level summaries and server-verified cash shift aggregations so Wave 5 (`C5.1-B`) UI consumes live endpoints directly.
+
 ### Pass 3 Wave 3 (C4) — Salon OS Frontend Polish: Service Tax/Recipe Wiring, Tablet POS/Inspector & Loyalty Drawer Parity (`web/`)
 * **Author / Contributor**: Ronak Rathod
 * **Date**: 16 December 2026

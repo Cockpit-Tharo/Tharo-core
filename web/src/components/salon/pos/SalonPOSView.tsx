@@ -2527,6 +2527,8 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
               {!isWalkIn ? (
                 <div className="space-y-1.5">
                   <SalonSelect
+                    searchable
+                    searchPlaceholder="Select registered client — type name or phone"
                     value={selectedClient?._id || ''}
                     onChange={e => {
                       const c = clients.find(item => item._id === e.target.value);
@@ -2536,7 +2538,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                     }}
                     className="w-full px-3 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-[#181920] border border-slate-200 dark:border-white/[0.09] text-slate-900 dark:text-white cursor-pointer focus:outline-none focus:ring-1 focus:ring-slate-400"
                   >
-                    <option value="">Select registered client...</option>
+                    <option value="">Select registered client</option>
                     {clients.map(c => (
                       <option key={c._id} value={c._id}>
                         {c.name} ({c.phone}) — {c.segment}

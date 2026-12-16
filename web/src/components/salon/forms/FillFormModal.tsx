@@ -381,6 +381,8 @@ export const FillFormModal: React.FC<FillFormModalProps> = ({
                     Attending Stylist
                   </label>
                   <SalonSelect
+                    searchable
+                    searchPlaceholder="Attending Stylist — type name"
                     aria-label="Attending Stylist"
                     value={stylistName}
                     onChange={(e) => setStylistName(e.target.value)}

@@ -3873,6 +3873,8 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                       Primary Service
                     </label>
                     <SalonSelect
+                      searchable
+                      searchPlaceholder="Select treatment — type name"
                       value={templateForm.serviceName}
                       onChange={e => setTemplateForm({ ...templateForm, serviceName: e.target.value })}
                       className="w-full min-w-0 px-3 py-2 rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 min-h-[42px] lg:min-h-0 text-base lg:text-xs text-slate-900 dark:text-white cursor-pointer"
@@ -3966,6 +3968,8 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                     </label>
                     <SalonSelect
                       required
+                      searchable
+                      searchPlaceholder="Choose Client — type name or phone"
                       value={sellForm.clientId}
                       onChange={e => {
                         setSellForm({ ...sellForm, clientId: e.target.value });
@@ -3993,6 +3997,8 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                     </label>
                     <SalonSelect
                       required
+                      searchable
+                      searchPlaceholder="Choose Package Definition — type name"
                       value={sellForm.templateId}
                       onChange={e => {
                         setSellForm({ ...sellForm, templateId: e.target.value });

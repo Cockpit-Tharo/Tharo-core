@@ -1038,6 +1038,8 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                 Preferred Stylist
               </label>
               <SalonSelect
+                searchable
+                searchPlaceholder="No Preference — type stylist name"
                 value={formData.preferredStylist}
                 onChange={(e) =>
                   setFormData((p) => ({ ...p, preferredStylist: e.target.value }))

@@ -2477,6 +2477,8 @@ export const PurchaseOrderFormDrawer: React.FC<PurchaseOrderFormDrawerProps> = (
             </label>
             {suppliers.length > 0 ? (
               <SalonSelect
+                searchable
+                searchPlaceholder="Custom supplier name — type supplier"
                 value={supplierId}
                 onValueChange={(id) => {
                   setSupplierId(id);
@@ -3856,6 +3858,8 @@ export const UsageLogDrawer: React.FC<UsageLogDrawerProps> = ({
             <label className={LABEL_CLS}>Product *</label>
             <SalonSelect
               required
+              searchable
+              searchPlaceholder="Select in-stock product — type SKU or name"
               data-field-label="Product"
               value={productId}
               onValueChange={handleProductChange}
@@ -3908,6 +3912,8 @@ export const UsageLogDrawer: React.FC<UsageLogDrawerProps> = ({
             <div className="min-w-0">
               <label className={LABEL_CLS}>Stylist / Staff</label>
               <SalonSelect
+                searchable
+                searchPlaceholder="Unassigned — type staff name"
                 value={staffId}
                 onValueChange={setStaffId}
                 className={INPUT_CLS}
@@ -4124,7 +4130,7 @@ export const ServiceRecipeDrawer: React.FC<ServiceRecipeDrawerProps> = ({
       content: (
         <div>
           <label className={LABEL_CLS}>Add Consumable SKU</label>
-          <SalonSelect value={pickerId} onValueChange={handleAdd} className={INPUT_CLS}>
+          <SalonSelect searchable searchPlaceholder="Choose a product — type name" value={pickerId} onValueChange={handleAdd} className={INPUT_CLS}>
             <option value="">Choose a product</option>
             {availableProducts.map((p) => (
               <option key={p._id} value={p._id}>
