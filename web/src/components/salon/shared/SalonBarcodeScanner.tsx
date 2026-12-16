@@ -44,6 +44,7 @@ export const SalonBarcodeScanButton: React.FC<SalonBarcodeScanButtonProps> = ({
   className = '',
 }) => {
   const [scannerOpen, setScannerOpen] = useState(false);
+  const [cameraSupported, setCameraSupported] = useState(true);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [manualCode, setManualCode] = useState('');
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -51,25 +52,30 @@ export const SalonBarcodeScanButton: React.FC<SalonBarcodeScanButtonProps> = ({
 
   const closeScanner = useCallback(() => {
     setScannerOpen(false);
+    setCameraSupported(true);
     setCameraError(null);
     setManualCode('');
   }, []);
 
   const handleOpenClick = () => {
     if (disabled) return;
-    if (!isCameraBarcodeScanSupported()) {
-      onFallbackManual?.(
+    const supported = isCameraBarcodeScanSupported();
+    setCameraSupported(supported);
+    setManualCode('');
+    if (!supported) {
+      setCameraError(
         'Camera barcode detection is not supported on this browser — type or use a USB scanner instead.'
       );
+      setScannerOpen(true);
+      window.setTimeout(() => manualInputRef.current?.focus(), 60);
       return;
     }
     setCameraError(null);
-    setManualCode('');
     setScannerOpen(true);
   };
 
   useEffect(() => {
-    if (!scannerOpen) return;
+    if (!scannerOpen || !cameraSupported) return;
     let cancelled = false;
     let stream: MediaStream | null = null;
     let timerId: number | null = null;
@@ -155,7 +161,7 @@ export const SalonBarcodeScanButton: React.FC<SalonBarcodeScanButtonProps> = ({
         stream.getTracks().forEach((t) => t.stop());
       }
     };
-  }, [scannerOpen, onScan]);
+  }, [scannerOpen, cameraSupported, onScan]);
 
   const handleManualSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -253,7 +259,7 @@ export const SalonBarcodeScanButton: React.FC<SalonBarcodeScanButtonProps> = ({
                     disabled={!manualCode.trim()}
                     className="tahoe-touch-target min-h-[44px] sm:min-h-[36px] px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 text-white text-xs font-semibold disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer shrink-0"
                   >
-                    Apply
+                    Apply Code
                   </button>
                 </form>
               </div>

@@ -17,6 +17,27 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ## Release: v3.12.0-dev (16 December 2026)
 
+### Pass 4 Round 1 — Independent Salon Frontend Fixes (`web/`)
+* **Author / Contributor**: Ronak Rathod
+* **Date**: 16 December 2026
+* **Feature / Modification**:
+  1. **Invoice IGST Display, Mark Paid Net Split & POS Net Payable (`SalonInvoicesView.tsx`, `SalonPOSView.tsx`, `SalonTaxInvoiceDocument.tsx` — `BUG-104` FE):**
+     * Updated `gstTotal` displays in `SalonInvoicesView.tsx` and `SalonPOSView.tsx` to sum `cgstAmount + sgstAmount + igstAmount` and label interstate `IGST` cleanly instead of printing `"Exempt"`.
+     * Updated `handleUpdateStatus`, `markPaidSplitResetKey`, and the 4-way Mark Paid panel in `SalonInvoicesView.tsx` to validate split totals and wallet tender against `netDue = Math.max(0, Number(totalAmount || 0) - Number(giftCardAmount || 0))`.
+     * Added separate `Gift Card` and `Net Payable`/`Net Settled` breakdown rows in `SalonInvoicesView.tsx`, `SalonPOSView.tsx`, and `SalonTaxInvoiceDocument.tsx` (thermal 80mm, A4 print, and JSX view), and displayed `netPayableAfterGiftCard` on the POS Checkout button and mobile sticky bar.
+  2. **Propagate Catalog GST Flags on Manual Line Addition (`SalonPOSView.tsx`, `SalonInvoicesView.tsx` — `BUG-113` FE):**
+     * Updated `handleAddToCart` (`SalonPOSView.tsx`) and `fetchCatalogContext` + `handleAddItem` (`SalonInvoicesView.tsx`) so `service` and `package` items carry `gstRate`, `taxInclusive`, and `hsnSac`/`sacCode` onto cart and New POS Bill lines instead of falling back to 18% exclusive.
+  3. **Broadcast `unbilled_pos_recovery` Preset & Deposit Link Guard (`BroadcastView.tsx`, `InteractiveComposerModal.tsx` — `BUG-107`, `BUG-109`):**
+     * Tracked `activeSalonPreset` in `BroadcastView.tsx` (set on `applyDomainPreset`, cleared on manual filter edits, retargeting, and draft resets), forwarded `preset` in `domainContext` and `segmentFilters` on preview/create payloads, and replaced the `'dental'` vertical fallback with `activeVertical || tenant?.vertical || 'salon'`.
+     * Removed the dead `/book/:slug?deposit=1` fallback in `InteractiveComposerModal.tsx` (`handleSendSalonDepositLink`), showing an inline error (`"No pending invoice found for this client. Create a pending invoice in POS first."`) when no pending/draft/partial invoice exists.
+  4. **iOS Barcode Manual Input, Dental Copy Cleanup & Public Form Slug (`SalonBarcodeScanner.tsx`, `UserProfileModal.tsx`, `SalonPublicFormPage.tsx` — `BUG-111`, `BUG-90`, `BUG-83`):**
+     * Kept `SalonBarcodeScanner.tsx` open when `BarcodeDetector` is unsupported (iOS Safari / Firefox), skipping camera startup and focusing the inline manual barcode input with an `Apply Code` button.
+     * Replaced the `default` Dental starter knowledge base fallback in `UserProfileModal.tsx` (`getStarterKnowledgeBase`) with Salon Studio copy.
+     * Ensured `SalonPublicFormPage.tsx` resolves `tenantSlug` from route/query params and GET hydration and forwards `tenant` + `tenantSlug` on `POST /api/salon/public/forms/:id/submit`.
+  5. **Verification:** Passed `cd web && npx next typegen && npx tsc --noEmit`, targeted `npx eslint` on all 8 modified files (0 errors), and `npm run build`.
+* **Why Added / Business Necessity**: Eliminates interstate IGST mislabeling, Gift Card overpayment validation bugs, wrong default GST rates on manual POS/invoice lines, un-scoped `unbilled_pos_recovery` broadcasts, dead deposit links, and iOS Safari barcode scanner dead-ends without altering any Tahoe Liquid Glass UI.
+* **Decision Rationale & Architecture**: Made strictly surgical logic/wiring edits reusing existing UI primitives and classes to preserve desktop/tablet/mobile visual parity.
+
 ### Pass 4 Round 1 — Salon UI-Blocking Backend Contracts: 2FA Re-Auth, Schema Persistence, Client Clearables, Gift Card Cash Shift & Policy Metadata (`kernel-os/`)
 * **Author / Contributor**: Himank Lalani
 * **Date**: 16 December 2026

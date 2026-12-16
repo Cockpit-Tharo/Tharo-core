@@ -165,6 +165,8 @@ export function printSalonTaxInvoice(
   const taxRate = Number(invoice.taxPercentage ?? (totalTax > 0 ? 18 : 0));
   const halfRate = taxRate / 2;
   const totalAmount = Number(invoice.totalAmount || 0);
+  const giftCardApplied = Math.max(0, Number(invoice.giftCardAmount || 0));
+  const netPayableAfterGiftCard = Math.max(0, Math.round((totalAmount - giftCardApplied) * 100) / 100);
   const netAfterDiscount = Math.max(0, Math.round((subtotal - discountAmount) * 100) / 100);
   const taxableValue =
     totalTax > 0 ? Math.max(0, Math.round((totalAmount - totalTax) * 100) / 100) : netAfterDiscount;
@@ -266,9 +268,15 @@ export function printSalonTaxInvoice(
         : `<div style="display:flex;justify-content:space-between;padding:2px 0;color:#475569;"><span>GST (0%)</span><span>₹0</span></div>`
     }
     <div style="display:flex;justify-content:space-between;font-weight:700;font-size:13.5px;border-top:1px solid #cbd5e1;padding-top:6px;margin-top:6px;">
-      <span>${invoice.status === 'pending' ? 'Total Payable' : 'Grand Total'}</span>
+      <span>${invoice.status === 'pending' && giftCardApplied === 0 ? 'Total Payable' : 'Grand Total'}</span>
       <span>${escapeHtml(formatInrCurrency(totalAmount))}</span>
     </div>
+    ${
+      giftCardApplied > 0
+        ? `<div style="display:flex;justify-content:space-between;padding:2px 0;color:#0f766e;"><span>Gift Card${invoice.giftCardCode ? ` (${escapeHtml(invoice.giftCardCode)})` : ''}</span><span>-${escapeHtml(formatInrCurrency(giftCardApplied))}</span></div>
+           <div style="display:flex;justify-content:space-between;font-weight:700;font-size:12.5px;padding-top:3px;color:#0f172a;"><span>${invoice.status === 'pending' ? 'Net Payable' : 'Net Settled'}</span><span>${escapeHtml(formatInrCurrency(netPayableAfterGiftCard))}</span></div>`
+        : ''
+    }
   </div>
   <div style="text-align:center;font-size:10px;color:#64748b;margin-top:12px;border-top:1px dashed #cbd5e1;padding-top:8px;">
     Thank you for visiting ${escapeHtml(salon.branchName)}
@@ -509,9 +517,21 @@ export function printSalonTaxInvoice(
               </div>`
         }
         <div style="display:flex;justify-content:space-between;align-items:baseline;border-top:1.5px solid #0f172a;margin-top:8px;padding-top:8px;font-size:15px;font-weight:800;color:#0f172a;">
-          <span>${invoice.status === 'pending' ? 'Total Payable' : 'Grand Total'}</span>
+          <span>${invoice.status === 'pending' && giftCardApplied === 0 ? 'Total Payable' : 'Grand Total'}</span>
           <span style="color:#0f766e;">${escapeHtml(formatInrCurrency(totalAmount))}</span>
         </div>
+        ${
+          giftCardApplied > 0
+            ? `<div style="display:flex;justify-content:space-between;padding:4px 0;color:#0f766e;font-size:12px;">
+                <span>Gift Card${invoice.giftCardCode ? ` (${escapeHtml(invoice.giftCardCode)})` : ''}</span>
+                <span style="font-weight:600;">-${escapeHtml(formatInrCurrency(giftCardApplied))}</span>
+              </div>
+              <div style="display:flex;justify-content:space-between;align-items:baseline;padding:4px 0;font-size:13.5px;font-weight:700;color:#0f172a;">
+                <span>${invoice.status === 'pending' ? 'Net Payable' : 'Net Settled'}</span>
+                <span>${escapeHtml(formatInrCurrency(netPayableAfterGiftCard))}</span>
+              </div>`
+            : ''
+        }
       </div>
     </div>
 
@@ -548,6 +568,8 @@ export const SalonTaxInvoiceDocument: React.FC<SalonTaxInvoiceDocumentProps> = (
   const taxRate = Number(invoice.taxPercentage ?? (totalTax > 0 ? 18 : 0));
   const halfRate = taxRate / 2;
   const totalAmount = Number(invoice.totalAmount || 0);
+  const giftCardApplied = Math.max(0, Number(invoice.giftCardAmount || 0));
+  const netPayableAfterGiftCard = Math.max(0, Math.round((totalAmount - giftCardApplied) * 100) / 100);
   const netAfterDiscount = Math.max(0, Math.round((subtotal - discountAmount) * 100) / 100);
   const taxableValue =
     totalTax > 0 ? Math.max(0, Math.round((totalAmount - totalTax) * 100) / 100) : netAfterDiscount;
@@ -900,12 +922,25 @@ export const SalonTaxInvoiceDocument: React.FC<SalonTaxInvoiceDocumentProps> = (
 
           <div className="flex items-baseline justify-between pt-2.5 mt-1 border-t border-slate-200 dark:border-white/15">
             <span className="text-xs font-bold text-slate-950 dark:text-white">
-              {invoice.status === 'pending' ? 'Total Payable' : 'Grand Total'}
+              {invoice.status === 'pending' && giftCardApplied === 0 ? 'Total Payable' : 'Grand Total'}
             </span>
             <span className="text-[16px] font-extrabold text-teal-700 dark:text-teal-300 tabular-nums">
               {formatInrCurrency(totalAmount)}
             </span>
           </div>
+
+          {giftCardApplied > 0 && (
+            <>
+              <div className="flex items-center justify-between text-[11px] text-teal-700 dark:text-teal-300 font-medium">
+                <span>Gift Card{invoice.giftCardCode ? ` (${invoice.giftCardCode})` : ''}</span>
+                <span>-{formatInrCurrency(giftCardApplied)}</span>
+              </div>
+              <div className="flex items-baseline justify-between text-xs font-bold text-slate-900 dark:text-white">
+                <span>{invoice.status === 'pending' ? 'Net Payable' : 'Net Settled'}</span>
+                <span className="tabular-nums">{formatInrCurrency(netPayableAfterGiftCard)}</span>
+              </div>
+            </>
+          )}
         </div>
 
         {/* Amount in Words */}

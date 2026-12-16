@@ -148,11 +148,9 @@ export const InteractiveComposerModal: React.FC<InteractiveComposerModalProps> =
         }
       }
 
-      if (!resolvedUrl && origin) {
-        const params = new URLSearchParams({ deposit: '1' });
-        if (customer?.name) params.set('name', customer.name);
-        if (clientPhone) params.set('phone', clientPhone);
-        resolvedUrl = `${origin}/book/${encodeURIComponent(tenantSlug || 'tharo-salon')}?${params.toString()}`;
+      if (!resolvedUrl) {
+        setError('No pending invoice found for this client. Create a pending invoice in POS first.');
+        return;
       }
 
       await onSend({

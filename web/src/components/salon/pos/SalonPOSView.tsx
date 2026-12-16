@@ -778,6 +778,12 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
 
       const pkgItem = itemType === 'package' ? (item as SalonPackageTemplate) : null;
       const prodItem = itemType === 'product' ? (item as SalonProduct) : null;
+      const nonProdTaxMeta = item as SalonService & {
+        gstRate?: number;
+        taxInclusive?: boolean;
+        hsnSac?: string;
+        sacCode?: string;
+      };
       const effectiveUnitPrice = prodItem
         ? Number(prodItem.sellingPrice || prodItem.price || 0)
         : item.price;
@@ -797,13 +803,22 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
         staffId: defaultStylistId,
         staffName: defaultStylist,
         commissionRate: resolvedCommissionRate,
-        hsnSac: prodItem ? prodItem.hsnCode || '3305' : '999721',
+        hsnSac: prodItem
+          ? prodItem.hsnCode || '3305'
+          : nonProdTaxMeta.hsnSac || nonProdTaxMeta.sacCode || '999721',
         ...(prodItem
           ? {
               gstRate: Number(prodItem.gstRate ?? 18),
               taxInclusive: prodItem.taxInclusive !== false,
             }
-          : {}),
+          : {
+              ...(nonProdTaxMeta.gstRate !== undefined
+                ? { gstRate: Number(nonProdTaxMeta.gstRate) }
+                : {}),
+              ...(nonProdTaxMeta.taxInclusive !== undefined
+                ? { taxInclusive: Boolean(nonProdTaxMeta.taxInclusive) }
+                : {}),
+            }),
         ...(pkgItem
           ? {
               sessionsCount: pkgItem.sessionsCount,
@@ -3227,10 +3242,10 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                   {isCheckingOut
                     ? 'Processing Checkout'
                     : effectiveGiftCardAmount > 0 && netPayableAfterGiftCard === 0
-                    ? `Complete Checkout • Gift Card ₹${effectiveGiftCardAmount.toLocaleString('en-IN')}`
+                    ? `Complete Checkout • Net Payable ₹0 (Gift Card)`
                     : effectiveGiftCardAmount > 0
-                    ? `Complete Checkout • ₹${netPayableAfterGiftCard.toLocaleString('en-IN')} + Gift Card`
-                    : `Complete Checkout • ₹${totalAmount.toLocaleString('en-IN')}`}
+                    ? `Complete Checkout • Net Payable ₹${netPayableAfterGiftCard.toLocaleString('en-IN')}`
+                    : `Complete Checkout • ₹${netPayableAfterGiftCard.toLocaleString('en-IN')}`}
                 </span>
               </button>
 
@@ -3272,7 +3287,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
               </div>
             </div>
             <div className="flex items-center gap-2 tabular-nums shrink-0">
-              <span className="text-sm font-black">₹{totalAmount.toLocaleString('en-IN')}</span>
+              <span className="text-sm font-black">₹{netPayableAfterGiftCard.toLocaleString('en-IN')}</span>
               <ArrowRight className="w-4 h-4" />
             </div>
           </button>
@@ -3297,7 +3312,13 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
           clientPhone: completedInvoice.clientPhone,
           fallbackTier: completedInvoice.membershipTier,
         });
-        const gstTotal = (completedInvoice.cgstAmount || 0) + (completedInvoice.sgstAmount || 0);
+        const receiptCgst = Number(completedInvoice.cgstAmount || 0);
+        const receiptSgst = Number(completedInvoice.sgstAmount || 0);
+        const receiptIgst = Number(completedInvoice.igstAmount || 0);
+        const gstTotal = receiptCgst + receiptSgst + receiptIgst;
+        const isIgstReceipt = receiptIgst > 0 && receiptCgst === 0 && receiptSgst === 0;
+        const receiptGiftCardAmount = Math.max(0, Number(completedInvoice.giftCardAmount || 0));
+        const receiptNetPayable = Math.max(0, Number(completedInvoice.totalAmount || 0) - receiptGiftCardAmount);
         const receiptPageSlice = paginateSalonItems(
           completedInvoice.lineItems || [],
           receiptItemsPage,
@@ -3464,16 +3485,38 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                     tabular
                   />
                   <SalonInspectorKvRow
-                    label={`GST (${completedInvoice.taxPercentage ?? (gstTotal > 0 ? 18 : 0)}%)`}
+                    label={`${isIgstReceipt ? 'IGST' : 'GST'} (${completedInvoice.taxPercentage ?? (gstTotal > 0 ? 18 : 0)}%)`}
                     value={gstTotal > 0 ? `₹${gstTotal.toFixed(2)}` : 'Exempt'}
                     tabular
                   />
+                  {receiptIgst > 0 && !isIgstReceipt && (
+                    <SalonInspectorKvRow
+                      label="IGST"
+                      value={`₹${receiptIgst.toFixed(2)}`}
+                      tabular
+                    />
+                  )}
                   <SalonInspectorKvRow
                     label="Grand Total"
                     value={`₹${Math.round(completedInvoice.totalAmount || 0).toLocaleString('en-IN')}`}
                     emphasis
                     tabular
                   />
+                  {receiptGiftCardAmount > 0 && (
+                    <>
+                      <SalonInspectorKvRow
+                        label="Gift Card"
+                        value={`-₹${Math.round(receiptGiftCardAmount).toLocaleString('en-IN')}`}
+                        tabular
+                      />
+                      <SalonInspectorKvRow
+                        label={completedInvoice.status === 'pending' ? 'Net Payable' : 'Net Paid'}
+                        value={`₹${Math.round(receiptNetPayable).toLocaleString('en-IN')}`}
+                        emphasis
+                        tabular
+                      />
+                    </>
+                  )}
                   <SalonInspectorKvRow
                     label="WhatsApp Receipt"
                     value={completedInvoice.whatsappReceiptSent ? 'Sent' : 'Not sent'}

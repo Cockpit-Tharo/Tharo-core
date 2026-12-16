@@ -243,6 +243,7 @@ interface CampaignSegmentFilters {
   chatStatus?: string[];
   excludeOptedOut?: boolean;
   lastInteractionBeforeDays?: number;
+  preset?: string;
   lastInteractionAfterDays?: number;
   channelLabel?: string;
   dynamicRules?: SmartSegmentRuleSet | {
@@ -260,6 +261,7 @@ interface CampaignDomainFilters {
   dentalTreatments?: string[];
   dentalRecallOverdueDays?: string;
   hasPendingBalance?: boolean;
+  preset?: string;
   salonServices?: string[];
   membershipExpiring?: boolean;
   salonMembershipTier?: string;
@@ -388,6 +390,7 @@ interface BroadcastCampaignItem {
   };
   domainContext?: {
     industry?: string;
+    preset?: string;
     filters?: CampaignDomainFilters;
   };
   broadcastGroupId?: string;
@@ -1053,7 +1056,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
   onNavigateTab,
 }) => {
   const { activeVertical } = useBranch();
-  const activeDomain = activeVertical || tenant?.vertical || 'dental';
+  const activeDomain = activeVertical || tenant?.vertical || 'salon';
   const verticalProfile = getVerticalWhatsAppProfile(activeDomain);
 
   // Dark mode sync without effect-body setState
@@ -1223,6 +1226,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
   const [dentalTreatments, setDentalTreatments] = useState<string[]>([]);
   const [dentalRecallOverdueDays, setDentalRecallOverdueDays] = useState<string>('');
   const [hasPendingBalance, setHasPendingBalance] = useState<boolean>(false);
+  const [activeSalonPreset, setActiveSalonPreset] = useState<string | null>(null);
 
   // Salon-specific filter extensions
   const [salonServices, setSalonServices] = useState<string[]>([]);
@@ -1526,6 +1530,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
         initialSegmentRules.inactiveDays ? String(initialSegmentRules.inactiveDays) : ''
       );
       setSelectedBroadcastGroupId('');
+      setActiveSalonPreset(null);
       setCsvRecipients([]);
       setCsvFileName(null);
       setCsvParseMeta(null);
@@ -1622,7 +1627,9 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
             : {}),
           domainContext: {
             industry: activeDomain,
+            ...(activeSalonPreset ? { preset: activeSalonPreset } : {}),
             filters: {
+              ...(activeSalonPreset ? { preset: activeSalonPreset } : {}),
               dentalTreatments,
               dentalRecallOverdueDays,
               hasPendingBalance,
@@ -1641,6 +1648,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
               ? { excludeOptedOut: true }
               : {
                   ...(selectedBroadcastGroupId ? { broadcastGroupId: selectedBroadcastGroupId } : {}),
+                  ...(activeSalonPreset ? { preset: activeSalonPreset } : {}),
                   customerIds: targetCustomerIds.length > 0 ? targetCustomerIds : undefined,
                   tags: targetTags.length > 0 ? targetTags : undefined,
                   leadStages: targetLeadStages.length > 0 ? targetLeadStages : undefined,
@@ -1704,6 +1712,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
     salonMinSpend,
     salonMinVisits,
     salonLastVisitDays,
+    activeSalonPreset,
     propertyTags,
     budgetTier,
     pushNotice,
@@ -1882,6 +1891,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
     setDentalTreatments([]);
     setDentalRecallOverdueDays('');
     setHasPendingBalance(false);
+    setActiveSalonPreset(null);
     setSalonServices([]);
     setMembershipExpiring(false);
     setPropertyTags([]);
@@ -2251,6 +2261,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
     setDentalTreatments([]);
     setDentalRecallOverdueDays('');
     setHasPendingBalance(false);
+    setActiveSalonPreset(null);
     setSalonServices([]);
     setMembershipExpiring(false);
     setPropertyTags([]);
@@ -2362,6 +2373,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
     setDentalTreatments(domainFilters?.dentalTreatments || []);
     setDentalRecallOverdueDays(domainFilters?.dentalRecallOverdueDays || '');
     setHasPendingBalance(Boolean(domainFilters?.hasPendingBalance));
+    setActiveSalonPreset(domainFilters?.preset || full.domainContext?.preset || seg?.preset || null);
     setSalonServices(domainFilters?.salonServices || []);
     setMembershipExpiring(Boolean(domainFilters?.membershipExpiring));
     setSalonMembershipTier(domainFilters?.salonMembershipTier || '');
@@ -2591,7 +2603,9 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
           mediaHeaderUrl: mediaHeaderUrl.trim() || undefined,
           domainContext: {
             industry: activeDomain,
+            ...(activeSalonPreset ? { preset: activeSalonPreset } : {}),
             filters: {
+              ...(activeSalonPreset ? { preset: activeSalonPreset } : {}),
               dentalTreatments,
               dentalRecallOverdueDays,
               hasPendingBalance,
@@ -2617,6 +2631,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
               ? { excludeOptedOut: true }
               : {
                   ...(selectedBroadcastGroupId ? { broadcastGroupId: selectedBroadcastGroupId } : {}),
+                  ...(activeSalonPreset ? { preset: activeSalonPreset } : {}),
                   customerIds: targetCustomerIds.length > 0 ? targetCustomerIds : undefined,
                   tags: targetTags.length > 0 ? targetTags : undefined,
                   leadStages: targetLeadStages.length > 0 ? targetLeadStages : undefined,
@@ -2675,8 +2690,12 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
   // Quick Vertical Preset Handlers
   const applyDomainPreset = (preset: BroadcastPresetItem) => {
     setCampaignTitle(preset.title);
+    setSelectedBroadcastGroupId('');
     setTargetTags(preset.tags);
     setTargetCustomerIds([]);
+    setActiveSalonPreset(preset.id);
+    setHasPendingBalance(false);
+    setSalonLastVisitDays('');
     handleClearCsv();
     if (preset.inactiveDays) {
       setTargetInactiveDays(preset.inactiveDays);
@@ -7288,7 +7307,10 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                               </div>
                               <SalonSelect
                                 value={selectedBroadcastGroupId}
-                                onValueChange={(val) => setSelectedBroadcastGroupId(val)}
+                                onValueChange={(val) => {
+                                  setActiveSalonPreset(null);
+                                  setSelectedBroadcastGroupId(val);
+                                }}
                                 hoverHighlightTone="default"
                                 aria-label="Select saved broadcast group or dynamic segment"
                                 className={SELECT_CLASS}
@@ -7321,7 +7343,10 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                                     </span>
                                     <button
                                       type="button"
-                                      onClick={() => setSelectedBroadcastGroupId('')}
+                                      onClick={() => {
+                                        setActiveSalonPreset(null);
+                                        setSelectedBroadcastGroupId('');
+                                      }}
                                       className="text-rose-600 dark:text-rose-400 font-semibold hover:underline cursor-pointer"
                                     >
                                       Clear
@@ -7349,6 +7374,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                                         key={t.name}
                                         type="button"
                                         onClick={() => {
+                                          setActiveSalonPreset(null);
                                           setTargetTags((prev) =>
                                             isSelected
                                               ? prev.filter((item) => item !== t.name)
@@ -7385,6 +7411,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                                       key={stage.value}
                                       type="button"
                                       onClick={() => {
+                                        setActiveSalonPreset(null);
                                         setTargetLeadStages((prev) =>
                                           isSelected
                                             ? prev.filter((item) => item !== stage.value)
@@ -7418,7 +7445,10 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                                 min={1}
                                 placeholder="e.g. 30 (inactive 30+ days)"
                                 value={targetInactiveDays}
-                                onChange={(e) => setTargetInactiveDays(e.target.value)}
+                                onChange={(e) => {
+                                  setActiveSalonPreset(null);
+                                  setTargetInactiveDays(e.target.value);
+                                }}
                                 className={`${INPUT_CLASS} tabular-nums`}
                               />
                             </div>
@@ -7471,9 +7501,10 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                                     </label>
                                     <SalonSelect
                                       value={salonServices[0] || ''}
-                                      onChange={(e) =>
-                                        setSalonServices(e.target.value ? [e.target.value] : [])
-                                      }
+                                      onChange={(e) => {
+                                        setActiveSalonPreset(null);
+                                        setSalonServices(e.target.value ? [e.target.value] : []);
+                                      }}
                                       hoverHighlightTone="default"
                                       aria-label="Salon service category filter"
                                       className={SELECT_CLASS}
@@ -7496,7 +7527,10 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                                     </label>
                                     <SalonSelect
                                       value={salonMembershipTier}
-                                      onChange={(e) => setSalonMembershipTier(e.target.value)}
+                                      onChange={(e) => {
+                                        setActiveSalonPreset(null);
+                                        setSalonMembershipTier(e.target.value);
+                                      }}
                                       hoverHighlightTone="default"
                                       aria-label="Salon membership tier filter"
                                       className={SELECT_CLASS}
@@ -7521,7 +7555,10 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                                       min={0}
                                       placeholder="e.g. 10000"
                                       value={salonMinSpend}
-                                      onChange={(e) => setSalonMinSpend(e.target.value)}
+                                      onChange={(e) => {
+                                        setActiveSalonPreset(null);
+                                        setSalonMinSpend(e.target.value);
+                                      }}
                                       className={`${INPUT_CLASS} tabular-nums`}
                                     />
                                   </div>
@@ -7538,7 +7575,10 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                                       min={0}
                                       placeholder="e.g. 3"
                                       value={salonMinVisits}
-                                      onChange={(e) => setSalonMinVisits(e.target.value)}
+                                      onChange={(e) => {
+                                        setActiveSalonPreset(null);
+                                        setSalonMinVisits(e.target.value);
+                                      }}
                                       className={`${INPUT_CLASS} tabular-nums`}
                                     />
                                   </div>
@@ -7555,14 +7595,20 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                                       min={1}
                                       placeholder="e.g. 45"
                                       value={salonLastVisitDays}
-                                      onChange={(e) => setSalonLastVisitDays(e.target.value)}
+                                      onChange={(e) => {
+                                        setActiveSalonPreset(null);
+                                        setSalonLastVisitDays(e.target.value);
+                                      }}
                                       className={`${INPUT_CLASS} tabular-nums`}
                                     />
                                   </div>
                                   <div className="pb-1">
                                     <TahoeSwitchRow
                                       checked={membershipExpiring}
-                                      onChange={setMembershipExpiring}
+                                      onChange={(next) => {
+                                        setActiveSalonPreset(null);
+                                        setMembershipExpiring(next);
+                                      }}
                                       title="VIP Membership Expiring"
                                       size="mini"
                                       accent="teal"
@@ -7783,7 +7829,10 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                       <SmartSegmentBuilder
                         tenantId={tenant.id}
                         value={dynamicSegment}
-                        onChange={setDynamicSegment}
+                        onChange={(next) => {
+                          setActiveSalonPreset(null);
+                          setDynamicSegment(next);
+                        }}
                         attributes={customAttributes}
                         compact
                       />

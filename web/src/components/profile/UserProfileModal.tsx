@@ -5050,23 +5050,23 @@ const AI_HABIT_OPTIONS: Array<{ id: string; label: string; hint: string }> = [
 
 function getStarterKnowledgeBase(vertical?: string): string {
   const v = String(vertical || '').toLowerCase();
-  if (v === 'salon') {
-    return `SALON STUDIO KNOWLEDGE BASE:
-- Opening Hours: 10:00 AM - 8:30 PM (Open Tuesday - Sunday, Closed Monday unless festive week).
-- Signature Treatments: Haircut & Blowdry starting ₹999 · Keratin Smoothing starting ₹4,500 · Global Color & Balayage starting ₹5,200 · Bridal Trial ₹3,500.
-- Parking & Arrival: Complimentary valet parking available at front gate. Please arrive 10 mins early for color consultations.
-- Rescheduling Policy: Free rescheduling up to 4 hours prior to slot time.`;
-  }
   if (v === 'real_estate' || v === 'developer_os' || v === 'broker_os') {
     return `PROJECT & BROKERAGE KNOWLEDGE BASE:
 - Site Visits: Daily guided walkthroughs from 10:00 AM to 6:30 PM with prior appointment.
 - Documents Required for EOI / Allotment: PAN Card, Aadhaar, and booking cheque/RTGS details.
 - Guardrails: Share only RERA-approved carpet area, floor plans, and official payment schedule slabs.`;
   }
-  return `CLINIC KNOWLEDGE BASE:
+  if (v === 'dental' || v === 'clinic') {
+    return `CLINIC KNOWLEDGE BASE:
 - Consultation Timings: Mon-Sat 9:30 AM - 8:00 PM.
-- Services & Consultation: Routine Dental Checkup & X-Ray ₹500 · Ultrasonic Scaling & Polishing ₹1,500 · Root Canal starting ₹4,500 · Clear Aligner Scan (Complimentary with consult).
+- Services & Consultation: Comprehensive Consultation & Assessment ₹500 · Preventive Care & Hygiene ₹1,500 · Restorative Procedures starting ₹4,500.
 - Parking & Insurance: Basement visitor parking available. Cashless reimbursement invoices provided for all treatments.`;
+  }
+  return `SALON STUDIO KNOWLEDGE BASE:
+- Opening Hours: 10:00 AM - 8:30 PM (Open Tuesday - Sunday, Closed Monday unless festive week).
+- Signature Treatments: Haircut & Blowdry starting ₹999 · Keratin Smoothing starting ₹4,500 · Global Color & Balayage starting ₹5,200 · Bridal Trial ₹3,500.
+- Parking & Arrival: Complimentary valet parking available at front gate. Please arrive 10 mins early for color consultations.
+- Rescheduling Policy: Free rescheduling up to 4 hours prior to slot time.`;
 }
 
 function SectionAIReceptionist({

@@ -235,7 +235,15 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
   const [toastIsError, setToastIsError] = useState<boolean>(false);
 
   // New POS Bill Form State
-  const [availableServices, setAvailableServices] = useState<Array<{ id: string; name: string; price: number; category: string }>>([]);
+  const [availableServices, setAvailableServices] = useState<Array<{
+    id: string;
+    name: string;
+    price: number;
+    category: string;
+    gstRate?: number;
+    taxInclusive?: boolean;
+    hsnSac?: string;
+  }>>([]);
   const [availableProducts, setAvailableProducts] = useState<SalonProduct[]>([]);
   const [availablePackages, setAvailablePackages] = useState<SalonPackageTemplate[]>([]);
   const [availableStylists, setAvailableStylists] = useState<SalonStaff[]>([]);
@@ -329,7 +337,10 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
           id: s._id,
           name: s.name,
           price: s.price,
-          category: s.category
+          category: s.category,
+          gstRate: s.gstRate,
+          taxInclusive: s.taxInclusive,
+          hsnSac: s.hsnSac || s.sacCode,
         }))
       );
     }
@@ -600,16 +611,19 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
       activeInvoice && activeInvoice._id === invoiceId
         ? activeInvoice
         : invoices.find(i => i._id === invoiceId) || null;
+    const netDue = Math.max(
+      0,
+      Number(targetInvoice?.totalAmount || 0) - Number(targetInvoice?.giftCardAmount || 0)
+    );
     if (newStatus === 'paid' && paymentModeOverride === 'split') {
       const splitTotal =
         Number(splitDetailsOverride?.cash || 0) +
         Number(splitDetailsOverride?.upi || 0) +
         Number(splitDetailsOverride?.card || 0) +
         Number(splitDetailsOverride?.wallet || 0);
-      const expectedTotal = Number(targetInvoice?.totalAmount || 0);
-      if (!splitDetailsOverride || Math.abs(splitTotal - expectedTotal) > 1) {
+      if (!splitDetailsOverride || Math.abs(splitTotal - netDue) > 1) {
         showToast(
-          `Split amounts (₹${splitTotal.toLocaleString('en-IN')}) must match invoice total ₹${expectedTotal.toLocaleString('en-IN')}.`,
+          `Split amounts (₹${splitTotal.toLocaleString('en-IN')}) must match net payable ₹${netDue.toLocaleString('en-IN')}.`,
           true
         );
         return;
@@ -629,7 +643,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
         : undefined;
       const requestedWallet =
         paymentModeOverride === 'wallet'
-          ? Number(targetInvoice?.totalAmount || 0)
+          ? netDue
           : Number(splitDetailsOverride?.wallet || 0);
       if (matchedClient && requestedWallet > Number(matchedClient.walletBalance ?? 0) + 0.01) {
         showToast(
@@ -837,6 +851,12 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
               : item
           );
         }
+        const pkgTaxMeta = pkg as SalonPackageTemplate & {
+          gstRate?: number;
+          taxInclusive?: boolean;
+          hsnSac?: string;
+          sacCode?: string;
+        };
         return [
           ...prev,
           {
@@ -851,7 +871,9 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
             sessionsCount: pkg.sessionsCount,
             validityDays: pkg.validityDays,
             packageDescription: pkg.description,
-            hsnSac: '999721',
+            hsnSac: pkgTaxMeta.hsnSac || pkgTaxMeta.sacCode || '999721',
+            ...(pkgTaxMeta.gstRate !== undefined ? { gstRate: Number(pkgTaxMeta.gstRate) } : {}),
+            ...(pkgTaxMeta.taxInclusive !== undefined ? { taxInclusive: Boolean(pkgTaxMeta.taxInclusive) } : {}),
             staffId: defaultStylist?._id || 'floor_staff',
             staffName: defaultStylist?.name || 'Floor Staff',
             commissionRate: pkgRate,
@@ -893,7 +915,9 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
           quantity: 1,
           unitPrice: srv.price,
           totalPrice: srv.price,
-          hsnSac: '999721',
+          hsnSac: srv.hsnSac || '999721',
+          ...(srv.gstRate !== undefined ? { gstRate: Number(srv.gstRate) } : {}),
+          ...(srv.taxInclusive !== undefined ? { taxInclusive: Boolean(srv.taxInclusive) } : {}),
           staffId: defaultStylist?._id || 'floor_staff',
           staffName: defaultStylist?.name || 'Floor Staff',
           commissionRate: srvRate,
@@ -1037,7 +1061,11 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
     return () => clearTimeout(timer);
   }, [billPaymentMethod, billTotalAmount, billSplitResetKey]);
 
-  const markPaidSplitResetKey = `${activeInvoice?._id || ''}|${activeInvoice?.totalAmount || 0}|${markPaidMethod}`;
+  const activeInvoiceNetDue = Math.max(
+    0,
+    Number(activeInvoice?.totalAmount || 0) - Number(activeInvoice?.giftCardAmount || 0)
+  );
+  const markPaidSplitResetKey = `${activeInvoice?._id || ''}|${activeInvoiceNetDue}|${markPaidMethod}`;
   const lastMarkPaidSplitKeyRef = useRef('');
   useEffect(() => {
     if (markPaidMethod !== 'split' || !activeInvoice) {
@@ -1046,7 +1074,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
     }
     if (lastMarkPaidSplitKeyRef.current === markPaidSplitResetKey) return;
     lastMarkPaidSplitKeyRef.current = markPaidSplitResetKey;
-    const total = Number(activeInvoice.totalAmount || 0);
+    const total = activeInvoiceNetDue;
     const timer = setTimeout(() => {
       const half = Math.round((total / 2) * 100) / 100;
       setMarkPaidSplitCash(half);
@@ -1844,7 +1872,8 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
               const invDate = new Date(inv.paidAt || inv.createdAt || invNowMs);
               const firstItem = inv.lineItems?.[0];
               const additionalCount = (inv.lineItems?.length || 0) - 1;
-              const taxTotal = (inv.cgstAmount || 0) + (inv.sgstAmount || 0);
+              const taxTotal = (inv.cgstAmount || 0) + (inv.sgstAmount || 0) + (inv.igstAmount || 0);
+              const isIgstOnly = (inv.igstAmount || 0) > 0 && !(inv.cgstAmount || inv.sgstAmount);
               const invKey = inv._id || inv.invoiceId;
               const isSelected = isDetailModalOpen && !isNewBillOpen && activeInvoice?._id === inv._id;
               const tier = resolveClientMembershipTier(crmClients, {
@@ -1942,7 +1971,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                         </span>
                         {taxTotal > 0 ? (
                           <span className="text-[10px] text-slate-500 dark:text-zinc-400 font-normal">
-                            {' '}Incl. ₹{taxTotal.toLocaleString('en-IN')} GST
+                            {' '}Incl. ₹{taxTotal.toLocaleString('en-IN')} {isIgstOnly ? 'IGST' : 'GST'}
                           </span>
                         ) : null}
                       </div>
@@ -2937,7 +2966,13 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
             clientPhone: activeInvoice.clientPhone,
             fallbackTier: activeInvoice.membershipTier,
           });
-          const gstTotal = (activeInvoice.cgstAmount || 0) + (activeInvoice.sgstAmount || 0);
+          const detailCgst = Number(activeInvoice.cgstAmount || 0);
+          const detailSgst = Number(activeInvoice.sgstAmount || 0);
+          const detailIgst = Number(activeInvoice.igstAmount || 0);
+          const gstTotal = detailCgst + detailSgst + detailIgst;
+          const isIgstInvoice = detailIgst > 0 && detailCgst === 0 && detailSgst === 0;
+          const detailGiftCardAmount = Math.max(0, Number(activeInvoice.giftCardAmount || 0));
+          const detailNetPayable = Math.max(0, Number(activeInvoice.totalAmount || 0) - detailGiftCardAmount);
           const invDate = new Date(activeInvoice.paidAt || activeInvoice.createdAt || invNowMs);
           const detailItemsSlice = paginateSalonItems(
             activeInvoice.lineItems || [],
@@ -3080,16 +3115,38 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                       tabular
                     />
                     <SalonInspectorKvRow
-                      label={`GST (${activeInvoice.taxPercentage ?? (gstTotal > 0 ? 18 : 0)}%)`}
+                      label={`${isIgstInvoice ? 'IGST' : 'GST'} (${activeInvoice.taxPercentage ?? (gstTotal > 0 ? 18 : 0)}%)`}
                       value={gstTotal > 0 ? `₹${gstTotal.toFixed(2)}` : 'Exempt'}
                       tabular
                     />
+                    {detailIgst > 0 && !isIgstInvoice && (
+                      <SalonInspectorKvRow
+                        label="IGST"
+                        value={`₹${detailIgst.toFixed(2)}`}
+                        tabular
+                      />
+                    )}
                     <SalonInspectorKvRow
                       label="Grand Total"
                       value={`₹${Math.round(activeInvoice.totalAmount || 0).toLocaleString('en-IN')}`}
                       emphasis
                       tabular
                     />
+                    {detailGiftCardAmount > 0 && (
+                      <>
+                        <SalonInspectorKvRow
+                          label="Gift Card"
+                          value={`-₹${Math.round(detailGiftCardAmount).toLocaleString('en-IN')}`}
+                          tabular
+                        />
+                        <SalonInspectorKvRow
+                          label={activeInvoice.status === 'pending' ? 'Net Payable' : 'Net Paid'}
+                          value={`₹${Math.round(detailNetPayable).toLocaleString('en-IN')}`}
+                          emphasis
+                          tabular
+                        />
+                      </>
+                    )}
                     <SalonInspectorKvRow
                       label="WhatsApp Receipt"
                       value={activeInvoice.whatsappReceiptSent ? 'Sent' : 'Not sent'}
@@ -3206,7 +3263,10 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                       </div>
 
                       {activeInvoice.status === 'pending' && markPaidMethod === 'split' && (() => {
-                        const invTotal = Number(activeInvoice.totalAmount || 0);
+                        const invTotal = Math.max(
+                          0,
+                          Number(activeInvoice.totalAmount || 0) - Number(activeInvoice.giftCardAmount || 0)
+                        );
                         const matchedClient = crmClients.find(
                           c =>
                             (activeInvoice.clientId && c._id === activeInvoice.clientId) ||
@@ -3296,7 +3356,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                             </div>
                             {!splitBalanced && (
                               <p className="text-[10.5px] font-medium text-amber-800 dark:text-amber-300 tabular-nums">
-                                Split total ₹{splitSum.toLocaleString('en-IN')} must equal invoice total ₹{invTotal.toLocaleString('en-IN')}
+                                Split total ₹{splitSum.toLocaleString('en-IN')} must equal net payable ₹{invTotal.toLocaleString('en-IN')}
                               </p>
                             )}
                           </div>
