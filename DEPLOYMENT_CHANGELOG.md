@@ -17,6 +17,22 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ## Release: v3.12.0-dev (16 December 2026)
 
+### Wave 7+8 (Pass 4 Round 3) — Salon Launch-Blocker Regression Suite & Full Backend Verification (`kernel-os/`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 16 December 2026
+* **Feature / Modification**:
+  1. **Wave 7/8 End-to-End Salon Regression Suite ([testWave7SalonLaunchBlockers.ts](kernel-os/src/scripts/testWave7SalonLaunchBlockers.ts), `kernel-os/package.json`):**
+     * Registered and verified end-to-end coverage across all 7 Salon launch-blocker groups in `npm test`:
+       * `BUG-98`: `/api/auth/2fa/enroll` `403 REAUTH_REQUIRED` guard when already enabled (`currentPassword` / `currentTotpCode` re-auth) + `/api/auth/login` `401 TOTP_REQUIRED` (`requires2FA: true`) challenge and `200` with valid TOTP.
+       * `BUG-100` & `BUG-78`: Persistence of `SalonService` (`gstRate`, `taxInclusive`, `hsnSac`), `SalonClient` (`anniversaryDate`, `referralSource` + `clearFields`/`null`/`""` `$unset` & `Customer` sync), and `SalonGiftCard` (`issuedBy`, `paymentMethod`).
+       * `BUG-101`: Cash + Gift Card split invoice net-cash attribution (`totalAmount - giftCardAmount`) across `GET /cash-shifts` `liveSummary` and `POST /cash-shifts/close`, cash vs complimentary Gift Card issuance (`0` fake `SalonInvoice` rows), and `pettyCashExpenses`.
+       * `BUG-102` & `BUG-05/40/80/81/82`: `0` commission on refunded visits while keeping `SalonAppointment.status === 'completed'`, multi-service package prorating, `qty=2` backbar deduction, IST `+05:30` punctuality, and `completedServiceRevenue`-scoped tiered slabs with proportional `attributedItems` sum parity.
+       * `BUG-103`: Atomic two-phase preflight on `POST /api/salon/inventory/transfers` (`409` when item #2 lacks stock, leaving item #1 batches and `stockLevel` untouched).
+       * `BUG-99`, `BUG-83`, `BUG-105`, `BUG-106`, `BUG-108`, `BUG-110`: Live `pointsEarnPer100Inr`, `commissionBasis`, `selfBookMinLeadMinutes` (`MIN_LEAD_TIME`), `unimplementedSalonPolicyKeys` metadata (with Salon `GET /clients` phones kept unmasked), `'default'` public consent form `400 TENANT_SLUG_REQUIRED`, authenticated local vault/receipt reads (`path.basename` safe), Pipo vertical spoof clamp + `410` unsigned `/confirm-staged`, Google Sheets non-200 `502 { ok: false }`, and multi-service chemical consent (`409 CHEMICAL_CONSENT_REQUIRED`).
+  2. **Verification:** Passed `cd kernel-os && npx tsc --noEmit && npm run build` and the full 33-script `npm test` suite (exit code 0, including `testWave7SalonLaunchBlockers.ts` and clean MongoMemoryServer/Redis teardown).
+* **Why Added / Business Necessity**: Guarantees automated regression protection across every financial, cash-shift, payroll, atomic stock-transfer, TOTP re-auth, consent, and runtime policy launch blocker before `salon.tharo.tech` go-live.
+* **Decision Rationale & Architecture**: Runs isolated per-suite `MongoMemoryServer` + Express integration checks inside `npm test` with explicit Redis/Mongoose teardown so CI and local pre-push checks exit cleanly without side effects.
+
 ### Pass 4 Round 2 — Dependent Salon Frontend Wiring: 2FA TOTP Login/Re-Auth, Clearable Client Fields, Gift Card Payment Method, Cash Shift `liveSummary` & Settings `Coming Soon` Tags (`web/`)
 * **Author / Contributor**: Ronak Rathod
 * **Date**: 16 December 2026
