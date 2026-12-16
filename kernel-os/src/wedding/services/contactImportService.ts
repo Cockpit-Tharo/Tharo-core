@@ -320,6 +320,7 @@ export async function commitAgencyContactsImport(input: {
   agencyId: string;
   sourceFile?: string;
   sourceType?: WeddingContactSourceType;
+  isDemo?: boolean;
   rows: Array<{
     fullName: string;
     salutation?: string;
@@ -356,6 +357,7 @@ export async function commitAgencyContactsImport(input: {
           defaultOrigin: r.defaultOrigin || 'outstation',
           ...(r.familyTag ? { familyTag: String(r.familyTag).trim().slice(0, 80) } : {}),
           ...(r.notes ? { notes: String(r.notes).trim().slice(0, 400) } : {}),
+          ...(input.isDemo !== undefined ? { isDemo: Boolean(input.isDemo) } : {}),
         },
         $setOnInsert: {
           linkedWeddingIds: [],
@@ -396,12 +398,14 @@ export async function promoteContactsToHouseholds(input: {
     return { createdHouseholds: 0, mergedIntoExisting: 0, createdMembers: 0, skippedDuplicates: 0 };
   }
 
-  const [wedding, ceremonies, contacts] = await Promise.all([
+  const [wedding, ceremonies, contactsRaw] = await Promise.all([
     Wedding.findOne({ _id: input.weddingId, agencyId: input.agencyId }).lean(),
     Ceremony.find({ weddingId: input.weddingId, agencyId: input.agencyId }).sort({ sortOrder: 1 }).lean(),
     WeddingContact.find({ agencyId: input.agencyId, _id: { $in: validIds } }).lean(),
   ]);
   if (!wedding) throw new Error('Wedding not found.');
+  // Strictly block demo contacts from ever being promoted into a real wedding
+  const contacts = wedding.isDemo ? contactsRaw : contactsRaw.filter((c) => !c.isDemo);
   if (contacts.length === 0) {
     return { createdHouseholds: 0, mergedIntoExisting: 0, createdMembers: 0, skippedDuplicates: 0 };
   }

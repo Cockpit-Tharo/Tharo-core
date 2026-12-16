@@ -4883,6 +4883,33 @@ async function main() {
       const listedContacts = ((await listContactsRes.json()) as any).contacts || [];
       assert.equal(listedContacts.length, 2);
 
+      // Verify Demo Contacts auto-seed in Demo Mode and NEVER leak into Real Wedding contacts
+      const demoContactsRes = await fetch(
+        `${baseUrl}/planner/contacts?weddingId=${String(demoWedding._id)}`,
+        { headers: { Cookie: plannerCookie } }
+      );
+      assert.equal(demoContactsRes.status, 200);
+      const demoContactsJson = (await demoContactsRes.json()) as any;
+      assert.equal(demoContactsJson.isDemoContext, true, 'Demo wedding must load Demo Contacts context');
+      assert.ok((demoContactsJson.contacts || []).length >= 10, 'Demo wedding must have seeded sample contacts');
+      assert.equal(
+        (demoContactsJson.contacts || []).every((c: any) => c.isDemo === true),
+        true,
+        'Demo Contacts view must return only isolated demo contacts'
+      );
+
+      const realContactsCheckRes = await fetch(
+        `${baseUrl}/planner/contacts?weddingId=${String(realWedding._id)}`,
+        { headers: { Cookie: plannerCookie } }
+      );
+      assert.equal(realContactsCheckRes.status, 200);
+      const realContactsCheckJson = (await realContactsCheckRes.json()) as any;
+      assert.equal(
+        (realContactsCheckJson.contacts || []).some((c: any) => c.isDemo === true),
+        false,
+        'Demo contacts must NEVER leak into a real wedding phonebook'
+      );
+
       const promoted = await promoteContactsToHouseholds({
         agencyId: String(realWedding.agencyId),
         weddingId: String(realWedding._id),

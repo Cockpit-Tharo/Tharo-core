@@ -13,6 +13,7 @@ import getWeddingUserModel from '../models/WeddingUser';
 import getCrewPassModel from '../models/CrewPass';
 import getGuestGroupModel from '../models/GuestGroup';
 import getActivityLogModel from '../models/ActivityLog';
+import getWeddingContactModel from '../models/WeddingContact';
 import { generateUrlToken, hashWeddingSecret } from '../utils/cryptoUtils';
 import {
   buildStarterInviteTiersFromCeremonies,
@@ -526,10 +527,189 @@ export async function ensureDemoWeddingForAgency(agencyId: string): Promise<IWed
         );
       }
     }
+    await ensureDemoContactsSeeded(agencyId, existing._id as mongoose.Types.ObjectId);
     return existing;
   }
 
   return seedDemoWeddingData(agencyId);
+}
+
+/**
+ * Seeds 18 isolated sample Demo Contacts (`isDemo: true`) across 3 realistic source files
+ * (`.vcf`, Google CSV, `.xlsx`), including 8 already linked to the Demo Wedding (`In Wedding`)
+ * and 10 unpromoted (`Ready` — with 2 shared-phone couples for live grouping demos).
+ * Never touches real agency contacts (`isDemo: false`).
+ */
+export async function ensureDemoContactsSeeded(
+  agencyId: string,
+  demoWeddingId: mongoose.Types.ObjectId | string
+): Promise<void> {
+  const WeddingContact = getWeddingContactModel();
+  const existingCount = await WeddingContact.countDocuments({ agencyId, isDemo: true });
+  if (existingCount > 0) return;
+
+  const demoWidObj = new mongoose.Types.ObjectId(String(demoWeddingId));
+  const existingDemoHouseholds = await getHouseholdModel()
+    .find({ agencyId, weddingId: demoWidObj })
+    .sort({ createdAt: 1 })
+    .limit(8)
+    .select('householdName salutation primaryPhoneE164 primaryEmail side guestOrigin members')
+    .lean();
+
+  const docs: Array<Record<string, any>> = [];
+
+  // 1. 8 contacts already linked to the Udaipur Demo Wedding ("In Wedding")
+  existingDemoHouseholds.forEach((hh: any, idx: number) => {
+    const firstMemberName = hh.members?.[0]?.fullName || hh.householdName;
+    docs.push({
+      agencyId,
+      fullName: firstMemberName,
+      salutation: hh.salutation || 'Dear',
+      phoneE164: hh.primaryPhoneE164,
+      ...(hh.primaryEmail ? { email: hh.primaryEmail } : {}),
+      sourceFile: idx < 4 ? 'Bride_Family_iPhone.vcf' : 'Groom_Friends_Google.csv',
+      sourceType: idx < 4 ? 'vcf' : 'google_csv',
+      defaultSide: hh.side || (idx < 4 ? 'bride' : 'groom'),
+      defaultOrigin: hh.guestOrigin || 'outstation',
+      familyTag: idx < 4 ? 'Bride Close Family' : 'Groom Inner Circle',
+      isDemo: true,
+      linkedWeddingIds: [demoWidObj],
+    });
+  });
+
+  // 2. 10 unpromoted sample contacts ("Ready" — includes 2 shared-phone couples for live Promote & Group demos)
+  const readySamples: Array<{
+    fullName: string;
+    salutation: string;
+    phoneE164: string;
+    email?: string;
+    sourceFile: string;
+    sourceType: 'vcf' | 'google_csv' | 'xlsx';
+    defaultSide: 'bride' | 'groom' | 'both' | 'vip';
+    defaultOrigin: 'local' | 'outstation' | 'nri';
+    familyTag: string;
+  }> = [
+    {
+      fullName: 'Suresh Bafna',
+      salutation: 'Shri',
+      phoneE164: '+919829099101',
+      email: 'suresh.bafna@example.in',
+      sourceFile: 'Bride_Family_iPhone.vcf',
+      sourceType: 'vcf',
+      defaultSide: 'bride',
+      defaultOrigin: 'outstation',
+      familyTag: 'Mama Side (Jaipur)',
+    },
+    {
+      fullName: 'Kavita Bafna',
+      salutation: 'Smt.',
+      phoneE164: '+919829099101', // Shared phone with Suresh Bafna -> demonstrates 1-Household grouping!
+      sourceFile: 'Bride_Family_iPhone.vcf',
+      sourceType: 'vcf',
+      defaultSide: 'bride',
+      defaultOrigin: 'outstation',
+      familyTag: 'Mama Side (Jaipur)',
+    },
+    {
+      fullName: 'Dr. Vikramaditya Sen',
+      salutation: 'Dr.',
+      phoneE164: '+919829099102',
+      email: 'vikram.sen@example.in',
+      sourceFile: 'VIP_Udaipur_List.xlsx',
+      sourceType: 'xlsx',
+      defaultSide: 'vip',
+      defaultOrigin: 'outstation',
+      familyTag: 'VIP & Dignitaries',
+    },
+    {
+      fullName: 'Aarav Singhal',
+      salutation: 'Mr.',
+      phoneE164: '+919829099103',
+      sourceFile: 'Groom_Friends_Google.csv',
+      sourceType: 'google_csv',
+      defaultSide: 'groom',
+      defaultOrigin: 'nri',
+      familyTag: 'London College Friends',
+    },
+    {
+      fullName: 'Rohan Kapoor',
+      salutation: 'Mr.',
+      phoneE164: '+919829099104',
+      sourceFile: 'Groom_Friends_Google.csv',
+      sourceType: 'google_csv',
+      defaultSide: 'groom',
+      defaultOrigin: 'outstation',
+      familyTag: 'Delhi Cousins',
+    },
+    {
+      fullName: 'Diya Kapoor',
+      salutation: 'Ms.',
+      phoneE164: '+919829099104', // Shared phone with Rohan Kapoor -> demonstrates 1-Household grouping!
+      sourceFile: 'Groom_Friends_Google.csv',
+      sourceType: 'google_csv',
+      defaultSide: 'groom',
+      defaultOrigin: 'outstation',
+      familyTag: 'Delhi Cousins',
+    },
+    {
+      fullName: 'Meenakshi Jhaveri',
+      salutation: 'Smt.',
+      phoneE164: '+919829099105',
+      sourceFile: 'Bride_Family_iPhone.vcf',
+      sourceType: 'vcf',
+      defaultSide: 'bride',
+      defaultOrigin: 'nri',
+      familyTag: 'Dubai Relatives',
+    },
+    {
+      fullName: 'Prakash Jain',
+      salutation: 'Shri',
+      phoneE164: '+919829099106',
+      sourceFile: 'VIP_Udaipur_List.xlsx',
+      sourceType: 'xlsx',
+      defaultSide: 'both',
+      defaultOrigin: 'local',
+      familyTag: 'Udaipur Local Hosts',
+    },
+    {
+      fullName: 'Neha & Siddharth Rao',
+      salutation: 'Dear',
+      phoneE164: '+919829099107',
+      email: 'neha.rao@example.in',
+      sourceFile: 'Groom_Friends_Google.csv',
+      sourceType: 'google_csv',
+      defaultSide: 'groom',
+      defaultOrigin: 'outstation',
+      familyTag: 'Mumbai Office Friends',
+    },
+    {
+      fullName: 'Rajendra Chaturvedi',
+      salutation: 'Shri',
+      phoneE164: '+919829099108',
+      sourceFile: 'VIP_Udaipur_List.xlsx',
+      sourceType: 'xlsx',
+      defaultSide: 'bride',
+      defaultOrigin: 'local',
+      familyTag: 'Udaipur Local Hosts',
+    },
+  ];
+
+  for (const s of readySamples) {
+    docs.push({
+      agencyId,
+      ...s,
+      isDemo: true,
+      linkedWeddingIds: [],
+    });
+  }
+
+  for (const doc of docs) {
+    await WeddingContact.updateOne(
+      { agencyId, phoneE164: doc.phoneE164, fullName: doc.fullName },
+      { $setOnInsert: doc },
+      { upsert: true }
+    ).catch(() => null);
+  }
 }
 
 /**
@@ -564,6 +744,7 @@ export async function resetDemoWeddingForAgency(
       getCrewPassModel().deleteMany({ weddingId: { $in: oldIds } }),
       getGuestGroupModel().deleteMany({ weddingId: { $in: oldIds } }),
       getActivityLogModel().deleteMany({ weddingId: { $in: oldIds } }),
+      getWeddingContactModel().deleteMany({ agencyId, isDemo: true }),
       Wedding.deleteMany({ _id: { $in: oldIds } }),
     ]);
   }
@@ -1621,6 +1802,7 @@ async function seedDemoWeddingData(agencyId: string, preserveSlug?: string): Pro
     },
   ]);
 
+  await ensureDemoContactsSeeded(agencyId, wedding._id as mongoose.Types.ObjectId);
   return wedding;
 }
 

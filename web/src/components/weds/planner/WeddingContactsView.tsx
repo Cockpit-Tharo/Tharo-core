@@ -209,6 +209,7 @@ export function WeddingContactsView({
         body: JSON.stringify({
           sourceFile: stagedImport.sourceFile,
           sourceType: stagedImport.sourceType,
+          isDemo: Boolean(activeWedding?.isDemo),
           rows: validRows,
         }),
       });
@@ -283,6 +284,7 @@ export function WeddingContactsView({
           defaultSide: addSide,
           defaultOrigin: addOrigin,
           familyTag: addTag.trim() || undefined,
+          isDemo: Boolean(activeWedding?.isDemo),
         }),
       });
       setAddName('');
@@ -495,9 +497,9 @@ export function WeddingContactsView({
     <div className="flex-1 min-h-0 flex flex-col gap-3 overflow-hidden">
       <SalonKpiStrip visible={showKpiWidgets} columns={4}>
         <SalonKpiCard
-          label="Agency Phonebook"
+          label={activeWedding?.isDemo ? 'Demo Phonebook' : 'Agency Phonebook'}
           value={contacts.length}
-          subtext="Normalized E.164 contacts"
+          subtext={activeWedding?.isDemo ? 'Isolated sample contacts (hidden on real weddings)' : 'Normalized E.164 contacts'}
           tone="teal"
           microVisual={<MicroGradientRing pct={contacts.length > 0 ? 100 : 0} tone="teal" sizePx={36} />}
         />

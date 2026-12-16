@@ -63,6 +63,7 @@ import {
 import {
   assertWeddingVisibleForRole,
   ensureDemoWeddingForAgency,
+  ensureDemoContactsSeeded,
   ensureSystemPresetsSeeded,
   getAgencyDemoVisibility,
   resetDemoWeddingForAgency,
@@ -4714,7 +4715,24 @@ router.get('/contacts', async (req: Request, res: Response) => {
     const statusFilter = String(req.query.status || 'all').trim(); // 'all' | 'unpromoted' | 'promoted'
     const sortBy = String(req.query.sort || 'az').trim(); // 'az' | 'newest'
 
-    const filter: Record<string, any> = { agencyId };
+    const WeddingContact = getWeddingContactModel();
+    let isDemoContext = false;
+    if (weddingId && Types.ObjectId.isValid(weddingId)) {
+      const targetWedding = await getWeddingModelDef()
+        .findOne({ _id: weddingId, agencyId })
+        .select('_id isDemo')
+        .lean();
+      if (targetWedding?.isDemo) {
+        isDemoContext = true;
+        await ensureDemoContactsSeeded(agencyId, targetWedding._id as Types.ObjectId);
+      }
+    }
+
+    const scopeMatch: Record<string, any> = isDemoContext
+      ? { agencyId, isDemo: true }
+      : { agencyId, isDemo: { $ne: true } };
+
+    const filter: Record<string, any> = { ...scopeMatch };
     if (sourceFile && sourceFile !== 'all') filter.sourceFile = sourceFile;
     if (familyTag && familyTag !== 'all') filter.familyTag = familyTag;
     if (weddingId && Types.ObjectId.isValid(weddingId)) {
@@ -4732,15 +4750,14 @@ router.get('/contacts', async (req: Request, res: Response) => {
       ];
     }
 
-    const WeddingContact = getWeddingContactModel();
     const [contacts, sourceFiles, familyTags, totalCount] = await Promise.all([
       WeddingContact.find(filter)
         .sort(sortBy === 'newest' ? { createdAt: -1 } : { fullName: 1 })
         .limit(500)
         .lean(),
-      WeddingContact.distinct('sourceFile', { agencyId, sourceFile: { $nin: [null, ''] } }),
-      WeddingContact.distinct('familyTag', { agencyId, familyTag: { $nin: [null, ''] } }),
-      WeddingContact.countDocuments({ agencyId }),
+      WeddingContact.distinct('sourceFile', { ...scopeMatch, sourceFile: { $nin: [null, ''] } }),
+      WeddingContact.distinct('familyTag', { ...scopeMatch, familyTag: { $nin: [null, ''] } }),
+      WeddingContact.countDocuments(scopeMatch),
     ]);
 
     return res.json({
@@ -4748,6 +4765,7 @@ router.get('/contacts', async (req: Request, res: Response) => {
       sourceFiles: sourceFiles.filter(Boolean).sort(),
       familyTags: familyTags.filter(Boolean).sort(),
       totalCount,
+      isDemoContext,
     });
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message });
@@ -4779,6 +4797,7 @@ router.post('/contacts', async (req: Request, res: Response) => {
             : 'outstation',
           familyTag: req.body?.familyTag ? String(req.body.familyTag).trim().slice(0, 80) : undefined,
           notes: req.body?.notes ? String(req.body.notes).trim().slice(0, 400) : undefined,
+          isDemo: Boolean(req.body?.isDemo),
         },
         $setOnInsert: { linkedWeddingIds: [] },
       },
@@ -4824,6 +4843,7 @@ router.post('/contacts/import/commit', async (req: Request, res: Response) => {
       agencyId: req.weddingUser!.agencyId,
       sourceFile: req.body?.sourceFile ? String(req.body.sourceFile).trim() : undefined,
       sourceType: req.body?.sourceType,
+      isDemo: Boolean(req.body?.isDemo),
       rows,
     });
     return res.status(201).json(summary);

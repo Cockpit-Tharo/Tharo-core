@@ -17,6 +17,7 @@ export interface IWeddingContact extends Document {
   defaultOrigin: WeddingContactOrigin;
   familyTag?: string;
   notes?: string;
+  isDemo?: boolean;
   linkedWeddingIds: Types.ObjectId[];
   createdAt: Date;
   updatedAt: Date;
@@ -47,6 +48,7 @@ const WeddingContactSchema = new Schema<IWeddingContact>(
     },
     familyTag: { type: String, trim: true, maxlength: 80 },
     notes: { type: String, trim: true, maxlength: 400 },
+    isDemo: { type: Boolean, default: false, index: true },
     linkedWeddingIds: { type: [Schema.Types.ObjectId], default: [] },
   },
   { timestamps: true }
