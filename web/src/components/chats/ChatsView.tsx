@@ -9015,6 +9015,9 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
         onSend={handleDispatchInteractive}
         businessName={tenant?.name || 'Tharo Business'}
         isDarkMode={isDark}
+        activeVertical={activeVertical}
+        tenantSlug={tenant?.slug}
+        customer={activeCustomer}
       />
 
       {/* Media Lightbox */}

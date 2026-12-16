@@ -1655,6 +1655,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
           audienceSize?: number;
           matchingAudienceCount?: number;
           optOutExcluded?: number;
+          optedOutCount?: number;
         }>('/api/campaigns/preview-audience', {
           method: 'POST',
           body: JSON.stringify(payload),
@@ -1663,7 +1664,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
         if (cancelled) return;
         const realCount = res.audienceSize ?? res.matchingAudienceCount ?? 0;
         setAudienceCount(realCount);
-        setOptOutExcluded(Number(res.optOutExcluded || 0));
+        setOptOutExcluded(Number(res.optedOutCount ?? res.optOutExcluded ?? 0));
       } catch (err) {
         if (cancelled) return;
         setAudienceCount(null);
@@ -2685,11 +2686,20 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
     if (preset.id === 'hygiene_recall') {
       setDentalTreatments(['Hygiene & Scaling']);
       setDentalRecallOverdueDays('180');
-    } else if (preset.id === 'pending_ledger') {
+    } else if (preset.id === 'pending_ledger' || preset.id === 'pending_payment_t4h') {
       setHasPendingBalance(true);
+    } else if (preset.id === 'post_visit_review_t2h') {
+      setSalonLastVisitDays('1');
+    } else if (preset.id === 'unbilled_pos_recovery') {
+      setHasPendingBalance(false);
     }
     const matchedTpl = templates.find(
-      (tpl) => tpl.category === preset.category || tpl.name.includes('recall')
+      (tpl) =>
+        tpl.category === preset.category ||
+        tpl.name.includes('recall') ||
+        (preset.id === 'pending_payment_t4h' && tpl.name.includes('payment')) ||
+        (preset.id === 'post_visit_review_t2h' && (tpl.name.includes('rebooking') || tpl.name.includes('review'))) ||
+        (preset.id === 'unbilled_pos_recovery' && tpl.name.includes('receipt'))
     );
     if (matchedTpl) setSelectedTemplateName(matchedTpl.name);
   };
@@ -7997,13 +8007,19 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                       </span>
                     </div>
 
-                    {optOutExcluded > 0 && (
+                    {(audienceCount !== null || optOutExcluded > 0) && (
                       <div className="flex items-center justify-between text-[11px]">
                         <span className="text-slate-500 dark:text-zinc-400">
                           Opted-out Excluded
                         </span>
-                        <span className="font-medium text-amber-700 dark:text-amber-300">
-                          {optOutExcluded.toLocaleString('en-IN')}
+                        <span
+                          className={`font-medium ${
+                            optOutExcluded > 0
+                              ? 'text-amber-700 dark:text-amber-300'
+                              : 'text-slate-600 dark:text-zinc-300'
+                          }`}
+                        >
+                          {optOutExcluded.toLocaleString('en-IN')} excluded
                         </span>
                       </div>
                     )}

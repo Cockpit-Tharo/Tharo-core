@@ -17,6 +17,24 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ## Release: v3.11.0-dev (15 December 2026)
 
+### Pass 3 Wave 5 (C5.1-B) — Multi-Service Booking Cart, Z-Report Cash Shifts, Waitlist Hold Expiry & Recovery Presets (`web/`)
+* **Author / Contributor**: Ronak Rathod
+* **Date**: 16 December 2026
+* **Feature / Modification**:
+  1. **Multi-Service & Multi-Stylist Booking Cart -> POS Hydration (`types/salon.ts`, `SalonScheduleView.tsx`, `SalonHubView.tsx`, `SalonPOSView.tsx`, `SalonScheduleCompletionPosPanel.tsx`):**
+     * Upgraded `bookingForm` with dynamic `cartLines[]` to add/remove multiple services, assign individual stylists and chairs per service, validate sequential slot/duty/holiday rules, and submit `services[]` to `POST /api/salon/appointments` while keeping legacy single-service appointments backward-compatible.
+     * Added `"POS"` (`onOpenAppointmentInPOS`) navigation via `sessionStorage['tharo_salon_pos_prefill_appointment']`, hydrating all service segments with individual stylist attribution, `gstRate`, `taxInclusive`, `hsnSac`, and `durationMinutes` into `SalonPOSView` and `SalonScheduleCompletionPosPanel`.
+  2. **Cash Register Shift Close / Z-Report Drawer (`SalonInvoicesView.tsx`, `SalonCashShiftDrawerContent.tsx`):**
+     * Added `"Close Register (Z-Report)"` trigger and `SalonSplitInspector` (`surface="slate"`) drawer wired to `GET /api/salon/cash-shifts`, `POST /api/salon/cash-shifts/open`, and `POST /api/salon/cash-shifts/close`, with denomination inputs (`₹500`, `₹200`, `₹100`, `₹50`, `₹20`, `₹10`, `coins`), live expected vs. actual cash variance (`estimatedShiftBreakdown`), and toast feedback.
+  3. **Waitlist CRM Autocomplete & Hold Expiry (`SalonWaitlistView.tsx`):**
+     * Added CRM client autocomplete when adding to Waitlist, `notifyHoldMinutes` chips/input (`15/30/60/120` + custom) sent to `POST /api/salon/waitlist/:id/notify`, and `Offer Hold Expiry` badge display.
+  4. **Broadcast Recovery Presets & Chat Deposit Link (`BroadcastView.tsx`, `verticalWhatsAppPresets.ts`, `InteractiveComposerModal.tsx`, `ChatsView.tsx`):**
+     * Added `pending_payment_t4h`, `post_visit_review_t2h`, and `unbilled_pos_recovery` presets in `PROFILES.salon.broadcastPresets` + `applyDomainPreset`, and surfaced `Opted-out Excluded` (`optedOutCount ?? optOutExcluded`) in audience preview.
+     * Added 1-click `"Send Appointment Deposit Link"` action in `InteractiveComposerModal` for Salon workspaces resolving pending invoice payment links or `/pay/salon/:id` / `/book/:slug?deposit=1` fallback.
+  5. **Verification:** Passed `npx next typegen`, `npx tsc --noEmit`, `npm run build`, and `npx eslint` on 11 of 12 modified/created files (`SalonHubView.tsx` had 2 pre-existing `no-explicit-any` errors on untouched lines).
+* **Why Added / Business Necessity**: Enables front-desk multi-service/multi-stylist bookings with seamless POS checkout, end-of-day cash drawer reconciliation, expiring waitlist slot offers, and automated WhatsApp recovery & deposit collection.
+* **Decision Rationale & Architecture**: Reused `SalonAppointmentServiceItem[]` across Schedule and POS hydration and `SalonSplitInspector` (`surface="slate"`) for Z-Report reconciliation to preserve Tahoe Liquid Glass consistency.
+
 ### Pass 3 Wave 5 (C5.2-A) — FEFO Inter-Branch Transfers, Private R2 Photo Vault, Gift Cards, Wallet Adjust & Full Backup (`kernel-os/`)
 * **Author / Contributor**: Himank Lalani
 * **Date**: 16 December 2026

@@ -74,7 +74,9 @@ import {
   ExternalLink,
   Gift,
   Globe,
+  Banknote,
 } from 'lucide-react';
+import { SalonCashShiftDrawerContent } from './SalonCashShiftDrawerContent';
 import { Tenant } from '@/types';
 import {
   SalonInvoice,
@@ -227,6 +229,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
   const [markPaidSplitCard, setMarkPaidSplitCard] = useState<number>(0);
   const [markPaidSplitWallet, setMarkPaidSplitWallet] = useState<number>(0);
   const [isNewBillOpen, setIsNewBillOpen] = useState<boolean>(false);
+  const [isCashShiftOpen, setIsCashShiftOpen] = useState<boolean>(false);
   const [isSendingWhatsApp, setIsSendingWhatsApp] = useState<boolean>(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [toastIsError, setToastIsError] = useState<boolean>(false);
@@ -747,6 +750,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
     setActiveInvoice(inv);
     setDetailPage('overview');
     setDetailItemsPage(1);
+    setIsCashShiftOpen(false);
     setIsDetailModalOpen(true);
   };
 
@@ -1201,6 +1205,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
         setActiveInvoice(res.invoice);
         setDetailPage('overview');
         setDetailItemsPage(1);
+        setIsCashShiftOpen(false);
         setIsDetailModalOpen(true);
         setBillItems([]);
         setBillNotes('');
@@ -1270,7 +1275,8 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
     );
   };
 
-  const isInvoiceInspectorOpen = (isDetailModalOpen && Boolean(activeInvoice)) || isNewBillOpen;
+  const isInvoiceInspectorOpen =
+    (isDetailModalOpen && Boolean(activeInvoice)) || isNewBillOpen || isCashShiftOpen;
   const detailSubpageSize = useInspectorSubpageSize(
     isDetailModalOpen && !isNewBillOpen && Boolean(activeInvoice) && detailPage === 'items',
     detailBodyRef,
@@ -1677,6 +1683,17 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
               <SalonToolbarOverflowMenu
                 items={[
                   {
+                    id: 'close-register-z-report',
+                    label: 'Close Register (Z-Report)',
+                    title: 'Close Register (Z-Report)',
+                    icon: <Banknote className="w-4 h-4 shrink-0" />,
+                    onClick: () => {
+                      setIsNewBillOpen(false);
+                      setIsDetailModalOpen(false);
+                      setIsCashShiftOpen(true);
+                    },
+                  },
+                  {
                     id: 'export-invoices-csv',
                     label: 'Export Invoices CSV',
                     title: 'Export Invoices CSV',
@@ -1707,13 +1724,32 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                   ]),
                 }}
               />
+              {!isCashShiftOpen && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsNewBillOpen(false);
+                    setIsDetailModalOpen(false);
+                    setIsCashShiftOpen(true);
+                  }}
+                  title="Close Register (Z-Report)"
+                  aria-label="Close Register (Z-Report)"
+                  className="tahoe-touch-target hidden sm:inline-flex h-8 px-2.5 rounded-xl border border-slate-200/85 dark:border-white/[0.12] bg-white/80 hover:bg-white dark:bg-white/[0.06] dark:hover:bg-white/[0.12] text-slate-700 dark:text-zinc-200 text-xs font-semibold items-center gap-1.5 transition cursor-pointer shrink-0 whitespace-nowrap"
+                >
+                  <Banknote className="w-3.5 h-3.5 shrink-0 text-teal-600 dark:text-teal-400" />
+                  <span>{filterController.isToolbarCompact || isInvoiceInspectorOpen ? 'Z-Report' : 'Close Register (Z-Report)'}</span>
+                </button>
+              )}
               {!isNewBillOpen && (
                 <SalonToolbarPrimaryButton
                   icon={<Plus className="w-3.5 h-3.5" />}
                   label="New Bill"
                   mobileLabel="New"
                   compact={filterController.isToolbarCompact || isInvoiceInspectorOpen}
-                  onClick={handleOpenNewBill}
+                  onClick={() => {
+                    setIsCashShiftOpen(false);
+                    handleOpenNewBill();
+                  }}
                   isActive={isNewBillOpen}
                 />
               )}
@@ -2274,16 +2310,37 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
           ───────────────────────────────────────────────────────────────────────────── */}
       <SalonSplitInspector
         isOpen={isInvoiceInspectorOpen}
-        panelKey={isNewBillOpen ? 'new-pos-bill' : activeInvoice ? `invoice-${activeInvoice._id}` : null}
+        panelKey={
+          isCashShiftOpen
+            ? 'cash-shift-z-report'
+            : isNewBillOpen
+            ? 'new-pos-bill'
+            : activeInvoice
+            ? `invoice-${activeInvoice._id}`
+            : null
+        }
         onClose={() => {
           setIsDetailModalOpen(false);
           setIsNewBillOpen(false);
+          setIsCashShiftOpen(false);
         }}
-        ariaLabel={isNewBillOpen ? 'New POS Bill Drawer' : 'Tax Invoice Inspector'}
-        surface={isDetailModalOpen && !isNewBillOpen ? 'slate' : 'glass'}
-        size="wide"
+        ariaLabel={
+          isCashShiftOpen
+            ? 'Cash Register Z-Report Drawer'
+            : isNewBillOpen
+            ? 'New POS Bill Drawer'
+            : 'Tax Invoice Inspector'
+        }
+        surface={isCashShiftOpen || (isDetailModalOpen && !isNewBillOpen) ? 'slate' : 'glass'}
+        size={isCashShiftOpen ? 'standard' : 'wide'}
       >
-        {isNewBillOpen ? (
+        {isCashShiftOpen ? (
+          <SalonCashShiftDrawerContent
+            invoices={invoices}
+            onClose={() => setIsCashShiftOpen(false)}
+            onNotice={(msg, tone) => showToast(msg, tone === 'error')}
+          />
+        ) : isNewBillOpen ? (
           <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
             {/* Drawer Header */}
             <div className="px-4 py-3.5 flex items-center justify-between shrink-0">

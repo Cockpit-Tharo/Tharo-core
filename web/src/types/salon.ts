@@ -62,6 +62,22 @@ export interface SalonStylist {
   rating?: number;
 }
 
+export interface SalonAppointmentServiceItem {
+  serviceId?: string;
+  serviceName: string;
+  category?: string;
+  stylistId?: string;
+  stylistName: string;
+  chairNumber?: string;
+  durationMinutes: number;
+  bufferMinutes?: number;
+  price: number;
+  gstRate?: number;
+  taxInclusive?: boolean;
+  startTime?: string | Date;
+  endTime?: string | Date;
+}
+
 export interface SalonAppointment {
   _id: string;
   tenantId: string;
@@ -76,10 +92,42 @@ export interface SalonAppointment {
   stylistName: string;
   chairNumber: string;
   scheduledTime: string | Date;
+  endTime?: string | Date;
   durationMinutes: number;
   price: number;
+  services?: SalonAppointmentServiceItem[];
   status: 'pending' | 'booked' | 'confirmed' | 'checked_in' | 'in_chair' | 'completed' | 'cancelled' | 'no_show';
   crmRecordedByInvoice?: boolean;
+  notes?: string;
+}
+
+export interface SalonCashShiftDenomination {
+  500: number;
+  200: number;
+  100: number;
+  50: number;
+  20: number;
+  10: number;
+  coins: number;
+}
+
+export interface SalonCashShift {
+  _id: string;
+  tenantId: string;
+  branchId: string;
+  openedAt: string;
+  closedAt?: string;
+  status: 'open' | 'closed';
+  openingCash: number;
+  cashSales: number;
+  pettyCashExpenses: number;
+  cashRefunds: number;
+  expectedCash: number;
+  countedNotes: SalonCashShiftDenomination;
+  actualCash: number;
+  variance: number;
+  openedBy?: string;
+  closedBy?: string;
   notes?: string;
 }
 
@@ -881,6 +929,8 @@ export interface SalonWaitlistEntry {
   status: 'Waiting' | 'Notified' | 'Booked' | 'Cancelled';
   notifiedAt?: string;
   notifiedMessage?: string;
+  holdMinutes?: number;
+  offerExpiresAt?: string;
   bookedAppointmentId?: string;
   createdAt?: string;
   updatedAt?: string;

@@ -18,6 +18,7 @@ import { apiClient } from '@/lib/api';
 import { generateUpiUri } from '@/lib/qrCode';
 import {
   SalonAppointment,
+  SalonAppointmentServiceItem,
   SalonCartItem,
   SalonClient,
   SalonInvoice,
@@ -181,32 +182,56 @@ export const SalonScheduleCompletionPosPanel: React.FC<SalonScheduleCompletionPo
   }, [staffList, appointment]);
 
   const [cartItems, setCartItems] = useState<SalonCartItem[]>(() => {
-    const matchedSvc = servicesCatalog.find(
-      (s) =>
-        (appointment.serviceId && s._id === appointment.serviceId) ||
-        s.name.trim().toLowerCase() === appointment.serviceName.trim().toLowerCase()
-    );
-    const cat = appointment.serviceCategory || matchedSvc?.category || 'General';
-    const initialRate = resolveStaffServiceCommissionRate(matchedStaff, {
-      itemId: matchedSvc?._id || appointment.serviceId,
-      itemName: appointment.serviceName,
-      category: cat,
-    });
-    return [
-      {
-        id: `appt_init_${appointment._id}`,
-        itemId: matchedSvc?._id || appointment.serviceId || appointment._id,
-        itemType: 'service',
-        name: appointment.serviceName,
+    const rawSegs: SalonAppointmentServiceItem[] =
+      Array.isArray(appointment.services) && appointment.services.length > 0
+        ? appointment.services
+        : [
+            {
+              serviceId: appointment.serviceId,
+              serviceName: appointment.serviceName,
+              category: appointment.serviceCategory,
+              stylistId: appointment.stylistId,
+              stylistName: appointment.stylistName,
+              price: appointment.price,
+              durationMinutes: appointment.durationMinutes,
+            },
+          ];
+    return rawSegs.map((seg, idx) => {
+      const matchedSvc = servicesCatalog.find(
+        (s) =>
+          (seg.serviceId && s._id === seg.serviceId) ||
+          s.name.trim().toLowerCase() === (seg.serviceName || '').trim().toLowerCase()
+      );
+      const segStaff =
+        staffList.find(
+          (st) =>
+            (seg.stylistId && st._id === seg.stylistId) ||
+            st.name.trim().toLowerCase() === (seg.stylistName || '').trim().toLowerCase()
+        ) || matchedStaff;
+      const cat = seg.category || appointment.serviceCategory || matchedSvc?.category || 'General';
+      const legRate = resolveStaffServiceCommissionRate(segStaff, {
+        itemId: matchedSvc?._id || seg.serviceId,
+        itemName: seg.serviceName || matchedSvc?.name || appointment.serviceName,
+        category: cat,
+      });
+      const legPrice = Number(seg.price ?? matchedSvc?.price ?? appointment.price ?? 0);
+      return {
+        id: `appt_init_${appointment._id}_${idx}`,
+        itemId: matchedSvc?._id || seg.serviceId || appointment._id,
+        itemType: 'service' as const,
+        name: seg.serviceName || matchedSvc?.name || appointment.serviceName,
         category: cat,
         quantity: 1,
-        unitPrice: Number(appointment.price || matchedSvc?.price || 0),
-        totalPrice: Number(appointment.price || matchedSvc?.price || 0),
-        staffId: matchedStaff?._id || appointment.stylistId,
-        staffName: matchedStaff?.name || appointment.stylistName,
-        commissionRate: initialRate,
-      },
-    ];
+        unitPrice: legPrice,
+        totalPrice: legPrice,
+        staffId: segStaff?._id || seg.stylistId,
+        staffName: segStaff?.name || seg.stylistName || appointment.stylistName,
+        commissionRate: legRate,
+        gstRate: seg.gstRate ?? matchedSvc?.gstRate,
+        taxInclusive: seg.taxInclusive ?? matchedSvc?.taxInclusive,
+        hsnSac: matchedSvc?.hsnSac || matchedSvc?.sacCode,
+      };
+    });
   });
 
   const [discountType, setDiscountType] = useState<'fixed' | 'percentage'>('fixed');

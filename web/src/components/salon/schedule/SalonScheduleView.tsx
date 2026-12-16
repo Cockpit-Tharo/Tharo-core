@@ -113,8 +113,32 @@ import {
   Trash2,
   Check,
   PanelLeftClose,
-  Clock
+  Clock,
+  Receipt
 } from 'lucide-react';
+
+interface BookingCartLine {
+  id: string;
+  serviceId: string;
+  serviceName: string;
+  category?: string;
+  stylistName: string;
+  chairNumber: string;
+  durationMinutes: number;
+  bufferMinutes: number;
+  price: number;
+  gstRate?: number;
+  taxInclusive?: boolean;
+}
+
+const BOOKING_CHAIR_OPTIONS = [
+  'Floor Chair',
+  'Station 1',
+  'Station 2',
+  'Station 3',
+  'Wash Station',
+  'Spa Suite',
+];
 
 interface SalonScheduleViewProps {
   tenant: Tenant | null;
@@ -125,6 +149,7 @@ interface SalonScheduleViewProps {
   calendarScale?: 'day' | 'week' | 'month';
   onCalendarScaleChange?: (scale: 'day' | 'week' | 'month') => void;
   onNavigateToChats?: (phone?: string) => void;
+  onOpenAppointmentInPOS?: (appt: SalonAppointment) => void;
   prefillClient?: { id?: string; name: string; phone: string } | null;
   onConsumePrefillClient?: () => void;
   onBack?: () => void;
@@ -398,6 +423,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
   calendarScale: controlledCalendarScale,
   onCalendarScaleChange,
   onNavigateToChats,
+  onOpenAppointmentInPOS,
   prefillClient,
   onConsumePrefillClient,
 }) => {
@@ -598,8 +624,19 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
   const [bookingSubmitError, setBookingSubmitError] = useState<string | null>(null);
   const [selectedAppointment, setSelectedAppointment] = useState<SalonAppointment | null>(null);
 
-  // Booking Form State - Clear, Monochromatic, Zero Stations, Named Stylists
-  const [bookingForm, setBookingForm] = useState(() => {
+  const [bookingForm, setBookingForm] = useState<{
+    clientName: string;
+    clientPhone: string;
+    serviceId: string;
+    serviceName: string;
+    price: number;
+    durationMinutes: number;
+    stylistName: string;
+    date: string;
+    timeStr: string;
+    notes: string;
+    cartLines: BookingCartLine[];
+  }>(() => {
     const firstSrv = isDemoTenant ? ALL_SALON_SERVICES[0] : undefined;
     return {
       clientName: '',
@@ -611,7 +648,22 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
       stylistName: firstSrv?.recommendedStylist || '',
       date: toLocalIsoDate(new Date()),
       timeStr: '10:00',
-      notes: ''
+      notes: '',
+      cartLines: firstSrv
+        ? [
+            {
+              id: 'line-0',
+              serviceId: firstSrv.id,
+              serviceName: firstSrv.name,
+              category: firstSrv.category,
+              stylistName: firstSrv.recommendedStylist || '',
+              chairNumber: 'Floor Chair',
+              durationMinutes: firstSrv.durationMinutes || 45,
+              bufferMinutes: 0,
+              price: firstSrv.price || 0,
+            },
+          ]
+        : [],
     };
   });
 
@@ -1991,6 +2043,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
           }
         }
       }
+      const defaultRec = servicesRecords.find((s) => (s._id || s.name) === defaultSrv.id || s.name === defaultSrv.name);
       setBookingForm({
         clientName: prefillClient.name || '',
         clientPhone: prefillClient.phone || '+91 ',
@@ -2001,7 +2054,22 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
         stylistName: chosenStylist,
         date: resolvedDate,
         timeStr: chosenTime || '10:00',
-        notes: ''
+        notes: '',
+        cartLines: [
+          {
+            id: `line-${Date.now()}`,
+            serviceId: defaultSrv.id,
+            serviceName: defaultSrv.name,
+            category: defaultSrv.category || defaultRec?.category || 'Haircuts & Styling',
+            stylistName: chosenStylist,
+            chairNumber: 'Floor Chair',
+            durationMinutes: defaultSrv.durationMinutes,
+            bufferMinutes: 0,
+            price: defaultSrv.price,
+            gstRate: defaultRec?.gstRate,
+            taxInclusive: defaultRec?.taxInclusive,
+          },
+        ],
       });
       closeAllPanels();
       setBookingSubmitError(null);
@@ -2127,6 +2195,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
       }
     }
 
+    const matchingRec = servicesRecords.find((s) => (s._id || s.name) === matchingService.id || s.name === matchingService.name);
     setBookingForm({
       clientName: '',
       clientPhone: '+91 ',
@@ -2137,7 +2206,22 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
       stylistName: targetStylist,
       date: resolvedDate,
       timeStr: resolvedTimeStr || '10:00',
-      notes: isOverride ? 'Holiday manager override booking' : ''
+      notes: isOverride ? 'Holiday manager override booking' : '',
+      cartLines: [
+        {
+          id: `line-${Date.now()}`,
+          serviceId: matchingService.id,
+          serviceName: matchingService.name,
+          category: matchingService.category || matchingRec?.category || 'Haircuts & Styling',
+          stylistName: targetStylist,
+          chairNumber: 'Floor Chair',
+          durationMinutes: resolvedDuration,
+          bufferMinutes: 0,
+          price: matchingService.price,
+          gstRate: matchingRec?.gstRate,
+          taxInclusive: matchingRec?.taxInclusive,
+        },
+      ],
     });
 
     closeAllPanels();
@@ -2146,23 +2230,39 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     setIsBookingModalOpen(true);
   };
 
-  // Save New Booking (validates past/holiday/overlap locally & awaits server response before closing)
+  // Save New Booking (supports multi-service/multi-stylist cart + past/holiday/overlap checks)
   const handleSaveBooking = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isSubmittingBooking) return;
     if (!bookingForm.clientName.trim() || !bookingForm.clientPhone.trim()) return;
 
-    const selectedStylistObj = stylists.find(s => s.name === bookingForm.stylistName);
-    if (selectedStylistObj?.status === 'off_duty') {
-      const msg = `${bookingForm.stylistName} is currently absent or off duty. Select an available stylist.`;
-      setBookingSubmitError(msg);
-      showToast(msg, 'error');
-      return;
-    }
+    const activeLines: BookingCartLine[] =
+      bookingForm.cartLines && bookingForm.cartLines.length > 0
+        ? bookingForm.cartLines
+        : [
+            {
+              id: 'line-primary',
+              serviceId: bookingForm.serviceId,
+              serviceName: bookingForm.serviceName,
+              stylistName: bookingForm.stylistName,
+              chairNumber: 'Floor Chair',
+              durationMinutes: Math.min(240, Math.max(10, Number(bookingForm.durationMinutes) || 30)),
+              bufferMinutes: 0,
+              price: bookingForm.price,
+            },
+          ];
 
     const [hours, minutes] = bookingForm.timeStr.split(':').map(Number);
     const startMin = hours * 60 + minutes;
-    const dur = Math.min(240, Math.max(10, Number(bookingForm.durationMinutes) || 30));
+    const totalDur = Math.max(
+      10,
+      activeLines.reduce((acc, l, idx) => {
+        const sDur = Math.min(240, Math.max(10, Number(l.durationMinutes) || 30));
+        const sBuf = idx < activeLines.length - 1 ? Math.max(0, Number(l.bufferMinutes) || 0) : 0;
+        return acc + sDur + sBuf;
+      }, 0)
+    );
+    const totalFee = activeLines.reduce((acc, l) => acc + Math.max(0, Number(l.price) || 0), 0);
 
     if (bookingForm.date < todayIso) {
       const msg = 'Past dates cannot be selected for new bookings.';
@@ -2187,18 +2287,9 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
       !isHolidayOverrideBooking &&
       bookingClosure &&
       !bookingClosure.isFullDay &&
-      isIntervalBlockedByHoliday(startMin, dur, bookingClosure)
+      isIntervalBlockedByHoliday(startMin, totalDur, bookingClosure)
     ) {
       const msg = `Salon is closed ${bookingClosure.closedFrom}–${bookingClosure.closedTo} on ${bookingForm.date}.`;
-      setBookingSubmitError(msg);
-      showToast(msg, 'error');
-      return;
-    }
-    if (checkIntervalBusy(startMin, dur, bookingForm.stylistName, bookingForm.date)) {
-      const nextFree = findFirstOpenBookingSlot(bookingForm.stylistName, bookingForm.date, dur);
-      const msg = nextFree
-        ? `${bookingForm.stylistName} already has a booking overlapping ${formatTimeRangeFromMinutes(startMin, dur)}. Switch to ${nextFree} or choose another stylist.`
-        : `${bookingForm.stylistName} is already booked during ${formatTimeRangeFromMinutes(startMin, dur)}.`;
       setBookingSubmitError(msg);
       showToast(msg, 'error');
       return;
@@ -2207,6 +2298,60 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     const scheduledDateTime = new Date(`${bookingForm.date}T00:00:00`);
     scheduledDateTime.setHours(hours || 0, minutes || 0, 0, 0);
 
+    let cursorMin = startMin;
+    const serializedSegments: Array<{
+      serviceId?: string;
+      serviceName: string;
+      category?: string;
+      stylistId?: string;
+      stylistName: string;
+      chairNumber: string;
+      durationMinutes: number;
+      bufferMinutes: number;
+      price: number;
+      gstRate?: number;
+      taxInclusive?: boolean;
+    }> = [];
+
+    for (const seg of activeLines) {
+      const segStylistObj = stylists.find((s) => s.name === seg.stylistName);
+      if (segStylistObj?.status === 'off_duty') {
+        const msg = `${seg.stylistName} is currently absent or off duty. Select an available stylist.`;
+        setBookingSubmitError(msg);
+        showToast(msg, 'error');
+        return;
+      }
+      const sDur = Math.min(240, Math.max(10, Number(seg.durationMinutes) || 30));
+      const sBuf = Math.max(0, Math.min(60, Number(seg.bufferMinutes) || 0));
+      if (checkIntervalBusy(cursorMin, sDur, seg.stylistName, bookingForm.date)) {
+        const nextFree = findFirstOpenBookingSlot(seg.stylistName, bookingForm.date, sDur);
+        const msg = nextFree
+          ? `${seg.stylistName} already has a booking overlapping ${formatTimeRangeFromMinutes(cursorMin, sDur)}. Switch to ${nextFree} or choose another stylist.`
+          : `${seg.stylistName} is already booked during ${formatTimeRangeFromMinutes(cursorMin, sDur)}.`;
+        setBookingSubmitError(msg);
+        showToast(msg, 'error');
+        return;
+      }
+      const srvMeta = servicesRecords.find(
+        (r) => r._id === seg.serviceId || r.name.toLowerCase() === seg.serviceName.toLowerCase()
+      );
+      serializedSegments.push({
+        serviceId: srvMeta?._id || seg.serviceId || undefined,
+        serviceName: seg.serviceName,
+        category: seg.category || srvMeta?.category || 'Haircuts & Styling',
+        stylistId: segStylistObj?.id,
+        stylistName: seg.stylistName,
+        chairNumber: seg.chairNumber || 'Floor Chair',
+        durationMinutes: sDur,
+        bufferMinutes: sBuf,
+        price: Math.max(0, Number(seg.price) || 0),
+        gstRate: seg.gstRate ?? srvMeta?.gstRate,
+        taxInclusive: seg.taxInclusive ?? srvMeta?.taxInclusive,
+      });
+      cursorMin += sDur + sBuf;
+    }
+
+    const firstSeg = serializedSegments[0];
     setIsSubmittingBooking(true);
     setBookingSubmitError(null);
 
@@ -2219,14 +2364,19 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
             ...(activeTenantId ? { tenantId: activeTenantId } : {}),
             clientName: bookingForm.clientName.trim(),
             clientPhone: bookingForm.clientPhone.trim(),
-            serviceId: bookingForm.serviceId,
-            serviceName: bookingForm.serviceName,
-            stylistId: selectedStylistObj?.id,
-            stylistName: bookingForm.stylistName,
-            chairNumber: 'Floor Chair',
+            serviceId: firstSeg.serviceId,
+            serviceName:
+              serializedSegments.length > 1
+                ? serializedSegments.map((s) => s.serviceName).join(' + ')
+                : firstSeg.serviceName,
+            serviceCategory: firstSeg.category,
+            stylistId: firstSeg.stylistId,
+            stylistName: firstSeg.stylistName,
+            chairNumber: firstSeg.chairNumber || 'Floor Chair',
             scheduledTime: scheduledDateTime.toISOString(),
-            durationMinutes: dur,
-            price: bookingForm.price,
+            durationMinutes: Math.min(240, totalDur),
+            price: totalFee,
+            services: serializedSegments,
             notes: bookingForm.notes,
             allowHolidayOverride: isHolidayOverrideBooking || Boolean(isDateHoliday(bookingForm.date)),
           })
@@ -2243,7 +2393,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
         await fetchAppointments();
         setIsBookingModalOpen(false);
         setBookingSubmitError(null);
-        showToast(`Booked ${bookingForm.serviceName} for ${bookingForm.clientName}!`, 'success');
+        showToast(`Booked ${firstSeg.serviceName} for ${bookingForm.clientName}!`, 'success');
       }
     } catch (err: unknown) {
       const message =
@@ -2628,7 +2778,6 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
 
   useEffect(() => {
     if (!activeClientSuggestField || typeof window === 'undefined') {
-      setClientSuggestCoords(null);
       return;
     }
     const syncSuggestCoords = () => {
@@ -2995,104 +3144,254 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
         },
         {
           id: 'booking-service',
-          content: (
-            <div>
-              <div className="flex items-center justify-between mb-1 gap-1">
-                <label className="text-xs md:text-[11px] font-semibold text-slate-700 dark:text-slate-300 lg:truncate">
-                  Services *
-                </label>
-                <span className="text-[11px] md:text-[10.5px] text-slate-500 dark:text-slate-400 shrink-0 tabular-nums">
-                  {bookingForm.durationMinutes}m
-                </span>
-              </div>
-              <SalonSelect
-                required
-                searchable
-                searchPlaceholder="Select service — type name"
-                aria-label="Service"
-                hoverHighlightTone="mint"
-                value={bookingForm.serviceId}
-                onChange={e => {
-                  const srv = liveServices.find(s => s.id === e.target.value) || ALL_SALON_SERVICES.find(s => s.id === e.target.value);
-                  if (srv) {
-                    setBookingSubmitError(null);
-                    const recStylist = srv.recommendedStylist;
-                    const currentMinutes = parseHHMMToMinutes(bookingForm.timeStr);
-                    const recObj = recStylist ? stylists.find(s => s.name === recStylist) : undefined;
-                    const currentStylistBusyWithSrv = checkIntervalBusy(
-                      currentMinutes,
-                      srv.durationMinutes,
-                      bookingForm.stylistName,
-                      bookingForm.date
+          content: (() => {
+            const syncCart = (nextLines: BookingCartLine[], overrideTimeStr?: string) => {
+              const totalDur = nextLines.reduce((acc, l, idx) => {
+                const sDur = Math.min(240, Math.max(10, Number(l.durationMinutes) || 30));
+                const sBuf = idx < nextLines.length - 1 ? Math.max(0, Number(l.bufferMinutes) || 0) : 0;
+                return acc + sDur + sBuf;
+              }, 0);
+              const totalAmt = nextLines.reduce((acc, l) => acc + Math.max(0, Number(l.price) || 0), 0);
+              const head = nextLines[0];
+              setBookingForm((prev) => ({
+                ...prev,
+                serviceId: head?.serviceId || prev.serviceId,
+                serviceName:
+                  nextLines.length > 1
+                    ? nextLines.map((l) => l.serviceName).join(' + ')
+                    : head?.serviceName || prev.serviceName,
+                stylistName: head?.stylistName || prev.stylistName,
+                durationMinutes: totalDur,
+                price: totalAmt,
+                timeStr: overrideTimeStr ?? prev.timeStr,
+                cartLines: nextLines,
+              }));
+            };
+
+            const lines =
+              bookingForm.cartLines && bookingForm.cartLines.length > 0
+                ? bookingForm.cartLines
+                : [
+                    {
+                      id: 'line-0',
+                      serviceId: bookingForm.serviceId,
+                      serviceName: bookingForm.serviceName,
+                      stylistName: bookingForm.stylistName,
+                      chairNumber: 'Floor Chair',
+                      durationMinutes: bookingForm.durationMinutes || 45,
+                      bufferMinutes: 0,
+                      price: bookingForm.price || 0,
+                    },
+                  ];
+
+            let runningCursorMin = parseHHMMToMinutes(bookingForm.timeStr);
+            const totalDurationMins = lines.reduce((acc, l, idx) => {
+              const d = Math.min(240, Math.max(10, Number(l.durationMinutes) || 30));
+              const b = idx < lines.length - 1 ? Math.max(0, Number(l.bufferMinutes) || 0) : 0;
+              return acc + d + b;
+            }, 0);
+            const totalPriceInr = lines.reduce((acc, l) => acc + Math.max(0, Number(l.price) || 0), 0);
+
+            return (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-xs md:text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                    Service Cart ({lines.length}) *
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const nextSrv =
+                        liveServices[lines.length % Math.max(1, liveServices.length)] ||
+                        liveServices[0] ||
+                        ALL_SALON_SERVICES[0];
+                      const srvMeta = servicesRecords.find(
+                        (r) => (r._id || r.name) === nextSrv.id || r.name === nextSrv.name
+                      );
+                      const activeStylist =
+                        stylists.find((s) => s.name === nextSrv.recommendedStylist && s.status !== 'off_duty')?.name ||
+                        stylists.find((s) => s.status !== 'off_duty')?.name ||
+                        bookingForm.stylistName;
+                      const nextLine: BookingCartLine = {
+                        id: `line-${Date.now()}-${lines.length}`,
+                        serviceId: nextSrv.id,
+                        serviceName: nextSrv.name,
+                        category: nextSrv.category || srvMeta?.category || 'Haircuts & Styling',
+                        stylistName: activeStylist,
+                        chairNumber: BOOKING_CHAIR_OPTIONS[Math.min(lines.length, BOOKING_CHAIR_OPTIONS.length - 1)],
+                        durationMinutes: nextSrv.durationMinutes || 30,
+                        bufferMinutes: 0,
+                        price: nextSrv.price || 0,
+                        gstRate: srvMeta?.gstRate,
+                        taxInclusive: srvMeta?.taxInclusive,
+                      };
+                      syncCart([...lines, nextLine]);
+                    }}
+                    className="h-7 px-2.5 rounded-lg bg-slate-900/6 hover:bg-slate-900/12 dark:bg-white/10 dark:hover:bg-white/16 text-[11px] font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center gap-1 cursor-pointer transition"
+                  >
+                    <Plus className="w-3 h-3" />
+                    <span>Add Service</span>
+                  </button>
+                </div>
+
+                <div className="space-y-2 max-h-56 overflow-y-auto scrollbar-none pr-0.5">
+                  {lines.map((line, idx) => {
+                    const segStart = runningCursorMin;
+                    const segDur = Math.min(240, Math.max(10, Number(line.durationMinutes) || 30));
+                    const segBuf = idx < lines.length - 1 ? Math.max(0, Number(line.bufferMinutes) || 0) : 0;
+                    runningCursorMin += segDur + segBuf;
+
+                    return (
+                      <div
+                        key={line.id}
+                        className="p-2.5 rounded-xl bg-white/75 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/10 space-y-2"
+                      >
+                        <div className="flex items-center justify-between gap-2 text-[10.5px]">
+                          <span className="font-semibold text-slate-500 dark:text-zinc-400 tabular-nums">
+                            #{idx + 1} · {formatTimeRangeFromMinutes(segStart, segDur)} ({segDur}m)
+                          </span>
+                          <div className="flex items-center gap-2">
+                            <span className="font-bold text-slate-900 dark:text-white tabular-nums">
+                              ₹{Math.round(line.price || 0).toLocaleString('en-IN')}
+                            </span>
+                            {lines.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() => syncCart(lines.filter((l) => l.id !== line.id))}
+                                aria-label={`Remove ${line.serviceName}`}
+                                className="text-slate-400 hover:text-rose-600 cursor-pointer p-0.5 rounded"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        <SalonSelect
+                          required
+                          searchable
+                          searchPlaceholder="Select service — type name"
+                          aria-label={`Service ${idx + 1}`}
+                          hoverHighlightTone="mint"
+                          value={line.serviceId}
+                          onChange={(e) => {
+                            const srv =
+                              liveServices.find((s) => s.id === e.target.value) ||
+                              ALL_SALON_SERVICES.find((s) => s.id === e.target.value);
+                            if (!srv) return;
+                            setBookingSubmitError(null);
+                            const srvMeta = servicesRecords.find(
+                              (r) => (r._id || r.name) === srv.id || r.name === srv.name
+                            );
+                            const recStylist = srv.recommendedStylist;
+                            const recObj = recStylist ? stylists.find((s) => s.name === recStylist) : undefined;
+                            const nextStylist =
+                              idx === 0 &&
+                              recStylist &&
+                              recObj?.status !== 'off_duty' &&
+                              !checkIntervalBusy(segStart, srv.durationMinutes, recStylist, bookingForm.date)
+                                ? recStylist
+                                : line.stylistName;
+                            const updatedLines = lines.map((l) =>
+                              l.id === line.id
+                                ? {
+                                    ...l,
+                                    serviceId: srv.id,
+                                    serviceName: srv.name,
+                                    category: srv.category || srvMeta?.category,
+                                    price: srv.price,
+                                    durationMinutes: srv.durationMinutes,
+                                    stylistName: nextStylist,
+                                    gstRate: srvMeta?.gstRate,
+                                    taxInclusive: srvMeta?.taxInclusive,
+                                  }
+                                : l
+                            );
+                            let overrideStart: string | undefined;
+                            if (idx === 0 && checkIntervalBusy(segStart, srv.durationMinutes, nextStylist, bookingForm.date)) {
+                              overrideStart =
+                                findFirstOpenBookingSlot(nextStylist, bookingForm.date, srv.durationMinutes) ||
+                                undefined;
+                            }
+                            syncCart(updatedLines, overrideStart);
+                          }}
+                          className={selectClass}
+                        >
+                          {Array.from(new Set(liveServices.map((s) => s.category || 'Haircuts & Styling'))).map((group) => (
+                            <optgroup key={group} label={group} className="font-bold text-slate-700 dark:text-slate-300">
+                              {liveServices
+                                .filter((s) => (s.category || 'Haircuts & Styling') === group)
+                                .map((s) => (
+                                  <option key={s.id} value={s.id} className="font-normal text-slate-800 dark:text-slate-200">
+                                    {s.name} · ₹{s.price} ({s.durationMinutes}m)
+                                  </option>
+                                ))}
+                            </optgroup>
+                          ))}
+                        </SalonSelect>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <SalonSelect
+                            required
+                            searchable
+                            searchPlaceholder="Select stylist"
+                            aria-label={`Stylist ${idx + 1}`}
+                            hoverHighlightTone="mint"
+                            value={line.stylistName}
+                            onChange={(e) => {
+                              setBookingSubmitError(null);
+                              syncCart(
+                                lines.map((l) =>
+                                  l.id === line.id ? { ...l, stylistName: e.target.value } : l
+                                )
+                              );
+                            }}
+                            className={selectClass}
+                          >
+                            {stylists.map((s) => (
+                              <option key={s.id} value={s.name} disabled={s.status === 'off_duty'}>
+                                {s.name} ({s.specialty})
+                                {s.status === 'off_duty' ? ' · Absent' : s.status === 'in_chair' ? ' · On Chair' : ''}
+                              </option>
+                            ))}
+                          </SalonSelect>
+
+                          <SalonSelect
+                            aria-label={`Chair ${idx + 1}`}
+                            hoverHighlightTone="mint"
+                            value={line.chairNumber || 'Floor Chair'}
+                            onChange={(e) =>
+                              syncCart(
+                                lines.map((l) =>
+                                  l.id === line.id ? { ...l, chairNumber: e.target.value } : l
+                                )
+                              )
+                            }
+                            className={selectClass}
+                          >
+                            {BOOKING_CHAIR_OPTIONS.map((ch) => (
+                              <option key={ch} value={ch}>
+                                {ch}
+                              </option>
+                            ))}
+                          </SalonSelect>
+                        </div>
+                      </div>
                     );
-                    const recStylistFree =
-                      recStylist &&
-                      recObj?.status !== 'off_duty' &&
-                      !checkIntervalBusy(currentMinutes, srv.durationMinutes, recStylist, bookingForm.date);
-                    const nextStylist =
-                      !currentStylistBusyWithSrv
-                        ? bookingForm.stylistName
-                        : recStylistFree
-                          ? recStylist
-                          : bookingForm.stylistName;
-                    const nextFreeTime =
-                      checkIntervalBusy(currentMinutes, srv.durationMinutes, nextStylist, bookingForm.date)
-                        ? findFirstOpenBookingSlot(nextStylist, bookingForm.date, srv.durationMinutes) || bookingForm.timeStr
-                        : bookingForm.timeStr;
-                    setBookingForm({
-                      ...bookingForm,
-                      serviceId: srv.id,
-                      serviceName: srv.name,
-                      price: srv.price,
-                      durationMinutes: srv.durationMinutes,
-                      stylistName: nextStylist,
-                      timeStr: nextFreeTime
-                    });
-                  }
-                }}
-                className={selectClass}
-              >
-                {Array.from(new Set(liveServices.map(s => s.category || 'Haircuts & Styling'))).map(group => (
-                  <optgroup key={group} label={group} className="font-bold text-slate-700 dark:text-slate-300">
-                    {liveServices.filter(s => (s.category || 'Haircuts & Styling') === group).map(s => (
-                      <option key={s.id} value={s.id} className="font-normal text-slate-800 dark:text-slate-200">
-                        {s.name} · ₹{s.price} ({s.durationMinutes}m)
-                      </option>
-                    ))}
-                  </optgroup>
-                ))}
-              </SalonSelect>
-            </div>
-          ),
-        },
-        {
-          id: 'booking-stylist',
-          content: (
-            <div>
-              <label className="text-xs md:text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1 lg:truncate">
-                Stylist *
-              </label>
-              <SalonSelect
-                required
-                searchable
-                searchPlaceholder="Select stylist — type name"
-                aria-label="Stylist"
-                hoverHighlightTone="mint"
-                value={bookingForm.stylistName}
-                onChange={e => {
-                  setBookingSubmitError(null);
-                  setBookingForm({ ...bookingForm, stylistName: e.target.value });
-                }}
-                className={selectClass}
-              >
-                {stylists.map(s => (
-                  <option key={s.id} value={s.name} disabled={s.status === 'off_duty'}>
-                    {s.name} ({s.specialty}){s.status === 'off_duty' ? ' · Absent' : s.status === 'in_chair' ? ' · On Chair' : ''}
-                  </option>
-                ))}
-              </SalonSelect>
-            </div>
-          ),
+                  })}
+                </div>
+
+                <div className="px-3 py-2 rounded-xl bg-white/80 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10 flex items-center justify-between text-[11px] tabular-nums">
+                  <span className="text-slate-600 dark:text-zinc-300 font-medium">
+                    Sequential: {formatTimeRangeFromMinutes(parseHHMMToMinutes(bookingForm.timeStr), totalDurationMins)} ({totalDurationMins}m)
+                  </span>
+                  <span className="font-bold text-slate-900 dark:text-white">
+                    Total ₹{Math.round(totalPriceInr).toLocaleString('en-IN')}
+                  </span>
+                </div>
+              </div>
+            );
+          })(),
         },
         {
           id: `booking-date-time-${bookingDateHoliday ? 'hol' : 'norm'}`,
@@ -3739,6 +4038,22 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                     emphasis
                     tabular
                   />
+                  {Array.isArray(selectedAppointment.services) &&
+                    selectedAppointment.services.length > 0 && (
+                      <SalonInspectorKvRow
+                        label="Service Breakdown"
+                        value={
+                          <div className="space-y-1 text-right">
+                            {selectedAppointment.services.map((seg, i) => (
+                              <div key={`${seg.serviceName}-${i}`} className="text-[11px] text-slate-700 dark:text-zinc-200">
+                                {seg.serviceName} · {seg.stylistName}
+                                {seg.chairNumber ? ` (${seg.chairNumber})` : ''} · ₹{Math.round(seg.price || 0).toLocaleString('en-IN')}
+                              </div>
+                            ))}
+                          </div>
+                        }
+                      />
+                    )}
                   <SalonInspectorKvRow
                     label="Phone"
                     value={
@@ -3815,6 +4130,21 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                 )}
 
                 <div className="grid grid-flow-col auto-cols-fr gap-2 lg:gap-1.5">
+                  {onOpenAppointmentInPOS && selectedAppointment.status !== 'cancelled' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onOpenAppointmentInPOS(selectedAppointment);
+                        closeAllPanels();
+                      }}
+                      title="Open in POS Billing Cart"
+                      aria-label="Open in POS Billing Cart"
+                      className="tahoe-touch-target min-h-[40px] md:min-h-0 md:h-9 px-1.5 rounded-lg border border-teal-200/90 dark:border-teal-700/60 bg-teal-50/85 hover:bg-teal-100/90 dark:bg-teal-950/40 dark:hover:bg-teal-900/50 text-teal-800 dark:text-teal-300 text-[11px] font-semibold inline-flex items-center justify-center gap-1 transition cursor-pointer min-w-0 whitespace-nowrap"
+                    >
+                      <Receipt className="w-3 h-3 shrink-0" />
+                      <span>POS</span>
+                    </button>
+                  )}
                   {onNavigateToChats && (
                     <button
                       type="button"

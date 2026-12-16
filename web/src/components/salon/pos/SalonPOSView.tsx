@@ -80,6 +80,7 @@ import { Tenant } from '@/types';
 import { apiClient } from '@/lib/api';
 import {
   SalonAppointment,
+  SalonAppointmentServiceItem,
   SalonService,
   SalonProduct,
   SalonPackageTemplate,
@@ -251,6 +252,17 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
   >(() => {});
 
   // Fetch Services, Products, Packages, Clients, Staff & Today's Live Floor Queue
+  const handleSelectQueueAppointmentRef = useRef<
+    ((
+      appt: SalonAppointment,
+      catalogOverrides?: {
+        servicesList?: SalonService[];
+        staffRecords?: SalonStaff[];
+        clientsRecords?: SalonClient[];
+      }
+    ) => void) | null
+  >(null);
+
   const loadPOSData = async () => {
     setIsLoading(true);
     try {
@@ -358,6 +370,20 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
       if (apptData?.success && Array.isArray(apptData.appointments)) {
         setTodayAppointments(apptData.appointments);
       }
+      try {
+        const prefillRaw = sessionStorage.getItem('tharo_salon_pos_prefill_appointment');
+        if (prefillRaw) {
+          sessionStorage.removeItem('tharo_salon_pos_prefill_appointment');
+          const parsedAppt = JSON.parse(prefillRaw) as SalonAppointment;
+          if (parsedAppt && parsedAppt._id) {
+            handleSelectQueueAppointmentRef.current?.(parsedAppt, {
+              servicesList: srvData?.services || services,
+              staffRecords: stData?.staff || staffList,
+              clientsRecords: cliData?.clients || clients,
+            });
+          }
+        }
+      } catch {}
       setQueueNowMs(Date.now());
     } catch (err) {
       console.error('Failed to load POS data:', err);
@@ -601,15 +627,26 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
     return { inChair, previous, next };
   }, [todayAppointments, queueNowMs]);
 
-  const handleSelectQueueAppointment = (appt: SalonAppointment) => {
+  const handleSelectQueueAppointment = (
+    appt: SalonAppointment,
+    catalogOverrides?: {
+      servicesList?: SalonService[];
+      staffRecords?: SalonStaff[];
+      clientsRecords?: SalonClient[];
+    }
+  ) => {
+    const activeServices = catalogOverrides?.servicesList || services;
+    const activeStaff = catalogOverrides?.staffRecords || staffList;
+    const activeClients = catalogOverrides?.clientsRecords || clients;
+
     setLinkedAppointment(appt);
     const cleanApptPhone = (appt.clientPhone || '').replace(/\D/g, '').slice(-10);
     const matchedClient =
-      clients.find((c) => appt.clientId && c._id === appt.clientId) ||
-      clients.find(
+      activeClients.find((c) => appt.clientId && c._id === appt.clientId) ||
+      activeClients.find(
         (c) => cleanApptPhone.length >= 7 && (c.phone || '').replace(/\D/g, '').slice(-10) === cleanApptPhone
       ) ||
-      clients.find((c) => c.name.trim().toLowerCase() === (appt.clientName || '').trim().toLowerCase()) ||
+      activeClients.find((c) => c.name.trim().toLowerCase() === (appt.clientName || '').trim().toLowerCase()) ||
       null;
 
     if (matchedClient) {
@@ -622,42 +659,67 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
       setWalkInPhone(appt.clientPhone || '+91 98000 00000');
     }
 
-    const matchedSrv =
-      services.find((s) => appt.serviceId && s._id === appt.serviceId) ||
-      services.find((s) => s.name.trim().toLowerCase() === (appt.serviceName || '').trim().toLowerCase()) ||
-      null;
-    const matchedStaff =
-      staffList.find((s) => appt.stylistId && s._id === appt.stylistId) ||
-      staffList.find((s) => s.name.trim().toLowerCase() === (appt.stylistName || '').trim().toLowerCase()) ||
-      staffList[0];
+    const segments: SalonAppointmentServiceItem[] =
+      Array.isArray(appt.services) && appt.services.length > 0
+        ? appt.services
+        : [
+            {
+              serviceId: appt.serviceId,
+              serviceName: appt.serviceName,
+              category: appt.serviceCategory,
+              stylistId: appt.stylistId,
+              stylistName: appt.stylistName,
+              price: appt.price,
+              durationMinutes: appt.durationMinutes,
+            },
+          ];
 
-    const serviceRate = resolveStaffServiceCommissionRate(matchedStaff, {
-      itemId: matchedSrv?._id || appt.serviceId,
-      itemName: matchedSrv?.name || appt.serviceName,
-      category: matchedSrv?.category || appt.serviceCategory || 'General',
-    });
+    const hydratedItems: SalonCartItem[] = segments.map((seg, idx) => {
+      const matchedSrv =
+        activeServices.find((s) => seg.serviceId && s._id === seg.serviceId) ||
+        activeServices.find((s) => s.name.trim().toLowerCase() === (seg.serviceName || '').trim().toLowerCase()) ||
+        null;
+      const matchedStaff =
+        activeStaff.find((s) => seg.stylistId && s._id === seg.stylistId) ||
+        activeStaff.find((s) => s.name.trim().toLowerCase() === (seg.stylistName || '').trim().toLowerCase()) ||
+        activeStaff[0];
 
-    const unitPrice = Number(appt.price || matchedSrv?.price || 0);
-    setCartItems([
-      {
-        id: `appt_${appt._id}`,
-        itemId: matchedSrv?._id || appt.serviceId || appt._id,
+      const legCat = seg.category || matchedSrv?.category || appt.serviceCategory || 'General';
+      const serviceRate = resolveStaffServiceCommissionRate(matchedStaff, {
+        itemId: matchedSrv?._id || seg.serviceId,
+        itemName: matchedSrv?.name || seg.serviceName,
+        category: legCat,
+      });
+      const unitPrice = Number(seg.price ?? matchedSrv?.price ?? appt.price ?? 0);
+      return {
+        id: `appt_${appt._id}_${idx}`,
+        itemId: matchedSrv?._id || seg.serviceId || appt._id,
         itemType: 'service',
-        name: appt.serviceName || matchedSrv?.name || 'Salon Service',
-        category: matchedSrv?.category || appt.serviceCategory || 'Hair',
+        name: seg.serviceName || matchedSrv?.name || 'Salon Service',
+        category: legCat,
         quantity: 1,
         unitPrice,
         totalPrice: unitPrice,
-        staffId: matchedStaff?._id || appt.stylistId,
-        staffName: matchedStaff?.name || appt.stylistName || 'Unassigned',
+        staffId: matchedStaff?._id || seg.stylistId,
+        staffName: matchedStaff?.name || seg.stylistName || 'Unassigned',
         commissionRate: serviceRate,
-        gstRate: matchedSrv?.gstRate,
-        taxInclusive: matchedSrv?.taxInclusive,
+        gstRate: seg.gstRate ?? matchedSrv?.gstRate,
+        taxInclusive: seg.taxInclusive ?? matchedSrv?.taxInclusive,
         hsnSac: matchedSrv?.hsnSac || matchedSrv?.sacCode,
-      },
-    ]);
-    showNotification(`Loaded ${appt.clientName} (${appt.serviceName}) into Billing Cart`);
+      };
+    });
+
+    setCartItems(hydratedItems);
+    showNotification(
+      hydratedItems.length > 1
+        ? `Loaded ${appt.clientName} (${hydratedItems.length} services) into Billing Cart`
+        : `Loaded ${appt.clientName} (${appt.serviceName}) into Billing Cart`
+    );
   };
+
+  useEffect(() => {
+    handleSelectQueueAppointmentRef.current = handleSelectQueueAppointment;
+  });
 
   // Cart Operations
   const handleAddToCart = (

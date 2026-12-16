@@ -12,7 +12,9 @@ import {
   ShoppingBag,
   MapPin,
   Contact,
+  CreditCard,
 } from 'lucide-react';
+import { apiClient } from '@/lib/api';
 import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
 import { WhatsAppThreadPreview } from './WhatsAppThreadPreview';
 
@@ -51,6 +53,9 @@ interface InteractiveComposerModalProps {
   onSend: (payload: InteractiveDispatchPayload) => Promise<void>;
   businessName?: string;
   isDarkMode?: boolean;
+  activeVertical?: string;
+  tenantSlug?: string;
+  customer?: { _id?: string; name?: string; phone?: string } | null;
 }
 
 export const InteractiveComposerModal: React.FC<InteractiveComposerModalProps> = ({
@@ -59,6 +64,9 @@ export const InteractiveComposerModal: React.FC<InteractiveComposerModalProps> =
   onSend,
   businessName = 'Tharo Business',
   isDarkMode = false,
+  activeVertical,
+  tenantSlug,
+  customer,
 }) => {
   const [mode, setMode] = useState<InteractiveComposerMode>('cta_url');
   const [headerText, setHeaderText] = useState('');
@@ -90,9 +98,82 @@ export const InteractiveComposerModal: React.FC<InteractiveComposerModalProps> =
   const [vcardRole, setVcardRole] = useState('');
 
   const [isSending, setIsSending] = useState(false);
+  const [isSendingDeposit, setIsSendingDeposit] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   if (!isOpen) return null;
+
+  const handleSendSalonDepositLink = async () => {
+    setError(null);
+    setIsSendingDeposit(true);
+    try {
+      const origin = typeof window !== 'undefined' ? window.location.origin : '';
+      const clientPhone = (customer?.phone || '').trim();
+      const clientName = (customer?.name || '').trim() || 'there';
+
+      let resolvedUrl = '';
+      let amountLabel = '';
+
+      if (clientPhone) {
+        try {
+          const invRes = await apiClient<{
+            invoices?: Array<{ _id: string; invoiceId?: string; status?: string; totalAmount?: number }>;
+          }>(`/api/salon/invoices?search=${encodeURIComponent(clientPhone)}`);
+          const pendingInv = (invRes?.invoices || []).find(
+            (inv) => inv.status === 'pending' || inv.status === 'draft' || inv.status === 'partial'
+          );
+          if (pendingInv?._id) {
+            amountLabel = pendingInv.totalAmount
+              ? ` of ₹${Number(pendingInv.totalAmount).toLocaleString('en-IN')}`
+              : '';
+            try {
+              const orderRes = await apiClient<{
+                paymentLink?: string;
+                shortUrl?: string;
+                url?: string;
+              }>(`/api/salon/invoices/${pendingInv._id}/payment-order`, {
+                method: 'POST',
+                body: JSON.stringify({ mode: 'link' }),
+              });
+              resolvedUrl = orderRes?.shortUrl || orderRes?.paymentLink || orderRes?.url || '';
+            } catch {
+              // Fall back to direct Salon Pay page when gateway link is not configured
+            }
+            if (!resolvedUrl && origin) {
+              resolvedUrl = `${origin}/pay/salon/${encodeURIComponent(pendingInv._id)}`;
+            }
+          }
+        } catch {
+          // Fall back to booking deposit link below
+        }
+      }
+
+      if (!resolvedUrl && origin) {
+        const params = new URLSearchParams({ deposit: '1' });
+        if (customer?.name) params.set('name', customer.name);
+        if (clientPhone) params.set('phone', clientPhone);
+        resolvedUrl = `${origin}/book/${encodeURIComponent(tenantSlug || 'tharo-salon')}?${params.toString()}`;
+      }
+
+      await onSend({
+        interactive: {
+          type: 'cta_url',
+          headerText: 'Appointment Deposit',
+          bodyText: `Hi ${clientName}, please complete your appointment deposit${amountLabel} at ${businessName} using the secure link below to confirm your slot.`,
+          footerText: businessName,
+          action: {
+            display_text: 'Pay Deposit Now',
+            url: resolvedUrl,
+          },
+        },
+      });
+      onClose();
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Failed to send appointment deposit link.');
+    } finally {
+      setIsSendingDeposit(false);
+    }
+  };
 
   const handleDispatch = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -262,7 +343,7 @@ export const InteractiveComposerModal: React.FC<InteractiveComposerModalProps> =
           </button>
         </div>
 
-        <div className="px-5 pt-3 shrink-0 overflow-x-auto scrollbar-none">
+        <div className="px-5 pt-3 shrink-0 overflow-x-auto scrollbar-none flex flex-wrap items-center justify-between gap-2">
           <SalonSegmentedControl<InteractiveComposerMode>
             layoutId="interactive-composer-mode"
             ariaLabel="Interactive message type"
@@ -282,6 +363,17 @@ export const InteractiveComposerModal: React.FC<InteractiveComposerModalProps> =
               { value: 'contacts', label: 'Contact Card' },
             ]}
           />
+          {activeVertical === 'salon' && (
+            <button
+              type="button"
+              disabled={isSendingDeposit || isSending}
+              onClick={() => void handleSendSalonDepositLink()}
+              className="h-8 px-3 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-[11px] font-semibold inline-flex items-center gap-1.5 shadow-2xs transition cursor-pointer shrink-0 disabled:opacity-50"
+            >
+              <CreditCard className="w-3.5 h-3.5 shrink-0" />
+              <span>{isSendingDeposit ? 'Sending...' : 'Send Appointment Deposit Link'}</span>
+            </button>
+          )}
         </div>
 
         <form onSubmit={handleDispatch} className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
