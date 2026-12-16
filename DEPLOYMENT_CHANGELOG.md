@@ -17,6 +17,16 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ## Release: v3.11.0-dev (15 December 2026)
 
+### Pass 3 Wave 6 — Full-Suite Backend & Frontend Regression Verification + Conflict/Import Fixes (`kernel-os/`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 16 December 2026
+* **Feature / Modification**:
+  1. **Circular Import Guard (`realtimeEventHub.ts`):** Wrapped `requireAuth` lazily inside `POST /api/events/ticket` (`(req, res, next) => requireAuth(req, res, next)`) so importing `authMiddleware` before `realtimeEventHub` finishes loading no longer throws `Route.post() requires a callback function`.
+  2. **Appointment Double-Booking Precedence (`salonRouter.ts`):** Reordered `CLIENT_DOUBLE_BOOKING` checks ahead of `CHAIR_CONFLICT` inside `POST` and `PUT /api/salon/appointments` so same-client overlapping bookings consistently return `CLIENT_DOUBLE_BOOKING` even when stylists share a default chair.
+  3. **Verification:** Passed `web/` (`npx next typegen`, `npx tsc --noEmit`, `npm run build`), `kernel-os/` (`npx tsc --noEmit`, `npm run build`), all 32 `npm test` backend test suites (27 earlier + remaining 5 Salon suites post-fix), and `stressTestWeddingBackend.ts`.
+* **Why Added / Business Necessity**: Ensures zero module-load crashes or appointment conflict-code regressions across the full platform test suite prior to Wave 6 release cutover.
+* **Decision Rationale & Architecture**: Used a thin arrow-function middleware wrapper in `realtimeEventHub.ts` instead of refactoring cross-module exports, and enforced client-level overlap checks before station-level checks.
+
 ### Pass 3 Wave 6 (C5.2-B) — Inter-Branch FEFO Transfers, Barcode Scan, Client Photo Vault, Inline Wallet, Gift Cards & Header Polish (`web/`)
 * **Author / Contributor**: Ronak Rathod
 * **Date**: 16 December 2026

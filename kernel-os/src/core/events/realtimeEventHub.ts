@@ -535,7 +535,7 @@ export function getSseConnectionStats(): { total: number; byTenant: Record<strin
  * Mints a 60-second single-use opaque SSE connection ticket so EventSource/fetch clients
  * never place long-lived JWTs in URL query parameters.
  */
-router.post('/ticket', requireAuth, async (req: Request, res: Response) => {
+router.post('/ticket', (req: Request, res: Response, next) => requireAuth(req, res, next), async (req: Request, res: Response) => {
   const user = req.user!;
   const requestedTenant =
     typeof req.body?.tenantId === 'string'

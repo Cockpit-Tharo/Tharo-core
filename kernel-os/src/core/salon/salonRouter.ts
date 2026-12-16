@@ -6387,6 +6387,28 @@ router.post('/appointments', async (req: Request, res: Response) => {
             },
           ];
 
+    const cleanPhone = normalizeIndianPhone(String(clientPhone)) || String(clientPhone).trim();
+    let resolvedClientId = clientId;
+    if (!resolvedClientId) {
+      const existingClient: any = await SalonClient.findOne({ tenantId: tenantScope, phone: cleanPhone }).select('_id').lean();
+      if (existingClient?._id) resolvedClientId = existingClient._id.toString();
+    }
+
+    const hasClientOverlap = await checkSalonClientDoubleBooking({
+      tenantScope,
+      clientId: resolvedClientId ? String(resolvedClientId) : undefined,
+      clientPhone: cleanPhone,
+      startDt,
+      endDt,
+    });
+    if (hasClientOverlap) {
+      return res.status(409).json({
+        success: false,
+        code: 'CLIENT_DOUBLE_BOOKING',
+        error: `${String(clientName).trim()} already has an appointment booked during this time slot.`
+      });
+    }
+
     let primaryStaffDoc: any = null;
     for (let i = 0; i < segmentsToCheck.length; i++) {
       const seg = segmentsToCheck[i];
@@ -6447,28 +6469,6 @@ router.post('/appointments', async (req: Request, res: Response) => {
       }
     }
     const staffDoc = primaryStaffDoc;
-
-    const cleanPhone = normalizeIndianPhone(String(clientPhone)) || String(clientPhone).trim();
-    let resolvedClientId = clientId;
-    if (!resolvedClientId) {
-      const existingClient: any = await SalonClient.findOne({ tenantId: tenantScope, phone: cleanPhone }).select('_id').lean();
-      if (existingClient?._id) resolvedClientId = existingClient._id.toString();
-    }
-
-    const hasClientOverlap = await checkSalonClientDoubleBooking({
-      tenantScope,
-      clientId: resolvedClientId ? String(resolvedClientId) : undefined,
-      clientPhone: cleanPhone,
-      startDt,
-      endDt,
-    });
-    if (hasClientOverlap) {
-      return res.status(409).json({
-        success: false,
-        code: 'CLIENT_DOUBLE_BOOKING',
-        error: `${String(clientName).trim()} already has an appointment booked during this time slot.`
-      });
-    }
 
     const effBookingPolicy = await resolveEffectiveSalonPolicy(tenantId, branchId);
     if (effBookingPolicy.requireConsentForChemical && !req.body?.consentOverride) {
@@ -6723,6 +6723,22 @@ async function handleUpdateSalonAppointment(req: Request, res: Response) {
                 },
               ];
 
+        const hasClientOverlap = await checkSalonClientDoubleBooking({
+          tenantScope,
+          clientId: existingAppt.clientId ? String(existingAppt.clientId) : undefined,
+          clientPhone: existingAppt.clientPhone,
+          startDt: nextStart,
+          endDt: nextEnd,
+          excludeAppointmentId: existingAppt._id,
+        });
+        if (hasClientOverlap) {
+          return res.status(409).json({
+            success: false,
+            code: 'CLIENT_DOUBLE_BOOKING',
+            error: `${existingAppt.clientName || 'Client'} already has another appointment during this time slot.`
+          });
+        }
+
         const activeOtherAppts = await SalonAppointment.find({
           _id: { $ne: existingAppt._id },
           tenantId: tenantScope,
@@ -6775,22 +6791,6 @@ async function handleUpdateSalonAppointment(req: Request, res: Response) {
               }
             }
           }
-        }
-
-        const hasClientOverlap = await checkSalonClientDoubleBooking({
-          tenantScope,
-          clientId: existingAppt.clientId ? String(existingAppt.clientId) : undefined,
-          clientPhone: existingAppt.clientPhone,
-          startDt: nextStart,
-          endDt: nextEnd,
-          excludeAppointmentId: existingAppt._id,
-        });
-        if (hasClientOverlap) {
-          return res.status(409).json({
-            success: false,
-            code: 'CLIENT_DOUBLE_BOOKING',
-            error: `${existingAppt.clientName || 'Client'} already has another appointment during this time slot.`
-          });
         }
       }
 
