@@ -442,6 +442,10 @@ export function getMovementTypeMeta(type: SalonStockMovementType | string) {
     case 'manual_add':
     case 'restock':
       return { label: 'Manual Add', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200/80 dark:bg-white/[0.06] dark:text-emerald-300 dark:border-white/10' };
+    case 'transfer_in':
+      return { label: 'Transfer In', cls: 'bg-sky-50 text-sky-700 border-sky-200/80 dark:bg-white/[0.06] dark:text-sky-300 dark:border-white/10' };
+    case 'transfer_out':
+      return { label: 'Transfer Out', cls: 'bg-amber-50 text-amber-800 border-amber-200/80 dark:bg-amber-500/12 dark:text-amber-300 dark:border-amber-500/25' };
     default:
       return { label: 'Manual Deduct', cls: 'bg-rose-50 text-rose-700 border-rose-200/80 dark:bg-rose-500/12 dark:text-rose-300 dark:border-rose-500/25' };
   }

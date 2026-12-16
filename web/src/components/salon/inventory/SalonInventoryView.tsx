@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MotionConfig } from 'framer-motion';
 import {
+  ArrowLeftRight,
   Bell,
   ClipboardCheck,
   Download,
@@ -37,7 +38,8 @@ import {
   SalonStockMovementRecord,
   SalonSupplier,
 } from '@/types/salon';
-import { apiClient, getAuthToken, getStoredTenantId } from '@/lib/api';
+import { apiClient, getAuthToken, getStoredTenantId, getVerifiedUserRole } from '@/lib/api';
+import { useBranch } from '@/context/BranchContext';
 import { SalonKpiCard, SalonKpiStrip } from '../shared/SalonKpiStrip';
 import {
   MicroCapsuleBars,
@@ -119,6 +121,8 @@ import {
   StartAuditDrawer,
   StockAdjustDrawer,
   StockAdjustPayload,
+  StockTransferDrawer,
+  StockTransferPayload,
   SupplierFormDrawer,
   SupplierFormPayload,
   SupplierInspectorDrawer,
@@ -167,6 +171,7 @@ type ActiveDrawer =
   | { kind: 'audit_inspect'; auditId: string }
   | { kind: 'audit_entry_inspect'; auditId: string; productId: string }
   | { kind: 'audit_start' }
+  | { kind: 'stock_transfer'; initialProduct?: SalonProduct | null }
   | { kind: 'bulk_update' }
   | { kind: 'categories' }
   | { kind: 'settings' };
@@ -209,6 +214,10 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
   onNavigateToPOS,
   showKpiWidgets = true,
 }) => {
+  const { branches, selectedBranchId, authUserProfile } = useBranch();
+  const canTransferStock = ['SUPER_ADMIN', 'TENANT_ADMIN', 'MANAGER', 'OWNER'].includes(
+    (authUserProfile?.role || getVerifiedUserRole() || '').toUpperCase()
+  );
   // ── Core Domain State ──────────────────────────────────────────────────────
   const [activeSubPage, setActiveSubPage] = useState<InventorySubPage>('catalog');
   const [ordersSection, setOrdersSection] = useState<'purchase_orders' | 'suppliers'>('purchase_orders');
@@ -1055,6 +1064,36 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
     }
   };
 
+  const handleTransferStock = async (payload: StockTransferPayload) => {
+    setIsSubmitting(true);
+    try {
+      const res = await apiClient<{
+        success: boolean;
+        transferCode?: string;
+        transfers?: Array<{ productName: string; transferredQty: number }>;
+        error?: string;
+      }>('/api/salon/inventory/transfers', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      if (!res?.success) throw new Error(res?.error || 'Inter-branch transfer failed');
+      const totalTransferred = (res.transfers || []).reduce(
+        (sum, t) => sum + Number(t.transferredQty || 0),
+        0
+      );
+      notify(
+        `Transfer ${res.transferCode || ''} completed (${totalTransferred} units via FEFO)`.trim()
+      );
+      setDrawer(null);
+      await refreshAll(true);
+      broadcastInventoryMutation();
+    } catch (err: unknown) {
+      notify(err instanceof Error ? err.message : 'Unable to transfer stock', 'error');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
   const requestDeleteProduct = (
     product: SalonProduct,
     anchorEl?: HTMLElement | null,
@@ -1823,6 +1862,17 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
         isActive: watchlistOpen,
         onClick: () => setWatchlistOpen((o) => !o),
       },
+      ...(canTransferStock
+        ? [
+            {
+              id: 'transfer',
+              label: 'Transfer Stock',
+              icon: <ArrowLeftRight className="w-3.5 h-3.5" />,
+              isActive: drawer?.kind === 'stock_transfer',
+              onClick: () => setDrawer({ kind: 'stock_transfer' }),
+            },
+          ]
+        : []),
       {
         id: 'refresh',
         label: 'Refresh',
@@ -1850,7 +1900,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
         onClick: handleExportCsv,
       },
     ],
-    [watchlistItems.length, watchlistOpen, isRefreshing, refreshAll, drawer?.kind, handleExportCsv]
+    [watchlistItems.length, watchlistOpen, isRefreshing, refreshAll, drawer?.kind, handleExportCsv, canTransferStock]
   );
 
   const catalogViewToggle = useMemo(
@@ -2376,6 +2426,8 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                       ['backbar_usage', 'Backbar Usage'],
                       ['wastage', 'Wastage'],
                       ['audit_adjustment', 'Stock Audit'],
+                      ['transfer_out', 'Transfer Out'],
+                      ['transfer_in', 'Transfer In'],
                       ['manual_add', 'Manual Add'],
                       ['manual_deduct', 'Manual Deduct'],
                     ].map(([val, lbl]) =>
@@ -2796,6 +2848,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
               }
               effectiveAuditEntries={effectiveAuditEntries}
               paginatedAuditEntries={paginatedAuditEntries}
+              productBarcodeMap={productBarcodeMap}
               auditSort={auditSort}
               onSortAudit={(field) =>
                 setAuditSort((prev) =>
@@ -2907,7 +2960,11 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
               : null
           }
           onClose={() => setDrawer(null)}
-          surface={isReadOnlyInspectDrawer ? 'slate' : 'glass'}
+          surface={
+            isReadOnlyInspectDrawer || drawer?.kind === 'stock_transfer'
+              ? 'slate'
+              : 'glass'
+          }
           size="standard"
           ariaLabel="Inventory Inspector"
         >
@@ -3130,6 +3187,22 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
               isSubmitting={isSubmitting}
               onClose={() => setDrawer(null)}
               onSubmit={handleSaveInventorySettings}
+            />
+          )}
+
+          {drawer?.kind === 'stock_transfer' && (
+            <StockTransferDrawer
+              products={products}
+              branches={branches.map((b) => ({
+                id: b.id || b.branchId || '',
+                name: b.name,
+                city: b.city,
+              }))}
+              currentBranchId={selectedBranchId}
+              initialProduct={drawer.initialProduct}
+              isSubmitting={isSubmitting}
+              onClose={() => setDrawer(null)}
+              onSubmit={handleTransferStock}
             />
           )}
         </SalonSplitInspector>

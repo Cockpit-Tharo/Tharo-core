@@ -60,8 +60,9 @@ import {
 import { SalonPagedForm } from '../shared/SalonPagedForm';
 import { AnimatePresence, motion, MotionConfig } from 'framer-motion';
 import { Tenant } from '@/types';
-import { SalonClient, SalonClientTreatment, SalonStaff } from '@/types/salon';
+import { SalonClient, SalonClientGalleryItem, SalonClientTreatment, SalonStaff } from '@/types/salon';
 import { apiClient } from '@/lib/api';
+import { sanitizeHref } from '@/lib/sanitizeUrl';
 import { SALON_STYLISTS } from '@/components/salon/schedule/SalonScheduleView';
 import {
   AlertCircle,
@@ -70,11 +71,13 @@ import {
   ArrowUp,
   ArrowUpDown,
   CalendarPlus,
+  Camera,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Edit2,
   History,
+  Image as ImageIcon,
   LayoutGrid,
   List,
   MoreVertical,
@@ -82,8 +85,11 @@ import {
   Plus,
   RotateCw,
   ShieldAlert,
+  Sparkles,
   Trash2,
+  Upload,
   Users,
+  Wallet,
   X,
 } from 'lucide-react';
 
@@ -293,13 +299,10 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
   const [viewMode, setViewMode] = useState<ViewMode>('list');
 
   useEffect(() => {
-    if (searchQuery.trim() === '') {
-      setDebouncedSearchQuery('');
-      return;
-    }
+    const delay = searchQuery.trim() === '' ? 0 : 180;
     const timer = window.setTimeout(() => {
-      setDebouncedSearchQuery(searchQuery);
-    }, 180);
+      setDebouncedSearchQuery(searchQuery.trim() === '' ? '' : searchQuery);
+    }, delay);
     return () => window.clearTimeout(timer);
   }, [searchQuery]);
   const [sortField, setSortField] = useState<SortField>('lastVisit');
@@ -309,7 +312,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
 
   // Unified single inspector / sheet state (never stacked)
   const [panelMode, setPanelMode] = useState<PanelMode>(null);
-  const [detailsPage, setDetailsPage] = useState<'overview' | 'history'>('overview');
+  const [detailsPage, setDetailsPage] = useState<'overview' | 'history' | 'gallery'>('overview');
   const [selectedClient, setSelectedClient] = useState<SalonClient | null>(null);
   const [editingClient, setEditingClient] = useState<SalonClient | null>(null);
   const [deleteConfirmClient, setDeleteConfirmClient] = useState<SalonClient | null>(null);
@@ -325,6 +328,26 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
   const [historyPage, setHistoryPage] = useState<number>(1);
   const [historyPageSize, setHistoryPageSize] = useState<number>(4);
   const historyBodyRef = useRef<HTMLDivElement | null>(null);
+
+  // Client 360 Photo Vault (GET/POST /api/salon/clients/:id/gallery) state
+  const [galleryItems, setGalleryItems] = useState<SalonClientGalleryItem[]>([]);
+  const [isLoadingGallery, setIsLoadingGallery] = useState<boolean>(false);
+  const [isUploadingPhoto, setIsUploadingPhoto] = useState<boolean>(false);
+  const [galleryFilter, setGalleryFilter] = useState<'all' | 'before' | 'after' | 'reference'>('all');
+  const [photoFile, setPhotoFile] = useState<File | null>(null);
+  const [photoCategory, setPhotoCategory] = useState<'before' | 'after' | 'reference' | 'other'>('after');
+  const [photoCaption, setPhotoCaption] = useState<string>('');
+  const [galleryError, setGalleryError] = useState<string | null>(null);
+  const [lightboxPhoto, setLightboxPhoto] = useState<SalonClientGalleryItem | null>(null);
+  const galleryFileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Inline Wallet Top-Up / Deduct state (POST /api/salon/clients/:id/wallet-adjust)
+  const [walletAdjustOpen, setWalletAdjustOpen] = useState<boolean>(false);
+  const [walletAdjustType, setWalletAdjustType] = useState<'credit' | 'debit'>('credit');
+  const [walletAdjustAmount, setWalletAdjustAmount] = useState<string>('500');
+  const [walletAdjustReason, setWalletAdjustReason] = useState<string>('');
+  const [isAdjustingWallet, setIsAdjustingWallet] = useState<boolean>(false);
+  const [walletAdjustError, setWalletAdjustError] = useState<string | null>(null);
 
   const [formError, setFormError] = useState<string>('');
   const [liveStylists, setLiveStylists] = useState<string[]>(() => SALON_STYLISTS.map((s) => s.name));
@@ -422,6 +445,124 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
     }
   }, []);
 
+  const loadClientGallery = useCallback(async (client: SalonClient) => {
+    setGalleryItems([]);
+    setGalleryError(null);
+    if (!client._id || client._id.startsWith('cli-')) {
+      setIsLoadingGallery(false);
+      return;
+    }
+    setIsLoadingGallery(true);
+    try {
+      const res = await apiClient<{ success?: boolean; items?: SalonClientGalleryItem[] }>(
+        `/api/salon/clients/${client._id}/gallery`
+      );
+      if (res && Array.isArray(res.items)) {
+        setGalleryItems(res.items);
+      }
+    } catch (err: unknown) {
+      setGalleryError(err instanceof Error ? err.message : 'Unable to load client gallery.');
+    } finally {
+      setIsLoadingGallery(false);
+    }
+  }, []);
+
+  const handleUploadGalleryPhoto = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!selectedClient || !photoFile) {
+      setGalleryError('Choose an image file to upload to the vault.');
+      return;
+    }
+    setIsUploadingPhoto(true);
+    setGalleryError(null);
+    try {
+      const body = new FormData();
+      body.append('file', photoFile);
+      body.append('category', photoCategory);
+      if (photoCaption.trim()) body.append('caption', photoCaption.trim());
+      const res = await apiClient<{
+        success?: boolean;
+        item?: SalonClientGalleryItem;
+        error?: string;
+      }>(`/api/salon/clients/${selectedClient._id}/gallery`, {
+        method: 'POST',
+        body,
+      });
+      if (!res?.success || !res.item) {
+        throw new Error(res?.error || 'Photo upload failed.');
+      }
+      setGalleryItems((prev) => [res.item!, ...prev]);
+      setPhotoFile(null);
+      setPhotoCaption('');
+      if (galleryFileInputRef.current) galleryFileInputRef.current.value = '';
+      showToast('Photo saved to Client 360 Vault');
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Unable to upload photo.';
+      setGalleryError(msg);
+      showToast(msg, true);
+    } finally {
+      setIsUploadingPhoto(false);
+    }
+  };
+
+  const handleSubmitWalletAdjust = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!selectedClient) return;
+    const amt = Math.round(Number(walletAdjustAmount || 0) * 100) / 100;
+    if (!Number.isFinite(amt) || amt <= 0) {
+      setWalletAdjustError('Enter a valid amount greater than ₹0.');
+      return;
+    }
+    const currentBal = Number(selectedClient.walletBalance || 0);
+    if (walletAdjustType === 'debit' && amt > currentBal) {
+      setWalletAdjustError(`Insufficient wallet balance (₹${currentBal.toLocaleString('en-IN')} available).`);
+      return;
+    }
+    setIsAdjustingWallet(true);
+    setWalletAdjustError(null);
+    try {
+      const res = await apiClient<{
+        success?: boolean;
+        walletBalance?: number;
+        client?: SalonClient;
+        error?: string;
+      }>(`/api/salon/clients/${selectedClient._id}/wallet-adjust`, {
+        method: 'POST',
+        body: JSON.stringify({
+          amount: amt,
+          type: walletAdjustType,
+          reason: walletAdjustReason.trim() || undefined,
+        }),
+      });
+      if (!res?.success) {
+        throw new Error(res?.error || 'Wallet adjustment failed.');
+      }
+      const nextBalance =
+        typeof res.walletBalance === 'number'
+          ? res.walletBalance
+          : walletAdjustType === 'credit'
+          ? currentBal + amt
+          : Math.max(0, currentBal - amt);
+      const updatedClient: SalonClient = res.client
+        ? { ...selectedClient, ...res.client, walletBalance: nextBalance }
+        : { ...selectedClient, walletBalance: nextBalance };
+      setSelectedClient(updatedClient);
+      setClients((prev) => prev.map((c) => (c._id === selectedClient._id ? updatedClient : c)));
+      setWalletAdjustOpen(false);
+      setWalletAdjustReason('');
+      showToast(
+        `${walletAdjustType === 'credit' ? 'Credited' : 'Deducted'} ₹${amt.toLocaleString('en-IN')} · New balance ₹${nextBalance.toLocaleString('en-IN')}`
+      );
+      window.dispatchEvent(new CustomEvent('salon-data-updated'));
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Unable to adjust wallet.';
+      setWalletAdjustError(msg);
+      showToast(msg, true);
+    } finally {
+      setIsAdjustingWallet(false);
+    }
+  };
+
   // Dynamically size Treatment History pagination to the drawer body height so full-height view needs zero scroll
   useEffect(() => {
     if (panelMode !== 'details' || detailsPage !== 'history') return;
@@ -484,9 +625,9 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
     const btn = headerMenuBtnRef.current;
     if (!btn) return;
     const rect = btn.getBoundingClientRect();
-    const menuW = 168;
+    const menuW = 196;
     const left = Math.max(12, Math.min(rect.left, window.innerWidth - menuW - 12));
-    const top = Math.min(rect.bottom + 6, window.innerHeight - 104);
+    const top = Math.min(rect.bottom + 6, window.innerHeight - 140);
     const isDark =
       Boolean(btn.closest('.dark')) || document.documentElement.classList.contains('dark');
     setHeaderMenuCoords({ top, left, isDark });
@@ -499,6 +640,10 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
     setIsHeaderMenuOpen(false);
     setDeleteConfirmClient(null);
     setDeleteConfirmAnchorRect(null);
+    setWalletAdjustOpen(false);
+    setWalletAdjustError(null);
+    setGalleryError(null);
+    setLightboxPhoto(null);
     setFormError('');
   };
 
@@ -507,11 +652,13 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
     if (!panelMode) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
-      if (deleteConfirmClient) {
+      if (lightboxPhoto) {
+        setLightboxPhoto(null);
+      } else if (deleteConfirmClient) {
         setDeleteConfirmClient(null);
       } else if (isHeaderMenuOpen) {
         setIsHeaderMenuOpen(false);
-      } else if (panelMode === 'details' && detailsPage === 'history') {
+      } else if (panelMode === 'details' && (detailsPage === 'history' || detailsPage === 'gallery')) {
         setDetailsPage('overview');
       } else {
         closeInspector();
@@ -519,7 +666,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [panelMode, detailsPage, deleteConfirmClient, isHeaderMenuOpen]);
+  }, [panelMode, detailsPage, deleteConfirmClient, isHeaderMenuOpen, lightboxPhoto]);
 
   const handleSelectClient = (client: SalonClient) => {
     // Toggle closed when re-clicking the currently inspected client in details mode
@@ -533,9 +680,16 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
     setIsHeaderMenuOpen(false);
     setDeleteConfirmClient(null);
     setDeleteConfirmAnchorRect(null);
+    setWalletAdjustOpen(false);
+    setWalletAdjustError(null);
+    setGalleryFilter('all');
+    setPhotoFile(null);
+    setPhotoCaption('');
+    setGalleryError(null);
     setFormError('');
     setPanelMode('details');
     void loadClientHistory(client);
+    void loadClientGallery(client);
   };
 
   const handleOpenAdd = () => {
@@ -823,7 +977,8 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
   }, [clients, selectedSegment, debouncedSearchQuery, sortField, sortDirection]);
 
   useEffect(() => {
-    setCurrentPage(1);
+    const timer = window.setTimeout(() => setCurrentPage(1), 0);
+    return () => window.clearTimeout(timer);
   }, [debouncedSearchQuery, selectedSegment, sortField, sortDirection]);
 
   const segmentCounts = useMemo(() => {
@@ -1438,24 +1593,26 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
             </button>
           </div>
 
-          {/* 2-Tab Curved Rectangular Segmented Control (Overview | Treatment History) */}
+          {/* 3-Tab Curved Rectangular Segmented Control (Overview | History | Gallery & Formulas) */}
           <div className="px-4 pb-2 shrink-0">
-            <SalonSegmentedControl<'overview' | 'history'>
+            <SalonSegmentedControl<'overview' | 'history' | 'gallery'>
               layoutId={`client-details-tabs-${selectedClient._id}`}
               ariaLabel="Client dossier sections"
               compact={false}
               shape="rect"
-              equalWidth={true}
-              className="w-full"
-              buttonClassName="text-[11px] min-h-[38px] sm:min-h-0 whitespace-nowrap"
+              equalWidth={false}
+              className="w-full overflow-x-auto overscroll-x-contain scrollbar-none"
+              buttonClassName="flex-1 min-w-fit px-2 text-[11px] min-h-[38px] sm:min-h-0 whitespace-nowrap"
               value={detailsPage}
               onChange={(nextPage) => {
                 if (nextPage === 'history') setHistoryPage(1);
+                if (nextPage === 'gallery') void loadClientGallery(selectedClient);
                 setDetailsPage(nextPage);
               }}
               options={[
                 { value: 'overview', label: 'Overview' },
-                { value: 'history', label: `Treatment History (${totalHistory})` },
+                { value: 'history', label: `History (${totalHistory})` },
+                { value: 'gallery', label: 'Gallery & Formulas' },
               ]}
             />
           </div>
@@ -1565,6 +1722,192 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                   </div>
                 )}
               </>
+            ) : detailsPage === 'gallery' ? (
+              <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none px-4 pt-1 pb-4 space-y-2.5">
+                {/* Color Formula & Safety Alert Summary */}
+                <div className="rounded-2xl bg-white/80 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10 p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-white">
+                      <Sparkles className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+                      <span>Formula Notes &amp; Alerts</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleOpenEdit(selectedClient)}
+                      className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 hover:underline cursor-pointer"
+                    >
+                      Edit Formula
+                    </button>
+                  </div>
+                  <p className="text-xs text-slate-700 dark:text-zinc-200 whitespace-normal break-words leading-relaxed">
+                    {selectedClient.colorFormulaNotes?.trim() ||
+                      'No color or treatment formula saved yet.'}
+                  </p>
+                  {selectedClient.patchTestAlert?.trim() && (
+                    <div className="px-2.5 py-1.5 rounded-xl bg-rose-50/90 dark:bg-rose-500/12 border border-rose-200/80 dark:border-rose-500/25 text-rose-700 dark:text-rose-300 text-[11px] font-medium flex items-start gap-1.5">
+                      <ShieldAlert className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                      <span className="whitespace-normal break-words">
+                        {selectedClient.patchTestAlert.trim()}
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                {/* Upload Signed R2 Before/After Photo */}
+                <form
+                  onSubmit={handleUploadGalleryPhoto}
+                  className="rounded-2xl bg-white/80 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10 p-3 space-y-2"
+                >
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-white">
+                    <Camera className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+                    <span>Add Before / After Photo</span>
+                  </div>
+                  {galleryError && (
+                    <div className="px-2.5 py-1.5 rounded-xl bg-amber-50/90 dark:bg-amber-500/12 border border-amber-300/70 dark:border-amber-500/30 text-amber-900 dark:text-amber-200 text-[11px] font-medium">
+                      {galleryError}
+                    </div>
+                  )}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <SalonSelect
+                      value={photoCategory}
+                      onValueChange={(v) =>
+                        setPhotoCategory(v as 'before' | 'after' | 'reference' | 'other')
+                      }
+                      className="w-full min-h-[44px] sm:min-h-[34px] px-2.5 rounded-xl bg-white/82 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-base sm:text-xs text-slate-900 dark:text-white"
+                    >
+                      <option value="after">After Result</option>
+                      <option value="before">Before Look</option>
+                      <option value="reference">Reference / Goal</option>
+                      <option value="other">Other</option>
+                    </SalonSelect>
+                    <label className="min-h-[44px] sm:min-h-[34px] px-2.5 rounded-xl bg-white/82 dark:bg-white/[0.06] border border-dashed border-slate-300 dark:border-white/20 text-xs font-medium text-slate-700 dark:text-zinc-200 flex items-center gap-1.5 cursor-pointer hover:bg-white dark:hover:bg-white/[0.1] overflow-hidden">
+                      <Upload className="w-3.5 h-3.5 shrink-0 text-teal-700 dark:text-teal-400" />
+                      <span className="truncate">
+                        {photoFile ? photoFile.name : 'Choose Photo'}
+                      </span>
+                      <input
+                        ref={galleryFileInputRef}
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp,image/heic,image/heif"
+                        onChange={(e) => {
+                          setGalleryError(null);
+                          setPhotoFile(e.target.files?.[0] || null);
+                        }}
+                        className="sr-only"
+                      />
+                    </label>
+                  </div>
+                  <input
+                    type="text"
+                    value={photoCaption}
+                    onChange={(e) => setPhotoCaption(e.target.value)}
+                    placeholder="Caption (e.g. Balayage 20V + gloss toner)"
+                    className="w-full min-h-[44px] sm:min-h-[34px] px-3 rounded-xl bg-white/82 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-base sm:text-xs text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-teal-600"
+                  />
+                  <div className="flex justify-end">
+                    <button
+                      type="submit"
+                      disabled={isUploadingPhoto || !photoFile}
+                      className="tahoe-touch-target min-h-[44px] sm:min-h-[32px] px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
+                    >
+                      <Upload className="w-3.5 h-3.5 shrink-0" />
+                      <span>{isUploadingPhoto ? 'Uploading...' : 'Save to Photo Vault'}</span>
+                    </button>
+                  </div>
+                </form>
+
+                {/* Filter + Photo Grid */}
+                <div className="flex items-center justify-between gap-2 pt-0.5">
+                  <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300 tabular-nums">
+                    Vault Photos ({galleryItems.length})
+                  </span>
+                  <div className="inline-flex items-center gap-1 flex-wrap">
+                    {(['all', 'before', 'after', 'reference'] as const).map((cat) => (
+                      <button
+                        key={cat}
+                        type="button"
+                        onClick={() => setGalleryFilter(cat)}
+                        className={`px-2 py-0.5 rounded-lg text-[10.5px] font-semibold capitalize transition cursor-pointer ${
+                          galleryFilter === cat
+                            ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
+                            : 'bg-white/75 dark:bg-white/[0.06] text-slate-600 dark:text-zinc-300 border border-slate-200/75 dark:border-white/10'
+                        }`}
+                      >
+                        {cat}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {isLoadingGallery ? (
+                  <div className={`${CLIENT_DRAWER_CARD_CLS} text-xs text-slate-500 dark:text-zinc-400 flex items-center gap-2`}>
+                    <RotateCw className="w-3.5 h-3.5 animate-spin shrink-0" />
+                    <span>Resolving signed vault photos…</span>
+                  </div>
+                ) : (() => {
+                  const visiblePhotos =
+                    galleryFilter === 'all'
+                      ? galleryItems
+                      : galleryItems.filter((item) => item.category === galleryFilter);
+                  if (visiblePhotos.length === 0) {
+                    return (
+                      <div className={`${CLIENT_DRAWER_CARD_CLS} text-xs text-slate-500 dark:text-zinc-400 flex items-center gap-2`}>
+                        <ImageIcon className="w-4 h-4 shrink-0 text-slate-400" />
+                        <span>
+                          {galleryItems.length === 0
+                            ? 'No before/after photos uploaded yet'
+                            : `No "${galleryFilter}" photos yet`}
+                        </span>
+                      </div>
+                    );
+                  }
+                  return (
+                    <div className="grid grid-cols-2 gap-2 pb-2">
+                      {visiblePhotos.map((item, idx) => {
+                        const safeSrc = sanitizeHref(item.signedUrl);
+                        return (
+                          <div
+                            key={item._id || `${item.key}-${idx}`}
+                            className="rounded-xl bg-white/85 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10 overflow-hidden flex flex-col"
+                          >
+                            {safeSrc ? (
+                              <button
+                                type="button"
+                                onClick={() => setLightboxPhoto(item)}
+                                className="relative aspect-[4/3] w-full bg-slate-100 dark:bg-white/[0.04] overflow-hidden cursor-pointer group"
+                              >
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img
+                                  src={safeSrc}
+                                  alt={item.caption || `${item.category} client look`}
+                                  className="w-full h-full object-cover"
+                                />
+                                <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-md bg-black/65 text-white text-[10px] font-semibold capitalize">
+                                  {item.category}
+                                </span>
+                              </button>
+                            ) : (
+                              <div className="aspect-[4/3] w-full bg-slate-100 dark:bg-white/[0.04] flex flex-col items-center justify-center gap-1 text-[10px] text-slate-400 p-2 text-center">
+                                <ImageIcon className="w-4 h-4" />
+                                <span>Signed URL unavailable</span>
+                              </div>
+                            )}
+                            <div className="p-2 space-y-0.5">
+                              <div className="text-[11px] font-medium text-slate-800 dark:text-zinc-100 whitespace-normal break-words leading-snug">
+                                {item.caption || `${item.category.toUpperCase()} look`}
+                              </div>
+                              <div className="text-[10px] text-slate-400 dark:text-zinc-500 tabular-nums">
+                                {item.takenAt ? formatShortDate(item.takenAt) : 'Recent'}
+                                {item.uploadedBy ? ` · ${item.uploadedBy}` : ''}
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
+              </div>
             ) : (
               /* Page 1 Body: Unified Account Overview Card */
               <div
@@ -1648,9 +1991,125 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                   />
                   <SalonInspectorKvRow
                     label="Wallet Balance"
-                    value={`₹${(selectedClient.walletBalance || 0).toLocaleString('en-IN')}`}
+                    value={
+                      <span className="inline-flex items-center justify-end gap-2 flex-wrap">
+                        <span className="font-semibold text-slate-900 dark:text-white tabular-nums">
+                          ₹{(selectedClient.walletBalance || 0).toLocaleString('en-IN')}
+                        </span>
+                        <RoleGuard allowed={['SUPER_ADMIN', 'TENANT_ADMIN', 'OWNER', 'MANAGER']}>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setWalletAdjustError(null);
+                              setWalletAdjustOpen((v) => !v);
+                            }}
+                            className="px-2 py-0.5 rounded-lg bg-teal-600/12 hover:bg-teal-600/20 text-teal-800 dark:text-teal-300 text-[10.5px] font-semibold inline-flex items-center gap-1 cursor-pointer transition"
+                          >
+                            <Wallet className="w-3 h-3 shrink-0" />
+                            <span>{walletAdjustOpen ? 'Close' : 'Top-Up / Deduct'}</span>
+                          </button>
+                        </RoleGuard>
+                      </span>
+                    }
                     tabular
                   />
+                  {walletAdjustOpen && (
+                    <RoleGuard allowed={['SUPER_ADMIN', 'TENANT_ADMIN', 'OWNER', 'MANAGER']}>
+                      <form
+                        onSubmit={handleSubmitWalletAdjust}
+                        className="my-2 p-2.5 rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/12 space-y-2"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-semibold text-slate-800 dark:text-zinc-200">
+                            Adjust Wallet Balance
+                          </span>
+                          <div className="inline-flex rounded-lg bg-slate-100 dark:bg-white/[0.06] p-0.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setWalletAdjustType('credit');
+                                setWalletAdjustError(null);
+                              }}
+                              className={`px-2 py-0.5 rounded-md text-[10.5px] font-semibold cursor-pointer ${
+                                walletAdjustType === 'credit'
+                                  ? 'bg-emerald-600 text-white'
+                                  : 'text-slate-600 dark:text-zinc-300'
+                              }`}
+                            >
+                              + Top-Up
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setWalletAdjustType('debit');
+                                setWalletAdjustError(null);
+                              }}
+                              className={`px-2 py-0.5 rounded-md text-[10.5px] font-semibold cursor-pointer ${
+                                walletAdjustType === 'debit'
+                                  ? 'bg-rose-600 text-white'
+                                  : 'text-slate-600 dark:text-zinc-300'
+                              }`}
+                            >
+                              − Deduct
+                            </button>
+                          </div>
+                        </div>
+                        {walletAdjustError && (
+                          <div className="px-2 py-1 rounded-lg bg-amber-50 dark:bg-amber-500/15 text-amber-900 dark:text-amber-200 text-[11px]">
+                            {walletAdjustError}
+                          </div>
+                        )}
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                          <input
+                            type="number"
+                            min={1}
+                            step="0.01"
+                            value={walletAdjustAmount}
+                            onChange={(e) => {
+                              setWalletAdjustError(null);
+                              setWalletAdjustAmount(e.target.value);
+                            }}
+                            placeholder="Amount (₹)"
+                            aria-label="Wallet adjustment amount"
+                            className="w-full min-h-[40px] sm:min-h-[32px] px-2.5 rounded-lg bg-white dark:bg-white/[0.08] border border-slate-200/90 dark:border-white/12 text-base sm:text-xs font-semibold tabular-nums text-slate-900 dark:text-white focus:outline-none focus:border-teal-600"
+                          />
+                          <input
+                            type="text"
+                            value={walletAdjustReason}
+                            onChange={(e) => setWalletAdjustReason(e.target.value)}
+                            placeholder="Reason (optional)"
+                            aria-label="Wallet adjustment reason"
+                            className="w-full min-h-[40px] sm:min-h-[32px] px-2.5 rounded-lg bg-white dark:bg-white/[0.08] border border-slate-200/90 dark:border-white/12 text-base sm:text-xs text-slate-900 dark:text-white focus:outline-none focus:border-teal-600"
+                          />
+                        </div>
+                        <div className="flex items-center justify-between gap-1.5">
+                          <div className="flex items-center gap-1 flex-wrap">
+                            {[500, 1000, 2500].map((preset) => (
+                              <button
+                                key={preset}
+                                type="button"
+                                onClick={() => setWalletAdjustAmount(String(preset))}
+                                className="px-1.5 py-0.5 rounded-md bg-slate-100 hover:bg-slate-200 dark:bg-white/[0.08] text-[10px] font-semibold text-slate-700 dark:text-zinc-300 tabular-nums cursor-pointer"
+                              >
+                                ₹{preset}
+                              </button>
+                            ))}
+                          </div>
+                          <button
+                            type="submit"
+                            disabled={isAdjustingWallet}
+                            className="min-h-[34px] px-3 rounded-lg bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 text-white text-[11px] font-semibold disabled:opacity-50 cursor-pointer shrink-0"
+                          >
+                            {isAdjustingWallet
+                              ? 'Applying...'
+                              : walletAdjustType === 'credit'
+                              ? 'Credit Wallet'
+                              : 'Deduct Wallet'}
+                          </button>
+                        </div>
+                      </form>
+                    </RoleGuard>
+                  )}
                   <SalonInspectorKvRow
                     label="Segment"
                     value={getSegmentDisplayLabel(selectedClient.segment)}
@@ -1736,7 +2195,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                   position: 'fixed',
                   top: headerMenuCoords.top,
                   left: headerMenuCoords.left,
-                  width: 168,
+                  width: 196,
                   zIndex: 9999,
                 }}
                 className={`${TAHOE_GLASS_MENU_SURFACE} rounded-2xl p-1.5`}
@@ -1753,6 +2212,22 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                   <Edit2 className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400 shrink-0" />
                   <span>Edit Profile</span>
                 </button>
+                <RoleGuard allowed={['SUPER_ADMIN', 'TENANT_ADMIN', 'OWNER', 'MANAGER']}>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setIsHeaderMenuOpen(false);
+                      setDetailsPage('overview');
+                      setWalletAdjustError(null);
+                      setWalletAdjustOpen(true);
+                    }}
+                    className="w-full px-2.5 py-2 rounded-xl text-left text-xs font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-900/[0.06] dark:hover:bg-white/[0.09] flex items-center gap-2 transition cursor-pointer"
+                  >
+                    <Wallet className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+                    <span>Top-Up / Deduct Wallet</span>
+                  </button>
+                </RoleGuard>
                 <RoleGuard allowed={['TENANT_ADMIN', 'SUPER_ADMIN']}>
                   <button
                     type="button"
@@ -1770,6 +2245,55 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                     <span>Delete Profile</span>
                   </button>
                 </RoleGuard>
+              </div>
+            </div>,
+            document.body
+          )}
+
+        {/* Photo Vault Lightbox Preview */}
+        {lightboxPhoto &&
+          sanitizeHref(lightboxPhoto.signedUrl) &&
+          typeof document !== 'undefined' &&
+          createPortal(
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Client Vault Photo Preview"
+              onClick={(e) => {
+                if (e.target === e.currentTarget) setLightboxPhoto(null);
+              }}
+              className="fixed inset-0 z-[320] bg-black/75 flex items-center justify-center p-4"
+            >
+              <div className="max-w-2xl w-full rounded-2xl bg-[#14161c] border border-white/15 overflow-hidden shadow-2xl">
+                <div className="px-4 py-2.5 flex items-center justify-between gap-2 text-white">
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold capitalize">
+                      {lightboxPhoto.category} Photo
+                      {lightboxPhoto.caption ? ` · ${lightboxPhoto.caption}` : ''}
+                    </div>
+                    {lightboxPhoto.takenAt && (
+                      <div className="text-[11px] text-zinc-400 tabular-nums">
+                        {formatShortDate(lightboxPhoto.takenAt)}
+                      </div>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setLightboxPhoto(null)}
+                    aria-label="Close preview"
+                    className="w-8 h-8 rounded-xl bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+                <div className="bg-black flex items-center justify-center max-h-[75vh]">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={sanitizeHref(lightboxPhoto.signedUrl)}
+                    alt={lightboxPhoto.caption || 'Client vault photo'}
+                    className="max-h-[75vh] w-auto object-contain"
+                  />
+                </div>
               </div>
             </div>,
             document.body

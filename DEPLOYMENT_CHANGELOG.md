@@ -17,6 +17,25 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ## Release: v3.11.0-dev (15 December 2026)
 
+### Pass 3 Wave 6 (C5.2-B) — Inter-Branch FEFO Transfers, Barcode Scan, Client Photo Vault, Inline Wallet, Gift Cards & Header Polish (`web/`)
+* **Author / Contributor**: Ronak Rathod
+* **Date**: 16 December 2026
+* **Feature / Modification**:
+  1. **Inter-Branch FEFO Transfers & Mobile Barcode Scan (`SalonBarcodeScanner.tsx`, `InventoryDrawers.tsx`, `InventoryAuditView.tsx`, `SalonInventoryView.tsx`, `inventoryHelpers.ts`):**
+     * Added `StockTransferDrawer` inside `SalonSplitInspector` (`surface="slate"`) wired to `POST /api/salon/inventory/transfers` with source/destination branch selectors, dynamic `x-branch-id` source catalog loading, multi-SKU quantity rows, and explicit FEFO confirmation.
+     * Added `SalonBarcodeScanButton` (`BarcodeDetector` + `getUserMedia` camera scan with inline manual/USB fallback) on GRN line barcode inputs (`PurchaseOrderInspectorDrawer`) and Physical Audit count sheets (`InventoryAuditView.tsx` `+1` count).
+  2. **Client 360 Photo Vault & Inline Wallet (`SalonClientsView.tsx`):**
+     * Added `"Gallery & Formulas"` tab in Client 360 wired to `GET`/`POST /api/salon/clients/:id/gallery` with multipart upload, category filters (`before`/`after`/`reference`/`other`), `sanitizeHref`-guarded signed R2 previews, and lightbox preview.
+     * Added inline `"Top-Up / Deduct"` wallet adjustment wrapped in `RoleGuard` (`SUPER_ADMIN`, `TENANT_ADMIN`, `OWNER`, `MANAGER`) wired to `POST /api/salon/clients/:id/wallet-adjust`.
+  3. **Gift Cards UI & POS Redemption (`SalonGiftCardsSection.tsx`, `SalonLoyaltyView.tsx`, `SalonPOSView.tsx`, `types/salon.ts`):**
+     * Added `Gift Cards` tab (`Table`/`Grid`/`Atlas`), Issue Gift Card drawer (`POST /api/salon/gift-cards`), QR inspector (`SalonQrSvg`), and `RoleGuard`-gated Void (`PATCH /api/salon/gift-cards/:id/void`).
+     * Added `Gift Card Tender` code lookup (`GET /api/salon/gift-cards/lookup`), redeemable amount clamping, remaining-balance split/wallet/UPI QR math, and `giftCardCode`/`giftCardAmount` forwarding into `POST /api/salon/invoices`.
+  4. **Responsive Tightness Polish (`ChatsView.tsx`, `Header.tsx`):**
+     * Kept `<400px` active chat header sub-row single-line (`flex-nowrap overflow-x-auto`), compacted mobile badges (`Reveal`, `CTWA`, `CX Risk`), and folded `Automate`/`Connectors` labels below `lg` when inline search expands at `768px` portrait.
+  5. **Verification:** Passed `npx next typegen`, `npx tsc --noEmit`, targeted `npx eslint` (0 errors across all modified/created files), and `npm run build` in `web/`.
+* **Why Added / Business Necessity**: Completes the Salon OS Wave 6 scale & retention frontend across multi-branch inventory transfers, mobile barcode stocktake, client before/after photo documentation, inline wallet adjustments, and end-to-end gift card issuance & POS redemption.
+* **Decision Rationale & Architecture**: Used native `BarcodeDetector` with graceful manual input fallback for iOS/unsupported browsers, `RoleGuard` on financial/admin mutations, and `SalonSplitInspector` (`surface="slate"`) for operational drawers.
+
 ### Pass 3 Wave 5 (C5.1-B) — Multi-Service Booking Cart, Z-Report Cash Shifts, Waitlist Hold Expiry & Recovery Presets (`web/`)
 * **Author / Contributor**: Ronak Rathod
 * **Date**: 16 December 2026

@@ -448,7 +448,9 @@ export type SalonStockMovementType =
   | 'wastage'
   | 'audit_adjustment'
   | 'manual_add'
-  | 'manual_deduct';
+  | 'manual_deduct'
+  | 'transfer_in'
+  | 'transfer_out';
 
 export interface SalonStockMovement {
   date: string;
@@ -844,6 +846,8 @@ export interface SalonInvoice {
   discountValue?: number;
   discountAmount: number;
   couponCode?: string;
+  giftCardCode?: string;
+  giftCardAmount?: number;
   taxPercentage: number;
   cgstAmount: number;
   sgstAmount: number;
@@ -1282,7 +1286,63 @@ export interface SalonFormsStats {
   flaggedAllergies: number;
 }
 
+export interface SalonClientGalleryItem {
+  _id?: string;
+  key: string;
+  signedUrl: string | null;
+  caption?: string;
+  category: 'before' | 'after' | 'reference' | 'other';
+  takenAt?: string | null;
+  uploadedBy?: string;
+}
 
+export type SalonGiftCardStatus = 'active' | 'redeemed' | 'expired' | 'void';
 
+export interface SalonGiftCardRedemption {
+  invoiceId?: string;
+  amount: number;
+  redeemedAt: string;
+  clientId?: string;
+  clientPhone?: string;
+  notes?: string;
+}
 
+export interface SalonGiftCard {
+  _id: string;
+  tenantId: string;
+  branchId: string;
+  code: string;
+  initialBalance: number;
+  remainingBalance: number;
+  expiresAt?: string;
+  status: SalonGiftCardStatus;
+  effectiveStatus?: SalonGiftCardStatus;
+  redeemable?: boolean;
+  purchaserName?: string;
+  purchaserPhone?: string;
+  recipientName?: string;
+  recipientPhone?: string;
+  issuedBy?: string;
+  redemptions: SalonGiftCardRedemption[];
+  notes?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface SalonInventoryTransferItemInput {
+  productId: string;
+  quantity: number;
+}
+
+export interface SalonInventoryTransferResult {
+  productId: string;
+  destinationProductId: string;
+  productName: string;
+  sku: string;
+  transferredQty: number;
+  sourceRemainingQty: number;
+  destinationNewQty: number;
+  totalCost: number;
+  batchesCreated: number;
+}
 

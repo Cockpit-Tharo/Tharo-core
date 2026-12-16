@@ -4875,7 +4875,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                     value={bulkTagInput}
                     onChange={(e) => setBulkTagInput(e.target.value)}
                     placeholder="Tag name (e.g. vip-lead)"
-                    className="w-full h-8 px-2.5 rounded-xl bg-white dark:bg-white/5 border border-slate-200 dark:border-white/10 text-xs"
+                    className="w-full h-10 sm:h-8 px-2.5 rounded-xl bg-white dark:bg-white/5 border border-slate-200 dark:border-white/10 text-base sm:text-xs"
                   />
                   <button
                     type="submit"
@@ -5437,12 +5437,12 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                 title={`View ${verticalProfile.contactNoun.toLowerCase()} details`}
               >
                 <div className="w-9 h-9 rounded-full bg-[#008069] text-white flex items-center justify-center font-semibold text-xs shrink-0 shadow-xs">
-                  {(activeCustomer.name || activeCustomer.phone || 'C').charAt(0).toUpperCase()}
+                  {(activeCustomer.name || unmaskedCustomers[activeCustomer._id]?.phone || activeCustomer.phone || 'C').charAt(0).toUpperCase()}
                 </div>
-                <div className="min-w-0">
-                  <div className="text-xs md:text-sm font-semibold text-slate-950 dark:text-white flex items-center gap-2 truncate">
-                    <span className="truncate">{activeCustomer.name || unmaskedCustomers[activeCustomer._id]?.phone || activeCustomer.phone}</span>
-                    <span className="text-[11px] font-normal text-slate-500 dark:text-slate-400 tabular-nums hidden sm:inline">
+                <div className="flex-1 min-w-0">
+                  <div className="text-xs md:text-sm font-semibold text-slate-950 dark:text-white flex items-center gap-1.5 sm:gap-2 min-w-0">
+                    <span className="truncate min-w-0">{activeCustomer.name || unmaskedCustomers[activeCustomer._id]?.phone || activeCustomer.phone}</span>
+                    <span className="text-[11px] font-normal text-slate-500 dark:text-slate-400 tabular-nums hidden sm:inline shrink-0">
                       {unmaskedCustomers[activeCustomer._id]?.phone ?? activeCustomer.phone}
                     </span>
                     {!unmaskedCustomers[activeCustomer._id]?.phone &&
@@ -5458,24 +5458,26 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                               anchorEl: e.currentTarget,
                             });
                           }}
-                          className="px-1.5 py-0.5 rounded-md bg-amber-500/15 hover:bg-amber-500/25 text-amber-800 dark:text-amber-200 text-[10px] font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                          className="px-1.5 py-0.5 rounded-md bg-amber-500/15 hover:bg-amber-500/25 text-amber-800 dark:text-amber-200 text-[10px] font-semibold inline-flex items-center gap-1 shrink-0 whitespace-nowrap cursor-pointer"
                         >
-                          <Eye className="w-2.5 h-2.5" />
-                          <span>Reveal (Logged)</span>
+                          <Eye className="w-2.5 h-2.5 shrink-0" />
+                          <span className="hidden sm:inline">Reveal (Logged)</span>
+                          <span className="sm:hidden">Reveal</span>
                         </button>
                       )}
                   </div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400 font-medium flex items-center gap-1.5 min-w-0 overflow-hidden">
-                    <span className="sm:hidden truncate min-w-0 tabular-nums">{windowStatus.shortText}</span>
+                  <div className="text-[10.5px] sm:text-[11px] text-slate-500 dark:text-slate-400 font-medium flex items-center gap-1 sm:gap-1.5 min-w-0 flex-nowrap overflow-x-auto scrollbar-none">
+                    <span className="sm:hidden whitespace-nowrap shrink-0 tabular-nums">{windowStatus.shortText}</span>
                     <span className="hidden sm:inline truncate min-w-0 tabular-nums">{windowStatus.text}</span>
                     {ctwaFreeHoursLeft > 0 && (
-                      <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 text-[10.5px] font-semibold tabular-nums">
-                        CTWA 72h Free · {ctwaFreeHoursLeft}h
+                      <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 text-[10px] sm:text-[10.5px] font-semibold tabular-nums whitespace-nowrap shrink-0">
+                        <span className="hidden sm:inline">CTWA 72h Free · {ctwaFreeHoursLeft}h</span>
+                        <span className="sm:hidden">CTWA · {ctwaFreeHoursLeft}h</span>
                       </span>
                     )}
                     {activeViewers.length > 0 && (
-                      <span className="px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-800 dark:text-amber-300 text-[10.5px] font-semibold inline-flex items-center gap-1">
-                        <Eye className="w-3 h-3" />
+                      <span className="px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-800 dark:text-amber-300 text-[10px] sm:text-[10.5px] font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0">
+                        <Eye className="w-3 h-3 shrink-0" />
                         <span>
                           {activeViewers[0].userName}{' '}
                           {activeViewers[0].state === 'typing' ? 'is typing...' : 'is viewing'}
@@ -5483,12 +5485,12 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                       </span>
                     )}
                     {multiNumberEnabled && activeCustomer.channelLabel && (
-                      <span className="px-1.5 py-0.5 rounded-md bg-teal-500/10 text-teal-700 dark:text-teal-300 text-[10.5px] font-semibold">
+                      <span className="hidden sm:inline-flex px-1.5 py-0.5 rounded-md bg-teal-500/10 text-teal-700 dark:text-teal-300 text-[10.5px] font-semibold whitespace-nowrap shrink-0">
                         Line: {activeCustomer.channelLabel}
                       </span>
                     )}
                     {activeCustomer.sourceChannel && activeCustomer.sourceChannel !== 'whatsapp' && (
-                      <span className="px-1.5 py-0.5 rounded-md bg-slate-200/80 dark:bg-white/10 text-slate-700 dark:text-zinc-200 text-[10.5px] font-semibold">
+                      <span className="hidden sm:inline-flex px-1.5 py-0.5 rounded-md bg-slate-200/80 dark:bg-white/10 text-slate-700 dark:text-zinc-200 text-[10.5px] font-semibold whitespace-nowrap shrink-0">
                         Source: {activeCustomer.sourceChannel}
                       </span>
                     )}
@@ -5500,15 +5502,16 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                           handleResolveCxRisk();
                         }}
                         data-tahoe-tooltip={`${activeCustomer.cxRisk.reason || 'CX Risk Flagged'} — Click to resolve`}
-                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-rose-500/12 text-rose-700 dark:text-rose-300 text-[10.5px] font-semibold cursor-pointer hover:bg-rose-500/20"
+                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-rose-500/12 text-rose-700 dark:text-rose-300 text-[10px] sm:text-[10.5px] font-semibold cursor-pointer hover:bg-rose-500/20 whitespace-nowrap shrink-0"
                       >
-                        <AlertTriangle className="w-3 h-3" />
-                        <span>CX Risk · Resolve</span>
+                        <AlertTriangle className="w-3 h-3 shrink-0" />
+                        <span className="hidden sm:inline">CX Risk · Resolve</span>
+                        <span className="sm:hidden">CX Risk</span>
                       </button>
                     )}
                     {activeCustomer.optOut && (
-                      <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-rose-600 dark:text-rose-400">
-                        <Ban className="w-3 h-3" />
+                      <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-rose-600 dark:text-rose-400 whitespace-nowrap shrink-0">
+                        <Ban className="w-3 h-3 shrink-0" />
                         <span>Blocked</span>
                       </span>
                     )}
