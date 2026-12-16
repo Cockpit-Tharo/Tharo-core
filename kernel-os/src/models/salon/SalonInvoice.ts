@@ -54,6 +54,8 @@ export interface ISalonInvoice extends Document {
   discountValue?: number;
   discountAmount: number;
   couponCode?: string;
+  giftCardCode?: string;
+  giftCardAmount?: number;
   taxPercentage: number;
   cgstAmount: number;
   sgstAmount: number;
@@ -135,6 +137,8 @@ const SalonInvoiceSchema = new Schema<ISalonInvoice>(
     discountValue: { type: Number, default: 0 },
     discountAmount: { type: Number, default: 0 },
     couponCode: { type: String, trim: true },
+    giftCardCode: { type: String, trim: true, uppercase: true },
+    giftCardAmount: { type: Number, default: 0 },
     taxPercentage: { type: Number, default: 18 },
     cgstAmount: { type: Number, default: 0 },
     sgstAmount: { type: Number, default: 0 },

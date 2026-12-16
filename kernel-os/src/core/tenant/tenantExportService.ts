@@ -28,6 +28,9 @@ import SalonStockAudit from '../../models/salon/SalonStockAudit';
 import SalonStockMovement from '../../models/salon/SalonStockMovement';
 import SalonSupplier from '../../models/salon/SalonSupplier';
 import SalonWaitlist from '../../models/salon/SalonWaitlist';
+import SalonCashShift from '../../models/salon/SalonCashShift';
+import SalonGiftCard from '../../models/salon/SalonGiftCard';
+import CustomerUnmaskAudit from '../logging/CustomerUnmaskAudit';
 import DentalAppointment from '../../models/dental/DentalAppointment';
 import DentalInvoice from '../../models/dental/DentalInvoice';
 import RealEstateLead from '../../models/real_estate/RealEstateLead';
@@ -137,6 +140,9 @@ export async function exportTenantDataArchive(
     ['salonStockMovements', SalonStockMovement.find(stringOrObjScope).lean()],
     ['salonSuppliers', SalonSupplier.find(stringOrObjScope).lean()],
     ['salonWaitlists', SalonWaitlist.find(stringOrObjScope).lean()],
+    ['salonCashShifts', SalonCashShift.find(stringOrObjScope).lean()],
+    ['salonGiftCards', SalonGiftCard.find(stringOrObjScope).lean()],
+    ['customerUnmaskAudits', CustomerUnmaskAudit.find(objectIdScope).lean()],
     ['dentalAppointments', DentalAppointment.find(stringOrObjScope).lean()],
     ['dentalInvoices', DentalInvoice.find(stringOrObjScope).lean()],
     ['realEstateLeads', RealEstateLead.find(stringOrObjScope).lean()],

@@ -5,7 +5,7 @@ import SalonSettings from '../../models/salon/SalonSettings';
 import { requireAuth, requireRole, enforceTenantScope, requireTenantEntitlement } from '../auth/authMiddleware';
 import { appendPublicLinkToken, enforcePublicLinkAccess, extractPublicLinkToken, signPublicLinkToken, verifyPublicLinkToken } from '../security/publicLinkToken';
 import { safeAxiosRequest, safeFollowGet, SsrfBlockedError } from '../security/safeHttpClient';
-import { uploadDirectBufferToR2 } from '../media/r2StorageService';
+import { uploadDirectBufferToR2, uploadDirectBufferToR2WithKey, getPresignedR2ReadUrl } from '../media/r2StorageService';
 import { recordCustomerPhoneUnmask } from '../logging/CustomerUnmaskAudit';
 import {
   mergeSalonPolicyHierarchy,
@@ -110,6 +110,7 @@ import SalonCashShift from '../../models/salon/SalonCashShift';
 import SalonWaitlist from '../../models/salon/SalonWaitlist';
 import SalonPackageTemplate from '../../models/salon/SalonPackage';
 import SalonCoupon, { ISalonCoupon, CouponApplicableScope } from '../../models/salon/SalonCoupon';
+import SalonGiftCard from '../../models/salon/SalonGiftCard';
 import { SalonFormTemplate, SalonFormSubmission } from '../../models/salon/SalonDigitalForm';
 import Customer from '../messaging/Customer';
 import Message from '../messaging/Message';
@@ -2688,6 +2689,257 @@ router.post('/clients/:id/unmask', async (req: Request, res: Response) => {
     });
   } catch (err: any) {
     return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+const salonGalleryUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 15 * 1024 * 1024 },
+});
+
+/**
+ * POST /api/salon/clients/:id/gallery
+ * Upload or record a private R2 object key into Client 360 Before/After Photo Vault.
+ * Never persists raw public URLs — stores strict private r2Key resolved on GET via presigned URLs.
+ */
+router.post(
+  '/clients/:id/gallery',
+  salonGalleryUpload.single('file'),
+  async (req: Request, res: Response) => {
+    try {
+      const actorRole = String((req as any).user?.role || 'AGENT').toUpperCase();
+      if (actorRole === 'VIEWER') {
+        return res.status(403).json({ success: false, error: 'Read-only accounts cannot modify client gallery.' });
+      }
+      const tenantId = getTenantId(req);
+      const branchId = extractBranchId(req);
+      if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+        return res.status(404).json({ success: false, error: 'Client not found.' });
+      }
+      const client = await SalonClient.findOne(
+        await buildSalonFilter(tenantId, { branchId, extra: { _id: req.params.id } })
+      );
+      if (!client) {
+        return res.status(404).json({ success: false, error: 'Client not found.' });
+      }
+
+      const { mongoTenantId } = await resolveMongoTenantId(tenantId);
+      const uploadTenantKey = String(mongoTenantId || tenantId);
+      let storedKey = '';
+
+      const uploaded = req.file;
+      if (uploaded && uploaded.buffer && uploaded.buffer.length > 0) {
+        const allowedMimes = new Set([
+          'image/jpeg',
+          'image/jpg',
+          'image/png',
+          'image/webp',
+          'image/heic',
+          'image/heif',
+        ]);
+        const mime = String(uploaded.mimetype || 'application/octet-stream').toLowerCase();
+        if (!allowedMimes.has(mime)) {
+          return res.status(400).json({
+            success: false,
+            error: 'Only JPEG, PNG, WebP, or HEIC images are supported in the photo vault.',
+          });
+        }
+        const { r2Key } = await uploadDirectBufferToR2WithKey(
+          uploadTenantKey,
+          uploaded.originalname || `client-vault-${Date.now()}.jpg`,
+          uploaded.buffer,
+          mime,
+          {
+            r2Subdir: 'salon-client-vault',
+            localSubdir: 'salon-client-vault',
+            localUrlPrefix: '/api/salon/clients/vault-files',
+          }
+        );
+        storedKey = r2Key;
+      } else {
+        const rawKey = String(req.body?.key || req.body?.r2Key || '').trim();
+        if (!rawKey) {
+          return res.status(400).json({
+            success: false,
+            error: 'Either a multipart image file ("file") or private R2 object key ("key") is required.',
+            code: 'PRIVATE_R2_KEY_REQUIRED',
+          });
+        }
+        if (/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(rawKey) || rawKey.includes('..')) {
+          return res.status(400).json({
+            success: false,
+            error: 'Public raw URLs are forbidden; provide a private tenant-scoped R2 object key.',
+            code: 'PUBLIC_URL_FORBIDDEN',
+          });
+        }
+        const expectedPrefix = `tenants/${uploadTenantKey}/`;
+        if (!rawKey.startsWith(expectedPrefix)) {
+          return res.status(403).json({
+            success: false,
+            error: 'R2 object key must belong to the active tenant namespace.',
+            code: 'INVALID_TENANT_R2_KEY',
+          });
+        }
+        storedKey = rawKey;
+      }
+
+      const rawCategory = String(req.body?.category || 'after').trim().toLowerCase();
+      const category = (['before', 'after', 'reference', 'other'].includes(rawCategory)
+        ? rawCategory
+        : 'after') as 'before' | 'after' | 'reference' | 'other';
+      const caption = req.body?.caption ? String(req.body.caption).trim().slice(0, 300) : '';
+      const parsedTakenAt = req.body?.takenAt ? new Date(req.body.takenAt) : new Date();
+      const takenAt = Number.isNaN(parsedTakenAt.getTime()) ? new Date() : parsedTakenAt;
+      const uploadedBy = String((req as any).user?.name || (req as any).user?.email || 'Salon Staff').trim();
+
+      if (!Array.isArray(client.mediaVault)) {
+        client.mediaVault = [];
+      }
+      client.mediaVault.push({
+        key: storedKey,
+        caption,
+        category,
+        takenAt,
+        uploadedBy,
+      });
+      client.markModified('mediaVault');
+      await client.save();
+
+      const savedItem: any = client.mediaVault[client.mediaVault.length - 1];
+      const signedUrl = await getPresignedR2ReadUrl(storedKey, 900).catch(() => null);
+
+      return res.status(201).json({
+        success: true,
+        item: {
+          _id: savedItem?._id ? String(savedItem._id) : undefined,
+          key: storedKey,
+          signedUrl,
+          caption,
+          category,
+          takenAt,
+          uploadedBy,
+        },
+        mediaVaultCount: client.mediaVault.length,
+      });
+    } catch (err: any) {
+      return res.status(err?.status || 500).json({ success: false, error: err?.message || 'Failed to save gallery photo.' });
+    }
+  }
+);
+
+/**
+ * GET /api/salon/clients/:id/gallery
+ * Resolve short-lived signed R2 read URLs for a client's private Before/After Photo Vault.
+ */
+router.get('/clients/:id/gallery', async (req: Request, res: Response) => {
+  try {
+    const tenantId = getTenantId(req);
+    const branchId = extractBranchId(req);
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(404).json({ success: false, error: 'Client not found.' });
+    }
+    const client: any = await SalonClient.findOne(
+      await buildSalonFilter(tenantId, { branchId, extra: { _id: req.params.id } })
+    )
+      .select('mediaVault name')
+      .lean();
+    if (!client) {
+      return res.status(404).json({ success: false, error: 'Client not found.' });
+    }
+
+    const rawItems: any[] = Array.isArray(client.mediaVault) ? [...client.mediaVault] : [];
+    rawItems.sort((a, b) => new Date(b?.takenAt || 0).getTime() - new Date(a?.takenAt || 0).getTime());
+
+    const items = await Promise.all(
+      rawItems.map(async (item: any) => {
+        const key = String(item?.key || '').trim();
+        const signedUrl = key ? await getPresignedR2ReadUrl(key, 900).catch(() => null) : null;
+        return {
+          _id: item?._id ? String(item._id) : undefined,
+          key,
+          signedUrl,
+          caption: item?.caption || '',
+          category: item?.category || 'after',
+          takenAt: item?.takenAt || null,
+          uploadedBy: item?.uploadedBy || '',
+        };
+      })
+    );
+
+    return res.status(200).json({
+      success: true,
+      clientId: String(client._id),
+      clientName: client.name,
+      items,
+      total: items.length,
+    });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err?.message || 'Failed to load gallery.' });
+  }
+});
+
+/**
+ * POST /api/salon/clients/:id/wallet-adjust
+ * Inline admin/manager credit or debit adjustment on a SalonClient wallet balance,
+ * synced bidirectionally to core Customer.
+ */
+router.post('/clients/:id/wallet-adjust', requireSalonManager, async (req: Request, res: Response) => {
+  try {
+    const tenantId = getTenantId(req);
+    const branchId = extractBranchId(req);
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(404).json({ success: false, error: 'Client not found.' });
+    }
+
+    const { amount, type, reason } = req.body || {};
+    const numericAmount = round2(Number(amount));
+    if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
+      return res.status(400).json({ success: false, error: 'Adjustment amount must be greater than 0.' });
+    }
+    const cleanType = String(type || '').trim().toLowerCase();
+    if (cleanType !== 'credit' && cleanType !== 'debit') {
+      return res.status(400).json({ success: false, error: 'Adjustment type must be "credit" or "debit".' });
+    }
+
+    const client = await SalonClient.findOne(
+      await buildSalonFilter(tenantId, { branchId, extra: { _id: req.params.id } })
+    );
+    if (!client) {
+      return res.status(404).json({ success: false, error: 'Client not found.' });
+    }
+
+    const previousBalance = round2(Number(client.walletBalance || 0));
+    if (cleanType === 'debit' && previousBalance < numericAmount) {
+      return res.status(400).json({
+        success: false,
+        error: `Insufficient wallet balance (₹${previousBalance.toLocaleString('en-IN')} available).`,
+        code: 'INSUFFICIENT_WALLET_BALANCE',
+      });
+    }
+
+    const nextBalance =
+      cleanType === 'credit'
+        ? round2(previousBalance + numericAmount)
+        : Math.max(0, round2(previousBalance - numericAmount));
+
+    client.walletBalance = nextBalance;
+    await client.save();
+    await syncSalonClientToCustomer(client, { branchId: client.branchId || branchId }).catch(() => null);
+
+    return res.status(200).json({
+      success: true,
+      clientId: String(client._id),
+      previousBalance,
+      walletBalance: nextBalance,
+      adjustment: {
+        type: cleanType,
+        amount: numericAmount,
+        reason: typeof reason === 'string' ? reason.trim() : '',
+      },
+      client,
+    });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err?.message || 'Failed to adjust client wallet.' });
   }
 });
 
@@ -9951,6 +10203,8 @@ router.post('/invoices', async (req: Request, res: Response) => {
       discountValue,
       discountAmount,
       couponCode,
+      giftCardCode,
+      giftCardAmount,
       taxPercentage,
       cgstAmount,
       sgstAmount,
@@ -10293,7 +10547,72 @@ router.post('/invoices', async (req: Request, res: Response) => {
       ? round2((totalGstAmount / totalTaxableAmount) * 100)
       : reqFallbackGst;
 
-    // Validate splitDetails >= 0 and summing to authoritative totalAmount when paymentMethod === 'split'
+    // Validate Gift Card redemption if giftCardCode is supplied
+    let cleanGiftCardCode: string | undefined;
+    let appliedGiftCardAmount = 0;
+    if (giftCardCode && String(giftCardCode).trim()) {
+      cleanGiftCardCode = String(giftCardCode).trim().toUpperCase();
+      const nowGc = new Date();
+      const giftCardDoc: any = await SalonGiftCard.findOne({
+        tenantId: tenantScope,
+        code: cleanGiftCardCode,
+      }).lean();
+      if (!giftCardDoc) {
+        return res.status(404).json({
+          success: false,
+          error: `Gift card "${cleanGiftCardCode}" not found.`,
+          code: 'GIFT_CARD_NOT_FOUND',
+        });
+      }
+      if (giftCardDoc.status === 'void' || giftCardDoc.status === 'redeemed') {
+        return res.status(400).json({
+          success: false,
+          error: `Gift card "${cleanGiftCardCode}" is ${giftCardDoc.status}.`,
+          code: 'GIFT_CARD_UNAVAILABLE',
+        });
+      }
+      if (
+        giftCardDoc.status === 'expired' ||
+        (giftCardDoc.expiresAt && new Date(giftCardDoc.expiresAt).getTime() <= nowGc.getTime())
+      ) {
+        return res.status(400).json({
+          success: false,
+          error: `Gift card "${cleanGiftCardCode}" has expired.`,
+          code: 'GIFT_CARD_EXPIRED',
+        });
+      }
+      const availGcBal = round2(Number(giftCardDoc.remainingBalance || 0));
+      if (availGcBal <= 0) {
+        return res.status(400).json({
+          success: false,
+          error: `Gift card "${cleanGiftCardCode}" has zero remaining balance.`,
+          code: 'GIFT_CARD_ZERO_BALANCE',
+        });
+      }
+      const requestedGcAmt =
+        giftCardAmount !== undefined && giftCardAmount !== null && String(giftCardAmount).trim() !== ''
+          ? round2(Number(giftCardAmount))
+          : Math.min(availGcBal, numericTotal);
+      if (!Number.isFinite(requestedGcAmt) || requestedGcAmt <= 0) {
+        return res.status(400).json({
+          success: false,
+          error: 'giftCardAmount must be a positive amount.',
+          code: 'INVALID_GIFT_CARD_AMOUNT',
+        });
+      }
+      if (requestedGcAmt > availGcBal) {
+        return res.status(400).json({
+          success: false,
+          error: `Requested gift card amount (₹${requestedGcAmt}) exceeds remaining balance (₹${availGcBal}).`,
+          code: 'GIFT_CARD_INSUFFICIENT_BALANCE',
+        });
+      }
+      appliedGiftCardAmount = Math.min(requestedGcAmt, numericTotal);
+    }
+
+    const remainingAfterGiftCard = Math.max(0, round2(numericTotal - appliedGiftCardAmount));
+
+    // Validate splitDetails >= 0 and summing to remaining balance due after gift card
     let sanitizedSplitDetails: { cash: number; card: number; upi: number; wallet: number } | undefined;
     if (paymentMethod === 'split') {
       if (!splitDetails || typeof splitDetails !== 'object') {
@@ -10312,10 +10631,10 @@ router.post('/invoices', async (req: Request, res: Response) => {
         return res.status(400).json({ success: false, error: 'Split payment tender amounts must be non-negative numbers.' });
       }
       const splitSum = round2(cashAmt + cardAmt + upiAmt + walletAmt);
-      if (!isPending && Math.abs(splitSum - numericTotal) > 0.5) {
+      if (!isPending && Math.abs(splitSum - remainingAfterGiftCard) > 0.5) {
         return res.status(400).json({
           success: false,
-          error: `Split tender sum (₹${splitSum}) must equal invoice totalAmount (₹${numericTotal}).`,
+          error: `Split tender sum (₹${splitSum}) must equal remaining payable total (₹${remainingAfterGiftCard}).`,
           code: 'INVALID_SPLIT_TOTAL',
         });
       }
@@ -10329,7 +10648,7 @@ router.post('/invoices', async (req: Request, res: Response) => {
 
     const walletDeduction =
       !isPending && paymentMethod === 'wallet'
-        ? numericTotal
+        ? remainingAfterGiftCard
         : !isPending && paymentMethod === 'split' && sanitizedSplitDetails?.wallet
           ? sanitizedSplitDetails.wallet
           : 0;
@@ -10367,6 +10686,47 @@ router.post('/invoices', async (req: Request, res: Response) => {
       }
     }
 
+    let deductedGiftCardDoc: any = null;
+    if (!isPending && cleanGiftCardCode && appliedGiftCardAmount > 0) {
+      const gcNow = new Date();
+      deductedGiftCardDoc = await SalonGiftCard.findOneAndUpdate(
+        {
+          tenantId: tenantScope,
+          code: cleanGiftCardCode,
+          status: 'active',
+          remainingBalance: { $gte: appliedGiftCardAmount },
+          $or: [{ expiresAt: { $exists: false } }, { expiresAt: null }, { expiresAt: { $gt: gcNow } }],
+        },
+        {
+          $inc: { remainingBalance: -appliedGiftCardAmount },
+          $push: {
+            redemptions: {
+              invoiceId,
+              amount: appliedGiftCardAmount,
+              redeemedAt: gcNow,
+              clientId: clientId ? String(clientId) : undefined,
+              clientPhone: normalizedPhone,
+            },
+          },
+        },
+        { new: true }
+      );
+      if (!deductedGiftCardDoc) {
+        return res.status(409).json({
+          success: false,
+          error: `Gift card "${cleanGiftCardCode}" balance changed or became unavailable.`,
+          code: 'GIFT_CARD_REDEEM_CONFLICT',
+        });
+      }
+      const nextRemGc = round2(Math.max(0, Number(deductedGiftCardDoc.remainingBalance || 0)));
+      deductedGiftCardDoc.remainingBalance = nextRemGc;
+      if (nextRemGc <= 0) {
+        deductedGiftCardDoc.remainingBalance = 0;
+        deductedGiftCardDoc.status = 'redeemed';
+      }
+      await deductedGiftCardDoc.save();
+    }
+
     const newInvoice = await SalonInvoice.create({
       tenantId,
       branchId,
@@ -10384,6 +10744,8 @@ router.post('/invoices', async (req: Request, res: Response) => {
       discountValue: Number(discountValue) || 0,
       discountAmount: Math.max(0, round2(verifiedDiscountAmount)),
       couponCode: verifiedCoupon ? verifiedCoupon.code : couponCode,
+      giftCardCode: cleanGiftCardCode,
+      giftCardAmount: appliedGiftCardAmount,
       taxPercentage: computedTaxPercentage,
       cgstAmount: computedCgstAmount,
       sgstAmount: computedSgstAmount,
@@ -10418,6 +10780,19 @@ router.post('/invoices', async (req: Request, res: Response) => {
         discountAmount: verifiedDiscountAmount,
       });
       if (!recorded && Number(verifiedCoupon.totalMaxUses || 0) > 0) {
+        if (deductedGiftCardDoc && appliedGiftCardAmount > 0) {
+          deductedGiftCardDoc.remainingBalance = Math.min(
+            round2(Number(deductedGiftCardDoc.initialBalance || 0)),
+            round2(Number(deductedGiftCardDoc.remainingBalance || 0) + appliedGiftCardAmount)
+          );
+          if (deductedGiftCardDoc.status === 'redeemed') {
+            deductedGiftCardDoc.status = 'active';
+          }
+          deductedGiftCardDoc.redemptions = (deductedGiftCardDoc.redemptions || []).filter(
+            (r: any) => String(r?.invoiceId || '') !== invoiceId
+          );
+          await deductedGiftCardDoc.save().catch(() => {});
+        }
         await SalonInvoice.deleteOne({ _id: newInvoice._id, tenantId: tenantScope }).catch(() => {});
         return res.status(409).json({
           success: false,
@@ -10659,11 +11034,11 @@ router.patch('/invoices/:id/status', requireSalonManager, async (req: Request, r
         });
       }
       const splitSum = round2(splitCash + splitUpi + splitCard + splitWallet);
-      const expectedTotal = round2(Number(invoice.totalAmount || 0));
+      const expectedTotal = Math.max(0, round2(Number(invoice.totalAmount || 0) - Number(invoice.giftCardAmount || 0)));
       if (Math.abs(splitSum - expectedTotal) > 1) {
         return res.status(400).json({
           success: false,
-          error: `Split tender breakdown (${splitSum}) must match invoice total (${expectedTotal}).`,
+          error: `Split tender breakdown (${splitSum}) must match payable balance (${expectedTotal}).`,
         });
       }
       if (splitWallet > 0) {
@@ -10698,9 +11073,46 @@ router.patch('/invoices/:id/status', requireSalonManager, async (req: Request, r
     let enrolledPackages: any[] = [];
     let restockedUnits = 0;
     if (status === 'paid' && previousStatus !== 'paid') {
+      const gcAmtPending = Math.max(0, round2(Number(invoice.giftCardAmount || 0)));
+      if (invoice.giftCardCode && gcAmtPending > 0) {
+        const gcNow = new Date();
+        const gcCodeUpper = String(invoice.giftCardCode).trim().toUpperCase();
+        const gcClaimed = await SalonGiftCard.findOneAndUpdate(
+          {
+            tenantId: tenantScope,
+            code: gcCodeUpper,
+            status: 'active',
+            remainingBalance: { $gte: gcAmtPending },
+            'redemptions.invoiceId': { $ne: invoice.invoiceId },
+            $or: [{ expiresAt: { $exists: false } }, { expiresAt: null }, { expiresAt: { $gt: gcNow } }],
+          },
+          {
+            $inc: { remainingBalance: -gcAmtPending },
+            $push: {
+              redemptions: {
+                invoiceId: invoice.invoiceId,
+                amount: gcAmtPending,
+                redeemedAt: gcNow,
+                clientId: invoice.clientId ? String(invoice.clientId) : undefined,
+                clientPhone: invoice.clientPhone,
+              },
+            },
+          },
+          { new: true }
+        );
+        if (gcClaimed) {
+          const nextRem = round2(Math.max(0, Number(gcClaimed.remainingBalance || 0)));
+          gcClaimed.remainingBalance = nextRem;
+          if (nextRem <= 0) {
+            gcClaimed.remainingBalance = 0;
+            gcClaimed.status = 'redeemed';
+          }
+          await gcClaimed.save();
+        }
+      }
       const pendingWalletAmt =
         invoice.paymentMethod === 'wallet'
-          ? Math.max(0, Number(invoice.totalAmount || 0))
+          ? Math.max(0, round2(Number(invoice.totalAmount || 0) - gcAmtPending))
           : invoice.paymentMethod === 'split'
           ? Math.max(0, Number(invoice.splitDetails?.wallet || 0))
           : 0;
@@ -10717,7 +11129,7 @@ router.patch('/invoices/:id/status', requireSalonManager, async (req: Request, r
         branchId: invoice.branchId || branchId,
         invoice,
       });
-      // Reverse client CRM totals & coupon redemption safely on refund
+      // Reverse client CRM totals & coupon/gift-card redemption safely on refund
       try {
         const revPhone = normalizeIndianPhone(String(invoice.clientPhone || '')) || String(invoice.clientPhone || '').trim();
         const revClientQuery =
@@ -10725,11 +11137,12 @@ router.patch('/invoices/:id/status', requireSalonManager, async (req: Request, r
             ? { _id: invoice.clientId, tenantId: tenantScope }
             : { tenantId: tenantScope, phone: { $in: [revPhone, invoice.clientPhone] } };
         const revClient = await SalonClient.findOne(revClientQuery);
+        const gcRefundAmt = Math.max(0, round2(Number(invoice.giftCardAmount || 0)));
         if (revClient) {
           const earnedPts = Math.floor(Number(invoice.totalAmount || 0) / 100);
           const walletPaidAmt =
             invoice.paymentMethod === 'wallet'
-              ? Math.max(0, Number(invoice.totalAmount || 0))
+              ? Math.max(0, round2(Number(invoice.totalAmount || 0) - gcRefundAmt))
               : invoice.paymentMethod === 'split'
               ? Math.max(0, Number(invoice.splitDetails?.wallet || 0))
               : 0;
@@ -10778,6 +11191,27 @@ router.patch('/invoices/:id/status', requireSalonManager, async (req: Request, r
               $pull: { redemptions: { invoiceId: invoice.invoiceId } },
             }
           ).catch(() => {});
+        }
+        if (invoice.giftCardCode && gcRefundAmt > 0) {
+          const gcDoc = await SalonGiftCard.findOne({
+            tenantId: tenantScope,
+            code: String(invoice.giftCardCode).trim().toUpperCase(),
+            'redemptions.invoiceId': invoice.invoiceId,
+          });
+          if (gcDoc) {
+            gcDoc.remainingBalance = Math.min(
+              round2(Number(gcDoc.initialBalance || 0)),
+              round2(Number(gcDoc.remainingBalance || 0) + gcRefundAmt)
+            );
+            if (gcDoc.status === 'redeemed') {
+              const notExpired = !gcDoc.expiresAt || new Date(gcDoc.expiresAt).getTime() > Date.now();
+              gcDoc.status = notExpired ? 'active' : 'expired';
+            }
+            gcDoc.redemptions = (gcDoc.redemptions || []).filter(
+              (r: any) => String(r?.invoiceId || '') !== String(invoice.invoiceId)
+            );
+            await gcDoc.save().catch(() => {});
+          }
         }
       } catch (revErr) {
         console.warn('[SalonRouter] Refund CRM/coupon reversal warning:', revErr);
@@ -14359,6 +14793,286 @@ router.post('/cash-shifts/close', async (req: Request, res: Response) => {
     } catch {}
 
     return res.status(200).json({ success: true, shift });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// =========================================================================
+// GIFT CARDS CRUD, ISSUE, LOOKUP, REDEEM & VOID
+// =========================================================================
+
+/**
+ * GET /api/salon/gift-cards
+ * List salon gift cards for the workspace/branch with dynamic expiry normalization.
+ */
+router.get('/gift-cards', async (req: Request, res: Response) => {
+  try {
+    const tenantId = getTenantId(req);
+    const branchId = extractBranchId(req);
+    const { status, search, code } = req.query;
+
+    const extra: any = {};
+    if (code && String(code).trim()) {
+      extra.code = String(code).trim().toUpperCase();
+    } else if (search && String(search).trim()) {
+      const escaped = String(search).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const regex = new RegExp(escaped, 'i');
+      extra.$or = [{ code: regex }, { purchaserName: regex }, { recipientName: regex }, { recipientPhone: regex }];
+    }
+
+    const cards = await SalonGiftCard.find(await buildSalonFilter(tenantId, { branchId, extra }))
+      .sort({ createdAt: -1 })
+      .lean();
+
+    const nowMs = Date.now();
+    const normalized = cards.map((card: any) => {
+      const isExpired =
+        card.status === 'active' && card.expiresAt && new Date(card.expiresAt).getTime() <= nowMs;
+      return {
+        ...card,
+        effectiveStatus: isExpired ? 'expired' : card.status,
+      };
+    });
+
+    const filtered =
+      status && status !== 'all'
+        ? normalized.filter((c: any) => c.effectiveStatus === String(status))
+        : normalized;
+
+    return res.status(200).json({
+      success: true,
+      giftCards: filtered,
+      total: filtered.length,
+    });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * GET /api/salon/gift-cards/lookup
+ * Lookup a gift card by code across the tenant for POS checkout or balance inquiry.
+ */
+router.get('/gift-cards/lookup', async (req: Request, res: Response) => {
+  try {
+    const tenantId = getTenantId(req);
+    const rawCode = String(req.query?.code || '').trim().toUpperCase();
+    if (!rawCode) {
+      return res.status(400).json({ success: false, error: 'Gift card code is required.' });
+    }
+    const tenantScope = await getTenantQueryValue(tenantId);
+    const card: any = await SalonGiftCard.findOne({
+      tenantId: tenantScope,
+      code: rawCode,
+    }).lean();
+
+    if (!card) {
+      return res.status(404).json({ success: false, error: 'Gift card not found.' });
+    }
+
+    const isExpired =
+      card.status === 'active' && card.expiresAt && new Date(card.expiresAt).getTime() <= Date.now();
+    const effectiveStatus = isExpired ? 'expired' : card.status;
+    const redeemable = effectiveStatus === 'active' && round2(Number(card.remainingBalance || 0)) > 0;
+
+    return res.status(200).json({
+      success: true,
+      giftCard: {
+        ...card,
+        effectiveStatus,
+        redeemable,
+      },
+    });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * POST /api/salon/gift-cards
+ * Issue a new Salon Gift Card.
+ */
+router.post('/gift-cards', async (req: Request, res: Response) => {
+  try {
+    const actorRole = String((req as any).user?.role || 'AGENT').toUpperCase();
+    if (actorRole === 'VIEWER') {
+      return res.status(403).json({ success: false, error: 'Read-only accounts cannot issue gift cards.' });
+    }
+    const tenantId = getTenantId(req);
+    const tenantScope = await getTenantQueryValue(tenantId);
+    let branchId = normalizeSalonBranchId(extractBranchId(req));
+    if (branchId === 'all') branchId = 'main';
+
+    const {
+      code,
+      initialBalance,
+      expiresAt,
+      validityDays,
+      purchaserName,
+      recipientName,
+      recipientPhone,
+      notes,
+    } = req.body || {};
+
+    const balance = round2(Number(initialBalance));
+    if (!Number.isFinite(balance) || balance <= 0) {
+      return res.status(400).json({ success: false, error: 'Gift card initialBalance must be greater than 0.' });
+    }
+
+    const cleanCode = code
+      ? String(code).trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '')
+      : generateSalonCode('SLN-GC');
+
+    if (!cleanCode || cleanCode.length < 4) {
+      return res.status(400).json({ success: false, error: 'Valid gift card code (min 4 characters) is required.' });
+    }
+
+    const dup = await SalonGiftCard.findOne({ tenantId: tenantScope, code: cleanCode }).select('_id').lean();
+    if (dup) {
+      return res.status(409).json({ success: false, error: `Gift card code "${cleanCode}" already exists.` });
+    }
+
+    let resolvedExpiresAt: Date;
+    if (expiresAt) {
+      const parsed = new Date(expiresAt);
+      if (Number.isNaN(parsed.getTime())) {
+        return res.status(400).json({ success: false, error: 'Invalid expiresAt date.' });
+      }
+      resolvedExpiresAt = parsed;
+    } else {
+      const days = Number.isFinite(Number(validityDays)) && Number(validityDays) > 0 ? Number(validityDays) : 365;
+      resolvedExpiresAt = new Date(Date.now() + days * 24 * 60 * 60 * 1000);
+    }
+
+    const normalizedRecipientPhone = recipientPhone
+      ? normalizeIndianPhone(String(recipientPhone)) || String(recipientPhone).trim()
+      : undefined;
+
+    const created = await SalonGiftCard.create({
+      tenantId,
+      branchId,
+      code: cleanCode,
+      initialBalance: balance,
+      remainingBalance: balance,
+      expiresAt: resolvedExpiresAt,
+      status: 'active',
+      purchaserName: purchaserName ? String(purchaserName).trim() : undefined,
+      recipientName: recipientName ? String(recipientName).trim() : undefined,
+      recipientPhone: normalizedRecipientPhone,
+      issuedBy: String((req as any).user?.name || (req as any).user?.email || 'Salon Staff'),
+      notes: notes ? String(notes).trim() : undefined,
+      redemptions: [],
+    });
+
+    return res.status(201).json({ success: true, giftCard: created });
+  } catch (err: any) {
+    if (err?.code === 11000) {
+      return res.status(409).json({ success: false, error: 'Gift card code already exists.' });
+    }
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * POST /api/salon/gift-cards/:id/redeem
+ * Standalone atomic gift card redemption endpoint.
+ */
+router.post('/gift-cards/:id/redeem', async (req: Request, res: Response) => {
+  try {
+    const actorRole = String((req as any).user?.role || 'AGENT').toUpperCase();
+    if (actorRole === 'VIEWER') {
+      return res.status(403).json({ success: false, error: 'Read-only accounts cannot redeem gift cards.' });
+    }
+    const tenantId = getTenantId(req);
+    const tenantScope = await getTenantQueryValue(tenantId);
+    const { amount, invoiceId, clientId, clientPhone, notes } = req.body || {};
+    const numericAmount = round2(Number(amount));
+    if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
+      return res.status(400).json({ success: false, error: 'Redeem amount must be greater than 0.' });
+    }
+
+    const idOrCodeFilter: any = mongoose.Types.ObjectId.isValid(req.params.id)
+      ? { _id: req.params.id, tenantId: tenantScope }
+      : { code: String(req.params.id).trim().toUpperCase(), tenantId: tenantScope };
+
+    const now = new Date();
+    const updated = await SalonGiftCard.findOneAndUpdate(
+      {
+        ...idOrCodeFilter,
+        status: 'active',
+        remainingBalance: { $gte: numericAmount },
+        $or: [{ expiresAt: { $exists: false } }, { expiresAt: null }, { expiresAt: { $gt: now } }],
+      },
+      {
+        $inc: { remainingBalance: -numericAmount },
+        $push: {
+          redemptions: {
+            invoiceId: invoiceId ? String(invoiceId) : undefined,
+            amount: numericAmount,
+            redeemedAt: now,
+            clientId: clientId ? String(clientId) : undefined,
+            clientPhone: clientPhone ? String(clientPhone).trim() : undefined,
+            notes: notes ? String(notes).trim() : undefined,
+          },
+        },
+      },
+      { new: true }
+    );
+
+    if (!updated) {
+      const existing: any = await SalonGiftCard.findOne(idOrCodeFilter).lean();
+      if (!existing) {
+        return res.status(404).json({ success: false, error: 'Gift card not found.' });
+      }
+      if (existing.status === 'void' || existing.status === 'redeemed') {
+        return res.status(400).json({ success: false, error: `Gift card is ${existing.status}.` });
+      }
+      if (existing.status === 'expired' || (existing.expiresAt && new Date(existing.expiresAt).getTime() <= now.getTime())) {
+        return res.status(400).json({ success: false, error: 'Gift card has expired.' });
+      }
+      return res.status(409).json({
+        success: false,
+        error: `Insufficient gift card balance (₹${round2(Number(existing.remainingBalance || 0))} remaining).`,
+      });
+    }
+
+    const nextBalance = round2(Math.max(0, Number(updated.remainingBalance || 0)));
+    updated.remainingBalance = nextBalance;
+    if (nextBalance <= 0) {
+      updated.remainingBalance = 0;
+      updated.status = 'redeemed';
+    }
+    await updated.save();
+
+    return res.status(200).json({ success: true, giftCard: updated });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * PATCH /api/salon/gift-cards/:id/void
+ * Void a gift card (Admin / Manager only).
+ */
+router.patch('/gift-cards/:id/void', requireSalonManager, async (req: Request, res: Response) => {
+  try {
+    const tenantId = getTenantId(req);
+    const tenantScope = await getTenantQueryValue(tenantId);
+    const idOrCodeFilter: any = mongoose.Types.ObjectId.isValid(req.params.id)
+      ? { _id: req.params.id, tenantId: tenantScope }
+      : { code: String(req.params.id).trim().toUpperCase(), tenantId: tenantScope };
+
+    const card = await SalonGiftCard.findOne(idOrCodeFilter);
+    if (!card) {
+      return res.status(404).json({ success: false, error: 'Gift card not found.' });
+    }
+    card.status = 'void';
+    if (req.body?.notes) {
+      card.notes = String(req.body.notes).trim();
+    }
+    await card.save();
+    return res.status(200).json({ success: true, giftCard: card });
   } catch (err: any) {
     return res.status(500).json({ success: false, error: err.message });
   }

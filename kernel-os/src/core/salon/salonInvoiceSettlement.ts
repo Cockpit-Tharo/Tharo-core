@@ -4,6 +4,7 @@ import SalonClient from '../../models/salon/SalonClient';
 import SalonAppointment from '../../models/salon/SalonAppointment';
 import SalonProduct from '../../models/salon/SalonProduct';
 import SalonPackageTemplate from '../../models/salon/SalonPackage';
+import SalonGiftCard from '../../models/salon/SalonGiftCard';
 import { getIstMonthKey, getTenantQueryValue, normalizeIndianPhone } from './salonHelpers';
 import {
   deductAppointmentBackbarConsumables,
@@ -42,6 +43,45 @@ export async function settleSalonInvoiceSideEffects(params: {
   const normalizedPhone = normalizeIndianPhone(String(invoice.clientPhone || '')) || String(invoice.clientPhone || '').trim();
   const enrolledPackages: any[] = [];
   let dirtyInvoice = false;
+
+  // 0. Idempotently settle Gift Card balance if attached and not yet redeemed for this invoice
+  const gcAmt = Math.max(0, round2(Number(invoice.giftCardAmount || 0)));
+  if (invoice.giftCardCode && gcAmt > 0) {
+    const gcNow = new Date();
+    const gcCodeUpper = String(invoice.giftCardCode).trim().toUpperCase();
+    const gcClaimed = await SalonGiftCard.findOneAndUpdate(
+      {
+        tenantId: tenantScope,
+        code: gcCodeUpper,
+        status: 'active',
+        remainingBalance: { $gte: gcAmt },
+        'redemptions.invoiceId': { $ne: invoiceId },
+        $or: [{ expiresAt: { $exists: false } }, { expiresAt: null }, { expiresAt: { $gt: gcNow } }],
+      },
+      {
+        $inc: { remainingBalance: -gcAmt },
+        $push: {
+          redemptions: {
+            invoiceId,
+            amount: gcAmt,
+            redeemedAt: gcNow,
+            clientId: invoice.clientId ? String(invoice.clientId) : undefined,
+            clientPhone: normalizedPhone,
+          },
+        },
+      },
+      { new: true }
+    );
+    if (gcClaimed) {
+      const nextRem = round2(Math.max(0, Number(gcClaimed.remainingBalance || 0)));
+      gcClaimed.remainingBalance = nextRem;
+      if (nextRem <= 0) {
+        gcClaimed.remainingBalance = 0;
+        gcClaimed.status = 'redeemed';
+      }
+      await gcClaimed.save().catch(() => {});
+    }
+  }
 
   // 1. Atomically claim inventory deduction & deplete FEFO/FIFO/WAC batches
   const settings = await getResolvedInventorySettings(tenantId, effectiveBranch);

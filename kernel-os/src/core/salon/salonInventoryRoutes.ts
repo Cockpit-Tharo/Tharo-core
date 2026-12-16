@@ -16,8 +16,10 @@ import {
   extractBranchId,
   generateSalonCode,
   getTenantQueryValue,
+  normalizeSalonBranchId,
   resolveMongoTenantId,
 } from './salonHelpers';
+import { invalidateSalonReportCache } from './salonReportService';
 import Tenant from '../tenant/Tenant';
 import { createSimplePdfBuffer, generateAndStorePdfDocument } from '../../connectors/documents/pdfConnector';
 import { getPresignedR2ReadUrl } from '../media/r2StorageService';
@@ -2590,4 +2592,247 @@ export function registerSalonInventorySubRoutes(
       return res.status(500).json({ success: false, error: err.message });
     }
   });
+
+  /**
+   * POST /api/salon/inventory/transfers
+   * Inter-branch FEFO stock transfer preserving source batch landed cost, supplier, and expiry.
+   */
+  router.post(
+    '/inventory/transfers',
+    requireRole('TENANT_ADMIN', 'MANAGER', 'SUPER_ADMIN'),
+    async (req: Request, res: Response) => {
+      try {
+        const tenantId = getTenantId(req);
+        const tenantScope = await getTenantQueryValue(tenantId);
+        const { fromBranchId, toBranchId, items, notes } = req.body || {};
+        const srcBranch = normalizeSalonBranchId(fromBranchId || extractBranchId(req));
+        const destBranch = normalizeSalonBranchId(toBranchId);
+
+        if (!srcBranch || srcBranch === 'all' || !destBranch || destBranch === 'all') {
+          return res.status(400).json({
+            success: false,
+            error: 'Valid specific source (fromBranchId) and destination (toBranchId) branches are required.',
+          });
+        }
+        if (srcBranch === destBranch) {
+          return res.status(400).json({
+            success: false,
+            error: 'Source and destination branches must be different.',
+          });
+        }
+        const assignedBranch = (req as any).assignedBranchId;
+        if (assignedBranch && assignedBranch !== srcBranch && assignedBranch !== destBranch) {
+          return res.status(403).json({
+            success: false,
+            code: 'BRANCH_ACCESS_DENIED',
+            error: 'Branch-restricted manager cannot transfer stock between external branches.',
+          });
+        }
+        if (!Array.isArray(items) || items.length === 0) {
+          return res.status(400).json({
+            success: false,
+            error: 'At least one transfer item ({ productId, quantity }) is required.',
+          });
+        }
+
+        const actor = String((req as any).user?.name || (req as any).user?.email || 'Salon Manager');
+        const transferCode = generateSalonCode('TRF-SLN');
+        const results: Array<{
+          productId: string;
+          destinationProductId: string;
+          productName: string;
+          sku: string;
+          transferredQty: number;
+          sourceRemainingQty: number;
+          destinationNewQty: number;
+          totalCost: number;
+          batchesCreated: number;
+        }> = [];
+
+        for (const item of items) {
+          const productId = String(item?.productId || '').trim();
+          const qty = Math.max(0, Number(item?.quantity || 0));
+          if (!productId || !mongoose.Types.ObjectId.isValid(productId) || qty <= 0) {
+            return res.status(400).json({
+              success: false,
+              error: 'Each transfer item requires a valid productId and positive quantity.',
+            });
+          }
+
+          const srcProd: any = await SalonProduct.findOne({
+            _id: productId,
+            tenantId: tenantScope,
+            branchId: srcBranch,
+          });
+          if (!srcProd) {
+            return res.status(404).json({
+              success: false,
+              error: `Source product ${productId} not found in branch ${srcBranch}.`,
+            });
+          }
+          if (Number(srcProd.stockLevel || 0) < qty) {
+            return res.status(409).json({
+              success: false,
+              code: 'INSUFFICIENT_STOCK',
+              error: `Insufficient stock for "${srcProd.name}" in ${srcBranch} (${srcProd.stockLevel} available, ${qty} requested).`,
+            });
+          }
+
+          const depletion = await depleteProductBatches({
+            tenantId,
+            branchId: srcBranch,
+            product: srcProd,
+            requestedQty: qty,
+            qtyKind: 'pieces',
+            valuationMethod: 'fefo',
+          });
+
+          if (depletion.actualPiecesDeducted <= 0) {
+            return res.status(409).json({
+              success: false,
+              code: 'INSUFFICIENT_STOCK',
+              error: `No active FEFO batches available for "${srcProd.name}" in ${srcBranch}.`,
+            });
+          }
+
+          // Locate or clone destination product by SKU in destBranch
+          let destProd: any = await SalonProduct.findOne({
+            tenantId: srcProd.tenantId || tenantId,
+            branchId: destBranch,
+            sku: srcProd.sku,
+          });
+          if (!destProd) {
+            const { _id: _omitId, createdAt: _omitC, updatedAt: _omitU, stockHistory: _omitH, ...cloneBase } =
+              typeof srcProd.toObject === 'function' ? srcProd.toObject() : srcProd;
+            destProd = await SalonProduct.create({
+              ...cloneBase,
+              tenantId: srcProd.tenantId || tenantId,
+              branchId: destBranch,
+              stockLevel: 0,
+              stockValue: 0,
+              stockHistory: [],
+            });
+          }
+
+          const prevDestStock = Number(destProd.stockLevel || 0);
+          const slices =
+            Array.isArray(depletion.consumedBatches) && depletion.consumedBatches.length > 0
+              ? depletion.consumedBatches
+              : [
+                  {
+                    batchNumber: transferCode,
+                    landedCostPerPiece: depletion.weightedUnitCost,
+                    supplierId: srcProd.preferredSupplierId,
+                    supplierName: srcProd.preferredSupplierName || srcProd.brand || 'Transfer',
+                    expiryDate: undefined,
+                    piecesTaken: depletion.actualPiecesDeducted,
+                    contentTaken: depletion.actualContentDeducted,
+                    netContentPerPiece: Number(srcProd.netContentValue || 1) || 1,
+                    contentUnit: (srcProd.contentUnit as any) || 'pcs',
+                    gstRate: Number(srcProd.gstRate ?? 18),
+                  },
+                ];
+
+          let batchesCreated = 0;
+          for (let bIdx = 0; bIdx < slices.length; bIdx++) {
+            const sl = slices[bIdx];
+            const pieceQty = Math.max(0.0001, Number(sl.piecesTaken || 0));
+            const contentQty = Math.max(0.0001, Number(sl.contentTaken || pieceQty));
+            const unitCost = Math.max(0, round2(Number(sl.landedCostPerPiece || 0)));
+            await SalonInventoryBatch.create({
+              tenantId: destProd.tenantId || tenantId,
+              branchId: destBranch,
+              productId: String(destProd._id),
+              sku: destProd.sku,
+              batchNumber: `${sl.batchNumber || 'LOT'}-TRF-${Date.now().toString().slice(-4)}${bIdx > 0 ? bIdx : ''}`,
+              supplierId: sl.supplierId,
+              supplierName: sl.supplierName || srcProd.supplierName || 'Inter-Branch Transfer',
+              receivedAt: new Date(),
+              expiryDate: sl.expiryDate,
+              batchCount: 1,
+              piecesPerBatch: Math.max(1, pieceQty),
+              totalPieces: pieceQty,
+              remainingPieces: pieceQty,
+              unitOfMeasure: destProd.unitOfMeasure || 'pcs',
+              netContentPerPiece: sl.netContentPerPiece || 1,
+              contentUnit: sl.contentUnit || 'pcs',
+              totalContent: contentQty,
+              remainingContent: contentQty,
+              purchaseUnitCost: unitCost,
+              gstRate: sl.gstRate ?? 18,
+              landedCostPerPiece: unitCost,
+              costPerContentUnit: contentQty > 0 ? Number(((unitCost * pieceQty) / contentQty).toFixed(4)) : 0,
+              batchTotalCost: round2(unitCost * pieceQty),
+              remainingValue: round2(unitCost * pieceQty),
+              status: 'active',
+              notes: `Transferred from ${srcBranch} (${transferCode})${notes ? ` · ${String(notes).trim()}` : ''}`,
+            });
+            batchesCreated += 1;
+          }
+
+          await syncProductRollupFromBatches(String(srcProd._id), tenantId, srcBranch, {
+            valuationMethod: 'fefo',
+          });
+          const refreshedDest = await syncProductRollupFromBatches(String(destProd._id), tenantId, destBranch, {
+            valuationMethod: 'fefo',
+          });
+          const newDestStock = refreshedDest
+            ? Number(refreshedDest.stockLevel || 0)
+            : round4(prevDestStock + depletion.actualPiecesDeducted);
+
+          await Promise.all([
+            recordSalonStockMovement({
+              tenantId,
+              branchId: srcBranch,
+              product: srcProd,
+              type: 'transfer_out',
+              delta: -depletion.actualPiecesDeducted,
+              previousStock: depletion.previousStock,
+              newStock: depletion.newStock,
+              unitCost: depletion.weightedUnitCost,
+              reason: `Inter-branch transfer to ${destBranch} (${transferCode})`,
+              notes: notes ? String(notes).trim() : '',
+              performedBy: actor,
+            }),
+            recordSalonStockMovement({
+              tenantId,
+              branchId: destBranch,
+              product: refreshedDest || destProd,
+              type: 'transfer_in',
+              delta: depletion.actualPiecesDeducted,
+              previousStock: prevDestStock,
+              newStock: newDestStock,
+              unitCost: depletion.weightedUnitCost,
+              reason: `Inter-branch transfer from ${srcBranch} (${transferCode})`,
+              notes: notes ? String(notes).trim() : '',
+              performedBy: actor,
+            }),
+          ]);
+
+          results.push({
+            productId: String(srcProd._id),
+            destinationProductId: String(destProd._id),
+            productName: srcProd.name,
+            sku: srcProd.sku,
+            transferredQty: depletion.actualPiecesDeducted,
+            sourceRemainingQty: depletion.newStock,
+            destinationNewQty: newDestStock,
+            totalCost: depletion.totalCostImpact,
+            batchesCreated,
+          });
+        }
+
+        invalidateSalonReportCache(tenantId);
+        return res.status(200).json({
+          success: true,
+          transferCode,
+          fromBranchId: srcBranch,
+          toBranchId: destBranch,
+          transfers: results,
+        });
+      } catch (err: any) {
+        return res.status(500).json({ success: false, error: err?.message || 'Inter-branch transfer failed.' });
+      }
+    }
+  );
 }

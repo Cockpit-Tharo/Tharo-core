@@ -629,6 +629,19 @@ export async function syncProductRollupFromBatches(
   return product;
 }
 
+export interface ConsumedBatchSlice {
+  batchNumber: string;
+  landedCostPerPiece: number;
+  supplierId?: string;
+  supplierName?: string;
+  expiryDate?: Date;
+  piecesTaken: number;
+  contentTaken: number;
+  netContentPerPiece: number;
+  contentUnit: SalonContentUnit;
+  gstRate: number;
+}
+
 export interface DepleteResult {
   actualPiecesDeducted: number;
   actualContentDeducted: number;
@@ -637,6 +650,7 @@ export interface DepleteResult {
   batchLabelSummary: string;
   previousStock: number;
   newStock: number;
+  consumedBatches?: ConsumedBatchSlice[];
 }
 
 /**
@@ -724,6 +738,18 @@ export async function depleteProductBatches(params: {
   let actualPiecesDeducted = 0;
   let totalCostImpact = 0;
   const touchedBatchLabels: string[] = [];
+  const consumedBatches: Array<{
+    batchNumber: string;
+    landedCostPerPiece: number;
+    supplierId?: string;
+    supplierName?: string;
+    expiryDate?: Date;
+    piecesTaken: number;
+    contentTaken: number;
+    netContentPerPiece: number;
+    contentUnit: SalonContentUnit;
+    gstRate: number;
+  }> = [];
 
   for (const batch of batches) {
     if (remainingContentNeeded <= 0.0001) break;
@@ -766,6 +792,18 @@ export async function depleteProductBatches(params: {
     if (batch.batchNumber && !touchedBatchLabels.includes(batch.batchNumber)) {
       touchedBatchLabels.push(batch.batchNumber);
     }
+    consumedBatches.push({
+      batchNumber: String(batch.batchNumber || ''),
+      landedCostPerPiece: Number(batch.landedCostPerPiece || wacCostBaseline || 0),
+      supplierId: batch.supplierId ? String(batch.supplierId) : undefined,
+      supplierName: batch.supplierName ? String(batch.supplierName) : undefined,
+      expiryDate: batch.expiryDate ? new Date(batch.expiryDate) : undefined,
+      piecesTaken: takePieces,
+      contentTaken: takeContent,
+      netContentPerPiece: batchContentPerPiece,
+      contentUnit,
+      gstRate: Number(batch.gstRate ?? product.gstRate ?? 18),
+    });
   }
 
   if (method === 'wac' && totalCostImpact > 0) {
@@ -806,6 +844,7 @@ export async function depleteProductBatches(params: {
     totalCostImpact,
     weightedUnitCost,
     batchLabelSummary: touchedBatchLabels.join(', '),
+    consumedBatches,
     previousStock: prevStock,
     newStock,
   };

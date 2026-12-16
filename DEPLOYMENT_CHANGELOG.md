@@ -17,6 +17,23 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ## Release: v3.11.0-dev (15 December 2026)
 
+### Pass 3 Wave 5 (C5.2-A) — FEFO Inter-Branch Transfers, Private R2 Photo Vault, Gift Cards, Wallet Adjust & Full Backup (`kernel-os/`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 16 December 2026
+* **Feature / Modification**:
+  1. **Inter-Branch FEFO Stock Transfers (`salonInventoryAccounting.ts`, `salonInventoryRoutes.ts`, `SalonStockMovement.ts`):**
+     * Added `POST /api/salon/inventory/transfers` (`requireRole('TENANT_ADMIN', 'MANAGER', 'SUPER_ADMIN')`) depleting source batches via `FEFO` (`consumedBatches[]` slices), cloning/matching destination branch `SalonProduct`, creating destination `SalonInventoryBatch` slices preserving landed cost, supplier, and expiry, recording paired `transfer_out` / `transfer_in` movements, syncing both rollups via `syncProductRollupFromBatches`, and invalidating Salon reports cache.
+  2. **Before/After Photo Vault (`SalonClient.ts`, `salonRouter.ts`):**
+     * Added `mediaVault` sub-schema (`{ key, caption, category, takenAt, uploadedBy }`) on `SalonClient` and implemented `POST /api/salon/clients/:id/gallery` (multipart via `uploadDirectBufferToR2WithKey` or private tenant-scoped R2 key only—rejecting raw public URLs) + `GET /api/salon/clients/:id/gallery` (resolving 15-minute presigned R2 URLs via `getPresignedR2ReadUrl`).
+  3. **Gift Cards & POS Settlement / Refund Reversal (`SalonGiftCard.ts`, `SalonInvoice.ts`, `salonRouter.ts`, `salonInvoiceSettlement.ts`):**
+     * Created `SalonGiftCard` (`tenantQueryPlugin`, unique `{ tenantId, code }`, expiry & balance tracking) and added `/api/salon/gift-cards*` (`GET`, `/lookup`, `POST`, `/:id/redeem`, `/:id/void`).
+     * Integrated atomic `giftCardCode` + `giftCardAmount` deduction into `POST /api/salon/invoices` and idempotent `settleSalonInvoiceSideEffects`, adjusting remaining wallet/split tender math and restoring gift card balance/status upon invoice refund.
+  4. **Inline Client Wallet Adjust & Complete Tenant Export (`salonRouter.ts`, `tenantExportService.ts`):**
+     * Added manager-gated `POST /api/salon/clients/:id/wallet-adjust` (`credit` / `debit` with overdraft check and `syncSalonClientToCustomer`), and registered `CustomerUnmaskAudit`, `SalonCashShift`, and `SalonGiftCard` in `exportTenantDataArchive`.
+  5. **Verification:** Added and passed `src/scripts/testPhaseC5ScaleRetention.ts` alongside `npx tsc --noEmit` and `npm run build` in `kernel-os/`.
+* **Why Added / Business Necessity**: Enables multi-branch FEFO stock rebalancing, privacy-safe client photo documentation, prepaid gift card sales/redemptions, inline wallet adjustments, and complete compliance exports across Salon OS workspaces.
+* **Decision Rationale & Architecture**: Reused atomic `findOneAndUpdate` claims (`SalonGiftCard`, `SalonInventoryBatch`) and private R2 key persistence with on-demand presigned URLs to eliminate overspending, expiry drift, and unauthenticated media leaks.
+
 ### Pass 3 Wave 4 (C3-B) — 11-Card Salon Governance Suite, Live TOTP 2FA QR, Coupons, Package Split Pay & BUG-97 Frontend (`web/`)
 * **Author / Contributor**: Ronak Rathod
 * **Date**: 16 December 2026

@@ -23,6 +23,15 @@ export interface ISalonClientTreatment {
   colorFormula?: string;
 }
 
+export interface ISalonClientMediaVaultItem {
+  _id?: string;
+  key: string;
+  caption?: string;
+  category?: 'before' | 'after' | 'formula' | 'consultation' | 'other';
+  takenAt?: Date;
+  uploadedBy?: string;
+}
+
 export interface ISalonClient extends Document {
   tenantId: string;
   branchId?: string;
@@ -45,6 +54,7 @@ export interface ISalonClient extends Document {
   tags: string[];
   packages: ISalonClientPackage[];
   treatmentHistory: ISalonClientTreatment[];
+  mediaVault?: ISalonClientMediaVaultItem[];
   createdAt: Date;
   updatedAt: Date;
 }
@@ -101,6 +111,19 @@ const SalonClientSchema = new Schema<ISalonClient>(
         notes: { type: String },
         colorFormula: { type: String }
       }
+    ],
+    mediaVault: [
+      {
+        key: { type: String, required: true, trim: true },
+        caption: { type: String, trim: true, default: '' },
+        category: {
+          type: String,
+          enum: ['before', 'after', 'formula', 'consultation', 'other'],
+          default: 'after',
+        },
+        takenAt: { type: Date, default: Date.now },
+        uploadedBy: { type: String, trim: true, default: '' },
+      },
     ]
   },
   {
