@@ -23,6 +23,7 @@ import { useMobileSheetLock } from '@/hooks/useMobileSheetLock';
 import SupportAccessAuditPanel from './SupportAccessAuditPanel';
 import { SalonPolicy, DEFAULT_SALON_POLICY } from '@/types/salon';
 import { SalonPosAntiTheftPanel } from './salon/SalonPosAntiTheftPanel';
+import { DEFAULT_UNIMPLEMENTED_SALON_POLICY_KEYS } from './salon/salonSettingsShared';
 import { SalonCommissionPayrollPanel } from './salon/SalonCommissionPayrollPanel';
 import { SalonBookingSafetyPanel } from './salon/SalonBookingSafetyPanel';
 import { SalonLoyaltyAntiLeakPanel, SalonInventorySupplyPanel } from './salon/SalonLoyaltyInventoryPanels';
@@ -3386,6 +3387,7 @@ function SectionIntegrations({ tenant }: { tenant: Tenant | null }) {
       {activeVertical === 'salon' && (
         <SalonUpperBarQuietHoursPanel
           policy={settingsData.settings.salonPolicy || DEFAULT_SALON_POLICY}
+          unimplementedKeys={settingsData.unimplementedSalonPolicyKeys}
           loading={loadingSla}
           saving={savingSla}
           onSavePolicyPatch={saveSalonPolicyPatch}
@@ -4396,6 +4398,7 @@ function SectionSecurityPrivacy({ tenant }: { tenant: Tenant | null }) {
       {activeVertical === 'salon' && (
         <SalonWhiteLabelSecurityPanel
           policy={data.settings.salonPolicy || DEFAULT_SALON_POLICY}
+          unimplementedKeys={data.unimplementedSalonPolicyKeys}
           loading={loading}
           saving={saving}
           onSavePolicyPatch={saveSalonPolicyPatch}
@@ -4810,6 +4813,7 @@ interface TenantOperationalSettingsPayload {
     receiptFooterText: string;
     reviewUrl?: string;
   };
+  unimplementedSalonPolicyKeys?: string[];
 }
 
 function useTenantOperationalSettings(tenant: Tenant | null) {
@@ -4872,7 +4876,8 @@ function useTenantOperationalSettings(tenant: Tenant | null) {
       invoicePrefix: 'TH-INV',
       defaultTaxRate: 18,
       receiptFooterText: ''
-    }
+    },
+    unimplementedSalonPolicyKeys: [...DEFAULT_UNIMPLEMENTED_SALON_POLICY_KEYS],
   });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -4932,7 +4937,10 @@ function useTenantOperationalSettings(tenant: Tenant | null) {
                 webhookSecret: ''
               }
             },
-            invoicing: { ...prev.invoicing, ...(res.invoicing || {}) }
+            invoicing: { ...prev.invoicing, ...(res.invoicing || {}) },
+            unimplementedSalonPolicyKeys: Array.isArray(res.unimplementedSalonPolicyKeys)
+              ? res.unimplementedSalonPolicyKeys
+              : prev.unimplementedSalonPolicyKeys,
           };
         });
       } catch (err: unknown) {
@@ -5877,6 +5885,7 @@ function SectionAIReceptionist({
     {activeVertical === 'salon' && (
       <SalonPipoGovernancePanel
         policy={data.settings.salonPolicy || DEFAULT_SALON_POLICY}
+        unimplementedKeys={data.unimplementedSalonPolicyKeys}
         loading={loading}
         saving={saving}
         onSavePolicyPatch={saveSalonPolicyPatch}
@@ -6436,6 +6445,7 @@ function SectionPaymentsGst({ tenant }: { tenant: Tenant | null }) {
     {activeVertical === 'salon' && (
       <SalonPosAntiTheftPanel
         policy={data.settings.salonPolicy || DEFAULT_SALON_POLICY}
+        unimplementedKeys={data.unimplementedSalonPolicyKeys}
         loading={loading}
         saving={saving}
         onSavePolicyPatch={saveSalonPolicyPatch}
@@ -6858,6 +6868,7 @@ function SectionOperatingHours({ tenant }: { tenant: Tenant | null }) {
     {activeVertical === 'salon' && (
       <SalonBookingSafetyPanel
         policy={data.settings.salonPolicy || DEFAULT_SALON_POLICY}
+        unimplementedKeys={data.unimplementedSalonPolicyKeys}
         loading={loading}
         saving={saving}
         onSavePolicyPatch={saveSalonPolicyPatch}
@@ -6890,6 +6901,7 @@ function SectionSalonPayrollCommissions({ tenant }: { tenant: Tenant | null }) {
       )}
       <SalonCommissionPayrollPanel
         policy={data.settings.salonPolicy || DEFAULT_SALON_POLICY}
+        unimplementedKeys={data.unimplementedSalonPolicyKeys}
         loading={loading}
         saving={saving}
         onSavePolicyPatch={saveSalonPolicyPatch}
@@ -6921,12 +6933,14 @@ function SectionSalonLoyaltyInventory({ tenant }: { tenant: Tenant | null }) {
       )}
       <SalonLoyaltyAntiLeakPanel
         policy={data.settings.salonPolicy || DEFAULT_SALON_POLICY}
+        unimplementedKeys={data.unimplementedSalonPolicyKeys}
         loading={loading}
         saving={saving}
         onSavePolicyPatch={saveSalonPolicyPatch}
       />
       <SalonInventorySupplyPanel
         policy={data.settings.salonPolicy || DEFAULT_SALON_POLICY}
+        unimplementedKeys={data.unimplementedSalonPolicyKeys}
         loading={loading}
         saving={saving}
         onSavePolicyPatch={saveSalonPolicyPatch}

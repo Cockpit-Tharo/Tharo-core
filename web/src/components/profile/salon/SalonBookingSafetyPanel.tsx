@@ -4,6 +4,8 @@ import React, { useMemo, useState } from 'react';
 import { CalendarCheck2 } from 'lucide-react';
 import { TahoeSwitch } from '@/components/shared/TahoeSwitch';
 import {
+  ComingSoonBadge,
+  DEFAULT_UNIMPLEMENTED_SALON_POLICY_KEYS,
   SALON_GOV_CARD_CLASS,
   SALON_GOV_INPUT_CLASS,
   SALON_GOV_SWITCH_ROW_CLASS,
@@ -15,10 +17,15 @@ import {
 
 export const SalonBookingSafetyPanel: React.FC<SalonPolicyPanelProps> = ({
   policy,
+  unimplementedKeys,
   loading = false,
   saving = false,
   onSavePolicyPatch,
 }) => {
+  const deferred = useMemo(
+    () => new Set<string>(unimplementedKeys ?? DEFAULT_UNIMPLEMENTED_SALON_POLICY_KEYS),
+    [unimplementedKeys]
+  );
   const baseDraft = useMemo(
     () => ({
       selfBookMinLeadMinutes: policy.selfBookMinLeadMinutes,
@@ -120,14 +127,15 @@ export const SalonBookingSafetyPanel: React.FC<SalonPolicyPanelProps> = ({
         </div>
 
         <div>
-          <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
-            Station Turnover Buffer (Min)
+          <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 flex items-center gap-1.5 flex-wrap mb-1">
+            <span>Station Turnover Buffer (Min)</span>
+            {deferred.has('autoBufferMinutes') && <ComingSoonBadge />}
           </label>
           <input
             type="number"
             min={0}
             max={120}
-            disabled={loading}
+            disabled={loading || deferred.has('autoBufferMinutes')}
             value={draft.autoBufferMinutes}
             onChange={(e) =>
               setDraft((prev) => ({
@@ -135,18 +143,19 @@ export const SalonBookingSafetyPanel: React.FC<SalonPolicyPanelProps> = ({
                 autoBufferMinutes: Math.max(0, Number(e.target.value) || 0),
               }))
             }
-            className={`${SALON_GOV_INPUT_CLASS} tabular-nums`}
+            className={`${SALON_GOV_INPUT_CLASS} tabular-nums disabled:opacity-55`}
           />
         </div>
 
         <div>
-          <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
-            Deposit Threshold (₹)
+          <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 flex items-center gap-1.5 flex-wrap mb-1">
+            <span>Deposit Threshold (₹)</span>
+            {deferred.has('highTicketDepositThreshold') && <ComingSoonBadge />}
           </label>
           <input
             type="number"
             min={0}
-            disabled={loading}
+            disabled={loading || deferred.has('highTicketDepositThreshold')}
             value={draft.highTicketDepositThreshold}
             onChange={(e) =>
               setDraft((prev) => ({
@@ -154,19 +163,20 @@ export const SalonBookingSafetyPanel: React.FC<SalonPolicyPanelProps> = ({
                 highTicketDepositThreshold: Math.max(0, Number(e.target.value) || 0),
               }))
             }
-            className={`${SALON_GOV_INPUT_CLASS} tabular-nums`}
+            className={`${SALON_GOV_INPUT_CLASS} tabular-nums disabled:opacity-55`}
           />
         </div>
 
         <div>
-          <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
-            Advance Deposit (%)
+          <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 flex items-center gap-1.5 flex-wrap mb-1">
+            <span>Advance Deposit (%)</span>
+            {deferred.has('highTicketDepositPct') && <ComingSoonBadge />}
           </label>
           <input
             type="number"
             min={0}
             max={100}
-            disabled={loading}
+            disabled={loading || deferred.has('highTicketDepositPct')}
             value={draft.highTicketDepositPct}
             onChange={(e) =>
               setDraft((prev) => ({
@@ -174,19 +184,20 @@ export const SalonBookingSafetyPanel: React.FC<SalonPolicyPanelProps> = ({
                 highTicketDepositPct: Math.max(0, Math.min(100, Number(e.target.value) || 0)),
               }))
             }
-            className={`${SALON_GOV_INPUT_CLASS} tabular-nums`}
+            className={`${SALON_GOV_INPUT_CLASS} tabular-nums disabled:opacity-55`}
           />
         </div>
 
         <div>
-          <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
-            Cancellation Forfeit (Hours)
+          <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 flex items-center gap-1.5 flex-wrap mb-1">
+            <span>Cancellation Forfeit (Hours)</span>
+            {deferred.has('cancellationForfeitHours') && <ComingSoonBadge />}
           </label>
           <input
             type="number"
             min={0}
             max={168}
-            disabled={loading}
+            disabled={loading || deferred.has('cancellationForfeitHours')}
             value={draft.cancellationForfeitHours}
             onChange={(e) =>
               setDraft((prev) => ({
@@ -194,7 +205,7 @@ export const SalonBookingSafetyPanel: React.FC<SalonPolicyPanelProps> = ({
                 cancellationForfeitHours: Math.max(0, Number(e.target.value) || 0),
               }))
             }
-            className={`${SALON_GOV_INPUT_CLASS} tabular-nums`}
+            className={`${SALON_GOV_INPUT_CLASS} tabular-nums disabled:opacity-55`}
           />
         </div>
       </div>

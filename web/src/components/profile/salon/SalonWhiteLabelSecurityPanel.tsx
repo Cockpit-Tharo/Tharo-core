@@ -3,6 +3,8 @@
 import React, { useMemo, useState } from 'react';
 import { Palette } from 'lucide-react';
 import {
+  ComingSoonBadge,
+  DEFAULT_UNIMPLEMENTED_SALON_POLICY_KEYS,
   SALON_GOV_CARD_CLASS,
   SALON_GOV_INPUT_CLASS,
   SalonPolicyPanelProps,
@@ -15,10 +17,20 @@ const ACCENT_PRESETS = ['#25D366', '#0f766e', '#0ea5e9', '#8b5cf6', '#d97706', '
 
 export const SalonWhiteLabelSecurityPanel: React.FC<SalonPolicyPanelProps> = ({
   policy,
+  unimplementedKeys,
   loading = false,
   saving = false,
   onSavePolicyPatch,
 }) => {
+  const deferred = useMemo(
+    () => new Set<string>(unimplementedKeys ?? DEFAULT_UNIMPLEMENTED_SALON_POLICY_KEYS),
+    [unimplementedKeys]
+  );
+  const allControlsDeferred =
+    deferred.has('customBookingDomain') &&
+    deferred.has('brandAccentHex') &&
+    deferred.has('sharedDeskIdleLockHours') &&
+    deferred.has('cashRegisterIpAllowlist');
   const baseDraft = useMemo(
     () => ({
       customBookingDomain: policy.customBookingDomain,
@@ -81,29 +93,31 @@ export const SalonWhiteLabelSecurityPanel: React.FC<SalonPolicyPanelProps> = ({
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
-          <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
-            Custom Booking Domain
+          <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 flex items-center gap-1.5 flex-wrap mb-1">
+            <span>Custom Booking Domain</span>
+            {deferred.has('customBookingDomain') && <ComingSoonBadge />}
           </label>
           <input
             type="text"
-            disabled={loading}
+            disabled={loading || deferred.has('customBookingDomain')}
             value={draft.customBookingDomain}
             onChange={(e) => setDraft((prev) => ({ ...prev, customBookingDomain: e.target.value }))}
             placeholder="book.yoursalon.in"
-            className={SALON_GOV_INPUT_CLASS}
+            className={`${SALON_GOV_INPUT_CLASS} disabled:opacity-55`}
           />
         </div>
 
         <div>
-          <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
-            Shared Front-Desk Idle Lock (Hours)
+          <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 flex items-center gap-1.5 flex-wrap mb-1">
+            <span>Shared Front-Desk Idle Lock (Hours)</span>
+            {deferred.has('sharedDeskIdleLockHours') && <ComingSoonBadge />}
           </label>
           <input
             type="number"
             min={0.25}
             max={72}
             step="0.25"
-            disabled={loading}
+            disabled={loading || deferred.has('sharedDeskIdleLockHours')}
             value={draft.sharedDeskIdleLockHours}
             onChange={(e) =>
               setDraft((prev) => ({
@@ -111,14 +125,15 @@ export const SalonWhiteLabelSecurityPanel: React.FC<SalonPolicyPanelProps> = ({
                 sharedDeskIdleLockHours: Math.max(0.25, Math.min(72, Number(e.target.value) || 0.25)),
               }))
             }
-            className={`${SALON_GOV_INPUT_CLASS} tabular-nums`}
+            className={`${SALON_GOV_INPUT_CLASS} tabular-nums disabled:opacity-55`}
           />
         </div>
       </div>
 
       <div className="space-y-2">
-        <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block">
-          Public Portal Brand Accent Color
+        <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 flex items-center gap-1.5 flex-wrap">
+          <span>Public Portal Brand Accent Color</span>
+          {deferred.has('brandAccentHex') && <ComingSoonBadge />}
         </label>
         <div className="flex flex-wrap items-center gap-2">
           {ACCENT_PRESETS.map((hex) => {
@@ -127,10 +142,10 @@ export const SalonWhiteLabelSecurityPanel: React.FC<SalonPolicyPanelProps> = ({
               <button
                 key={hex}
                 type="button"
-                disabled={loading}
+                disabled={loading || deferred.has('brandAccentHex')}
                 onClick={() => setDraft((prev) => ({ ...prev, brandAccentHex: hex }))}
                 aria-label={`Select accent color ${hex}`}
-                className={`w-7 h-7 rounded-xl border transition cursor-pointer ${
+                className={`w-7 h-7 rounded-xl border transition cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed ${
                   selected
                     ? 'ring-2 ring-slate-900 dark:ring-white border-white scale-105'
                     : 'border-slate-200 dark:border-white/15 opacity-85 hover:opacity-100'
@@ -141,33 +156,34 @@ export const SalonWhiteLabelSecurityPanel: React.FC<SalonPolicyPanelProps> = ({
           })}
           <input
             type="text"
-            disabled={loading}
+            disabled={loading || deferred.has('brandAccentHex')}
             value={draft.brandAccentHex}
             onChange={(e) => setDraft((prev) => ({ ...prev, brandAccentHex: e.target.value }))}
             placeholder="#25D366"
             aria-label="Brand accent hex code"
-            className={`${SALON_GOV_INPUT_CLASS} !w-32 font-mono uppercase`}
+            className={`${SALON_GOV_INPUT_CLASS} !w-32 font-mono uppercase disabled:opacity-55`}
           />
         </div>
       </div>
 
       <div>
-        <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
-          Cash Register Allowed IPs (One per line, leave empty for unrestricted)
+        <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 flex items-center gap-1.5 flex-wrap mb-1">
+          <span>Cash Register Allowed IPs (One per line, leave empty for unrestricted)</span>
+          {deferred.has('cashRegisterIpAllowlist') && <ComingSoonBadge />}
         </label>
         <textarea
           rows={2}
-          disabled={loading}
+          disabled={loading || deferred.has('cashRegisterIpAllowlist')}
           value={draft.registerIpsText}
           onChange={(e) => setDraft((prev) => ({ ...prev, registerIpsText: e.target.value }))}
           placeholder="203.0.113.10&#10;198.51.100.24"
-          className={`${SALON_GOV_INPUT_CLASS} font-mono`}
+          className={`${SALON_GOV_INPUT_CLASS} font-mono disabled:opacity-55`}
         />
       </div>
 
       <SalonSaveButton
         saving={saving || localSaving}
-        disabled={loading}
+        disabled={loading || allControlsDeferred}
         onClick={() => void handleSave()}
       />
     </div>

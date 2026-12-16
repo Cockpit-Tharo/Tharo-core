@@ -32,11 +32,14 @@ import {
 } from '../shared/SalonInspectorPrimitives';
 import { SalonSemanticAtlas, SalonZoomCanvas } from '../shared/SalonSemanticAtlas';
 
+export type GiftCardPaymentMethod = 'upi' | 'cash' | 'card' | 'complimentary';
+
 export interface GiftCardFormState {
   code: string;
   initialBalance: string;
   validityDays: string;
   expiresAt: string;
+  paymentMethod: GiftCardPaymentMethod;
   purchaserName: string;
   recipientName: string;
   recipientPhone: string;
@@ -48,6 +51,7 @@ export const INITIAL_GIFT_CARD_FORM: GiftCardFormState = {
   initialBalance: '2000',
   validityDays: '365',
   expiresAt: '',
+  paymentMethod: 'upi',
   purchaserName: '',
   recipientName: '',
   recipientPhone: '',
@@ -515,6 +519,34 @@ export const SalonGiftCardIssueForm: React.FC<SalonGiftCardIssueFormProps> = ({
               ))}
             </div>
           </div>
+          <div>
+            <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+              Payment Method
+            </label>
+            <div className="flex items-center gap-1.5 flex-wrap">
+              {(
+                [
+                  { id: 'upi', label: 'UPI' },
+                  { id: 'cash', label: 'Cash' },
+                  { id: 'card', label: 'Card' },
+                  { id: 'complimentary', label: 'Complimentary' },
+                ] as const
+              ).map((pm) => (
+                <button
+                  key={pm.id}
+                  type="button"
+                  onClick={() => setForm((p) => ({ ...p, paymentMethod: pm.id }))}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer transition ${
+                    form.paymentMethod === pm.id
+                      ? 'bg-teal-700 text-white'
+                      : 'bg-white/75 dark:bg-white/[0.06] text-slate-700 dark:text-zinc-300 border border-slate-200/85 dark:border-white/10'
+                  }`}
+                >
+                  {pm.label}
+                </button>
+              ))}
+            </div>
+          </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <div>
               <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
@@ -765,6 +797,16 @@ export const SalonGiftCardInspectorDrawer: React.FC<SalonGiftCardInspectorDrawer
           <SalonInspectorKvRow
             label="Issued By"
             value={card.issuedBy?.trim() || null}
+          />
+          <SalonInspectorKvRow
+            label="Payment Method"
+            value={
+              card.paymentMethod
+                ? card.paymentMethod === 'upi'
+                  ? 'UPI'
+                  : card.paymentMethod.charAt(0).toUpperCase() + card.paymentMethod.slice(1)
+                : null
+            }
           />
           <SalonInspectorKvRow
             label="Notes"

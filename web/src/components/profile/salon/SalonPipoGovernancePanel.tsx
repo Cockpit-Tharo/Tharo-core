@@ -6,6 +6,8 @@ import { SalonPolicy } from '@/types/salon';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { TahoeSwitch } from '@/components/shared/TahoeSwitch';
 import {
+  ComingSoonBadge,
+  DEFAULT_UNIMPLEMENTED_SALON_POLICY_KEYS,
   SALON_GOV_CARD_CLASS,
   SALON_GOV_INPUT_CLASS,
   SALON_GOV_SWITCH_ROW_CLASS,
@@ -17,10 +19,17 @@ import {
 
 export const SalonPipoGovernancePanel: React.FC<SalonPolicyPanelProps> = ({
   policy,
+  unimplementedKeys,
   loading = false,
   saving = false,
   onSavePolicyPatch,
 }) => {
+  const deferred = useMemo(
+    () => new Set<string>(unimplementedKeys ?? DEFAULT_UNIMPLEMENTED_SALON_POLICY_KEYS),
+    [unimplementedKeys]
+  );
+  const allControlsDeferred =
+    deferred.has('pipoConfirmLockHighRisk') && deferred.has('pipoTonePreset');
   const baseDraft = useMemo(
     () => ({
       pipoConfirmLockHighRisk: policy.pipoConfirmLockHighRisk,
@@ -70,12 +79,13 @@ export const SalonPipoGovernancePanel: React.FC<SalonPolicyPanelProps> = ({
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
         <div>
-          <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
-            Salon Copilot Tone Preset
+          <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 flex items-center gap-1.5 flex-wrap mb-1">
+            <span>Salon Copilot Tone Preset</span>
+            {deferred.has('pipoTonePreset') && <ComingSoonBadge />}
           </label>
           <SalonSelect
             aria-label="Salon Copilot Tone Preset"
-            disabled={loading}
+            disabled={loading || deferred.has('pipoTonePreset')}
             value={draft.pipoTonePreset}
             onValueChange={(val) =>
               setDraft((prev) => ({
@@ -83,7 +93,7 @@ export const SalonPipoGovernancePanel: React.FC<SalonPolicyPanelProps> = ({
                 pipoTonePreset: val as SalonPolicy['pipoTonePreset'],
               }))
             }
-            className={SALON_GOV_INPUT_CLASS}
+            className={`${SALON_GOV_INPUT_CLASS} disabled:opacity-55`}
           >
             <option value="warm_luxury">Warm Luxury Hospitality</option>
             <option value="concise_desk">Concise Front-Desk Summary</option>
@@ -93,8 +103,9 @@ export const SalonPipoGovernancePanel: React.FC<SalonPolicyPanelProps> = ({
 
         <div className={SALON_GOV_SWITCH_ROW_CLASS}>
           <div className="min-w-0">
-            <div className="text-xs font-semibold text-slate-900 dark:text-white">
-              Require Confirm for High-Risk Actions
+            <div className="text-xs font-semibold text-slate-900 dark:text-white flex items-center gap-1.5 flex-wrap">
+              <span>Require Confirm for High-Risk Actions</span>
+              {deferred.has('pipoConfirmLockHighRisk') && <ComingSoonBadge />}
             </div>
             <div className="text-[11px] text-slate-500 dark:text-zinc-400">
               Pause &amp; preview before executing destructive or financial DAG steps
@@ -102,7 +113,7 @@ export const SalonPipoGovernancePanel: React.FC<SalonPolicyPanelProps> = ({
           </div>
           <TahoeSwitch
             checked={draft.pipoConfirmLockHighRisk}
-            disabled={loading}
+            disabled={loading || deferred.has('pipoConfirmLockHighRisk')}
             onChange={(val) => setDraft((prev) => ({ ...prev, pipoConfirmLockHighRisk: val }))}
             label="Toggle high-risk confirmation lock"
           />
@@ -111,7 +122,7 @@ export const SalonPipoGovernancePanel: React.FC<SalonPolicyPanelProps> = ({
 
       <SalonSaveButton
         saving={saving || localSaving}
-        disabled={loading}
+        disabled={loading || allControlsDeferred}
         onClick={() => void handleSave()}
       />
     </div>

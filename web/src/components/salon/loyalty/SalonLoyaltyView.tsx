@@ -1272,6 +1272,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
           body: JSON.stringify({
             ...(giftCardForm.code.trim() ? { code: giftCardForm.code.trim().toUpperCase() } : {}),
             initialBalance: bal,
+            paymentMethod: giftCardForm.paymentMethod || 'upi',
             ...(giftCardForm.expiresAt
               ? { expiresAt: giftCardForm.expiresAt }
               : { validityDays: Math.max(1, Number(giftCardForm.validityDays || 365)) }),

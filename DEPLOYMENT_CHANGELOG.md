@@ -17,6 +17,23 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ## Release: v3.12.0-dev (16 December 2026)
 
+### Pass 4 Round 2 — Dependent Salon Frontend Wiring: 2FA TOTP Login/Re-Auth, Clearable Client Fields, Gift Card Payment Method, Cash Shift `liveSummary` & Settings `Coming Soon` Tags (`web/`)
+* **Author / Contributor**: Ronak Rathod
+* **Date**: 16 December 2026
+* **Feature / Modification**:
+  1. **2FA TOTP Login Challenge & Re-Auth UI (`login/page.tsx`, `TotpTwoFactorPanel.tsx` — `BUG-98` FE):**
+     * Handled `401 TOTP_REQUIRED` (`requires2FA`) in `login/page.tsx` by keeping `email`/`password` intact (`readOnly`), revealing a 6-digit `totpCode` input using existing login input classes, submitting `{ email, password, totpCode }`, and adding a `"Back / Change account"` link.
+     * Added `"Rotate Secret"` re-authentication (`currentTotpCode` or `currentPassword`) in `TotpTwoFactorPanel.tsx` before calling `POST /api/auth/2fa/enroll` when `twoFactorEnabled === true`.
+  2. **Clearable Client Fields, Gift Card Payment Method & Cash Shift `liveSummary` (`SalonClientsView.tsx`, `SalonGiftCardsSection.tsx`, `SalonLoyaltyView.tsx`, `SalonCashShiftDrawerContent.tsx`, `salon.ts` — `BUG-100`, `BUG-78`, `BUG-101` FE):**
+     * Sent `clearFields` + explicit `null` values in `PUT /api/salon/clients/:id` when previously populated optional fields are cleared to `""` (keeping Salon phone numbers visible).
+     * Added `Payment Method` (`UPI | Cash | Card | Complimentary`) selector in `SalonGiftCardIssueForm` and forwarded `paymentMethod` to `POST /api/salon/gift-cards`.
+     * Consumed authoritative `liveSummary` from `GET /api/salon/cash-shifts` in `SalonCashShiftDrawerContent.tsx` to display `Cash Invoice Sales (Net)`, `Gift Card Cash Sales (+)`, `Petty Cash Expenses (-)`, `Cash Refunds (-)`, `Expected Cash`, and `Expected Variance`.
+  3. **Honest `"Coming Soon"` Tags in Settings (`salonSettingsShared.tsx`, `UserProfileModal.tsx`, `SalonPosAntiTheftPanel.tsx`, `SalonBookingSafetyPanel.tsx`, `SalonLoyaltyInventoryPanels.tsx`, `SalonPipoGovernancePanel.tsx`, `SalonWhiteLabelSecurityPanel.tsx` — `BUG-99` FE):**
+     * Consumed `unimplementedSalonPolicyKeys` from `GET /api/tenants/:slug/settings` (falling back to the exact 17 `UNIMPLEMENTED_SALON_POLICY_KEYS`) and rendered inline `ComingSoonBadge` + `disabled` strictly on those 17 deferred controls without altering card grids or spacing.
+  4. **Verification:** Passed `cd web && npx next typegen && npx tsc --noEmit`, targeted `npx eslint` on all edited files (0 errors), and `npm run build`.
+* **Why Added / Business Necessity**: Completes Round 2 frontend-to-backend parity for 2FA login/rotation, client field clearing, Gift Card cash-drawer accounting, and truthful Settings governance indicators.
+* **Decision Rationale & Architecture**: Reused existing Tahoe form/pill/badge primitives to preserve 100% visual parity across all viewports.
+
 ### Pass 4 Round 2 — Salon Payroll/Transfer Precision, Runtime `SalonPolicy` Enforcement, Local Media Fallbacks & Security Hardening (`kernel-os/`)
 * **Author / Contributor**: Himank Lalani
 * **Date**: 16 December 2026

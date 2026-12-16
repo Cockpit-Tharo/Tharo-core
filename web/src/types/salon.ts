@@ -120,6 +120,7 @@ export interface SalonCashShift {
   status: 'open' | 'closed';
   openingCash: number;
   cashSales: number;
+  giftCardCashSales?: number;
   pettyCashExpenses: number;
   cashRefunds: number;
   expectedCash: number;
@@ -1323,6 +1324,7 @@ export interface SalonGiftCard {
   recipientName?: string;
   recipientPhone?: string;
   issuedBy?: string;
+  paymentMethod?: 'cash' | 'upi' | 'card' | 'complimentary';
   redemptions: SalonGiftCardRedemption[];
   notes?: string;
   createdAt?: string;

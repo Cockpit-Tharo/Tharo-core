@@ -35,12 +35,21 @@ const INITIAL_DENOMS: SalonCashShiftDenomination = {
   coins: 0,
 };
 
+interface LiveCashShiftSummary {
+  cashSales: number;
+  giftCardCashSales: number;
+  cashRefunds: number;
+  pettyCashExpenses: number;
+  expectedCash: number;
+}
+
 export const SalonCashShiftDrawerContent: React.FC<SalonCashShiftDrawerContentProps> = ({
   invoices,
   onClose,
   onNotice,
 }) => {
   const [shifts, setShifts] = useState<SalonCashShift[]>([]);
+  const [liveSummary, setLiveSummary] = useState<LiveCashShiftSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -55,10 +64,15 @@ export const SalonCashShiftDrawerContent: React.FC<SalonCashShiftDrawerContentPr
     setLoading(true);
     setErrorMsg(null);
     try {
-      const res = await apiClient<{ success?: boolean; shifts?: SalonCashShift[] }>('/api/salon/cash-shifts');
+      const res = await apiClient<{
+        success?: boolean;
+        shifts?: SalonCashShift[];
+        liveSummary?: LiveCashShiftSummary | null;
+      }>('/api/salon/cash-shifts');
       if (Array.isArray(res?.shifts)) {
         setShifts(res.shifts);
       }
+      setLiveSummary(res?.liveSummary ?? null);
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to load cash shifts.');
     } finally {
@@ -95,9 +109,24 @@ export const SalonCashShiftDrawerContent: React.FC<SalonCashShiftDrawerContentPr
     return Math.round(raw * 100) / 100;
   }, [countedNotes]);
 
-  // Estimate live expected cash from currently open shift opening float + paid cash invoices since shift open
-  const estimatedShiftBreakdown = useMemo(() => {
-    if (!openShift) return { cashSales: 0, cashRefunds: 0, expectedCash: 0 };
+  // Prefer authoritative server liveSummary (which reconciles net Gift Card cash invoices, Gift Card cash sales, petty cash, and cash refunds)
+  const shiftBreakdown = useMemo(() => {
+    if (liveSummary) {
+      return {
+        ...liveSummary,
+        isAuthoritative: true,
+      };
+    }
+    if (!openShift) {
+      return {
+        cashSales: 0,
+        giftCardCashSales: 0,
+        cashRefunds: 0,
+        pettyCashExpenses: 0,
+        expectedCash: 0,
+        isAuthoritative: false,
+      };
+    }
     const openedMs = new Date(openShift.openedAt).getTime();
     let cashSales = 0;
     let cashRefunds = 0;
@@ -107,20 +136,33 @@ export const SalonCashShiftDrawerContent: React.FC<SalonCashShiftDrawerContentPr
       const invDate = new Date(rawDate).getTime();
       if (Number.isNaN(invDate) || invDate < openedMs) continue;
       if (inv.status === 'paid') {
-        if (inv.paymentMethod === 'cash') cashSales += Math.max(0, Number(inv.totalAmount || 0));
-        else if (inv.paymentMethod === 'split') cashSales += Math.max(0, Number(inv.splitDetails?.cash || 0));
+        if (inv.paymentMethod === 'cash') {
+          cashSales += Math.max(0, Number(inv.totalAmount || 0) - Number(inv.giftCardAmount || 0));
+        } else if (inv.paymentMethod === 'split') {
+          cashSales += Math.max(0, Number(inv.splitDetails?.cash || 0));
+        }
       } else if (inv.status === 'refunded') {
-        if (inv.paymentMethod === 'cash') cashRefunds += Math.max(0, Number(inv.totalAmount || 0));
-        else if (inv.paymentMethod === 'split') cashRefunds += Math.max(0, Number(inv.splitDetails?.cash || 0));
+        if (inv.paymentMethod === 'cash') {
+          cashRefunds += Math.max(0, Number(inv.totalAmount || 0) - Number(inv.giftCardAmount || 0));
+        } else if (inv.paymentMethod === 'split') {
+          cashRefunds += Math.max(0, Number(inv.splitDetails?.cash || 0));
+        }
       }
     }
     const rSales = Math.round(cashSales * 100) / 100;
     const rRefunds = Math.round(cashRefunds * 100) / 100;
     const expectedCash = Math.round((Number(openShift.openingCash || 0) + rSales - rRefunds) * 100) / 100;
-    return { cashSales: rSales, cashRefunds: rRefunds, expectedCash };
-  }, [openShift, invoices]);
+    return {
+      cashSales: rSales,
+      giftCardCashSales: 0,
+      cashRefunds: rRefunds,
+      pettyCashExpenses: 0,
+      expectedCash,
+      isAuthoritative: false,
+    };
+  }, [liveSummary, openShift, invoices]);
 
-  const estimatedVariance = Math.round((actualCashCounted - estimatedShiftBreakdown.expectedCash) * 100) / 100;
+  const estimatedVariance = Math.round((actualCashCounted - shiftBreakdown.expectedCash) * 100) / 100;
 
   const handleOpenShift = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -137,6 +179,13 @@ export const SalonCashShiftDrawerContent: React.FC<SalonCashShiftDrawerContentPr
       });
       if (res?.shift) {
         setShifts((prev) => [res.shift!, ...prev.filter((s) => s._id !== res.shift!._id)]);
+        setLiveSummary({
+          cashSales: 0,
+          giftCardCashSales: 0,
+          cashRefunds: 0,
+          pettyCashExpenses: 0,
+          expectedCash: Number(res.shift.openingCash || 0),
+        });
         setOpenNotes('');
         onNotice?.('Cash register shift opened', 'success');
       }
@@ -167,6 +216,7 @@ export const SalonCashShiftDrawerContent: React.FC<SalonCashShiftDrawerContentPr
       if (res?.shift) {
         setLastClosedReport(res.shift);
         setShifts((prev) => prev.map((s) => (s._id === res.shift!._id ? res.shift! : s)));
+        setLiveSummary(null);
         setCountedNotes(INITIAL_DENOMS);
         setCloseNotes('');
         setConfirmCloseStep(false);
@@ -237,10 +287,17 @@ export const SalonCashShiftDrawerContent: React.FC<SalonCashShiftDrawerContentPr
               tabular
             />
             <SalonInspectorKvRow
-              label="Cash Sales (+)"
+              label="Cash Invoice Sales (+)"
               value={`₹${Number(lastClosedReport.cashSales || 0).toLocaleString('en-IN')}`}
               tabular
             />
+            {Number(lastClosedReport.giftCardCashSales || 0) > 0 && (
+              <SalonInspectorKvRow
+                label="Gift Card Cash Sales (+)"
+                value={`₹${Number(lastClosedReport.giftCardCashSales || 0).toLocaleString('en-IN')}`}
+                tabular
+              />
+            )}
             <SalonInspectorKvRow
               label="Petty Cash / Refunds (-)"
               value={`₹${(Number(lastClosedReport.pettyCashExpenses || 0) + Number(lastClosedReport.cashRefunds || 0)).toLocaleString('en-IN')}`}
@@ -299,13 +356,28 @@ export const SalonCashShiftDrawerContent: React.FC<SalonCashShiftDrawerContentPr
                 tabular
               />
               <SalonInspectorKvRow
-                label="Live Cash Sales"
-                value={`₹${estimatedShiftBreakdown.cashSales.toLocaleString('en-IN')}`}
+                label="Cash Invoice Sales (Net)"
+                value={`₹${shiftBreakdown.cashSales.toLocaleString('en-IN')}`}
                 tabular
               />
               <SalonInspectorKvRow
-                label="Est. Expected Cash*"
-                value={`₹${estimatedShiftBreakdown.expectedCash.toLocaleString('en-IN')}`}
+                label="Gift Card Cash Sales (+)"
+                value={`₹${shiftBreakdown.giftCardCashSales.toLocaleString('en-IN')}`}
+                tabular
+              />
+              <SalonInspectorKvRow
+                label="Petty Cash Expenses (-)"
+                value={`₹${shiftBreakdown.pettyCashExpenses.toLocaleString('en-IN')}`}
+                tabular
+              />
+              <SalonInspectorKvRow
+                label="Cash Refunds (-)"
+                value={`₹${shiftBreakdown.cashRefunds.toLocaleString('en-IN')}`}
+                tabular
+              />
+              <SalonInspectorKvRow
+                label={shiftBreakdown.isAuthoritative ? 'Expected Cash' : 'Est. Expected Cash*'}
+                value={`₹${shiftBreakdown.expectedCash.toLocaleString('en-IN')}`}
                 emphasis
                 tabular
               />
@@ -316,7 +388,7 @@ export const SalonCashShiftDrawerContent: React.FC<SalonCashShiftDrawerContentPr
                 tabular
               />
               <SalonInspectorKvRow
-                label="Est. Variance"
+                label={shiftBreakdown.isAuthoritative ? 'Expected Variance' : 'Est. Variance'}
                 value={
                   <span
                     className={`font-bold ${

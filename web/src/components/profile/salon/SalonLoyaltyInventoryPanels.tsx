@@ -6,6 +6,8 @@ import { SalonPolicy } from '@/types/salon';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { TahoeSwitch } from '@/components/shared/TahoeSwitch';
 import {
+  ComingSoonBadge,
+  DEFAULT_UNIMPLEMENTED_SALON_POLICY_KEYS,
   SALON_GOV_CARD_CLASS,
   SALON_GOV_INPUT_CLASS,
   SALON_GOV_SWITCH_ROW_CLASS,
@@ -17,10 +19,15 @@ import {
 
 export const SalonLoyaltyAntiLeakPanel: React.FC<SalonPolicyPanelProps> = ({
   policy,
+  unimplementedKeys,
   loading = false,
   saving = false,
   onSavePolicyPatch,
 }) => {
+  const deferred = useMemo(
+    () => new Set<string>(unimplementedKeys ?? DEFAULT_UNIMPLEMENTED_SALON_POLICY_KEYS),
+    [unimplementedKeys]
+  );
   const baseDraft = useMemo(
     () => ({
       pointsEarnPer100Inr: policy.pointsEarnPer100Inr,
@@ -133,19 +140,20 @@ export const SalonLoyaltyAntiLeakPanel: React.FC<SalonPolicyPanelProps> = ({
           />
         </div>
         <div>
-          <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
-            Points Expiry (Days)
+          <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 flex items-center gap-1.5 flex-wrap mb-1">
+            <span>Points Expiry (Days)</span>
+            {deferred.has('pointsExpiryDays') && <ComingSoonBadge />}
           </label>
           <input
             type="number"
             min={30}
             max={3650}
-            disabled={loading}
+            disabled={loading || deferred.has('pointsExpiryDays')}
             value={draft.pointsExpiryDays}
             onChange={(e) =>
               setDraft((prev) => ({ ...prev, pointsExpiryDays: Math.max(30, Number(e.target.value) || 30) }))
             }
-            className={`${SALON_GOV_INPUT_CLASS} tabular-nums`}
+            className={`${SALON_GOV_INPUT_CLASS} tabular-nums disabled:opacity-55`}
           />
         </div>
         <div>
@@ -265,8 +273,9 @@ export const SalonLoyaltyAntiLeakPanel: React.FC<SalonPolicyPanelProps> = ({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           <div className={SALON_GOV_SWITCH_ROW_CLASS}>
             <div className="min-w-0">
-              <div className="text-xs font-semibold text-slate-900 dark:text-white">
-                Mask Client Phones for Non-Admins
+              <div className="text-xs font-semibold text-slate-900 dark:text-white flex items-center gap-1.5 flex-wrap">
+                <span>Mask Client Phones for Non-Admins</span>
+                {deferred.has('maskCustomerPhoneForNonAdmin') && <ComingSoonBadge />}
               </div>
               <div className="text-[11px] text-slate-500 dark:text-zinc-400">
                 Hide raw mobile digits from floor stylists until logged reveal
@@ -274,7 +283,7 @@ export const SalonLoyaltyAntiLeakPanel: React.FC<SalonPolicyPanelProps> = ({
             </div>
             <TahoeSwitch
               checked={draft.maskCustomerPhoneForNonAdmin}
-              disabled={loading}
+              disabled={loading || deferred.has('maskCustomerPhoneForNonAdmin')}
               onChange={(val) => setDraft((prev) => ({ ...prev, maskCustomerPhoneForNonAdmin: val }))}
               label="Toggle non-admin client phone masking"
             />
@@ -346,10 +355,15 @@ export const SalonLoyaltyAntiLeakPanel: React.FC<SalonPolicyPanelProps> = ({
 
 export const SalonInventorySupplyPanel: React.FC<SalonPolicyPanelProps> = ({
   policy,
+  unimplementedKeys,
   loading = false,
   saving = false,
   onSavePolicyPatch,
 }) => {
+  const deferred = useMemo(
+    () => new Set<string>(unimplementedKeys ?? DEFAULT_UNIMPLEMENTED_SALON_POLICY_KEYS),
+    [unimplementedKeys]
+  );
   const baseDraft = useMemo(
     () => ({
       valuationMethod: policy.valuationMethod,
@@ -447,12 +461,13 @@ export const SalonInventorySupplyPanel: React.FC<SalonPolicyPanelProps> = ({
         </div>
 
         <div>
-          <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
-            Auto-Deduct Backbar Recipes On
+          <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 flex items-center gap-1.5 flex-wrap mb-1">
+            <span>Auto-Deduct Backbar Recipes On</span>
+            {deferred.has('backbarAutoDeductOn') && <ComingSoonBadge />}
           </label>
           <SalonSelect
             aria-label="Auto-Deduct Backbar Recipes On"
-            disabled={loading}
+            disabled={loading || deferred.has('backbarAutoDeductOn')}
             value={draft.backbarAutoDeductOn}
             onValueChange={(val) =>
               setDraft((prev) => ({
@@ -460,7 +475,7 @@ export const SalonInventorySupplyPanel: React.FC<SalonPolicyPanelProps> = ({
                 backbarAutoDeductOn: val as SalonPolicy['backbarAutoDeductOn'],
               }))
             }
-            className={SALON_GOV_INPUT_CLASS}
+            className={`${SALON_GOV_INPUT_CLASS} disabled:opacity-55`}
           >
             <option value="complete_appointment">Appointment Completed</option>
             <option value="invoice_settled">POS Invoice Settled</option>
@@ -470,8 +485,9 @@ export const SalonInventorySupplyPanel: React.FC<SalonPolicyPanelProps> = ({
 
       <div className={SALON_GOV_SWITCH_ROW_CLASS}>
         <div className="min-w-0">
-          <div className="text-xs font-semibold text-slate-900 dark:text-white">
-            Auto-Draft Purchase Order on Low Stock
+          <div className="text-xs font-semibold text-slate-900 dark:text-white flex items-center gap-1.5 flex-wrap">
+            <span>Auto-Draft Purchase Order on Low Stock</span>
+            {deferred.has('autoDraftPoOnLowStock') && <ComingSoonBadge />}
           </div>
           <div className="text-[11px] text-slate-500 dark:text-zinc-400">
             Generate draft vendor PO items automatically whenever SKU dips below reorder level
@@ -479,7 +495,7 @@ export const SalonInventorySupplyPanel: React.FC<SalonPolicyPanelProps> = ({
         </div>
         <TahoeSwitch
           checked={draft.autoDraftPoOnLowStock}
-          disabled={loading}
+          disabled={loading || deferred.has('autoDraftPoOnLowStock')}
           onChange={(val) => setDraft((prev) => ({ ...prev, autoDraftPoOnLowStock: val }))}
           label="Toggle auto-draft purchase orders"
         />

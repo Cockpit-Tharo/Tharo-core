@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Eye, EyeOff, Loader2, Lock, Mail, ArrowRight, User } from 'lucide-react';
+import { Eye, EyeOff, Loader2, Lock, Mail, ArrowRight, User, KeyRound } from 'lucide-react';
 import { storeAuthSession, tryRefreshAccessToken } from '@/lib/api';
 
 export default function LoginPage() {
@@ -11,6 +11,8 @@ export default function LoginPage() {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [requiresTotp, setRequiresTotp] = useState(false);
+  const [totpCode, setTotpCode] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -52,6 +54,11 @@ export default function LoginPage() {
       setErrorMessage('Please enter your full name (minimum 2 characters).');
       return;
     }
+    const cleanTotp = totpCode.replace(/\D/g, '').slice(0, 6);
+    if (mode === 'login' && requiresTotp && cleanTotp.length !== 6) {
+      setErrorMessage('Please enter the 6-digit authenticator code.');
+      return;
+    }
 
     setErrorMessage('');
     setIsSubmitting(true);
@@ -61,7 +68,11 @@ export default function LoginPage() {
       const payload =
         mode === 'register'
           ? { name: name.trim(), email: email.trim(), password }
-          : { email: email.trim(), password };
+          : {
+              email: email.trim(),
+              password,
+              ...(requiresTotp && cleanTotp ? { totpCode: cleanTotp } : {}),
+            };
 
       const res = await fetch(endpoint, {
         method: 'POST',
@@ -71,6 +82,17 @@ export default function LoginPage() {
       });
 
       const data = await res.json().catch(() => ({}));
+      if (
+        mode === 'login' &&
+        res.status === 401 &&
+        (data?.requires2FA || data?.code === 'TOTP_REQUIRED')
+      ) {
+        setRequiresTotp(true);
+        setTotpCode('');
+        setErrorMessage('');
+        return;
+      }
+
       if (!res.ok || !data?.accessToken) {
         const errMsg =
           typeof data?.error === 'string' && data.error.trim()
@@ -130,6 +152,8 @@ export default function LoginPage() {
             type="button"
             onClick={() => {
               setMode('register');
+              setRequiresTotp(false);
+              setTotpCode('');
               setErrorMessage('');
             }}
             className={`h-8 rounded-lg text-[12px] font-semibold transition cursor-pointer ${
@@ -195,6 +219,7 @@ export default function LoginPage() {
                   type="email"
                   autoComplete="email"
                   required
+                  readOnly={requiresTotp && mode === 'login'}
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="name@company.com"
@@ -217,6 +242,7 @@ export default function LoginPage() {
                   type={showPassword ? 'text' : 'password'}
                   autoComplete="current-password"
                   required
+                  readOnly={requiresTotp && mode === 'login'}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Enter password"
@@ -233,9 +259,54 @@ export default function LoginPage() {
               </div>
             </div>
 
+            {mode === 'login' && requiresTotp && (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="login-totp"
+                    className="block text-[12px] font-medium text-[#374151] dark:text-[#d1d5db]"
+                  >
+                    Authenticator code (6 digits)
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRequiresTotp(false);
+                      setTotpCode('');
+                      setErrorMessage('');
+                    }}
+                    className="text-[12px] font-medium text-[#5c6670] hover:text-[#111827] dark:text-[#9ca3af] dark:hover:text-white transition-colors cursor-pointer"
+                  >
+                    Back / Change account
+                  </button>
+                </div>
+                <div className="relative flex items-center">
+                  <KeyRound className="pointer-events-none absolute left-3 h-4 w-4 text-[#6b7280] dark:text-[#9ca3af]" />
+                  <input
+                    id="login-totp"
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    maxLength={6}
+                    autoFocus
+                    required
+                    value={totpCode}
+                    onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    placeholder="000000"
+                    className="h-10 w-full rounded-xl border border-black/[0.1] dark:border-white/[0.12] bg-white/85 dark:bg-black/30 pl-9 pr-3 text-[14px] font-mono tracking-[0.2em] tabular-nums text-[#111827] dark:text-white placeholder:text-[#9ca3af] focus:outline-none focus:border-black/35 dark:focus:border-white/35 transition-colors"
+                  />
+                </div>
+              </div>
+            )}
+
             <button
               type="submit"
-              disabled={isSubmitting || !email.trim() || !password}
+              disabled={
+                isSubmitting ||
+                !email.trim() ||
+                !password ||
+                (mode === 'login' && requiresTotp && totpCode.replace(/\D/g, '').length !== 6)
+              }
               className="mt-2 h-10 w-full rounded-xl bg-[#111827] hover:bg-[#1f2937] dark:bg-white dark:hover:bg-[#e5e7eb] text-white dark:text-[#111827] text-[14px] font-semibold inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-45 cursor-pointer"
             >
               {isSubmitting ? (

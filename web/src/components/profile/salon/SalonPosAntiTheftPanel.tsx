@@ -6,6 +6,8 @@ import { SalonPolicy } from '@/types/salon';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { TahoeSwitch } from '@/components/shared/TahoeSwitch';
 import {
+  ComingSoonBadge,
+  DEFAULT_UNIMPLEMENTED_SALON_POLICY_KEYS,
   SALON_GOV_CARD_CLASS,
   SALON_GOV_INPUT_CLASS,
   SALON_GOV_SWITCH_ROW_CLASS,
@@ -17,10 +19,15 @@ import {
 
 export const SalonPosAntiTheftPanel: React.FC<SalonPolicyPanelProps> = ({
   policy,
+  unimplementedKeys,
   loading = false,
   saving = false,
   onSavePolicyPatch,
 }) => {
+  const deferred = useMemo(
+    () => new Set<string>(unimplementedKeys ?? DEFAULT_UNIMPLEMENTED_SALON_POLICY_KEYS),
+    [unimplementedKeys]
+  );
   const baseDraft = useMemo(
     () => ({
       defaultGstSlab: policy.defaultGstSlab,
@@ -156,12 +163,13 @@ export const SalonPosAntiTheftPanel: React.FC<SalonPolicyPanelProps> = ({
         </div>
 
         <div>
-          <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
-            Tip Pooling Mode
+          <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 flex items-center gap-1.5 flex-wrap mb-1">
+            <span>Tip Pooling Mode</span>
+            {deferred.has('tipPoolingMode') && <ComingSoonBadge />}
           </label>
           <SalonSelect
             aria-label="Tip Pooling Mode"
-            disabled={loading}
+            disabled={loading || deferred.has('tipPoolingMode')}
             value={draft.tipPoolingMode}
             onValueChange={(val) =>
               setDraft((prev) => ({
@@ -169,7 +177,7 @@ export const SalonPosAntiTheftPanel: React.FC<SalonPolicyPanelProps> = ({
                 tipPoolingMode: val as SalonPolicy['tipPoolingMode'],
               }))
             }
-            className={SALON_GOV_INPUT_CLASS}
+            className={`${SALON_GOV_INPUT_CLASS} disabled:opacity-55`}
           >
             <option value="direct">Direct to Stylist</option>
             <option value="pooled">Branch Tip Pool</option>
@@ -178,12 +186,13 @@ export const SalonPosAntiTheftPanel: React.FC<SalonPolicyPanelProps> = ({
         </div>
 
         <div>
-          <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
-            Tip Preset Chips (%)
+          <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 flex items-center gap-1.5 flex-wrap mb-1">
+            <span>Tip Preset Chips (%)</span>
+            {deferred.has('tipPresets') && <ComingSoonBadge />}
           </label>
           <input
             type="text"
-            disabled={loading || !draft.tipPromptEnabled}
+            disabled={loading || deferred.has('tipPresets') || !draft.tipPromptEnabled}
             value={draft.tipPresetsText}
             onChange={(e) => setDraft((prev) => ({ ...prev, tipPresetsText: e.target.value }))}
             placeholder="5, 10, 15"
@@ -243,8 +252,9 @@ export const SalonPosAntiTheftPanel: React.FC<SalonPolicyPanelProps> = ({
 
         <div className={SALON_GOV_SWITCH_ROW_CLASS}>
           <div className="min-w-0">
-            <div className="text-xs font-semibold text-slate-900 dark:text-white">
-              Show Tip Prompt at Checkout
+            <div className="text-xs font-semibold text-slate-900 dark:text-white flex items-center gap-1.5 flex-wrap">
+              <span>Show Tip Prompt at Checkout</span>
+              {deferred.has('tipPromptEnabled') && <ComingSoonBadge />}
             </div>
             <div className="text-[11px] text-slate-500 dark:text-zinc-400">
               Offer quick tip presets on POS counter and self-pay screens
@@ -252,7 +262,7 @@ export const SalonPosAntiTheftPanel: React.FC<SalonPolicyPanelProps> = ({
           </div>
           <TahoeSwitch
             checked={draft.tipPromptEnabled}
-            disabled={loading}
+            disabled={loading || deferred.has('tipPromptEnabled')}
             onChange={(val) => setDraft((prev) => ({ ...prev, tipPromptEnabled: val }))}
             label="Toggle checkout tip prompt"
           />

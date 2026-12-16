@@ -778,37 +778,69 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
       .map((t) => t.trim().replace(/^#/, ''))
       .filter(Boolean);
 
-    const payload = {
+    const trimmedOptional: Record<
+      'email' | 'dateOfBirth' | 'anniversaryDate' | 'referralSource' | 'preferredStylist' | 'colorFormulaNotes' | 'patchTestAlert' | 'generalNotes',
+      string
+    > = {
+      email: formData.email.trim(),
+      dateOfBirth: cleanDob,
+      anniversaryDate: cleanAnniversary,
+      referralSource: formData.referralSource.trim(),
+      preferredStylist: formData.preferredStylist.trim(),
+      colorFormulaNotes: formData.colorFormulaNotes.trim(),
+      patchTestAlert: formData.patchTestAlert.trim(),
+      generalNotes: formData.generalNotes.trim(),
+    };
+
+    const clearFields = editingClient
+      ? (Object.keys(trimmedOptional) as Array<keyof typeof trimmedOptional>).filter(
+          (field) => Boolean(String(editingClient[field] || '').trim()) && trimmedOptional[field] === ''
+        )
+      : [];
+
+    const payload: Partial<SalonClient> = {
       name: cleanName,
       phone: cleanPhone,
-      email: formData.email.trim() || undefined,
+      email: trimmedOptional.email || undefined,
       gender: formData.gender,
-      ...(cleanDob ? { dateOfBirth: cleanDob } : {}),
-      ...(cleanAnniversary ? { anniversaryDate: cleanAnniversary } : {}),
-      ...(formData.referralSource.trim() ? { referralSource: formData.referralSource.trim() } : {}),
+      ...(trimmedOptional.dateOfBirth ? { dateOfBirth: trimmedOptional.dateOfBirth } : {}),
+      ...(trimmedOptional.anniversaryDate ? { anniversaryDate: trimmedOptional.anniversaryDate } : {}),
+      ...(trimmedOptional.referralSource ? { referralSource: trimmedOptional.referralSource } : {}),
       segment: formData.segment,
       membershipTier: formData.membershipTier,
-      preferredStylist: formData.preferredStylist.trim() || undefined,
-      colorFormulaNotes: formData.colorFormulaNotes.trim() || undefined,
-      patchTestAlert: formData.patchTestAlert.trim() || undefined,
-      generalNotes: formData.generalNotes.trim() || undefined,
+      preferredStylist: trimmedOptional.preferredStylist || undefined,
+      colorFormulaNotes: trimmedOptional.colorFormulaNotes || undefined,
+      patchTestAlert: trimmedOptional.patchTestAlert || undefined,
+      generalNotes: trimmedOptional.generalNotes || undefined,
       tags: parsedTags,
     };
 
     try {
       if (editingClient) {
+        const updateBody: Record<string, unknown> = {
+          ...payload,
+          ...(clearFields.length > 0 ? { clearFields } : {}),
+        };
+        for (const field of clearFields) {
+          updateBody[field] = null;
+        }
         const res = await apiClient<{ client?: SalonClient }>(
           `/api/salon/clients/${editingClient._id}`,
           {
             method: 'PUT',
-            body: JSON.stringify(payload),
+            body: JSON.stringify(updateBody),
           }
         );
+        const optimisticCleared: Partial<SalonClient> = {};
+        for (const field of clearFields) {
+          optimisticCleared[field] = undefined;
+        }
         const merged: SalonClient = res?.client
-          ? { ...editingClient, ...payload, ...res.client }
+          ? { ...editingClient, ...payload, ...optimisticCleared, ...res.client }
           : {
               ...editingClient,
               ...payload,
+              ...optimisticCleared,
               updatedAt: new Date().toISOString(),
             };
         setClients((prev) => prev.map((c) => (c._id === editingClient._id ? merged : c)));

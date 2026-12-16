@@ -32,6 +32,9 @@ export const TotpTwoFactorPanel: React.FC<TotpTwoFactorPanelProps> = ({
   const [showDisablePrompt, setShowDisablePrompt] = useState(false);
   const [disableCode, setDisableCode] = useState('');
   const [disablePassword, setDisablePassword] = useState('');
+  const [showRotatePrompt, setShowRotatePrompt] = useState(false);
+  const [rotateCode, setRotateCode] = useState('');
+  const [rotatePassword, setRotatePassword] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const { showToast, toastElement } = usePanelToast();
@@ -45,7 +48,17 @@ export const TotpTwoFactorPanel: React.FC<TotpTwoFactorPanelProps> = ({
     }
   }, [otpauthUrl]);
 
-  const handleStartEnroll = async () => {
+  const handleStartEnroll = async (reauth?: {
+    currentPassword?: string;
+    currentTotpCode?: string;
+  }) => {
+    const cleanCode = (reauth?.currentTotpCode || '').replace(/\D/g, '').slice(0, 6);
+    const cleanPassword = (reauth?.currentPassword || '').trim();
+    if (enabled && !cleanCode && !cleanPassword) {
+      setErrorMsg('Enter your account password or current 6-digit TOTP code before rotating 2FA.');
+      return;
+    }
+
     setEnrolling(true);
     setErrorMsg(null);
     try {
@@ -56,7 +69,11 @@ export const TotpTwoFactorPanel: React.FC<TotpTwoFactorPanelProps> = ({
         twoFactorEnabled?: boolean;
       }>('/api/auth/2fa/enroll', {
         method: 'POST',
-        body: JSON.stringify({ issuer: 'Tharo OS' }),
+        body: JSON.stringify({
+          issuer: 'Tharo OS',
+          ...(cleanPassword ? { currentPassword: reauth?.currentPassword } : {}),
+          ...(cleanCode ? { currentTotpCode: cleanCode } : {}),
+        }),
       });
       if (!res?.otpauthUrl || !res?.secretBase32) {
         throw new Error('Server did not return a TOTP provisioning secret.');
@@ -64,6 +81,9 @@ export const TotpTwoFactorPanel: React.FC<TotpTwoFactorPanelProps> = ({
       setSecretBase32(res.secretBase32);
       setOtpauthUrl(res.otpauthUrl);
       setOtpInput('');
+      setShowRotatePrompt(false);
+      setRotateCode('');
+      setRotatePassword('');
       showToast('Scan QR code with your authenticator app', 'info');
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Could not start 2FA enrollment.';
@@ -207,7 +227,7 @@ export const TotpTwoFactorPanel: React.FC<TotpTwoFactorPanelProps> = ({
         </div>
       )}
 
-      {!enabled && otpauthUrl && (
+      {otpauthUrl && (
         <form
           onSubmit={handleVerifyEnroll}
           className="p-4 rounded-xl bg-slate-50/90 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/[0.08] space-y-4"
@@ -302,27 +322,106 @@ export const TotpTwoFactorPanel: React.FC<TotpTwoFactorPanelProps> = ({
         </form>
       )}
 
-      {/* Enrolled -> Disable flow */}
+      {/* Enrolled -> Rotate or Disable flow */}
       {enabled && (
         <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl bg-slate-50/90 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/[0.08]">
             <div className="text-xs text-slate-600 dark:text-zinc-300">
               Your account requires a valid 6-digit TOTP authenticator code when signing in.
             </div>
-            {!showDisablePrompt && (
-              <button
-                type="button"
-                onClick={() => {
-                  setShowDisablePrompt(true);
-                  setErrorMsg(null);
-                }}
-                className="tahoe-touch-target min-h-[44px] sm:min-h-[34px] px-3.5 rounded-xl bg-rose-500/12 hover:bg-rose-500/20 text-rose-700 dark:text-rose-300 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
-              >
-                <ShieldOff className="w-3.5 h-3.5 shrink-0" />
-                <span>Disable 2FA</span>
-              </button>
+            {!showDisablePrompt && !showRotatePrompt && !otpauthUrl && (
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowRotatePrompt(true);
+                    setErrorMsg(null);
+                  }}
+                  className="tahoe-touch-target min-h-[44px] sm:min-h-[34px] px-3.5 rounded-xl bg-slate-900/6 hover:bg-slate-900/12 dark:bg-white/10 dark:hover:bg-white/16 text-slate-700 dark:text-zinc-200 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+                >
+                  <QrCode className="w-3.5 h-3.5 shrink-0" />
+                  <span>Rotate Secret</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowDisablePrompt(true);
+                    setErrorMsg(null);
+                  }}
+                  className="tahoe-touch-target min-h-[44px] sm:min-h-[34px] px-3.5 rounded-xl bg-rose-500/12 hover:bg-rose-500/20 text-rose-700 dark:text-rose-300 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+                >
+                  <ShieldOff className="w-3.5 h-3.5 shrink-0" />
+                  <span>Disable 2FA</span>
+                </button>
+              </div>
             )}
           </div>
+
+          {showRotatePrompt && !otpauthUrl && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void handleStartEnroll({
+                  currentPassword: rotatePassword,
+                  currentTotpCode: rotateCode,
+                });
+              }}
+              className="p-4 rounded-xl bg-slate-50/90 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/[0.08] space-y-3"
+            >
+              <div className="text-xs font-semibold text-slate-900 dark:text-white">
+                Confirm Identity to Rotate Authenticator Secret
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
+                    Current 6-Digit TOTP Code
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    value={rotateCode}
+                    onChange={(e) => setRotateCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    placeholder="000000"
+                    className={`${SALON_GOV_INPUT_CLASS} font-mono tabular-nums`}
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
+                    Or Account Password
+                  </label>
+                  <input
+                    type="password"
+                    value={rotatePassword}
+                    onChange={(e) => setRotatePassword(e.target.value)}
+                    placeholder="Account password"
+                    className={SALON_GOV_INPUT_CLASS}
+                  />
+                </div>
+              </div>
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowRotatePrompt(false);
+                    setRotateCode('');
+                    setRotatePassword('');
+                    setErrorMsg(null);
+                  }}
+                  className="tahoe-touch-target min-h-[44px] sm:min-h-[34px] px-3.5 rounded-xl bg-slate-900/6 hover:bg-slate-900/12 dark:bg-white/10 dark:hover:bg-white/16 text-xs font-semibold text-slate-700 dark:text-zinc-200 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={enrolling}
+                  className="tahoe-touch-target min-h-[44px] sm:min-h-[34px] px-4 rounded-xl bg-[#0f766e] hover:bg-[#0d655e] dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                >
+                  {enrolling ? 'Generating QR' : 'Confirm & Generate QR'}
+                </button>
+              </div>
+            </form>
+          )}
 
           {showDisablePrompt && (
             <form

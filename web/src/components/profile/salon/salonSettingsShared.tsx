@@ -35,8 +35,35 @@ export const SALON_GOV_INPUT_CLASS =
 export const SALON_GOV_SWITCH_ROW_CLASS =
   'p-3 rounded-xl bg-slate-50/90 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/[0.08] flex items-center justify-between gap-3';
 
+export const DEFAULT_UNIMPLEMENTED_SALON_POLICY_KEYS = [
+  'tipPromptEnabled',
+  'tipPresets',
+  'tipPoolingMode',
+  'autoBufferMinutes',
+  'highTicketDepositThreshold',
+  'highTicketDepositPct',
+  'cancellationForfeitHours',
+  'pointsExpiryDays',
+  'backbarAutoDeductOn',
+  'autoDraftPoOnLowStock',
+  'pipoConfirmLockHighRisk',
+  'pipoTonePreset',
+  'customBookingDomain',
+  'brandAccentHex',
+  'sharedDeskIdleLockHours',
+  'cashRegisterIpAllowlist',
+  'maskCustomerPhoneForNonAdmin',
+] as const;
+
+export const ComingSoonBadge: React.FC = () => (
+  <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-white/[0.07] border border-slate-200/80 dark:border-white/10 text-[10px] font-semibold text-slate-500 dark:text-zinc-400 leading-none shrink-0">
+    Coming Soon
+  </span>
+);
+
 export interface SalonPolicyPanelProps {
   policy: SalonPolicy;
+  unimplementedKeys?: readonly string[];
   loading?: boolean;
   saving?: boolean;
   onSavePolicyPatch: (patch: Partial<SalonPolicy>, successMsg: string) => Promise<boolean>;
