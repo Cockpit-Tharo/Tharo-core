@@ -124,6 +124,11 @@ export interface IWeddingRsvpConfig {
   songRequestEnabled?: boolean;
   wheelchairToggleEnabled?: boolean;
   cribToggleEnabled?: boolean;
+  giftPolicy?: 'none' | 'blessings_only' | 'no_boxed_gifts' | 'custom';
+  giftPolicyNote?: string;
+  requireIdProofForOutstation?: boolean;
+  allowMaybeRsvp?: boolean;
+  allowDanceOptIn?: boolean;
   mealTags?: string[];
   hotelCheckInHour?: number; // Default: 14 (2:00 PM venue local time)
   hotelCheckInMinute?: number; // Default: 0 (0 or 30)
@@ -209,6 +214,22 @@ export interface IWedding extends Document {
   themeConfirmedByHost?: boolean;
   themeConfirmedAt?: Date | null;
   hostPermissions?: IHostPermissions;
+  hostSideIsolation?: boolean;
+  tableQrToken?: string;
+  tableQrEnabled?: boolean;
+  hostIntake?: {
+    status: 'not_started' | 'submitted' | 'applied';
+    submittedAt?: Date;
+    submittedByName?: string;
+    brideParents?: string;
+    groomParents?: string;
+    sacredCrest?: string;
+    giftPolicy?: 'none' | 'blessings_only' | 'no_boxed_gifts' | 'custom';
+    giftPolicyNote?: string;
+    ritualsNote?: string;
+    dietaryNote?: string;
+    appliedAt?: Date;
+  };
   officialAlbumUrl?: string;
   officialAlbumLabel?: string;
   wabaOverride?: {
@@ -443,6 +464,29 @@ const WeddingSchema = new Schema<IWedding>(
       canApproveThemes: { type: Boolean, default: true },
       canModerateMoments: { type: Boolean, default: true },
       canManageGuestRequests: { type: Boolean, default: true },
+    },
+    hostSideIsolation: { type: Boolean, default: false },
+    tableQrToken: { type: String, trim: true },
+    tableQrEnabled: { type: Boolean, default: true },
+    hostIntake: {
+      status: {
+        type: String,
+        enum: ['not_started', 'submitted', 'applied'],
+        default: 'not_started',
+      },
+      submittedAt: { type: Date },
+      submittedByName: { type: String, trim: true },
+      brideParents: { type: String, trim: true },
+      groomParents: { type: String, trim: true },
+      sacredCrest: { type: String, trim: true },
+      giftPolicy: {
+        type: String,
+        enum: ['none', 'blessings_only', 'no_boxed_gifts', 'custom'],
+      },
+      giftPolicyNote: { type: String, trim: true },
+      ritualsNote: { type: String, trim: true },
+      dietaryNote: { type: String, trim: true },
+      appliedAt: { type: Date },
     },
     officialAlbumUrl: { type: String, trim: true },
     officialAlbumLabel: { type: String, trim: true },

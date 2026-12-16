@@ -2,17 +2,22 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  Check,
   CheckCircle2,
+  Copy,
   Crown,
   Loader2,
+  MessageCircle,
   Phone,
   ShieldCheck,
+  Sparkles,
   Trash2,
   UserCheck,
   UserPlus,
   Users,
 } from 'lucide-react';
 import { weddingApiFetch } from '@/weds/lib/apiClient';
+import { buildWeddingAbsoluteUrl, copyTextSafe } from '@/weds/lib/routing';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
 import { SalonNoticeToast } from '@/components/salon/shared/SalonConfirmPopover';
@@ -82,6 +87,10 @@ export function WeddingTeamHostsPanel({
   const [hostPhone, setHostPhone] = useState('');
   const [hostEmail, setHostEmail] = useState('');
   const [hostSide, setHostSide] = useState<'bride' | 'groom' | 'both'>('both');
+  const [hostSideIsolation, setHostSideIsolation] = useState<boolean>(
+    () => Boolean(wedding?.hostSideIsolation)
+  );
+  const [copiedHostId, setCopiedHostId] = useState<string | null>(null);
   const [revokeTarget, setRevokeTarget] = useState<{
     id: string;
     name: string;
@@ -91,11 +100,12 @@ export function WeddingTeamHostsPanel({
   useEffect(() => {
     setLeadName(String(wedding?.leadPartnerName || ''));
     setLeadPhone(String(wedding?.leadPartnerPhone || ''));
+    setHostSideIsolation(Boolean(wedding?.hostSideIsolation));
     setHostPerms({
       ...DEFAULT_HOST_PERMS,
       ...(wedding?.hostPermissions || {}),
     });
-  }, [wedding?._id, wedding?.leadPartnerName, wedding?.leadPartnerPhone, wedding?.hostPermissions]);
+  }, [wedding?._id, wedding?.leadPartnerName, wedding?.leadPartnerPhone, wedding?.hostPermissions, wedding?.hostSideIsolation]);
 
   const loadTeamAndHosts = useCallback(async () => {
     if (!weddingId) return;
@@ -211,6 +221,50 @@ export function WeddingTeamHostsPanel({
       setBusyKey(null);
     }
   };
+
+  const handleToggleSideIsolation = async (nextVal: boolean) => {
+    setHostSideIsolation(nextVal);
+    if (!weddingId) return;
+    setBusyKey('side-iso');
+    try {
+      await weddingApiFetch(`/planner/weddings/${encodeURIComponent(weddingId)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ hostSideIsolation: nextVal }),
+      });
+      notify(
+        nextVal
+          ? 'Side Isolation enabled: Bride & Groom parents now see only their side + Both.'
+          : 'Shared Full View enabled: All hosts see the complete celebration.'
+      );
+      await onRefresh();
+    } catch (err: any) {
+      setHostSideIsolation(!nextVal);
+      notify(err?.message || 'Failed to update Host side visibility', 'error');
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleApplyHostIntake = async () => {
+    if (!weddingId) return;
+    setBusyKey('apply-intake');
+    try {
+      await weddingApiFetch(`/planner/weddings/${encodeURIComponent(weddingId)}/host-intake/apply`, {
+        method: 'POST',
+        body: JSON.stringify({}),
+      });
+      notify('Applied Family Kickoff Intake details to Wedding Setup.');
+      await onRefresh();
+    } catch (err: any) {
+      notify(err?.message || 'Unable to apply Host Kickoff Intake', 'error');
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const hostPortalUrl = wedding?.subdomainSlug
+    ? buildWeddingAbsoluteUrl(String(wedding.subdomainSlug), 'host')
+    : '';
 
   const handleToggleHostPerm = async (key: keyof HostPermissionSet, nextVal: boolean) => {
     const updated = { ...hostPerms, [key]: nextVal };
@@ -531,7 +585,37 @@ export function WeddingTeamHostsPanel({
             </div>
           </div>
 
+          {wedding?.hostIntake?.status === 'submitted' && (
+            <div className="rounded-xl bg-teal-50/90 dark:bg-teal-950/35 border border-teal-200/80 dark:border-teal-500/30 p-3 flex flex-wrap items-center justify-between gap-2.5">
+              <div className="min-w-0 space-y-0.5">
+                <div className="text-xs font-semibold text-teal-950 dark:text-teal-200 inline-flex items-center gap-1.5">
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>Family Kickoff Intake Submitted</span>
+                </div>
+                <p className="text-[11px] text-teal-800 dark:text-teal-300">
+                  {wedding.hostIntake.submittedByName || 'Family Host'} shared parent spellings, crest, or gift notes.
+                </p>
+              </div>
+              <button
+                type="button"
+                data-wedding-mutating="true"
+                disabled={busyKey === 'apply-intake'}
+                onClick={() => void handleApplyHostIntake()}
+                className="h-7.5 px-3 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-[11px] font-semibold cursor-pointer shrink-0 disabled:opacity-50"
+              >
+                {busyKey === 'apply-intake' ? 'Applying...' : 'Apply to Setup'}
+              </button>
+            </div>
+          )}
+
           <div className="space-y-2">
+            <WeddingTahoeToggle
+              compact
+              checked={hostSideIsolation}
+              onChange={(v) => void handleToggleSideIsolation(v)}
+              label="Isolate Bride & Groom Side Visibility"
+              description="Off by default (Shared Full View). Turn on so Bride parents see Bride+Both lists/rooms and Groom parents see Groom+Both."
+            />
             <WeddingTahoeToggle
               compact
               checked={hostPerms.canApproveThemes}
@@ -596,22 +680,57 @@ export function WeddingTeamHostsPanel({
                         {[h.phoneE164, h.email].filter(Boolean).join(' · ')}
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      data-wedding-mutating="true"
-                      onClick={(e) =>
-                        setRevokeTarget({
-                          id: String(h._id),
-                          name: String(h.name || 'Host'),
-                          anchorEl: e.currentTarget,
-                        })
-                      }
-                      aria-label={`Revoke ${h.name}`}
-                      data-tahoe-tooltip="Revoke Host Access"
-                      className="w-7 h-7 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-500/15 text-slate-500 hover:text-rose-600 flex items-center justify-center cursor-pointer shrink-0"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                    <div className="flex items-center gap-1 shrink-0">
+                      {hostPortalUrl && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await copyTextSafe(hostPortalUrl);
+                              setCopiedHostId(String(h._id));
+                              setTimeout(() => setCopiedHostId((p) => (p === String(h._id) ? null : p)), 1800);
+                            }}
+                            aria-label={`Copy Host Lounge link for ${h.name}`}
+                            data-tahoe-tooltip="Copy Host Link"
+                            className="w-7 h-7 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 text-slate-500 hover:text-teal-700 dark:hover:text-teal-300 flex items-center justify-center cursor-pointer"
+                          >
+                            {copiedHostId === String(h._id) ? (
+                              <Check className="w-3.5 h-3.5 text-emerald-600" />
+                            ) : (
+                              <Copy className="w-3.5 h-3.5" />
+                            )}
+                          </button>
+                          <a
+                            href={`https://wa.me/${String(h.phoneE164 || '').replace(/\D/g, '')}?text=${encodeURIComponent(
+                              `Namaste ${h.name} ji! Here is your Family Host Lounge link for ${wedding?.title || 'the wedding'}: ${hostPortalUrl}`
+                            )}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            aria-label={`WhatsApp Host link to ${h.name}`}
+                            data-tahoe-tooltip="Send on WhatsApp"
+                            className="w-7 h-7 rounded-lg hover:bg-emerald-50 dark:hover:bg-emerald-500/15 text-emerald-600 flex items-center justify-center"
+                          >
+                            <MessageCircle className="w-3.5 h-3.5" />
+                          </a>
+                        </>
+                      )}
+                      <button
+                        type="button"
+                        data-wedding-mutating="true"
+                        onClick={(e) =>
+                          setRevokeTarget({
+                            id: String(h._id),
+                            name: String(h.name || 'Host'),
+                            anchorEl: e.currentTarget,
+                          })
+                        }
+                        aria-label={`Revoke ${h.name}`}
+                        data-tahoe-tooltip="Revoke Host Access"
+                        className="w-7 h-7 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-500/15 text-slate-500 hover:text-rose-600 flex items-center justify-center cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>

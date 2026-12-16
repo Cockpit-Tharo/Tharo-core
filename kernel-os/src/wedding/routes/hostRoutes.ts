@@ -154,7 +154,20 @@ router.get('/weddings/:weddingId/dashboard', async (req: Request, res: Response)
   try {
     const wedding = await loadHostScopedWedding(req);
     await ensureSystemPresetsSeeded();
-    const [agency, catering, ceremonies, households, rooms, batches, liveFeed, themes, tonePacks, automationSummary, guestRequests, guestCamRaw, blessingDocs, games, leaderboard] = await Promise.all([
+    const viewerHostSide =
+      req.weddingUser?.role === 'host' &&
+      (req.weddingUser.hostSide === 'bride' || req.weddingUser.hostSide === 'groom')
+        ? req.weddingUser.hostSide
+        : 'both';
+    const isolateSide = Boolean(wedding.hostSideIsolation) && viewerHostSide !== 'both';
+    const householdSideQuery = isolateSide
+      ? { weddingId: wedding._id, side: { $in: [viewerHostSide, 'both'] } }
+      : { weddingId: wedding._id };
+    const guestReqSideQuery = isolateSide
+      ? { weddingId: wedding._id, side: { $in: [viewerHostSide, 'both'] } }
+      : { weddingId: wedding._id };
+
+    const [agency, catering, ceremonies, households, roomsRaw, batchesRaw, liveFeed, themes, tonePacks, automationSummary, guestRequests, guestCamRaw, blessingDocs, games, leaderboard] = await Promise.all([
       getAgencyModel().findById(wedding.agencyId).lean(),
       computeWeddingCateringSummary(String(wedding._id)),
       getCeremonyModel()
@@ -163,9 +176,9 @@ router.get('/weddings/:weddingId/dashboard', async (req: Request, res: Response)
         .sort({ sortOrder: 1 })
         .lean(),
       getHouseholdModel()
-        .find({ weddingId: wedding._id })
+        .find(householdSideQuery)
         .select(
-          'householdName salutation side vipTier guestOrigin earlyArrivalRequested lateCheckoutRequested songRequest inviteTierId inviteScope invitedSeatCap maxMembersCap accessToken primaryPhoneE164 rsvpStatus declineBlessingNote declineNoteHidden elderlyFlag roomIds familyInviteCode members.fullName members.ageGroup members.joinSource members.dietaryTags members.ceremonyRsvps members.travelLegs'
+          'householdName salutation side vipTier guestOrigin needsRoom needsPickup inviteWave whatsappOptOut sangeetPerformanceOptIn earlyArrivalRequested lateCheckoutRequested songRequest inviteTierId inviteScope invitedSeatCap maxMembersCap accessToken primaryPhoneE164 rsvpStatus declineBlessingNote declineNoteHidden elderlyFlag roomIds familyInviteCode members.fullName members.ageGroup members.joinSource members.dietaryTags members.ceremonyRsvps members.travelLegs'
         )
         .lean(),
       getRoomModel()
@@ -174,7 +187,7 @@ router.get('/weddings/:weddingId/dashboard', async (req: Request, res: Response)
         .lean(),
       getTravelBatchModel()
         .find({ weddingId: wedding._id })
-        .select('batchLabel vehicleLabel driverName status windowStart memberStops.memberName memberStops.householdName')
+        .select('batchLabel vehicleLabel driverName status windowStart memberStops.householdId memberStops.memberName memberStops.householdName')
         .sort({ windowStart: 1 })
         .lean(),
       getActivityLogModel()
@@ -188,7 +201,7 @@ router.get('/weddings/:weddingId/dashboard', async (req: Request, res: Response)
         .lean(),
       getWeddingReminderSummary(String(wedding._id)),
       getHostGuestRequestModel()
-        .find({ weddingId: wedding._id })
+        .find(guestReqSideQuery)
         .sort({ createdAt: -1 })
         .limit(100)
         .lean(),
@@ -208,6 +221,19 @@ router.get('/weddings/:weddingId/dashboard', async (req: Request, res: Response)
         .lean(),
       getUnifiedGamesAndActivityLeaderboard(String(wedding._id)),
     ]);
+
+    const visibleHouseholdIdSet = new Set(households.map((h: any) => String(h._id)));
+    const rooms = isolateSide
+      ? roomsRaw.filter((r: any) => {
+          if (r.assignedHouseholdId) return visibleHouseholdIdSet.has(String(r.assignedHouseholdId));
+          return !r.preferredSide || r.preferredSide === 'any' || r.preferredSide === viewerHostSide;
+        })
+      : roomsRaw;
+    const batches = isolateSide
+      ? batchesRaw.filter((b: any) =>
+          (b.memberStops || []).some((s: any) => !s.householdId || visibleHouseholdIdSet.has(String(s.householdId)))
+        )
+      : batchesRaw;
 
     const storage = getStorageAdapter();
     const guestCamPhotos = await Promise.all(
@@ -291,6 +317,9 @@ router.get('/weddings/:weddingId/dashboard', async (req: Request, res: Response)
         themePresetKey: wedding.themePresetKey,
         themeConfirmedByHost: Boolean(wedding.themeConfirmedByHost),
         themeConfirmedAt: wedding.themeConfirmedAt || null,
+        hostSideIsolation: Boolean(wedding.hostSideIsolation),
+        hostIntake: wedding.hostIntake || { status: 'not_started' },
+        viewerHostSide,
         baseThemeTokens: wedding.baseThemeTokens,
         customCrestUrl: wedding.customCrestUrl || '',
         customCoverBannerUrl: wedding.customCoverBannerUrl || '',
@@ -1029,6 +1058,57 @@ router.get('/weddings/:weddingId/events/stream', async (req: Request, res: Respo
     });
   } catch (err: any) {
     return res.status(err.status || 403).json({ error: err.message });
+  }
+});
+
+/**
+ * Host Kickoff Checklist Submission (`POST /weddings/:weddingId/intake`):
+ * Lets invited parents submit couple/parent spellings, sacred crest, gift policy & rituals notes
+ * right inside Host Lounge for 1-tap Planner apply into Wedding Setup.
+ */
+router.post('/weddings/:weddingId/intake', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadHostScopedWedding(req);
+    const giftPolicy = ['none', 'blessings_only', 'no_boxed_gifts', 'custom'].includes(req.body?.giftPolicy)
+      ? req.body.giftPolicy
+      : undefined;
+    wedding.hostIntake = {
+      status: 'submitted',
+      submittedAt: new Date(),
+      submittedByName: req.weddingUser?.name || 'Family Host',
+      brideParents: req.body?.brideParents ? String(req.body.brideParents).trim().slice(0, 140) : undefined,
+      groomParents: req.body?.groomParents ? String(req.body.groomParents).trim().slice(0, 140) : undefined,
+      sacredCrest: req.body?.sacredCrest ? String(req.body.sacredCrest).trim().slice(0, 140) : undefined,
+      giftPolicy,
+      giftPolicyNote: req.body?.giftPolicyNote ? String(req.body.giftPolicyNote).trim().slice(0, 220) : undefined,
+      ritualsNote: req.body?.ritualsNote ? String(req.body.ritualsNote).trim().slice(0, 500) : undefined,
+      dietaryNote: req.body?.dietaryNote ? String(req.body.dietaryNote).trim().slice(0, 300) : undefined,
+    };
+    wedding.markModified('hostIntake');
+    await wedding.save();
+
+    await emitWeddingDomainEvent({
+      agencyId: String(wedding.agencyId),
+      weddingId: String(wedding._id),
+      eventName: 'host.intake_submitted',
+      audience: 'planner',
+      data: {
+        submittedByName: wedding.hostIntake.submittedByName,
+      },
+      activity: {
+        actorRole: 'host',
+        actorId: req.weddingUser?.userId,
+        actorName: req.weddingUser?.name || 'Family Host',
+        summary: `${req.weddingUser?.name || 'Family Host'} submitted Wedding Kickoff Intake details`,
+        entityType: 'wedding',
+        entityId: String(wedding._id),
+        hostVisible: true,
+      },
+    });
+
+    return res.json({ hostIntake: wedding.hostIntake });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
   }
 });
 

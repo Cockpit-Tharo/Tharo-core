@@ -1532,7 +1532,7 @@ function HomeContent() {
               <WeddingPlannerHubView
                 tenant={tenant}
                 isDarkMode={isDarkMode}
-                controlledSubTab="households"
+                controlledSubTab="contacts"
                 controlledWeddingSlug={activeWeddingSlug}
                 onWeddingSlugChange={handleSelectWeddingSlug}
                 onSubTabChange={handleNavigateWeddingSubTab}

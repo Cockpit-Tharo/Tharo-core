@@ -36,6 +36,7 @@ export interface WeddingUserJwtPayload {
   agencyId: string;
   role: 'planner' | 'host';
   agencyRole?: 'super_admin' | 'admin';
+  hostSide?: 'bride' | 'groom' | 'both';
   allowedWeddingIds: string[];
   weddingPermissions?: Array<{
     weddingId: string;
@@ -50,6 +51,7 @@ export function normalizeWeddingUserPayload(user: {
   agencyId: any;
   role: 'planner' | 'host';
   agencyRole?: string;
+  hostSide?: string;
   allowedWeddingIds?: any[];
   weddingPermissions?: Array<{ weddingId: any; access?: string; weddingRole?: string }>;
   name: string;
@@ -84,6 +86,13 @@ export function normalizeWeddingUserPayload(user: {
             (!user.agencyRole && (allowedIds.length > 0 || perms.length > 0))
               ? 'admin'
               : 'super_admin',
+        }
+      : {}),
+    ...(user.role === 'host'
+      ? {
+          hostSide: (
+            user.hostSide === 'bride' || user.hostSide === 'groom' ? user.hostSide : 'both'
+          ) as 'bride' | 'groom' | 'both',
         }
       : {}),
     allowedWeddingIds: allowedIds,

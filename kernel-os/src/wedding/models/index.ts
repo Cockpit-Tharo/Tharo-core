@@ -21,3 +21,4 @@ export { default as getWebhookSubscriptionModel } from './WebhookSubscription';
 export { default as getWeddingTemplateModel } from './WeddingTemplate';
 export { default as getHostGuestRequestModel } from './HostGuestRequest';
 export { default as getWeddingBlessingModel } from './WeddingBlessing';
+export { default as getWeddingContactModel } from './WeddingContact';

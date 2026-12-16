@@ -24,13 +24,15 @@ export type HouseholdSide = 'bride' | 'groom' | 'both' | 'vip';
 export type VipTier = 'standard' | 'vip' | 'vvip';
 export type HouseholdInviteScope = 'individual' | 'couple' | 'sahparivar' | 'named_only';
 export type GuestOriginTier = 'local' | 'outstation' | 'nri';
-export type HouseholdRsvpStatus = 'pending' | 'confirmed' | 'declined' | 'partial';
+export type HouseholdRsvpStatus = 'pending' | 'confirmed' | 'maybe' | 'declined' | 'partial';
+export type NeedsRoomChoice = 'unknown' | 'yes' | 'own_stay' | 'not_needed';
+export type NeedsPickupChoice = 'unknown' | 'yes' | 'self_arranged' | 'not_needed';
 export type RsvpSource = 'portal' | 'whatsapp_audio' | 'whatsapp_text' | 'manual';
 export type IdDocumentType = 'aadhaar_masked' | 'passport' | 'driving_license' | 'voter_id' | 'other';
 
 export interface IMemberCeremonyRsvp {
   ceremonyId: Types.ObjectId;
-  status: 'pending' | 'attending' | 'declined';
+  status: 'pending' | 'attending' | 'maybe' | 'declined';
 }
 
 export interface ITravelLeg {
@@ -89,6 +91,14 @@ export interface IHousehold extends Document {
   side: HouseholdSide;
   vipTier: VipTier;
   guestOrigin?: GuestOriginTier;
+  needsRoom?: NeedsRoomChoice;
+  needsPickup?: NeedsPickupChoice;
+  inviteWave?: string;
+  inviteOpenedAt?: Date;
+  inviteLinkClicks?: number;
+  whatsappOptOut?: boolean;
+  sangeetPerformanceOptIn?: boolean;
+  sangeetPerformanceNote?: string;
   songRequest?: string;
   earlyArrivalRequested?: boolean;
   lateCheckoutRequested?: boolean;
@@ -129,6 +139,7 @@ const TravelLegSchema = new Schema<ITravelLeg>(
     mode: { type: String, enum: ['flight', 'train', 'road'], default: 'flight' },
     carrierCode: { type: String, trim: true },
     arrivalTime: { type: Date },
+    departureTime: { type: Date },
     originCity: { type: String, trim: true },
     terminalOrStation: { type: String, trim: true },
     ticketStorageKey: { type: String },
@@ -157,7 +168,7 @@ const HouseholdMemberSchema = new Schema<IHouseholdMember>(
       {
         _id: false,
         ceremonyId: { type: Schema.Types.ObjectId, required: true },
-        status: { type: String, enum: ['pending', 'attending', 'declined'], default: 'pending' },
+        status: { type: String, enum: ['pending', 'attending', 'maybe', 'declined'], default: 'pending' },
       },
     ],
     dietaryTags: { type: [String], default: [] },
@@ -215,6 +226,22 @@ const HouseholdSchema = new Schema<IHousehold>(
     side: { type: String, enum: ['bride', 'groom', 'both', 'vip'], default: 'bride' },
     vipTier: { type: String, enum: ['standard', 'vip', 'vvip'], default: 'standard' },
     guestOrigin: { type: String, enum: ['local', 'outstation', 'nri'], default: 'outstation' },
+    needsRoom: {
+      type: String,
+      enum: ['unknown', 'yes', 'own_stay', 'not_needed'],
+      default: 'unknown',
+    },
+    needsPickup: {
+      type: String,
+      enum: ['unknown', 'yes', 'self_arranged', 'not_needed'],
+      default: 'unknown',
+    },
+    inviteWave: { type: String, trim: true, maxlength: 60 },
+    inviteOpenedAt: { type: Date },
+    inviteLinkClicks: { type: Number, default: 0, min: 0 },
+    whatsappOptOut: { type: Boolean, default: false, index: true },
+    sangeetPerformanceOptIn: { type: Boolean, default: false },
+    sangeetPerformanceNote: { type: String, trim: true, maxlength: 200 },
     songRequest: { type: String, trim: true, maxlength: 200 },
     earlyArrivalRequested: { type: Boolean, default: false },
     lateCheckoutRequested: { type: Boolean, default: false },
@@ -225,7 +252,7 @@ const HouseholdSchema = new Schema<IHousehold>(
     inviteSentAt: { type: Date },
     rsvpStatus: {
       type: String,
-      enum: ['pending', 'confirmed', 'declined', 'partial'],
+      enum: ['pending', 'confirmed', 'maybe', 'declined', 'partial'],
       default: 'pending',
     },
     rsvpSource: {
@@ -283,7 +310,13 @@ HouseholdSchema.index({ weddingId: 1, familyInviteCode: 1 }, { unique: true });
 HouseholdSchema.index({ weddingId: 1, momentsViewerCode: 1 }, { unique: true, sparse: true });
 HouseholdSchema.index({ accessToken: 1 });
 HouseholdSchema.index({ agencyId: 1, weddingId: 1, rsvpStatus: 1 });
-HouseholdSchema.index({ weddingId: 1, primaryPhoneE164: 1 });
+HouseholdSchema.index(
+  { weddingId: 1, primaryPhoneE164: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { primaryPhoneE164: { $type: 'string', $gt: '' } },
+  }
+);
 HouseholdSchema.index({ weddingId: 1, 'members.phoneE164': 1 });
 HouseholdSchema.index({ weddingId: 1, hasUnreviewedReply: 1, replyChannels: 1 });
 

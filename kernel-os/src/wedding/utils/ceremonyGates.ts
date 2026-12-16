@@ -4,6 +4,7 @@ import type { MessageJobAutoStage } from '../models/MessageJob';
 
 export type GateBlockReason =
   | 'FORBIDDEN_FOR_MOMENTS_VIEWER'
+  | 'WHATSAPP_OPT_OUT'
   | 'GATE1_NOT_INVITED'
   | 'GATE2_NOT_CONFIRMED'
   | 'ALREADY_RSVPED'
@@ -14,7 +15,7 @@ export type CeremonyGateMode = 'gate1_invited' | 'gate2_attending' | 'full_3_gat
 
 export interface EvaluateCeremonyGatesInput {
   role?: string;
-  household: Pick<IHousehold, 'members' | 'rsvpStatus'>;
+  household: Pick<IHousehold, 'members' | 'rsvpStatus'> & { whatsappOptOut?: boolean };
   ceremony: Pick<ICeremony, '_id' | 'startTime'> &
     Partial<Pick<ICeremony, 'endTime' | 'delayMinutes' | 'isPrivate' | 'strictStartTime'>>;
   stage: MessageJobAutoStage | 'portal_access';
@@ -59,6 +60,11 @@ export function evaluateCeremonyGates(
   // Gate 0: Virtual MOMENTS_VIEWER role never accesses ceremony schedules, alerts, or private ZIPs
   if (role === 'MOMENTS_VIEWER') {
     return { eligible: false, reason: 'FORBIDDEN_FOR_MOMENTS_VIEWER', gateStage: 'gate0' };
+  }
+
+  // Gate 0: Household WhatsApp Opt-Out / Do-Not-Disturb blocks all automated WhatsApp outbound messages
+  if (stage !== 'portal_access' && household.whatsappOptOut) {
+    return { eligible: false, reason: 'WHATSAPP_OPT_OUT', gateStage: 'gate0' };
   }
 
   if (stage === 'prep_t2h' && !prepReminderEnabled) {

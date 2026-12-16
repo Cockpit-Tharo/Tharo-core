@@ -307,29 +307,43 @@ export async function commitStagedHouseholds(input: {
       momentsViewerCode = generateMomentsViewerCode(first.householdName);
     }
 
-    await Household.create({
-      agencyId: input.agencyId,
-      weddingId: input.weddingId,
-      householdName: first.householdName,
-      salutation: first.salutation || 'Dear',
-      accessToken,
-      familyInviteCode,
-      momentsViewerCode,
-      inviteTierId: matchedTier?.tierId,
-      inviteScope: effectiveScope,
-      invitedSeatCap: effectiveSeatCap,
-      maxMembersCap: effectiveSeatCap,
-      side: first.side || 'bride',
-      guestOrigin: first.guestOrigin || 'outstation',
-      vipTier: first.vipTier || matchedTier?.vipTier || 'standard',
-      primaryPhoneE164: first.phoneE164,
-      primaryEmail: first.email,
-      preferredLocale: first.preferredLocale,
-      elderlyFlag: membersRows.some((m) => m.ageGroup === 'elder'),
-      members,
-    });
-    createdHouseholds += 1;
-    createdMembers += members.length;
+    // Atomic create with collision retry on familyInviteCode / momentsViewerCode (11000)
+    let created = false;
+    for (let attempt = 0; attempt < 6 && !created; attempt++) {
+      try {
+        await Household.create({
+          agencyId: input.agencyId,
+          weddingId: input.weddingId,
+          householdName: first.householdName,
+          salutation: first.salutation || 'Dear',
+          accessToken,
+          familyInviteCode: attempt === 0 ? familyInviteCode : generateFamilyInviteCode(first.householdName),
+          momentsViewerCode: attempt === 0 ? momentsViewerCode : generateMomentsViewerCode(first.householdName),
+          inviteTierId: matchedTier?.tierId,
+          inviteScope: effectiveScope,
+          invitedSeatCap: effectiveSeatCap,
+          maxMembersCap: effectiveSeatCap,
+          side: first.side || 'bride',
+          guestOrigin: first.guestOrigin || 'outstation',
+          needsRoom: first.guestOrigin === 'local' ? 'not_needed' : 'unknown',
+          needsPickup: first.guestOrigin === 'local' ? 'not_needed' : 'unknown',
+          vipTier: first.vipTier || matchedTier?.vipTier || 'standard',
+          primaryPhoneE164: first.phoneE164,
+          primaryEmail: first.email,
+          preferredLocale: first.preferredLocale,
+          elderlyFlag: membersRows.some((m) => m.ageGroup === 'elder'),
+          members,
+        });
+        created = true;
+        createdHouseholds += 1;
+        createdMembers += members.length;
+      } catch (err: any) {
+        if (err?.code === 11000 && !String(err?.message || '').includes('primaryPhoneE164')) {
+          continue;
+        }
+        throw err;
+      }
+    }
   }
 
   return { createdHouseholds, createdMembers };
@@ -343,17 +357,22 @@ export async function submitGuestRsvp(input: {
   agencyId: string;
   weddingId: string;
   householdId: string;
-  mode: 'attending' | 'declined';
+  mode: 'attending' | 'maybe' | 'declined';
+  expectedVersion?: number;
   declineBlessingNote?: string;
   songRequest?: string;
+  sangeetPerformanceOptIn?: boolean;
+  sangeetPerformanceNote?: string;
   guestOrigin?: 'local' | 'outstation' | 'nri';
+  needsRoom?: 'unknown' | 'yes' | 'own_stay' | 'not_needed';
+  needsPickup?: 'unknown' | 'yes' | 'self_arranged' | 'not_needed';
   earlyArrivalRequested?: boolean;
   lateCheckoutRequested?: boolean;
   source?: 'portal' | 'whatsapp_audio' | 'whatsapp_text' | 'manual';
   memberUpdates?: Array<{
     memberId: string;
     allInvitedAttending?: boolean;
-    ceremonyRsvps?: Array<{ ceremonyId: string; status: 'attending' | 'declined' }>;
+    ceremonyRsvps?: Array<{ ceremonyId: string; status: 'attending' | 'maybe' | 'declined' }>;
     attendingCeremonyIds?: string[];
     dietaryTags?: string[];
     accessibilityTags?: string[];
@@ -364,6 +383,7 @@ export async function submitGuestRsvp(input: {
       mode: 'flight' | 'train' | 'road';
       carrierCode?: string;
       arrivalTime?: string | Date;
+      departureTime?: string | Date;
       originCity?: string;
       terminalOrStation?: string;
     };
@@ -372,6 +392,7 @@ export async function submitGuestRsvp(input: {
       mode: 'flight' | 'train' | 'road';
       carrierCode?: string;
       arrivalTime?: string | Date;
+      departureTime?: string | Date;
       originCity?: string;
       terminalOrStation?: string;
     }>;
@@ -386,6 +407,18 @@ export async function submitGuestRsvp(input: {
   });
   if (!household) throw new Error('Household not found.');
 
+  if (
+    input.expectedVersion !== undefined &&
+    Number.isFinite(Number(input.expectedVersion)) &&
+    typeof household.__v === 'number' &&
+    household.__v !== Number(input.expectedVersion)
+  ) {
+    const err: any = new Error('Another family member just updated this RSVP. Please refresh and save again.');
+    err.status = 409;
+    err.code = 'RSVP_CONFLICT_RETRY';
+    throw err;
+  }
+
   if (input.mode === 'declined') {
     household.rsvpStatus = 'declined';
     household.rsvpSource = input.source || 'portal';
@@ -395,8 +428,24 @@ export async function submitGuestRsvp(input: {
         r.status = 'declined';
       }
     }
+  } else if (input.mode === 'maybe') {
+    household.rsvpStatus = 'maybe';
+    household.rsvpSource = input.source || 'portal';
+    for (const member of household.members) {
+      if (member.ceremonyRsvps.length > 0) {
+        for (const r of member.ceremonyRsvps) {
+          r.status = 'maybe';
+        }
+      } else {
+        member.ceremonyRsvps = member.invitedCeremonyIds.map((cid) => ({
+          ceremonyId: cid,
+          status: 'maybe' as const,
+        }));
+      }
+    }
   } else {
     let anyAttending = false;
+    let anyMaybe = false;
     let anyDeclined = false;
     const sharedLegsRaw = input.applyFirstTravelToAllMembers
       ? input.memberUpdates?.find((u) => (u.travelLegs && u.travelLegs.length > 0) || u.travelLeg)
@@ -455,10 +504,26 @@ export async function submitGuestRsvp(input: {
         if (!leg) continue;
         const direction = leg.direction === 'departure' ? 'departure' : 'arrival';
         const existingLeg = member.travelLegs.find((l) => l.direction === direction);
+        const parsedArrival =
+          direction === 'arrival' && leg.arrivalTime ? new Date(leg.arrivalTime) : undefined;
+        const parsedDeparture =
+          direction === 'departure'
+            ? leg.departureTime
+              ? new Date(leg.departureTime)
+              : leg.arrivalTime
+              ? new Date(leg.arrivalTime)
+              : undefined
+            : leg.departureTime
+            ? new Date(leg.departureTime)
+            : undefined;
         if (existingLeg) {
           existingLeg.mode = leg.mode || existingLeg.mode || 'flight';
           existingLeg.carrierCode = leg.carrierCode;
-          existingLeg.arrivalTime = leg.arrivalTime ? new Date(leg.arrivalTime) : undefined;
+          if (direction === 'arrival') {
+            existingLeg.arrivalTime = parsedArrival;
+          } else {
+            existingLeg.departureTime = parsedDeparture;
+          }
           existingLeg.originCity = leg.originCity;
           existingLeg.terminalOrStation = leg.terminalOrStation;
           if (!existingLeg.pickupStatus) {
@@ -470,7 +535,7 @@ export async function submitGuestRsvp(input: {
             direction,
             mode: leg.mode || 'flight',
             carrierCode: leg.carrierCode,
-            arrivalTime: leg.arrivalTime ? new Date(leg.arrivalTime) : undefined,
+            ...(direction === 'arrival' ? { arrivalTime: parsedArrival } : { departureTime: parsedDeparture }),
             originCity: leg.originCity,
             terminalOrStation: leg.terminalOrStation,
             pickupStatus: 'pending',
@@ -480,12 +545,21 @@ export async function submitGuestRsvp(input: {
 
       for (const cr of member.ceremonyRsvps) {
         if (cr.status === 'attending') anyAttending = true;
+        if (cr.status === 'maybe') anyMaybe = true;
         if (cr.status === 'declined') anyDeclined = true;
       }
     }
 
-    if (anyAttending || anyDeclined) {
-      household.rsvpStatus = anyAttending && anyDeclined ? 'partial' : anyAttending ? 'confirmed' : 'declined';
+    if (anyAttending || anyMaybe || anyDeclined) {
+      if (anyAttending && (anyDeclined || anyMaybe)) {
+        household.rsvpStatus = 'partial';
+      } else if (anyAttending) {
+        household.rsvpStatus = 'confirmed';
+      } else if (anyMaybe) {
+        household.rsvpStatus = 'maybe';
+      } else {
+        household.rsvpStatus = 'declined';
+      }
     }
     household.rsvpSource = input.source || 'portal';
   }
@@ -493,8 +567,24 @@ export async function submitGuestRsvp(input: {
   if (input.songRequest !== undefined) {
     household.songRequest = String(input.songRequest || '').trim().slice(0, 160) || undefined;
   }
+  if (input.sangeetPerformanceOptIn !== undefined) {
+    household.sangeetPerformanceOptIn = Boolean(input.sangeetPerformanceOptIn);
+  }
+  if (input.sangeetPerformanceNote !== undefined) {
+    household.sangeetPerformanceNote = String(input.sangeetPerformanceNote || '').trim().slice(0, 200) || undefined;
+  }
   if (input.guestOrigin && ['local', 'outstation', 'nri'].includes(input.guestOrigin)) {
     household.guestOrigin = input.guestOrigin;
+  }
+  if (input.needsRoom && ['unknown', 'yes', 'own_stay', 'not_needed'].includes(input.needsRoom)) {
+    household.needsRoom = input.needsRoom;
+  } else if (household.guestOrigin === 'local' && (!household.needsRoom || household.needsRoom === 'unknown')) {
+    household.needsRoom = 'not_needed';
+  }
+  if (input.needsPickup && ['unknown', 'yes', 'self_arranged', 'not_needed'].includes(input.needsPickup)) {
+    household.needsPickup = input.needsPickup;
+  } else if (household.guestOrigin === 'local' && (!household.needsPickup || household.needsPickup === 'unknown')) {
+    household.needsPickup = 'not_needed';
   }
   if (input.earlyArrivalRequested !== undefined) {
     household.earlyArrivalRequested = Boolean(input.earlyArrivalRequested);

@@ -207,9 +207,19 @@ router.get('/portal/:slug/g/:accessToken', async (req: Request, res: Response) =
       return res.status(404).json({ error: 'Household invite link not found.' });
     }
 
-    if (!isPlannerDemoPreview && (household.inviteStatus === 'pending' || household.inviteStatus === 'sent')) {
-      household.inviteStatus = 'opened';
-      await household.save();
+    if (!isPlannerDemoPreview) {
+      let dirty = false;
+      if (household.inviteStatus === 'pending' || household.inviteStatus === 'sent') {
+        household.inviteStatus = 'opened';
+        dirty = true;
+      }
+      if (!household.inviteOpenedAt) {
+        household.inviteOpenedAt = new Date();
+        dirty = true;
+      }
+      household.inviteLinkClicks = (household.inviteLinkClicks || 0) + 1;
+      dirty = true;
+      if (dirty) await household.save();
     }
 
     const session = isPlannerDemoPreview
@@ -601,9 +611,14 @@ router.post('/portal/:slug/g/:accessToken/rsvp', async (req: Request, res: Respo
       weddingId: String(ctx.wedding._id),
       householdId: String(ctx.household._id),
       mode: req.body.mode || 'attending',
+      expectedVersion: req.body.expectedVersion,
       declineBlessingNote: req.body.declineBlessingNote,
       songRequest: req.body.songRequest,
+      sangeetPerformanceOptIn: req.body.sangeetPerformanceOptIn,
+      sangeetPerformanceNote: req.body.sangeetPerformanceNote,
       guestOrigin: req.body.guestOrigin,
+      needsRoom: req.body.needsRoom,
+      needsPickup: req.body.needsPickup,
       earlyArrivalRequested: req.body.earlyArrivalRequested,
       lateCheckoutRequested: req.body.lateCheckoutRequested,
       memberUpdates: req.body.memberUpdates,
@@ -612,7 +627,7 @@ router.post('/portal/:slug/g/:accessToken/rsvp', async (req: Request, res: Respo
     });
     return res.json({ household: updated });
   } catch (err: any) {
-    return res.status(400).json({ error: err.message });
+    return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
   }
 });
 
@@ -1440,9 +1455,14 @@ router.post('/portal/:slug/me/rsvp', async (req: Request, res: Response) => {
       weddingId: String(ctx.wedding._id),
       householdId: String(ctx.household._id),
       mode: req.body.mode || 'attending',
+      expectedVersion: req.body.expectedVersion,
       declineBlessingNote: req.body.declineBlessingNote,
       songRequest: req.body.songRequest,
+      sangeetPerformanceOptIn: req.body.sangeetPerformanceOptIn,
+      sangeetPerformanceNote: req.body.sangeetPerformanceNote,
       guestOrigin: req.body.guestOrigin,
+      needsRoom: req.body.needsRoom,
+      needsPickup: req.body.needsPickup,
       earlyArrivalRequested: req.body.earlyArrivalRequested,
       lateCheckoutRequested: req.body.lateCheckoutRequested,
       memberUpdates: req.body.memberUpdates,
@@ -1451,7 +1471,7 @@ router.post('/portal/:slug/me/rsvp', async (req: Request, res: Response) => {
     });
     return res.json({ household: updated });
   } catch (err: any) {
-    return res.status(400).json({ error: err.message });
+    return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
   }
 });
 

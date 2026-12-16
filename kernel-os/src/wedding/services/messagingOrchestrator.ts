@@ -104,7 +104,7 @@ export function resolveEffectiveWabaForWedding(agency: any, wedding?: any): {
  */
 export function isHouseholdEligibleForCeremonyJob(params: {
   role?: string;
-  household: Pick<IHousehold, 'members' | 'rsvpStatus'>;
+  household: Pick<IHousehold, 'members' | 'rsvpStatus'> & { whatsappOptOut?: boolean };
   ceremonyId: string;
   ceremonyStartTime: Date;
   ceremonyEndTime?: Date | null;
@@ -497,6 +497,7 @@ export async function queueWeddingInviteCampaign(input: {
   agencyId: string;
   weddingId: string;
   householdIds?: string[];
+  inviteWave?: string;
 }) {
   const wedding = await getWeddingModelDef().findOne({
     _id: input.weddingId,
@@ -507,6 +508,8 @@ export async function queueWeddingInviteCampaign(input: {
   const Household = getHouseholdModel();
   const households = await Household.find({
     weddingId: input.weddingId,
+    whatsappOptOut: { $ne: true },
+    ...(input.inviteWave ? { inviteWave: input.inviteWave } : {}),
     ...(input.householdIds && input.householdIds.length > 0
       ? { _id: { $in: input.householdIds.map((id) => new Types.ObjectId(id)) } }
       : {}),
@@ -650,16 +653,23 @@ export async function dispatchDueWeddingMessageJobs(limit = 50, scopedWeddingId?
         continue;
       }
 
-      // Re-validate RSVP nudge eligibility even when ceremonyId is absent
-      if (locked.householdId && !locked.ceremonyId && locked.autoStage === 'rsvp_nudge') {
+      // Re-validate Gate-0 WhatsApp Opt-Out & RSVP nudge eligibility right before dispatch
+      if (locked.householdId && !locked.ceremonyId) {
         const hh = await Household.findOne({
           _id: locked.householdId,
           agencyId: locked.agencyId,
           weddingId: locked.weddingId,
         })
-          .select('rsvpStatus')
+          .select('rsvpStatus whatsappOptOut')
           .lean();
-        if (hh && hh.rsvpStatus !== 'pending') {
+        if (hh?.whatsappOptOut) {
+          locked.status = 'cancelled';
+          locked.lastError = 'WHATSAPP_OPT_OUT';
+          await locked.save();
+          cancelledCount += 1;
+          continue;
+        }
+        if (locked.autoStage === 'rsvp_nudge' && hh && hh.rsvpStatus !== 'pending') {
           locked.status = 'cancelled';
           locked.lastError = 'ALREADY_RSVPED';
           await locked.save();

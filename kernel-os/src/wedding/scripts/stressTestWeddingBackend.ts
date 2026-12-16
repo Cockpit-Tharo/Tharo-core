@@ -4829,11 +4829,212 @@ async function main() {
       assert.equal(sunitaHost?.hostSide, 'bride', 'Host side must persist cleanly');
 
       console.log('✓ 13u. Slice 2.2 Global Country/Timezone, Custom Community, Acting Lead Delegation & Host Side verified');
+
+      // ── Suite 13v: Slice 2.3 Agency Contacts (.vcf/CSV), Shared-Phone Promote, WA Opt-Out, Maybe/Stay/Pickup RSVP, +1 Seat, Side Isolation & Ceremony Cascade ──
+      console.log('13v. Testing Slice 2.3 Agency Contacts, Promote, WA Mute, Maybe/Stay RSVP, +1 Seat, Host Side Isolation & Ceremony Cascade...');
+      const { stageAgencyContactsImport, commitAgencyContactsImport, promoteContactsToHouseholds } = await import(
+        '../services/contactImportService'
+      );
+      const { evaluateCeremonyGates: evaluateCeremonyGates13v } = await import('../utils/ceremonyGates');
+      const vcfSample = [
+        'BEGIN:VCARD',
+        'VERSION:3.0',
+        'FN:Ramesh Chacha',
+        'TEL;TYPE=CELL:+91 98201 77665',
+        'CATEGORIES:Mama Side',
+        'END:VCARD',
+        'BEGIN:VCARD',
+        'VERSION:3.0',
+        'FN:Meena Chachi',
+        'TEL;TYPE=CELL:+91 98201 77665',
+        'CATEGORIES:Mama Side',
+        'END:VCARD',
+      ].join('\n');
+      const stagedVcf = await stageAgencyContactsImport({
+        agencyId: String(realWedding.agencyId),
+        weddingId: String(realWedding._id),
+        fileBuffer: Buffer.from(vcfSample, 'utf8'),
+        fileName: 'Mama_iPhone.vcf',
+      });
+      assert.equal(stagedVcf.validRows, 2, 'vCard parser must parse both contacts');
+      assert.equal(stagedVcf.sharedPhoneGroups, 1, 'Shared phone group must be detected');
+      assert.equal(stagedVcf.uniqueHouseholdsEstimate, 1, 'Shared phone must estimate 1 household');
+
+      const committedContacts = await commitAgencyContactsImport({
+        agencyId: String(realWedding.agencyId),
+        sourceFile: 'Mama_iPhone.vcf',
+        sourceType: 'vcf',
+        rows: stagedVcf.rows
+          .filter((r) => r.valid && r.phoneE164)
+          .map((r) => ({
+            fullName: r.fullName,
+            phoneE164: r.phoneE164!,
+            defaultSide: 'bride' as const,
+            defaultOrigin: 'outstation' as const,
+            familyTag: r.familyTag,
+          })),
+      });
+      assert.equal(committedContacts.created, 2);
+
+      const listContactsRes = await fetch(`${baseUrl}/planner/contacts?sourceFile=Mama_iPhone.vcf`, {
+        headers: { Cookie: plannerCookie },
+      });
+      assert.equal(listContactsRes.status, 200);
+      const listedContacts = ((await listContactsRes.json()) as any).contacts || [];
+      assert.equal(listedContacts.length, 2);
+
+      const promoted = await promoteContactsToHouseholds({
+        agencyId: String(realWedding.agencyId),
+        weddingId: String(realWedding._id),
+        contactIds: listedContacts.map((c: any) => String(c._id)),
+        inviteWave: 'wave_1_vip',
+        groupSharedPhones: true,
+      });
+      assert.equal(promoted.createdHouseholds, 1, 'Shared-phone contacts must group into 1 Household');
+      assert.equal(promoted.createdMembers, 2, 'Grouped Household must contain both members');
+
+      const HouseholdMod13v = (await import('../models/Household')).default();
+      const chachaHh = await HouseholdMod13v.findOne({
+        weddingId: realWedding._id,
+        primaryPhoneE164: '+919820177665',
+      });
+      assert.ok(chachaHh, 'Promoted household must exist');
+      assert.equal(chachaHh!.inviteWave, 'wave_1_vip');
+
+      // Test WhatsApp Opt-Out Gate-0 block + Maybe/Stay/Pickup/Departure/Conflict RSVP
+      const gateMuted = evaluateCeremonyGates13v({
+        household: { members: chachaHh!.members, rsvpStatus: 'confirmed', whatsappOptOut: true },
+        ceremony: { _id: new mongoose.Types.ObjectId(), startTime: new Date(Date.now() + 3 * 3600 * 1000) },
+        stage: 'prep_t2h',
+      });
+      assert.equal(gateMuted.eligible, false);
+      assert.equal(gateMuted.reason, 'WHATSAPP_OPT_OUT');
+
+      const depTime13v = new Date(Date.now() + 4 * 86400000);
+      const updatedRsvp13v = await submitGuestRsvp({
+        agencyId: String(realWedding.agencyId),
+        weddingId: String(realWedding._id),
+        householdId: String(chachaHh!._id),
+        mode: 'attending',
+        expectedVersion: chachaHh!.__v,
+        needsRoom: 'yes',
+        needsPickup: 'yes',
+        sangeetPerformanceOptIn: true,
+        sangeetPerformanceNote: 'Family Medley',
+        memberUpdates: [
+          {
+            memberId: String(chachaHh!.members[0]._id),
+            allInvitedAttending: true,
+            travelLeg: {
+              direction: 'departure',
+              mode: 'flight',
+              carrierCode: '6E-404',
+              departureTime: depTime13v,
+            },
+          },
+        ],
+      });
+      assert.equal(updatedRsvp13v.needsRoom, 'yes');
+      assert.equal(updatedRsvp13v.needsPickup, 'yes');
+      assert.equal(updatedRsvp13v.sangeetPerformanceOptIn, true);
+      const depLeg = updatedRsvp13v.members[0].travelLegs.find((l) => l.direction === 'departure');
+      assert.ok(depLeg?.departureTime, 'Departure leg must persist departureTime cleanly');
+
+      // Stale expectedVersion must throw 409 RSVP_CONFLICT_RETRY
+      let conflictHit = false;
+      try {
+        await submitGuestRsvp({
+          agencyId: String(realWedding.agencyId),
+          weddingId: String(realWedding._id),
+          householdId: String(chachaHh!._id),
+          mode: 'maybe',
+          expectedVersion: 999,
+        });
+      } catch (e: any) {
+        if (e?.status === 409 && e?.code === 'RSVP_CONFLICT_RETRY') conflictHit = true;
+      }
+      assert.equal(conflictHit, true, 'Stale RSVP version must return 409 RSVP_CONFLICT_RETRY');
+
+      // Test extra_seat (+1) HostGuestRequest approval expands invitedSeatCap
+      const HostGuestRequestMod = (await import('../models/HostGuestRequest')).default();
+      const prevCap = updatedRsvp13v.invitedSeatCap;
+      const plusOneReq = await HostGuestRequestMod.create({
+        agencyId: realWedding.agencyId,
+        weddingId: realWedding._id,
+        requestType: 'extra_seat',
+        targetHouseholdId: updatedRsvp13v._id,
+        householdName: updatedRsvp13v.householdName,
+        primaryPhoneE164: updatedRsvp13v.primaryPhoneE164,
+        side: 'bride',
+        estimatedSeats: 2,
+        submittedByName: 'Sunita Sharma',
+        status: 'pending_review',
+      });
+      const approvePlusOneRes = await fetch(
+        `${baseUrl}/planner/weddings/${String(realWedding._id)}/guest-requests/${String(plusOneReq._id)}/review`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+          body: JSON.stringify({ decision: 'approve' }),
+        }
+      );
+      assert.equal(approvePlusOneRes.status, 200);
+      const approvePlusOneJson = (await approvePlusOneRes.json()) as any;
+      assert.equal(approvePlusOneJson.household.invitedSeatCap, prevCap + 2, 'Extra seat approval must increment cap');
+
+      // Test hostSideIsolation toggle + Ceremony delete-impact & clear dressColorSwatches
+      const isoPatch = await fetch(`${baseUrl}/planner/weddings/${String(realWedding._id)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+        body: JSON.stringify({ hostSideIsolation: true }),
+      });
+      assert.equal(isoPatch.status, 200);
+      const isoJson = (await isoPatch.json()) as any;
+      assert.equal(isoJson.wedding.hostSideIsolation, true);
+
+      const tempCeremonyRes13v = await fetch(`${baseUrl}/planner/weddings/${String(realWedding._id)}/ceremonies`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+        body: JSON.stringify({
+          title: 'Temp Brunch 13v',
+          phaseKey: 'haldi',
+          venueName: 'Poolside Deck',
+          startTime: new Date(Date.now() + 86400000).toISOString(),
+          endTime: new Date(Date.now() + 90000000).toISOString(),
+          dressColorSwatches: [{ label: 'Marigold', hex: '#f59e0b' }],
+        }),
+      });
+      assert.equal(tempCeremonyRes13v.status, 201);
+      const tempCer13v = ((await tempCeremonyRes13v.json()) as any).ceremony;
+      const clearSwatchRes = await fetch(
+        `${baseUrl}/planner/weddings/${String(realWedding._id)}/ceremonies/${String(tempCer13v._id)}`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+          body: JSON.stringify({ phaseKey: 'sangeet', dressColorSwatches: [] }),
+        }
+      );
+      assert.equal(clearSwatchRes.status, 200);
+      const clearedCer = ((await clearSwatchRes.json()) as any).ceremony;
+      assert.equal((clearedCer.dressColorSwatches || []).length, 0, 'Clearing dressColorSwatches must persist []');
+
+      const impactRes13v = await fetch(
+        `${baseUrl}/planner/weddings/${String(realWedding._id)}/ceremonies/${String(tempCer13v._id)}/delete-impact`,
+        { headers: { Cookie: plannerCookie } }
+      );
+      assert.equal(impactRes13v.status, 200);
+      const delCerRes13v = await fetch(
+        `${baseUrl}/planner/weddings/${String(realWedding._id)}/ceremonies/${String(tempCer13v._id)}`,
+        { method: 'DELETE', headers: { Cookie: plannerCookie } }
+      );
+      assert.equal(delCerRes13v.status, 200);
+
+      console.log('✓ 13v. Slice 2.3 Agency Contacts (.vcf/CSV), Shared-Phone Promote, WA Mute, Maybe/Stay RSVP, +1 Seat, Side Isolation & Ceremony Cascade verified');
     } finally {
       httpServer.close();
     }
 
-    console.log('\nALL 13 PHASE 1.5 STRESS TEST SUITES + ENTRY 024 & ENTRY 025 + SLICE 1.1–2.2 SUITES PASSED SUCCESSFULLY (ZERO FAILURES).');
+    console.log('\nALL 13 PHASE 1.5 STRESS TEST SUITES + ENTRY 024 & ENTRY 025 + SLICE 1.1–2.3 SUITES PASSED SUCCESSFULLY (ZERO FAILURES).');
   } finally {
     await mongoose.disconnect();
     await mongod.stop();

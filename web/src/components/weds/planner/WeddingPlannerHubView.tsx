@@ -37,11 +37,13 @@ import { WeddingReadOnlyGuard } from './WeddingFormControls';
 import { WeddingTemplatesView } from './WeddingTopBarViews';
 import { WeddingTeamHostsPanel } from './WeddingTeamHostsPanel';
 import { WeddingSetupProgressStrip } from './WeddingSetupProgressStrip';
+import { WeddingContactsView } from './WeddingContactsView';
 import { openWeddingPreviewTab } from '@/weds/lib/weddingLifecycle';
 
 export type WeddingPlannerSubTab =
   | 'dashboard'
   | 'weddings'
+  | 'contacts'
   | 'live_control'
   | 'ceremonies'
   | 'households'
@@ -98,6 +100,10 @@ const MODULE_META: Record<WeddingPlannerSubTab, { title: string; subtitle: strin
   weddings: {
     title: 'All Weddings',
     subtitle: 'Create client weddings, manage agency credits, and launch pre-sale demos',
+  },
+  contacts: {
+    title: 'Agency Contacts Phonebook',
+    subtitle: 'Import .vcf, Google CSV, or Excel contact lists, dedupe shared numbers, and promote families to any wedding',
   },
   wedding_setup: {
     title: 'Details & Privacy',
@@ -1607,6 +1613,15 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                   onRefresh={() => loadActiveWeddingDetails(activeWeddingId)}
                 />
               </WeddingReadOnlyGuard>
+            )}
+
+            {currentSubTab === 'contacts' && (
+              <WeddingContactsView
+                activeWedding={activeWedding}
+                showKpiWidgets={showKpiWidgets}
+                onPromotedToWedding={() => loadActiveWeddingDetails(activeWeddingId)}
+                onNavigateHouseholds={() => navigateSubTab('households')}
+              />
             )}
 
             {currentSubTab === 'households' && activeWedding && (

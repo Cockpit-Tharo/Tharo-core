@@ -26,6 +26,7 @@ import {
   getTimezoneForCountry,
 } from '@/weds/lib/weddingSetupConstants';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
+import { SalonDatePicker } from '@/components/salon/shared/SalonDatePicker';
 import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
 import { WEDDING_SLATE_INPUT_CLASS, WeddingTahoeToggle } from './WeddingFormControls';
 
@@ -170,10 +171,10 @@ export function WeddingInviteConfigPanel({
           prev?.beverageConfig?.options?.length > 0
             ? prev.beverageConfig.options
             : [
-                { key: 'mocktails', label: 'Mocktails / Non-Alcoholic', enabled: true },
-                { key: 'wine_beer', label: 'Beer & Wine', enabled: true },
-                { key: 'spirits', label: 'Cocktails & Spirits', enabled: true },
-              ],
+              { key: 'mocktails', label: 'Mocktails / Non-Alcoholic', enabled: true },
+              { key: 'wine_beer', label: 'Beer & Wine', enabled: true },
+              { key: 'spirits', label: 'Cocktails & Spirits', enabled: true },
+            ],
       },
     }));
     setNotice(`Applied "${preset.label}" dietary profile — review tags below and click Save Setup.`);
@@ -483,9 +484,8 @@ export function WeddingInviteConfigPanel({
                     readOnly={venueCountry !== 'CUSTOM'}
                     onChange={(e) => setVenueTimezone(e.target.value)}
                     placeholder="e.g. Asia/Kolkata or Europe/Zurich"
-                    className={`${WEDDING_SLATE_INPUT_CLASS} font-mono text-[11.5px] ${
-                      venueCountry !== 'CUSTOM' ? 'opacity-80' : ''
-                    }`}
+                    className={`${WEDDING_SLATE_INPUT_CLASS} font-mono text-[11.5px] ${venueCountry !== 'CUSTOM' ? 'opacity-80' : ''
+                      }`}
                   />
                 </label>
               </div>
@@ -516,11 +516,10 @@ export function WeddingInviteConfigPanel({
                       key={preset.key}
                       type="button"
                       onClick={() => applyFamilyDietaryPreset(preset.key)}
-                      className={`text-left rounded-xl p-2.5 border transition cursor-pointer ${
-                        selected
-                          ? 'bg-teal-50/90 dark:bg-teal-950/40 border-teal-600/70 dark:border-teal-400/50'
-                          : 'bg-white/85 dark:bg-[#1a1e28] border-slate-200/80 dark:border-white/10 hover:border-slate-300 dark:hover:border-white/20'
-                      }`}
+                      className={`text-left rounded-xl p-2.5 border transition cursor-pointer ${selected
+                        ? 'bg-teal-50/90 dark:bg-teal-950/40 border-teal-600/70 dark:border-teal-400/50'
+                        : 'bg-white/85 dark:bg-[#1a1e28] border-slate-200/80 dark:border-white/10 hover:border-slate-300 dark:hover:border-white/20'
+                        }`}
                     >
                       <div className="text-xs font-semibold text-slate-900 dark:text-white">
                         {preset.label}
@@ -550,14 +549,12 @@ export function WeddingInviteConfigPanel({
                         next[idx] = { ...opt, enabled: !opt.enabled };
                         setRsvpConfig({ ...rsvpConfig, dietaryOptions: next });
                       }}
-                      className={`w-8 h-4.5 rounded-full inline-flex items-center transition-colors shrink-0 cursor-pointer ${
-                        opt.enabled ? 'bg-teal-600' : 'bg-slate-300 dark:bg-white/20'
-                      }`}
+                      className={`w-8 h-4.5 rounded-full inline-flex items-center transition-colors shrink-0 cursor-pointer ${opt.enabled ? 'bg-teal-600' : 'bg-slate-300 dark:bg-white/20'
+                        }`}
                     >
                       <span
-                        className={`w-3.5 h-3.5 rounded-full bg-white shadow-sm transition-transform ${
-                          opt.enabled ? 'translate-x-[16px]' : 'translate-x-[2px]'
-                        }`}
+                        className={`w-3.5 h-3.5 rounded-full bg-white shadow-sm transition-transform ${opt.enabled ? 'translate-x-[16px]' : 'translate-x-[2px]'
+                          }`}
                       />
                     </button>
                     <input
@@ -608,11 +605,10 @@ export function WeddingInviteConfigPanel({
                 <button
                   type="button"
                   onClick={() => setNewDietEarly((v) => !v)}
-                  className={`h-8 px-2.5 rounded-xl text-[11px] font-semibold cursor-pointer border transition ${
-                    newDietEarly
-                      ? 'bg-amber-100/90 dark:bg-amber-950/40 border-amber-300 dark:border-amber-500/40 text-amber-900 dark:text-amber-200'
-                      : 'bg-white/80 dark:bg-[#1a1e28] border-slate-200/80 dark:border-white/10 text-slate-600 dark:text-zinc-300'
-                  }`}
+                  className={`h-8 px-2.5 rounded-xl text-[11px] font-semibold cursor-pointer border transition ${newDietEarly
+                    ? 'bg-amber-100/90 dark:bg-amber-950/40 border-amber-300 dark:border-amber-500/40 text-amber-900 dark:text-amber-200'
+                    : 'bg-white/80 dark:bg-[#1a1e28] border-slate-200/80 dark:border-white/10 text-slate-600 dark:text-zinc-300'
+                    }`}
                 >
                   {newDietEarly ? 'Early Sunset: On' : 'Early Sunset'}
                 </button>
@@ -641,10 +637,10 @@ export function WeddingInviteConfigPanel({
                           rsvpConfig?.beverageConfig?.options?.length > 0
                             ? rsvpConfig.beverageConfig.options
                             : [
-                                { key: 'mocktails', label: 'Mocktails / Non-Alcoholic', enabled: true },
-                                { key: 'wine_beer', label: 'Beer & Wine', enabled: true },
-                                { key: 'spirits', label: 'Cocktails & Spirits', enabled: true },
-                              ],
+                              { key: 'mocktails', label: 'Mocktails / Non-Alcoholic', enabled: true },
+                              { key: 'wine_beer', label: 'Beer & Wine', enabled: true },
+                              { key: 'spirits', label: 'Cocktails & Spirits', enabled: true },
+                            ],
                       },
                     });
                   }}
@@ -664,6 +660,86 @@ export function WeddingInviteConfigPanel({
               </h4>
 
               <div className="space-y-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pb-1">
+                  <label className="flex flex-col gap-1">
+                    <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                      RSVP Deadline (Optional)
+                    </span>
+                    <SalonDatePicker
+                      value={
+                        rsvpConfig?.rsvpDeadline
+                          ? new Date(rsvpConfig.rsvpDeadline).toISOString().slice(0, 10)
+                          : ''
+                      }
+                      onChange={(e) =>
+                        setRsvpConfig({
+                          ...rsvpConfig,
+                          rsvpDeadline: e.target.value ? new Date(e.target.value).toISOString() : null,
+                        })
+                      }
+                      className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-3 text-xs text-slate-900 dark:text-white"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1">
+                    <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                      Gift / Shagun Policy
+                    </span>
+                    <SalonSelect
+                      aria-label="Gift or Shagun Policy"
+                      value={rsvpConfig?.giftPolicy || 'none'}
+                      onChange={(e) =>
+                        setRsvpConfig({
+                          ...rsvpConfig,
+                          giftPolicy: e.target.value,
+                        })
+                      }
+                      className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
+                    >
+                      <option value="none">No Note Shown</option>
+                      <option value="blessings_only">Your Blessings Only</option>
+                      <option value="no_boxed_gifts">No Boxed Gifts Please</option>
+                      <option value="custom">Custom Family Note</option>
+                    </SalonSelect>
+                  </label>
+                </div>
+
+                {rsvpConfig?.giftPolicy === 'custom' && (
+                  <input
+                    type="text"
+                    value={rsvpConfig?.giftPolicyNote || ''}
+                    onChange={(e) =>
+                      setRsvpConfig({ ...rsvpConfig, giftPolicyNote: e.target.value })
+                    }
+                    placeholder="e.g. Your presence and blessings are the greatest gift."
+                    className={WEDDING_SLATE_INPUT_CLASS}
+                  />
+                )}
+
+                <WeddingTahoeToggle
+                  compact
+                  checked={rsvpConfig?.allowMaybeRsvp !== false}
+                  onChange={(v) => setRsvpConfig({ ...rsvpConfig, allowMaybeRsvp: v })}
+                  label='Allow "Maybe / Decide Later" RSVP'
+                  description="Lets uncertain guests hold their spot without declining prematurely"
+                />
+                <WeddingTahoeToggle
+                  compact
+                  checked={rsvpConfig?.allowDanceOptIn !== false}
+                  onChange={(v) => setRsvpConfig({ ...rsvpConfig, allowDanceOptIn: v })}
+                  label="Sangeet Performance / Dance Opt-In"
+                  description="Collects family dance sign-ups & group notes during RSVP"
+                />
+                <WeddingTahoeToggle
+                  compact
+                  checked={
+                    rsvpConfig?.requireIdProofForOutstation !== undefined
+                      ? Boolean(rsvpConfig.requireIdProofForOutstation)
+                      : wedding?.weddingMode !== 'local'
+                  }
+                  onChange={(v) => setRsvpConfig({ ...rsvpConfig, requireIdProofForOutstation: v })}
+                  label="Prompt Check-In ID Proof for Outstation / NRI Guests"
+                  description="Auto-hidden for Local guests and 1-day city weddings to keep RSVP fast"
+                />
                 <WeddingTahoeToggle
                   compact
                   checked={isQuestionOn('song_request', true)}
@@ -713,14 +789,12 @@ export function WeddingInviteConfigPanel({
                             ),
                           })
                         }
-                        className={`w-8 h-4.5 rounded-full inline-flex items-center transition-colors shrink-0 cursor-pointer ${
-                          q.enabled ? 'bg-teal-600' : 'bg-slate-300 dark:bg-white/20'
-                        }`}
+                        className={`w-8 h-4.5 rounded-full inline-flex items-center transition-colors shrink-0 cursor-pointer ${q.enabled ? 'bg-teal-600' : 'bg-slate-300 dark:bg-white/20'
+                          }`}
                       >
                         <span
-                          className={`w-3.5 h-3.5 rounded-full bg-white shadow-sm transition-transform ${
-                            q.enabled ? 'translate-x-[16px]' : 'translate-x-[2px]'
-                          }`}
+                          className={`w-3.5 h-3.5 rounded-full bg-white shadow-sm transition-transform ${q.enabled ? 'translate-x-[16px]' : 'translate-x-[2px]'
+                            }`}
                         />
                       </button>
                       <span className="flex-1 text-xs font-medium text-slate-900 dark:text-white whitespace-normal break-words">
@@ -818,11 +892,10 @@ export function WeddingInviteConfigPanel({
                       key={p.presetKey}
                       type="button"
                       onClick={() => applyPresetSuggestion(p)}
-                      className={`h-8 px-3 rounded-xl text-xs font-semibold transition cursor-pointer ${
-                        rsvpConfig?.presetSource === p.presetKey
-                          ? 'bg-teal-700 text-white'
-                          : 'salon-tahoe-control-pill text-slate-700 dark:text-zinc-200'
-                      }`}
+                      className={`h-8 px-3 rounded-xl text-xs font-semibold transition cursor-pointer ${rsvpConfig?.presetSource === p.presetKey
+                        ? 'bg-teal-700 text-white'
+                        : 'salon-tahoe-control-pill text-slate-700 dark:text-zinc-200'
+                        }`}
                     >
                       {p.label}
                     </button>
@@ -932,8 +1005,8 @@ export function WeddingInviteConfigPanel({
                           tier.defaultInviteScope === 'individual'
                             ? 1
                             : tier.defaultInviteScope === 'couple'
-                            ? 2
-                            : tier.defaultSeatCap || 4
+                              ? 2
+                              : tier.defaultSeatCap || 4
                         }
                         onChange={(e) => {
                           const next = [...tiers];
@@ -965,11 +1038,10 @@ export function WeddingInviteConfigPanel({
                               next[tIdx] = { ...tier, ceremonyIds: nextIds };
                               setTiers(next);
                             }}
-                            className={`px-2 py-1 rounded-lg text-[10.5px] font-semibold inline-flex items-center gap-1 cursor-pointer transition ${
-                              on
-                                ? 'bg-teal-700 text-white'
-                                : 'bg-white/80 dark:bg-[#1a1e28] border border-slate-200/75 dark:border-white/10 text-slate-600 dark:text-zinc-300'
-                            }`}
+                            className={`px-2 py-1 rounded-lg text-[10.5px] font-semibold inline-flex items-center gap-1 cursor-pointer transition ${on
+                              ? 'bg-teal-700 text-white'
+                              : 'bg-white/80 dark:bg-[#1a1e28] border border-slate-200/75 dark:border-white/10 text-slate-600 dark:text-zinc-300'
+                              }`}
                           >
                             {on && <Check className="w-2.5 h-2.5" />}
                             <span>{c.title}</span>
