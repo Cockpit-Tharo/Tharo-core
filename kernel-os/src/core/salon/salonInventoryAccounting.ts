@@ -10,6 +10,7 @@ import SalonInventorySettings, {
 import SalonProduct, { ISalonProduct } from '../../models/salon/SalonProduct';
 import SalonService from '../../models/salon/SalonService';
 import { getTenantQueryValue } from './salonHelpers';
+import { getEffectiveSalonPolicy } from './salonPolicy';
 
 export function round2(value: number): number {
   const num = Number(value);
@@ -34,6 +35,7 @@ export interface ResolvedInventorySettings {
   defaultHsnCode: string;
   commissionBasis: SalonCommissionBasis;
   deductBackbarFromServiceCommission: boolean;
+  expiryAlertDays?: number;
   defaultLeadTimeDays: number;
   defaultSafetyStockDays: number;
   deadStockThresholdDays: number;
@@ -60,6 +62,7 @@ export const DEFAULT_INVENTORY_SETTINGS: ResolvedInventorySettings = {
   defaultHsnCode: '3305',
   commissionBasis: 'net_ex_gst',
   deductBackbarFromServiceCommission: false,
+  expiryAlertDays: 60,
   defaultLeadTimeDays: 7,
   defaultSafetyStockDays: 5,
   deadStockThresholdDays: 60,
@@ -121,15 +124,24 @@ export async function getResolvedInventorySettings(
   tenantId: string,
   branchId: string
 ): Promise<ResolvedInventorySettings> {
-  const existing = await SalonInventorySettings.findOne({ tenantId, branchId }).lean();
-  if (existing) {
-    return normalizeSettingsDoc(existing as unknown as Partial<ISalonInventorySettings>);
+  const [existing, fallbackTenant, policy] = await Promise.all([
+    SalonInventorySettings.findOne({ tenantId, branchId }).lean(),
+    SalonInventorySettings.findOne({ tenantId }).lean(),
+    getEffectiveSalonPolicy(tenantId, branchId),
+  ]);
+  const doc = existing || fallbackTenant;
+  const resolved = doc
+    ? normalizeSettingsDoc(doc as unknown as Partial<ISalonInventorySettings>)
+    : { ...DEFAULT_INVENTORY_SETTINGS };
+
+  const rawPolicyVal = String(policy?.valuationMethod || '').toLowerCase();
+  if (rawPolicyVal === 'fifo' || rawPolicyVal === 'wac' || rawPolicyVal === 'fefo') {
+    if (!doc || !(doc as any).valuationMethod || rawPolicyVal !== 'fefo') {
+      resolved.valuationMethod = rawPolicyVal;
+    }
   }
-  const fallbackTenant = await SalonInventorySettings.findOne({ tenantId }).lean();
-  if (fallbackTenant) {
-    return normalizeSettingsDoc(fallbackTenant as unknown as Partial<ISalonInventorySettings>);
-  }
-  return { ...DEFAULT_INVENTORY_SETTINGS };
+  resolved.expiryAlertDays = Number(policy?.expiryAlertDays || 60);
+  return resolved;
 }
 
 /**

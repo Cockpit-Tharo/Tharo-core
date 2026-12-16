@@ -29,6 +29,7 @@ import {
   mergeSalonClientsForCustomerMerge,
   isSalonCustomerSyncTenant,
 } from '../salon/salonCustomerSyncService';
+import { getEffectiveSalonPolicy } from '../salon/salonPolicy';
 import {
   buildCustomerOperationalAnalyticsMap,
   formatInrCurrency,
@@ -2837,6 +2838,12 @@ router.post('/:id/export-chats', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'AGE
     if ((isAdmin && visCtx.user?.canExportCsv === false) || (!isAdmin && visCtx.user?.canExportCsv !== true)) {
       return res.status(403).json({ error: 'Access denied: CSV export permission is disabled for your account.' });
     }
+    if (!isAdmin && (visCtx.tenant as any)?.vertical === 'salon') {
+      const policy = await getEffectiveSalonPolicy(tenantId);
+      if (policy.restrictCsvExportToAdmins) {
+        return res.status(403).json({ error: 'Access denied: CSV export is restricted to administrators by Salon Policy.' });
+      }
+    }
     if (!canUserViewCustomer({ user: visCtx.user, tenant: visCtx.tenant, customer, podUserIds: visCtx.podUserIds })) {
       return res.status(403).json({ error: 'Access denied: conversation is outside your visibility scope.' });
     }
@@ -3633,6 +3640,12 @@ router.get('/export/csv', async (req: Request, res: Response) => {
     if ((isAdmin && visCtx.user?.canExportCsv === false) || (!isAdmin && visCtx.user?.canExportCsv !== true)) {
       return res.status(403).json({ error: 'Access denied: CSV export permission is disabled for your account.' });
     }
+    if (!isAdmin && (visCtx.tenant as any)?.vertical === 'salon') {
+      const policy = await getEffectiveSalonPolicy(tenantId);
+      if (policy.restrictCsvExportToAdmins) {
+        return res.status(403).json({ error: 'Access denied: CSV export is restricted to administrators by Salon Policy.' });
+      }
+    }
     const visFilter = buildVisibilityFilterForUser({
       user: visCtx.user,
       tenant: visCtx.tenant,
@@ -3943,6 +3956,12 @@ router.get('/:id/export', async (req: Request, res: Response) => {
     const isAdmin = req.user?.role === 'TENANT_ADMIN' || req.user?.role === 'SUPER_ADMIN';
     if ((isAdmin && visCtx.user?.canExportCsv === false) || (!isAdmin && visCtx.user?.canExportCsv !== true)) {
       return res.status(403).json({ error: 'Access denied: CSV/dossier export permission is disabled for your account.' });
+    }
+    if (!isAdmin && (visCtx.tenant as any)?.vertical === 'salon') {
+      const policy = await getEffectiveSalonPolicy(tenantId);
+      if (policy.restrictCsvExportToAdmins) {
+        return res.status(403).json({ error: 'Access denied: CSV/dossier export is restricted to administrators by Salon Policy.' });
+      }
     }
     if (!canUserViewCustomer({ user: visCtx.user, tenant: visCtx.tenant, customer: rawCustomer, podUserIds: visCtx.podUserIds })) {
       return res.status(403).json({ error: 'Access denied: conversation is outside your visibility scope.' });

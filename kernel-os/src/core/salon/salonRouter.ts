@@ -1,4 +1,6 @@
 import { Router, Request, Response, NextFunction } from 'express';
+import fs from 'node:fs';
+import path from 'node:path';
 import mongoose from 'mongoose';
 import multer from 'multer';
 import SalonSettings from '../../models/salon/SalonSettings';
@@ -8,6 +10,7 @@ import { safeAxiosRequest, safeFollowGet, SsrfBlockedError } from '../security/s
 import { uploadDirectBufferToR2, uploadDirectBufferToR2WithKey, getPresignedR2ReadUrl } from '../media/r2StorageService';
 import { recordCustomerPhoneUnmask } from '../logging/CustomerUnmaskAudit';
 import {
+  getEffectiveSalonPolicy,
   mergeSalonPolicyHierarchy,
   resolveEffectiveSalonPolicy,
   sanitizeSalonPolicyPatch,
@@ -788,7 +791,7 @@ router.get('/public/info', async (req: Request, res: Response) => {
       await seedStaffIfEmpty(tenantId);
     }
 
-    const [services, stylists, settings, tenantMeta] = await Promise.all([
+    const [services, stylists, settings, tenantMeta, publicPolicy] = await Promise.all([
       SalonService.find(await buildSalonFilter(tenantId, { branchId, extra: { isActive: true, onlineBookable: { $ne: false } } })).sort({ category: 1, name: 1 }).lean(),
       SalonStaff.find(await buildSalonFilter(tenantId, { branchId, extra: { isActive: true } }))
         .select('name role chairNumber specialties status avatarUrl')
@@ -798,6 +801,7 @@ router.get('/public/info', async (req: Request, res: Response) => {
       (mongoose.Types.ObjectId.isValid(tenantId)
         ? Tenant.findById(tenantId).select('settings.businessHours settings.defaultSlotDurationMinutes settings.holidays settings.weeklyOffDays').lean()
         : Tenant.findOne({ slug: tenantId }).select('settings.businessHours settings.defaultSlotDurationMinutes settings.holidays settings.weeklyOffDays').lean()),
+      getEffectiveSalonPolicy(tenantId, branchId),
     ]);
 
     const { start: dayStart, end: dayEnd } = getIstDayBounds(dateStr);
@@ -853,6 +857,11 @@ router.get('/public/info', async (req: Request, res: Response) => {
         closedWindow: !isOverrideOpen && isHalfHoliday
           ? { name: holidayMatch.name, closedFrom: holidayMatch.closedFrom, closedTo: holidayMatch.closedTo }
           : null,
+        bookingPolicy: {
+          selfBookMinLeadMinutes: publicPolicy.selfBookMinLeadMinutes,
+          selfBookMaxDaysAhead: publicPolicy.selfBookMaxDaysAhead,
+          allowMultiServiceCart: publicPolicy.allowMultiServiceCart,
+        },
       },
       services,
       stylists,
@@ -923,6 +932,35 @@ router.post('/public/book', async (req: Request, res: Response) => {
 
     if (!apptDateTime || Number.isNaN(apptDateTime.getTime())) {
       return res.status(400).json({ success: false, error: 'Valid appointment date and time are required.' });
+    }
+
+    const publicBookingPolicy = await getEffectiveSalonPolicy(resolvedTenantId, branchId);
+    if (
+      publicBookingPolicy.allowMultiServiceCart === false &&
+      Array.isArray(req.body?.services) &&
+      req.body.services.length > 1
+    ) {
+      return res.status(400).json({
+        success: false,
+        code: 'MULTI_SERVICE_BOOKING_DISABLED',
+        error: 'Multi-service online booking is disabled for this salon.',
+      });
+    }
+    const minLeadMs = Math.max(0, Number(publicBookingPolicy.selfBookMinLeadMinutes ?? 120)) * 60000;
+    if (minLeadMs > 0 && apptDateTime.getTime() < Date.now() + minLeadMs) {
+      return res.status(400).json({
+        success: false,
+        code: 'MIN_LEAD_TIME',
+        error: `Online bookings require at least ${publicBookingPolicy.selfBookMinLeadMinutes} minutes advance notice.`,
+      });
+    }
+    const maxAheadMs = Math.max(1, Number(publicBookingPolicy.selfBookMaxDaysAhead ?? 60)) * 86400000;
+    if (apptDateTime.getTime() > Date.now() + maxAheadMs) {
+      return res.status(400).json({
+        success: false,
+        code: 'MAX_ADVANCE_BOOKING_EXCEEDED',
+        error: `Online bookings cannot be made more than ${publicBookingPolicy.selfBookMaxDaysAhead} days in advance.`,
+      });
     }
 
     const serviceDoc: any =
@@ -3022,6 +3060,28 @@ router.get('/clients/:id/gallery', async (req: Request, res: Response) => {
 });
 
 /**
+ * GET /api/salon/clients/vault-files/:fileName
+ * Authenticated local fallback stream for Photo Vault images when Cloudflare R2 env vars are unset.
+ */
+router.get('/clients/vault-files/:fileName', (req: Request, res: Response) => {
+  try {
+    const safeFile = path.basename(String(req.params.fileName || ''));
+    if (!safeFile || safeFile === '.' || safeFile === '..') {
+      return res.status(400).json({ success: false, error: 'Invalid vault file name.' });
+    }
+    const uploadsDir = path.resolve(process.cwd(), 'uploads', 'salon-client-vault');
+    const resolvedPath = path.resolve(uploadsDir, safeFile);
+    if (!resolvedPath.startsWith(uploadsDir + path.sep) || !fs.existsSync(resolvedPath) || !fs.statSync(resolvedPath).isFile()) {
+      return res.status(404).json({ success: false, error: 'Vault file not found.' });
+    }
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    return res.sendFile(resolvedPath);
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err?.message || 'Failed to read vault file.' });
+  }
+});
+
+/**
  * POST /api/salon/clients/:id/wallet-adjust
  * Inline admin/manager credit or debit adjustment on a SalonClient wallet balance,
  * synced bidirectionally to core Customer.
@@ -4026,18 +4086,36 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
       if (pk.name) pkgTplByName.set(String(pk.name).trim().toLowerCase(), pk);
     });
     const allPaidApptIds = new Set<string>(paidApptIds);
+    const allRefundedApptIds = new Set<string>();
     invoices.forEach((inv: any) => {
       if (inv.status === 'paid' && inv.appointmentId) {
         allPaidApptIds.add(String(inv.appointmentId));
+      } else if (inv.status === 'refunded' && inv.appointmentId) {
+        allRefundedApptIds.add(String(inv.appointmentId));
       }
     });
+    const effTelemetryPolicy = await getEffectiveSalonPolicy(tenantId, branchId);
     const rawTelemetryPkgRule =
+      effTelemetryPolicy?.packageRedemptionCommissionRule ||
       tenantSettingsDoc?.settings?.salonPolicy?.packageRedemptionCommissionRule ||
       (inventorySettings as any)?.packageRedemptionCommissionRule;
     const telemetryPkgRule: 'zero' | 'prorated' | 'full_menu' =
       rawTelemetryPkgRule === 'zero' || rawTelemetryPkgRule === 'full_menu' || rawTelemetryPkgRule === 'prorated'
         ? rawTelemetryPkgRule
         : 'prorated';
+    const telePolicyBasis = effTelemetryPolicy?.commissionBasis;
+    const telemetryInvSettings = {
+      ...inventorySettings,
+      commissionBasis:
+        telePolicyBasis === 'gross'
+          ? ('gross_selling' as const)
+          : telePolicyBasis === 'net_of_backbar' || telePolicyBasis === 'net_ex_gst'
+          ? ('net_ex_gst' as const)
+          : inventorySettings.commissionBasis,
+      deductBackbarFromServiceCommission:
+        Boolean(inventorySettings.deductBackbarFromServiceCommission) || telePolicyBasis === 'net_of_backbar',
+      retailCommissionRate: effTelemetryPolicy?.retailCommissionRate ?? null,
+    };
 
     const stylistsPayload = staffDocs.map((s: any) => {
       const sid = String(s._id);
@@ -4071,7 +4149,7 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
             staff: s,
             matchedProduct: matchedProd,
             matchedService: matchedSvc,
-            inventorySettings,
+            inventorySettings: telemetryInvSettings,
           });
           revForStaff += commRes.afterDisc;
           commForStaff += commRes.commission;
@@ -4086,7 +4164,7 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
           String(a.stylistId || '') === sid ||
           String(a.stylistName || '').trim().toLowerCase() === staffNameNorm;
         if (!matchesStaff || a.status !== 'completed') return;
-        if (a.crmRecordedByInvoice === true || allPaidApptIds.has(String(a._id))) return;
+        if (a.crmRecordedByInvoice === true || allPaidApptIds.has(String(a._id)) || allRefundedApptIds.has(String(a._id))) return;
         const apptDateIso = getIstDateKey(a.scheduledTime);
         const apptKey = `${apptDateIso}::${String(a.serviceName || '').trim().toLowerCase()}`;
         if (invoicedServiceDateKeys.has(apptKey)) return;
@@ -6613,12 +6691,12 @@ router.post('/appointments', async (req: Request, res: Response) => {
     }
     const staffDoc = primaryStaffDoc;
 
-    const effBookingPolicy = await resolveEffectiveSalonPolicy(tenantId, branchId);
+    const effBookingPolicy = await getEffectiveSalonPolicy(tenantId, branchId);
     if (effBookingPolicy.requireConsentForChemical && !req.body?.consentOverride) {
-      const svcCatText = `${serviceCategory || ''} ${serviceName || ''}`;
-      const isChemicalService = /color|keratin|botox|smoothen|rebond|bleach|chemical|perm|peel|balayage|highlight/i.test(
-        svcCatText
-      );
+      const chemicalRegex = /color|keratin|botox|smoothen|rebond|bleach|chemical|perm|peel|balayage|highlight/i;
+      const isChemicalService =
+        segmentsToCheck.some((s: any) => chemicalRegex.test(`${s?.category || ''} ${s?.serviceName || ''}`)) ||
+        chemicalRegex.test(`${serviceCategory || ''} ${serviceName || ''}`);
       if (isChemicalService) {
         const consentCutoff = new Date(Date.now() - 180 * 24 * 60 * 60 * 1000);
         const signedConsent = await SalonFormSubmission.findOne({
@@ -6940,6 +7018,35 @@ async function handleUpdateSalonAppointment(req: Request, res: Response) {
       updateFields.scheduledTime = nextStart;
       updateFields.durationMinutes = effectiveDuration;
       updateFields.endTime = nextEnd;
+    }
+
+    if ((hasServicesUpdate || serviceName !== undefined) && !req.body?.consentOverride) {
+      const effUpdPolicy = await getEffectiveSalonPolicy(tenantId, existingAppt.branchId || branchId);
+      if (effUpdPolicy.requireConsentForChemical) {
+        const chemicalRegex = /color|keratin|botox|smoothen|rebond|bleach|chemical|perm|peel|balayage|highlight/i;
+        const updSegs = Array.isArray(updateFields.services) ? updateFields.services : [];
+        const hasChem =
+          updSegs.some((s: any) => chemicalRegex.test(`${s?.category || ''} ${s?.serviceName || ''}`)) ||
+          chemicalRegex.test(`${req.body?.serviceCategory || existingAppt.serviceCategory || ''} ${serviceName || existingAppt.serviceName || ''}`);
+        if (hasChem) {
+          const consentCutoff = new Date(Date.now() - 180 * 24 * 60 * 60 * 1000);
+          const signedConsent = await SalonFormSubmission.findOne({
+            tenantId: tenantScope,
+            clientPhone: existingAppt.clientPhone,
+            status: 'signed',
+            $or: [{ submittedAt: { $gte: consentCutoff } }, { createdAt: { $gte: consentCutoff } }],
+          })
+            .select('_id')
+            .lean();
+          if (!signedConsent) {
+            return res.status(409).json({
+              success: false,
+              code: 'CHEMICAL_CONSENT_REQUIRED',
+              error: 'A signed digital patch-test / chemical consent form is required before adding this chemical treatment.',
+            });
+          }
+        }
+      }
     }
 
     if (status === 'checked_in' && !existingAppt.checkedInAt) {
@@ -10383,7 +10490,7 @@ router.post('/invoices', async (req: Request, res: Response) => {
         .select('_id name commissionRate productCommissionRate commissionRules')
         .lean(),
       SalonService.find(await buildSalonFilter(tenantId, { branchId, extra: { isActive: true } }))
-        .select('_id name category price costPrice productLoadCost')
+        .select('_id name category price costPrice productLoadCost gstRate taxInclusive hsnSac')
         .lean(),
       SalonProduct.find(await buildSalonFilter(tenantId, { branchId, extra: { isActive: true } }))
         .select('_id name category commissionRate hsnCode gstRate taxInclusive mrp sellingPrice price costPrice')
@@ -10445,11 +10552,11 @@ router.post('/invoices', async (req: Request, res: Response) => {
             ? Number(li.gstRate)
             : Number(invSettings.defaultGstRate);
         const skuInclusive =
-          matchedProd?.taxInclusive !== undefined
-            ? matchedProd.taxInclusive !== false
-            : li.taxInclusive !== undefined
+          li.taxInclusive !== undefined
             ? Boolean(li.taxInclusive)
-            : true;
+            : matchedProd?.taxInclusive !== undefined
+            ? matchedProd.taxInclusive !== false
+            : Boolean(effPosPolicy.taxInclusiveDefault);
         const skuMrp = Number(matchedProd?.mrp || matchedProd?.price || li.mrp || authoritativeUnitPrice);
 
         return {
@@ -10495,7 +10602,7 @@ router.post('/invoices', async (req: Request, res: Response) => {
             li.gstRate !== undefined && Number.isFinite(Number(li.gstRate))
               ? Number(li.gstRate)
               : undefined,
-          taxInclusive: Boolean(li.taxInclusive),
+          taxInclusive: li.taxInclusive !== undefined ? Boolean(li.taxInclusive) : Boolean(effPosPolicy.taxInclusiveDefault),
           sessionsCount: Number(li.sessionsCount || matchedPkg?.sessionsCount || 3),
           validityDays: Number(li.validityDays || matchedPkg?.validityDays || 90),
           packageDescription: li.packageDescription || matchedPkg?.description || '',
@@ -10530,9 +10637,16 @@ router.post('/invoices', async (req: Request, res: Response) => {
         gstRate:
           li.gstRate !== undefined && Number.isFinite(Number(li.gstRate))
             ? Number(li.gstRate)
+            : matchedSvc?.gstRate !== undefined && Number.isFinite(Number(matchedSvc.gstRate))
+            ? Number(matchedSvc.gstRate)
             : undefined,
-        taxInclusive: Boolean(li.taxInclusive),
-        hsnSac: li.hsnSac || '999721',
+        taxInclusive:
+          li.taxInclusive !== undefined
+            ? Boolean(li.taxInclusive)
+            : matchedSvc?.taxInclusive !== undefined
+            ? Boolean(matchedSvc.taxInclusive)
+            : Boolean(effPosPolicy.taxInclusiveDefault),
+        hsnSac: li.hsnSac || matchedSvc?.hsnSac || '999721',
         unitCostSnapshot: Number(matchedSvc?.productLoadCost || matchedSvc?.costPrice || 0),
         ...(matchedStaff?._id && !li.staffId ? { staffId: String(matchedStaff._id) } : {}),
         commissionRate: effRate,
@@ -10683,7 +10797,12 @@ router.post('/invoices', async (req: Request, res: Response) => {
     const computedIgstAmount = isInterState ? totalGstAmount : 0;
     const computedCgstAmount = isInterState ? 0 : round2(totalGstAmount / 2);
     const computedSgstAmount = isInterState ? 0 : round2(totalGstAmount - computedCgstAmount);
-    const numericTotal = round2(totalTaxableAmount + computedIgstAmount + computedCgstAmount + computedSgstAmount);
+    const rawNumericTotal = round2(totalTaxableAmount + computedIgstAmount + computedCgstAmount + computedSgstAmount);
+    const effectiveInvMethod = isPending ? (paymentMethod || 'online_link') : (paymentMethod || 'upi');
+    const numericTotal =
+      effPosPolicy.roundOffCash && !isPending && effectiveInvMethod === 'cash'
+        ? Math.round(rawNumericTotal)
+        : rawNumericTotal;
     const computedTaxPercentage = !applyGst
       ? 0
       : totalTaxableAmount > 0
@@ -10958,8 +11077,10 @@ router.post('/invoices', async (req: Request, res: Response) => {
       enrolledPackages = settled.enrolledPackages;
     }
 
+    const shouldSendWhatsApp =
+      sendWhatsApp === undefined ? Boolean(effPosPolicy.autoSendWhatsappReceipt) : sendWhatsApp === true;
     let whatsappDispatched = false;
-    if (sendWhatsApp === true) {
+    if (shouldSendWhatsApp) {
       try {
         const waText = buildSalonInvoiceWhatsAppMessage({
           invoice: newInvoice,
@@ -11282,7 +11403,9 @@ router.patch('/invoices/:id/status', requireSalonManager, async (req: Request, r
         const revClient = await SalonClient.findOne(revClientQuery);
         const gcRefundAmt = Math.max(0, round2(Number(invoice.giftCardAmount || 0)));
         if (revClient) {
-          const earnedPts = Math.floor(Number(invoice.totalAmount || 0) / 100);
+          const revPolicy = await getEffectiveSalonPolicy(tenantId, invoice.branchId || branchId);
+          const revPtsPer100 = Math.max(0, Number(revPolicy.pointsEarnPer100Inr ?? 1));
+          const earnedPts = Math.floor((Number(invoice.totalAmount || 0) / 100) * revPtsPer100);
           const walletPaidAmt =
             invoice.paymentMethod === 'wallet'
               ? Math.max(0, round2(Number(invoice.totalAmount || 0) - gcRefundAmt))
@@ -11715,6 +11838,28 @@ router.post(
     }
   }
 );
+
+/**
+ * GET /api/salon/expenses/receipt-files/:fileName
+ * Authenticated local fallback stream for Expense receipts when Cloudflare R2 env vars are unset.
+ */
+router.get('/expenses/receipt-files/:fileName', (req: Request, res: Response) => {
+  try {
+    const safeFile = path.basename(String(req.params.fileName || ''));
+    if (!safeFile || safeFile === '.' || safeFile === '..') {
+      return res.status(400).json({ success: false, error: 'Invalid receipt file name.' });
+    }
+    const uploadsDir = path.resolve(process.cwd(), 'uploads', 'salon-receipts');
+    const resolvedPath = path.resolve(uploadsDir, safeFile);
+    if (!resolvedPath.startsWith(uploadsDir + path.sep) || !fs.existsSync(resolvedPath) || !fs.statSync(resolvedPath).isFile()) {
+      return res.status(404).json({ success: false, error: 'Receipt file not found.' });
+    }
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    return res.sendFile(resolvedPath);
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err?.message || 'Failed to read receipt file.' });
+  }
+});
 
 /**
  * PATCH /api/salon/expenses/:id/status
@@ -12425,6 +12570,77 @@ router.post('/loyalty/adjust-points', requireSalonManager, async (req: Request, 
 });
 
 /**
+ * POST /api/salon/loyalty/redeem
+ * Redeem client loyalty points enforcing SalonPolicy.pointsBurnValueInr & maxPointsRedeemPct.
+ */
+router.post('/loyalty/redeem', async (req: Request, res: Response) => {
+  try {
+    const actorRole = String((req as any).user?.role || 'AGENT').toUpperCase();
+    if (actorRole === 'VIEWER') {
+      return res.status(403).json({ success: false, error: 'Read-only accounts cannot redeem loyalty points.' });
+    }
+    const tenantId = getTenantId(req);
+    const branchId = extractBranchId(req);
+    const { clientId, points, billAmount, reason } = req.body || {};
+    const numericPoints = Math.round(Number(points));
+
+    if (!clientId || !mongoose.Types.ObjectId.isValid(String(clientId)) || !Number.isFinite(numericPoints) || numericPoints <= 0) {
+      return res.status(400).json({
+        success: false,
+        error: 'Valid clientId and positive points amount are required.',
+      });
+    }
+
+    const [client, effPolicy] = await Promise.all([
+      SalonClient.findOne(await buildSalonFilter(tenantId, { branchId, extra: { _id: clientId } })),
+      getEffectiveSalonPolicy(tenantId, branchId),
+    ]);
+    if (!client) {
+      return res.status(404).json({ success: false, error: 'Client not found.' });
+    }
+    if ((client.loyaltyPoints || 0) < numericPoints) {
+      return res.status(400).json({
+        success: false,
+        code: 'INSUFFICIENT_LOYALTY_POINTS',
+        error: `Insufficient points balance: ${client.name} has ${client.loyaltyPoints || 0} pts available.`,
+      });
+    }
+
+    const burnValuePerPoint = Math.max(0.1, Number(effPolicy.pointsBurnValueInr ?? 1));
+    const discountValueInr = round2(numericPoints * burnValuePerPoint);
+    const maxPct = Math.max(0, Math.min(100, Number(effPolicy.maxPointsRedeemPct ?? 50)));
+    const parsedBill = Number(billAmount);
+    if (Number.isFinite(parsedBill) && parsedBill > 0) {
+      const maxAllowedInr = round2((parsedBill * maxPct) / 100);
+      if (discountValueInr > maxAllowedInr + 0.01) {
+        return res.status(400).json({
+          success: false,
+          code: 'MAX_POINTS_REDEEM_EXCEEDED',
+          error: `Redemption value (₹${discountValueInr}) exceeds ${maxPct}% bill limit (max ₹${maxAllowedInr}).`,
+          maxAllowedInr,
+        });
+      }
+    }
+
+    client.loyaltyPoints = Math.max(0, Number(client.loyaltyPoints || 0) - numericPoints);
+    await client.save();
+    await syncSalonClientToCustomer(client, { branchId }).catch(() => null);
+
+    return res.status(200).json({
+      success: true,
+      pointsRedeemed: numericPoints,
+      discountValueInr,
+      burnValueInr: burnValuePerPoint,
+      reason: typeof reason === 'string' ? reason.trim() : '',
+      client,
+    });
+  } catch (err: any) {
+    console.error('[SalonRouter] POST /loyalty/redeem error:', err);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
  * POST /api/salon/loyalty/update-tier
  * Update client membership tier (Silver / Gold / Platinum / None).
  */
@@ -12982,8 +13198,10 @@ router.post('/packages/sell', async (req: Request, res: Response) => {
         }
       }
 
+      const pkgPolicy = await getEffectiveSalonPolicy(tenantId, branchId);
+      const pkgPtsPer100 = Math.max(0, Number(pkgPolicy.pointsEarnPer100Inr ?? 1));
       client.totalSpent = (client.totalSpent || 0) + netPayable;
-      client.loyaltyPoints = (client.loyaltyPoints || 0) + Math.floor(netPayable / 100);
+      client.loyaltyPoints = (client.loyaltyPoints || 0) + Math.floor((netPayable / 100) * pkgPtsPer100);
       if (normalizedMode === 'Wallet') {
         client.walletBalance = Math.max(0, (client.walletBalance || 0) - netPayable);
       } else if (normalizedMode === 'Split' && sanitizedPkgSplit?.wallet) {

@@ -17,6 +17,24 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ## Release: v3.12.0-dev (16 December 2026)
 
+### Pass 4 Round 2 — Salon Payroll/Transfer Precision, Runtime `SalonPolicy` Enforcement, Local Media Fallbacks & Security Hardening (`kernel-os/`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 16 December 2026
+* **Feature / Modification**:
+  1. **Refunded Visit Commission Guard & Payroll Math Parity (`salonStaffPayrollEngine.ts`, `salonRouter.ts` — `BUG-102`, `BUG-05/40/80/81/82`):**
+     * Excluded `refunded` invoice appointment IDs from completed-appointment commission fallback in `reconcileSalonPayrollForMonth` and `GET /api/salon/widgets-telemetry`.
+     * Fixed IST `+05:30` punctuality in `evaluateClockInPunctuality`, multi-qty backbar cost deduction in `computeLineItemCommission`, `matchedPackage` lookup on multi-service `a.services[]` carts, and `completedServiceRevenue`-only tiered slab evaluation with proportional `attributedItems` scaling.
+  2. **Two-Phase Atomic Preflight & Rollback for Stock Transfers (`salonInventoryRoutes.ts` — `BUG-103`):**
+     * Aggregated duplicate SKUs and validated stock + active non-expired FEFO batches for all items before any DB writes (`409 INSUFFICIENT_STOCK`), with compensating source/destination rollback on mid-transfer failures.
+  3. **Runtime `SalonPolicy` Enforcement (`salonInvoiceSettlement.ts`, `salonStaffPayrollEngine.ts`, `salonInventoryAccounting.ts`, `salonRouter.ts`, `customerRouter.ts` — `BUG-99`):**
+     * Wired `pointsEarnPer100Inr`, upward `tierThresholds` auto-upgrade, `POST /api/salon/loyalty/redeem` (`pointsBurnValueInr` & `maxPointsRedeemPct`), `commissionBasis` & `retailCommissionRate`, POS `taxInclusiveDefault`/`roundOffCash`/`autoSendWhatsappReceipt`, public booking `selfBookMinLeadMinutes`/`selfBookMaxDaysAhead`/`allowMultiServiceCart`, `valuationMethod`/`expiryAlertDays`, and `restrictCsvExportToAdmins` (keeping Salon client phone numbers unmasked).
+  4. **Local R2 Fallbacks, Pipo Security, Sheets Test & Multi-Service Consent (`salonRouter.ts`, `server.ts`, `pipoRouter.ts`, `ecosystemConnectorsRouter.ts` — `BUG-105`, `BUG-106`, `BUG-108`, `BUG-110`):**
+     * Mounted authenticated local fallback endpoints (`GET /api/salon/clients/vault-files/:fileName`, `GET /api/salon/expenses/receipt-files/:fileName`, and non-prod `GET /api/media/local-unavailable`).
+     * Locked Pipo vertical to DB `tenant.vertical`, rejected unsigned `/api/pipo/confirm-staged` (`410`), returned `502` on Google Sheets webhook ping failure, and enforced `requireConsentForChemical` across all `services[]` segments.
+  5. **Verification:** Passed `cd kernel-os && npx tsc --noEmit && npm run build`.
+* **Why Added / Business Necessity**: Closes all remaining Pass 4 P0/P1 backend math, policy-enforcement, atomic transfer, and security gaps ahead of Round 3 full-suite verification.
+* **Decision Rationale & Architecture**: Used two-phase preflight + compensating rollback for multi-SKU transfers (Mongo standalone/Atlas M0 safe without requiring multi-doc transactions) and `getEffectiveSalonPolicy` as the single runtime source of truth.
+
 ### Pass 4 Round 1 — Independent Salon Frontend Fixes (`web/`)
 * **Author / Contributor**: Ronak Rathod
 * **Date**: 16 December 2026

@@ -439,7 +439,8 @@ export function evaluateClockInPunctuality(
 ): 'Present' | 'Late' {
   const shiftStartMins = parseHHMMToMinutes(shiftStartHHMM);
   if (shiftStartMins === null) return 'Present';
-  const checkInMins = checkInDate.getHours() * 60 + checkInDate.getMinutes();
+  const istDate = new Date(checkInDate.getTime() + 330 * 60000);
+  const checkInMins = istDate.getUTCHours() * 60 + istDate.getUTCMinutes();
   return checkInMins > shiftStartMins + graceMins ? 'Late' : 'Present';
 }
 
@@ -596,6 +597,7 @@ export interface LineItemCommissionInput {
     defaultGstRate?: number;
     commissionBasis?: 'net_ex_gst' | 'net_after_discount' | 'gross_selling';
     deductBackbarFromServiceCommission?: boolean;
+    retailCommissionRate?: number | null;
   };
 }
 
@@ -622,10 +624,16 @@ export function computeLineItemCommission(input: LineItemCommissionInput): LineI
   const afterDisc = Math.max(0, round2(liTotal - discShare));
 
   if (li.itemType === 'product') {
+    const staffOrPolicyFallback =
+      (st as any).productCommissionRate !== undefined && (st as any).productCommissionRate !== null
+        ? Number((st as any).productCommissionRate)
+        : inventorySettings.retailCommissionRate !== undefined && inventorySettings.retailCommissionRate !== null
+        ? Number(inventorySettings.retailCommissionRate)
+        : null;
     const effRate =
       typeof li.commissionRate === 'number' && Number.isFinite(li.commissionRate)
         ? Math.min(100, Math.max(0, li.commissionRate))
-        : resolveProductRetailCommissionRate(matchedProd, (st as any).productCommissionRate ?? null);
+        : resolveProductRetailCommissionRate(matchedProd, staffOrPolicyFallback);
     const skuGst = Number(li.gstRate ?? matchedProd?.gstRate ?? invTaxRate);
     const skuIncl = li.taxInclusive !== undefined ? Boolean(li.taxInclusive) : matchedProd?.taxInclusive !== false;
     const netExTax = extractTaxBreakdown(afterDisc, skuGst, skuIncl).netExTax;
@@ -692,10 +700,12 @@ export function computeLineItemCommission(input: LineItemCommissionInput): LineI
       ? afterDisc
       : netExTax;
   if (inventorySettings.deductBackbarFromServiceCommission) {
-    const svcLoad = Number(
-      li.cogsAmount || li.unitCostSnapshot || matchedSvc?.productLoadCost || matchedSvc?.costPrice || 0
+    const explicitLineLoad = li.cogsAmount !== undefined && Number(li.cogsAmount) > 0 ? Number(li.cogsAmount) : 0;
+    const unitLoad = Number(
+      li.unitCostSnapshot || matchedSvc?.productLoadCost || matchedSvc?.costPrice || 0
     );
-    commBase = Math.max(0, round2(commBase - svcLoad));
+    const backbarDeduction = explicitLineLoad > 0 ? round2(explicitLineLoad) : round2(unitLoad * qty);
+    commBase = Math.max(0, round2(commBase - backbarDeduction));
   }
   return {
     itemType: 'service',
@@ -790,12 +800,20 @@ export async function reconcileSalonPayrollForMonth(params: {
   ]);
 
   const staffDocs = await SalonStaff.find(staffFilter).sort({ name: 1 });
+  const refundedInvFilter = await buildSalonFilter(tenantId, {
+    branchId: effectiveBranch,
+    extra: {
+      status: 'refunded',
+      appointmentId: { $exists: true, $nin: [null, ''] },
+    },
+  });
 
-  const [attendanceDocs, appointments, invoices, serviceCatalogDocs, productCatalogDocs, packageCatalogDocs, existingPayrolls, inventorySettings, effectivePolicy] =
+  const [attendanceDocs, appointments, invoices, refundedInvoices, serviceCatalogDocs, productCatalogDocs, packageCatalogDocs, existingPayrolls, inventorySettings, effectivePolicy] =
     await Promise.all([
       SalonAttendance.find(attFilter).lean(),
       SalonAppointment.find(apptFilter).lean(),
       SalonInvoice.find(invFilter).lean(),
+      SalonInvoice.find(refundedInvFilter).select('appointmentId').lean(),
       SalonService.find(svcFilter).select('_id name category price costPrice productLoadCost').lean(),
       SalonProduct.find(prodFilter).select('_id name category commissionRate gstRate taxInclusive').lean(),
       SalonPackageTemplate.find(pkgFilter).select('_id name price originalValue sessionsCount').lean(),
@@ -805,6 +823,24 @@ export async function reconcileSalonPayrollForMonth(params: {
       getResolvedInventorySettings(tenantId, effectiveBranch),
       resolveEffectiveSalonPolicy(tenantId, effectiveBranch),
     ]);
+
+  const refundedAppointmentIds = new Set<string>(
+    (refundedInvoices || []).map((ri: any) => String(ri.appointmentId || '')).filter(Boolean)
+  );
+  const policyBasis = effectivePolicy?.commissionBasis;
+  const effectivePayrollCommissionBasis: 'net_ex_gst' | 'net_after_discount' | 'gross_selling' =
+    policyBasis === 'gross'
+      ? 'gross_selling'
+      : policyBasis === 'net_of_backbar' || policyBasis === 'net_ex_gst'
+      ? 'net_ex_gst'
+      : inventorySettings.commissionBasis;
+  const effectivePayrollInventorySettings = {
+    ...inventorySettings,
+    commissionBasis: effectivePayrollCommissionBasis,
+    deductBackbarFromServiceCommission:
+      Boolean(inventorySettings.deductBackbarFromServiceCommission) || policyBasis === 'net_of_backbar',
+    retailCommissionRate: effectivePolicy?.retailCommissionRate ?? null,
+  };
 
   const serviceById = new Map<string, { _id: any; name: string; category: string; price?: number; costPrice?: number; productLoadCost?: number }>();
   const serviceByName = new Map<string, { _id: any; name: string; category: string; price?: number; costPrice?: number; productLoadCost?: number }>();
@@ -920,11 +956,13 @@ export async function reconcileSalonPayrollForMonth(params: {
 
     let serviceCount = 0;
     let serviceRevenue = 0;
+    let completedServiceRevenue = 0;
     let serviceCommissionEarned = 0;
     let productCount = 0;
     let productRevenue = 0;
     let productCommissionEarned = 0;
     const attributedItems: ISalonPayrollAttributedItem[] = [];
+    const performedServiceAttrIndices: number[] = [];
 
     const invoicedServiceDateKeys = new Set<string>();
     invoices.forEach((inv: any) => {
@@ -953,7 +991,7 @@ export async function reconcileSalonPayrollForMonth(params: {
             staff: st as any,
             matchedProduct: matchedProd,
             matchedService: matchedSvc,
-            inventorySettings,
+            inventorySettings: effectivePayrollInventorySettings,
           });
           if (res.itemType === 'product') {
             productCount += res.qty;
@@ -983,8 +1021,10 @@ export async function reconcileSalonPayrollForMonth(params: {
           } else {
             serviceCount += res.qty;
             serviceRevenue += res.afterDisc;
+            completedServiceRevenue += res.afterDisc;
             serviceCommissionEarned += res.commission;
             invoicedServiceDateKeys.add(`${invDateIso}::${(li.name || '').trim().toLowerCase()}`);
+            performedServiceAttrIndices.push(attributedItems.length);
             attributedItems.push({
               invoiceId: inv.invoiceId || String(inv._id),
               date: invDateIso,
@@ -999,13 +1039,25 @@ export async function reconcileSalonPayrollForMonth(params: {
       });
     });
 
-    // Credit completed schedule visits that were not already invoiced (supporting multi-service/multi-stylist carts)
+    // Credit completed schedule visits that were not already invoiced or refunded
     appointments.forEach((a: any) => {
       if (a.status !== 'completed') return;
-      if (a.crmRecordedByInvoice === true || invoicedAppointmentIds.has(String(a._id))) return;
+      if (
+        a.crmRecordedByInvoice === true ||
+        invoicedAppointmentIds.has(String(a._id)) ||
+        refundedAppointmentIds.has(String(a._id))
+      ) {
+        return;
+      }
       const apptDateIso = a.scheduledTime
         ? getIstDateKey(a.scheduledTime)
         : normalizedMonth + '-01';
+
+      const pkgMatch = String(a.notes || '').match(/Package Redemption:\s*([^\n(]+)/i);
+      const pkgNameKey = pkgMatch ? pkgMatch[1].trim().toLowerCase() : '';
+      const matchedPkg =
+        (a.packageTemplateId ? pkgById.get(String(a.packageTemplateId)) : undefined) ||
+        (pkgNameKey ? pkgByName.get(pkgNameKey) : undefined);
 
       const hasSubServices = Array.isArray(a.services) && a.services.length > 0;
       if (hasSubServices) {
@@ -1023,11 +1075,14 @@ export async function reconcileSalonPayrollForMonth(params: {
             appointment: { ...a, ...seg, notes: a.notes },
             staff: st as any,
             matchedService: matchedSvc,
+            matchedPackage: matchedPkg,
             packageRedemptionRule,
           });
           serviceCount += 1;
           serviceRevenue += price;
+          completedServiceRevenue += price;
           serviceCommissionEarned += comm;
+          performedServiceAttrIndices.push(attributedItems.length);
           attributedItems.push({
             invoiceId: 'APPT-' + String(a._id).slice(-5).toUpperCase(),
             date: apptDateIso,
@@ -1050,11 +1105,6 @@ export async function reconcileSalonPayrollForMonth(params: {
       const matchedSvc =
         (a.serviceId ? serviceById.get(String(a.serviceId)) : undefined) ||
         (a.serviceName ? serviceByName.get(String(a.serviceName).trim().toLowerCase()) : undefined);
-      const pkgMatch = String(a.notes || '').match(/Package Redemption:\s*([^\n(]+)/i);
-      const pkgNameKey = pkgMatch ? pkgMatch[1].trim().toLowerCase() : '';
-      const matchedPkg =
-        (a.packageTemplateId ? pkgById.get(String(a.packageTemplateId)) : undefined) ||
-        (pkgNameKey ? pkgByName.get(pkgNameKey) : undefined);
       const { price, effRate, commission: comm } = computeCompletedAppointmentCommission({
         appointment: a,
         staff: st as any,
@@ -1064,7 +1114,9 @@ export async function reconcileSalonPayrollForMonth(params: {
       });
       serviceCount += 1;
       serviceRevenue += price;
+      completedServiceRevenue += price;
       serviceCommissionEarned += comm;
+      performedServiceAttrIndices.push(attributedItems.length);
       attributedItems.push({
         invoiceId: 'APPT-' + String(a._id).slice(-5).toUpperCase(),
         date: apptDateIso,
@@ -1076,18 +1128,35 @@ export async function reconcileSalonPayrollForMonth(params: {
       });
     });
 
-    // Apply workspace tiered commission slabs when stylist crosses monthly service revenue thresholds
-    if (sortedTieredSlabs.length > 0 && serviceRevenue > 0) {
+    // Apply workspace tiered commission slabs strictly on performed service revenue & scale performed rows proportionally
+    if (sortedTieredSlabs.length > 0 && completedServiceRevenue > 0) {
       let matchedSlabRate: number | null = null;
       for (const slab of sortedTieredSlabs) {
-        if (serviceRevenue >= Number(slab.minRevenue)) {
+        if (completedServiceRevenue >= Number(slab.minRevenue)) {
           matchedSlabRate = Math.min(100, Math.max(0, Number(slab.rate)));
         }
       }
       if (matchedSlabRate !== null) {
-        const tieredServiceCommission = Math.round((serviceRevenue * matchedSlabRate) / 100);
-        if (tieredServiceCommission > serviceCommissionEarned) {
-          serviceCommissionEarned = tieredServiceCommission;
+        const basePerformedComm = performedServiceAttrIndices.reduce(
+          (sum, idx) => sum + Number(attributedItems[idx]?.commission || 0),
+          0
+        );
+        const tieredServiceCommission = Math.round((completedServiceRevenue * matchedSlabRate) / 100);
+        if (tieredServiceCommission > basePerformedComm) {
+          serviceCommissionEarned += tieredServiceCommission - basePerformedComm;
+          let allocated = 0;
+          performedServiceAttrIndices.forEach((idx, pos) => {
+            const item = attributedItems[idx];
+            if (!item) return;
+            item.rate = matchedSlabRate!;
+            if (pos === performedServiceAttrIndices.length - 1) {
+              item.commission = Math.max(0, tieredServiceCommission - allocated);
+            } else {
+              const part = Math.round((Number(item.amount || 0) * tieredServiceCommission) / completedServiceRevenue);
+              item.commission = part;
+              allocated += part;
+            }
+          });
         }
       }
     }

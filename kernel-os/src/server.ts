@@ -743,6 +743,37 @@ app.get(
   }
 });
 
+// BUG-105: Non-production fallback handler for private R2 presigned read URLs when R2 credentials are unset
+app.get('/api/media/local-unavailable', requireAuth, (req, res) => {
+  if (process.env.NODE_ENV === 'production') {
+    return res.status(404).json({ error: 'Not found in production.' });
+  }
+  const rawKey = String(req.query?.key || '').trim();
+  if (!rawKey || rawKey.includes('..')) {
+    return res.status(400).json({ error: 'Valid key query parameter is required.' });
+  }
+  const safeBase = path.basename(rawKey);
+  const subdirs = ['salon-client-vault', 'salon-receipts', 'whatsapp-media'];
+  for (const dir of subdirs) {
+    const dirPath = path.resolve(process.cwd(), 'uploads', dir);
+    if (!fs.existsSync(dirPath)) continue;
+    const exactCandidate = path.resolve(dirPath, safeBase);
+    if (exactCandidate.startsWith(dirPath + path.sep) && fs.existsSync(exactCandidate) && fs.statSync(exactCandidate).isFile()) {
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      return res.sendFile(exactCandidate);
+    }
+    const suffixMatch = fs.readdirSync(dirPath).find((f) => f.endsWith(safeBase) || f === safeBase);
+    if (suffixMatch) {
+      const resolved = path.resolve(dirPath, suffixMatch);
+      if (resolved.startsWith(dirPath + path.sep) && fs.statSync(resolved).isFile()) {
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        return res.sendFile(resolved);
+      }
+    }
+  }
+  return res.status(404).json({ error: 'Local media file not found.', key: rawKey });
+});
+
 app.post(
   '/api/messages/send-voice',
   messageLimiter,
