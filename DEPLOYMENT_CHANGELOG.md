@@ -17,6 +17,16 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ## Release: v3.12.0-dev (16 December 2026)
 
+### AI Provider & Keys Settings Horizontal Overflow Fix (`web/`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 17 December 2026
+* **Feature / Modification**:
+  1. **Control Centre `AI Execution Mode` Card Layout (`AiAgentsSettingsSection.tsx`):**
+     * Stacked the `AI Execution Mode` heading and `SalonSegmentedControl` (`Pipo Default AI (Credits)` | `Own AI Key (BYOK · 0 Credits)`) vertically (`flex-col gap-3`) with `min-w-0` card/root constraints and `max-w-full overflow-x-auto scrollbar-none` fallback so the segmented control never overflows the ~`560px` Control Centre pane.
+  2. **Verification:** Passed `cd web && npx eslint src/components/profile/AiAgentsSettingsSection.tsx && npx tsc --noEmit` (exit code `0`).
+* **Why Added / Business Necessity**: Eliminates horizontal scrolling and clipped segmented-control text in the Settings Control Centre's AI Provider & Keys view.
+* **Decision Rationale & Architecture**: Keeps the full descriptive segment labels intact while respecting the Control Centre's fixed ~`560px` right-pane width.
+
 ### Wave 7+8 (Pass 4 Round 3) — Salon Launch-Blocker Regression Suite & Full Backend Verification (`kernel-os/`)
 * **Author / Contributor**: Himank Lalani
 * **Date**: 16 December 2026
