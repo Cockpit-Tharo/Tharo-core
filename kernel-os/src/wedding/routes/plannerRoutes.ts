@@ -11,6 +11,7 @@ import {
   requireActiveWeddingBilling,
   requireWeddingPlanner,
   requireWeddingSuperAdmin,
+  signWeddingPreviewToken,
   signWeddingUserJwt,
   WeddingUserJwtPayload,
 } from '../middleware/weddingAuth';
@@ -410,263 +411,6 @@ router.get('/demo', requireWeddingSuperAdmin, async (req: Request, res: Response
         myAccess: 'edit' as const,
       },
       demoVisibility: demoVis,
-    });
-  } catch (err: any) {
-    return res.status(err.status || 400).json({ error: err.message });
-  }
-});
-
-router.get('/agency-overview', async (req: Request, res: Response) => {
-  try {
-    const user = req.weddingUser!;
-    const agencyId = user.agencyId;
-    const demoVis = await getAgencyDemoVisibility(agencyId);
-    const includeDemo = req.query.includeDemo === '1' && demoVis.demoModeAvailable;
-    const query = buildScopedWeddingMongoQuery(user, { includeDemo });
-    const accessibleWeddings = await getWeddingModelDef().find(query).sort({ startDate: 1 }).lean();
-    const accessibleIds = accessibleWeddings.map((w) => w._id);
-    const now = new Date();
-    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    const endOfToday = new Date(startOfToday.getTime() + 24 * 60 * 60 * 1000);
-    const endOfWeek = new Date(startOfToday.getTime() + 7 * 24 * 60 * 60 * 1000);
-
-    const isSuperAdmin = (req.weddingUser!.agencyRole || 'super_admin') === 'super_admin';
-    const [
-      households,
-      rooms,
-      ceremonies,
-      batches,
-      crewPasses,
-      pendingEditRequestsCount,
-      usedAdminSeats,
-      agency,
-    ] = await Promise.all([
-      accessibleIds.length
-        ? getHouseholdModel()
-            .find({ agencyId, weddingId: { $in: accessibleIds } })
-            .select(
-              'weddingId rsvpStatus members.rsvpStatus members.ceremonyRsvps roomIds hasUnreviewedReply'
-            )
-            .lean()
-        : Promise.resolve([]),
-      accessibleIds.length
-        ? getRoomModel()
-            .find({ agencyId, weddingId: { $in: accessibleIds } })
-            .select('weddingId assignedHouseholdId visibility')
-            .lean()
-        : Promise.resolve([]),
-      accessibleIds.length
-        ? getCeremonyModel()
-            .find({ agencyId, weddingId: { $in: accessibleIds } })
-            .sort({ startTime: 1 })
-            .select('weddingId title startTime endTime venueName isPrivate delayMinutes state')
-            .lean()
-        : Promise.resolve([]),
-      accessibleIds.length
-        ? getTravelBatchModel()
-            .find({ agencyId, weddingId: { $in: accessibleIds } })
-            .select('weddingId status')
-            .lean()
-        : Promise.resolve([]),
-      accessibleIds.length
-        ? getCrewPassModel()
-            .find({
-              agencyId,
-              weddingId: { $in: accessibleIds },
-              revokedAt: { $exists: false },
-              expiresAt: { $gt: now },
-            })
-            .select('weddingId')
-            .lean()
-        : Promise.resolve([]),
-      isSuperAdmin
-        ? getEditAccessRequestModel().countDocuments({ agencyId, status: 'pending' })
-        : Promise.resolve(0),
-      isSuperAdmin
-        ? getWeddingUserModel().countDocuments({
-            agencyId,
-            role: 'planner',
-            agencyRole: 'admin',
-            isActive: true,
-          })
-        : Promise.resolve(0),
-      getAgencyModel().findById(agencyId).lean(),
-    ]);
-
-    const weddingTitleById = new Map<string, string>(
-      accessibleWeddings.map((w) => [String(w._id), w.title])
-    );
-    const weddingSlugById = new Map<string, string>(
-      accessibleWeddings.map((w) => [String(w._id), w.subdomainSlug])
-    );
-    const weddingCityById = new Map<string, string>(
-      accessibleWeddings.map((w) => [String(w._id), w.venueCity])
-    );
-    const weddingTzById = new Map<string, string>(
-      accessibleWeddings.map((w) => [String(w._id), w.venueTimezone || 'Asia/Kolkata'])
-    );
-
-    const countConfirmedPax = (hhList: any[]) => {
-      let pax = 0;
-      for (const h of hhList) {
-        for (const m of h.members || []) {
-          const isAtt =
-            m.rsvpStatus === 'attending' ||
-            (Array.isArray(m.ceremonyRsvps) &&
-              m.ceremonyRsvps.some((r: any) => r.status === 'attending'));
-          if (isAtt) pax += 1;
-        }
-      }
-      return pax;
-    };
-
-    const totalHouseholds = households.length;
-    const confirmedHouseholdsList = households.filter(
-      (h: any) => h.rsvpStatus === 'confirmed' || h.rsvpStatus === 'partial'
-    );
-    const confirmedHouseholds = confirmedHouseholdsList.length;
-    const pendingHouseholds = households.filter((h: any) => h.rsvpStatus === 'pending').length;
-    const confirmedPax = countConfirmedPax(households);
-    const unassignedConfirmed = confirmedHouseholdsList.filter(
-      (h: any) => !Array.isArray(h.roomIds) || h.roomIds.length === 0
-    ).length;
-    const unreviewedReplies = households.filter((h: any) => Boolean(h.hasUnreviewedReply)).length;
-
-    const totalRooms = rooms.length;
-    const assignedRooms = rooms.filter((r: any) => Boolean(r.assignedHouseholdId)).length;
-    const publishedRooms = rooms.filter(
-      (r: any) => r.visibility === 'published' || r.visibility === 'checked_in'
-    ).length;
-    const checkedInRooms = rooms.filter((r: any) => r.visibility === 'checked_in').length;
-
-    const todayCeremonies = ceremonies.filter(
-      (c: any) =>
-        new Date(c.startTime).getTime() >= startOfToday.getTime() &&
-        new Date(c.startTime).getTime() < endOfToday.getTime()
-    );
-    const weekCeremonies = ceremonies.filter(
-      (c: any) =>
-        new Date(c.startTime).getTime() >= startOfToday.getTime() &&
-        new Date(c.startTime).getTime() < endOfWeek.getTime()
-    );
-    const upcomingCeremoniesAll = ceremonies.filter((c: any) => {
-      const endMs = c.endTime
-        ? new Date(c.endTime).getTime()
-        : new Date(c.startTime).getTime() + 3 * 60 * 60 * 1000;
-      return endMs >= now.getTime() - 30 * 60 * 1000;
-    });
-    const liveNowCeremonies = ceremonies.filter((c: any) => {
-      const startMs = new Date(c.startTime).getTime() + Number(c.delayMinutes || 0) * 60 * 1000;
-      const endMs = c.endTime
-        ? new Date(c.endTime).getTime() + Number(c.delayMinutes || 0) * 60 * 1000
-        : startMs + 3 * 60 * 60 * 1000;
-      return c.state === 'live' || (now.getTime() >= startMs && now.getTime() <= endMs);
-    });
-
-    const formatCer = (c: any) => ({
-      _id: String(c._id),
-      weddingId: String(c.weddingId),
-      weddingTitle: weddingTitleById.get(String(c.weddingId)) || 'Wedding',
-      weddingSlug: weddingSlugById.get(String(c.weddingId)) || '',
-      venueCity: weddingCityById.get(String(c.weddingId)) || '',
-      venueTimezone: weddingTzById.get(String(c.weddingId)) || 'Asia/Kolkata',
-      title: c.title,
-      startTime: c.startTime,
-      endTime: c.endTime,
-      venueName: c.venueName,
-      isPrivate: Boolean(c.isPrivate),
-      delayMinutes: c.delayMinutes || 0,
-      isLiveNow: liveNowCeremonies.some((lc: any) => String(lc._id) === String(c._id)),
-    });
-
-    let pendingHostApprovals = 0;
-    const weddingsSummary = accessibleWeddings.map((w) => {
-      const wid = String(w._id);
-      const wHh = households.filter((h: any) => String(h.weddingId) === wid);
-      const wConfList = wHh.filter(
-        (h: any) => h.rsvpStatus === 'confirmed' || h.rsvpStatus === 'partial'
-      );
-      const wRooms = rooms.filter((r: any) => String(r.weddingId) === wid);
-      const wAssigned = wRooms.filter((r: any) => Boolean(r.assignedHouseholdId)).length;
-      const wPublished = wRooms.filter(
-        (r: any) => r.visibility === 'published' || r.visibility === 'checked_in'
-      ).length;
-      const wCer = ceremonies.filter((c: any) => String(c.weddingId) === wid);
-      const wUnread = wHh.filter((h: any) => Boolean(h.hasUnreviewedReply)).length;
-      const wUnassignedConf = wConfList.filter(
-        (h: any) => !Array.isArray(h.roomIds) || h.roomIds.length === 0
-      ).length;
-      const wHostPend =
-        (w.hostDesignRequest?.status === 'pending' ? 1 : 0) +
-        (w.customInviteMedia?.status === 'host_draft' ? 1 : 0) +
-        (!w.eSignApproval?.approved ? 1 : 0);
-      pendingHostApprovals += wHostPend;
-      const waba = resolveEffectiveWabaForWedding(agency, w);
-      return {
-        _id: wid,
-        title: w.title,
-        subdomainSlug: w.subdomainSlug,
-        venueCity: w.venueCity,
-        startDate: w.startDate,
-        endDate: w.endDate,
-        status: w.status,
-        isDemo: Boolean(w.isDemo),
-        myAccess: getUserWeddingAccessLevel(req.weddingUser!, String(w.agencyId), wid),
-        householdsCount: wHh.length,
-        confirmedHouseholds: wConfList.length,
-        confirmedPax: countConfirmedPax(wHh),
-        roomsTotal: wRooms.length,
-        roomsAssigned: wAssigned,
-        roomsPublished: wPublished,
-        ceremoniesTotal: wCer.length,
-        unreviewedReplies: wUnread,
-        unassignedConfirmed: wUnassignedConf,
-        pendingHostApprovals: wHostPend,
-        wabaLabel: waba.label,
-        wabaPhone: waba.displayPhoneNumber,
-      };
-    });
-
-    return res.json({
-      totals: {
-        weddingsCount: accessibleWeddings.length,
-        liveWeddingsCount: accessibleWeddings.filter((w) => w.status === 'live').length,
-        activeWeddingsCount: accessibleWeddings.filter((w) => w.status === 'active').length,
-        draftWeddingsCount: accessibleWeddings.filter((w) => w.status === 'draft').length,
-        totalCeremoniesCount: ceremonies.length,
-        todayCeremoniesCount: todayCeremonies.length,
-        weekCeremoniesCount: weekCeremonies.length,
-        liveNowCeremoniesCount: liveNowCeremonies.length,
-        totalHouseholds,
-        confirmedHouseholds,
-        pendingHouseholds,
-        confirmedPax,
-        totalRooms,
-        assignedRooms,
-        publishedRooms,
-        checkedInRooms,
-        unassignedConfirmed,
-        totalBatches: batches.length,
-        activeCrewPasses: crewPasses.length,
-        unreviewedReplies,
-        pendingHostApprovals,
-        pendingEditRequestsCount,
-      },
-      agencyResources: isSuperAdmin
-        ? {
-            planType: agency?.entitlements?.planType || 'free_sandbox',
-            eventCreditsRemaining: Number(agency?.entitlements?.eventCreditsRemaining ?? 0),
-            maxAdminSeats: getAgencyMaxAdminSeats(agency?.entitlements),
-            usedAdminSeats,
-            wabaMode: agency?.wabaConfig?.mode || 'platform_shared',
-            wabaBrand: agency?.wabaConfig?.brandName || agency?.name || 'Wedding Invite',
-            wabaPoolCount: Array.isArray(agency?.wabaPool) ? agency.wabaPool.length : 0,
-          }
-        : null,
-      todayCeremonies: todayCeremonies.map(formatCer),
-      weekCeremonies: weekCeremonies.map(formatCer),
-      upcomingCeremonies: upcomingCeremoniesAll.slice(0, 20).map(formatCer),
-      weddingsSummary,
     });
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message });
@@ -3424,6 +3168,36 @@ router.patch('/weddings/:weddingId/games/:gameId/control', async (req: Request, 
     if (req.body?.resetScores === true) game.responses = [];
     await game.save();
     return res.json({ game });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+router.get('/weddings/:weddingId/preview-link', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    const planner = req.weddingUser!;
+    const previewToken = signWeddingPreviewToken({
+      userId: planner.userId,
+      agencyId: planner.agencyId,
+      weddingId: String(wedding._id),
+    });
+    // Refresh the first-party `wed_planner_sid` cookie simultaneously so client CSR calls inside the
+    // opened Guest / Host preview tab stay cleanly authenticated to this exact agency workspace.
+    const expiresAt = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000);
+    res.cookie(
+      PLANNER_COOKIE_NAME,
+      signWeddingUserJwt(planner),
+      buildFirstPartyCookieOptions(expiresAt, req)
+    );
+    return res.json({
+      weddingId: String(wedding._id),
+      slug: wedding.subdomainSlug,
+      isDemo: Boolean(wedding.isDemo),
+      previewToken,
+      guestSubpath: `?preview=${encodeURIComponent(previewToken)}`,
+      hostSubpath: `host?preview=${encodeURIComponent(previewToken)}`,
+    });
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message });
   }

@@ -12,13 +12,17 @@ export const dynamic = 'force-dynamic';
  */
 export default async function WeddingHostPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ slug: string }>;
+  searchParams?: Promise<{ preview?: string }>;
 }) {
   const { slug } = await params;
+  const resolvedSearch = searchParams ? await searchParams : undefined;
+  const previewToken = typeof resolvedSearch?.preview === 'string' ? resolvedSearch.preview.trim() : null;
   const [host, session] = await Promise.all([
     getWeddingRequestHost(),
-    fetchWeddingSessionServer(slug),
+    fetchWeddingSessionServer(slug, previewToken),
   ]);
 
   if (!session?.authenticated) {

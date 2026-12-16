@@ -18,6 +18,7 @@ import {
   Lock,
   Unlock,
   ShieldCheck,
+  PanelLeftClose,
 } from 'lucide-react';
 import { weddingApiFetch } from '@/weds/lib/apiClient';
 import { buildWeddingHref, copyTextSafe } from '@/weds/lib/routing';
@@ -803,15 +804,39 @@ export function PlannerHouseholdsTab({
           <div className="p-3.5 space-y-3">
             <div className="flex items-center justify-between gap-2 px-1">
               <span className="text-xs font-semibold text-slate-800 dark:text-zinc-100">Filters</span>
-              {activeFiltersCount > 0 && (
-                <button
-                  type="button"
-                  onClick={resetAllFilters}
-                  className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 hover:underline cursor-pointer"
-                >
-                  Reset
-                </button>
-              )}
+              <div className="flex items-center gap-1.5">
+                {activeFiltersCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={resetAllFilters}
+                    className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 hover:underline cursor-pointer"
+                  >
+                    Reset
+                  </button>
+                )}
+                {filterController.mode === 'docked' && (
+                  <button
+                    type="button"
+                    onClick={filterController.toggleFilters}
+                    aria-label="Hide filters"
+                    data-tahoe-tooltip="Hide Filters"
+                    className="w-7 h-7 rounded-lg text-slate-500 hover:text-slate-800 dark:text-zinc-400 dark:hover:text-white hover:bg-black/[0.05] dark:hover:bg-white/[0.08] inline-flex items-center justify-center cursor-pointer"
+                  >
+                    <PanelLeftClose className="w-3.5 h-3.5" />
+                  </button>
+                )}
+                {filterController.mode === 'mobile' && (
+                  <button
+                    type="button"
+                    onClick={filterController.closeOverlay}
+                    aria-label="Close filters"
+                    data-tahoe-tooltip="Close Filters"
+                    className="w-7 h-7 rounded-lg text-slate-500 hover:text-slate-800 dark:text-zinc-400 dark:hover:text-white hover:bg-black/[0.05] dark:hover:bg-white/[0.08] inline-flex items-center justify-center cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
             </div>
 
             <SalonFilterDisclosureSection

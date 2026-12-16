@@ -323,7 +323,7 @@ export function WeddingLiveControlView({
       </SalonToolbarBar>
 
       {/* Dual WhatsApp Reminder & Calendar Sync Control Bar */}
-      <div className="rounded-2xl bg-white/75 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/10 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5 shrink-0">
+      <div className="rounded-2xl bg-white/85 dark:bg-[#14171f] border border-slate-200/80 dark:border-white/12 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5 shrink-0">
         <div className="flex flex-wrap items-center gap-3 text-xs">
           <span className="inline-flex items-center gap-1.5 font-semibold text-slate-800 dark:text-zinc-100">
             <Bell className="w-3.5 h-3.5 text-teal-700 dark:text-teal-300" />

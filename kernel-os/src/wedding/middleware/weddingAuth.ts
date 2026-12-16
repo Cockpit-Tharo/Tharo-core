@@ -119,6 +119,40 @@ export function verifyWeddingUserJwt(token: string): WeddingUserJwtPayload {
   return jwt.verify(token, getWeddingJwtSecret()) as WeddingUserJwtPayload;
 }
 
+export interface WeddingPreviewJwtPayload {
+  purpose: 'planner_preview';
+  userId: string;
+  agencyId: string;
+  weddingId: string;
+}
+
+export function signWeddingPreviewToken(
+  payload: Omit<WeddingPreviewJwtPayload, 'purpose'>
+): string {
+  return jwt.sign(
+    { ...payload, purpose: 'planner_preview' },
+    getWeddingJwtSecret(),
+    { expiresIn: '15m' }
+  );
+}
+
+export function verifyWeddingPreviewToken(token: string): WeddingPreviewJwtPayload | null {
+  try {
+    const decoded = jwt.verify(token, getWeddingJwtSecret()) as Partial<WeddingPreviewJwtPayload>;
+    if (
+      decoded?.purpose !== 'planner_preview' ||
+      !decoded.userId ||
+      !decoded.agencyId ||
+      !decoded.weddingId
+    ) {
+      return null;
+    }
+    return decoded as WeddingPreviewJwtPayload;
+  } catch {
+    return null;
+  }
+}
+
 function resolveCookieDomainForRequest(req?: Request): string | undefined {
   const isProd = process.env.NODE_ENV === 'production';
   const configuredDomain = (
@@ -242,7 +276,8 @@ export const requireWeddingPlanner = async (req: Request, res: Response, next: N
  * to preview Demo Wedding portals while keeping public requests 404.
  */
 export async function resolvePlannerSessionFromRequest(
-  req: Request
+  req: Request,
+  expectedWeddingId?: string
 ): Promise<WeddingUserJwtPayload | null> {
   const token = extractTokenFromCookieOrBearer(req, PLANNER_COOKIE_NAME);
   if (token) {
@@ -261,6 +296,33 @@ export async function resolvePlannerSessionFromRequest(
       // fall through
     }
   }
+
+  const rawPreview = String(
+    req.headers['x-wedding-preview-token'] ||
+      (typeof req.query?.preview === 'string' ? req.query.preview : '') ||
+      ''
+  ).trim();
+  if (rawPreview) {
+    const decodedPreview = verifyWeddingPreviewToken(rawPreview);
+    if (
+      decodedPreview &&
+      (!expectedWeddingId || decodedPreview.weddingId === String(expectedWeddingId))
+    ) {
+      const WeddingUser = getWeddingUserModel();
+      const user = await WeddingUser.findOne({
+        _id: decodedPreview.userId,
+        agencyId: decodedPreview.agencyId,
+        role: 'planner',
+        isActive: { $ne: false },
+      })
+        .select('_id agencyId role agencyRole allowedWeddingIds weddingPermissions name isActive')
+        .lean();
+      if (user) {
+        return normalizeWeddingUserPayload(user);
+      }
+    }
+  }
+
   return resolveWeddingUserFromCoreToken(req, { allowHost: false }).catch(() => null);
 }
 

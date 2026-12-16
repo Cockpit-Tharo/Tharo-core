@@ -33,12 +33,27 @@ export async function getWeddingRequestHost(): Promise<string> {
   return hdrs.get('x-wedding-host') || hdrs.get('host') || 'localhost';
 }
 
-export async function fetchPublicInviteServer(slug: string): Promise<PublicInviteCoverData | null> {
+export async function getWeddingPreviewTokenHeader(): Promise<string | null> {
+  const hdrs = await headers();
+  const tok = hdrs.get('x-wedding-preview-token')?.trim();
+  return tok || null;
+}
+
+export async function fetchPublicInviteServer(
+  slug: string,
+  explicitPreviewToken?: string | null
+): Promise<PublicInviteCoverData | null> {
   try {
-    const cookieHeader = await buildForwardCookieHeader();
+    const [cookieHeader, headerPreviewToken] = await Promise.all([
+      buildForwardCookieHeader(),
+      explicitPreviewToken ? Promise.resolve(explicitPreviewToken) : getWeddingPreviewTokenHeader(),
+    ]);
+    const reqHeaders: Record<string, string> = {};
+    if (cookieHeader) reqHeaders.Cookie = cookieHeader;
+    if (headerPreviewToken) reqHeaders['x-wedding-preview-token'] = headerPreviewToken;
     const res = await fetch(`${KERNEL_API_URL}/api/wedding/${encodeURIComponent(slug)}/public-invite`, {
       method: 'GET',
-      headers: cookieHeader ? { Cookie: cookieHeader } : {},
+      headers: reqHeaders,
       cache: 'no-store',
       signal: AbortSignal.timeout(8000),
     });
@@ -49,12 +64,21 @@ export async function fetchPublicInviteServer(slug: string): Promise<PublicInvit
   }
 }
 
-export async function fetchWeddingSessionServer(slug: string): Promise<WeddingServerSession | null> {
+export async function fetchWeddingSessionServer(
+  slug: string,
+  explicitPreviewToken?: string | null
+): Promise<WeddingServerSession | null> {
   try {
-    const cookieHeader = await buildForwardCookieHeader();
+    const [cookieHeader, headerPreviewToken] = await Promise.all([
+      buildForwardCookieHeader(),
+      explicitPreviewToken ? Promise.resolve(explicitPreviewToken) : getWeddingPreviewTokenHeader(),
+    ]);
+    const reqHeaders: Record<string, string> = {};
+    if (cookieHeader) reqHeaders.Cookie = cookieHeader;
+    if (headerPreviewToken) reqHeaders['x-wedding-preview-token'] = headerPreviewToken;
     const res = await fetch(`${KERNEL_API_URL}/api/wedding/${encodeURIComponent(slug)}/session`, {
       method: 'GET',
-      headers: cookieHeader ? { Cookie: cookieHeader } : {},
+      headers: reqHeaders,
       cache: 'no-store',
       signal: AbortSignal.timeout(8000),
     });

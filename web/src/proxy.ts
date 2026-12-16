@@ -112,6 +112,10 @@ export function proxy(request: NextRequest) {
   // Forward normalized host header for server components (`getWeddingBasePath`)
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set('x-wedding-host', hostname || 'localhost');
+  const previewParam = request.nextUrl.searchParams.get('preview')?.trim();
+  if (previewParam) {
+    requestHeaders.set('x-wedding-preview-token', previewParam);
+  }
 
   // Unified Full Tharo OS Wedding Planner routing (rewrites internally to `/` keeping URL bar clean):
   // - `weds.*` + `/` or `/planner` or `/weds` or `/weds/planner` -> Agency Overview Mode

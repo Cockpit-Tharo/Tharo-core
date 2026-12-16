@@ -25,15 +25,15 @@
 }
 
 .matteDark {
-  background-color: rgba(22, 24, 30, 0.74);
+  background-color: rgba(20, 23, 31, 0.96);
   -webkit-backdrop-filter: blur(22px) saturate(155%);
   backdrop-filter: blur(22px) saturate(155%);
-  border: 1px solid rgba(255, 255, 255, 0.11);
+  border: 1px solid rgba(255, 255, 255, 0.12);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.14),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.32),
-    0 16px 34px -18px rgba(0, 0, 0, 0.56),
-    0 2px 6px rgba(0, 0, 0, 0.28);
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.36),
+    0 16px 34px -18px rgba(0, 0, 0, 0.62),
+    0 2px 6px rgba(0, 0, 0, 0.32);
 }
 
 /* ── Soft Corner Bento Radial Washes (Daylight & Dark Mode Compatible) ── */
@@ -145,13 +145,13 @@
 }
 
 .innerTileDark {
-  background-color: rgba(255, 255, 255, 0.055);
-  border: 1px solid rgba(255, 255, 255, 0.085);
+  background-color: rgba(28, 32, 43, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.095);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 
 .innerTileDark:hover {
-  background-color: rgba(255, 255, 255, 0.095);
+  background-color: rgba(36, 41, 56, 0.96);
 }
 
 /* ── Accessibility Fallbacks (Reduced Transparency / Contrast) ── */

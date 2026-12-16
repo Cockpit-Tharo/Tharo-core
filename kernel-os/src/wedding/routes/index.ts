@@ -62,7 +62,7 @@ weddingRouter.post('/g/:token/decline', async (req: Request, res: Response) => {
     if (!wedding) return res.status(404).json({ error: 'Wedding not found.' });
 
     if (wedding.isDemo) {
-      const planner = await resolvePlannerSessionFromRequest(req);
+      const planner = await resolvePlannerSessionFromRequest(req, String(wedding._id));
       if (!planner || !canUserAccessWedding(planner, String(wedding.agencyId), String(wedding._id))) {
         return res.status(404).json({ error: 'Not found.' });
       }
@@ -76,7 +76,7 @@ weddingRouter.post('/g/:token/decline', async (req: Request, res: Response) => {
         String(wedding._id),
         String(household._id)
       );
-      const planner = await resolvePlannerSessionFromRequest(req);
+      const planner = await resolvePlannerSessionFromRequest(req, String(wedding._id));
       const isPlannerOwner = Boolean(
         planner && canUserAccessWedding(planner, String(wedding.agencyId), String(wedding._id))
       );
@@ -128,7 +128,7 @@ weddingRouter.get('/:slug/public-invite', async (req: Request, res: Response) =>
     const wedding = await getWeddingModelDef().findOne({ subdomainSlug: cleanSlug }).lean();
     if (!wedding) return res.status(404).json({ error: 'Wedding not found.' });
 
-    const planner = await resolvePlannerSessionFromRequest(req);
+    const planner = await resolvePlannerSessionFromRequest(req, String(wedding._id));
     const isDemoPlannerPreview = Boolean(
       wedding.isDemo &&
         planner &&
@@ -370,7 +370,7 @@ weddingRouter.get('/:slug/session', async (req: Request, res: Response) => {
     const wedding = await getWeddingModelDef().findOne({ subdomainSlug: cleanSlug }).lean();
     if (!wedding) return res.status(404).json({ error: 'Wedding not found.' });
 
-    const planner = await resolvePlannerSessionFromRequest(req);
+    const planner = await resolvePlannerSessionFromRequest(req, String(wedding._id));
     const isAgencyPlanner = Boolean(
       planner && canUserAccessWedding(planner, String(wedding.agencyId), String(wedding._id))
     );
@@ -441,7 +441,7 @@ weddingRouter.get('/:slug/calendar.ics', async (req: Request, res: Response) => 
     const wedding = await getWeddingModelDef().findOne({ subdomainSlug: cleanSlug }).lean();
     if (!wedding) return res.status(404).send('Wedding not found.');
 
-    const planner = await resolvePlannerSessionFromRequest(req);
+    const planner = await resolvePlannerSessionFromRequest(req, String(wedding._id));
     const isPlannerOwner = Boolean(
       planner && canUserAccessWedding(planner, String(wedding.agencyId), String(wedding._id))
     );

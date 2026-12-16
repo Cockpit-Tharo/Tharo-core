@@ -162,7 +162,7 @@ export const WeddingShareLinksDrawer: React.FC<WeddingShareLinksDrawerProps> = (
             animate={{ x: 0, opacity: 1 }}
             exit={{ x: '104%', opacity: 0.92 }}
             transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-            className="pointer-events-auto fixed top-3 sm:top-[56px] right-3 bottom-3 w-[min(420px,calc(100vw-24px))] rounded-[24px] bg-[#eef1f6]/96 dark:bg-[#14161c]/96 border border-slate-200/90 dark:border-white/[0.12] shadow-[0_24px_64px_-20px_rgba(15,23,42,0.34)] dark:shadow-[0_28px_72px_-20px_rgba(0,0,0,0.72)] flex flex-col overflow-hidden"
+            className="pointer-events-auto fixed top-3 sm:top-[56px] right-3 bottom-3 w-[min(420px,calc(100vw-24px))] rounded-[24px] bg-[#eef1f6]/96 dark:bg-[#14171f] border border-slate-200/90 dark:border-white/[0.12] shadow-[0_24px_64px_-20px_rgba(15,23,42,0.34)] dark:shadow-[0_28px_72px_-20px_rgba(0,0,0,0.72)] flex flex-col overflow-hidden"
           >
             {/* Borderless Tahoe Slate Header */}
             <div className="px-4 pt-4 pb-3 flex items-start justify-between gap-2 shrink-0">

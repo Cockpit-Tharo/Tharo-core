@@ -3800,16 +3800,36 @@ async function main() {
       const resolveTokJson = (await resolveTokRes.json()) as any;
       assert.equal(resolveTokJson.slug, w2.subdomainSlug);
 
-      // Agency Overview Rollup & Multi-Wedding Segmented Chats
-      const [agOvRes, multiChatRes] = await Promise.all([
+      // Agency Overview endpoint removed in Slice 2.1; verify 404 + Demo preview-link handshake + Multi-Wedding Chats & Scoped /weddings
+      const [agOvGoneRes, scopedWeddingsRes, multiChatRes] = await Promise.all([
         fetch(`${baseUrl}/planner/agency-overview`, { headers: { Cookie: plannerCookie } }),
+        fetch(`${baseUrl}/planner/weddings`, { headers: { Cookie: plannerCookie } }),
         fetch(`${baseUrl}/planner/chats/overview?page=1&limit=10`, { headers: { Cookie: plannerCookie } }),
       ]);
-      assert.equal(agOvRes.status, 200);
-      const agOvJson = (await agOvRes.json()) as any;
-      assert.ok((agOvJson?.totals?.weddingsCount ?? 0) >= 1);
-      assert.ok(typeof agOvJson?.totals?.totalCeremoniesCount === 'number');
-      assert.ok((agOvJson?.agencyResources?.maxAdminSeats ?? 0) >= 1);
+      assert.equal(agOvGoneRes.status, 404, 'Removed /planner/agency-overview must return 404');
+      assert.equal(scopedWeddingsRes.status, 200);
+      const scopedWeddingsJson = (await scopedWeddingsRes.json()) as any;
+      if (scopedWeddingsJson?.demoWedding?._id && scopedWeddingsJson?.demoWedding?.subdomainSlug) {
+        const demoId = String(scopedWeddingsJson.demoWedding._id);
+        const demoSlug = String(scopedWeddingsJson.demoWedding.subdomainSlug);
+        const unauthDemoRes = await fetch(`${baseUrl}/${encodeURIComponent(demoSlug)}/public-invite`);
+        assert.equal(unauthDemoRes.status, 404, 'Public unauthenticated Demo invite must remain 404');
+        const previewLinkRes = await fetch(`${baseUrl}/planner/weddings/${encodeURIComponent(demoId)}/preview-link`, {
+          headers: { Cookie: plannerCookie },
+        });
+        assert.equal(previewLinkRes.status, 200, 'Planner preview-link must succeed for agency demo');
+        const previewLinkJson = (await previewLinkRes.json()) as any;
+        assert.ok(previewLinkJson?.previewToken, 'preview-link must return signed previewToken');
+        const [authDemoInviteRes, authDemoSessionRes] = await Promise.all([
+          fetch(`${baseUrl}/${encodeURIComponent(demoSlug)}/public-invite?preview=${encodeURIComponent(previewLinkJson.previewToken)}`),
+          fetch(`${baseUrl}/${encodeURIComponent(demoSlug)}/session?preview=${encodeURIComponent(previewLinkJson.previewToken)}`),
+        ]);
+        assert.equal(authDemoInviteRes.status, 200, 'Signed previewToken must unlock Demo public-invite');
+        assert.equal(authDemoSessionRes.status, 200, 'Signed previewToken must unlock Demo session');
+        const authDemoSessionJson = (await authDemoSessionRes.json()) as any;
+        assert.equal(authDemoSessionJson?.authenticated, true);
+        assert.equal(authDemoSessionJson?.isDemoPlannerPreview, true);
+      }
 
       assert.equal(multiChatRes.status, 200);
       const multiChatJson = (await multiChatRes.json()) as any;

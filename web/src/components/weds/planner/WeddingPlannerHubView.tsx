@@ -1,5 +1,6 @@
 'use client';
 
+import './WeddingPlannerDarkSurfaces.css';
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import { DM_Sans, Plus_Jakarta_Sans } from 'next/font/google';
@@ -29,15 +30,13 @@ import { WeddingCeremoniesView } from './WeddingCeremoniesView';
 import { WeddingRetentionArchiveView } from './WeddingRetentionArchiveView';
 import { PlannerHouseholdsTab } from './PlannerHouseholdsTab';
 import { PlannerThemeDesignTab } from './PlannerThemeDesignTab';
-import { PlannerCommsAndTriageTab } from './PlannerCommsAndTriageTab';
 import { PlannerLogisticsTab } from './PlannerLogisticsTab';
 import { WeddingInviteConfigPanel } from './WeddingInviteConfigPanel';
 import { WeddingShareLinksDrawer } from './WeddingShareLinksDrawer';
 import { WeddingReadOnlyGuard } from './WeddingFormControls';
-import {
-  AgencyOverviewPayload,
-  WeddingAgencyOverviewDashboard,
-} from './WeddingAgencyOverviewDashboard';
+import { WeddingTemplatesView } from './WeddingTopBarViews';
+import { WeddingTeamHostsPanel } from './WeddingTeamHostsPanel';
+import { openWeddingPreviewTab } from '@/weds/lib/weddingLifecycle';
 
 export type WeddingPlannerSubTab =
   | 'dashboard'
@@ -45,13 +44,13 @@ export type WeddingPlannerSubTab =
   | 'live_control'
   | 'ceremonies'
   | 'households'
-  | 'triage'
-  | 'wedding_comms'
-  | 'theme_design'
-  | 'wedding_setup'
   | 'rooms'
   | 'pickups'
-  | 'retention';
+  | 'retention'
+  | 'wedding_setup'
+  | 'team_hosts'
+  | 'theme_design'
+  | 'setup_templates';
 
 interface WeddingPlannerHubViewProps {
   tenant?: Tenant | null;
@@ -96,48 +95,48 @@ const MODULE_META: Record<WeddingPlannerSubTab, { title: string; subtitle: strin
     subtitle: 'Live wedding readiness, guest confirmations, room reveals, and ceremony command',
   },
   weddings: {
-    title: 'Weddings & Demo Hub',
-    subtitle: 'Manage active client weddings, agency credits, and the 40-household Udaipur sandbox',
+    title: 'All Weddings',
+    subtitle: 'Create client weddings, manage agency credits, and launch pre-sale demos',
   },
-  live_control: {
-    title: 'Live Event Control',
-    subtitle: 'Coordinate ceremony timings, cascade delays, contingency switches, and WhatsApp alerts live',
+  wedding_setup: {
+    title: 'Details & Privacy',
+    subtitle: 'Configure invite tiers, dietary options, hotel check-in hours, helpdesk contacts, and privacy rules',
+  },
+  team_hosts: {
+    title: 'Team & Family Hosts',
+    subtitle: 'Assign Lead Planner, delegate Co-Planner control, and manage parent host portal invites',
+  },
+  theme_design: {
+    title: 'Theme & Invite Card',
+    subtitle: 'Customize cultural stationery themes, sacred crests, venue scenes, and host e-sign proof requests',
+  },
+  setup_templates: {
+    title: 'WhatsApp Templates',
+    subtitle: 'Author, preview, and test Meta-ready wedding invitations, Gate 1 alerts, and room reveals',
   },
   ceremonies: {
     title: 'Ceremonies & Timetable',
     subtitle: 'Configure event venues, contingency plans, attire palettes, privacy gates, and catering plates',
   },
   households: {
-    title: 'Households & CSV Staging',
-    subtitle: 'Import guest lists, manage family invite codes, and oversee host portal access',
-  },
-  triage: {
-    title: 'Reply Triage',
-    subtitle: 'Review inbound WhatsApp text and audio replies without storing guest voice notes',
-  },
-  wedding_comms: {
-    title: 'Wedding Broadcasts',
-    subtitle: 'Compose grouped WhatsApp invitations with dynamic household tokens and dry-run previews',
-  },
-  theme_design: {
-    title: 'Theme & Design Studio',
-    subtitle: 'Customize 9 cultural stationery themes, sacred crests, venue scenes, and host requests',
-  },
-  wedding_setup: {
-    title: 'Wedding Setup & Hospitality',
-    subtitle: 'Configure invite tiers, dietary options, hotel check-in hours, helpdesk contacts, wedding guide, and privacy',
+    title: 'Households & CSV',
+    subtitle: 'Import guest lists, manage family invite codes, and oversee guest origin tiers',
   },
   rooms: {
     title: 'Rooms & Reveal Lock',
-    subtitle: 'Generate hotel room inventory, assign families, swap rooms, and control reveal timing',
+    subtitle: 'Organize hotel room inventory, assign families cleanly, and control reveal timing',
   },
   pickups: {
-    title: 'Pickups & 72h Crew PWA',
-    subtitle: 'Batch airport and railway transfers and issue expiring offline passes for ground crew',
+    title: 'Travel & Pickups',
+    subtitle: 'Batch airport and railway transfers and coordinate scheduled arrivals',
   },
   retention: {
-    title: 'Retention & Post-Wedding',
+    title: 'Memories & Archive',
     subtitle: 'Govern 10-day ID purge policies, host draft invites, memories mode, and ceremony ZIP exports',
+  },
+  live_control: {
+    title: 'Live Control',
+    subtitle: 'Coordinate active ceremony timings, cascade delays, contingency switches, and urgent alerts',
   },
 };
 
@@ -214,7 +213,6 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
   const [agency, setAgency] = useState<any>(null);
   const [plannerUser, setPlannerUser] = useState<any>(null);
   const [pendingEditRequestsCount, setPendingEditRequestsCount] = useState(0);
-  const [agencyOverview, setAgencyOverview] = useState<AgencyOverviewPayload | null>(null);
   const [isDevMode, setIsDevMode] = useState(false);
   const [weddings, setWeddings] = useState<any[]>([]);
   const [demoWedding, setDemoWedding] = useState<any | null>(null);
@@ -262,15 +260,6 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
     [onSubTabChange]
   );
 
-  const loadAgencyOverview = useCallback(async () => {
-    try {
-      const ov = await weddingApiFetch('/planner/agency-overview');
-      setAgencyOverview(ov || null);
-    } catch {
-      // Safe fallback
-    }
-  }, []);
-
   const loadPortfolio = useCallback(async () => {
     const [agencyRes, weddingsRes, presetsRes] = await Promise.all([
       weddingApiFetch('/planner/agency'),
@@ -308,7 +297,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
           const stored = window.localStorage.getItem(ACTIVE_WEDDING_STORAGE_KEY);
           if (stored && allKnown.some((w) => String(w._id) === stored)) return stored;
         } catch {}
-        const preferred = list[0] || nextDemo;
+        const preferred = list[0] || null;
         return preferred?._id ? String(preferred._id) : null;
       });
     }
@@ -324,7 +313,6 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
           window.dispatchEvent(new Event(WEDDING_ACTIVE_CHANGED_EVENT));
         } catch {}
         onWeddingSlugChange?.(null);
-        void loadAgencyOverview();
         return;
       }
       const allKnown = demoWedding ? [...weddings, demoWedding] : weddings;
@@ -338,7 +326,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
         onWeddingSlugChange?.(match.subdomainSlug);
       }
     },
-    [weddings, demoWedding, onWeddingSlugChange, loadAgencyOverview]
+    [weddings, demoWedding, onWeddingSlugChange]
   );
 
   // Sync controlledWeddingSlug prop changes cleanly without flashing bootstrapping spinner
@@ -431,26 +419,28 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
       try {
         window.localStorage.removeItem(ACTIVE_WEDDING_STORAGE_KEY);
       } catch {}
-      void loadAgencyOverview();
       return;
     }
     try {
       window.localStorage.setItem(ACTIVE_WEDDING_STORAGE_KEY, activeWeddingId);
     } catch {}
     loadActiveWeddingDetails(activeWeddingId);
-  }, [activeWeddingId, needsOtpLogin, loadActiveWeddingDetails, loadAgencyOverview]);
+  }, [activeWeddingId, needsOtpLogin, loadActiveWeddingDetails]);
 
-  // Refresh portfolio + access state whenever Settings -> Team & Wedding Access mutates roles/personas
+  // Refresh portfolio + access state whenever Settings or mobile pull-to-refresh dispatches sync
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const onSessionUpdated = () => {
       void loadPortfolio();
-      void loadAgencyOverview();
       if (activeWeddingId) void loadActiveWeddingDetails(activeWeddingId);
     };
     window.addEventListener('tharo:wedding-session-updated', onSessionUpdated);
-    return () => window.removeEventListener('tharo:wedding-session-updated', onSessionUpdated);
-  }, [loadPortfolio, loadAgencyOverview, loadActiveWeddingDetails, activeWeddingId]);
+    window.addEventListener('tharo:wedding-pull-refresh', onSessionUpdated);
+    return () => {
+      window.removeEventListener('tharo:wedding-session-updated', onSessionUpdated);
+      window.removeEventListener('tharo:wedding-pull-refresh', onSessionUpdated);
+    };
+  }, [loadPortfolio, loadActiveWeddingDetails, activeWeddingId]);
 
   // Live SSE Subscription for real-time Planner <-> Host <-> Guest sync
   useEffect(() => {
@@ -504,15 +494,14 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
     es.addEventListener('room.updated', refresh);
     es.addEventListener('pickup.updated', refresh);
     es.addEventListener('rsvp.updated', refreshWithNotif('RSVP Updated', 'A family updated their ceremony RSVP.', 'households'));
-    es.addEventListener('reply.audio_received', refreshWithNotif('Inbound Voice Note', 'New WhatsApp voice reply metadata received.', 'triage', true));
-    es.addEventListener('reply.text_received', refreshWithNotif('Inbound WhatsApp Reply', 'New guest WhatsApp message received.', 'triage'));
+    es.addEventListener('reply.audio_received', refreshWithNotif('Inbound Voice Note', 'New WhatsApp voice reply metadata received.', 'live_control', true));
+    es.addEventListener('reply.text_received', refreshWithNotif('Inbound WhatsApp Reply', 'New guest WhatsApp message received.', 'live_control'));
     es.addEventListener('wedding.theme_published', refresh);
     es.addEventListener('guest.blessing_posted', refresh);
     es.addEventListener('media.moderated', refresh);
     es.addEventListener('edit_access.requested', () => {
-      dispatchBell('Edit Access Requested', 'An Event Lead requested edit permissions.', 'dashboard', { priority: 'high' });
+      dispatchBell('Edit Access Requested', 'An Event Lead requested edit permissions.', 'team_hosts', { priority: 'high' });
       void loadPortfolio();
-      void loadAgencyOverview();
     });
     es.addEventListener('edit_access.resolved', () => {
       void loadPortfolio();
@@ -609,6 +598,20 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
     );
     return perm?.access === 'edit' ? 'edit' : 'view';
   }, [activeWeddingId, isAgencySuperAdmin, weddings, plannerUser]);
+
+  const activeWeddingPerm = (plannerUser?.weddingPermissions || []).find(
+    (p: any) => String(p.weddingId) === String(activeWeddingId)
+  );
+  const isLeadPlannerOnActiveWedding =
+    isAgencySuperAdmin ||
+    Boolean(
+      activeWedding?.leadPartnerUserId &&
+        plannerUser?.userId &&
+        String(activeWedding.leadPartnerUserId) === String(plannerUser.userId)
+    ) ||
+    activeWeddingPerm?.weddingRole === 'lead_planner' ||
+    (plannerUser?.agencyRole !== 'admin' && currentWeddingAccess === 'edit');
+  const isSetupReadOnly = !isLeadPlannerOnActiveWedding || currentWeddingAccess === 'view';
 
   const handleRequestEditAccess = async () => {
     if (!activeWeddingId) return;
@@ -920,9 +923,9 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
     if ((triage?.audioReplies?.length || 0) > 0) {
       alerts.push({
         id: 'audio-triage',
-        label: `${triage.audioReplies.length} inbound WhatsApp audio replies awaiting zero-audio triage`,
-        actionLabel: 'Open Triage',
-        targetTab: 'triage',
+        label: `${triage.audioReplies.length} inbound WhatsApp audio replies awaiting review`,
+        actionLabel: 'Open Live Control',
+        targetTab: 'live_control',
       });
     }
     return alerts;
@@ -1065,9 +1068,9 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                     >
                       {activeWedding
                         ? `${activeWedding.title} · ${activeWedding.venueCity} · ${sseConnected ? 'Live SSE synced' : 'Synced'}`
-                        : `Agency Overview · ${weddings.length} accessible wedding${weddings.length === 1 ? '' : 's'}${
+                        : `Event Planner Studio · ${weddings.length} assigned wedding${weddings.length === 1 ? '' : 's'}${
                             isAgencySuperAdmin && pendingEditRequestsCount > 0
-                              ? ` · ${pendingEditRequestsCount} pending edit request${pendingEditRequestsCount === 1 ? '' : 's'}`
+                              ? ` · ${pendingEditRequestsCount} pending lead request${pendingEditRequestsCount === 1 ? '' : 's'}`
                               : ''
                           }`}
                     </motion.p>
@@ -1087,33 +1090,26 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            {/* Two-Mode Switcher: Agency Overview vs Active Wedding Context */}
-            {weddings.length > 0 && (
-              <div className="inline-flex items-center gap-1.5">
-                {activeWeddingId && (
-                  <button
-                    type="button"
-                    onClick={() => selectWeddingContext(null)}
-                    data-tahoe-tooltip="Return to Agency Overview Mode"
-                    className="h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 hover:text-slate-950 cursor-pointer shrink-0"
-                  >
-                    ← Overview
-                  </button>
+            {/* RBAC-Scoped Wedding Switcher — strictly Dashboard-only */}
+            {currentSubTab === 'dashboard' && (weddings.length > 0 || (isAgencySuperAdmin && demoWedding)) && (
+              <SalonSelect
+                value={activeWeddingId || ''}
+                onChange={(e) => selectWeddingContext(e.target.value || null)}
+                aria-label="Switch active wedding workspace"
+                className="h-8 min-w-[200px] max-w-[268px] rounded-xl salon-tahoe-control-pill px-2.5 text-xs font-semibold text-slate-800 dark:text-zinc-100"
+              >
+                {!activeWeddingId && <option value="">Select a wedding workspace…</option>}
+                {weddings.map((w) => (
+                  <option key={String(w._id)} value={String(w._id)}>
+                    {w.title} ({w.venueCity})
+                  </option>
+                ))}
+                {isAgencySuperAdmin && demoWedding && (
+                  <option value={String(demoWedding._id)}>
+                    {demoWedding.title} ({demoWedding.venueCity}) · Demo
+                  </option>
                 )}
-                <SalonSelect
-                  value={activeWeddingId || ''}
-                  onChange={(e) => selectWeddingContext(e.target.value || null)}
-                  aria-label="Select active wedding or Agency Overview"
-                  className="h-8 min-w-[200px] max-w-[268px] rounded-xl salon-tahoe-control-pill px-2.5 text-xs font-semibold text-slate-800 dark:text-zinc-100"
-                >
-                  <option value="">Agency Overview (All Weddings)</option>
-                  {weddings.map((w) => (
-                    <option key={String(w._id)} value={String(w._id)}>
-                      {w.title} ({w.venueCity}){w.isDemo ? ' · Demo' : ''}
-                    </option>
-                  ))}
-                </SalonSelect>
-              </div>
+              </SalonSelect>
             )}
 
             {/* Dashboard Time Scope Switcher */}
@@ -1144,26 +1140,24 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                   <Link2 className="w-3.5 h-3.5" />
                   <span className="hidden sm:inline">Share Links</span>
                 </button>
-                <a
-                  href={buildWeddingHref(host, activeWedding.subdomainSlug, '')}
-                  target="_blank"
-                  rel="noreferrer"
+                <button
+                  type="button"
+                  onClick={() => void openWeddingPreviewTab(activeWedding, host, 'guest')}
                   data-tahoe-tooltip="Preview as Guest"
-                  className="hidden @[760px]:inline-flex h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 items-center gap-1.5 transition"
+                  className="hidden @[760px]:inline-flex h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 items-center gap-1.5 transition cursor-pointer"
                 >
                   <span>Preview as Guest</span>
                   <ExternalLink className="w-3 h-3 opacity-70" />
-                </a>
-                <a
-                  href={buildWeddingHref(host, activeWedding.subdomainSlug, 'host')}
-                  target="_blank"
-                  rel="noreferrer"
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void openWeddingPreviewTab(activeWedding, host, 'host')}
                   data-tahoe-tooltip="Preview as Host"
-                  className="hidden @[760px]:inline-flex h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 items-center gap-1.5 transition"
+                  className="hidden @[760px]:inline-flex h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 items-center gap-1.5 transition cursor-pointer"
                 >
                   <span>Preview as Host</span>
                   <ExternalLink className="w-3 h-3 opacity-70" />
-                </a>
+                </button>
               </div>
             )}
 
@@ -1185,11 +1179,10 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
             {currentSubTab !== 'dashboard' && (() => {
               const tabHasKpiWidgets = [
                 'weddings',
+                'setup_templates',
                 'live_control',
                 'ceremonies',
                 'households',
-                'triage',
-                'wedding_comms',
                 'theme_design',
                 'rooms',
                 'pickups',
@@ -1269,6 +1262,55 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                 : undefined
             }
           >
+            {/* Persistent DEMO MODE Indicator whenever Udaipur Sandbox is active */}
+            {activeWedding?.isDemo && (
+              <div className="shrink-0 mb-2.5 rounded-2xl border border-amber-300/80 dark:border-amber-500/35 bg-amber-50/95 dark:bg-[#1e1a12] px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 shadow-2xs">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="px-2 py-0.5 rounded-md bg-amber-500/20 text-amber-900 dark:text-amber-200 text-[10.5px] font-bold tracking-wide uppercase shrink-0">
+                    DEMO MODE
+                  </span>
+                  <span className="text-xs font-medium text-amber-950 dark:text-amber-100 whitespace-normal break-words">
+                    Viewing isolated Udaipur pre-sale sandbox ({activeWedding.title}) — real client weddings are unaffected.
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => void openWeddingPreviewTab(activeWedding, host, 'guest')}
+                    className="h-7 px-2.5 rounded-lg bg-white/95 dark:bg-[#2a2419] border border-amber-300/70 dark:border-amber-500/30 text-[11px] font-semibold text-amber-950 dark:text-amber-100 inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <span>Preview Guest</span>
+                    <ExternalLink className="w-3 h-3 opacity-70" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void openWeddingPreviewTab(activeWedding, host, 'host')}
+                    className="h-7 px-2.5 rounded-lg bg-white/95 dark:bg-[#2a2419] border border-amber-300/70 dark:border-amber-500/30 text-[11px] font-semibold text-amber-950 dark:text-amber-100 inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <span>Preview Host</span>
+                    <ExternalLink className="w-3 h-3 opacity-70" />
+                  </button>
+                  {weddings.length > 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => selectWeddingContext(String(weddings[0]._id))}
+                      className="h-7 px-2.5 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-[11px] font-semibold cursor-pointer"
+                    >
+                      Exit to Real Wedding
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => navigateSubTab('weddings')}
+                      className="h-7 px-2.5 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-[11px] font-semibold cursor-pointer"
+                    >
+                      Create Real Wedding
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
             {/* Standalone Mode Desktop Navigation Bar (mobile uses left-side Operations Menu drawer) */}
             {standaloneMode && (
               <div className="hidden md:block shrink-0 pb-3 overflow-x-auto scrollbar-none">
@@ -1386,16 +1428,41 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
               /* Main Active Module Canvas */
               <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
                 {currentSubTab === 'dashboard' && !activeWedding && (
-                  <WeddingAgencyOverviewDashboard
-                    isDarkMode={isDarkMode}
-                    isSuperAdmin={isAgencySuperAdmin}
-                    timeScope={timeScope}
-                    host={host}
-                    overview={agencyOverview}
-                    fallbackWeddings={weddings}
-                    onSelectWedding={(wid) => selectWeddingContext(wid)}
-                    onNavigateSubTab={navigateSubTab}
-                  />
+                  <div className="flex-1 flex items-center justify-center py-8">
+                    <div className="w-full max-w-lg rounded-3xl border border-slate-200/80 dark:border-white/[0.08] bg-white/90 dark:bg-[#14151a] p-6 sm:p-8 text-center space-y-4 shadow-sm">
+                      <div className="w-12 h-12 rounded-2xl bg-teal-500/12 text-teal-700 dark:text-teal-300 flex items-center justify-center mx-auto">
+                        <LayoutGrid className="w-6 h-6" />
+                      </div>
+                      <div className="space-y-1.5">
+                        <h2 className="text-lg font-bold text-slate-900 dark:text-white">
+                          Welcome to Event Planner Studio
+                        </h2>
+                        <p className="text-xs sm:text-[13px] text-slate-500 dark:text-zinc-400 leading-relaxed">
+                          {weddings.length > 0
+                            ? 'Choose one of your assigned weddings above to inspect live KPIs, setup portals, and ground logistics.'
+                            : 'Create your first client wedding to configure ceremonies, stationery, rooms, and guest invites—or explore the pre-sale Udaipur demo sandbox.'}
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => navigateSubTab('weddings')}
+                          className="h-9 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold cursor-pointer"
+                        >
+                          {weddings.length > 0 ? 'Browse All Weddings' : '+ Create First Wedding'}
+                        </button>
+                        {isAgencySuperAdmin && demoWedding && (
+                          <button
+                            type="button"
+                            onClick={() => selectWeddingContext(String(demoWedding._id))}
+                            className="h-9 px-4 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 cursor-pointer"
+                          >
+                            Launch Demo Sandbox ({demoWedding.venueCity || 'Udaipur'})
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
                 )}
 
                 {currentSubTab === 'dashboard' && activeWedding && (
@@ -1458,6 +1525,11 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                   selectWeddingContext(id);
                   navigateSubTab('dashboard');
                 }}
+                onWeddingCreated={(created) => {
+                  void loadPortfolio();
+                  selectWeddingContext(String(created._id));
+                  navigateSubTab('wedding_setup');
+                }}
                 onOpenDemoWorkspace={(dw) => {
                   setDemoWedding(dw);
                   selectWeddingContext(String(dw._id));
@@ -1468,6 +1540,33 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                   if (activeWeddingId) await loadActiveWeddingDetails(activeWeddingId);
                 }}
                 onNavigateSubTab={navigateSubTab}
+              />
+            )}
+
+            {currentSubTab === 'team_hosts' && activeWedding && (
+              <WeddingReadOnlyGuard isReadOnly={isSetupReadOnly}>
+                <WeddingTeamHostsPanel
+                  wedding={activeWedding}
+                  plannerUser={plannerUser}
+                  isAgencySuperAdmin={isAgencySuperAdmin}
+                  isLeadPlanner={isLeadPlannerOnActiveWedding}
+                  isSetupReadOnly={isSetupReadOnly}
+                  onRequestLeadControl={() => setEditReqModalOpen(true)}
+                  onRefresh={async () => {
+                    await loadPortfolio();
+                    if (activeWeddingId) await loadActiveWeddingDetails(activeWeddingId);
+                  }}
+                />
+              </WeddingReadOnlyGuard>
+            )}
+
+            {currentSubTab === 'setup_templates' && (
+              <WeddingTemplatesView
+                embedded
+                externalShowKpiWidgets={showKpiWidgets}
+                isDarkMode={isDarkMode}
+                onNavigateWeddingSubTab={navigateSubTab}
+                onSelectForBroadcast={() => navigateSubTab('live_control')}
               />
             )}
 
@@ -1511,36 +1610,22 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
               </WeddingReadOnlyGuard>
             )}
 
-            {currentSubTab === 'triage' && activeWedding && (
-              <WeddingReadOnlyGuard isReadOnly={currentWeddingAccess === 'view'}>
-                <PlannerCommsAndTriageTab
-                  mode="triage"
-                  wedding={activeWedding}
-                  triage={triage}
-                  households={households}
-                  groups={groups}
-                  showKpiWidgets={showKpiWidgets}
-                  onRefresh={() => loadActiveWeddingDetails(activeWeddingId)}
-                />
-              </WeddingReadOnlyGuard>
-            )}
-
-            {currentSubTab === 'wedding_comms' && activeWedding && (
-              <WeddingReadOnlyGuard isReadOnly={currentWeddingAccess === 'view'}>
-                <PlannerCommsAndTriageTab
-                  mode="composer"
-                  wedding={activeWedding}
-                  triage={triage}
-                  households={households}
-                  groups={groups}
-                  showKpiWidgets={showKpiWidgets}
-                  onRefresh={() => loadActiveWeddingDetails(activeWeddingId)}
-                />
-              </WeddingReadOnlyGuard>
-            )}
-
             {currentSubTab === 'theme_design' && activeWedding && (
-              <WeddingReadOnlyGuard isReadOnly={currentWeddingAccess === 'view'}>
+              <WeddingReadOnlyGuard isReadOnly={isSetupReadOnly}>
+                {isSetupReadOnly && currentWeddingAccess !== 'view' && (
+                  <div className="mb-3 rounded-2xl border border-amber-300/80 dark:border-amber-500/30 bg-amber-50/90 dark:bg-amber-500/10 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 shrink-0">
+                    <span className="text-xs text-amber-900 dark:text-amber-200 font-medium">
+                      Co-Planner View-Only Setup Mode — request Lead Control to modify stationery themes.
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setEditReqModalOpen(true)}
+                      className="h-7 px-2.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-semibold cursor-pointer"
+                    >
+                      Request Lead Control
+                    </button>
+                  </div>
+                )}
                 <PlannerThemeDesignTab
                   wedding={activeWedding}
                   themes={themes}
@@ -1553,9 +1638,23 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
 
             {currentSubTab === 'wedding_setup' && activeWedding && (
               <WeddingReadOnlyGuard
-                isReadOnly={currentWeddingAccess === 'view'}
+                isReadOnly={isSetupReadOnly}
                 className="flex-1 min-h-0 overflow-y-auto scrollbar-none pb-28 lg:pb-6"
               >
+                {isSetupReadOnly && currentWeddingAccess !== 'view' && (
+                  <div className="mb-3 rounded-2xl border border-amber-300/80 dark:border-amber-500/30 bg-amber-50/90 dark:bg-amber-500/10 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs text-amber-900 dark:text-amber-200 font-medium">
+                      Co-Planner View-Only Setup Mode — request Lead Control to edit wedding configuration.
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setEditReqModalOpen(true)}
+                      className="h-7 px-2.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-semibold cursor-pointer"
+                    >
+                      Request Lead Control
+                    </button>
+                  </div>
+                )}
                 <WeddingInviteConfigPanel
                   wedding={activeWedding}
                   ceremonies={ceremonies}
@@ -1611,7 +1710,10 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
               </WeddingReadOnlyGuard>
             )}
 
-            {currentSubTab !== 'dashboard' && currentSubTab !== 'weddings' && !activeWedding && (
+            {currentSubTab !== 'dashboard' &&
+              currentSubTab !== 'weddings' &&
+              currentSubTab !== 'setup_templates' &&
+              !activeWedding && (
               <div className="flex-1 flex items-center justify-center">
                 <div className="rounded-2xl border border-slate-200/80 dark:border-white/[0.08] bg-white/90 dark:bg-[#14151a] p-6 text-center space-y-3 max-w-sm shadow-2xs">
                   <p className="text-sm font-semibold text-slate-900 dark:text-white">

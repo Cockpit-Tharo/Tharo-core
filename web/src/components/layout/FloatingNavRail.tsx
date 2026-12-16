@@ -399,9 +399,8 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
     if (activeVertical === 'salon') return activeTab === 'salon' && salonSubTab === pageId;
     if (activeVertical === 'wedding_os') {
       if (activeTab === 'wedding_os') return weddingSubTab === pageId;
-      if (activeTab === 'broadcast' && pageId === 'wedding_comms') return true;
+      if (activeTab === 'templates' && pageId === 'setup_templates') return true;
       if (activeTab === 'contacts' && pageId === 'households') return true;
-      if (activeTab === 'chats' && pageId === 'triage') return true;
       return false;
     }
     if (activeVertical === 'developer_os') return activeTab === 'developer_os' && developerSubTab === pageId;
@@ -437,19 +436,11 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
 
   const renderDesktopNavItem = (page: (typeof currentPages)[number]) => {
     const isActive = isPageActive(page.id);
-    const isLockedOverview =
-      activeVertical === 'wedding_os' &&
-      !weddingHasActiveSlug &&
-      Boolean(page.requiresActiveWedding);
-    const tooltipText = isLockedOverview
-      ? 'Select a wedding from All Weddings to unlock'
-      : page.label;
+    const tooltipText = page.label;
     return (
       <div key={page.id} className="relative">
         <button
           type="button"
-          disabled={isLockedOverview}
-          aria-disabled={isLockedOverview || undefined}
           onClick={() => handlePageClick(page.id)}
           onMouseEnter={(e) => handleShowTooltip(tooltipText, e.currentTarget)}
           onMouseLeave={handleHideTooltip}
@@ -459,15 +450,10 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
             }
           }}
           onBlur={handleHideTooltip}
-          data-tahoe-tooltip={isLockedOverview ? tooltipText : undefined}
           aria-label={!isExpanded ? tooltipText : undefined}
           aria-current={isActive ? 'page' : undefined}
-          data-no-tahoe-pill={isLockedOverview ? undefined : 'true'}
-          className={`${
-            isLockedOverview
-              ? 'opacity-45 cursor-not-allowed text-slate-400 dark:text-zinc-500 border-transparent'
-              : `salon-tahoe-nav-item ${isActive ? 'salon-nav-selected font-semibold' : ''} cursor-pointer`
-          } group w-full flex items-center ${
+          data-no-tahoe-pill="true"
+          className={`salon-tahoe-nav-item ${isActive ? 'salon-nav-selected font-semibold' : ''} cursor-pointer group w-full flex items-center ${
             isExpanded ? 'px-2.5 py-1.5 gap-2.5' : 'justify-center w-9 h-9 mx-auto'
           } rounded-xl border relative text-left`}
         >
@@ -521,27 +507,15 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
 
   const renderMobileNavItem = (page: (typeof currentPages)[number]) => {
     const isActive = isPageActive(page.id);
-    const isLockedOverview =
-      activeVertical === 'wedding_os' &&
-      !weddingHasActiveSlug &&
-      Boolean(page.requiresActiveWedding);
     return (
       <button
         key={page.id}
         type="button"
-        disabled={isLockedOverview}
-        aria-disabled={isLockedOverview || undefined}
-        title={isLockedOverview ? 'Select a wedding from All Weddings to unlock' : undefined}
         onClick={() => {
-          if (isLockedOverview) return;
           handlePageClick(page.id);
           onCloseMobile();
         }}
-        className={`${
-          isLockedOverview
-            ? 'opacity-45 cursor-not-allowed text-slate-400 dark:text-zinc-500 border-transparent'
-            : `salon-tahoe-nav-item ${isActive ? 'salon-nav-selected font-semibold' : ''} cursor-pointer`
-        } group w-full flex items-center justify-between px-2.5 py-2 rounded-xl border text-left relative`}
+        className={`salon-tahoe-nav-item ${isActive ? 'salon-nav-selected font-semibold' : ''} cursor-pointer group w-full flex items-center justify-between px-2.5 py-2 rounded-xl border text-left relative`}
       >
         <div className="flex items-center gap-2.5 min-w-0">
           <span

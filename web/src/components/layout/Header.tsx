@@ -917,6 +917,26 @@ export const Header: React.FC<HeaderProps> = ({
             </span>
           )}
         </button>
+
+        {/* 6. Mobile-Only Wedding OS Profile Avatar (bottom dock uses Live | Guests | Rooms | Pickups) */}
+        {activeVertical === 'wedding_os' && onOpenProfile && (
+          <button
+            type="button"
+            onClick={onOpenProfile}
+            aria-label="Profile, Account & Settings"
+            title="Profile & Settings"
+            data-testid="topbar-wedding-mobile-profile-btn"
+            className="lg:hidden w-8 h-8 rounded-full bg-[#008069] hover:bg-[#006d59] text-white text-[10.5px] font-bold flex items-center justify-center shrink-0 ring-[1.5px] ring-emerald-400/80 transition cursor-pointer"
+          >
+            {(tenant?.name || 'EP')
+              .split(/\s+/)
+              .filter(Boolean)
+              .slice(0, 2)
+              .map((w) => w[0])
+              .join('')
+              .toUpperCase() || 'EP'}
+          </button>
+        )}
       </div>
     </header>
   );

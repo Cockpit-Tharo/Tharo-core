@@ -76,7 +76,10 @@ import {
   Menu,
   Stethoscope,
   ShoppingBag,
-  Receipt
+  Receipt,
+  Radio,
+  BedDouble,
+  Car
 } from 'lucide-react';
 
 function GlobalUpgradePlanModal() {
@@ -1213,7 +1216,14 @@ function HomeContent() {
       <SupportImpersonationBanner />
 
       {/* Mobile Browser Pull-Down-to-Refresh Gesture Controller */}
-      <MobilePullToRefresh onRefresh={() => fetchTenantData(true)} />
+      <MobilePullToRefresh
+        onRefresh={async () => {
+          await fetchTenantData(true);
+          if (activeVertical === 'wedding_os' && typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('tharo:wedding-pull-refresh'));
+          }
+        }}
+      />
 
       {/* ── Option 1: macOS Golden Gate Dual-Aura Ambient Mesh + Micro-Dot Grid Canvas ── */}
       <div className="canvas-ambient-aurora pointer-events-none fixed inset-0 z-0 overflow-hidden" aria-hidden="true">
@@ -1771,6 +1781,61 @@ function HomeContent() {
 
         {/* Mobile Floating Fixed Dock (< lg): Golden Gate Optical Liquid Glass hovering over full-bleed canvas */}
         {!(activeTab === 'chats' && (activeCustomer !== null || (activeVertical === 'wedding_os' && weddingMobileChatOpen))) && (() => {
+          if (activeVertical === 'wedding_os') {
+            const WEDDING_DOCK_SLOTS = [
+              { id: 'live_control', label: 'Live', Icon: Radio },
+              { id: 'households', label: 'Guests', Icon: Users },
+              { id: 'rooms', label: 'Rooms', Icon: BedDouble },
+              { id: 'pickups', label: 'Pickups', Icon: Car },
+            ] as const;
+            const activeWedSub = activeTab === 'contacts' ? 'households' : weddingSubTab;
+            const activeWedIdx =
+              activeTab === 'wedding_os' || activeTab === 'contacts'
+                ? WEDDING_DOCK_SLOTS.findIndex((s) => s.id === activeWedSub)
+                : -1;
+            return (
+              <nav
+                aria-label="Wedding Mobile Navigation"
+                className="fixed lg:hidden left-3 right-3 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:w-full sm:max-w-[420px] bottom-[max(0.75rem,env(safe-area-inset-bottom))] h-[62px] p-[5px] rounded-full tahoe-golden-gate-dock salon-mobile-dock-shell z-30 select-none"
+              >
+                <div className="relative grid grid-cols-4 w-full h-full">
+                  {activeWedIdx !== -1 && (
+                    <motion.span
+                      aria-hidden="true"
+                      initial={{ opacity: 0, x: `${activeWedIdx * 100}%` }}
+                      animate={{ opacity: 1, x: `${activeWedIdx * 100}%` }}
+                      transition={{
+                        x: { type: 'spring', stiffness: 460, damping: 36, mass: 0.72 },
+                        opacity: { duration: 0.14, ease: 'easeOut' },
+                      }}
+                      className="pointer-events-none absolute inset-y-0 left-0 w-1/4 rounded-full bg-slate-900 dark:bg-white shadow-[0_4px_14px_rgba(15,23,42,0.22),inset_0_1px_0_rgba(255,255,255,0.22)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.35)] will-change-transform"
+                    />
+                  )}
+                  {WEDDING_DOCK_SLOTS.map(({ id, label, Icon }) => {
+                    const isSlotActive =
+                      (activeTab === 'wedding_os' || activeTab === 'contacts') && activeWedSub === id;
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => handleNavigateWeddingSubTab(id)}
+                        data-testid={`wedding-mobile-dock-${id}`}
+                        className={`relative z-10 h-full min-h-[44px] min-w-0 px-1 rounded-full flex flex-col items-center justify-center gap-0.5 transition-colors duration-150 cursor-pointer ${
+                          isSlotActive
+                            ? 'text-white dark:text-slate-900 font-semibold'
+                            : 'text-slate-700 dark:text-zinc-200 hover:text-slate-950 dark:hover:text-white font-medium'
+                        }`}
+                      >
+                        <Icon className="w-[18px] h-[18px] shrink-0" />
+                        <span className="text-[10.5px] leading-[1.15]">{label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </nav>
+            );
+          }
+
           const activeDockIdx = MOBILE_DOCK_SWIPE_ORDER.indexOf(activeTab);
           const showDockPill = activeDockIdx !== -1;
           return (

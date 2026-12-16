@@ -1,0 +1,565 @@
+'use client';
+
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  CheckCircle2,
+  Crown,
+  Loader2,
+  Phone,
+  ShieldCheck,
+  Trash2,
+  UserCheck,
+  UserPlus,
+  Users,
+} from 'lucide-react';
+import { weddingApiFetch } from '@/weds/lib/apiClient';
+import { SalonSelect } from '@/components/salon/shared/SalonSelect';
+import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
+import { SalonNoticeToast } from '@/components/salon/shared/SalonConfirmPopover';
+import {
+  WEDDING_SLATE_INPUT_CLASS,
+  WeddingTahoeToggle,
+} from './WeddingFormControls';
+
+interface HostPermissionSet {
+  canOverrideCeremonies: boolean;
+  canSendBroadcasts: boolean;
+  canApproveThemes: boolean;
+  canModerateMoments: boolean;
+  canManageGuestRequests: boolean;
+}
+
+const DEFAULT_HOST_PERMS: HostPermissionSet = {
+  canOverrideCeremonies: true,
+  canSendBroadcasts: true,
+  canApproveThemes: true,
+  canModerateMoments: true,
+  canManageGuestRequests: true,
+};
+
+export interface WeddingTeamHostsPanelProps {
+  wedding: any;
+  plannerUser: any;
+  isAgencySuperAdmin: boolean;
+  isLeadPlanner: boolean;
+  isSetupReadOnly: boolean;
+  onRequestLeadControl?: () => Promise<void> | void;
+  onRefresh: () => Promise<void> | void;
+}
+
+export function WeddingTeamHostsPanel({
+  wedding,
+  plannerUser,
+  isAgencySuperAdmin,
+  isLeadPlanner,
+  isSetupReadOnly,
+  onRequestLeadControl,
+  onRefresh,
+}: WeddingTeamHostsPanelProps) {
+  const weddingId = String(wedding?._id || '');
+
+  const [hosts, setHosts] = useState<any[]>([]);
+  const [hostPerms, setHostPerms] = useState<HostPermissionSet>({
+    ...DEFAULT_HOST_PERMS,
+    ...(wedding?.hostPermissions || {}),
+  });
+  const [teamAdmins, setTeamAdmins] = useState<any[]>([]);
+  const [editRequests, setEditRequests] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{
+    id?: string;
+    message: string;
+    tone?: 'info' | 'success' | 'error';
+  } | null>(null);
+
+  // Lead partner edit fields
+  const [leadName, setLeadName] = useState(String(wedding?.leadPartnerName || ''));
+  const [leadPhone, setLeadPhone] = useState(String(wedding?.leadPartnerPhone || ''));
+
+  // Host invite inline fields
+  const [hostName, setHostName] = useState('');
+  const [hostPhone, setHostPhone] = useState('');
+  const [hostEmail, setHostEmail] = useState('');
+  const [revokeTarget, setRevokeTarget] = useState<{
+    id: string;
+    name: string;
+    anchorEl: HTMLElement | null;
+  } | null>(null);
+
+  useEffect(() => {
+    setLeadName(String(wedding?.leadPartnerName || ''));
+    setLeadPhone(String(wedding?.leadPartnerPhone || ''));
+    setHostPerms({
+      ...DEFAULT_HOST_PERMS,
+      ...(wedding?.hostPermissions || {}),
+    });
+  }, [wedding?._id, wedding?.leadPartnerName, wedding?.leadPartnerPhone, wedding?.hostPermissions]);
+
+  const loadTeamAndHosts = useCallback(async () => {
+    if (!weddingId) return;
+    setLoading(true);
+    try {
+      const [hostsRes, teamRes] = await Promise.allSettled([
+        weddingApiFetch(`/planner/weddings/${encodeURIComponent(weddingId)}/hosts`),
+        weddingApiFetch('/planner/team'),
+      ]);
+      if (hostsRes.status === 'fulfilled') {
+        setHosts(hostsRes.value.hosts || []);
+        if (hostsRes.value.hostPermissions) {
+          setHostPerms({ ...DEFAULT_HOST_PERMS, ...hostsRes.value.hostPermissions });
+        }
+      }
+      if (teamRes.status === 'fulfilled') {
+        setTeamAdmins(teamRes.value.admins || teamRes.value.members || []);
+        setEditRequests(
+          (teamRes.value.editRequests || []).filter(
+            (r: any) => String(r.weddingId) === weddingId && r.status === 'pending'
+          )
+        );
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, [weddingId]);
+
+  useEffect(() => {
+    void loadTeamAndHosts();
+  }, [loadTeamAndHosts]);
+
+  const notify = (message: string, tone: 'info' | 'success' | 'error' = 'success') => {
+    setNotice({ id: String(Date.now()), message, tone });
+  };
+
+  const handleSaveLeadPartner = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!weddingId) return;
+    setBusyKey('lead');
+    try {
+      await weddingApiFetch(`/planner/weddings/${encodeURIComponent(weddingId)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          leadPartnerName: leadName.trim(),
+          leadPartnerPhone: leadPhone.trim(),
+        }),
+      });
+      notify('Lead Planner assignment updated cleanly.');
+      await Promise.all([loadTeamAndHosts(), onRefresh()]);
+    } catch (err: any) {
+      notify(err?.message || 'Unable to update Lead Planner', 'error');
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleAssignExistingPlanner = async (adminId: string) => {
+    const matched = teamAdmins.find((a) => String(a._id) === adminId);
+    if (!matched) return;
+    setLeadName(String(matched.name || ''));
+    setLeadPhone(String(matched.phoneE164 || ''));
+    if (!weddingId) return;
+    setBusyKey('lead-pick');
+    try {
+      await weddingApiFetch(`/planner/weddings/${encodeURIComponent(weddingId)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          leadPartnerName: String(matched.name || ''),
+          leadPartnerPhone: String(matched.phoneE164 || ''),
+        }),
+      });
+      notify(`${matched.name} assigned as Lead Planner.`);
+      await Promise.all([loadTeamAndHosts(), onRefresh()]);
+    } catch (err: any) {
+      notify(err?.message || 'Unable to assign Lead Planner', 'error');
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleResolveEditRequest = async (requestId: string, decision: 'approved' | 'declined') => {
+    setBusyKey(`req-${requestId}`);
+    try {
+      await weddingApiFetch(`/planner/team/edit-requests/${encodeURIComponent(requestId)}/resolve`, {
+        method: 'POST',
+        body: JSON.stringify({ decision }),
+      });
+      notify(decision === 'approved' ? 'Lead control granted.' : 'Request declined.');
+      await Promise.all([loadTeamAndHosts(), onRefresh()]);
+    } catch (err: any) {
+      notify(err?.message || 'Unable to resolve access request', 'error');
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleToggleHostPerm = async (key: keyof HostPermissionSet, nextVal: boolean) => {
+    const updated = { ...hostPerms, [key]: nextVal };
+    setHostPerms(updated);
+    if (!weddingId) return;
+    setBusyKey(`perm-${key}`);
+    try {
+      await weddingApiFetch(`/planner/weddings/${encodeURIComponent(weddingId)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ hostPermissions: updated }),
+      });
+      notify('Family Host portal controls updated.');
+      await onRefresh();
+    } catch (err: any) {
+      setHostPerms(hostPerms);
+      notify(err?.message || 'Failed to update host controls', 'error');
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleInviteHost = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!weddingId || !hostName.trim() || (!hostPhone.trim() && !hostEmail.trim())) {
+      notify('Enter host name and WhatsApp phone or email.', 'error');
+      return;
+    }
+    setBusyKey('invite-host');
+    try {
+      await weddingApiFetch(`/planner/weddings/${encodeURIComponent(weddingId)}/hosts/invite`, {
+        method: 'POST',
+        body: JSON.stringify({
+          name: hostName.trim(),
+          phone: hostPhone.trim() || undefined,
+          email: hostEmail.trim() || undefined,
+        }),
+      });
+      setHostName('');
+      setHostPhone('');
+      setHostEmail('');
+      notify('Family Host invited with OTP access.');
+      await Promise.all([loadTeamAndHosts(), onRefresh()]);
+    } catch (err: any) {
+      notify(err?.message || 'Unable to invite host', 'error');
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleConfirmRevokeHost = async () => {
+    if (!revokeTarget || !weddingId) return;
+    setBusyKey(`revoke-${revokeTarget.id}`);
+    try {
+      await weddingApiFetch(
+        `/planner/weddings/${encodeURIComponent(weddingId)}/hosts/${encodeURIComponent(revokeTarget.id)}`,
+        { method: 'DELETE' }
+      );
+      setRevokeTarget(null);
+      notify('Host access revoked immediately.');
+      await Promise.all([loadTeamAndHosts(), onRefresh()]);
+    } catch (err: any) {
+      notify(err?.message || 'Unable to revoke host', 'error');
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  return (
+    <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none pb-28 lg:pb-6 space-y-4">
+      {isSetupReadOnly && (
+        <div className="rounded-2xl border border-amber-300/80 dark:border-amber-500/30 bg-amber-50/90 dark:bg-amber-500/10 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="text-xs text-amber-900 dark:text-amber-200 leading-relaxed">
+            <span className="font-semibold">Co-Planner View-Only Setup Mode.</span>{' '}
+            Only the Agency Super Admin or delegated Lead Planner can modify team delegation, invite family hosts, or toggle Host controls.
+          </div>
+          {onRequestLeadControl && (
+            <button
+              type="button"
+              onClick={() => void onRequestLeadControl()}
+              className="h-8 px-3 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold cursor-pointer shrink-0"
+            >
+              Request Lead Control
+            </button>
+          )}
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+        {/* Card 1: Lead Planner & Co-Planner Delegation */}
+        <section className="rounded-2xl bg-white/95 dark:bg-[#14171f] border border-slate-200/80 dark:border-white/12 p-4 space-y-4">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-8 h-8 rounded-xl bg-teal-500/12 text-teal-700 dark:text-teal-300 flex items-center justify-center shrink-0">
+                <Crown className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
+                  Lead Planner &amp; Delegation
+                </h2>
+                <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                  Assign who holds Lead Control on-ground and approve Co-Planner edit requests.
+                </p>
+              </div>
+            </div>
+            {isLeadPlanner && (
+              <span className="px-2 py-0.5 rounded-lg bg-teal-500/12 text-teal-700 dark:text-teal-300 text-[10.5px] font-semibold shrink-0">
+                {isAgencySuperAdmin ? 'Super Admin' : 'Lead Control'}
+              </span>
+            )}
+          </div>
+
+          {teamAdmins.length > 0 && (
+            <div className="space-y-1.5">
+              <label className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                Quick-Pick from Agency Planners
+              </label>
+              <SalonSelect
+                value={String(wedding?.leadPartnerUserId || '')}
+                onChange={(e) => {
+                  if (e.target.value) void handleAssignExistingPlanner(e.target.value);
+                }}
+                aria-label="Select agency planner as Lead Planner"
+                className="w-full h-9 rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-3 text-xs text-slate-900 dark:text-white"
+              >
+                <option value="">
+                  {wedding?.leadPartnerName
+                    ? `Current: ${wedding.leadPartnerName}`
+                    : 'Choose an agency team member…'}
+                </option>
+                {teamAdmins.map((adm) => (
+                  <option key={String(adm._id)} value={String(adm._id)}>
+                    {adm.name} · {adm.phoneE164 || adm.email || adm.agencyRole}
+                  </option>
+                ))}
+              </SalonSelect>
+            </div>
+          )}
+
+          <form onSubmit={handleSaveLeadPartner} className="space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-zinc-300 mb-1">
+                  Lead Planner Name
+                </label>
+                <input
+                  type="text"
+                  value={leadName}
+                  onChange={(e) => setLeadName(e.target.value)}
+                  placeholder="e.g. Riya Malhotra"
+                  className={WEDDING_SLATE_INPUT_CLASS}
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-zinc-300 mb-1">
+                  Lead WhatsApp Phone
+                </label>
+                <input
+                  type="tel"
+                  value={leadPhone}
+                  onChange={(e) => setLeadPhone(e.target.value)}
+                  placeholder="+919820011223"
+                  className={`${WEDDING_SLATE_INPUT_CLASS} font-mono`}
+                />
+              </div>
+            </div>
+            <div className="flex items-center justify-between gap-2 pt-1">
+              <span className="text-[11px] text-slate-500 dark:text-zinc-400">
+                Current operator: <strong className="text-slate-700 dark:text-zinc-200">{plannerUser?.name || 'Planner'}</strong>
+              </span>
+              <button
+                type="submit"
+                disabled={busyKey === 'lead'}
+                className="h-8 px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                {busyKey === 'lead' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <UserCheck className="w-3.5 h-3.5" />}
+                <span>Save Lead Planner</span>
+              </button>
+            </div>
+          </form>
+
+          {editRequests.length > 0 && (
+            <div className="pt-3 border-t border-slate-200/70 dark:border-white/[0.07] space-y-2">
+              <p className="text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+                Pending Lead Control Requests ({editRequests.length})
+              </p>
+              {editRequests.map((req) => (
+                <div
+                  key={String(req._id)}
+                  className="rounded-xl bg-amber-50/75 dark:bg-amber-500/10 border border-amber-200/80 dark:border-amber-500/25 p-2.5 flex items-center justify-between gap-2"
+                >
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                      {req.requesterName || 'Co-Planner'}
+                    </div>
+                    {req.reason && (
+                      <div className="text-[11px] text-slate-600 dark:text-zinc-300 whitespace-normal break-words">
+                        {req.reason}
+                      </div>
+                    )}
+                  </div>
+                  {isAgencySuperAdmin && (
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        data-wedding-mutating="true"
+                        disabled={busyKey === `req-${req._id}`}
+                        onClick={() => void handleResolveEditRequest(String(req._id), 'declined')}
+                        className="h-7 px-2.5 rounded-lg salon-tahoe-control-pill text-[11px] font-semibold text-slate-700 dark:text-zinc-200 cursor-pointer"
+                      >
+                        Decline
+                      </button>
+                      <button
+                        type="button"
+                        data-wedding-mutating="true"
+                        disabled={busyKey === `req-${req._id}`}
+                        onClick={() => void handleResolveEditRequest(String(req._id), 'approved')}
+                        className="h-7 px-2.5 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-[11px] font-semibold cursor-pointer"
+                      >
+                        Approve
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
+        {/* Card 2: Host Portal Boundaries & Family Host Invites */}
+        <section className="rounded-2xl bg-white/95 dark:bg-[#14171f] border border-slate-200/80 dark:border-white/12 p-4 space-y-4">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-xl bg-slate-900/6 dark:bg-white/10 text-slate-800 dark:text-zinc-200 flex items-center justify-center shrink-0">
+              <ShieldCheck className="w-4 h-4" />
+            </div>
+            <div>
+              <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
+                Host Portal Permissions &amp; Family Hosts
+              </h2>
+              <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                Control what Bride &amp; Groom parents can approve directly without exposing planner admin sheets.
+              </p>
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <WeddingTahoeToggle
+              compact
+              checked={hostPerms.canApproveThemes}
+              onChange={(v) => void handleToggleHostPerm('canApproveThemes', v)}
+              label="Approve Invite Proof & E-Sign"
+              description="Allow parents to confirm theme & stationery proof"
+            />
+            <WeddingTahoeToggle
+              compact
+              checked={hostPerms.canManageGuestRequests}
+              onChange={(v) => void handleToggleHostPerm('canManageGuestRequests', v)}
+              label="Suggest New Families (+1)"
+              description="Submit family additions into Planner tier review"
+            />
+            <WeddingTahoeToggle
+              compact
+              checked={hostPerms.canModerateMoments}
+              onChange={(v) => void handleToggleHostPerm('canModerateMoments', v)}
+              label="Moderate Moments & Blessings"
+              description="Hide inappropriate guest feed posts cleanly"
+            />
+            <WeddingTahoeToggle
+              compact
+              checked={hostPerms.canOverrideCeremonies}
+              onChange={(v) => void handleToggleHostPerm('canOverrideCeremonies', v)}
+              label="Emergency Delay / Rain Plan Notice"
+              description="Trigger quick delay alerts with Planner sync"
+            />
+          </div>
+
+          <div className="pt-3 border-t border-slate-200/70 dark:border-white/[0.07] space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center gap-1.5">
+                <Users className="w-3.5 h-3.5 text-teal-600" />
+                <span>Authorized Family Hosts ({hosts.length})</span>
+              </span>
+              {loading && <Loader2 className="w-3.5 h-3.5 animate-spin text-slate-400" />}
+            </div>
+
+            {hosts.length > 0 ? (
+              <div className="space-y-1.5">
+                {hosts.map((h) => (
+                  <div
+                    key={String(h._id)}
+                    className="rounded-xl bg-slate-50/90 dark:bg-[#1a1e28] border border-slate-200/75 dark:border-white/10 px-3 py-2 flex items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-slate-900 dark:text-white inline-flex items-center gap-1.5">
+                        <span>{h.name}</span>
+                        {h.lastLoginAt && <CheckCircle2 className="w-3 h-3 text-teal-600 shrink-0" />}
+                      </div>
+                      <div className="text-[11px] font-mono text-slate-500 dark:text-zinc-400">
+                        {[h.phoneE164, h.email].filter(Boolean).join(' · ')}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      data-wedding-mutating="true"
+                      onClick={(e) =>
+                        setRevokeTarget({
+                          id: String(h._id),
+                          name: String(h.name || 'Host'),
+                          anchorEl: e.currentTarget,
+                        })
+                      }
+                      aria-label={`Revoke ${h.name}`}
+                      data-tahoe-tooltip="Revoke Host Access"
+                      className="w-7 h-7 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-500/15 text-slate-500 hover:text-rose-600 flex items-center justify-center cursor-pointer shrink-0"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                No Family Hosts added yet. Invite parents below for instant Host Lounge OTP access.
+              </p>
+            )}
+
+            <form onSubmit={handleInviteHost} className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
+              <input
+                type="text"
+                value={hostName}
+                onChange={(e) => setHostName(e.target.value)}
+                placeholder="Parent / Host Name"
+                className={WEDDING_SLATE_INPUT_CLASS}
+              />
+              <div className="relative">
+                <Phone className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="tel"
+                  value={hostPhone}
+                  onChange={(e) => setHostPhone(e.target.value)}
+                  placeholder="+91 Phone"
+                  className={`${WEDDING_SLATE_INPUT_CLASS} pl-8 font-mono`}
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={busyKey === 'invite-host'}
+                className="h-9 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                {busyKey === 'invite-host' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <UserPlus className="w-3.5 h-3.5" />}
+                <span>Invite Host</span>
+              </button>
+            </form>
+          </div>
+        </section>
+      </div>
+
+      <TahoeConfirmPopover
+        open={Boolean(revokeTarget)}
+        title={`Revoke access for ${revokeTarget?.name || 'Host'}?`}
+        description="Active Host Lounge sessions will end immediately. You can re-invite them anytime."
+        confirmLabel="Revoke Access"
+        tone="danger"
+        isBusy={Boolean(revokeTarget && busyKey === `revoke-${revokeTarget.id}`)}
+        anchorEl={revokeTarget?.anchorEl}
+        onConfirm={() => void handleConfirmRevokeHost()}
+        onCancel={() => setRevokeTarget(null)}
+      />
+
+      <SalonNoticeToast notice={notice} onDismiss={() => setNotice(null)} />
+    </div>
+  );
+}

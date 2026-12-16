@@ -9,13 +9,17 @@ import { PublicInviteExperience } from '@/components/weds/guest/PublicInviteExpe
 
 export default async function WeddingPublicCoverPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ slug: string }>;
+  searchParams?: Promise<{ preview?: string }>;
 }) {
   const { slug } = await params;
+  const resolvedSearch = searchParams ? await searchParams : undefined;
+  const previewToken = typeof resolvedSearch?.preview === 'string' ? resolvedSearch.preview.trim() : null;
   const [cover, session, host] = await Promise.all([
-    fetchPublicInviteServer(slug),
-    fetchWeddingSessionServer(slug),
+    fetchPublicInviteServer(slug, previewToken),
+    fetchWeddingSessionServer(slug, previewToken),
     getWeddingRequestHost(),
   ]);
 

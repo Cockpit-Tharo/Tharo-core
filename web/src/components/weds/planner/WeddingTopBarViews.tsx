@@ -1,5 +1,6 @@
 'use client';
 
+import './WeddingPlannerDarkSurfaces.css';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -132,10 +133,14 @@ export {
 export function WeddingTemplatesView({
   onNavigateWeddingSubTab,
   onSelectForBroadcast,
+  embedded = false,
+  externalShowKpiWidgets,
 }: {
   isDarkMode?: boolean;
   onNavigateWeddingSubTab: (subTab: string) => void;
   onSelectForBroadcast?: (templateBody: string) => void;
+  embedded?: boolean;
+  externalShowKpiWidgets?: boolean;
 }) {
   const { wedding, templates, wabaConfig: senderCfg, silentReload } = useActiveWeddingBundle();
   const [search, setSearch] = useState('');
@@ -216,11 +221,12 @@ export function WeddingTemplatesView({
     return list;
   }, [templates, search, category, statusFilter, langFilter, sortBy]);
 
+  const showKpiRow = externalShowKpiWidgets !== undefined ? externalShowKpiWidgets : true;
   const pageSize = useSalonDynamicPageSize({
     viewMode,
     isFilterRailDocked: filterController.isInlineDocked,
     isRightInspectorOpen: inspectorOpen,
-    hasKpiRow: true,
+    hasKpiRow: showKpiRow,
     tableRowHeight: 60,
     gridCardHeight: 248,
     maxGridCols: 3,
@@ -453,25 +459,35 @@ export function WeddingTemplatesView({
 
   return (
     <div
-      data-tahoe-tooltip-scope="true"
-      className="@container relative flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden salon-tahoe-canvas text-slate-900 dark:text-zinc-100 font-sans select-none"
+      data-tahoe-tooltip-scope={embedded ? undefined : 'true'}
+      className={
+        embedded
+          ? '@container relative flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden text-slate-900 dark:text-zinc-100 font-sans select-none'
+          : '@container relative flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden salon-tahoe-canvas text-slate-900 dark:text-zinc-100 font-sans select-none'
+      }
     >
-      <TahoeDelegatedTooltips />
+      {!embedded && <TahoeDelegatedTooltips />}
 
-      <header className="px-3 sm:px-6 pt-3 pb-2 bg-transparent shrink-0">
-        <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white leading-tight">
-          Wedding WhatsApp Templates
-        </h1>
-        <p className="text-xs sm:text-[13px] font-medium text-slate-500 dark:text-zinc-400 mt-0.5 leading-snug whitespace-normal break-words">
-          Author, preview, and launch Meta-ready wedding invitations, Gate 1 alerts, and room reveals
-        </p>
-      </header>
+      {!embedded && (
+        <header className="px-3 sm:px-6 pt-3 pb-2 bg-transparent shrink-0">
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white leading-tight">
+            Wedding WhatsApp Templates
+          </h1>
+          <p className="text-xs sm:text-[13px] font-medium text-slate-500 dark:text-zinc-400 mt-0.5 leading-snug whitespace-normal break-words">
+            Author, preview, and launch Meta-ready wedding invitations, Gate 1 alerts, and room reveals
+          </p>
+        </header>
+      )}
 
       <div
-        id="wedding-os-workspace"
-        className="@container flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden px-3 sm:px-5 pt-2.5 sm:pt-3 pb-28 lg:pb-4"
+        id={embedded ? undefined : 'wedding-os-workspace'}
+        className={
+          embedded
+            ? '@container flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden'
+            : '@container flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden px-3 sm:px-5 pt-2.5 sm:pt-3 pb-28 lg:pb-4'
+        }
       >
-        <SalonKpiStrip visible columns={4}>
+        <SalonKpiStrip visible={showKpiRow} columns={4}>
           <SalonKpiCard
             label="Meta Approved"
             value={approvedCount}
@@ -1065,7 +1081,7 @@ export function WeddingTemplatesView({
                             onClick={(e) => {
                               e.stopPropagation();
                               if (onSelectForBroadcast) onSelectForBroadcast(tpl.body);
-                              else onNavigateWeddingSubTab('wedding_comms');
+                              else onNavigateWeddingSubTab('live_control');
                             }}
                             className="flex-1 h-8 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 text-white text-xs font-semibold inline-flex items-center justify-center gap-1 cursor-pointer"
                           >
@@ -1551,7 +1567,7 @@ export function WeddingTemplatesView({
                     onClick={() => {
                       const rendered = renderSampleText(selectedTemplate.body);
                       if (onSelectForBroadcast) onSelectForBroadcast(rendered);
-                      else onNavigateWeddingSubTab('wedding_comms');
+                      else onNavigateWeddingSubTab('live_control');
                     }}
                     className="flex-1 h-9 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                   >
@@ -1967,7 +1983,7 @@ export function WeddingConnectorsView({
           type="button"
           disabled={!wedding}
           onClick={() => {
-            if (wedding) onNavigateWeddingSubTab('wedding_comms');
+            if (wedding) onNavigateWeddingSubTab('live_control');
           }}
           data-tahoe-tooltip={
             !wedding ? 'Select a wedding from All Weddings to compose broadcasts' : undefined
@@ -2904,7 +2920,7 @@ export function WeddingAutomationsView({
         actionLabel: `Sync D-7 / D-2 Queue`,
         timingValue: 'D-7 & D-2 auto-nudge',
         desc: 'Sends personalized reminder via active WhatsApp sender to undecided households cleanly excluding Declined.',
-        targetTab: 'wedding_comms',
+        targetTab: 'live_control',
         enabled: true,
       },
       {

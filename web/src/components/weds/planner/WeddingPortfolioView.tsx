@@ -20,7 +20,12 @@ import {
   X,
 } from 'lucide-react';
 import { weddingApiFetch } from '@/weds/lib/apiClient';
-import { buildWeddingHref } from '@/weds/lib/routing';
+import {
+  openWeddingPreviewTab,
+  resolveWeddingLifecycleStage,
+  WEDDING_LIFECYCLE_META,
+  type WeddingLifecycleStage,
+} from '@/weds/lib/weddingLifecycle';
 import {
   COMMUNITY_TONE_RECOMMENDATIONS,
   VENUE_SETTING_OPTIONS,
@@ -131,6 +136,7 @@ interface WeddingPortfolioViewProps {
   host: string;
   showKpiWidgets: boolean;
   onSelectWedding: (weddingId: string) => void;
+  onWeddingCreated?: (wedding: any) => void;
   onOpenDemoWorkspace?: (demoWedding: any) => void;
   onRefresh: () => Promise<void> | void;
   onNavigateSubTab: (subTab: string) => void;
@@ -156,6 +162,7 @@ export function WeddingPortfolioView({
   host,
   showKpiWidgets,
   onSelectWedding,
+  onWeddingCreated,
   onOpenDemoWorkspace,
   onRefresh,
   onNavigateSubTab,
@@ -163,7 +170,7 @@ export function WeddingPortfolioView({
   const isAgencySuperAdmin =
     !currentUser || (currentUser.agencyRole || 'super_admin') === 'super_admin';
   const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'live' | 'draft'>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | WeddingLifecycleStage>('all');
   const [viewMode, setViewMode] = useState<'table' | 'grid'>('grid');
   const [currentPage, setCurrentPage] = useState(1);
   const [rightDrawer, setRightDrawer] = useState<'create' | 'plan' | 'edit' | 'demo' | null>(null);
@@ -223,9 +230,8 @@ export function WeddingPortfolioView({
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return realWeddings.filter((w) => {
-      if (statusFilter === 'active' && w.status !== 'active') return false;
-      if (statusFilter === 'live' && w.status !== 'live') return false;
-      if (statusFilter === 'draft' && w.status !== 'draft') return false;
+      const stage = resolveWeddingLifecycleStage(w);
+      if (statusFilter !== 'all' && stage !== statusFilter) return false;
       if (!q) return true;
       return (
         String(w.title || '').toLowerCase().includes(q) ||
@@ -234,6 +240,10 @@ export function WeddingPortfolioView({
       );
     });
   }, [realWeddings, search, statusFilter]);
+
+  const isDemoWorkspaceActive = Boolean(
+    demoWedding && activeWeddingId && String(demoWedding._id) === String(activeWeddingId)
+  );
 
   const ent = agency?.entitlements || {};
   const credits = ent.eventCreditsRemaining ?? 0;
@@ -469,7 +479,10 @@ export function WeddingPortfolioView({
       setCreatedWeddingResult(created || null);
       setNotice(`Created "${created?.title}" — workspace is ready!`);
       await onRefresh();
-      if (created?._id) onSelectWedding(String(created._id));
+      if (created?._id) {
+        if (onWeddingCreated) onWeddingCreated(created);
+        else onSelectWedding(String(created._id));
+      }
     } catch (err: any) {
       setNotice(err?.message || 'Unable to create wedding');
     } finally {
@@ -1067,15 +1080,17 @@ export function WeddingPortfolioView({
             <div className="flex items-center gap-2 min-w-0">
               <SalonSegmentedControl
                 layoutId="wedding-portfolio-filter"
-                ariaLabel="Filter real weddings"
+                ariaLabel="Filter real weddings by lifecycle"
                 equalWidth={false}
                 value={statusFilter}
-                onChange={(v) => setStatusFilter(v as 'all' | 'active' | 'live' | 'draft')}
+                onChange={(v) => setStatusFilter(v as 'all' | WeddingLifecycleStage)}
                 options={[
-                  { value: 'all', label: 'All Weddings' },
-                  { value: 'active', label: 'Active' },
+                  { value: 'all', label: 'All' },
                   { value: 'live', label: 'Live' },
+                  { value: 'active', label: 'Active' },
+                  { value: 'upcoming', label: 'Upcoming' },
                   { value: 'draft', label: 'Draft' },
+                  { value: 'completed', label: 'Completed' },
                 ]}
               />
             </div>
@@ -1135,13 +1150,15 @@ export function WeddingPortfolioView({
                   onClick={() => (rightDrawer === 'demo' ? setRightDrawer(null) : void openDemoModeDrawer())}
                   data-tahoe-tooltip="Pre-Sale Demo Mode (Udaipur Pitch Sandbox)"
                   className={`h-8 px-2.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition ${
-                    rightDrawer === 'demo'
+                    rightDrawer === 'demo' || isDemoWorkspaceActive
                       ? 'bg-amber-600 text-white'
                       : 'salon-tahoe-control-pill text-slate-700 dark:text-zinc-200'
                   }`}
                 >
-                  <Sparkles className={`w-3.5 h-3.5 ${rightDrawer === 'demo' ? 'text-white' : 'text-amber-600 dark:text-amber-400'}`} />
-                  <span className="hidden @[820px]:inline">Demo Mode</span>
+                  <Sparkles className={`w-3.5 h-3.5 ${rightDrawer === 'demo' || isDemoWorkspaceActive ? 'text-white' : 'text-amber-600 dark:text-amber-400'}`} />
+                  <span className="hidden @[820px]:inline">
+                    {isDemoWorkspaceActive ? 'Demo Active' : 'Demo Mode'}
+                  </span>
                 </button>
               )}
               {isAgencySuperAdmin && (
@@ -1197,6 +1214,7 @@ export function WeddingPortfolioView({
                 <tbody>
                   {pagedWeddings.map((w) => {
                     const isSelected = String(w._id) === activeWeddingId;
+                    const lifecycle = WEDDING_LIFECYCLE_META[resolveWeddingLifecycleStage(w)];
                     return (
                       <tr
                         key={String(w._id)}
@@ -1206,8 +1224,8 @@ export function WeddingPortfolioView({
                         }}
                         className={`cursor-pointer transition ${
                           isSelected
-                            ? 'bg-teal-50/60 dark:bg-teal-500/10'
-                            : 'hover:bg-slate-50/80 dark:hover:bg-white/[0.03]'
+                            ? 'bg-teal-50/60 dark:bg-teal-500/12'
+                            : 'hover:bg-slate-50/80 dark:hover:bg-[#1c202a]'
                         }`}
                       >
                         <td className="py-2.5 px-3 align-middle text-left">
@@ -1236,8 +1254,8 @@ export function WeddingPortfolioView({
                         </td>
                         <td className="py-2.5 px-3 align-middle text-center">
                           <div className="flex flex-col items-center gap-0.5">
-                            <span className="text-xs font-semibold capitalize text-teal-700 dark:text-teal-300">
-                              {w.isDemo ? 'Demo Sandbox' : w.status}
+                            <span className={`px-2 py-0.5 rounded-md text-[11px] font-semibold ${lifecycle.badgeClass}`}>
+                              {lifecycle.label}
                             </span>
                             <span className="text-[10.5px] font-medium text-slate-500 dark:text-zinc-400">
                               {w.myAccess === 'view' ? 'View Only' : 'Full Edit'}
@@ -1246,30 +1264,32 @@ export function WeddingPortfolioView({
                         </td>
                         <td className="py-2.5 px-3 align-middle text-center">
                           <div className="inline-flex items-center justify-center gap-1">
-                            <a
-                              href={buildWeddingHref(host, w.subdomainSlug)}
-                              target="_blank"
-                              rel="noreferrer"
-                              onClick={(e) => e.stopPropagation()}
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void openWeddingPreviewTab(w, host, 'guest');
+                              }}
                               data-tahoe-tooltip="Preview as Guest"
                               aria-label={`Preview as Guest for ${w.title}`}
-                              className="h-7 px-2 rounded-lg border border-slate-200/80 dark:border-white/10 bg-white dark:bg-white/[0.05] text-[10.5px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1"
+                              className="h-7 px-2 rounded-lg border border-slate-200/80 dark:border-white/12 bg-white dark:bg-[#1a1e28] text-[10.5px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
                             >
                               <span>Guest</span>
                               <ExternalLink className="w-3 h-3 opacity-70" />
-                            </a>
-                            <a
-                              href={buildWeddingHref(host, w.subdomainSlug, 'host')}
-                              target="_blank"
-                              rel="noreferrer"
-                              onClick={(e) => e.stopPropagation()}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void openWeddingPreviewTab(w, host, 'host');
+                              }}
                               data-tahoe-tooltip="Preview as Host"
                               aria-label={`Preview as Host for ${w.title}`}
-                              className="h-7 px-2 rounded-lg border border-slate-200/80 dark:border-white/10 bg-white dark:bg-white/[0.05] text-[10.5px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1"
+                              className="h-7 px-2 rounded-lg border border-slate-200/80 dark:border-white/12 bg-white dark:bg-[#1a1e28] text-[10.5px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
                             >
                               <span>Host</span>
                               <ExternalLink className="w-3 h-3 opacity-70" />
-                            </a>
+                            </button>
                             {(isAgencySuperAdmin || w.myAccess === 'edit') && (
                             <button
                               type="button"
@@ -1279,7 +1299,7 @@ export function WeddingPortfolioView({
                               }}
                               aria-label={`Edit ${w.title}`}
                               data-tahoe-tooltip="Edit Wedding & Lead Partner"
-                              className="relative w-7 h-7 rounded-lg border border-slate-200/80 dark:border-white/10 bg-white dark:bg-white/[0.05] hover:bg-slate-50 dark:hover:bg-white/10 inline-flex items-center justify-center text-slate-600 dark:text-zinc-300 cursor-pointer"
+                              className="relative w-7 h-7 rounded-lg border border-slate-200/80 dark:border-white/12 bg-white dark:bg-[#1a1e28] hover:bg-slate-50 dark:hover:bg-[#232836] inline-flex items-center justify-center text-slate-600 dark:text-zinc-300 cursor-pointer"
                             >
                               <ListChecks className="w-3.5 h-3.5" />
                             </button>
@@ -1297,10 +1317,11 @@ export function WeddingPortfolioView({
               <div className="grid grid-cols-1 @[580px]:grid-cols-2 @[980px]:grid-cols-3 gap-3">
                 {pagedWeddings.map((w) => {
                   const isSelected = String(w._id) === activeWeddingId;
+                  const lifecycle = WEDDING_LIFECYCLE_META[resolveWeddingLifecycleStage(w)];
                   return (
                     <article
                       key={String(w._id)}
-                      className={`h-full rounded-2xl salon-tahoe-grid-card p-4 flex flex-col justify-between gap-3.5 ${
+                      className={`h-full rounded-2xl salon-tahoe-grid-card dark:!bg-[#14171f] p-4 flex flex-col justify-between gap-3.5 ${
                         isSelected
                           ? 'ring-1 ring-[#0f766e]/45 dark:ring-teal-400/45'
                           : ''
@@ -1317,8 +1338,8 @@ export function WeddingPortfolioView({
                             </p>
                           </div>
                           <div className="text-right shrink-0 space-y-0.5">
-                            <span className="block text-[11px] font-semibold text-teal-700 dark:text-teal-300 capitalize">
-                              {w.isDemo ? 'Demo' : w.status}
+                            <span className={`inline-block px-2 py-0.5 rounded-md text-[10.5px] font-semibold ${lifecycle.badgeClass}`}>
+                              {lifecycle.label}
                             </span>
                             <span className="block text-[10.5px] font-medium text-slate-500 dark:text-zinc-400">
                               {w.myAccess === 'view' ? 'View Only' : 'Full Edit'}
@@ -1342,7 +1363,7 @@ export function WeddingPortfolioView({
                         </div>
                       </div>
 
-                      <div className="mt-auto pt-2.5 border-t border-slate-200/70 dark:border-white/[0.07] space-y-2">
+                      <div className="mt-auto pt-2.5 border-t border-slate-200/70 dark:border-white/[0.08] space-y-2">
                         <button
                           type="button"
                           onClick={() => {
@@ -1361,24 +1382,22 @@ export function WeddingPortfolioView({
 
                         <div className="flex items-center justify-between gap-1.5">
                           <div className="grid grid-cols-2 gap-1.5 flex-1">
-                            <a
-                              href={buildWeddingHref(host, w.subdomainSlug)}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="h-8 rounded-xl border border-slate-200/80 dark:border-white/10 bg-slate-50/80 dark:bg-white/[0.04] hover:bg-slate-100 dark:hover:bg-white/[0.08] text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center justify-center gap-1"
+                            <button
+                              type="button"
+                              onClick={() => void openWeddingPreviewTab(w, host, 'guest')}
+                              className="h-8 rounded-xl border border-slate-200/80 dark:border-white/12 bg-slate-50/80 dark:bg-[#1a1e28] hover:bg-slate-100 dark:hover:bg-[#232836] text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center justify-center gap-1 cursor-pointer"
                             >
                               <span>Preview as Guest</span>
                               <ExternalLink className="w-3 h-3 opacity-70" />
-                            </a>
-                            <a
-                              href={buildWeddingHref(host, w.subdomainSlug, 'host')}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="h-8 rounded-xl border border-slate-200/80 dark:border-white/10 bg-slate-50/80 dark:bg-white/[0.04] hover:bg-slate-100 dark:hover:bg-white/[0.08] text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center justify-center gap-1"
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void openWeddingPreviewTab(w, host, 'host')}
+                              className="h-8 rounded-xl border border-slate-200/80 dark:border-white/12 bg-slate-50/80 dark:bg-[#1a1e28] hover:bg-slate-100 dark:hover:bg-[#232836] text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center justify-center gap-1 cursor-pointer"
                             >
                               <span>Preview as Host</span>
                               <ExternalLink className="w-3 h-3 opacity-70" />
-                            </a>
+                            </button>
                           </div>
                           {(isAgencySuperAdmin || w.myAccess === 'edit') && (
                           <button
@@ -1386,7 +1405,7 @@ export function WeddingPortfolioView({
                             onClick={() => openEditDrawer(w)}
                             aria-label={`Edit ${w.title}`}
                             data-tahoe-tooltip="Edit details & Lead Partner"
-                            className="h-8 w-8 rounded-xl border border-slate-200/80 dark:border-white/10 bg-white dark:bg-white/[0.06] text-slate-600 dark:text-zinc-300 inline-flex items-center justify-center cursor-pointer shrink-0"
+                            className="h-8 w-8 rounded-xl border border-slate-200/80 dark:border-white/12 bg-white dark:bg-[#1a1e28] text-slate-600 dark:text-zinc-300 inline-flex items-center justify-center cursor-pointer shrink-0"
                           >
                             <ListChecks className="w-3.5 h-3.5" />
                           </button>
@@ -1496,11 +1515,18 @@ export function WeddingPortfolioView({
                   </p>
                 </div>
               ) : demoWedding ? (
-                <div className="rounded-2xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 p-4 space-y-3">
+                <div className="rounded-2xl bg-white/95 dark:bg-[#1a1e28] border border-slate-200/85 dark:border-white/12 p-4 space-y-3">
                   <div>
-                    <span className="text-[10.5px] font-semibold text-amber-700 dark:text-amber-300">
-                      Sample Pitch Wedding
-                    </span>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10.5px] font-semibold text-amber-700 dark:text-amber-300">
+                        Sample Pitch Wedding
+                      </span>
+                      {isDemoWorkspaceActive && (
+                        <span className="px-2 py-0.5 rounded-md bg-amber-500/20 text-amber-800 dark:text-amber-200 text-[10px] font-bold uppercase">
+                          Active Demo
+                        </span>
+                      )}
+                    </div>
                     <h4 className="text-sm font-bold text-slate-950 dark:text-white mt-0.5">
                       {demoWedding.coupleNames?.partner1} &amp; {demoWedding.coupleNames?.partner2}
                     </h4>
@@ -1513,24 +1539,22 @@ export function WeddingPortfolioView({
                   </div>
 
                   <div className="grid grid-cols-1 gap-2">
-                    <a
-                      href={buildWeddingHref(host, demoWedding.subdomainSlug)}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="h-9 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5"
+                    <button
+                      type="button"
+                      onClick={() => void openWeddingPreviewTab(demoWedding, host, 'guest')}
+                      className="h-9 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                     >
                       <span>Preview as Guest</span>
                       <ExternalLink className="w-3.5 h-3.5" />
-                    </a>
-                    <a
-                      href={buildWeddingHref(host, demoWedding.subdomainSlug, 'host')}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="h-9 px-3 rounded-xl salon-tahoe-control-pill text-slate-800 dark:text-zinc-100 text-xs font-semibold inline-flex items-center justify-center gap-1.5"
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void openWeddingPreviewTab(demoWedding, host, 'host')}
+                      className="h-9 px-3 rounded-xl salon-tahoe-control-pill text-slate-800 dark:text-zinc-100 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                     >
                       <span>Preview as Host</span>
                       <ExternalLink className="w-3.5 h-3.5" />
-                    </a>
+                    </button>
                     <button
                       type="button"
                       onClick={() => {
