@@ -1196,6 +1196,8 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
           <Building2 className="w-4 h-4 text-sky-600 dark:text-sky-400" />
         ) : mod.id === 'operating_hours' ? (
           <Clock className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+        ) : mod.id === 'payroll_commissions' ? (
+          <TrendingUp className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
         ) : mod.id === 'ai_receptionist' ? (
           <Sparkles className="w-4 h-4 text-teal-600 dark:text-teal-400" />
         ) : mod.id === 'ai_keys' ? (
@@ -1204,6 +1206,8 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
           <Plug className="w-4 h-4 text-teal-600 dark:text-teal-400" />
         ) : mod.id === 'payments_gst' ? (
           <CreditCard className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+        ) : mod.id === 'loyalty_inventory' ? (
+          <Package className="w-4 h-4 text-teal-600 dark:text-teal-400" />
         ) : mod.id === 'billing' ? (
           <Wallet className="w-4 h-4 text-amber-600 dark:text-amber-400" />
         ) : (

@@ -44,6 +44,8 @@ export interface CouponFormState {
   applicableTo: SalonCouponScope;
   validFrom: string;
   validUntil: string;
+  firstVisitOnly: boolean;
+  validDaysOfWeek: number[];
   perUserLimit: number;
   totalMaxUses: number;
   active: boolean;
@@ -60,10 +62,22 @@ export const INITIAL_COUPON_FORM: CouponFormState = {
   applicableTo: 'all',
   validFrom: '',
   validUntil: '',
+  firstVisitOnly: false,
+  validDaysOfWeek: [],
   perUserLimit: 1,
   totalMaxUses: 0,
   active: true,
 };
+
+const COUPON_WEEKDAYS: Array<{ day: number; label: string }> = [
+  { day: 0, label: 'Sun' },
+  { day: 1, label: 'Mon' },
+  { day: 2, label: 'Tue' },
+  { day: 3, label: 'Wed' },
+  { day: 4, label: 'Thu' },
+  { day: 5, label: 'Fri' },
+  { day: 6, label: 'Sat' },
+];
 
 export function formatCouponScope(scope?: SalonCouponScope): string {
   switch (scope) {
@@ -925,6 +939,76 @@ export const SalonCouponInspectorForm: React.FC<SalonCouponInspectorFormProps> =
                     align="right"
                     className={`${inputCls} cursor-pointer tabular-nums`}
                   />
+                </div>
+              </div>
+            ),
+          },
+          {
+            id: 'coupon-eligibility-days',
+            content: (
+              <div className="space-y-2.5">
+                <div
+                  onClick={() =>
+                    setCouponForm(prev => ({ ...prev, firstVisitOnly: !prev.firstVisitOnly }))
+                  }
+                  className={`${inputCls} min-h-[44px] sm:min-h-0 flex items-center justify-between gap-2 cursor-pointer select-none`}
+                >
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-bold text-slate-800 dark:text-zinc-100">
+                      First-Visit Only
+                    </div>
+                    <div className="text-[10.5px] text-slate-500 dark:text-zinc-400">
+                      Restrict redemption to new walk-in or zero-visit clients
+                    </div>
+                  </div>
+                  <TahoeSwitch
+                    checked={couponForm.firstVisitOnly}
+                    onChange={(next) =>
+                      setCouponForm(prev => ({ ...prev, firstVisitOnly: next }))
+                    }
+                    label="Toggle first-visit only restriction"
+                    size="mini"
+                  />
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300">
+                      Day-of-Week (Happy Hour)
+                    </label>
+                    <span className="text-[10.5px] font-medium text-slate-500 dark:text-zinc-400">
+                      {couponForm.validDaysOfWeek.length === 0
+                        ? 'All Days'
+                        : `${couponForm.validDaysOfWeek.length} day${couponForm.validDaysOfWeek.length === 1 ? '' : 's'} selected`}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {COUPON_WEEKDAYS.map(({ day, label }) => {
+                      const active = couponForm.validDaysOfWeek.includes(day);
+                      return (
+                        <button
+                          key={day}
+                          type="button"
+                          onClick={() =>
+                            setCouponForm(prev => {
+                              const exists = prev.validDaysOfWeek.includes(day);
+                              const nextDays = exists
+                                ? prev.validDaysOfWeek.filter((d) => d !== day)
+                                : [...prev.validDaysOfWeek, day].sort((a, b) => a - b);
+                              return { ...prev, validDaysOfWeek: nextDays };
+                            })
+                          }
+                          className={`tahoe-touch-target min-h-[34px] sm:min-h-[28px] px-2.5 rounded-xl text-[11px] font-semibold border transition cursor-pointer ${
+                            active
+                              ? 'bg-[#0f766e] text-white border-[#0f766e] dark:bg-teal-600 dark:border-teal-500'
+                              : 'bg-white/82 dark:bg-white/[0.06] text-slate-600 dark:text-zinc-300 border-slate-200/85 dark:border-white/10 hover:bg-white dark:hover:bg-white/[0.12]'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
             ),

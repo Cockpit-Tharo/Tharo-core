@@ -17,6 +17,24 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ## Release: v3.11.0-dev (15 December 2026)
 
+### Pass 3 Wave 4 (C3-B) — 11-Card Salon Governance Suite, Live TOTP 2FA QR, Coupons, Package Split Pay & BUG-97 Frontend (`web/`)
+* **Author / Contributor**: Ronak Rathod
+* **Date**: 16 December 2026
+* **Feature / Modification**:
+  1. **11-Card Settings Governance Suite & Deep Search (`settingsCatalog.ts`, `UserProfileModal.tsx`, `UtilitySidePanels.tsx`, `MobileProfileView.tsx`, `CommandSearchModal.tsx`):**
+     * Expanded `SettingsSectionId` and `buildSettingsCatalog` from 9 to 11 Bento cards (`grid-cols-1 sm:grid-cols-2 lg:grid-cols-3`, `min-h-[135px] p-4 rounded-2xl`) by adding `payroll_commissions` and `loyalty_inventory`, plus 8 deep-search anchors covering all 7 Salon governance modules.
+     * Added `SalonPolicy` & `DEFAULT_SALON_POLICY` to `web/src/types/salon.ts` and wired hierarchical `salonPolicy` load/save inside `useTenantOperationalSettings`.
+  2. **Modular Salon Governance Panels & Live TOTP 2FA (`web/src/components/profile/salon/*`):**
+     * Created `salonSettingsShared.tsx`, `SalonPosAntiTheftPanel.tsx`, `SalonCommissionPayrollPanel.tsx`, `SalonBookingSafetyPanel.tsx`, `SalonLoyaltyInventoryPanels.tsx`, `SalonUpperBarQuietHoursPanel.tsx`, `SalonPipoGovernancePanel.tsx`, `SalonWhiteLabelSecurityPanel.tsx`, and `TotpTwoFactorPanel.tsx` using Tahoe `bg-white/95`, `SalonSelect`, `SalonTimePicker`, `text-base sm:text-sm` inputs, `"Save Changes"`, and `SalonNoticeToast` feedback.
+     * Wired `TotpTwoFactorPanel.tsx` to `POST /api/auth/2fa/enroll` (SVG QR matrix via `generateQrMatrix(otpauthUrl)` + copyable Base32 key), `/2fa/verify`, and `/2fa/disable`.
+  3. **Coupons, Package Multi-Service Whitelist + Split Pay & BUG-97 Expenses (`SalonCouponsSection.tsx`, `SalonLoyaltyView.tsx`, `SalonExpensesView.tsx`):**
+     * Added `"First-Visit Only"` toggle (`firstVisitOnly`) and `"Day-of-Week (Happy Hour)"` weekday selector (`validDaysOfWeek`) in `SalonCouponsSection.tsx` and `SalonLoyaltyView.tsx`.
+     * Added `includedServices[]` multi-service whitelist selector on Package Templates and 4-way Split Pay (`Cash`, `UPI`, `Card`, `Wallet`) with GST parity inside `SellPackageModal`.
+     * Added `"Recurring Monthly Expense"` toggle (`isRecurring`/`recurrenceRule`) and direct R2 receipt upload (`POST /api/salon/expenses/receipt-upload`) in `SalonExpensesView.tsx`.
+  4. **Verification:** Passed `npx next typegen`, `npx tsc --noEmit`, targeted `npx eslint --quiet` across all modified files/directories, and `npm run build` inside `web/`.
+* **Why Added / Business Necessity**: Surfaces all 7 C3-A Salon governance groups, TOTP 2FA enrollment, Happy Hour / First-Visit coupons, package eligibility & split pay, and recurring expense receipts in the live UI.
+* **Decision Rationale & Architecture**: Modularized Salon governance panels under `web/src/components/profile/salon/` using `useSyncedDraft` (zero `useEffect` cascading renders) to keep `UserProfileModal.tsx` maintainable.
+
 ### Pass 3 Wave 4 (C5.1-A) — Multi-Service Cart Appointments, Cash Shift Z-Report & Recovery Sweeps (`kernel-os/`)
 * **Author / Contributor**: Himank Lalani
 * **Date**: 16 December 2026

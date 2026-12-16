@@ -22,7 +22,9 @@ import {
   Key,
   Globe,
   Layers,
-  X
+  X,
+  Percent,
+  Package
 } from 'lucide-react';
 import { useBranch, PresenceStatus } from '@/context/BranchContext';
 import { apiClient } from '@/lib/api';
@@ -170,6 +172,10 @@ export const MobileProfileView: React.FC<MobileProfileViewProps> = ({
       icon: <Clock className="w-4 h-4 text-amber-600 dark:text-amber-400" />,
       bg: 'bg-amber-50 dark:bg-amber-950/50 border-amber-200/80 dark:border-amber-800/60'
     },
+    payroll_commissions: {
+      icon: <Percent className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />,
+      bg: 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200/80 dark:border-emerald-800/60'
+    },
     ai_receptionist: {
       icon: <Sparkles className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
       bg: 'bg-teal-50 dark:bg-teal-950/50 border-teal-200/80 dark:border-teal-800/60'
@@ -185,6 +191,10 @@ export const MobileProfileView: React.FC<MobileProfileViewProps> = ({
     payments_gst: {
       icon: <CreditCard className="w-4 h-4 text-sky-600 dark:text-sky-400" />,
       bg: 'bg-sky-50 dark:bg-sky-950/50 border-sky-200/80 dark:border-sky-800/60'
+    },
+    loyalty_inventory: {
+      icon: <Package className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
+      bg: 'bg-teal-50 dark:bg-teal-950/50 border-teal-200/80 dark:border-teal-800/60'
     },
     billing: {
       icon: <Wallet className="w-4 h-4 text-amber-600 dark:text-amber-400" />,

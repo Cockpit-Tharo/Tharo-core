@@ -23,7 +23,9 @@ import {
   Sparkles,
   CreditCard,
   Clock,
-  Key
+  Key,
+  Percent,
+  Package
 } from 'lucide-react';
 import {
   useBranch,
@@ -211,10 +213,12 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
     clinic: <Building2 className="w-4 h-4 text-sky-600 dark:text-sky-400" />,
     roles: <ShieldCheck className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />,
     operating_hours: <Clock className="w-4 h-4 text-amber-600 dark:text-amber-400" />,
+    payroll_commissions: <Percent className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />,
     ai_receptionist: <Sparkles className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
     ai_keys: <Key className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
     integrations: <MessageSquare className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
     payments_gst: <CreditCard className="w-4 h-4 text-sky-600 dark:text-sky-400" />,
+    loyalty_inventory: <Package className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
     billing: <Wallet className="w-4 h-4 text-amber-600 dark:text-amber-400" />,
     security: <Lock className="w-4 h-4 text-rose-600 dark:text-rose-400" />
   };

@@ -844,6 +844,8 @@ export interface SalonExpense {
   invoiceRefNumber?: string;
   expenseDate: string;
   receiptUrl?: string;
+  isRecurring?: boolean;
+  recurrenceRule?: string;
   status: 'paid' | 'pending' | 'cancelled';
   notes?: string;
   createdAt?: string;
@@ -906,6 +908,7 @@ export interface SalonPackageTemplate {
   savingsAmount: number;
   badgeText?: string;
   servicesIncluded: Array<{ serviceName: string; quantity: number }>;
+  includedServices?: string[];
   isActive: boolean;
   createdAt?: string;
   updatedAt?: string;
@@ -969,6 +972,8 @@ export interface SalonCoupon {
   applicableTo: SalonCouponScope;
   validFrom?: string;
   validUntil?: string;
+  firstVisitOnly?: boolean;
+  validDaysOfWeek?: number[];
   perUserLimit: number;
   totalMaxUses: number;
   usedCount: number;
@@ -978,6 +983,171 @@ export interface SalonCoupon {
   createdAt?: string;
   updatedAt?: string;
 }
+
+export interface SalonPolicy {
+  // 1. POS & Anti-Theft
+  defaultGstSlab: 0 | 5 | 12 | 18 | 28;
+  taxInclusiveDefault: boolean;
+  roleMaxDiscountPct: {
+    cashier: number;
+    manager: number;
+  };
+  requireVoidRefundReason: boolean;
+  tipPromptEnabled: boolean;
+  tipPresets: number[];
+  tipPoolingMode: 'direct' | 'pooled' | 'none';
+  roundOffCash: boolean;
+  autoSendWhatsappReceipt: boolean;
+  receiptLogoUrl: string;
+
+  // 2. Commission & Payroll
+  commissionBasis: 'gross' | 'net_ex_gst' | 'net_of_backbar';
+  packageRedemptionCommissionRule: 'zero' | 'prorated' | 'full_menu';
+  tieredSlabs: Array<{ minRevenue: number; rate: number }>;
+  retailCommissionRate: number;
+  epfEnabled: boolean;
+  esicEnabled: boolean;
+  ptEnabled: boolean;
+  attendanceGraceMinutes: number;
+
+  // 3. Booking & Safety
+  selfBookMinLeadMinutes: number;
+  selfBookMaxDaysAhead: number;
+  allowMultiServiceCart: boolean;
+  autoBufferMinutes: number;
+  highTicketDepositThreshold: number;
+  highTicketDepositPct: number;
+  cancellationForfeitHours: number;
+  requireConsentForChemical: boolean;
+
+  // 4. CRM, Loyalty & Anti-Leak
+  pointsEarnPer100Inr: number;
+  pointsBurnValueInr: number;
+  pointsExpiryDays: number;
+  maxPointsRedeemPct: number;
+  tierThresholds: {
+    silver: number;
+    gold: number;
+    platinum: number;
+  };
+  tierAutoDiscounts: {
+    silver: number;
+    gold: number;
+    platinum: number;
+  };
+  maskCustomerPhoneForNonAdmin: boolean;
+  restrictCsvExportToAdmins: boolean;
+  alertOwnerOnBulkUnmask: boolean;
+  bulkUnmaskAlertThreshold: number;
+
+  // 5. Inventory & Supply
+  valuationMethod: 'FEFO' | 'FIFO' | 'WAC';
+  expiryAlertDays: 30 | 60 | 90;
+  backbarAutoDeductOn: 'complete_appointment' | 'invoice_settled';
+  autoDraftPoOnLowStock: boolean;
+
+  // 6. Upper Bar & Pipo
+  whatsappQuietHours: {
+    enabled: boolean;
+    start: string;
+    end: string;
+    timezone: string;
+  };
+  notificationTemplateMap: {
+    bookingConfirm: string;
+    reminder24h: string;
+    reminder2h: string;
+    receipt: string;
+    birthday: string;
+    rebooking: string;
+    waitlistSlot: string;
+    paymentRecovery: string;
+  };
+  pipoConfirmLockHighRisk: boolean;
+  pipoTonePreset: 'warm_luxury' | 'concise_desk' | 'formal_clinical';
+
+  // 7. White-Label & Security
+  customBookingDomain: string;
+  brandAccentHex: string;
+  sharedDeskIdleLockHours: number;
+  cashRegisterIpAllowlist: string[];
+}
+
+export const DEFAULT_SALON_POLICY: SalonPolicy = {
+  defaultGstSlab: 18,
+  taxInclusiveDefault: false,
+  roleMaxDiscountPct: {
+    cashier: 10,
+    manager: 30,
+  },
+  requireVoidRefundReason: false,
+  tipPromptEnabled: true,
+  tipPresets: [5, 10, 15],
+  tipPoolingMode: 'direct',
+  roundOffCash: true,
+  autoSendWhatsappReceipt: true,
+  receiptLogoUrl: '',
+  commissionBasis: 'net_ex_gst',
+  packageRedemptionCommissionRule: 'prorated',
+  tieredSlabs: [],
+  retailCommissionRate: 10,
+  epfEnabled: true,
+  esicEnabled: true,
+  ptEnabled: true,
+  attendanceGraceMinutes: 15,
+  selfBookMinLeadMinutes: 120,
+  selfBookMaxDaysAhead: 60,
+  allowMultiServiceCart: true,
+  autoBufferMinutes: 0,
+  highTicketDepositThreshold: 3000,
+  highTicketDepositPct: 25,
+  cancellationForfeitHours: 24,
+  requireConsentForChemical: false,
+  pointsEarnPer100Inr: 1,
+  pointsBurnValueInr: 1,
+  pointsExpiryDays: 365,
+  maxPointsRedeemPct: 50,
+  tierThresholds: {
+    silver: 5000,
+    gold: 15000,
+    platinum: 35000,
+  },
+  tierAutoDiscounts: {
+    silver: 0,
+    gold: 0,
+    platinum: 0,
+  },
+  maskCustomerPhoneForNonAdmin: true,
+  restrictCsvExportToAdmins: true,
+  alertOwnerOnBulkUnmask: true,
+  bulkUnmaskAlertThreshold: 5,
+  valuationMethod: 'FEFO',
+  expiryAlertDays: 30,
+  backbarAutoDeductOn: 'complete_appointment',
+  autoDraftPoOnLowStock: false,
+  whatsappQuietHours: {
+    enabled: false,
+    start: '21:00',
+    end: '09:00',
+    timezone: 'Asia/Kolkata',
+  },
+  notificationTemplateMap: {
+    bookingConfirm: 'salon_booking_confirmation',
+    reminder24h: 'salon_reminder_24h',
+    reminder2h: 'salon_appointment_reminder_2h',
+    receipt: 'salon_invoice_receipt',
+    birthday: 'salon_birthday_wish',
+    rebooking: 'salon_rebooking_nudge',
+    waitlistSlot: 'salon_waitlist_slot_open',
+    paymentRecovery: 'salon_payment_recovery',
+  },
+  pipoConfirmLockHighRisk: true,
+  pipoTonePreset: 'warm_luxury',
+  customBookingDomain: '',
+  brandAccentHex: '#25D366',
+  sharedDeskIdleLockHours: 8,
+  cashRegisterIpAllowlist: [],
+};
 
 export interface SalonCouponStats {
   total: number;

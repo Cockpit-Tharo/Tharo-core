@@ -21,6 +21,15 @@ import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
 import { TahoeSwitch } from '@/components/shared/TahoeSwitch';
 import { useMobileSheetLock } from '@/hooks/useMobileSheetLock';
 import SupportAccessAuditPanel from './SupportAccessAuditPanel';
+import { SalonPolicy, DEFAULT_SALON_POLICY } from '@/types/salon';
+import { SalonPosAntiTheftPanel } from './salon/SalonPosAntiTheftPanel';
+import { SalonCommissionPayrollPanel } from './salon/SalonCommissionPayrollPanel';
+import { SalonBookingSafetyPanel } from './salon/SalonBookingSafetyPanel';
+import { SalonLoyaltyAntiLeakPanel, SalonInventorySupplyPanel } from './salon/SalonLoyaltyInventoryPanels';
+import { SalonUpperBarQuietHoursPanel } from './salon/SalonUpperBarQuietHoursPanel';
+import { SalonPipoGovernancePanel } from './salon/SalonPipoGovernancePanel';
+import { SalonWhiteLabelSecurityPanel } from './salon/SalonWhiteLabelSecurityPanel';
+import { TotpTwoFactorPanel } from './salon/TotpTwoFactorPanel';
 import {
   SETTINGS_GROUPS,
   SettingsSectionId,
@@ -90,7 +99,9 @@ import {
   CreditCard,
   Brain,
   BookOpen,
-  Play
+  Play,
+  Percent,
+  Package
 } from 'lucide-react';
 
 export type { SettingsSectionId };
@@ -474,6 +485,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       operating_hours: {
         icon: <Clock className="w-4 h-4 text-amber-600 dark:text-amber-400" />,
         iconBg: 'bg-amber-50 dark:bg-amber-950/60 border-amber-200 dark:border-amber-800'
+      },
+      payroll_commissions: {
+        icon: <Percent className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />,
+        iconBg: 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-800'
+      },
+      loyalty_inventory: {
+        icon: <Package className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
+        iconBg: 'bg-teal-50 dark:bg-teal-950/60 border-teal-200 dark:border-teal-800'
       }
     }),
     []
@@ -931,7 +950,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           <div className="text-[11.5px] font-semibold text-slate-500 dark:text-zinc-400">
                             {grp.label}
                           </div>
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
                             {groupMods.map((mod) => {
                               const visual = sectionIcons[mod.id];
                               return (
@@ -939,7 +958,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                   key={mod.id}
                                   type="button"
                                   onClick={() => handleSelectSection(mod.id)}
-                                  className="group p-4 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] hover:border-slate-300 dark:hover:border-white/20 text-left transition-colors duration-150 cursor-pointer flex items-start gap-3"
+                                  className="group min-h-[135px] p-4 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] hover:border-slate-300 dark:hover:border-white/20 text-left transition-colors duration-150 cursor-pointer flex items-start gap-3"
                                 >
                                   <div className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 mt-0.5 ${visual.iconBg}`}>
                                     {visual.icon}
@@ -1030,6 +1049,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 )}
                 {activeSection === 'payments_gst' && <SectionPaymentsGst tenant={tenant} />}
                 {activeSection === 'operating_hours' && <SectionOperatingHours tenant={tenant} />}
+                {activeSection === 'payroll_commissions' && (
+                  <SectionSalonPayrollCommissions tenant={tenant} />
+                )}
+                {activeSection === 'loyalty_inventory' && (
+                  <SectionSalonLoyaltyInventory tenant={tenant} />
+                )}
               </div>
             )}
           </div>
@@ -2549,7 +2574,7 @@ function SectionClinicOrganisation({ tenant }: { tenant: Tenant | null }) {
 // WhatsApp API identifiers, 24h smart cost interceptor, API registry, webhooks
 // ─────────────────────────────────────────────────────────────────────────────
 function SectionIntegrations({ tenant }: { tenant: Tenant | null }) {
-  const { activeDemoSize } = useBranch();
+  const { activeDemoSize, activeVertical } = useBranch();
   const [userRole, setUserRole] = useState<string>(() => getVerifiedUserRole());
   useEffect(() => {
     let active = true;
@@ -2587,6 +2612,8 @@ function SectionIntegrations({ tenant }: { tenant: Tenant | null }) {
     saving: savingSla,
     feedback: slaFeedback,
     saveSection: saveSlaSection,
+    loading: loadingSla,
+    saveSalonPolicyPatch,
   } = useTenantOperationalSettings(tenant);
 
   // Developer API Keys state
@@ -3355,6 +3382,15 @@ function SectionIntegrations({ tenant }: { tenant: Tenant | null }) {
           saving={savingSla}
         />
       </div>
+
+      {activeVertical === 'salon' && (
+        <SalonUpperBarQuietHoursPanel
+          policy={settingsData.settings.salonPolicy || DEFAULT_SALON_POLICY}
+          loading={loadingSla}
+          saving={savingSla}
+          onSavePolicyPatch={saveSalonPolicyPatch}
+        />
+      )}
     </div>
   );
 }
@@ -4176,8 +4212,8 @@ interface SecurityPolicyState {
 }
 
 function SectionSecurityPrivacy({ tenant }: { tenant: Tenant | null }) {
-  const { activeDemoSize } = useBranch();
-  const { data, setData, loading, saving, feedback, saveSection } = useTenantOperationalSettings(tenant);
+  const { activeDemoSize, activeVertical } = useBranch();
+  const { data, setData, loading, saving, feedback, saveSection, saveSalonPolicyPatch } = useTenantOperationalSettings(tenant);
   const [unmaskLogs, setUnmaskLogs] = useState<UnmaskAuditLogRecord[]>([]);
   const [unmaskTotal, setUnmaskTotal] = useState(0);
   const [loadingUnmaskLogs, setLoadingUnmaskLogs] = useState(false);
@@ -4346,28 +4382,25 @@ function SectionSecurityPrivacy({ tenant }: { tenant: Tenant | null }) {
         </div>
       )}
 
-      {/* Two-Factor Authentication Card (hidden interactive toggle until TOTP enrollment endpoint exists) */}
-      <div
-        data-settings-anchor="security-2fa"
-        className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-2"
-      >
-        <div className="flex items-center justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2">
-              <Shield className="w-4 h-4 text-[#0f766e] dark:text-teal-400" />
-              <h4 className="font-semibold text-sm text-slate-900 dark:text-white">
-                Multi-Factor Authentication (2FA)
-              </h4>
-            </div>
-            <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
-              Authenticator App (TOTP) enrollment is not yet enabled on this server. Session revocation, JWT expiry, and IP allowlisting remain active below.
-            </p>
-          </div>
-          <span className="shrink-0 text-[10.5px] font-semibold px-2.5 py-1 rounded-full bg-slate-100 text-slate-600 dark:bg-white/[0.07] dark:text-zinc-300">
-            {data.settings.twoFactorEnabled ? 'Enrolled (Server Policy)' : 'Not Enrolled'}
-          </span>
-        </div>
-      </div>
+      {/* Live TOTP Authenticator 2FA Enrollment / Verification / Disable */}
+      <TotpTwoFactorPanel
+        initialEnabled={Boolean(data.settings.twoFactorEnabled)}
+        onTwoFactorChange={(nextEnabled) =>
+          setData((prev) => ({
+            ...prev,
+            settings: { ...prev.settings, twoFactorEnabled: nextEnabled },
+          }))
+        }
+      />
+
+      {activeVertical === 'salon' && (
+        <SalonWhiteLabelSecurityPanel
+          policy={data.settings.salonPolicy || DEFAULT_SALON_POLICY}
+          loading={loading}
+          saving={saving}
+          onSavePolicyPatch={saveSalonPolicyPatch}
+        />
+      )}
 
       {/* Assisted Support Access */}
       <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-3">
@@ -4713,6 +4746,7 @@ interface TenantOperationalSettingsPayload {
     afterHoursMessage: string;
     twoFactorEnabled: boolean;
     supportAccessAllowed: boolean;
+    salonPolicy?: SalonPolicy;
     weeklyOffDays: number[];
     holidays: SalonHoliday[];
     defaultSlotDurationMinutes: number;
@@ -4797,6 +4831,7 @@ function useTenantOperationalSettings(tenant: Tenant | null) {
       afterHoursMessage: '',
       twoFactorEnabled: false,
       supportAccessAllowed: false,
+      salonPolicy: DEFAULT_SALON_POLICY,
       weeklyOffDays: [0],
       holidays: [],
       defaultSlotDurationMinutes: 30,
@@ -4854,20 +4889,52 @@ function useTenantOperationalSettings(tenant: Tenant | null) {
         );
         if (!mounted || !res) return;
         setFeedback((prev) => (prev?.text.includes('Could not load saved settings') ? null : prev));
-        setData((prev) => ({
-          settings: { ...prev.settings, ...(res.settings || {}), businessHours: { ...prev.settings.businessHours, ...(res.settings?.businessHours || {}) } },
-          aiConfig: { ...prev.aiConfig, ...(res.aiConfig || {}), customApiKey: '' },
-          paymentGateways: {
-            upiDirect: { ...prev.paymentGateways.upiDirect, ...(res.paymentGateways?.upiDirect || {}) },
-            razorpay: {
-              ...prev.paymentGateways.razorpay,
-              ...(res.paymentGateways?.razorpay || {}),
-              keySecret: '',
-              webhookSecret: ''
-            }
-          },
-          invoicing: { ...prev.invoicing, ...(res.invoicing || {}) }
-        }));
+        setData((prev) => {
+          const incomingPolicy = res.settings?.salonPolicy;
+          const mergedPolicy: SalonPolicy = {
+            ...DEFAULT_SALON_POLICY,
+            ...(incomingPolicy || {}),
+            roleMaxDiscountPct: {
+              ...DEFAULT_SALON_POLICY.roleMaxDiscountPct,
+              ...(incomingPolicy?.roleMaxDiscountPct || {}),
+            },
+            tierThresholds: {
+              ...DEFAULT_SALON_POLICY.tierThresholds,
+              ...(incomingPolicy?.tierThresholds || {}),
+            },
+            tierAutoDiscounts: {
+              ...DEFAULT_SALON_POLICY.tierAutoDiscounts,
+              ...(incomingPolicy?.tierAutoDiscounts || {}),
+            },
+            whatsappQuietHours: {
+              ...DEFAULT_SALON_POLICY.whatsappQuietHours,
+              ...(incomingPolicy?.whatsappQuietHours || {}),
+            },
+            notificationTemplateMap: {
+              ...DEFAULT_SALON_POLICY.notificationTemplateMap,
+              ...(incomingPolicy?.notificationTemplateMap || {}),
+            },
+          };
+          return {
+            settings: {
+              ...prev.settings,
+              ...(res.settings || {}),
+              salonPolicy: mergedPolicy,
+              businessHours: { ...prev.settings.businessHours, ...(res.settings?.businessHours || {}) }
+            },
+            aiConfig: { ...prev.aiConfig, ...(res.aiConfig || {}), customApiKey: '' },
+            paymentGateways: {
+              upiDirect: { ...prev.paymentGateways.upiDirect, ...(res.paymentGateways?.upiDirect || {}) },
+              razorpay: {
+                ...prev.paymentGateways.razorpay,
+                ...(res.paymentGateways?.razorpay || {}),
+                keySecret: '',
+                webhookSecret: ''
+              }
+            },
+            invoicing: { ...prev.invoicing, ...(res.invoicing || {}) }
+          };
+        });
       } catch (err: unknown) {
         if (!mounted) return;
         const msg = err instanceof Error ? err.message : '';
@@ -4908,7 +4975,48 @@ function useTenantOperationalSettings(tenant: Tenant | null) {
     }
   };
 
-  return { data, setData, loading, saving, feedback, saveSection };
+  const saveSalonPolicyPatch = async (
+    patch: Partial<SalonPolicy>,
+    successMessage: string
+  ): Promise<boolean> => {
+    const ok = await saveSection({ settings: { salonPolicy: patch } }, successMessage);
+    if (ok) {
+      setData((prev) => {
+        const cur = prev.settings.salonPolicy || DEFAULT_SALON_POLICY;
+        const nextPolicy: SalonPolicy = {
+          ...cur,
+          ...patch,
+          roleMaxDiscountPct: {
+            ...cur.roleMaxDiscountPct,
+            ...(patch.roleMaxDiscountPct || {}),
+          },
+          tierThresholds: {
+            ...cur.tierThresholds,
+            ...(patch.tierThresholds || {}),
+          },
+          tierAutoDiscounts: {
+            ...cur.tierAutoDiscounts,
+            ...(patch.tierAutoDiscounts || {}),
+          },
+          whatsappQuietHours: {
+            ...cur.whatsappQuietHours,
+            ...(patch.whatsappQuietHours || {}),
+          },
+          notificationTemplateMap: {
+            ...cur.notificationTemplateMap,
+            ...(patch.notificationTemplateMap || {}),
+          },
+        };
+        return {
+          ...prev,
+          settings: { ...prev.settings, salonPolicy: nextPolicy },
+        };
+      });
+    }
+    return ok;
+  };
+
+  return { data, setData, loading, saving, feedback, saveSection, saveSalonPolicyPatch };
 }
 
 const SETTINGS_FIELD_CLASS =
@@ -4969,7 +5077,7 @@ function SectionAIReceptionist({
   onOpenAiKeys?: () => void;
 }) {
   const { terminology, activeVertical } = useBranch();
-  const { data, setData, loading, saving, feedback, saveSection } = useTenantOperationalSettings(tenant);
+  const { data, setData, loading, saving, feedback, saveSection, saveSalonPolicyPatch } = useTenantOperationalSettings(tenant);
 
   // Extra Business Knowledge Draft
   const [extraTitle, setExtraTitle] = useState('');
@@ -5086,7 +5194,8 @@ function SectionAIReceptionist({
   };
 
   return (
-    <form onSubmit={handleSave} className="space-y-4">
+    <div className="space-y-4">
+      <form onSubmit={handleSave} className="space-y-4">
       {onOpenAiKeys && (
         <div className="p-3.5 sm:p-4 rounded-2xl bg-slate-50/95 dark:bg-white/[0.04] border border-slate-200/85 dark:border-white/[0.10] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div className="min-w-0">
@@ -5764,6 +5873,16 @@ function SectionAIReceptionist({
         </button>
       </div>
     </form>
+
+    {activeVertical === 'salon' && (
+      <SalonPipoGovernancePanel
+        policy={data.settings.salonPolicy || DEFAULT_SALON_POLICY}
+        loading={loading}
+        saving={saving}
+        onSavePolicyPatch={saveSalonPolicyPatch}
+      />
+    )}
+    </div>
   );
 }
 
@@ -5772,7 +5891,7 @@ function SectionAIReceptionist({
 // ─────────────────────────────────────────────────────────────────────────────
 function SectionPaymentsGst({ tenant }: { tenant: Tenant | null }) {
   const { terminology, activeVertical } = useBranch();
-  const { data, setData, loading, saving, feedback, saveSection } = useTenantOperationalSettings(tenant);
+  const { data, setData, loading, saving, feedback, saveSection, saveSalonPolicyPatch } = useTenantOperationalSettings(tenant);
   const [salonReviewUrl, setSalonReviewUrl] = useState<string | null>(null);
   const [reviewUrlDraft, setReviewUrlDraft] = useState<string | null>(null);
   const effectiveReviewUrl = reviewUrlDraft ?? salonReviewUrl ?? data.invoicing.reviewUrl ?? '';
@@ -5896,7 +6015,8 @@ function SectionPaymentsGst({ tenant }: { tenant: Tenant | null }) {
   };
 
   return (
-    <form onSubmit={handleSave} className="space-y-4">
+    <div className="space-y-4">
+      <form onSubmit={handleSave} className="space-y-4">
       {cashfreeNotice && (
         <div className="p-3 rounded-xl text-xs font-semibold bg-rose-500/12 text-rose-700 dark:text-rose-300 border border-rose-500/20">
           {cashfreeNotice}
@@ -6312,6 +6432,16 @@ function SectionPaymentsGst({ tenant }: { tenant: Tenant | null }) {
         </button>
       </div>
     </form>
+
+    {activeVertical === 'salon' && (
+      <SalonPosAntiTheftPanel
+        policy={data.settings.salonPolicy || DEFAULT_SALON_POLICY}
+        loading={loading}
+        saving={saving}
+        onSavePolicyPatch={saveSalonPolicyPatch}
+      />
+    )}
+    </div>
   );
 }
 
@@ -6319,8 +6449,8 @@ function SectionPaymentsGst({ tenant }: { tenant: Tenant | null }) {
 // 9. SECTION: OPERATING HOURS, HOLIDAYS & SLOT CAPACITY
 // ─────────────────────────────────────────────────────────────────────────────
 function SectionOperatingHours({ tenant }: { tenant: Tenant | null }) {
-  const { currentBranch, terminology } = useBranch();
-  const { data, setData, loading, saving, feedback, saveSection } = useTenantOperationalSettings(tenant);
+  const { currentBranch, terminology, activeVertical } = useBranch();
+  const { data, setData, loading, saving, feedback, saveSection, saveSalonPolicyPatch } = useTenantOperationalSettings(tenant);
   const [newHolidayDate, setNewHolidayDate] = useState('');
   const [newHolidayName, setNewHolidayName] = useState('');
   const [newHolidayFullDay, setNewHolidayFullDay] = useState(true);
@@ -6416,7 +6546,8 @@ function SectionOperatingHours({ tenant }: { tenant: Tenant | null }) {
   };
 
   return (
-    <form onSubmit={handleSave} className="space-y-4">
+    <div className="space-y-4">
+      <form onSubmit={handleSave} className="space-y-4">
       {feedback && (
         <div
           className={`p-3 rounded-xl text-xs font-semibold ${
@@ -6723,5 +6854,83 @@ function SectionOperatingHours({ tenant }: { tenant: Tenant | null }) {
         </button>
       </div>
     </form>
+
+    {activeVertical === 'salon' && (
+      <SalonBookingSafetyPanel
+        policy={data.settings.salonPolicy || DEFAULT_SALON_POLICY}
+        loading={loading}
+        saving={saving}
+        onSavePolicyPatch={saveSalonPolicyPatch}
+      />
+    )}
+    </div>
+  );
+}
+
+function SectionSalonPayrollCommissions({ tenant }: { tenant: Tenant | null }) {
+  const { activeVertical } = useBranch();
+  const { data, loading, saving, feedback, saveSalonPolicyPatch } = useTenantOperationalSettings(tenant);
+  return (
+    <div className="space-y-4">
+      {feedback && (
+        <div
+          className={`p-3 rounded-xl text-xs font-semibold ${
+            feedback.type === 'success'
+              ? 'bg-emerald-500/12 text-emerald-800 dark:text-emerald-300 border border-emerald-500/20'
+              : 'bg-rose-500/12 text-rose-700 dark:text-rose-300 border border-rose-500/20'
+          }`}
+        >
+          {feedback.text}
+        </div>
+      )}
+      {activeVertical !== 'salon' && (
+        <div className="p-4 rounded-2xl bg-slate-50/90 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/[0.09] text-xs text-slate-600 dark:text-zinc-300">
+          Commission basis, tiered revenue slabs, and statutory EPF/ESIC/PT policies govern Salon OS payroll cycles and apply whenever Salon OS is active.
+        </div>
+      )}
+      <SalonCommissionPayrollPanel
+        policy={data.settings.salonPolicy || DEFAULT_SALON_POLICY}
+        loading={loading}
+        saving={saving}
+        onSavePolicyPatch={saveSalonPolicyPatch}
+      />
+    </div>
+  );
+}
+
+function SectionSalonLoyaltyInventory({ tenant }: { tenant: Tenant | null }) {
+  const { activeVertical } = useBranch();
+  const { data, loading, saving, feedback, saveSalonPolicyPatch } = useTenantOperationalSettings(tenant);
+  return (
+    <div className="space-y-4">
+      {feedback && (
+        <div
+          className={`p-3 rounded-xl text-xs font-semibold ${
+            feedback.type === 'success'
+              ? 'bg-emerald-500/12 text-emerald-800 dark:text-emerald-300 border border-emerald-500/20'
+              : 'bg-rose-500/12 text-rose-700 dark:text-rose-300 border border-rose-500/20'
+          }`}
+        >
+          {feedback.text}
+        </div>
+      )}
+      {activeVertical !== 'salon' && (
+        <div className="p-4 rounded-2xl bg-slate-50/90 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/[0.09] text-xs text-slate-600 dark:text-zinc-300">
+          Loyalty point economics, non-admin phone masking, and inventory valuation/backbar rules govern Salon OS workflows.
+        </div>
+      )}
+      <SalonLoyaltyAntiLeakPanel
+        policy={data.settings.salonPolicy || DEFAULT_SALON_POLICY}
+        loading={loading}
+        saving={saving}
+        onSavePolicyPatch={saveSalonPolicyPatch}
+      />
+      <SalonInventorySupplyPanel
+        policy={data.settings.salonPolicy || DEFAULT_SALON_POLICY}
+        loading={loading}
+        saving={saving}
+        onSavePolicyPatch={saveSalonPolicyPatch}
+      />
+    </div>
   );
 }

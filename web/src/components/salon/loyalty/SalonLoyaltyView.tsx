@@ -403,6 +403,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
   const [editingTemplate, setEditingTemplate] = useState<SalonPackageTemplate | null>(null);
   const [viewingTemplate, setViewingTemplate] = useState<SalonPackageTemplate | null>(null);
   const [serviceOptions, setServiceOptions] = useState<SalonService[]>([]);
+  const [pkgDefaultGstRate, setPkgDefaultGstRate] = useState<number>(18);
   const [templateForm, setTemplateForm] = useState({
     name: '',
     category: 'Hair Therapy',
@@ -412,14 +413,22 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
     price: 3500,
     originalValue: 4500,
     badgeText: 'Popular Pass',
-    serviceName: ''
+    serviceName: '',
+    includedServices: [] as string[],
   });
 
   const [isSellPackageModalOpen, setIsSellPackageModalOpen] = useState(false);
   const [sellForm, setSellForm] = useState({
     clientId: '',
     templateId: '',
-    paymentMethod: 'UPI' as 'UPI' | 'Cash' | 'Card' | 'Wallet' | 'Complimentary',
+    paymentMethod: 'UPI' as 'UPI' | 'Cash' | 'Card' | 'Wallet' | 'Split' | 'Complimentary',
+  });
+  const [sellApplyGst, setSellApplyGst] = useState(true);
+  const [sellSplit, setSellSplit] = useState({
+    cash: '0',
+    upi: '0',
+    card: '0',
+    wallet: '0',
   });
   const [sellCouponInput, setSellCouponInput] = useState('');
   const [appliedSellCoupon, setAppliedSellCoupon] = useState<{
@@ -531,7 +540,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
       if (cScope !== 'all_scopes') couponQuery.set('scope', cScope);
       if (searchVal) couponQuery.set('search', searchVal);
 
-      const [sumRes, memRes, allMemRes, templRes, activeRes, svcRes, couponRes] = await Promise.allSettled([
+      const [sumRes, memRes, allMemRes, templRes, activeRes, svcRes, couponRes, invSettingsRes] = await Promise.allSettled([
         apiClient<{ success: boolean; summary: SalonLoyaltySummary }>('/api/salon/loyalty/summary'),
         apiClient<{ success: boolean; members: SalonClient[] }>(
           `/api/salon/loyalty/members?tier=${tierVal}&search=${encodeURIComponent(searchVal)}`
@@ -543,6 +552,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
         apiClient<{ success: boolean; coupons: SalonCoupon[]; stats?: SalonCouponStats }>(
           `/api/salon/coupons${couponQuery.toString() ? `?${couponQuery.toString()}` : ''}`
         ),
+        apiClient<{ settings?: { defaultGstRate?: number } }>('/api/salon/inventory/settings'),
       ]);
 
       if (sumRes.status === 'fulfilled' && sumRes.value?.summary) setSummary(sumRes.value.summary);
@@ -567,6 +577,10 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
       if (couponRes.status === 'fulfilled' && couponRes.value?.coupons) {
         setCoupons(couponRes.value.coupons);
         if (couponRes.value.stats) setCouponStats(couponRes.value.stats);
+      }
+      if (invSettingsRes.status === 'fulfilled' && invSettingsRes.value?.settings?.defaultGstRate !== undefined) {
+        const rate = Number(invSettingsRes.value.settings.defaultGstRate);
+        if (Number.isFinite(rate) && rate >= 0) setPkgDefaultGstRate(rate);
       }
     } catch (err) {
       console.warn('Could not load loyalty data:', err);
@@ -696,6 +710,15 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
     const safeOriginal = Math.max(safePrice, Number(templateForm.originalValue) || safePrice);
     try {
       setSubmitting(true);
+      const normalizedIncluded = Array.from(
+        new Set(
+          [
+            ...(Array.isArray(templateForm.includedServices) ? templateForm.includedServices : []),
+          ]
+            .map((s) => s.trim())
+            .filter(Boolean)
+        )
+      );
       const bodyPayload = {
         ...templateForm,
         name: templateForm.name.trim(),
@@ -704,7 +727,8 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
         validityDays: safeValidity,
         originalValue: safeOriginal,
         savingsAmount: Math.max(0, safeOriginal - safePrice),
-        servicesIncluded: [{ serviceName: templateForm.serviceName || serviceOptions[0]?.name || 'Treatment Session', quantity: safeSessions }]
+        includedServices: normalizedIncluded,
+        servicesIncluded: [{ serviceName: templateForm.serviceName || normalizedIncluded[0] || serviceOptions[0]?.name || 'Treatment Session', quantity: safeSessions }]
       };
       if (editingTemplate) {
         await apiClient(`/api/salon/packages/templates/${editingTemplate._id}`, {
@@ -731,7 +755,8 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
         price: 3500,
         originalValue: 4500,
         badgeText: 'Popular Pass',
-        serviceName: serviceOptions[0]?.name || ''
+        serviceName: serviceOptions[0]?.name || '',
+        includedServices: [],
       });
       window.dispatchEvent(new CustomEvent('salon-data-updated'));
     } catch (err: unknown) {
@@ -968,6 +993,8 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
       applicableTo: coupon.applicableTo || 'all',
       validFrom: coupon.validFrom || '',
       validUntil: coupon.validUntil || '',
+      firstVisitOnly: Boolean(coupon.firstVisitOnly),
+      validDaysOfWeek: Array.isArray(coupon.validDaysOfWeek) ? coupon.validDaysOfWeek : [],
       perUserLimit: coupon.perUserLimit ?? 1,
       totalMaxUses: coupon.totalMaxUses ?? 0,
       active: coupon.active !== false,
@@ -1031,12 +1058,49 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
       setFormError('Select both a client and a package template.');
       return;
     }
+
+    const chosenTmpl = templates.find((t) => t._id === sellForm.templateId);
+    const chosenClient = (allClientsForEnroll.length > 0 ? allClientsForEnroll : members).find(
+      (m) => m._id === sellForm.clientId
+    );
+    const baseFee = chosenTmpl?.price || 0;
+    const discountAmt = appliedSellCoupon ? Math.min(baseFee, appliedSellCoupon.discountAmount) : 0;
+    const taxableBeforeGst = Math.max(0, Math.round((baseFee - discountAmt) * 100) / 100);
+    const gstPct = sellApplyGst ? pkgDefaultGstRate : 0;
+    const gstAmt = Math.round(taxableBeforeGst * gstPct) / 100;
+    const netPayable = Math.round((taxableBeforeGst + gstAmt) * 100) / 100;
+
+    let splitDetailsPayload: { cash: number; upi: number; card: number; wallet: number } | undefined;
+    if (sellForm.paymentMethod === 'Split' && netPayable > 0) {
+      const cashVal = Math.max(0, Math.round((Number(sellSplit.cash) || 0) * 100) / 100);
+      const upiVal = Math.max(0, Math.round((Number(sellSplit.upi) || 0) * 100) / 100);
+      const cardVal = Math.max(0, Math.round((Number(sellSplit.card) || 0) * 100) / 100);
+      const walletVal = Math.max(0, Math.round((Number(sellSplit.wallet) || 0) * 100) / 100);
+      const splitSum = Math.round((cashVal + upiVal + cardVal + walletVal) * 100) / 100;
+      if (Math.abs(splitSum - netPayable) > 1) {
+        setFormError(
+          `Split tenders (₹${splitSum.toLocaleString('en-IN')}) must equal net payable ₹${netPayable.toLocaleString('en-IN')}.`
+        );
+        return;
+      }
+      if (walletVal > 0 && (chosenClient?.walletBalance || 0) < walletVal) {
+        setFormError(
+          `Wallet tender (₹${walletVal.toLocaleString('en-IN')}) exceeds client's ₹${(chosenClient?.walletBalance || 0).toLocaleString('en-IN')} balance.`
+        );
+        return;
+      }
+      splitDetailsPayload = { cash: cashVal, upi: upiVal, card: cardVal, wallet: walletVal };
+    }
+
     try {
       setSubmitting(true);
       const res = await apiClient<{ success: boolean; invoice?: { invoiceId?: string; invoiceNumber?: string } }>('/api/salon/packages/sell', {
         method: 'POST',
         body: JSON.stringify({
           ...sellForm,
+          applyGst: sellApplyGst,
+          taxPercentage: gstPct,
+          ...(splitDetailsPayload ? { splitDetails: splitDetailsPayload } : {}),
           ...(appliedSellCoupon ? { couponCode: appliedSellCoupon.code } : {}),
         })
       });
@@ -1046,6 +1110,8 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
       setIsSellPackageModalOpen(false);
       setFormError(null);
       setSellForm({ clientId: '', templateId: '', paymentMethod: 'UPI' });
+      setSellSplit({ cash: '0', upi: '0', card: '0', wallet: '0' });
+      setSellApplyGst(true);
       setAppliedSellCoupon(null);
       setSellCouponInput('');
       setSellCouponError(null);
@@ -1139,7 +1205,8 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
         price: 3500,
         originalValue: 4500,
         badgeText: 'Popular Pass',
-        serviceName: serviceOptions[0]?.name || ''
+        serviceName: serviceOptions[0]?.name || '',
+        includedServices: [],
       });
     }
     setIsCreateTemplateModalOpen(next);
@@ -1157,7 +1224,8 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
       price: tmpl.price,
       originalValue: (tmpl.price || 0) + (tmpl.savingsAmount || 0),
       badgeText: tmpl.badgeText || 'Popular Pass',
-      serviceName: tmpl.servicesIncluded?.[0]?.serviceName || serviceOptions[0]?.name || ''
+      serviceName: tmpl.servicesIncluded?.[0]?.serviceName || serviceOptions[0]?.name || '',
+      includedServices: Array.isArray(tmpl.includedServices) ? tmpl.includedServices : [],
     });
     setIsCreateTemplateModalOpen(true);
   };
@@ -3491,6 +3559,12 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                   label="Primary Service"
                   value={includedServicesText}
                 />
+                {Array.isArray(tmpl.includedServices) && tmpl.includedServices.length > 0 && (
+                  <SalonInspectorKvRow
+                    label="Eligible Services"
+                    value={tmpl.includedServices.join(', ')}
+                  />
+                )}
                 <SalonInspectorKvRow
                   label="Description"
                   value={tmpl.description?.trim() || null}
@@ -3868,28 +3942,76 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
               {
                 id: 'tpl-service',
                 content: (
-                  <div className="min-w-0">
-                    <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
-                      Primary Service
-                    </label>
-                    <SalonSelect
-                      searchable
-                      searchPlaceholder="Select treatment — type name"
-                      value={templateForm.serviceName}
-                      onChange={e => setTemplateForm({ ...templateForm, serviceName: e.target.value })}
-                      className="w-full min-w-0 px-3 py-2 rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 min-h-[42px] lg:min-h-0 text-base lg:text-xs text-slate-900 dark:text-white cursor-pointer"
-                    >
-                      <option value="">Select treatment</option>
-                      {templateForm.serviceName &&
-                        !serviceOptions.some(s => s.name === templateForm.serviceName) && (
-                          <option value={templateForm.serviceName}>{templateForm.serviceName}</option>
+                  <div className="space-y-2.5 min-w-0">
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                        Primary Service
+                      </label>
+                      <SalonSelect
+                        searchable
+                        searchPlaceholder="Select treatment — type name"
+                        value={templateForm.serviceName}
+                        onChange={e => setTemplateForm({ ...templateForm, serviceName: e.target.value })}
+                        className="w-full min-w-0 px-3 py-2 rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 min-h-[42px] lg:min-h-0 text-base lg:text-xs text-slate-900 dark:text-white cursor-pointer"
+                      >
+                        <option value="">Select treatment</option>
+                        {templateForm.serviceName &&
+                          !serviceOptions.some(s => s.name === templateForm.serviceName) && (
+                            <option value={templateForm.serviceName}>{templateForm.serviceName}</option>
+                          )}
+                        {serviceOptions.map(s => (
+                          <option key={s._id} value={s.name}>
+                            {s.name} · ₹{s.price}
+                          </option>
+                        ))}
+                      </SalonSelect>
+                    </div>
+
+                    <div>
+                      <div className="flex items-center justify-between gap-2 mb-1">
+                        <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300">
+                          Eligible Redeem Services (Whitelist)
+                        </label>
+                        <span className="text-[10.5px] font-medium text-slate-500 dark:text-zinc-400">
+                          {templateForm.includedServices.length === 0
+                            ? 'All services'
+                            : `${templateForm.includedServices.length} selected`}
+                        </span>
+                      </div>
+                      <div className="max-h-24 overflow-y-auto scrollbar-none p-2 rounded-xl bg-white/75 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/10 flex flex-wrap gap-1.5">
+                        {serviceOptions.length === 0 ? (
+                          <span className="text-[11px] text-slate-400">No catalog services loaded</span>
+                        ) : (
+                          serviceOptions.map((s) => {
+                            const selected = templateForm.includedServices.includes(s.name);
+                            return (
+                              <button
+                                key={`inc-${s._id}`}
+                                type="button"
+                                onClick={() =>
+                                  setTemplateForm((prev) => {
+                                    const exists = prev.includedServices.includes(s.name);
+                                    return {
+                                      ...prev,
+                                      includedServices: exists
+                                        ? prev.includedServices.filter((n) => n !== s.name)
+                                        : [...prev.includedServices, s.name],
+                                    };
+                                  })
+                                }
+                                className={`px-2 py-1 rounded-lg text-[11px] font-semibold border transition cursor-pointer ${
+                                  selected
+                                    ? 'bg-[#0f766e] text-white border-[#0f766e] dark:bg-teal-600 dark:border-teal-500'
+                                    : 'bg-white/90 dark:bg-white/[0.06] text-slate-700 dark:text-zinc-200 border-slate-200/85 dark:border-white/10 hover:bg-slate-50 dark:hover:bg-white/[0.1]'
+                                }`}
+                              >
+                                {s.name}
+                              </button>
+                            );
+                          })
                         )}
-                      {serviceOptions.map(s => (
-                        <option key={s._id} value={s.name}>
-                          {s.name} · ₹{s.price}
-                        </option>
-                      ))}
-                    </SalonSelect>
+                      </div>
+                    </div>
                   </div>
                 ),
               },
@@ -4023,7 +4145,10 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                   const chosenTmpl = templates.find(t => t._id === sellForm.templateId);
                   const baseFee = chosenTmpl?.price || 0;
                   const discountAmt = appliedSellCoupon ? Math.min(baseFee, appliedSellCoupon.discountAmount) : 0;
-                  const netFee = Math.max(0, Math.round((baseFee - discountAmt) * 100) / 100);
+                  const taxableBeforeGst = Math.max(0, Math.round((baseFee - discountAmt) * 100) / 100);
+                  const gstPct = sellForm.paymentMethod === 'Complimentary' ? 0 : (sellApplyGst ? pkgDefaultGstRate : 0);
+                  const gstAmt = Math.round(taxableBeforeGst * gstPct) / 100;
+                  const netFee = Math.round((taxableBeforeGst + gstAmt) * 100) / 100;
                   return (
                     <div className="space-y-2 min-w-0">
                       <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300">
@@ -4070,13 +4195,30 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                         </div>
                       )}
                       {chosenTmpl && (
-                        <div className="p-2.5 rounded-xl bg-white/70 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/10 flex items-center justify-between text-xs">
-                          <span className="text-slate-500 dark:text-slate-400">Net Payable</span>
-                          <span className="font-extrabold text-slate-900 dark:text-white tabular-nums">
-                            {sellForm.paymentMethod === 'Complimentary'
-                              ? '₹0 (Complimentary)'
-                              : `₹${netFee.toLocaleString('en-IN')}`}
-                          </span>
+                        <div className="p-2.5 rounded-xl bg-white/70 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/10 space-y-1 text-xs">
+                          <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+                            <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                              <input
+                                type="checkbox"
+                                checked={sellApplyGst}
+                                disabled={sellForm.paymentMethod === 'Complimentary'}
+                                onChange={(e) => setSellApplyGst(e.target.checked)}
+                                className="rounded accent-teal-600"
+                              />
+                              <span>Include GST ({pkgDefaultGstRate}%)</span>
+                            </label>
+                            <span className="tabular-nums">
+                              {gstPct > 0 ? `+₹${gstAmt.toLocaleString('en-IN')}` : '₹0'}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between">
+                            <span className="text-slate-500 dark:text-slate-400">Net Payable</span>
+                            <span className="font-extrabold text-slate-900 dark:text-white tabular-nums">
+                              {sellForm.paymentMethod === 'Complimentary'
+                                ? '₹0 (Complimentary)'
+                                : `₹${netFee.toLocaleString('en-IN')}`}
+                            </span>
+                          </div>
                         </div>
                       )}
                     </div>
@@ -4085,29 +4227,137 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
               },
               {
                 id: 'sell-payment-mode',
-                content: (
-                  <div className="min-w-0">
-                    <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
-                      Payment Mode (Generates Invoice &amp; Points)
-                    </label>
-                    <SalonSelect
-                      value={sellForm.paymentMethod}
-                      onChange={e =>
-                        setSellForm({
-                          ...sellForm,
-                          paymentMethod: e.target.value as 'UPI' | 'Cash' | 'Card' | 'Wallet' | 'Complimentary',
-                        })
-                      }
-                      className="w-full min-w-0 px-3 py-2 rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 min-h-[42px] lg:min-h-0 text-base lg:text-xs text-slate-900 dark:text-white cursor-pointer font-semibold"
-                    >
-                      <option value="UPI">UPI / QR Payment</option>
-                      <option value="Card">Debit / Credit Card</option>
-                      <option value="Cash">Cash Counter</option>
-                      <option value="Wallet">Deduct from Client Wallet</option>
-                      <option value="Complimentary">Complimentary Gift (₹0 Invoice)</option>
-                    </SalonSelect>
-                  </div>
-                ),
+                content: (() => {
+                  const chosenTmpl = templates.find(t => t._id === sellForm.templateId);
+                  const chosenClient = (allClientsForEnroll.length > 0 ? allClientsForEnroll : members).find(
+                    m => m._id === sellForm.clientId
+                  );
+                  const baseFee = chosenTmpl?.price || 0;
+                  const discountAmt = appliedSellCoupon ? Math.min(baseFee, appliedSellCoupon.discountAmount) : 0;
+                  const taxableBeforeGst = Math.max(0, Math.round((baseFee - discountAmt) * 100) / 100);
+                  const gstPct = sellForm.paymentMethod === 'Complimentary' ? 0 : (sellApplyGst ? pkgDefaultGstRate : 0);
+                  const netFee = Math.round((taxableBeforeGst + Math.round(taxableBeforeGst * gstPct) / 100) * 100) / 100;
+                  const splitTotal = Math.round(
+                    ((Number(sellSplit.cash) || 0) +
+                      (Number(sellSplit.upi) || 0) +
+                      (Number(sellSplit.card) || 0) +
+                      (Number(sellSplit.wallet) || 0)) *
+                      100
+                  ) / 100;
+                  const remaining = Math.round((netFee - splitTotal) * 100) / 100;
+
+                  return (
+                    <div className="space-y-2.5 min-w-0">
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                          Payment Mode (Generates Invoice &amp; Points)
+                        </label>
+                        <SalonSelect
+                          value={sellForm.paymentMethod}
+                          onChange={e => {
+                            const nextMode = e.target.value as 'UPI' | 'Cash' | 'Card' | 'Wallet' | 'Split' | 'Complimentary';
+                            setSellForm({
+                              ...sellForm,
+                              paymentMethod: nextMode,
+                            });
+                            if (nextMode === 'Split' && netFee > 0) {
+                              setSellSplit({
+                                cash: '0',
+                                upi: String(netFee),
+                                card: '0',
+                                wallet: '0',
+                              });
+                            }
+                          }}
+                          className="w-full min-w-0 px-3 py-2 rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 min-h-[42px] lg:min-h-0 text-base lg:text-xs text-slate-900 dark:text-white cursor-pointer font-semibold"
+                        >
+                          <option value="UPI">UPI / QR Payment</option>
+                          <option value="Card">Debit / Credit Card</option>
+                          <option value="Cash">Cash Counter</option>
+                          <option value="Wallet">Deduct from Client Wallet</option>
+                          <option value="Split">Split Payment (Cash + UPI + Card + Wallet)</option>
+                          <option value="Complimentary">Complimentary Gift (₹0 Invoice)</option>
+                        </SalonSelect>
+                      </div>
+
+                      {sellForm.paymentMethod === 'Split' && (
+                        <div className="p-2.5 rounded-xl bg-white/75 dark:bg-white/[0.04] border border-slate-200/85 dark:border-white/10 space-y-2">
+                          <div className="flex items-center justify-between text-[11px] font-semibold">
+                            <span className="text-slate-700 dark:text-zinc-200">4-Way Split Breakdown</span>
+                            <span
+                              className={`tabular-nums ${
+                                Math.abs(remaining) <= 1
+                                  ? 'text-emerald-700 dark:text-emerald-300'
+                                  : 'text-amber-700 dark:text-amber-300'
+                              }`}
+                            >
+                              {Math.abs(remaining) <= 1
+                                ? 'Balanced'
+                                : remaining > 0
+                                ? `₹${remaining.toLocaleString('en-IN')} left`
+                                : `Over by ₹${Math.abs(remaining).toLocaleString('en-IN')}`}
+                            </span>
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-2">
+                            <div>
+                              <label className="block text-[10.5px] font-semibold text-slate-600 dark:text-zinc-400 mb-0.5">
+                                Cash (₹)
+                              </label>
+                              <input
+                                type="number"
+                                min={0}
+                                step="any"
+                                value={sellSplit.cash}
+                                onChange={(e) => setSellSplit((prev) => ({ ...prev, cash: e.target.value }))}
+                                className="w-full min-h-[38px] sm:min-h-[30px] px-2.5 py-1 rounded-xl bg-white/82 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-base sm:text-xs tabular-nums text-slate-900 dark:text-white"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[10.5px] font-semibold text-slate-600 dark:text-zinc-400 mb-0.5">
+                                UPI (₹)
+                              </label>
+                              <input
+                                type="number"
+                                min={0}
+                                step="any"
+                                value={sellSplit.upi}
+                                onChange={(e) => setSellSplit((prev) => ({ ...prev, upi: e.target.value }))}
+                                className="w-full min-h-[38px] sm:min-h-[30px] px-2.5 py-1 rounded-xl bg-white/82 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-base sm:text-xs tabular-nums text-slate-900 dark:text-white"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[10.5px] font-semibold text-slate-600 dark:text-zinc-400 mb-0.5">
+                                Card (₹)
+                              </label>
+                              <input
+                                type="number"
+                                min={0}
+                                step="any"
+                                value={sellSplit.card}
+                                onChange={(e) => setSellSplit((prev) => ({ ...prev, card: e.target.value }))}
+                                className="w-full min-h-[38px] sm:min-h-[30px] px-2.5 py-1 rounded-xl bg-white/82 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-base sm:text-xs tabular-nums text-slate-900 dark:text-white"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[10.5px] font-semibold text-slate-600 dark:text-zinc-400 mb-0.5">
+                                Wallet (Bal: ₹{Math.round(chosenClient?.walletBalance || 0).toLocaleString('en-IN')})
+                              </label>
+                              <input
+                                type="number"
+                                min={0}
+                                step="any"
+                                value={sellSplit.wallet}
+                                onChange={(e) => setSellSplit((prev) => ({ ...prev, wallet: e.target.value }))}
+                                className="w-full min-h-[38px] sm:min-h-[30px] px-2.5 py-1 rounded-xl bg-white/82 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-base sm:text-xs tabular-nums text-slate-900 dark:text-white"
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })(),
               },
             ] satisfies SalonPagedFormBlock[]}
           />
