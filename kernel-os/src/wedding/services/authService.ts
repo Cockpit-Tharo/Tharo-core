@@ -1945,6 +1945,7 @@ export async function inviteHostToWedding(input: {
   name: string;
   phone?: string;
   email?: string;
+  hostSide?: 'bride' | 'groom' | 'both';
 }) {
   const phoneE164 = input.phone ? normalizeToE164(input.phone, 'IN') || undefined : undefined;
   const email = input.email ? input.email.trim().toLowerCase() : undefined;
@@ -1964,10 +1965,14 @@ export async function inviteHostToWedding(input: {
     ],
   });
 
+  const cleanHostSide: 'bride' | 'groom' | 'both' =
+    input.hostSide === 'bride' || input.hostSide === 'groom' ? input.hostSide : 'both';
+
   if (!host) {
     host = await WeddingUser.create({
       agencyId: input.agencyId,
       role: 'host',
+      hostSide: cleanHostSide,
       name: input.name.trim(),
       phoneE164,
       email,

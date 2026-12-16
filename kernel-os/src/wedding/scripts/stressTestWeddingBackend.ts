@@ -4755,11 +4755,85 @@ async function main() {
       assert.equal(secondSweepThrottled.throttled, true, 'Repeated sweep inside 15m window must be throttled via Redis/memory lock');
 
       console.log('✓ 13t. Slice 1.3 Private R2 Media Security, Sharp/PDF Watermarking, Async ZIPs, Consent & 24h Orphan Purge verified');
+
+      // ── Suite 13u: Slice 2.2 Global Country/Dietary Presets, Acting Lead Delegation & Seat Cap Guard ──
+      console.log('13u. Testing Slice 2.2 Country/Dietary Presets, Acting Lead Delegation & Host Side...');
+      const patchMetaRes = await fetch(`${baseUrl}/planner/weddings/${String(realWedding._id)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+        body: JSON.stringify({
+          venueCountry: 'AE',
+          venueTimezone: 'Asia/Dubai',
+          customCommunityLabel: 'Marwari & Punjabi Fusion',
+          dietaryPreset: 'jain',
+        }),
+      });
+      assert.equal(patchMetaRes.status, 200);
+      const patchedMetaJson = (await patchMetaRes.json()) as any;
+      assert.equal(patchedMetaJson.wedding.venueCountry, 'AE');
+      assert.equal(patchedMetaJson.wedding.venueTimezone, 'Asia/Dubai');
+      assert.equal(patchedMetaJson.wedding.customCommunityLabel, 'Marwari & Punjabi Fusion');
+      assert.equal(patchedMetaJson.wedding.dietaryPreset, 'jain');
+
+      // Ensure test agency has admin seat headroom for Acting Lead delegation test
+      const getAgencyModel13u = (await import('../models/Agency')).default;
+      await getAgencyModel13u().updateOne(
+        { _id: realWedding.agencyId },
+        { $set: { 'entitlements.maxAdminSeats': 10 } }
+      );
+
+      // Invite a second Co-Planner and delegate Acting Lead control to them
+      const secondCoPlannerRes = await fetch(`${baseUrl}/planner/team/admins`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+        body: JSON.stringify({
+          name: 'Kabir Acting Lead',
+          phone: '+919820771122',
+          weddingPermissions: [{ weddingId: String(realWedding._id), access: 'view' }],
+        }),
+      });
+      assert.equal(secondCoPlannerRes.status, 201);
+      const secondCoPlanner = ((await secondCoPlannerRes.json()) as any).admin;
+
+      const delegateRes = await fetch(`${baseUrl}/planner/weddings/${String(realWedding._id)}/delegate-lead`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+        body: JSON.stringify({ targetUserId: secondCoPlanner.userId }),
+      });
+      assert.equal(delegateRes.status, 200, 'Acting Lead delegation must succeed for Super Admin');
+      const delegateJson = (await delegateRes.json()) as any;
+      assert.equal(delegateJson.wedding.leadPartnerUserId, secondCoPlanner.userId);
+      const delegatedPerm = (delegateJson.actingLead.weddingPermissions || []).find(
+        (p: any) => String(p.weddingId) === String(realWedding._id)
+      );
+      assert.equal(delegatedPerm?.weddingRole, 'lead_planner', 'Delegated planner must hold lead_planner role');
+      assert.equal(delegatedPerm?.access, 'edit', 'Delegated planner must hold edit access');
+
+      // Invite a Bride-side Host and verify hostSide persists
+      const brideHostRes = await fetch(`${baseUrl}/planner/weddings/${String(realWedding._id)}/hosts/invite`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+        body: JSON.stringify({
+          name: 'Sunita Sharma',
+          phone: '+919820883344',
+          hostSide: 'bride',
+        }),
+      });
+      assert.equal(brideHostRes.status, 201);
+      const hostsListRes = await fetch(`${baseUrl}/planner/weddings/${String(realWedding._id)}/hosts`, {
+        headers: { Cookie: plannerCookie },
+      });
+      assert.equal(hostsListRes.status, 200);
+      const hostsListJson = (await hostsListRes.json()) as any;
+      const sunitaHost = (hostsListJson.hosts || []).find((h: any) => h.name === 'Sunita Sharma');
+      assert.equal(sunitaHost?.hostSide, 'bride', 'Host side must persist cleanly');
+
+      console.log('✓ 13u. Slice 2.2 Global Country/Timezone, Custom Community, Acting Lead Delegation & Host Side verified');
     } finally {
       httpServer.close();
     }
 
-    console.log('\nALL 13 PHASE 1.5 STRESS TEST SUITES + ENTRY 024 & ENTRY 025 + SLICE 1.1–1.3 SUITES PASSED SUCCESSFULLY (ZERO FAILURES).');
+    console.log('\nALL 13 PHASE 1.5 STRESS TEST SUITES + ENTRY 024 & ENTRY 025 + SLICE 1.1–2.2 SUITES PASSED SUCCESSFULLY (ZERO FAILURES).');
   } finally {
     await mongoose.disconnect();
     await mongod.stop();

@@ -40,6 +40,7 @@ export interface WeddingUserJwtPayload {
   weddingPermissions?: Array<{
     weddingId: string;
     access: 'view' | 'edit';
+    weddingRole?: 'lead_planner' | 'co_planner' | 'coordinator';
   }>;
   name: string;
 }
@@ -50,7 +51,7 @@ export function normalizeWeddingUserPayload(user: {
   role: 'planner' | 'host';
   agencyRole?: string;
   allowedWeddingIds?: any[];
-  weddingPermissions?: Array<{ weddingId: any; access?: string }>;
+  weddingPermissions?: Array<{ weddingId: any; access?: string; weddingRole?: string }>;
   name: string;
 }): WeddingUserJwtPayload {
   const perms = Array.isArray(user.weddingPermissions)
@@ -59,6 +60,11 @@ export function normalizeWeddingUserPayload(user: {
         .map((p) => ({
           weddingId: String(p.weddingId),
           access: (p.access === 'edit' ? 'edit' : 'view') as 'view' | 'edit',
+          weddingRole: (
+            p.weddingRole === 'lead_planner' || p.weddingRole === 'coordinator'
+              ? p.weddingRole
+              : 'co_planner'
+          ) as 'lead_planner' | 'co_planner' | 'coordinator',
         }))
     : [];
   const allowedIds = Array.from(

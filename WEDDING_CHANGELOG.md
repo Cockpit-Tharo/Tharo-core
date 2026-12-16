@@ -847,3 +847,29 @@
   - `web`: `npx next typegen`, `npx tsc --noEmit`, and `npm run build` — **Passed (`exit 0`)**.
   - `git status --short`: **Zero Salon OS / shared primitive / `globals.css` / Core Chats edits confirmed.**
 - **Next Planned Milestone:** **Slice 2.2** (Dashboard 4-step Guided Setup Progress Strip, Setup decomposition, Acting Lead delegation & Lean 3-step Create Wedding).
+
+
+---
+
+## Entry 025.11 (Slice 2.2) — 2026-12-16 — Dashboard 4-Step Setup Progress Strip, Decomposed 4-Tab Setup, Acting Lead Delegation & Lean 3-Step Create Wedding
+
+- **Who:** User + AI Coding Assistant
+- **What Changed (Strict Wedding OS Isolation — Zero Salon OS / Shared Primitive / `globals.css` / Core Chats / Core Shell Edits):**
+  1. **Backend Models, Seat Cap Guard & Acting Lead Delegation ([Wedding.ts](file:///d:/tharo%20projects/tharo-core/Tharo-core/kernel-os/src/wedding/models/Wedding.ts), [WeddingUser.ts](file:///d:/tharo%20projects/tharo-core/Tharo-core/kernel-os/src/wedding/models/WeddingUser.ts), [HostGuestRequest.ts](file:///d:/tharo%20projects/tharo-core/Tharo-core/kernel-os/src/wedding/models/HostGuestRequest.ts), [weddingAuth.ts](file:///d:/tharo%20projects/tharo-core/Tharo-core/kernel-os/src/wedding/middleware/weddingAuth.ts), [authService.ts](file:///d:/tharo%20projects/tharo-core/Tharo-core/kernel-os/src/wedding/services/authService.ts), [plannerRoutes.ts](file:///d:/tharo%20projects/tharo-core/Tharo-core/kernel-os/src/wedding/routes/plannerRoutes.ts), [stressTestWeddingBackend.ts](file:///d:/tharo%20projects/tharo-core/Tharo-core/kernel-os/src/wedding/scripts/stressTestWeddingBackend.ts)):**
+     - Added `venueCountry`, `customCommunityLabel`, `dietaryPreset`, and `setupChecklistDismissed` on `Wedding`; per-wedding `weddingRole` (`lead_planner | co_planner | coordinator`) + `hostSide` (`bride | groom | both`) on `WeddingUser`; and `requestType` (`new_household | extra_seat`) + `targetHouseholdId` on `HostGuestRequest`.
+     - Added `POST /planner/weddings/:weddingId/delegate-lead` (Acting Lead delegation demoting previous Lead to `co_planner` with `edit`, logging `ACTING_LEAD_DELEGATED` with `entityType: 'wedding'`, and emitting `wedding.lead_delegated` SSE scoped to `'planner'`).
+     - Added `maxAdminSeats` enforcement on inline Lead Partner creation in `POST /weddings` & `PATCH /weddings/:weddingId`, dietary preset meal/bar auto-seeding, `hostSide` persistence in `GET/POST /hosts`, and **Suite 13u** in `stressTestWeddingBackend.ts`.
+  2. **Dashboard 4-Step Guided Setup Progress Strip ([WeddingSetupProgressStrip.tsx](file:///d:/tharo%20projects/tharo-core/Tharo-core/web/src/components/weds/planner/WeddingSetupProgressStrip.tsx), [WeddingPlannerHubView.tsx](file:///d:/tharo%20projects/tharo-core/Tharo-core/web/src/components/weds/planner/WeddingPlannerHubView.tsx)):**
+     - Added a dismissible 4-milestone onboarding strip (`1. Family & Dates → 2. Team & Hosts → 3. Theme & Invite → 4. Privacy & Templates`) above Dashboard Bento widgets that auto-hides once all 4 steps complete (unless `draft`) and listens for `wedding.lead_delegated` SSE events live.
+  3. **Decomposed 4-Tab Setup Details & Plain-Language Privacy ([WeddingInviteConfigPanel.tsx](file:///d:/tharo%20projects/tharo-core/Tharo-core/web/src/components/weds/planner/WeddingInviteConfigPanel.tsx), [weddingSetupConstants.ts](file:///d:/tharo%20projects/tharo-core/Tharo-core/web/src/weds/lib/weddingSetupConstants.ts)):**
+     - Decomposed the monolithic Setup wall into 4 calm `SalonSegmentedControl` tabs: **`Core & Dietary`** (12 global destination Country → Auto-Timezone presets + Custom IANA, 1-click Family Dietary Presets `Pure Veg | Jain | Non-Veg + Bar`, custom tags, Bar toggle, RSVP prompts), **`Invite Tiers`**, **`Helpdesk & Buffers`**, and **`Guest ID Privacy`** (plain-language auto-delete wording with zero `"DPDP"` jargon). Removed the duplicate `Invitation Theme & Host Confirmation` card (belongs strictly in `Theme & Invite Card`).
+  4. **Acting Lead Delegation UI, Host Side Badges & Trimmed Settings Directory ([WeddingTeamHostsPanel.tsx](file:///d:/tharo%20projects/tharo-core/Tharo-core/web/src/components/weds/planner/WeddingTeamHostsPanel.tsx), [WeddingTeamAccessSettingsSection.tsx](file:///d:/tharo%20projects/tharo-core/Tharo-core/web/src/components/weds/planner/WeddingTeamAccessSettingsSection.tsx)):**
+     - Added per-wedding role badges (`Lead Planner | Co-Planner | Coordinator`), 1-click **`Delegate Acting Lead`** button, and `Bride Side | Groom Side | Both` (`hostSide`) selector & badges in `WeddingTeamHostsPanel.tsx`.
+     - Removed the bloated N×M wedding permission matrix from `WeddingTeamAccessSettingsSection.tsx`, keeping it a crisp Agency Team Directory with seat quotas and assigned-wedding counts.
+  5. **Lean 3-Step Create Wedding Drawer ([WeddingPortfolioView.tsx](file:///d:/tharo%20projects/tharo-core/Tharo-core/web/src/components/weds/planner/WeddingPortfolioView.tsx)):**
+     - Added Country → Auto-Timezone, Custom Tradition label (when `Other`), Family Dietary Preset (`Pure Veg | Jain | Non-Veg + Bar`), Agency Team Lead Planner quick-pick, and moved `Venue Setting` into the collapsible `Advanced` section.
+- **Verification Results (Observed 2026-12-16):**
+  - `kernel-os`: `npx tsc --noEmit`, `npm run build`, and `stressTestWeddingBackend.ts` (all suites 1–13u including new **Suite 13u**) — **Passed (`exit 0`)**.
+  - `web`: `npx next typegen`, `npx tsc --noEmit`, and `npm run build` — **Passed (`exit 0`)**.
+  - `git status --short`: **Zero Salon OS / shared primitive / `globals.css` / Core Chats / shared shell edits confirmed.**
+- **Next Planned Milestone:** **Slice 2.3** (Ceremonies View vs. Edit separation & custom duration, Households Contacts vs. Households + Extra Seat review, Rooms Multi-Property Grid + Reveal Lock, Pickups Vehicles/Staff + Free/Busy, and Memories/Archive).

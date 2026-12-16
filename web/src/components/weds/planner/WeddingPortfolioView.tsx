@@ -31,6 +31,12 @@ import {
   VENUE_SETTING_OPTIONS,
   WeddingVenueSetting,
 } from '@/weds/lib/themeEngine';
+import {
+  WEDDING_COUNTRY_TIMEZONES,
+  WeddingDietaryPresetKey,
+  detectCountryFromTimezone,
+  getTimezoneForCountry,
+} from '@/weds/lib/weddingSetupConstants';
 import { SalonKpiCard, SalonKpiStrip } from '@/components/salon/shared/SalonKpiStrip';
 import { MicroGradientRing, MicroProportionalTrack } from '@/components/widgets/SalonBentoCharts';
 import {
@@ -192,15 +198,20 @@ export function WeddingPortfolioView({
   const [subdomainSlug, setSubdomainSlug] = useState('');
   const [weddingMode, setWeddingMode] = useState<'destination' | 'local'>('destination');
   const [venueCity, setVenueCity] = useState('Udaipur');
+  const [venueCountry, setVenueCountry] = useState('IN');
+  const [venueTimezone, setVenueTimezone] = useState('Asia/Kolkata');
   const [venueName, setVenueName] = useState('');
   const [venueMapUrl, setVenueMapUrl] = useState('');
   const [venueSetting, setVenueSetting] = useState<WeddingVenueSetting>('palace_fort');
   const [community, setCommunity] = useState<WeddingCommunityKey>('hindu');
+  const [customCommunityLabel, setCustomCommunityLabel] = useState('');
+  const [dietaryPreset, setDietaryPreset] = useState<WeddingDietaryPresetKey>('non_veg_bar');
   const [autoSeedCeremonies, setAutoSeedCeremonies] = useState(true);
   const [tonePackKey, setTonePackKey] = useState('pack_marwari_roman');
   const [themePresetKey, setThemePresetKey] = useState('royal_rajasthani');
   const [sacredCrest, setSacredCrest] = useState('|| Shree Ganeshay Namah ||');
   // Lead Partner (persisted to Wedding + WeddingUser) & Optional First Family Host
+  const [agencyTeamAdmins, setAgencyTeamAdmins] = useState<any[]>([]);
   const [leadPartnerName, setLeadPartnerName] = useState('');
   const [leadPartnerPhone, setLeadPartnerPhone] = useState('');
   const [initialHostName, setInitialHostName] = useState('');
@@ -255,6 +266,15 @@ export function WeddingPortfolioView({
   useEffect(() => {
     setCurrentPage(1);
   }, [search, statusFilter]);
+
+  useEffect(() => {
+    if (rightDrawer !== 'create' && rightDrawer !== 'edit') return;
+    weddingApiFetch('/planner/team')
+      .then((res) => {
+        if (Array.isArray(res?.admins)) setAgencyTeamAdmins(res.admins);
+      })
+      .catch(() => {});
+  }, [rightDrawer]);
 
   const pageSize = useSalonDynamicPageSize({
     viewMode,
@@ -347,10 +367,14 @@ export function WeddingPortfolioView({
     setShowAdvancedSlug(false);
     setWeddingMode('destination');
     setVenueCity('Udaipur');
+    setVenueCountry('IN');
+    setVenueTimezone('Asia/Kolkata');
     setVenueName('');
     setVenueMapUrl('');
     setVenueSetting('palace_fort');
     setCommunity('hindu');
+    setCustomCommunityLabel('');
+    setDietaryPreset('non_veg_bar');
     setAutoSeedCeremonies(true);
     setTonePackKey('pack_marwari_roman');
     setThemePresetKey('royal_rajasthani');
@@ -371,10 +395,14 @@ export function WeddingPortfolioView({
     setGroomParents(w.parentsNames?.groomParents || '');
     setWeddingMode(w.weddingMode === 'local' ? 'local' : 'destination');
     setVenueCity(w.venueCity || 'Udaipur');
+    setVenueCountry(detectCountryFromTimezone(w.venueTimezone, w.venueCountry));
+    setVenueTimezone(w.venueTimezone || 'Asia/Kolkata');
     setVenueName(w.venueName || '');
     setVenueMapUrl(w.venueMapUrl || '');
     setVenueSetting((w.venueSetting as WeddingVenueSetting) || 'palace_fort');
     setCommunity((w.community as WeddingCommunityKey) || 'hindu');
+    setCustomCommunityLabel(w.customCommunityLabel || '');
+    setDietaryPreset((w.dietaryPreset as WeddingDietaryPresetKey) || 'non_veg_bar');
     setSacredCrest(w.sacredCrest || '');
     setStartDate(w.startDate ? new Date(w.startDate).toISOString().slice(0, 10) : startDate);
     setEndDate(w.endDate ? new Date(w.endDate).toISOString().slice(0, 10) : endDate);
@@ -406,7 +434,11 @@ export function WeddingPortfolioView({
           endDate: clampedEnd,
           weddingMode,
           community,
+          customCommunityLabel: community === 'other' ? customCommunityLabel.trim() : '',
+          dietaryPreset,
           venueCity: venueCity.trim(),
+          venueCountry,
+          venueTimezone: venueTimezone.trim() || 'Asia/Kolkata',
           venueName: venueName.trim(),
           venueMapUrl: venueMapUrl.trim(),
           venueSetting,
@@ -453,8 +485,12 @@ export function WeddingPortfolioView({
           endDate: clampedEnd,
           weddingMode,
           community,
+          customCommunityLabel: community === 'other' ? customCommunityLabel.trim() || undefined : undefined,
+          dietaryPreset,
           autoSeedCeremonies,
           venueCity: venueCity.trim(),
+          venueCountry,
+          venueTimezone: venueTimezone.trim() || 'Asia/Kolkata',
           venueName: venueName.trim() || undefined,
           venueMapUrl: venueMapUrl.trim() || undefined,
           venueSetting,
@@ -794,6 +830,27 @@ export function WeddingPortfolioView({
             />
           </div>
           <div className="grid grid-cols-2 gap-2.5">
+            <div className="flex flex-col gap-1">
+              <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">Country &amp; Timezone</span>
+              <SalonSelect
+                aria-label="Wedding Country"
+                value={venueCountry}
+                onChange={(e) => {
+                  const code = e.target.value;
+                  setVenueCountry(code);
+                  if (code !== 'CUSTOM') {
+                    setVenueTimezone(getTimezoneForCountry(code, venueTimezone));
+                  }
+                }}
+                className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
+              >
+                {WEDDING_COUNTRY_TIMEZONES.map((c) => (
+                  <option key={c.code} value={c.code}>
+                    {c.label}
+                  </option>
+                ))}
+              </SalonSelect>
+            </div>
             <label className="flex flex-col gap-1">
               <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">City</span>
               <input
@@ -805,22 +862,21 @@ export function WeddingPortfolioView({
                 className={WEDDING_SLATE_INPUT_CLASS}
               />
             </label>
-            <div className="flex flex-col gap-1">
-              <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">Venue Setting</span>
-              <SalonSelect
-                aria-label="Venue Setting"
-                value={venueSetting}
-                onChange={(e) => setVenueSetting(e.target.value as WeddingVenueSetting)}
-                className="h-9 w-full rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
-              >
-                {VENUE_SETTING_OPTIONS.map((o) => (
-                  <option key={o.key} value={o.key}>
-                    {o.label}
-                  </option>
-                ))}
-              </SalonSelect>
-            </div>
           </div>
+          {venueCountry === 'CUSTOM' && (
+            <label className="flex flex-col gap-1">
+              <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">
+                Custom IANA Timezone
+              </span>
+              <input
+                type="text"
+                value={venueTimezone}
+                onChange={(e) => setVenueTimezone(e.target.value)}
+                placeholder="e.g. Europe/Zurich"
+                className={`${WEDDING_SLATE_INPUT_CLASS} font-mono`}
+              />
+            </label>
+          )}
           <label className="flex flex-col gap-1">
             <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">Primary Venue / Hotel Name</span>
             <input
@@ -851,6 +907,7 @@ export function WeddingPortfolioView({
               onChange={(e) => {
                 const nextComm = e.target.value as WeddingCommunityKey;
                 setCommunity(nextComm);
+                if (nextComm === 'jain') setDietaryPreset('jain');
                 const meta = COMMUNITY_OPTIONS.find((c) => c.key === nextComm);
                 if (meta) {
                   setTonePackKey(meta.defaultTonePack);
@@ -858,7 +915,7 @@ export function WeddingPortfolioView({
                   setSacredCrest(meta.defaultCrest);
                 }
               }}
-              className="h-9 w-full rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
+              className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
             >
               {COMMUNITY_OPTIONS.map((c) => (
                 <option key={c.key} value={c.key}>
@@ -869,6 +926,36 @@ export function WeddingPortfolioView({
             <p className="text-[10.5px] text-slate-500 dark:text-zinc-400">
               Suggested starter ceremonies: {selectedCommunityMeta.ceremoniesHint}
             </p>
+          </div>
+          {community === 'other' && (
+            <label className="flex flex-col gap-1">
+              <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">
+                Custom Tradition Label
+              </span>
+              <input
+                type="text"
+                value={customCommunityLabel}
+                onChange={(e) => setCustomCommunityLabel(e.target.value)}
+                placeholder="e.g. Parsi, Sindhi, Buddhist, Destination Fusion"
+                className={WEDDING_SLATE_INPUT_CLASS}
+              />
+            </label>
+          )}
+          <div className="flex flex-col gap-1">
+            <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">
+              Family Dietary Preset
+            </span>
+            <SalonSegmentedControl
+              layoutId="create-wedding-dietary-preset"
+              ariaLabel="Family Dietary Preset"
+              value={dietaryPreset === 'custom' ? 'non_veg_bar' : dietaryPreset}
+              onChange={(v) => setDietaryPreset(v as WeddingDietaryPresetKey)}
+              options={[
+                { value: 'pure_veg', label: 'Pure Veg' },
+                { value: 'jain', label: 'Jain' },
+                { value: 'non_veg_bar', label: 'Non-Veg + Bar' },
+              ]}
+            />
           </div>
           <WeddingTahoeToggle
             compact
@@ -891,9 +978,35 @@ export function WeddingPortfolioView({
                 Lead Partner / Coordinator (Optional)
               </h4>
               <p className="text-[10.5px] text-slate-500 dark:text-zinc-400">
-                Persisted directly to the wedding record for planner ownership.
+                Pick an existing Agency Planner or enter Name + WhatsApp Phone below.
               </p>
             </div>
+            {agencyTeamAdmins.length > 0 && (
+              <SalonSelect
+                aria-label="Quick-Pick Agency Lead Planner"
+                value=""
+                onChange={(e) => {
+                  const chosen = agencyTeamAdmins.find(
+                    (a) => String(a.userId || a._id) === e.target.value
+                  );
+                  if (chosen) {
+                    setLeadPartnerName(String(chosen.name || ''));
+                    setLeadPartnerPhone(String(chosen.phoneE164 || ''));
+                  }
+                }}
+                className="h-8 w-full rounded-xl bg-white dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
+              >
+                <option value="">Quick-pick from Agency Team…</option>
+                {agencyTeamAdmins.map((adm) => {
+                  const id = String(adm.userId || adm._id);
+                  return (
+                    <option key={id} value={id}>
+                      {adm.name} · {adm.phoneE164 || adm.email || 'Planner'}
+                    </option>
+                  );
+                })}
+              </SalonSelect>
+            )}
             <div className="grid grid-cols-2 gap-2">
               <input
                 type="text"
@@ -969,9 +1082,26 @@ export function WeddingPortfolioView({
                       setSubdomainSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''));
                     }}
                     placeholder={autoSlugPreview}
-                    className="h-8 rounded-lg bg-white dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs font-mono text-slate-900 dark:text-white"
+                    className="h-8 rounded-lg bg-white dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs font-mono text-slate-900 dark:text-white"
                   />
                 </label>
+                <div className="flex flex-col gap-1">
+                  <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                    Venue Setting
+                  </span>
+                  <SalonSelect
+                    aria-label="Venue Setting"
+                    value={venueSetting}
+                    onChange={(e) => setVenueSetting(e.target.value as WeddingVenueSetting)}
+                    className="h-8 w-full rounded-lg bg-white dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2 text-xs"
+                  >
+                    {VENUE_SETTING_OPTIONS.map((o) => (
+                      <option key={o.key} value={o.key}>
+                        {o.label}
+                      </option>
+                    ))}
+                  </SalonSelect>
+                </div>
                 <label className="flex flex-col gap-1">
                   <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
                     Sacred Crest Line

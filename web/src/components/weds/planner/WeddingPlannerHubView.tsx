@@ -36,6 +36,7 @@ import { WeddingShareLinksDrawer } from './WeddingShareLinksDrawer';
 import { WeddingReadOnlyGuard } from './WeddingFormControls';
 import { WeddingTemplatesView } from './WeddingTopBarViews';
 import { WeddingTeamHostsPanel } from './WeddingTeamHostsPanel';
+import { WeddingSetupProgressStrip } from './WeddingSetupProgressStrip';
 import { openWeddingPreviewTab } from '@/weds/lib/weddingLifecycle';
 
 export type WeddingPlannerSubTab =
@@ -504,6 +505,11 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
       void loadPortfolio();
     });
     es.addEventListener('edit_access.resolved', () => {
+      void loadPortfolio();
+      refresh();
+    });
+    es.addEventListener('wedding.lead_delegated', () => {
+      dispatchBell('Acting Lead Delegated', 'Lead Planner ownership was updated for this wedding.', 'team_hosts');
       void loadPortfolio();
       refresh();
     });
@@ -1467,6 +1473,14 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
 
                 {currentSubTab === 'dashboard' && activeWedding && (
                   <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none space-y-3 pb-2">
+                    {/* Guided 4-Step Setup Progress Strip (auto-hides once complete or dismissed) */}
+                    <WeddingSetupProgressStrip
+                      wedding={activeWedding}
+                      ceremoniesCount={ceremonies.length}
+                      onNavigateSubTab={navigateSubTab}
+                      onDismissed={() => loadActiveWeddingDetails(activeWeddingId)}
+                    />
+
                     {/* Calm Actionable Readiness Alerts Strip (only shown when blockers exist) */}
                     {readinessAlerts.length > 0 && (
                       <div className="grid grid-cols-1 @[760px]:grid-cols-2 gap-2.5">

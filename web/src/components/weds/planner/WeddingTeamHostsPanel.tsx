@@ -81,6 +81,7 @@ export function WeddingTeamHostsPanel({
   const [hostName, setHostName] = useState('');
   const [hostPhone, setHostPhone] = useState('');
   const [hostEmail, setHostEmail] = useState('');
+  const [hostSide, setHostSide] = useState<'bride' | 'groom' | 'both'>('both');
   const [revokeTarget, setRevokeTarget] = useState<{
     id: string;
     name: string;
@@ -152,8 +153,10 @@ export function WeddingTeamHostsPanel({
     }
   };
 
+  const getAdminId = (adm: any) => String(adm?.userId || adm?._id || '');
+
   const handleAssignExistingPlanner = async (adminId: string) => {
-    const matched = teamAdmins.find((a) => String(a._id) === adminId);
+    const matched = teamAdmins.find((a) => getAdminId(a) === adminId);
     if (!matched) return;
     setLeadName(String(matched.name || ''));
     setLeadPhone(String(matched.phoneE164 || ''));
@@ -171,6 +174,23 @@ export function WeddingTeamHostsPanel({
       await Promise.all([loadTeamAndHosts(), onRefresh()]);
     } catch (err: any) {
       notify(err?.message || 'Unable to assign Lead Planner', 'error');
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleDelegateActingLead = async (targetUserId: string, targetName: string) => {
+    if (!weddingId || !targetUserId) return;
+    setBusyKey(`delegate-${targetUserId}`);
+    try {
+      await weddingApiFetch(`/planner/weddings/${encodeURIComponent(weddingId)}/delegate-lead`, {
+        method: 'POST',
+        body: JSON.stringify({ targetUserId }),
+      });
+      notify(`Acting Lead delegated to ${targetName}. Previous lead stays on as Co-Planner.`);
+      await Promise.all([loadTeamAndHosts(), onRefresh()]);
+    } catch (err: any) {
+      notify(err?.message || 'Unable to delegate Acting Lead', 'error');
     } finally {
       setBusyKey(null);
     }
@@ -226,11 +246,13 @@ export function WeddingTeamHostsPanel({
           name: hostName.trim(),
           phone: hostPhone.trim() || undefined,
           email: hostEmail.trim() || undefined,
+          hostSide,
         }),
       });
       setHostName('');
       setHostPhone('');
       setHostEmail('');
+      setHostSide('both');
       notify('Family Host invited with OTP access.');
       await Promise.all([loadTeamAndHosts(), onRefresh()]);
     } catch (err: any) {
@@ -320,12 +342,86 @@ export function WeddingTeamHostsPanel({
                     ? `Current: ${wedding.leadPartnerName}`
                     : 'Choose an agency team member…'}
                 </option>
-                {teamAdmins.map((adm) => (
-                  <option key={String(adm._id)} value={String(adm._id)}>
-                    {adm.name} · {adm.phoneE164 || adm.email || adm.agencyRole}
-                  </option>
-                ))}
+                {teamAdmins.map((adm) => {
+                  const id = getAdminId(adm);
+                  return (
+                    <option key={id} value={id}>
+                      {adm.name} · {adm.phoneE164 || adm.email || adm.agencyRole}
+                    </option>
+                  );
+                })}
               </SalonSelect>
+            </div>
+          )}
+
+          {teamAdmins.length > 0 && (
+            <div className="space-y-1.5 pt-2 border-t border-slate-200/70 dark:border-white/[0.07]">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                  Agency Team &amp; Acting Lead Delegation ({teamAdmins.length})
+                </span>
+              </div>
+              <div className="space-y-1.5">
+                {teamAdmins.map((adm) => {
+                  const admId = getAdminId(adm);
+                  const perm = (adm.weddingPermissions || []).find(
+                    (p: any) => String(p.weddingId) === weddingId
+                  );
+                  const isCurrentLead =
+                    (wedding?.leadPartnerUserId && String(wedding.leadPartnerUserId) === admId) ||
+                    perm?.weddingRole === 'lead_planner';
+                  const roleLabel = isCurrentLead
+                    ? 'Lead Planner'
+                    : perm?.weddingRole === 'co_planner' || perm?.access === 'edit'
+                    ? 'Co-Planner'
+                    : perm?.weddingRole === 'coordinator' || perm?.access === 'view'
+                    ? 'Coordinator'
+                    : 'Unassigned';
+                  const canDelegate = (isAgencySuperAdmin || isLeadPlanner) && !isCurrentLead && !isSetupReadOnly;
+                  return (
+                    <div
+                      key={admId}
+                      className="rounded-xl bg-slate-50/90 dark:bg-[#1a1e28] border border-slate-200/75 dark:border-white/10 px-3 py-2 flex flex-wrap items-center justify-between gap-2"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold text-slate-900 dark:text-white flex items-center gap-1.5 flex-wrap">
+                          <span>{adm.name}</span>
+                          <span
+                            className={`px-1.5 py-0.5 rounded-md text-[10px] font-semibold ${
+                              isCurrentLead
+                                ? 'bg-teal-500/15 text-teal-700 dark:text-teal-300'
+                                : roleLabel === 'Co-Planner'
+                                ? 'bg-sky-500/12 text-sky-700 dark:text-sky-300'
+                                : 'bg-slate-200/80 dark:bg-white/10 text-slate-600 dark:text-zinc-300'
+                            }`}
+                          >
+                            {roleLabel}
+                          </span>
+                        </div>
+                        <div className="text-[11px] font-mono text-slate-500 dark:text-zinc-400">
+                          {[adm.phoneE164, adm.email].filter(Boolean).join(' · ') || 'OTP Ready'}
+                        </div>
+                      </div>
+                      {canDelegate && (
+                        <button
+                          type="button"
+                          data-wedding-mutating="true"
+                          disabled={busyKey === `delegate-${admId}`}
+                          onClick={() => void handleDelegateActingLead(admId, String(adm.name || 'Planner'))}
+                          className="h-7 px-2.5 rounded-lg salon-tahoe-control-pill text-[11px] font-semibold text-teal-700 dark:text-teal-300 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 shrink-0"
+                        >
+                          {busyKey === `delegate-${admId}` ? (
+                            <Loader2 className="w-3 h-3 animate-spin" />
+                          ) : (
+                            <Crown className="w-3 h-3" />
+                          )}
+                          <span>Delegate Acting Lead</span>
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           )}
 
@@ -483,8 +579,17 @@ export function WeddingTeamHostsPanel({
                     className="rounded-xl bg-slate-50/90 dark:bg-[#1a1e28] border border-slate-200/75 dark:border-white/10 px-3 py-2 flex items-center justify-between gap-2"
                   >
                     <div className="min-w-0">
-                      <div className="text-xs font-semibold text-slate-900 dark:text-white inline-flex items-center gap-1.5">
+                      <div className="text-xs font-semibold text-slate-900 dark:text-white inline-flex items-center gap-1.5 flex-wrap">
                         <span>{h.name}</span>
+                        {h.hostSide && (
+                          <span className="px-1.5 py-0.5 rounded-md bg-slate-200/80 dark:bg-white/10 text-slate-700 dark:text-zinc-200 text-[10px] font-semibold">
+                            {h.hostSide === 'bride'
+                              ? 'Bride Side'
+                              : h.hostSide === 'groom'
+                              ? 'Groom Side'
+                              : 'Both Sides'}
+                          </span>
+                        )}
                         {h.lastLoginAt && <CheckCircle2 className="w-3 h-3 text-teal-600 shrink-0" />}
                       </div>
                       <div className="text-[11px] font-mono text-slate-500 dark:text-zinc-400">
@@ -516,7 +621,7 @@ export function WeddingTeamHostsPanel({
               </p>
             )}
 
-            <form onSubmit={handleInviteHost} className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
+            <form onSubmit={handleInviteHost} className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
               <input
                 type="text"
                 value={hostName}
@@ -534,6 +639,16 @@ export function WeddingTeamHostsPanel({
                   className={`${WEDDING_SLATE_INPUT_CLASS} pl-8 font-mono`}
                 />
               </div>
+              <SalonSelect
+                aria-label="Family Side"
+                value={hostSide}
+                onChange={(e) => setHostSide(e.target.value as 'bride' | 'groom' | 'both')}
+                className="h-9 rounded-xl bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs text-slate-900 dark:text-white"
+              >
+                <option value="both">Both Families</option>
+                <option value="bride">Bride Side</option>
+                <option value="groom">Groom Side</option>
+              </SalonSelect>
               <button
                 type="submit"
                 disabled={busyKey === 'invite-host'}

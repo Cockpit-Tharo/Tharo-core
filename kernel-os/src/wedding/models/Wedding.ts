@@ -186,9 +186,13 @@ export interface IWedding extends Document {
   endDate: Date;
   weddingMode?: WeddingMode;
   community?: WeddingCommunity;
+  customCommunityLabel?: string;
+  dietaryPreset?: 'pure_veg' | 'jain' | 'non_veg_bar' | 'custom';
+  venueCountry?: string;
   venueName?: string;
   venueMapUrl?: string;
   venueCity: string;
+  setupChecklistDismissed?: boolean;
   venueSetting: WeddingVenueSetting;
   sacredCrest?: string;
   hospitalityDeskPhoneE164?: string;
@@ -364,9 +368,17 @@ const WeddingSchema = new Schema<IWedding>(
       enum: ['hindu', 'jain', 'sikh', 'muslim', 'christian', 'interfaith', 'other'],
       default: 'hindu',
     },
+    customCommunityLabel: { type: String, trim: true },
+    dietaryPreset: {
+      type: String,
+      enum: ['pure_veg', 'jain', 'non_veg_bar', 'custom'],
+      default: 'custom',
+    },
+    venueCountry: { type: String, trim: true, uppercase: true, default: 'IN' },
     venueName: { type: String, trim: true },
     venueMapUrl: { type: String, trim: true },
     venueCity: { type: String, required: true, trim: true },
+    setupChecklistDismissed: { type: Boolean, default: false },
     venueSetting: {
       type: String,
       enum: ['palace_fort', 'beach_resort', 'hills_garden', 'temple_heritage', 'city_banquet'],

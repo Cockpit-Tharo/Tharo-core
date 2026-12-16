@@ -3,10 +3,13 @@ import { getWeddingModel } from '../db/weddingConnection';
 import type { HouseholdSide, HouseholdInviteScope } from './Household';
 
 export type HostGuestRequestStatus = 'pending_review' | 'approved' | 'declined';
+export type HostGuestRequestType = 'new_household' | 'extra_seat';
 
 export interface IHostGuestRequest extends Document {
   agencyId: Types.ObjectId;
   weddingId: Types.ObjectId;
+  requestType?: HostGuestRequestType;
+  targetHouseholdId?: Types.ObjectId;
   submittedByUserId?: Types.ObjectId;
   submittedByName: string;
   householdName: string;
@@ -33,6 +36,12 @@ const HostGuestRequestSchema = new Schema<IHostGuestRequest>(
   {
     agencyId: { type: Schema.Types.ObjectId, required: true, index: true },
     weddingId: { type: Schema.Types.ObjectId, required: true, index: true },
+    requestType: {
+      type: String,
+      enum: ['new_household', 'extra_seat'],
+      default: 'new_household',
+    },
+    targetHouseholdId: { type: Schema.Types.ObjectId },
     submittedByUserId: { type: Schema.Types.ObjectId },
     submittedByName: { type: String, required: true, trim: true },
     householdName: { type: String, required: true, trim: true },

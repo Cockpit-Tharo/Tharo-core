@@ -5,9 +5,8 @@ import {
   Camera,
   Check,
   Clock,
-  ExternalLink,
+  Globe,
   HeartPulse,
-  Palette,
   Phone,
   Plus,
   Save,
@@ -19,8 +18,15 @@ import {
   Wine,
 } from 'lucide-react';
 import { weddingApiFetch } from '@/weds/lib/apiClient';
-import { WEDDING_THEME_CATALOG } from '@/weds/lib/themeEngine';
+import {
+  WEDDING_COUNTRY_TIMEZONES,
+  WEDDING_DIETARY_PRESETS,
+  WeddingDietaryPresetKey,
+  detectCountryFromTimezone,
+  getTimezoneForCountry,
+} from '@/weds/lib/weddingSetupConstants';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
+import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
 import { WEDDING_SLATE_INPUT_CLASS, WeddingTahoeToggle } from './WeddingFormControls';
 
 interface WeddingInviteConfigPanelProps {
@@ -31,17 +37,19 @@ interface WeddingInviteConfigPanelProps {
   onSaved: () => Promise<void> | void;
 }
 
+type SetupSubTab = 'core' | 'tiers' | 'helpdesk' | 'privacy';
+
 const DEFAULT_MEAL_TAGS: Array<{
   key: string;
   label: string;
   enabled: boolean;
   isChauviharEarlyMeal?: boolean;
 }> = [
-  { key: 'veg', label: 'Veg', enabled: true },
-  { key: 'non_veg', label: 'Non-Veg', enabled: true },
-  { key: 'jain', label: 'Jain', enabled: true, isChauviharEarlyMeal: true },
-  { key: 'kids_meal', label: 'Kids Meal', enabled: true },
-];
+    { key: 'veg', label: 'Veg', enabled: true },
+    { key: 'non_veg', label: 'Non-Veg', enabled: true },
+    { key: 'jain', label: 'Jain', enabled: true, isChauviharEarlyMeal: true },
+    { key: 'kids_meal', label: 'Kids Meal', enabled: true },
+  ];
 
 function stripAllergyQuestions(questions: any[]): any[] {
   return (Array.isArray(questions) ? questions : []).filter((q) => {
@@ -65,10 +73,9 @@ function hydrateDietaryOptions(existing: any[] | undefined): any[] {
 export function WeddingInviteConfigPanel({
   wedding,
   ceremonies,
-  themes = [],
-  onNavigateSubTab,
   onSaved,
 }: WeddingInviteConfigPanelProps) {
+  const [activeTab, setActiveTab] = useState<SetupSubTab>('core');
   const [presets, setPresets] = useState<any[]>([]);
   const [tiers, setTiers] = useState<any[]>(() => wedding?.inviteTiers || []);
   const [rsvpConfig, setRsvpConfig] = useState<any>(() => ({
@@ -76,6 +83,17 @@ export function WeddingInviteConfigPanel({
     dietaryOptions: hydrateDietaryOptions(wedding?.rsvpConfig?.dietaryOptions),
     questions: stripAllergyQuestions(wedding?.rsvpConfig?.questions),
   }));
+
+  // Global Country -> Auto-Timezone + Dietary Preset
+  const [venueCountry, setVenueCountry] = useState<string>(() =>
+    detectCountryFromTimezone(wedding?.venueTimezone, wedding?.venueCountry)
+  );
+  const [venueTimezone, setVenueTimezone] = useState<string>(
+    () => wedding?.venueTimezone || 'Asia/Kolkata'
+  );
+  const [dietaryPreset, setDietaryPreset] = useState<WeddingDietaryPresetKey>(
+    () => (wedding?.dietaryPreset as WeddingDietaryPresetKey) || 'custom'
+  );
 
   // Structured 4-desk Hospitality & Helpdesk Directory
   const [hotelDeskPhone, setHotelDeskPhone] = useState<string>(
@@ -92,6 +110,7 @@ export function WeddingInviteConfigPanel({
   );
   const [helpdeskContacts, setHelpdeskContacts] = useState<any[]>(() => wedding?.helpdeskContacts || []);
 
+  // Guest ID Privacy & Auto-Delete settings
   const [allowCrewWatermarkedIdView, setAllowCrewWatermarkedIdView] = useState<boolean>(
     () => Boolean(wedding?.allowCrewWatermarkedIdView)
   );
@@ -101,15 +120,6 @@ export function WeddingInviteConfigPanel({
   const [privacyContactPhoneE164, setPrivacyContactPhoneE164] = useState<string>(
     () => wedding?.privacyContactPhoneE164 || ''
   );
-  const [venueTimezone, setVenueTimezone] = useState<string>(
-    () => wedding?.venueTimezone || 'Asia/Kolkata'
-  );
-
-  // Post-Setup Theme Selection state
-  const [selectedThemeKey, setSelectedThemeKey] = useState<string>(
-    () => wedding?.themePresetKey || 'royal_rajasthani'
-  );
-  const [applyingTheme, setApplyingTheme] = useState(false);
 
   const [newDietLabel, setNewDietLabel] = useState('');
   const [newDietEarly, setNewDietEarly] = useState(false);
@@ -125,6 +135,9 @@ export function WeddingInviteConfigPanel({
       dietaryOptions: hydrateDietaryOptions(wedding?.rsvpConfig?.dietaryOptions),
       questions: stripAllergyQuestions(wedding?.rsvpConfig?.questions),
     });
+    setVenueCountry(detectCountryFromTimezone(wedding?.venueTimezone, wedding?.venueCountry));
+    setVenueTimezone(wedding?.venueTimezone || 'Asia/Kolkata');
+    setDietaryPreset((wedding?.dietaryPreset as WeddingDietaryPresetKey) || 'custom');
     setHotelDeskPhone(wedding?.hospitalityDirectory?.hotelDeskPhone || '');
     setTransportDeskPhone(wedding?.hospitalityDirectory?.transportDeskPhone || '');
     setMedicalDeskPhone(wedding?.hospitalityDirectory?.medicalDeskPhone || '');
@@ -133,8 +146,6 @@ export function WeddingInviteConfigPanel({
     setAllowCrewWatermarkedIdView(Boolean(wedding?.allowCrewWatermarkedIdView));
     setPrivacyContactEmail(wedding?.privacyContactEmail || '');
     setPrivacyContactPhoneE164(wedding?.privacyContactPhoneE164 || '');
-    setVenueTimezone(wedding?.venueTimezone || 'Asia/Kolkata');
-    setSelectedThemeKey(wedding?.themePresetKey || 'royal_rajasthani');
   }, [wedding?._id, wedding?.updatedAt]);
 
   useEffect(() => {
@@ -142,10 +153,34 @@ export function WeddingInviteConfigPanel({
       .then((res) => {
         if (Array.isArray(res?.presets)) setPresets(res.presets);
       })
-      .catch(() => {});
+      .catch(() => { });
   }, []);
 
+  const applyFamilyDietaryPreset = (presetKey: Exclude<WeddingDietaryPresetKey, 'custom'>) => {
+    const preset = WEDDING_DIETARY_PRESETS.find((p) => p.key === presetKey);
+    if (!preset) return;
+    setDietaryPreset(presetKey);
+    setRsvpConfig((prev: any) => ({
+      ...prev,
+      dietaryOptions: preset.dietaryOptions.map((o) => ({ ...o })),
+      beverageConfig: {
+        enabled: preset.beverageEnabled,
+        label: prev?.beverageConfig?.label || 'Bar / Drinks Preference',
+        options:
+          prev?.beverageConfig?.options?.length > 0
+            ? prev.beverageConfig.options
+            : [
+                { key: 'mocktails', label: 'Mocktails / Non-Alcoholic', enabled: true },
+                { key: 'wine_beer', label: 'Beer & Wine', enabled: true },
+                { key: 'spirits', label: 'Cocktails & Spirits', enabled: true },
+              ],
+      },
+    }));
+    setNotice(`Applied "${preset.label}" dietary profile — review tags below and click Save Setup.`);
+  };
+
   const applyPresetSuggestion = (preset: any) => {
+    setDietaryPreset('custom');
     setRsvpConfig((prev: any) => ({
       ...preset.rsvpConfig,
       dietaryOptions: hydrateDietaryOptions(preset.rsvpConfig?.dietaryOptions),
@@ -155,7 +190,7 @@ export function WeddingInviteConfigPanel({
       allowDeclinedGuestMomentsAccess:
         prev?.allowDeclinedGuestMomentsAccess !== undefined ? prev.allowDeclinedGuestMomentsAccess : true,
     }));
-    setNotice(`Applied "${preset.label}" starter suggestions — customize freely below and click Save.`);
+    setNotice(`Applied "${preset.label}" starter suggestions — customize freely and click Save Setup.`);
   };
 
   const applySuggestedTiers = () => {
@@ -235,6 +270,7 @@ export function WeddingInviteConfigPanel({
     const key = clean.toLowerCase().replace(/[^a-z0-9]+/g, '_');
     const current = rsvpConfig.dietaryOptions || [];
     if (current.some((d: any) => d.key === key)) return;
+    setDietaryPreset('custom');
     setRsvpConfig({
       ...rsvpConfig,
       dietaryOptions: [
@@ -298,28 +334,11 @@ export function WeddingInviteConfigPanel({
     setNewQuestionLabel('');
   };
 
-  const handleApplyThemePreset = async (presetKey: string) => {
-    setSelectedThemeKey(presetKey);
-    setApplyingTheme(true);
-    setNotice(null);
-    try {
-      await weddingApiFetch(`/planner/weddings/${encodeURIComponent(wedding._id)}/theme-design`, {
-        method: 'PATCH',
-        body: JSON.stringify({ themePresetKey: presetKey }),
-      });
-      setNotice('Theme preset updated and prepared for Host confirmation in Host Lounge.');
-      await onSaved();
-    } catch (err: any) {
-      setNotice(err?.message || 'Unable to update theme preset');
-    } finally {
-      setApplyingTheme(false);
-    }
-  };
-
   const handleSaveAll = async () => {
     setSaving(true);
     setNotice(null);
     try {
+      const resolvedTimezone = venueTimezone.trim() || 'Asia/Kolkata';
       const cleanedRsvpConfig = {
         ...rsvpConfig,
         questions: stripAllergyQuestions(rsvpConfig?.questions || []),
@@ -330,24 +349,35 @@ export function WeddingInviteConfigPanel({
         medicalDeskPhone: medicalDeskPhone.trim() || undefined,
         plannerConciergePhone: plannerConciergePhone.trim() || undefined,
       };
-      const payload: Record<string, any> = {
+      const invitePayload: Record<string, any> = {
         inviteTiers: tiers,
         rsvpConfig: cleanedRsvpConfig,
         hospitalityDirectory,
         allowCrewWatermarkedIdView,
         privacyContactEmail: privacyContactEmail.trim(),
         privacyContactPhoneE164: privacyContactPhoneE164.trim(),
-        venueTimezone: venueTimezone.trim() || 'Asia/Kolkata',
+        venueTimezone: resolvedTimezone,
       };
       if (helpdeskContacts.length > 0) {
-        payload.helpdeskContacts = helpdeskContacts;
+        invitePayload.helpdeskContacts = helpdeskContacts;
       }
 
-      await weddingApiFetch(`/planner/weddings/${encodeURIComponent(wedding._id)}/invite-config`, {
-        method: 'PATCH',
-        body: JSON.stringify(payload),
-      });
-      setNotice('Saved Hospitality Directory, Meal Tags, Reminder Buffers & Invite Tiers live!');
+      await Promise.all([
+        weddingApiFetch(`/planner/weddings/${encodeURIComponent(wedding._id)}/invite-config`, {
+          method: 'PATCH',
+          body: JSON.stringify(invitePayload),
+        }),
+        weddingApiFetch(`/planner/weddings/${encodeURIComponent(wedding._id)}`, {
+          method: 'PATCH',
+          body: JSON.stringify({
+            venueCountry: venueCountry === 'CUSTOM' ? 'CUSTOM' : venueCountry,
+            venueTimezone: resolvedTimezone,
+            dietaryPreset,
+          }),
+        }),
+      ]);
+
+      setNotice('Saved wedding setup, dietary tags, helpdesk contacts, and guest privacy settings.');
       await onSaved();
     } catch (err: any) {
       setNotice(err?.message || 'Unable to save wedding setup configuration');
@@ -368,164 +398,632 @@ export function WeddingInviteConfigPanel({
     (q) => !['song_request', 'wheelchair_need', 'crib_need'].includes(String(q.key))
   );
 
-  const themeChoices =
-    themes.length > 0
-      ? themes.map((t: any) => ({
-          key: t.presetKey,
-          name: t.name,
-          tradition: t.tradition || 'Wedding Theme',
-          primary: t.ceremonySkins?.pre_wedding?.primary || '#0f766e',
-          accent: t.ceremonySkins?.pre_wedding?.accent || '#d97706',
-          background: t.ceremonySkins?.pre_wedding?.background || '#faf7f2',
-        }))
-      : WEDDING_THEME_CATALOG.map((t) => ({
-          key: t.key,
-          name: t.name,
-          tradition: t.tradition,
-          primary: t.ceremonySkins.pre_wedding.primary,
-          accent: t.ceremonySkins.pre_wedding.accent,
-          background: t.ceremonySkins.pre_wedding.background,
-        }));
-
   return (
-    <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none pb-6 space-y-3">
+    <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none pb-28 lg:pb-6 space-y-3">
       {notice && (
         <div className="rounded-xl bg-amber-50/90 dark:bg-amber-950/35 border border-amber-200/80 dark:border-amber-500/25 px-3.5 py-2 text-xs font-medium text-amber-950 dark:text-amber-200">
           {notice}
         </div>
       )}
 
-      {/* Save Header */}
-      <div className="salon-tahoe-grid-card rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0">
-          <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
-            Wedding Setup · Helpdesk Directory, Meal Tags, Reminders &amp; Theme
-          </h3>
-          <p className="text-xs text-slate-500 dark:text-zinc-400">
-            Configure guest hospitality contacts, RSVP meal choices, reminder buffers, and invite tiers
-          </p>
+      {/* Calm Segmented Sub-Tab Bar + Primary Save CTA */}
+      <div className="salon-tahoe-grid-card rounded-2xl p-2 flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0 overflow-x-auto scrollbar-none">
+          <SalonSegmentedControl
+            layoutId="wedding-setup-details-tabs"
+            ariaLabel="Wedding Setup Sections"
+            value={activeTab}
+            onChange={(val) => setActiveTab(val as SetupSubTab)}
+            options={[
+              { value: 'core', label: 'Core & Dietary' },
+              { value: 'tiers', label: `Invite Tiers (${tiers.length})` },
+              { value: 'helpdesk', label: 'Helpdesk & Buffers' },
+              { value: 'privacy', label: 'Guest ID Privacy' },
+            ]}
+          />
         </div>
         <button
           type="button"
           disabled={saving}
           onClick={handleSaveAll}
-          className="h-9 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0"
+          className="h-8 px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0"
         >
           <Save className="w-3.5 h-3.5" />
-          <span>{saving ? 'Saving...' : 'Save Setup Live'}</span>
+          <span>{saving ? 'Saving...' : 'Save Setup'}</span>
         </button>
       </div>
 
-      {/* Post-Setup Theme & Design Selection Card (for Host Confirmation) */}
-      <section className="salon-tahoe-grid-card rounded-2xl p-4 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h4 className="text-xs font-semibold text-slate-900 dark:text-white inline-flex items-center gap-1.5">
-              <Palette className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-              Invitation Theme &amp; Host Confirmation
-            </h4>
-            <p className="text-[11px] text-slate-500 dark:text-zinc-400">
-              Select the invitation &amp; guest portal aesthetic after creating the wedding; parents confirm it inside Host Lounge
-            </p>
+      {/* TAB 1: CORE & DIETARY */}
+      {activeTab === 'core' && (
+        <div className="grid grid-cols-1 xl:grid-cols-2 gap-3 items-start">
+          <div className="space-y-3">
+            {/* Global Destination Country -> Auto-Timezone */}
+            <section className="salon-tahoe-grid-card rounded-2xl p-4 space-y-3">
+              <div className="space-y-0.5">
+                <h4 className="text-xs font-semibold text-slate-900 dark:text-white inline-flex items-center gap-1.5">
+                  <Globe className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                  Destination Country &amp; Local Timezone
+                </h4>
+                <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                  All ceremony schedules, WhatsApp reminders, and check-in cutoffs sync to this local venue clock.
+                </p>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <label className="flex flex-col gap-1">
+                  <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                    Wedding Country
+                  </span>
+                  <SalonSelect
+                    aria-label="Wedding Country"
+                    value={venueCountry}
+                    onChange={(e) => {
+                      const nextCode = e.target.value;
+                      setVenueCountry(nextCode);
+                      if (nextCode !== 'CUSTOM') {
+                        setVenueTimezone(getTimezoneForCountry(nextCode, venueTimezone));
+                      }
+                    }}
+                    className="w-full h-9 rounded-xl bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
+                  >
+                    {WEDDING_COUNTRY_TIMEZONES.map((c) => (
+                      <option key={c.code} value={c.code}>
+                        {c.label}
+                      </option>
+                    ))}
+                  </SalonSelect>
+                </label>
+
+                <label className="flex flex-col gap-1">
+                  <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                    {venueCountry === 'CUSTOM' ? 'Custom IANA Timezone' : 'Auto-Selected Timezone'}
+                  </span>
+                  <input
+                    type="text"
+                    value={venueTimezone}
+                    readOnly={venueCountry !== 'CUSTOM'}
+                    onChange={(e) => setVenueTimezone(e.target.value)}
+                    placeholder="e.g. Asia/Kolkata or Europe/Zurich"
+                    className={`${WEDDING_SLATE_INPUT_CLASS} font-mono text-[11.5px] ${
+                      venueCountry !== 'CUSTOM' ? 'opacity-80' : ''
+                    }`}
+                  />
+                </label>
+              </div>
+            </section>
+
+            {/* Family Dietary Presets + Meal Tags */}
+            <section className="salon-tahoe-grid-card rounded-2xl p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h4 className="text-xs font-semibold text-slate-900 dark:text-white inline-flex items-center gap-1.5">
+                    <Utensils className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                    Family Dietary Profile &amp; RSVP Meal Tags
+                  </h4>
+                  <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                    Pick a 1-click family catering preset or customize individual meal options.
+                  </p>
+                </div>
+                <span className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums shrink-0">
+                  {dietaryList.filter((d) => d.enabled).length} active
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                {WEDDING_DIETARY_PRESETS.map((preset) => {
+                  const selected = dietaryPreset === preset.key;
+                  return (
+                    <button
+                      key={preset.key}
+                      type="button"
+                      onClick={() => applyFamilyDietaryPreset(preset.key)}
+                      className={`text-left rounded-xl p-2.5 border transition cursor-pointer ${
+                        selected
+                          ? 'bg-teal-50/90 dark:bg-teal-950/40 border-teal-600/70 dark:border-teal-400/50'
+                          : 'bg-white/85 dark:bg-[#1a1e28] border-slate-200/80 dark:border-white/10 hover:border-slate-300 dark:hover:border-white/20'
+                      }`}
+                    >
+                      <div className="text-xs font-semibold text-slate-900 dark:text-white">
+                        {preset.label}
+                      </div>
+                      <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 leading-snug mt-0.5">
+                        {preset.subtitle}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="space-y-1.5">
+                {dietaryList.map((opt, idx) => (
+                  <div
+                    key={`${opt.key}-${idx}`}
+                    className="salon-tahoe-inset-well rounded-xl px-3 py-2 flex items-center justify-between gap-2"
+                  >
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={Boolean(opt.enabled)}
+                      aria-label={`Toggle ${opt.label}`}
+                      onClick={() => {
+                        setDietaryPreset('custom');
+                        const next = [...dietaryList];
+                        next[idx] = { ...opt, enabled: !opt.enabled };
+                        setRsvpConfig({ ...rsvpConfig, dietaryOptions: next });
+                      }}
+                      className={`w-8 h-4.5 rounded-full inline-flex items-center transition-colors shrink-0 cursor-pointer ${
+                        opt.enabled ? 'bg-teal-600' : 'bg-slate-300 dark:bg-white/20'
+                      }`}
+                    >
+                      <span
+                        className={`w-3.5 h-3.5 rounded-full bg-white shadow-sm transition-transform ${
+                          opt.enabled ? 'translate-x-[16px]' : 'translate-x-[2px]'
+                        }`}
+                      />
+                    </button>
+                    <input
+                      type="text"
+                      value={opt.label}
+                      onChange={(e) => {
+                        setDietaryPreset('custom');
+                        const next = [...dietaryList];
+                        next[idx] = { ...opt, label: e.target.value };
+                        setRsvpConfig({ ...rsvpConfig, dietaryOptions: next });
+                      }}
+                      className="flex-1 min-w-0 bg-transparent text-xs font-medium text-slate-900 dark:text-white focus:outline-none"
+                    />
+                    <div className="flex items-center gap-2 shrink-0">
+                      {opt.isChauviharEarlyMeal && (
+                        <span className="text-[10px] font-semibold text-amber-700 dark:text-amber-300">
+                          Early Sunset
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        aria-label={`Remove ${opt.label}`}
+                        data-tahoe-tooltip="Remove meal tag"
+                        onClick={() => {
+                          setDietaryPreset('custom');
+                          setRsvpConfig({
+                            ...rsvpConfig,
+                            dietaryOptions: dietaryList.filter((_, i) => i !== idx),
+                          });
+                        }}
+                        className="text-slate-400 hover:text-rose-600 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <input
+                  type="text"
+                  value={newDietLabel}
+                  onChange={(e) => setNewDietLabel(e.target.value)}
+                  placeholder="Add tag (e.g. Satvik, Halal, Vegan, Chauvihar)"
+                  className="flex-1 min-w-[160px] h-8 rounded-xl bg-white/85 dark:bg-[#1a1e28] border border-slate-200/85 dark:border-white/10 px-2.5 text-xs"
+                />
+                <button
+                  type="button"
+                  onClick={() => setNewDietEarly((v) => !v)}
+                  className={`h-8 px-2.5 rounded-xl text-[11px] font-semibold cursor-pointer border transition ${
+                    newDietEarly
+                      ? 'bg-amber-100/90 dark:bg-amber-950/40 border-amber-300 dark:border-amber-500/40 text-amber-900 dark:text-amber-200'
+                      : 'bg-white/80 dark:bg-[#1a1e28] border-slate-200/80 dark:border-white/10 text-slate-600 dark:text-zinc-300'
+                  }`}
+                >
+                  {newDietEarly ? 'Early Sunset: On' : 'Early Sunset'}
+                </button>
+                <button
+                  type="button"
+                  onClick={addCustomDietaryOption}
+                  className="h-8 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <Plus className="w-3 h-3" />
+                  <span>Add</span>
+                </button>
+              </div>
+
+              <div className="pt-2 border-t border-slate-200/70 dark:border-white/[0.08]">
+                <WeddingTahoeToggle
+                  compact
+                  checked={beverageEnabled}
+                  onChange={(checked) => {
+                    setDietaryPreset('custom');
+                    setRsvpConfig({
+                      ...rsvpConfig,
+                      beverageConfig: {
+                        enabled: checked,
+                        label: rsvpConfig?.beverageConfig?.label || 'Bar / Drinks Preference',
+                        options:
+                          rsvpConfig?.beverageConfig?.options?.length > 0
+                            ? rsvpConfig.beverageConfig.options
+                            : [
+                                { key: 'mocktails', label: 'Mocktails / Non-Alcoholic', enabled: true },
+                                { key: 'wine_beer', label: 'Beer & Wine', enabled: true },
+                                { key: 'spirits', label: 'Cocktails & Spirits', enabled: true },
+                              ],
+                      },
+                    });
+                  }}
+                  label="Bar / Drinks Option on RSVP"
+                  description="Keep off for dry celebrations; individual dry ceremonies can also override this"
+                />
+              </div>
+            </section>
           </div>
-          <div className="flex items-center gap-2">
-            <span
-              className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold ${
-                wedding?.themeConfirmedByHost
-                  ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-500/30'
-                  : 'bg-amber-50 dark:bg-amber-950/35 text-amber-800 dark:text-amber-300 border border-amber-200/80 dark:border-amber-500/30'
-              }`}
-            >
-              {wedding?.themeConfirmedByHost ? 'Confirmed by Host' : 'Awaiting Host Confirmation'}
-            </span>
-            {onNavigateSubTab && (
-              <button
-                type="button"
-                onClick={() => onNavigateSubTab('theme_design')}
-                className="h-8 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
-              >
-                <span>Open Design Studio</span>
-                <ExternalLink className="w-3 h-3 opacity-70" />
-              </button>
+
+          <div className="space-y-3">
+            {/* Guest RSVP Prompts */}
+            <section className="salon-tahoe-grid-card rounded-2xl p-4 space-y-3">
+              <h4 className="text-xs font-semibold text-slate-900 dark:text-white inline-flex items-center gap-1.5">
+                <Wine className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                Guest RSVP Prompts &amp; Remote Viewer Pass
+              </h4>
+
+              <div className="space-y-2">
+                <WeddingTahoeToggle
+                  compact
+                  checked={isQuestionOn('song_request', true)}
+                  onChange={(v) =>
+                    ensureStandardQuestion('song_request', 'Sangeet Song Request', 'text', v)
+                  }
+                  label="Song Request Prompt"
+                  description="Lets guests suggest their favourite track for Sangeet / DJ"
+                />
+                <WeddingTahoeToggle
+                  compact
+                  checked={isQuestionOn('wheelchair_need', true)}
+                  onChange={(v) =>
+                    ensureStandardQuestion('wheelchair_need', 'Senior / Wheelchair Assistance', 'boolean', v)
+                  }
+                  label="Senior / Wheelchair Assistance Toggle"
+                  description="Flags mobility support for lift-adjacent rooms and golf carts"
+                />
+                <WeddingTahoeToggle
+                  compact
+                  checked={isQuestionOn('crib_need', true)}
+                  onChange={(v) =>
+                    ensureStandardQuestion('crib_need', 'Baby Crib / Extra Bed Needed', 'boolean', v)
+                  }
+                  label="Baby / Crib Request Toggle"
+                  description="Helps hotel desk pre-stage cribs before family arrival"
+                />
+              </div>
+
+              {customQuestions.length > 0 && (
+                <div className="space-y-1.5 pt-1">
+                  {customQuestions.map((q) => (
+                    <div
+                      key={q.key}
+                      className="salon-tahoe-inset-well rounded-xl px-3 py-2 flex items-center justify-between gap-2"
+                    >
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={Boolean(q.enabled)}
+                        aria-label={`Toggle ${q.label}`}
+                        onClick={() =>
+                          setRsvpConfig({
+                            ...rsvpConfig,
+                            questions: questionsList.map((item) =>
+                              item.key === q.key ? { ...item, enabled: !item.enabled } : item
+                            ),
+                          })
+                        }
+                        className={`w-8 h-4.5 rounded-full inline-flex items-center transition-colors shrink-0 cursor-pointer ${
+                          q.enabled ? 'bg-teal-600' : 'bg-slate-300 dark:bg-white/20'
+                        }`}
+                      >
+                        <span
+                          className={`w-3.5 h-3.5 rounded-full bg-white shadow-sm transition-transform ${
+                            q.enabled ? 'translate-x-[16px]' : 'translate-x-[2px]'
+                          }`}
+                        />
+                      </button>
+                      <span className="flex-1 text-xs font-medium text-slate-900 dark:text-white whitespace-normal break-words">
+                        {q.label}
+                      </span>
+                      <span className="text-[10px] font-semibold uppercase text-slate-400 shrink-0">
+                        {q.type}
+                      </span>
+                      <button
+                        type="button"
+                        aria-label={`Remove question ${q.label}`}
+                        data-tahoe-tooltip="Remove question"
+                        onClick={() =>
+                          setRsvpConfig({
+                            ...rsvpConfig,
+                            questions: questionsList.filter((item) => item.key !== q.key),
+                          })
+                        }
+                        className="w-6 h-6 rounded-md hover:bg-rose-50 dark:hover:bg-rose-950/40 text-slate-400 hover:text-rose-600 inline-flex items-center justify-center cursor-pointer shrink-0"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={newQuestionLabel}
+                  onChange={(e) => setNewQuestionLabel(e.target.value)}
+                  placeholder="Add custom prompt (e.g. Need Mehendi Artist Slot?)"
+                  className="flex-1 h-8 rounded-xl bg-white/85 dark:bg-[#1a1e28] border border-slate-200/85 dark:border-white/10 px-2.5 text-xs"
+                />
+                <SalonSelect
+                  value={newQuestionType}
+                  onChange={(e) => setNewQuestionType(e.target.value as 'boolean' | 'text')}
+                  className="h-8 rounded-xl bg-white/85 dark:bg-[#1a1e28] border border-slate-200/85 dark:border-white/10 px-2 text-xs"
+                >
+                  <option value="boolean">Yes / No</option>
+                  <option value="text">Text</option>
+                </SalonSelect>
+                <button
+                  type="button"
+                  onClick={addCustomQuestion}
+                  className="h-8 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-800 dark:text-zinc-100 cursor-pointer"
+                >
+                  Add
+                </button>
+              </div>
+
+              <div className="pt-2 border-t border-slate-200/70 dark:border-white/[0.08] space-y-2">
+                <WeddingTahoeToggle
+                  compact
+                  checked={Boolean(rsvpConfig?.allowMomentsViewerSharing)}
+                  onChange={(v) => setRsvpConfig({ ...rsvpConfig, allowMomentsViewerSharing: v })}
+                  label="Read-Only Moments Viewer Pass (0 Physical Seats)"
+                  description="Lets confirmed families share a BTS highlights & blessings pass with distant relatives"
+                />
+                {rsvpConfig?.allowMomentsViewerSharing && (
+                  <div className="salon-tahoe-inset-well rounded-xl p-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                    <span className="text-slate-600 dark:text-zinc-300 inline-flex items-center gap-1.5">
+                      <Camera className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                      Max remote viewer passes per household
+                    </span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={50}
+                      value={Number(rsvpConfig?.momentsViewerCapPerHousehold || 10)}
+                      onChange={(e) =>
+                        setRsvpConfig({
+                          ...rsvpConfig,
+                          momentsViewerCapPerHousehold: Math.max(1, Number(e.target.value) || 10),
+                        })
+                      }
+                      className="w-16 h-7 rounded-lg bg-white dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2 text-xs tabular-nums"
+                    />
+                  </div>
+                )}
+              </div>
+            </section>
+
+            {/* Optional 1-Click Culture & Family Profile Smart Suggestions */}
+            {presets.length > 0 && (
+              <section className="salon-tahoe-grid-card rounded-2xl p-4 space-y-2.5">
+                <p className="text-xs font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center gap-1.5">
+                  <Sparkles className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                  Optional Culture Smart Suggestions
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {presets.map((p) => (
+                    <button
+                      key={p.presetKey}
+                      type="button"
+                      onClick={() => applyPresetSuggestion(p)}
+                      className={`h-8 px-3 rounded-xl text-xs font-semibold transition cursor-pointer ${
+                        rsvpConfig?.presetSource === p.presetKey
+                          ? 'bg-teal-700 text-white'
+                          : 'salon-tahoe-control-pill text-slate-700 dark:text-zinc-200'
+                      }`}
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+              </section>
             )}
           </div>
         </div>
+      )}
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-          {themeChoices.map((t) => {
-            const active = selectedThemeKey === t.key;
-            return (
+      {/* TAB 2: INVITE TIERS */}
+      {activeTab === 'tiers' && (
+        <section className="salon-tahoe-grid-card rounded-2xl p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h4 className="text-xs font-semibold text-slate-900 dark:text-white inline-flex items-center gap-1.5">
+                <Tag className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                Reusable Event Invite Tiers ({tiers.length})
+              </h4>
+              <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                Assign a tier in 1 click to auto-set ceremonies, Sahparivar scope, seat cap &amp; stay visibility
+              </p>
+            </div>
+            <div className="flex items-center gap-1.5">
               <button
-                key={t.key}
                 type="button"
-                disabled={applyingTheme}
-                onClick={() => handleApplyThemePreset(t.key)}
-                className={`text-left rounded-xl p-2.5 border transition cursor-pointer flex items-center justify-between gap-2.5 disabled:opacity-60 ${
-                  active
-                    ? 'bg-teal-50/85 dark:bg-teal-950/35 border-teal-600/60 dark:border-teal-400/50'
-                    : 'bg-white/80 dark:bg-white/[0.04] border-slate-200/80 dark:border-white/10 hover:bg-white dark:hover:bg-white/[0.08]'
-                }`}
+                onClick={applySuggestedTiers}
+                className="h-8 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 cursor-pointer"
               >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <div
-                    className="w-8 h-8 rounded-lg border border-black/10 shrink-0 flex items-end justify-end p-1"
-                    style={{ backgroundColor: t.background }}
-                  >
-                    <span
-                      className="w-3 h-3 rounded-full border border-white/80"
-                      style={{ backgroundColor: t.primary }}
+                Suggested 4 Tiers
+              </button>
+              <button
+                type="button"
+                onClick={addTier}
+                className="h-8 px-3 rounded-xl bg-teal-700 text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>New Tier</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
+            {tiers.map((tier, tIdx) => {
+              const tierCids = new Set((tier.ceremonyIds || []).map(String));
+              return (
+                <div
+                  key={`${tier.tierId}-${tIdx}`}
+                  className="salon-tahoe-inset-well rounded-xl p-3 space-y-2.5"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <input
+                      type="text"
+                      value={tier.label}
+                      onChange={(e) => {
+                        const next = [...tiers];
+                        next[tIdx] = { ...tier, label: e.target.value };
+                        setTiers(next);
+                      }}
+                      className="flex-1 h-8 rounded-lg bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs font-semibold text-slate-900 dark:text-white"
+                    />
+                    <button
+                      type="button"
+                      aria-label={`Remove tier ${tier.label}`}
+                      data-tahoe-tooltip="Remove invite tier"
+                      onClick={() => setTiers(tiers.filter((_, i) => i !== tIdx))}
+                      className="w-7 h-7 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-500/10 text-slate-400 hover:text-rose-600 inline-flex items-center justify-center cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <label className="block space-y-1">
+                      <span className="text-[10.5px] font-semibold text-slate-500 dark:text-zinc-400">
+                        Default Scope
+                      </span>
+                      <SalonSelect
+                        value={tier.defaultInviteScope || 'sahparivar'}
+                        onChange={(e) => {
+                          const nextScope = e.target.value;
+                          const nextCap =
+                            nextScope === 'individual' ? 1 : nextScope === 'couple' ? 2 : tier.defaultSeatCap || 4;
+                          const next = [...tiers];
+                          next[tIdx] = { ...tier, defaultInviteScope: nextScope, defaultSeatCap: nextCap };
+                          setTiers(next);
+                        }}
+                        className="w-full h-8 rounded-lg bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2 text-xs"
+                      >
+                        <option value="sahparivar">Sahparivar (Family)</option>
+                        <option value="couple">Couple (2)</option>
+                        <option value="individual">Individual (1)</option>
+                        <option value="named_only">Named Only</option>
+                      </SalonSelect>
+                    </label>
+                    <label className="block space-y-1">
+                      <span className="text-[10.5px] font-semibold text-slate-500 dark:text-zinc-400">
+                        Seat Cap
+                      </span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={30}
+                        disabled={tier.defaultInviteScope === 'individual' || tier.defaultInviteScope === 'couple'}
+                        value={
+                          tier.defaultInviteScope === 'individual'
+                            ? 1
+                            : tier.defaultInviteScope === 'couple'
+                            ? 2
+                            : tier.defaultSeatCap || 4
+                        }
+                        onChange={(e) => {
+                          const next = [...tiers];
+                          next[tIdx] = { ...tier, defaultSeatCap: Math.max(1, Number(e.target.value) || 4) };
+                          setTiers(next);
+                        }}
+                        className="w-full h-8 rounded-lg bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs tabular-nums disabled:opacity-60"
+                      />
+                    </label>
+                  </div>
+
+                  <div className="space-y-1">
+                    <span className="text-[10.5px] font-semibold text-slate-500 dark:text-zinc-400 tabular-nums">
+                      Unlocked Ceremonies ({tierCids.size}/{ceremonies.length})
+                    </span>
+                    <div className="flex flex-wrap gap-1">
+                      {ceremonies.map((c) => {
+                        const cid = String(c._id);
+                        const on = tierCids.has(cid);
+                        return (
+                          <button
+                            key={cid}
+                            type="button"
+                            onClick={() => {
+                              const nextIds = on
+                                ? Array.from(tierCids).filter((x) => x !== cid)
+                                : [...Array.from(tierCids), cid];
+                              const next = [...tiers];
+                              next[tIdx] = { ...tier, ceremonyIds: nextIds };
+                              setTiers(next);
+                            }}
+                            className={`px-2 py-1 rounded-lg text-[10.5px] font-semibold inline-flex items-center gap-1 cursor-pointer transition ${
+                              on
+                                ? 'bg-teal-700 text-white'
+                                : 'bg-white/80 dark:bg-[#1a1e28] border border-slate-200/75 dark:border-white/10 text-slate-600 dark:text-zinc-300'
+                            }`}
+                          >
+                            {on && <Check className="w-2.5 h-2.5" />}
+                            <span>{c.title}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-0.5">
+                    <WeddingTahoeToggle
+                      compact
+                      checked={tier.questionVisibility?.showStayNeeded !== false}
+                      onChange={(checked) => {
+                        const next = [...tiers];
+                        next[tIdx] = {
+                          ...tier,
+                          questionVisibility: {
+                            ...(tier.questionVisibility || {}),
+                            showStayNeeded: checked,
+                          },
+                        };
+                        setTiers(next);
+                      }}
+                      label="Ask Hotel Stay"
+                    />
+                    <WeddingTahoeToggle
+                      compact
+                      checked={tier.questionVisibility?.showTravelArrival !== false}
+                      onChange={(checked) => {
+                        const next = [...tiers];
+                        next[tIdx] = {
+                          ...tier,
+                          questionVisibility: {
+                            ...(tier.questionVisibility || {}),
+                            showTravelArrival: checked,
+                          },
+                        };
+                        setTiers(next);
+                      }}
+                      label="Ask Arrival Travel"
                     />
                   </div>
-                  <div className="min-w-0">
-                    <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
-                      {t.name}
-                    </p>
-                    <p className="text-[10.5px] text-slate-500 dark:text-zinc-400 truncate">
-                      {t.tradition}
-                    </p>
-                  </div>
                 </div>
-                {active && (
-                  <span className="w-5 h-5 rounded-full bg-teal-700 text-white inline-flex items-center justify-center shrink-0">
-                    <Check className="w-3 h-3" />
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* 1-Click Culture & Family Profile Smart Suggestions */}
-      {presets.length > 0 && (
-        <section className="salon-tahoe-grid-card rounded-2xl p-4 space-y-2.5">
-          <p className="text-xs font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center gap-1.5">
-            <Sparkles className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-            Optional 1-Click Culture Smart Suggestions
-          </p>
-          <div className="flex flex-wrap gap-1.5">
-            {presets.map((p) => (
-              <button
-                key={p.presetKey}
-                type="button"
-                onClick={() => applyPresetSuggestion(p)}
-                className={`h-8 px-3 rounded-xl text-xs font-semibold transition cursor-pointer ${
-                  rsvpConfig?.presetSource === p.presetKey
-                    ? 'bg-teal-700 text-white'
-                    : 'salon-tahoe-control-pill text-slate-700 dark:text-zinc-200'
-                }`}
-              >
-                {p.label}
-              </button>
-            ))}
+              );
+            })}
           </div>
         </section>
       )}
 
-      <div className="grid grid-cols-1 xl:grid-cols-2 gap-3 items-start">
-        {/* Column 1: Hospitality Directory, Meal Tags, RSVP Toggles & Buffers */}
-        <div className="space-y-3">
-          {/* Structured Hospitality & Helpdesk Directory (Replaces Generic Wedding Guide) */}
+      {/* TAB 3: HELPDESK & BUFFERS */}
+      {activeTab === 'helpdesk' && (
+        <div className="grid grid-cols-1 xl:grid-cols-2 gap-3 items-start">
+          {/* Structured 4-Desk Hospitality Directory */}
           <section className="salon-tahoe-grid-card rounded-2xl p-4 space-y-3">
             <div className="flex items-start justify-between gap-2">
               <div>
@@ -534,7 +1032,7 @@ export function WeddingInviteConfigPanel({
                   Hospitality &amp; Helpdesk Directory
                 </h4>
                 <p className="text-[11px] text-slate-500 dark:text-zinc-400">
-                  Surfaced as 1-tap call cards inside Guest Helpdesk / My Stay &amp; Host Lounge
+                  Surfaced as 1-tap call cards inside Guest Helpdesk &amp; Host Lounge
                 </p>
               </div>
               <button
@@ -632,7 +1130,7 @@ export function WeddingInviteConfigPanel({
                           next[idx] = { ...c, category: e.target.value };
                           setHelpdeskContacts(next);
                         }}
-                        className="flex-1 h-8 rounded-lg bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2 text-xs font-semibold"
+                        className="flex-1 h-8 rounded-lg bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2 text-xs font-semibold"
                       >
                         <option value="hotel_desk">Hotel Check-In Desk</option>
                         <option value="transport">Transport &amp; Pickups</option>
@@ -662,7 +1160,7 @@ export function WeddingInviteConfigPanel({
                           setHelpdeskContacts(next);
                         }}
                         placeholder="Desk Label (e.g. Doctor On-Call)"
-                        className="h-8 rounded-lg bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
+                        className="h-8 rounded-lg bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
                       />
                       <input
                         type="tel"
@@ -673,7 +1171,7 @@ export function WeddingInviteConfigPanel({
                           setHelpdeskContacts(next);
                         }}
                         placeholder="+91 98201 10001"
-                        className="h-8 rounded-lg bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs tabular-nums"
+                        className="h-8 rounded-lg bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs tabular-nums"
                       />
                     </div>
                   </div>
@@ -682,255 +1180,14 @@ export function WeddingInviteConfigPanel({
             )}
           </section>
 
-          {/* Configurable Meal Tags (Veg / Non-Veg / Jain / Kids / Bar — Zero Allergy Field) */}
-          <section className="salon-tahoe-grid-card rounded-2xl p-4 space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <h4 className="text-xs font-semibold text-slate-900 dark:text-white inline-flex items-center gap-1.5">
-                <Utensils className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-                Configurable RSVP Meal Tags
-              </h4>
-              <span className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
-                {dietaryList.filter((d) => d.enabled).length} active
-              </span>
-            </div>
-
-            <div className="space-y-1.5">
-              {dietaryList.map((opt, idx) => (
-                <div
-                  key={`${opt.key}-${idx}`}
-                  className="salon-tahoe-inset-well rounded-xl px-3 py-2 flex items-center justify-between gap-2"
-                >
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={Boolean(opt.enabled)}
-                    aria-label={`Toggle ${opt.label}`}
-                    onClick={() => {
-                      const next = [...dietaryList];
-                      next[idx] = { ...opt, enabled: !opt.enabled };
-                      setRsvpConfig({ ...rsvpConfig, dietaryOptions: next });
-                    }}
-                    className={`w-8 h-4.5 rounded-full inline-flex items-center transition-colors shrink-0 cursor-pointer ${
-                      opt.enabled ? 'bg-teal-600' : 'bg-slate-300 dark:bg-white/20'
-                    }`}
-                  >
-                    <span
-                      className={`w-3.5 h-3.5 rounded-full bg-white shadow-sm transition-transform ${
-                        opt.enabled ? 'translate-x-[16px]' : 'translate-x-[2px]'
-                      }`}
-                    />
-                  </button>
-                  <input
-                    type="text"
-                    value={opt.label}
-                    onChange={(e) => {
-                      const next = [...dietaryList];
-                      next[idx] = { ...opt, label: e.target.value };
-                      setRsvpConfig({ ...rsvpConfig, dietaryOptions: next });
-                    }}
-                    className="flex-1 min-w-0 bg-transparent text-xs font-medium text-slate-900 dark:text-white focus:outline-none"
-                  />
-                  <div className="flex items-center gap-2 shrink-0">
-                    {opt.isChauviharEarlyMeal && (
-                      <span className="text-[10px] font-semibold text-amber-700 dark:text-amber-300">
-                        Early Sunset
-                      </span>
-                    )}
-                    <button
-                      type="button"
-                      aria-label={`Remove ${opt.label}`}
-                      data-tahoe-tooltip="Remove meal tag"
-                      onClick={() =>
-                        setRsvpConfig({
-                          ...rsvpConfig,
-                          dietaryOptions: dietaryList.filter((_, i) => i !== idx),
-                        })
-                      }
-                      className="text-slate-400 hover:text-rose-600 cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2 pt-1">
-              <input
-                type="text"
-                value={newDietLabel}
-                onChange={(e) => setNewDietLabel(e.target.value)}
-                placeholder="Add tag (e.g. Satvik, Vegan, Chauvihar)"
-                className="flex-1 min-w-[160px] h-8 rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 px-2.5 text-xs"
-              />
-              <button
-                type="button"
-                onClick={() => setNewDietEarly((v) => !v)}
-                className={`h-8 px-2.5 rounded-xl text-[11px] font-semibold cursor-pointer border transition ${
-                  newDietEarly
-                    ? 'bg-amber-100/90 dark:bg-amber-950/40 border-amber-300 dark:border-amber-500/40 text-amber-900 dark:text-amber-200'
-                    : 'bg-white/80 dark:bg-white/[0.05] border-slate-200/80 dark:border-white/10 text-slate-600 dark:text-zinc-300'
-                }`}
-              >
-                {newDietEarly ? 'Early Sunset: On' : 'Early Sunset'}
-              </button>
-              <button
-                type="button"
-                onClick={addCustomDietaryOption}
-                className="h-8 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center gap-1 cursor-pointer"
-              >
-                <Plus className="w-3 h-3" />
-                <span>Add</span>
-              </button>
-            </div>
-
-            {/* Bar / Drinks Toggle */}
-            <div className="pt-2 border-t border-slate-200/70 dark:border-white/[0.08]">
-              <WeddingTahoeToggle
-                compact
-                checked={beverageEnabled}
-                onChange={(checked) =>
-                  setRsvpConfig({
-                    ...rsvpConfig,
-                    beverageConfig: {
-                      enabled: checked,
-                      label: rsvpConfig?.beverageConfig?.label || 'Bar / Drinks Preference',
-                      options:
-                        rsvpConfig?.beverageConfig?.options?.length > 0
-                          ? rsvpConfig.beverageConfig.options
-                          : [
-                              { key: 'mocktails', label: 'Mocktails / Non-Alcoholic', enabled: true },
-                              { key: 'wine_beer', label: 'Beer & Wine', enabled: true },
-                              { key: 'spirits', label: 'Cocktails & Spirits', enabled: true },
-                            ],
-                    },
-                  })
-                }
-                label="Bar / Drinks Option on RSVP"
-                description="Turn off for dry weddings; individual dry ceremonies can also override this"
-              />
-            </div>
-          </section>
-
-          {/* Guest RSVP Prompts, Reminders & Transit Buffer */}
+          {/* Reminder Buffers + Standard Hotel Check-In/Out Policy */}
           <section className="salon-tahoe-grid-card rounded-2xl p-4 space-y-3">
             <h4 className="text-xs font-semibold text-slate-900 dark:text-white inline-flex items-center gap-1.5">
-              <Wine className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-              Guest RSVP Prompts, Reminders &amp; Buffers
+              <Clock className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+              Reminder Buffers &amp; Hotel Check-In Policy
             </h4>
 
-            <div className="space-y-2">
-              <WeddingTahoeToggle
-                compact
-                checked={isQuestionOn('song_request', true)}
-                onChange={(v) =>
-                  ensureStandardQuestion('song_request', 'Sangeet Song Request', 'text', v)
-                }
-                label="Song Request Prompt"
-                description="Lets guests suggest their favourite track for Sangeet / DJ"
-              />
-              <WeddingTahoeToggle
-                compact
-                checked={isQuestionOn('wheelchair_need', true)}
-                onChange={(v) =>
-                  ensureStandardQuestion('wheelchair_need', 'Senior / Wheelchair Assistance', 'boolean', v)
-                }
-                label="Senior / Wheelchair Assistance Toggle"
-                description="Flags mobility support for lift-adjacent rooms and golf carts"
-              />
-              <WeddingTahoeToggle
-                compact
-                checked={isQuestionOn('crib_need', true)}
-                onChange={(v) =>
-                  ensureStandardQuestion('crib_need', 'Baby Crib / Extra Bed Needed', 'boolean', v)
-                }
-                label="Baby / Crib Request Toggle"
-                description="Helps hotel desk pre-stage cribs before family arrival"
-              />
-            </div>
-
-            {customQuestions.length > 0 && (
-              <div className="space-y-1.5 pt-1">
-                {customQuestions.map((q) => (
-                  <div
-                    key={q.key}
-                    className="salon-tahoe-inset-well rounded-xl px-3 py-2 flex items-center justify-between gap-2"
-                  >
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={Boolean(q.enabled)}
-                      aria-label={`Toggle ${q.label}`}
-                      onClick={() =>
-                        setRsvpConfig({
-                          ...rsvpConfig,
-                          questions: questionsList.map((item) =>
-                            item.key === q.key ? { ...item, enabled: !item.enabled } : item
-                          ),
-                        })
-                      }
-                      className={`w-8 h-4.5 rounded-full inline-flex items-center transition-colors shrink-0 cursor-pointer ${
-                        q.enabled ? 'bg-teal-600' : 'bg-slate-300 dark:bg-white/20'
-                      }`}
-                    >
-                      <span
-                        className={`w-3.5 h-3.5 rounded-full bg-white shadow-sm transition-transform ${
-                          q.enabled ? 'translate-x-[16px]' : 'translate-x-[2px]'
-                        }`}
-                      />
-                    </button>
-                    <span className="flex-1 text-xs font-medium text-slate-900 dark:text-white truncate">
-                      {q.label}
-                    </span>
-                    <span className="text-[10px] font-semibold uppercase text-slate-400 shrink-0">
-                      {q.type}
-                    </span>
-                    <button
-                      type="button"
-                      aria-label={`Remove question ${q.label}`}
-                      data-tahoe-tooltip="Remove question"
-                      onClick={() =>
-                        setRsvpConfig({
-                          ...rsvpConfig,
-                          questions: questionsList.filter((item) => item.key !== q.key),
-                        })
-                      }
-                      className="w-6 h-6 rounded-md hover:bg-rose-50 dark:hover:bg-rose-950/40 text-slate-400 hover:text-rose-600 inline-flex items-center justify-center cursor-pointer shrink-0"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            <div className="flex items-center gap-2">
-              <input
-                type="text"
-                value={newQuestionLabel}
-                onChange={(e) => setNewQuestionLabel(e.target.value)}
-                placeholder="Add custom prompt (e.g. Need Mehendi Artist Slot?)"
-                className="flex-1 h-8 rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 px-2.5 text-xs"
-              />
-              <SalonSelect
-                value={newQuestionType}
-                onChange={(e) => setNewQuestionType(e.target.value as any)}
-                className="h-8 rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 px-2 text-xs"
-              >
-                <option value="boolean">Yes / No</option>
-                <option value="text">Text</option>
-              </SalonSelect>
-              <button
-                type="button"
-                onClick={addCustomQuestion}
-                className="h-8 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-800 dark:text-zinc-100 cursor-pointer"
-              >
-                Add
-              </button>
-            </div>
-
-            {/* Plain-Language Reminder & Transit Buffers */}
-            <div className="pt-2.5 border-t border-slate-200/70 dark:border-white/[0.08] space-y-2.5">
+            <div className="space-y-2.5">
               <WeddingTahoeToggle
                 compact
                 checked={rsvpConfig?.prepReminderEnabled !== false}
@@ -958,7 +1215,7 @@ export function WeddingInviteConfigPanel({
                           ),
                         })
                       }
-                      className="w-16 h-7 rounded-lg bg-white dark:bg-white/10 border border-slate-200/80 dark:border-white/10 px-2 text-xs tabular-nums"
+                      className="w-16 h-7 rounded-lg bg-white dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2 text-xs tabular-nums"
                     />
                     <span>min</span>
                   </div>
@@ -993,7 +1250,7 @@ export function WeddingInviteConfigPanel({
                             ),
                           })
                         }
-                        className="w-16 h-7 rounded-lg bg-white dark:bg-white/10 border border-slate-200/80 dark:border-white/10 px-2 text-xs tabular-nums"
+                        className="w-16 h-7 rounded-lg bg-white dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2 text-xs tabular-nums"
                       />
                       <span className="text-slate-500 dark:text-zinc-400">min</span>
                     </div>
@@ -1017,126 +1274,84 @@ export function WeddingInviteConfigPanel({
                             ),
                           })
                         }
-                        className="w-16 h-7 rounded-lg bg-white dark:bg-white/10 border border-slate-200/80 dark:border-white/10 px-2 text-xs tabular-nums"
+                        className="w-16 h-7 rounded-lg bg-white dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2 text-xs tabular-nums"
                       />
                       <span className="text-slate-500 dark:text-zinc-400">min</span>
                     </div>
                   </label>
                 </div>
               )}
+            </div>
 
-              <WeddingTahoeToggle
-                compact
-                checked={Boolean(rsvpConfig?.allowMomentsViewerSharing)}
-                onChange={(v) => setRsvpConfig({ ...rsvpConfig, allowMomentsViewerSharing: v })}
-                label="Read-Only Moments Viewer Pass (0 Physical Seats)"
-                description="Lets confirmed families share a BTS highlights & blessings pass with distant relatives"
-              />
-              {rsvpConfig?.allowMomentsViewerSharing && (
-                <div className="salon-tahoe-inset-well rounded-xl p-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                  <span className="text-slate-600 dark:text-zinc-300 inline-flex items-center gap-1.5">
-                    <Camera className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-                    Max remote viewer passes per household
+            <div className="pt-2.5 border-t border-slate-200/70 dark:border-white/[0.08] space-y-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div className="space-y-1">
+                  <span className="text-[10.5px] font-semibold text-slate-600 dark:text-zinc-300 inline-flex items-center gap-1">
+                    <Clock className="w-3 h-3" />
+                    Standard Hotel Check-In
                   </span>
-                  <input
-                    type="number"
-                    min={1}
-                    max={50}
-                    value={Number(rsvpConfig?.momentsViewerCapPerHousehold || 10)}
-                    onChange={(e) =>
+                  <SalonSelect
+                    aria-label="Standard Hotel Check-In Time"
+                    value={`${rsvpConfig?.hotelCheckInHour ?? 14}:${String(rsvpConfig?.hotelCheckInMinute ?? 0).padStart(2, '0')}`}
+                    onChange={(e) => {
+                      const [h, m] = e.target.value.split(':').map(Number);
                       setRsvpConfig({
                         ...rsvpConfig,
-                        momentsViewerCapPerHousehold: Math.max(1, Number(e.target.value) || 10),
-                      })
-                    }
-                    className="w-16 h-7 rounded-lg bg-white dark:bg-white/10 border border-slate-200/80 dark:border-white/10 px-2 text-xs tabular-nums"
-                  />
+                        hotelCheckInHour: Number.isFinite(h) ? h : 14,
+                        hotelCheckInMinute: Number.isFinite(m) ? m : 0,
+                      });
+                    }}
+                    className="w-full h-8 rounded-lg bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs tabular-nums"
+                  >
+                    {Array.from({ length: 48 }, (_, i) => {
+                      const h = Math.floor(i / 2);
+                      const m = (i % 2) * 30;
+                      const val = `${h}:${String(m).padStart(2, '0')}`;
+                      const h12 = h % 12 === 0 ? 12 : h % 12;
+                      const ampm = h < 12 ? 'AM' : 'PM';
+                      return (
+                        <option key={val} value={val}>
+                          {h12}:{String(m).padStart(2, '0')} {ampm}
+                        </option>
+                      );
+                    })}
+                  </SalonSelect>
                 </div>
-              )}
-            </div>
-          </section>
 
-          {/* Hotel Check-In Threshold, Venue Timezone & DPDP Crew Privacy */}
-          <section className="salon-tahoe-grid-card rounded-2xl p-4 space-y-3">
-            <div className="space-y-0.5">
-              <h4 className="text-xs font-semibold text-slate-900 dark:text-white inline-flex items-center gap-1.5">
-                <ShieldCheck className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-                Check-In Policy, DPDP Vault &amp; Crew ID Access
-              </h4>
-              <p className="text-[11px] text-slate-500 dark:text-zinc-400">
-                Early arrival detection, privacy contact footer, and optional watermarked ID view
-              </p>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <div className="space-y-1">
-                <span className="text-[10.5px] font-semibold text-slate-600 dark:text-zinc-300 inline-flex items-center gap-1">
-                  <Clock className="w-3 h-3" />
-                  Standard Hotel Check-In
-                </span>
-                <SalonSelect
-                  aria-label="Standard Hotel Check-In Time"
-                  value={`${rsvpConfig?.hotelCheckInHour ?? 14}:${String(rsvpConfig?.hotelCheckInMinute ?? 0).padStart(2, '0')}`}
-                  onChange={(e) => {
-                    const [h, m] = e.target.value.split(':').map(Number);
-                    setRsvpConfig({
-                      ...rsvpConfig,
-                      hotelCheckInHour: Number.isFinite(h) ? h : 14,
-                      hotelCheckInMinute: Number.isFinite(m) ? m : 0,
-                    });
-                  }}
-                  className="w-full h-8 rounded-lg bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs tabular-nums"
-                >
-                  {Array.from({ length: 48 }, (_, i) => {
-                    const h = Math.floor(i / 2);
-                    const m = (i % 2) * 30;
-                    const val = `${h}:${String(m).padStart(2, '0')}`;
-                    const h12 = h % 12 === 0 ? 12 : h % 12;
-                    const ampm = h < 12 ? 'AM' : 'PM';
-                    return (
-                      <option key={val} value={val}>
-                        {h12}:{String(m).padStart(2, '0')} {ampm}
-                      </option>
-                    );
-                  })}
-                </SalonSelect>
+                <div className="space-y-1">
+                  <span className="text-[10.5px] font-semibold text-slate-600 dark:text-zinc-300 inline-flex items-center gap-1">
+                    <Clock className="w-3 h-3" />
+                    Standard Hotel Check-Out
+                  </span>
+                  <SalonSelect
+                    aria-label="Standard Hotel Check-Out Time"
+                    value={`${rsvpConfig?.hotelCheckOutHour ?? 11}:${String(rsvpConfig?.hotelCheckOutMinute ?? 0).padStart(2, '0')}`}
+                    onChange={(e) => {
+                      const [h, m] = e.target.value.split(':').map(Number);
+                      setRsvpConfig({
+                        ...rsvpConfig,
+                        hotelCheckOutHour: Number.isFinite(h) ? h : 11,
+                        hotelCheckOutMinute: Number.isFinite(m) ? m : 0,
+                      });
+                    }}
+                    className="w-full h-8 rounded-lg bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs tabular-nums"
+                  >
+                    {Array.from({ length: 48 }, (_, i) => {
+                      const h = Math.floor(i / 2);
+                      const m = (i % 2) * 30;
+                      const val = `${h}:${String(m).padStart(2, '0')}`;
+                      const h12 = h % 12 === 0 ? 12 : h % 12;
+                      const ampm = h < 12 ? 'AM' : 'PM';
+                      return (
+                        <option key={val} value={val}>
+                          {h12}:{String(m).padStart(2, '0')} {ampm}
+                        </option>
+                      );
+                    })}
+                  </SalonSelect>
+                </div>
               </div>
 
-              <div className="space-y-1">
-                <span className="text-[10.5px] font-semibold text-slate-600 dark:text-zinc-300 inline-flex items-center gap-1">
-                  <Clock className="w-3 h-3" />
-                  Standard Hotel Check-Out
-                </span>
-                <SalonSelect
-                  aria-label="Standard Hotel Check-Out Time"
-                  value={`${rsvpConfig?.hotelCheckOutHour ?? 11}:${String(rsvpConfig?.hotelCheckOutMinute ?? 0).padStart(2, '0')}`}
-                  onChange={(e) => {
-                    const [h, m] = e.target.value.split(':').map(Number);
-                    setRsvpConfig({
-                      ...rsvpConfig,
-                      hotelCheckOutHour: Number.isFinite(h) ? h : 11,
-                      hotelCheckOutMinute: Number.isFinite(m) ? m : 0,
-                    });
-                  }}
-                  className="w-full h-8 rounded-lg bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs tabular-nums"
-                >
-                  {Array.from({ length: 48 }, (_, i) => {
-                    const h = Math.floor(i / 2);
-                    const m = (i % 2) * 30;
-                    const val = `${h}:${String(m).padStart(2, '0')}`;
-                    const h12 = h % 12 === 0 ? 12 : h % 12;
-                    const ampm = h < 12 ? 'AM' : 'PM';
-                    return (
-                      <option key={val} value={val}>
-                        {h12}:{String(m).padStart(2, '0')} {ampm}
-                      </option>
-                    );
-                  })}
-                </SalonSelect>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <label className="block space-y-1">
                 <span className="text-[10.5px] font-semibold text-slate-600 dark:text-zinc-300">
                   Hotel Check-Out Note
@@ -1148,249 +1363,62 @@ export function WeddingInviteConfigPanel({
                     setRsvpConfig({ ...rsvpConfig, hotelCheckoutNote: e.target.value })
                   }
                   placeholder="e.g. Express bag drop at lobby from 9:30 AM"
-                  className="w-full h-8 rounded-lg bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs text-slate-900 dark:text-white"
-                />
-              </label>
-
-              <label className="block space-y-1">
-                <span className="text-[10.5px] font-semibold text-slate-600 dark:text-zinc-300">
-                  Venue Timezone
-                </span>
-                <SalonSelect
-                  value={venueTimezone}
-                  onChange={(e) => setVenueTimezone(e.target.value)}
-                  className="w-full h-8 rounded-lg bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2 text-xs"
-                >
-                  <option value="Asia/Kolkata">India Standard Time (Asia/Kolkata)</option>
-                  <option value="Asia/Dubai">UAE / Dubai (Asia/Dubai)</option>
-                  <option value="Asia/Bangkok">Thailand (Asia/Bangkok)</option>
-                  <option value="Asia/Makassar">Bali (Asia/Makassar)</option>
-                  <option value="Europe/Rome">Italy (Europe/Rome)</option>
-                </SalonSelect>
-              </label>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <label className="block space-y-1">
-                <span className="text-[10.5px] font-semibold text-slate-600 dark:text-zinc-300">
-                  DPDP Privacy Email
-                </span>
-                <input
-                  type="email"
-                  value={privacyContactEmail}
-                  onChange={(e) => setPrivacyContactEmail(e.target.value)}
-                  placeholder="privacy@agency.com"
-                  className="w-full h-8 rounded-lg bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs text-slate-900 dark:text-white"
-                />
-              </label>
-              <label className="block space-y-1">
-                <span className="text-[10.5px] font-semibold text-slate-600 dark:text-zinc-300">
-                  DPDP Privacy Phone (+91)
-                </span>
-                <input
-                  type="tel"
-                  value={privacyContactPhoneE164}
-                  onChange={(e) => setPrivacyContactPhoneE164(e.target.value)}
-                  placeholder="+91 98201 11222"
-                  className="w-full h-8 rounded-lg bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs tabular-nums text-slate-900 dark:text-white"
+                  className="w-full h-8 rounded-lg bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs text-slate-900 dark:text-white"
                 />
               </label>
             </div>
-
-            <WeddingTahoeToggle
-              checked={allowCrewWatermarkedIdView}
-              onChange={setAllowCrewWatermarkedIdView}
-              label="Allow Hotel Desk Crew Online Watermarked ID View"
-              description="Off by default (DPDP safest). When off, 72h Hotel Desk crew see ID Uploaded / Missing status only."
-            />
           </section>
         </div>
+      )}
 
-        {/* Column 2: Reusable Planner Invite Tiers */}
-        <section className="salon-tahoe-grid-card rounded-2xl p-4 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h4 className="text-xs font-semibold text-slate-900 dark:text-white inline-flex items-center gap-1.5">
-                <Tag className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-                Reusable Event Invite Tiers ({tiers.length})
-              </h4>
-              <p className="text-[11px] text-slate-500 dark:text-zinc-400">
-                Assign a tier in 1 click to auto-set ceremonies, Sahparivar scope, seat cap &amp; stay visibility
-              </p>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={applySuggestedTiers}
-                className="h-7 px-2.5 rounded-lg salon-tahoe-control-pill text-[11px] font-semibold text-slate-700 dark:text-zinc-200 cursor-pointer"
-              >
-                Suggested 4 Tiers
-              </button>
-              <button
-                type="button"
-                onClick={addTier}
-                className="h-7 px-2.5 rounded-lg bg-teal-700 text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
-              >
-                <Plus className="w-3 h-3" />
-                <span>New Tier</span>
-              </button>
-            </div>
+      {/* TAB 4: GUEST ID PRIVACY & AUTO-DELETE */}
+      {activeTab === 'privacy' && (
+        <section className="salon-tahoe-grid-card rounded-2xl p-4 space-y-4 max-w-3xl">
+          <div className="space-y-0.5">
+            <h4 className="text-xs font-semibold text-slate-900 dark:text-white inline-flex items-center gap-1.5">
+              <ShieldCheck className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+              Guest ID Privacy &amp; Auto-Delete Rules
+            </h4>
+            <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+              Uploaded Aadhaar, Passport, and Hotel ID proofs are encrypted in a private vault, watermarked for check-in only, and permanently auto-deleted after the wedding concludes.
+            </p>
           </div>
 
-          <div className="space-y-2.5">
-            {tiers.map((tier, tIdx) => {
-              const tierCids = new Set((tier.ceremonyIds || []).map(String));
-              return (
-                <div
-                  key={`${tier.tierId}-${tIdx}`}
-                  className="salon-tahoe-inset-well rounded-xl p-3 space-y-2.5"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <input
-                      type="text"
-                      value={tier.label}
-                      onChange={(e) => {
-                        const next = [...tiers];
-                        next[tIdx] = { ...tier, label: e.target.value };
-                        setTiers(next);
-                      }}
-                      className="flex-1 h-8 rounded-lg bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs font-semibold text-slate-900 dark:text-white"
-                    />
-                    <button
-                      type="button"
-                      aria-label={`Remove tier ${tier.label}`}
-                      data-tahoe-tooltip="Remove invite tier"
-                      onClick={() => setTiers(tiers.filter((_, i) => i !== tIdx))}
-                      className="w-7 h-7 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-500/10 text-slate-400 hover:text-rose-600 inline-flex items-center justify-center cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2">
-                    <label className="block space-y-1">
-                      <span className="text-[10.5px] font-semibold text-slate-500 dark:text-zinc-400">
-                        Default Scope
-                      </span>
-                      <SalonSelect
-                        value={tier.defaultInviteScope || 'sahparivar'}
-                        onChange={(e) => {
-                          const nextScope = e.target.value;
-                          const nextCap =
-                            nextScope === 'individual' ? 1 : nextScope === 'couple' ? 2 : tier.defaultSeatCap || 4;
-                          const next = [...tiers];
-                          next[tIdx] = { ...tier, defaultInviteScope: nextScope, defaultSeatCap: nextCap };
-                          setTiers(next);
-                        }}
-                        className="w-full h-8 rounded-lg bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2 text-xs"
-                      >
-                        <option value="sahparivar">Sahparivar (Family)</option>
-                        <option value="couple">Couple (2)</option>
-                        <option value="individual">Individual (1)</option>
-                        <option value="named_only">Named Only</option>
-                      </SalonSelect>
-                    </label>
-                    <label className="block space-y-1">
-                      <span className="text-[10.5px] font-semibold text-slate-500 dark:text-zinc-400">
-                        Seat Cap
-                      </span>
-                      <input
-                        type="number"
-                        min={1}
-                        max={30}
-                        disabled={tier.defaultInviteScope === 'individual' || tier.defaultInviteScope === 'couple'}
-                        value={
-                          tier.defaultInviteScope === 'individual'
-                            ? 1
-                            : tier.defaultInviteScope === 'couple'
-                            ? 2
-                            : tier.defaultSeatCap || 4
-                        }
-                        onChange={(e) => {
-                          const next = [...tiers];
-                          next[tIdx] = { ...tier, defaultSeatCap: Math.max(1, Number(e.target.value) || 4) };
-                          setTiers(next);
-                        }}
-                        className="w-full h-8 rounded-lg bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs tabular-nums disabled:opacity-60"
-                      />
-                    </label>
-                  </div>
-
-                  {/* Ceremony Access Pills */}
-                  <div className="space-y-1">
-                    <span className="text-[10.5px] font-semibold text-slate-500 dark:text-zinc-400 tabular-nums">
-                      Unlocked Ceremonies ({tierCids.size}/{ceremonies.length})
-                    </span>
-                    <div className="flex flex-wrap gap-1">
-                      {ceremonies.map((c) => {
-                        const cid = String(c._id);
-                        const on = tierCids.has(cid);
-                        return (
-                          <button
-                            key={cid}
-                            type="button"
-                            onClick={() => {
-                              const nextIds = on
-                                ? Array.from(tierCids).filter((x) => x !== cid)
-                                : [...Array.from(tierCids), cid];
-                              const next = [...tiers];
-                              next[tIdx] = { ...tier, ceremonyIds: nextIds };
-                              setTiers(next);
-                            }}
-                            className={`px-2 py-1 rounded-lg text-[10.5px] font-semibold inline-flex items-center gap-1 cursor-pointer transition ${
-                              on
-                                ? 'bg-teal-700 text-white'
-                                : 'bg-white/80 dark:bg-white/[0.06] border border-slate-200/75 dark:border-white/10 text-slate-600 dark:text-zinc-300'
-                            }`}
-                          >
-                            {on && <Check className="w-2.5 h-2.5" />}
-                            <span>{c.title}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-0.5">
-                    <WeddingTahoeToggle
-                      compact
-                      checked={tier.questionVisibility?.showStayNeeded !== false}
-                      onChange={(checked) => {
-                        const next = [...tiers];
-                        next[tIdx] = {
-                          ...tier,
-                          questionVisibility: {
-                            ...(tier.questionVisibility || {}),
-                            showStayNeeded: checked,
-                          },
-                        };
-                        setTiers(next);
-                      }}
-                      label="Ask Hotel Stay"
-                    />
-                    <WeddingTahoeToggle
-                      compact
-                      checked={tier.questionVisibility?.showTravelArrival !== false}
-                      onChange={(checked) => {
-                        const next = [...tiers];
-                        next[tIdx] = {
-                          ...tier,
-                          questionVisibility: {
-                            ...(tier.questionVisibility || {}),
-                            showTravelArrival: checked,
-                          },
-                        };
-                        setTiers(next);
-                      }}
-                      label="Ask Arrival Travel"
-                    />
-                  </div>
-                </div>
-              );
-            })}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <label className="block space-y-1">
+              <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                Guest Privacy Contact Email
+              </span>
+              <input
+                type="email"
+                value={privacyContactEmail}
+                onChange={(e) => setPrivacyContactEmail(e.target.value)}
+                placeholder="privacy@agency.com"
+                className={WEDDING_SLATE_INPUT_CLASS}
+              />
+            </label>
+            <label className="block space-y-1">
+              <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                Guest Privacy Contact Phone
+              </span>
+              <input
+                type="tel"
+                value={privacyContactPhoneE164}
+                onChange={(e) => setPrivacyContactPhoneE164(e.target.value)}
+                placeholder="+91 98201 11222"
+                className={`${WEDDING_SLATE_INPUT_CLASS} tabular-nums`}
+              />
+            </label>
           </div>
+
+          <WeddingTahoeToggle
+            checked={allowCrewWatermarkedIdView}
+            onChange={setAllowCrewWatermarkedIdView}
+            label="Allow Hotel Desk Staff to View Watermarked Guest IDs"
+            description="Off by default (strictest privacy). When off, hotel desk staff see Uploaded / Missing status only, never the ID document image."
+          />
         </section>
-      </div>
+      )}
     </div>
   );
 }

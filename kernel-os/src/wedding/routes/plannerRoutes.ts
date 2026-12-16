@@ -493,6 +493,10 @@ router.post('/weddings', requireWeddingSuperAdmin, async (req: Request, res: Res
     venueSetting = 'city_banquet',
     weddingMode = 'destination',
     community = 'hindu',
+    customCommunityLabel,
+    dietaryPreset = 'custom',
+    venueCountry = 'IN',
+    venueTimezone,
     sacredCrest,
     themePresetKey = 'royal_rajasthani',
     tonePackKey = 'pack_modern_en',
@@ -572,6 +576,36 @@ router.post('/weddings', requireWeddingSuperAdmin, async (req: Request, res: Res
     const cleanDir = normalizeHospitalityDirectoryInput(hospitalityDirectory);
     const syncedContacts = buildHelpdeskContactsFromDirectory(cleanDir, venueName, cleanLeadPartnerName);
 
+    const cleanCountry = String(venueCountry || 'IN').trim().toUpperCase().slice(0, 4) || 'IN';
+    const cleanDietaryPreset: 'pure_veg' | 'jain' | 'non_veg_bar' | 'custom' =
+      dietaryPreset === 'pure_veg' || dietaryPreset === 'jain' || dietaryPreset === 'non_veg_bar'
+        ? dietaryPreset
+        : 'custom';
+    const baseRsvp = buildDefaultRsvpConfig(tonePackKey);
+    if (cleanDietaryPreset === 'pure_veg') {
+      baseRsvp.dietaryOptions = [
+        { key: 'veg', label: 'Pure Veg', enabled: true, sortOrder: 1 },
+        { key: 'jain', label: 'Jain', enabled: true, isChauviharEarlyMeal: true, sortOrder: 2 },
+        { key: 'kids_meal', label: 'Kids Meal', enabled: true, sortOrder: 3 },
+      ];
+      baseRsvp.beverageConfig = { ...(baseRsvp.beverageConfig || { label: 'Bar & Beverages', options: [] }), enabled: false };
+    } else if (cleanDietaryPreset === 'jain') {
+      baseRsvp.dietaryOptions = [
+        { key: 'jain', label: 'Jain (No Onion/Garlic)', enabled: true, isChauviharEarlyMeal: true, sortOrder: 1 },
+        { key: 'veg', label: 'Pure Veg', enabled: true, sortOrder: 2 },
+        { key: 'kids_meal', label: 'Kids Meal', enabled: true, sortOrder: 3 },
+      ];
+      baseRsvp.beverageConfig = { ...(baseRsvp.beverageConfig || { label: 'Bar & Beverages', options: [] }), enabled: false };
+    } else if (cleanDietaryPreset === 'non_veg_bar') {
+      baseRsvp.dietaryOptions = [
+        { key: 'veg', label: 'Veg', enabled: true, sortOrder: 1 },
+        { key: 'non_veg', label: 'Non-Veg', enabled: true, isNonVeg: true, sortOrder: 2 },
+        { key: 'jain', label: 'Jain', enabled: true, isChauviharEarlyMeal: true, sortOrder: 3 },
+        { key: 'kids_meal', label: 'Kids Meal', enabled: true, sortOrder: 4 },
+      ];
+      baseRsvp.beverageConfig = { ...(baseRsvp.beverageConfig || { label: 'Bar & Beverages', options: [] }), enabled: true };
+    }
+
     const wedding = await getWeddingModelDef().create({
       agencyId,
       title: String(title || `${partner1} & ${partner2} Wedding`).trim(),
@@ -584,6 +618,10 @@ router.post('/weddings', requireWeddingSuperAdmin, async (req: Request, res: Res
         : undefined,
       weddingMode: cleanMode,
       community: cleanCommunity,
+      ...(customCommunityLabel ? { customCommunityLabel: String(customCommunityLabel).trim().slice(0, 80) } : {}),
+      dietaryPreset: cleanDietaryPreset,
+      venueCountry: cleanCountry,
+      ...(venueTimezone ? { venueTimezone: String(venueTimezone).trim().slice(0, 64) } : {}),
       venueName: venueName ? String(venueName).trim().slice(0, 160) : undefined,
       venueMapUrl: venueMapUrl && /^https?:\/\//i.test(String(venueMapUrl).trim()) ? String(venueMapUrl).trim() : undefined,
       subdomainSlug: cleanSlug,
@@ -610,7 +648,7 @@ router.post('/weddings', requireWeddingSuperAdmin, async (req: Request, res: Res
       defaultLocale,
       enabledLocales,
       tonePackKey,
-      rsvpConfig: buildDefaultRsvpConfig(tonePackKey),
+      rsvpConfig: baseRsvp,
       toneCopy: {
         default: tonePack?.phrases || {
           blessingHeader: '',
@@ -676,35 +714,51 @@ router.post('/weddings', requireWeddingSuperAdmin, async (req: Request, res: Res
         ? await WeddingUser.findOne({ agencyId, role: 'planner', phoneE164: cleanLeadPartnerPhone })
         : null;
       if (!partnerUser && cleanLeadPartnerPhone) {
-        partnerUser = await WeddingUser.create({
+        const agencyDoc = await getAgencyModel().findById(agencyId).lean();
+        const maxAdminSeats = getAgencyMaxAdminSeats(agencyDoc?.entitlements);
+        const activeAdmins = await WeddingUser.countDocuments({
           agencyId,
           role: 'planner',
           agencyRole: 'admin',
-          name: cleanLeadPartnerName || 'Lead Partner',
-          phoneE164: cleanLeadPartnerPhone,
-          allowedWeddingIds: [wedding._id],
-          weddingPermissions: [
-            {
-              weddingId: wedding._id as Types.ObjectId,
-              access: 'edit',
-              grantedAt: new Date(),
-              grantedByUserId: new Types.ObjectId(req.weddingUser!.userId),
-            },
-          ],
-          invitedByUserId: new Types.ObjectId(req.weddingUser!.userId),
-          isActive: true,
+          isActive: { $ne: false },
         });
+        if (activeAdmins < maxAdminSeats) {
+          partnerUser = await WeddingUser.create({
+            agencyId,
+            role: 'planner',
+            agencyRole: 'admin',
+            name: cleanLeadPartnerName || 'Lead Partner',
+            phoneE164: cleanLeadPartnerPhone,
+            allowedWeddingIds: [wedding._id],
+            weddingPermissions: [
+              {
+                weddingId: wedding._id as Types.ObjectId,
+                access: 'edit',
+                weddingRole: 'lead_planner',
+                grantedAt: new Date(),
+                grantedByUserId: new Types.ObjectId(req.weddingUser!.userId),
+              },
+            ],
+            invitedByUserId: new Types.ObjectId(req.weddingUser!.userId),
+            isActive: true,
+          });
+        }
       } else if (partnerUser) {
         const currentPerms = partnerUser.weddingPermissions || [];
-        if (!currentPerms.some((p) => String(p.weddingId) === String(wedding._id))) {
+        const existingIdx = currentPerms.findIndex((p) => String(p.weddingId) === String(wedding._id));
+        if (existingIdx >= 0) {
+          currentPerms[existingIdx].access = 'edit';
+          currentPerms[existingIdx].weddingRole = 'lead_planner';
+        } else {
           currentPerms.push({
             weddingId: wedding._id as Types.ObjectId,
             access: 'edit',
+            weddingRole: 'lead_planner',
             grantedAt: new Date(),
             grantedByUserId: new Types.ObjectId(req.weddingUser!.userId),
           });
-          partnerUser.weddingPermissions = currentPerms;
         }
+        partnerUser.weddingPermissions = currentPerms;
         if (!partnerUser.allowedWeddingIds.some((id) => String(id) === String(wedding._id))) {
           partnerUser.allowedWeddingIds.push(wedding._id as Types.ObjectId);
         }
@@ -753,6 +807,11 @@ router.patch('/weddings/:weddingId', async (req: Request, res: Response) => {
       venueSetting,
       weddingMode,
       community,
+      customCommunityLabel,
+      dietaryPreset,
+      venueCountry,
+      venueTimezone,
+      setupChecklistDismissed,
       sacredCrest,
       status,
       leadPartnerName,
@@ -864,6 +923,21 @@ router.patch('/weddings/:weddingId', async (req: Request, res: Response) => {
     if (venueCity !== undefined && String(venueCity).trim()) {
       wedding.venueCity = String(venueCity).trim();
     }
+    if (venueCountry !== undefined && String(venueCountry).trim()) {
+      wedding.venueCountry = String(venueCountry).trim().toUpperCase().slice(0, 4);
+    }
+    if (venueTimezone !== undefined && String(venueTimezone).trim()) {
+      wedding.venueTimezone = String(venueTimezone).trim().slice(0, 64);
+    }
+    if (customCommunityLabel !== undefined) {
+      wedding.customCommunityLabel = String(customCommunityLabel || '').trim().slice(0, 80) || undefined;
+    }
+    if (dietaryPreset && ['pure_veg', 'jain', 'non_veg_bar', 'custom'].includes(dietaryPreset)) {
+      wedding.dietaryPreset = dietaryPreset;
+    }
+    if (setupChecklistDismissed !== undefined) {
+      wedding.setupChecklistDismissed = Boolean(setupChecklistDismissed);
+    }
     if (
       venueSetting &&
       ['palace_fort', 'beach_resort', 'hills_garden', 'temple_heritage', 'city_banquet'].includes(
@@ -887,12 +961,27 @@ router.patch('/weddings/:weddingId', async (req: Request, res: Response) => {
       wedding.leadPartnerPhoneE164 = normalized;
       if (normalized) {
         const WeddingUser = getWeddingUserModel();
+        const prevLeadId = wedding.leadPartnerUserId ? String(wedding.leadPartnerUserId) : null;
         let partnerUser = await WeddingUser.findOne({
           agencyId: wedding.agencyId,
           role: 'planner',
           phoneE164: normalized,
         });
         if (!partnerUser) {
+          const agencyDoc = await getAgencyModel().findById(wedding.agencyId).lean();
+          const maxAdminSeats = getAgencyMaxAdminSeats(agencyDoc?.entitlements);
+          const activeAdmins = await WeddingUser.countDocuments({
+            agencyId: wedding.agencyId,
+            role: 'planner',
+            agencyRole: 'admin',
+            isActive: { $ne: false },
+          });
+          if (activeAdmins >= maxAdminSeats) {
+            return res.status(403).json({
+              error: `Agency planner seat limit reached (${activeAdmins}/${maxAdminSeats}). Assign an existing team member or upgrade your plan.`,
+              code: 'ADMIN_SEAT_LIMIT_REACHED',
+            });
+          }
           partnerUser = await WeddingUser.create({
             agencyId: wedding.agencyId,
             role: 'planner',
@@ -904,6 +993,7 @@ router.patch('/weddings/:weddingId', async (req: Request, res: Response) => {
               {
                 weddingId: wedding._id as Types.ObjectId,
                 access: 'edit',
+                weddingRole: 'lead_planner',
                 grantedAt: new Date(),
                 grantedByUserId: new Types.ObjectId(req.weddingUser!.userId),
               },
@@ -913,22 +1003,34 @@ router.patch('/weddings/:weddingId', async (req: Request, res: Response) => {
           });
         } else {
           const curPerms = partnerUser.weddingPermissions || [];
-          let dirty = false;
-          if (!curPerms.some((p) => String(p.weddingId) === String(wedding._id))) {
+          const existingIdx = curPerms.findIndex((p) => String(p.weddingId) === String(wedding._id));
+          if (existingIdx >= 0) {
+            curPerms[existingIdx].access = 'edit';
+            curPerms[existingIdx].weddingRole = 'lead_planner';
+          } else {
             curPerms.push({
               weddingId: wedding._id as Types.ObjectId,
               access: 'edit',
+              weddingRole: 'lead_planner',
               grantedAt: new Date(),
               grantedByUserId: new Types.ObjectId(req.weddingUser!.userId),
             });
-            partnerUser.weddingPermissions = curPerms;
-            dirty = true;
           }
+          partnerUser.weddingPermissions = curPerms;
           if (!partnerUser.allowedWeddingIds.some((id) => String(id) === String(wedding._id))) {
             partnerUser.allowedWeddingIds.push(wedding._id as Types.ObjectId);
-            dirty = true;
           }
-          if (dirty) await partnerUser.save();
+          await partnerUser.save();
+        }
+        if (prevLeadId && prevLeadId !== String(partnerUser._id)) {
+          const prevLead = await WeddingUser.findOne({ _id: prevLeadId, agencyId: wedding.agencyId, role: 'planner' });
+          if (prevLead && Array.isArray(prevLead.weddingPermissions)) {
+            const pIdx = prevLead.weddingPermissions.findIndex((p) => String(p.weddingId) === String(wedding._id));
+            if (pIdx >= 0 && prevLead.weddingPermissions[pIdx].weddingRole === 'lead_planner') {
+              prevLead.weddingPermissions[pIdx].weddingRole = 'co_planner';
+              await prevLead.save();
+            }
+          }
         }
         wedding.leadPartnerUserId = partnerUser._id as Types.ObjectId;
         await syncWeddingUserToCoreMembership(partnerUser).catch(() => null);
@@ -1266,7 +1368,7 @@ router.get('/weddings/:weddingId/hosts', async (req: Request, res: Response) => 
         allowedWeddingIds: wedding._id,
         isActive: { $ne: false },
       })
-      .select('_id name phoneE164 email isActive lastLoginAt createdAt')
+      .select('_id name phoneE164 email hostSide isActive lastLoginAt createdAt')
       .sort({ createdAt: 1 })
       .lean();
     return res.json({
@@ -1275,6 +1377,7 @@ router.get('/weddings/:weddingId/hosts', async (req: Request, res: Response) => 
         name: h.name,
         phoneE164: h.phoneE164 || '',
         email: h.email || '',
+        hostSide: (h as any).hostSide || 'both',
         isActive: h.isActive !== false,
         lastLoginAt: h.lastLoginAt || null,
         createdAt: h.createdAt,
@@ -1299,8 +1402,151 @@ router.post('/weddings/:weddingId/hosts/invite', async (req: Request, res: Respo
       name: String(req.body.name || 'Family Host'),
       phone: req.body.phone,
       email: req.body.email,
+      hostSide:
+        req.body.hostSide === 'bride' || req.body.hostSide === 'groom'
+          ? req.body.hostSide
+          : 'both',
     });
     return res.status(201).json({ host });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+/**
+ * On-the-Fly Acting Lead Delegation (`POST /weddings/:weddingId/delegate-lead`):
+ * Callable by Agency Super Admin or the current Lead Planner for this wedding.
+ * Grants `weddingRole: 'lead_planner'` + `access: 'edit'` to `targetUserId`, keeps the previous Lead
+ * as `co_planner` (`access: 'edit'`), logs `ACTING_LEAD_DELEGATED` to ActivityLog, and broadcasts SSE.
+ */
+router.post('/weddings/:weddingId/delegate-lead', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    const actor = req.weddingUser!;
+    const isSuperAdmin = (actor.agencyRole || 'super_admin') === 'super_admin';
+    const actorPerm = (actor.weddingPermissions || []).find(
+      (p) => String(p.weddingId) === String(wedding._id)
+    );
+    const isCurrentLead =
+      isSuperAdmin ||
+      (wedding.leadPartnerUserId && String(wedding.leadPartnerUserId) === String(actor.userId)) ||
+      actorPerm?.weddingRole === 'lead_planner';
+
+    if (!isCurrentLead) {
+      return res.status(403).json({
+        error: 'Only the Agency Owner or active Lead Planner can delegate Acting Lead control.',
+        code: 'LEAD_DELEGATION_FORBIDDEN',
+      });
+    }
+
+    const targetUserId = String(req.body?.targetUserId || '').trim();
+    if (!Types.ObjectId.isValid(targetUserId)) {
+      return res.status(400).json({ error: 'Valid targetUserId is required.' });
+    }
+
+    const WeddingUser = getWeddingUserModel();
+    const targetUser = await WeddingUser.findOne({
+      _id: targetUserId,
+      agencyId: wedding.agencyId,
+      role: 'planner',
+      isActive: { $ne: false },
+    });
+    if (!targetUser) {
+      return res.status(404).json({ error: 'Active agency planner not found.' });
+    }
+
+    const prevLeadId = wedding.leadPartnerUserId ? String(wedding.leadPartnerUserId) : null;
+    if (prevLeadId && prevLeadId !== String(targetUser._id)) {
+      const prevLead = await WeddingUser.findOne({
+        _id: prevLeadId,
+        agencyId: wedding.agencyId,
+        role: 'planner',
+      });
+      if (prevLead) {
+        const prevPerms = prevLead.weddingPermissions || [];
+        const pIdx = prevPerms.findIndex((p) => String(p.weddingId) === String(wedding._id));
+        if (pIdx >= 0) {
+          prevPerms[pIdx].weddingRole = 'co_planner';
+          prevPerms[pIdx].access = 'edit';
+        } else if (prevLead.agencyRole === 'admin') {
+          prevPerms.push({
+            weddingId: wedding._id as Types.ObjectId,
+            access: 'edit',
+            weddingRole: 'co_planner',
+            grantedAt: new Date(),
+            grantedByUserId: new Types.ObjectId(actor.userId),
+          });
+        }
+        prevLead.weddingPermissions = prevPerms;
+        await prevLead.save();
+      }
+    }
+
+    const targetPerms = targetUser.weddingPermissions || [];
+    const tIdx = targetPerms.findIndex((p) => String(p.weddingId) === String(wedding._id));
+    if (tIdx >= 0) {
+      targetPerms[tIdx].access = 'edit';
+      targetPerms[tIdx].weddingRole = 'lead_planner';
+      targetPerms[tIdx].grantedAt = new Date();
+      targetPerms[tIdx].grantedByUserId = new Types.ObjectId(actor.userId);
+    } else if (targetUser.agencyRole === 'admin') {
+      targetPerms.push({
+        weddingId: wedding._id as Types.ObjectId,
+        access: 'edit',
+        weddingRole: 'lead_planner',
+        grantedAt: new Date(),
+        grantedByUserId: new Types.ObjectId(actor.userId),
+      });
+    }
+    targetUser.weddingPermissions = targetPerms;
+    if (!targetUser.allowedWeddingIds.some((id) => String(id) === String(wedding._id))) {
+      targetUser.allowedWeddingIds.push(wedding._id as Types.ObjectId);
+    }
+    await targetUser.save();
+
+    wedding.leadPartnerUserId = targetUser._id as Types.ObjectId;
+    wedding.leadPartnerName = targetUser.name;
+    wedding.leadPartnerPhoneE164 = targetUser.phoneE164 || undefined;
+    await wedding.save();
+
+    await getActivityLogModel().create({
+      agencyId: wedding.agencyId,
+      weddingId: wedding._id,
+      actorRole: 'planner',
+      actorId: String(actor.userId),
+      actorName: actor.name || 'Planner',
+      action: 'ACTING_LEAD_DELEGATED',
+      summary: `${actor.name || 'Planner'} delegated Acting Lead control to ${targetUser.name}.`,
+      entityType: 'wedding',
+      entityId: String(wedding._id),
+      hostVisible: false,
+      metadata: {
+        previousLeadUserId: prevLeadId,
+        newLeadUserId: String(targetUser._id),
+      },
+    });
+
+    await emitWeddingDomainEvent({
+      agencyId: String(wedding.agencyId),
+      weddingId: String(wedding._id),
+      eventName: 'wedding.lead_delegated',
+      audience: 'planner',
+      data: {
+        leadPartnerUserId: String(targetUser._id),
+        leadPartnerName: targetUser.name,
+      },
+    });
+
+    return res.json({
+      ok: true,
+      wedding: {
+        _id: String(wedding._id),
+        leadPartnerUserId: String(targetUser._id),
+        leadPartnerName: targetUser.name,
+        leadPartnerPhoneE164: targetUser.phoneE164 || '',
+      },
+      actingLead: normalizeWeddingUserPayload(targetUser as any),
+    });
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message });
   }

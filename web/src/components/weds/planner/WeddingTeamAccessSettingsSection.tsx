@@ -25,7 +25,11 @@ interface TeamAdminUser {
   email?: string;
   isActive: boolean;
   lastLoginAt?: string | null;
-  weddingPermissions: Array<{ weddingId: string; access: 'view' | 'edit' }>;
+  weddingPermissions: Array<{
+    weddingId: string;
+    access: 'view' | 'edit';
+    weddingRole?: 'lead_planner' | 'co_planner' | 'coordinator';
+  }>;
 }
 
 interface TeamWeddingOption {
@@ -121,33 +125,6 @@ export function WeddingTeamAccessSettingsSection() {
       notify(decision === 'approved' ? 'Edit access granted live' : 'Request declined', 'success');
     } catch (err: any) {
       notify(err?.message || 'Failed to resolve request', 'error');
-    } finally {
-      setBusyId(null);
-    }
-  };
-
-  const handleUpdateAdminAccess = async (
-    admin: TeamAdminUser,
-    weddingId: string,
-    nextAccess: 'none' | 'view' | 'edit'
-  ) => {
-    setBusyId(`${admin.userId}:${weddingId}`);
-    try {
-      const nextPerms = (admin.weddingPermissions || []).filter(
-        (p) => String(p.weddingId) !== String(weddingId)
-      );
-      if (nextAccess !== 'none') {
-        nextPerms.push({ weddingId, access: nextAccess });
-      }
-      await weddingApiFetch(`/planner/team/admins/${admin.userId}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ weddingPermissions: nextPerms }),
-      });
-      await loadTeam();
-      broadcastSessionRefresh();
-      notify(`Updated ${admin.name}'s access`, 'success');
-    } catch (err: any) {
-      notify(err?.message || 'Unable to update access', 'error');
     } finally {
       setBusyId(null);
     }
@@ -500,7 +477,7 @@ export function WeddingTeamAccessSettingsSection() {
           admins.map((admin) => (
             <div
               key={admin.userId}
-              className="rounded-2xl border border-slate-200/85 dark:border-white/[0.08] bg-white/85 dark:bg-white/[0.04] p-3.5 space-y-3"
+              className="rounded-2xl border border-slate-200/85 dark:border-white/12 bg-white/90 dark:bg-[#14171f] p-3.5 space-y-2.5"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5 min-w-0">
@@ -550,47 +527,16 @@ export function WeddingTeamAccessSettingsSection() {
                 )}
               </div>
 
-              {weddings.length > 0 && (
-                <div className="space-y-1.5 pt-1 border-t border-slate-200/70 dark:border-white/[0.06]">
-                  {weddings.map((w) => {
-                    const match = (admin.weddingPermissions || []).find(
-                      (p) => String(p.weddingId) === String(w._id)
-                    );
-                    const accessVal: 'none' | 'view' | 'edit' = match ? match.access : 'none';
-                    return (
-                      <div
-                        key={w._id}
-                        className="flex flex-wrap items-center justify-between gap-2 py-1"
-                      >
-                        <span className="text-xs text-slate-700 dark:text-zinc-300">{w.title}</span>
-                        {isSuperAdmin ? (
-                          <SalonSegmentedControl
-                            ariaLabel={`${admin.name} access for ${w.title}`}
-                            layoutId={`adm-${admin.userId}-${w._id}`}
-                            value={accessVal}
-                            onChange={(val) =>
-                              handleUpdateAdminAccess(
-                                admin,
-                                w._id,
-                                val as 'none' | 'view' | 'edit'
-                              )
-                            }
-                            options={[
-                              { value: 'none', label: 'None' },
-                              { value: 'view', label: 'View' },
-                              { value: 'edit', label: 'Edit' },
-                            ]}
-                          />
-                        ) : (
-                          <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-zinc-300 capitalize">
-                            {accessVal}
-                          </span>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
+              <div className="pt-2 border-t border-slate-200/70 dark:border-white/[0.08] flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                <span className="font-semibold text-slate-700 dark:text-zinc-200 tabular-nums">
+                  Assigned to {(admin.weddingPermissions || []).length}{' '}
+                  {(admin.weddingPermissions || []).length === 1 ? 'wedding' : 'weddings'}
+                </span>
+                <span className="text-slate-500 dark:text-zinc-400">
+                  Manage per-wedding roles &amp; Acting Lead delegation in each wedding&apos;s{' '}
+                  <strong className="text-slate-700 dark:text-zinc-200">Setup → Team &amp; Hosts</strong>
+                </span>
+              </div>
             </div>
           ))
         )}
