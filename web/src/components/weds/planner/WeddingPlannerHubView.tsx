@@ -1067,11 +1067,21 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                     exit={{ opacity: 0, y: -6, filter: 'blur(4px)' }}
                     transition={{ duration: 0.36, ease: [0.22, 1, 0.36, 1] }}
                   >
-                    <h1
-                      className={`${weddingDisplayFont.className} text-[22px] sm:text-[26px] font-semibold text-slate-900 dark:text-white leading-[1.2]`}
-                    >
-                      {greetingText}
-                    </h1>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h1
+                        className={`${weddingDisplayFont.className} text-[22px] sm:text-[26px] font-semibold text-slate-900 dark:text-white leading-[1.2]`}
+                      >
+                        {greetingText}
+                      </h1>
+                      {activeWedding?.isDemo && (
+                        <span
+                          data-tahoe-tooltip="Viewing isolated Udaipur demo sandbox — real client weddings are unaffected"
+                          className="px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-400/40 text-amber-800 dark:text-amber-200 text-[10.5px] font-semibold tracking-wide shrink-0"
+                        >
+                          Demo Mode
+                        </span>
+                      )}
+                    </div>
                     <motion.p
                       initial={{ opacity: 0, y: 4 }}
                       animate={{ opacity: 1, y: 0 }}
@@ -1091,9 +1101,19 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
               </div>
             ) : (
               <div className="min-w-0">
-                <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white leading-tight whitespace-normal break-words">
-                  {moduleMeta.title}
-                </h1>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white leading-tight whitespace-normal break-words">
+                    {moduleMeta.title}
+                  </h1>
+                  {activeWedding?.isDemo && (
+                    <span
+                      data-tahoe-tooltip="Viewing isolated Udaipur demo sandbox — real client weddings are unaffected"
+                      className="px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-400/40 text-amber-800 dark:text-amber-200 text-[10.5px] font-semibold tracking-wide shrink-0"
+                    >
+                      Demo Mode
+                    </span>
+                  )}
+                </div>
                 <p className="text-xs sm:text-[13px] font-medium text-slate-500 dark:text-zinc-400 mt-0.5 whitespace-normal break-words">
                   {moduleMeta.subtitle}
                 </p>
@@ -1140,9 +1160,9 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
               />
             )}
 
-            {/* Persistent Share Links Button + Quick Guest & Host Previews */}
+            {/* Persistent Share Links Button + Dashboard / All Weddings-Only Preview & Real Wedding Actions */}
             {activeWedding?.subdomainSlug && (
-              <div className="inline-flex items-center gap-1.5">
+              <div className="inline-flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
                   onClick={() => setShareLinksOpen(true)}
@@ -1152,24 +1172,47 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                   <Link2 className="w-3.5 h-3.5" />
                   <span className="hidden sm:inline">Share Links</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => void openWeddingPreviewTab(activeWedding, host, 'guest')}
-                  data-tahoe-tooltip="Preview as Guest"
-                  className="hidden @[760px]:inline-flex h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 items-center gap-1.5 transition cursor-pointer"
-                >
-                  <span>Preview as Guest</span>
-                  <ExternalLink className="w-3 h-3 opacity-70" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void openWeddingPreviewTab(activeWedding, host, 'host')}
-                  data-tahoe-tooltip="Preview as Host"
-                  className="hidden @[760px]:inline-flex h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 items-center gap-1.5 transition cursor-pointer"
-                >
-                  <span>Preview as Host</span>
-                  <ExternalLink className="w-3 h-3 opacity-70" />
-                </button>
+                {(currentSubTab === 'dashboard' || currentSubTab === 'weddings') && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => void openWeddingPreviewTab(activeWedding, host, 'guest')}
+                      data-tahoe-tooltip="Preview as Guest"
+                      className="h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5 transition cursor-pointer shrink-0"
+                    >
+                      <span>Preview Guest</span>
+                      <ExternalLink className="w-3 h-3 opacity-70" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void openWeddingPreviewTab(activeWedding, host, 'host')}
+                      data-tahoe-tooltip="Preview as Host"
+                      className="h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5 transition cursor-pointer shrink-0"
+                    >
+                      <span>Preview Host</span>
+                      <ExternalLink className="w-3 h-3 opacity-70" />
+                    </button>
+                    {activeWedding.isDemo && (
+                      weddings.length > 0 ? (
+                        <button
+                          type="button"
+                          onClick={() => selectWeddingContext(String(weddings[0]._id))}
+                          className="h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-teal-700 dark:text-teal-300 inline-flex items-center gap-1.5 transition cursor-pointer shrink-0"
+                        >
+                          Exit Demo
+                        </button>
+                      ) : currentSubTab === 'dashboard' ? (
+                        <button
+                          type="button"
+                          onClick={() => navigateSubTab('weddings')}
+                          className="h-8 px-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer shrink-0"
+                        >
+                          Create Real Wedding
+                        </button>
+                      ) : null
+                    )}
+                  </>
+                )}
               </div>
             )}
 
@@ -1274,55 +1317,6 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                 : undefined
             }
           >
-            {/* Persistent DEMO MODE Indicator whenever Udaipur Sandbox is active */}
-            {activeWedding?.isDemo && (
-              <div className="shrink-0 mb-2.5 rounded-2xl border border-amber-300/80 dark:border-amber-500/35 bg-amber-50/95 dark:bg-[#1e1a12] px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 shadow-2xs">
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className="px-2 py-0.5 rounded-md bg-amber-500/20 text-amber-900 dark:text-amber-200 text-[10.5px] font-bold tracking-wide uppercase shrink-0">
-                    DEMO MODE
-                  </span>
-                  <span className="text-xs font-medium text-amber-950 dark:text-amber-100 whitespace-normal break-words">
-                    Viewing isolated Udaipur pre-sale sandbox ({activeWedding.title}) — real client weddings are unaffected.
-                  </span>
-                </div>
-                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => void openWeddingPreviewTab(activeWedding, host, 'guest')}
-                    className="h-7 px-2.5 rounded-lg bg-white/95 dark:bg-[#2a2419] border border-amber-300/70 dark:border-amber-500/30 text-[11px] font-semibold text-amber-950 dark:text-amber-100 inline-flex items-center gap-1 cursor-pointer"
-                  >
-                    <span>Preview Guest</span>
-                    <ExternalLink className="w-3 h-3 opacity-70" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void openWeddingPreviewTab(activeWedding, host, 'host')}
-                    className="h-7 px-2.5 rounded-lg bg-white/95 dark:bg-[#2a2419] border border-amber-300/70 dark:border-amber-500/30 text-[11px] font-semibold text-amber-950 dark:text-amber-100 inline-flex items-center gap-1 cursor-pointer"
-                  >
-                    <span>Preview Host</span>
-                    <ExternalLink className="w-3 h-3 opacity-70" />
-                  </button>
-                  {weddings.length > 0 ? (
-                    <button
-                      type="button"
-                      onClick={() => selectWeddingContext(String(weddings[0]._id))}
-                      className="h-7 px-2.5 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-[11px] font-semibold cursor-pointer"
-                    >
-                      Exit to Real Wedding
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => navigateSubTab('weddings')}
-                      className="h-7 px-2.5 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-[11px] font-semibold cursor-pointer"
-                    >
-                      Create Real Wedding
-                    </button>
-                  )}
-                </div>
-              </div>
-            )}
-
             {/* Standalone Mode Desktop Navigation Bar (mobile uses left-side Operations Menu drawer) */}
             {standaloneMode && (
               <div className="hidden md:block shrink-0 pb-3 overflow-x-auto scrollbar-none">
