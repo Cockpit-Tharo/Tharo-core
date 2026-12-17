@@ -111,7 +111,7 @@ export function GuestBottomSheet({
 
         {/* Unsaved edits confirmation strip */}
         {confirmDiscard && (
-          <div className="px-4 sm:px-5 py-3 bg-amber-50 border-b border-amber-200 flex flex-wrap items-center justify-between gap-3 shrink-0 text-amber-950">
+          <div className="px-4 sm:px-5 py-3 bg-[color:var(--wed-badge-warn-bg)] border-b border-[color:var(--wed-accent)]/30 flex flex-wrap items-center justify-between gap-3 shrink-0 text-[color:var(--wed-badge-warn-ink)]">
             <p className="text-sm font-medium leading-snug">
               You have unsaved changes. Discard them?
             </p>
@@ -119,7 +119,7 @@ export function GuestBottomSheet({
               <button
                 type="button"
                 onClick={() => setConfirmDiscard(false)}
-                className="min-h-[44px] px-4 rounded-full border border-amber-300 bg-white text-sm font-semibold text-amber-950 cursor-pointer"
+                className="min-h-[44px] px-4 rounded-full border border-[color:var(--wed-accent)]/35 bg-[color:var(--wed-bg)] text-sm font-semibold text-[color:var(--wed-ink)] cursor-pointer"
               >
                 Keep Editing
               </button>
@@ -129,7 +129,7 @@ export function GuestBottomSheet({
                   setConfirmDiscard(false);
                   onClose();
                 }}
-                className="min-h-[44px] px-4 rounded-full bg-rose-700 text-white text-sm font-semibold cursor-pointer"
+                className="min-h-[44px] px-4 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-sm font-semibold cursor-pointer"
               >
                 Discard
               </button>

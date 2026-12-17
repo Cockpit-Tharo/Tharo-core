@@ -88,9 +88,9 @@ export function GuestMyInfoSheet({
     return dietaryOpts.length > 0 ? dietaryOpts : DEFAULT_MEAL_TAGS;
   }, [wedding?.rsvpConfig?.mealTags, wedding?.rsvpConfig?.dietaryOptions]);
 
-  // Member RSVP (`attending | maybe | declined`) + Meal + Sangeet Dance draft
+  // Member RSVP (`attending | maybe | declined`) + Per-Ceremony Selection + Meal + Sangeet Dance draft
   const [memberDraft, setMemberDraft] = useState<
-    Record<string, { status: 'attending' | 'maybe' | 'declined'; mealTag: string }>
+    Record<string, { status: 'attending' | 'maybe' | 'declined'; mealTag: string; ceremonyIds: string[] }>
   >({});
   const [danceOptIn, setDanceOptIn] = useState(false);
   const [savingRsvp, setSavingRsvp] = useState(false);
@@ -129,7 +129,13 @@ export function GuestMyInfoSheet({
     if (!open) return;
     setNotice(null);
     setErrorMsg(null);
-    const nextDraft: Record<string, { status: 'attending' | 'maybe' | 'declined'; mealTag: string }> = {};
+    const allRsvpCerIds = visibleCeremonies
+      .filter((c) => !c.rsvpOverrides?.skipRsvp)
+      .map((c) => String(c._id));
+    const nextDraft: Record<
+      string,
+      { status: 'attending' | 'maybe' | 'declined'; mealTag: string; ceremonyIds: string[] }
+    > = {};
     for (const m of members) {
       const mId = String(m._id);
       const rsvps = Array.isArray(m.ceremonyRsvps) ? m.ceremonyRsvps : [];
@@ -143,11 +149,21 @@ export function GuestMyInfoSheet({
           : hasMaybe
             ? 'maybe'
             : 'attending';
+      const attendingOrMaybeIds = rsvps
+        .filter((r: any) => r.status === 'attending' || r.status === 'maybe')
+        .map((r: any) => String(r.ceremonyId))
+        .filter((id: string) => allRsvpCerIds.includes(id));
+      const ceremonyIds =
+        status === 'declined'
+          ? []
+          : attendingOrMaybeIds.length > 0
+            ? attendingOrMaybeIds
+            : allRsvpCerIds;
       const firstTag =
         Array.isArray(m.dietaryTags) && m.dietaryTags.length > 0
           ? String(m.dietaryTags[0])
           : mealTagOptions[0] || 'Veg';
-      nextDraft[mId] = { status, mealTag: firstTag };
+      nextDraft[mId] = { status, mealTag: firstTag, ceremonyIds };
     }
     setMemberDraft(nextDraft);
     setDanceOptIn(Boolean(household?.sangeetPerformanceOptIn));
@@ -201,11 +217,16 @@ export function GuestMyInfoSheet({
           sangeetPerformanceOptIn: allowDanceOptIn ? danceOptIn : undefined,
           memberUpdates: members.map((m) => {
             const mId = String(m._id);
-            const draft = memberDraft[mId] || { status: 'attending', mealTag: mealTagOptions[0] || 'Veg' };
+            const draft = memberDraft[mId] || {
+              status: 'attending',
+              mealTag: mealTagOptions[0] || 'Veg',
+              ceremonyIds: rsvpCeremonyIds,
+            };
+            const chosenCerIds = draft.ceremonyIds.length > 0 ? draft.ceremonyIds : rsvpCeremonyIds;
             return {
               memberId: mId,
-              attendingCeremonyIds: draft.status === 'attending' ? rsvpCeremonyIds : [],
-              maybeCeremonyIds: draft.status === 'maybe' ? rsvpCeremonyIds : [],
+              attendingCeremonyIds: draft.status === 'attending' ? chosenCerIds : [],
+              maybeCeremonyIds: draft.status === 'maybe' ? chosenCerIds : [],
               dietaryTags: draft.mealTag ? [draft.mealTag] : [],
             };
           }),
@@ -464,7 +485,12 @@ export function GuestMyInfoSheet({
           <div className="space-y-3">
             {members.map((m) => {
               const mId = String(m._id);
-              const draft = memberDraft[mId] || { status: 'attending' as const, mealTag: mealTagOptions[0] || 'Veg' };
+              const rsvpEligibleCers = visibleCeremonies.filter((c) => !c.rsvpOverrides?.skipRsvp);
+              const draft = memberDraft[mId] || {
+                status: 'attending' as const,
+                mealTag: mealTagOptions[0] || 'Veg',
+                ceremonyIds: rsvpEligibleCers.map((c) => String(c._id)),
+              };
               const hasId = Boolean(m.hasIdDoc);
               return (
                 <div
@@ -541,6 +567,47 @@ export function GuestMyInfoSheet({
                       </button>
                     </div>
                   </div>
+
+                  {/* Per-Ceremony Selection Pills (when 2+ ceremonies) */}
+                  {draft.status !== 'declined' && rsvpEligibleCers.length > 1 && (
+                    <div className="space-y-1.5">
+                      <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[color:var(--wed-muted-ink)]">
+                        Events Attending
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {rsvpEligibleCers.map((cer) => {
+                          const cid = String(cer._id);
+                          const selected = draft.ceremonyIds.includes(cid);
+                          return (
+                            <button
+                              key={cid}
+                              type="button"
+                              disabled={isReadOnlyPreview}
+                              onClick={() =>
+                                setMemberDraft((prev) => {
+                                  const curr = prev[mId] || draft;
+                                  const nextIds = curr.ceremonyIds.includes(cid)
+                                    ? curr.ceremonyIds.filter((id) => id !== cid)
+                                    : [...curr.ceremonyIds, cid];
+                                  return {
+                                    ...prev,
+                                    [mId]: { ...curr, ceremonyIds: nextIds },
+                                  };
+                                })
+                              }
+                              className={`min-h-[34px] px-3 rounded-full text-xs font-semibold border transition cursor-pointer disabled:opacity-60 ${
+                                selected
+                                  ? 'bg-[color:var(--wed-primary)]/15 text-[color:var(--wed-primary)] border-[color:var(--wed-primary)]/45'
+                                  : 'bg-[color:var(--wed-surface)] text-[color:var(--wed-muted-ink)] border-[color:var(--wed-accent)]/20 line-through opacity-70'
+                              }`}
+                            >
+                              {cer.title}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
 
                   {/* Meal Tag Pills */}
                   {draft.status !== 'declined' && (

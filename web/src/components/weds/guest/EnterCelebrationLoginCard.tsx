@@ -470,7 +470,7 @@ export function EnterCelebrationLoginCard({
 
           <label className="block space-y-1.5">
             <span className="text-xs font-semibold text-[color:var(--wed-muted-ink)]">
-              {identifierType === 'phone' ? `${t('label_phone')} (+91 / E.164)` : t('label_email')}
+              {identifierType === 'phone' ? t('label_phone') : t('label_email')}
             </span>
             <input
               type={identifierType === 'phone' ? 'tel' : 'email'}

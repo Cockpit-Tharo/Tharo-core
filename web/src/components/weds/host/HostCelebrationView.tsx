@@ -105,6 +105,9 @@ export function HostCelebrationView({
   const [dashboard, setDashboard] = useState<any | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [sseConnected, setSseConnected] = useState(false);
+  const [photosVisibleCount, setPhotosVisibleCount] = useState(18);
+  const [blessingsVisibleCount, setBlessingsVisibleCount] = useState(12);
 
   // Calm Tactile Sheets
   const [myPassOpen, setMyPassOpen] = useState(false);
@@ -130,7 +133,13 @@ export function HostCelebrationView({
       const data = await weddingApiFetch(`/host/weddings/${encodeURIComponent(wid)}/dashboard`);
       setDashboard(data);
       if (data?.wedding?.baseThemeTokens) {
-        setThemeTokens(data.wedding.baseThemeTokens, data.wedding.themePresetKey);
+        setThemeTokens(
+          {
+            ...data.wedding.baseThemeTokens,
+            ...(data.wedding.customPaletteOverrides || {}),
+          },
+          data.wedding.themePresetKey
+        );
       }
       setError(null);
     } catch (err: any) {
@@ -144,27 +153,58 @@ export function HostCelebrationView({
     loadHostDashboard();
   }, [loadHostDashboard]);
 
-  // Live SSE updates across Host, Guest & Planner changes (Preserved NEXT_PUBLIC_API_URL wiring)
+  // Live SSE updates across Host, Guest & Planner changes (Preserved NEXT_PUBLIC_API_URL wiring + backoff reconnect)
   useEffect(() => {
-    if (!weddingId || typeof EventSource === 'undefined') return;
+    if (!weddingId || typeof EventSource === 'undefined') {
+      setSseConnected(false);
+      return;
+    }
     const sseBase = (process.env.NEXT_PUBLIC_API_URL || '').trim().replace(/\/+$/, '');
-    const es = new EventSource(
-      `${sseBase}/api/wedding/host/weddings/${encodeURIComponent(weddingId)}/events/stream`,
-      { withCredentials: true }
-    );
+    const streamUrl = `${sseBase}/api/wedding/host/weddings/${encodeURIComponent(weddingId)}/events/stream`;
+    let closed = false;
+    let es: EventSource | null = null;
+    let retryTimer: number | null = null;
+    let retryDelayMs = 2000;
     const refresh = () => loadHostDashboard();
-    es.addEventListener('family_member_joined', refresh);
-    es.addEventListener('ceremony.status_changed', refresh);
-    es.addEventListener('wedding.theme_published', refresh);
-    es.addEventListener('wedding.theme_updated', refresh);
-    es.addEventListener('rsvp.updated', refresh);
-    es.addEventListener('room.published', refresh);
-    es.addEventListener('room.updated', refresh);
-    es.addEventListener('pickup.updated', refresh);
-    es.addEventListener('host.guest_request_reviewed', refresh);
-    es.addEventListener('guest.blessing_posted', refresh);
-    es.addEventListener('media.moderated', refresh);
-    return () => es.close();
+
+    const connect = () => {
+      if (closed) return;
+      es = new EventSource(streamUrl, { withCredentials: true });
+      es.onopen = () => {
+        retryDelayMs = 2000;
+        setSseConnected(true);
+      };
+      es.onerror = () => {
+        setSseConnected(false);
+        es?.close();
+        es = null;
+        if (!closed) {
+          retryTimer = window.setTimeout(() => {
+            retryDelayMs = Math.min(15000, retryDelayMs * 2);
+            connect();
+          }, retryDelayMs);
+        }
+      };
+      es.addEventListener('family_member_joined', refresh);
+      es.addEventListener('ceremony.status_changed', refresh);
+      es.addEventListener('wedding.theme_published', refresh);
+      es.addEventListener('wedding.theme_updated', refresh);
+      es.addEventListener('rsvp.updated', refresh);
+      es.addEventListener('room.published', refresh);
+      es.addEventListener('room.updated', refresh);
+      es.addEventListener('pickup.updated', refresh);
+      es.addEventListener('host.guest_request_reviewed', refresh);
+      es.addEventListener('guest.blessing_posted', refresh);
+      es.addEventListener('media.moderated', refresh);
+    };
+
+    connect();
+    return () => {
+      closed = true;
+      setSseConnected(false);
+      if (retryTimer !== null) window.clearTimeout(retryTimer);
+      es?.close();
+    };
   }, [weddingId, loadHostDashboard]);
 
   const handleConfirmTheme = async (themeKey?: string) => {
@@ -336,7 +376,7 @@ export function HostCelebrationView({
   const blessings: any[] = dashboard?.blessingsFeed || [];
   const pendingMediaCount = Number(
     dashboard?.pendingMediaCount ??
-      guestCamPhotos.filter((p) => p.moderationStatus === 'pending_review').length
+    guestCamPhotos.filter((p) => p.moderationStatus === 'pending_review').length
   );
 
   const confirmedHouseholds = useMemo(
@@ -616,11 +656,10 @@ export function HostCelebrationView({
               onClick={toggleLargeText}
               aria-pressed={largeText}
               aria-label={largeText ? 'Standard text size' : 'Larger easy-read text'}
-              className={`min-h-[38px] min-w-[38px] px-2 rounded-full border text-xs font-bold transition-colors cursor-pointer ${
-                largeText
-                  ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] border-transparent'
-                  : 'border-[color:var(--wed-accent)]/35 bg-[color:var(--wed-surface)] text-[color:var(--wed-ink)] hover:bg-[color:var(--wed-accent)]/12'
-              }`}
+              className={`min-h-[38px] min-w-[38px] px-2 rounded-full border text-xs font-bold transition-colors cursor-pointer ${largeText
+                ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] border-transparent'
+                : 'border-[color:var(--wed-accent)]/35 bg-[color:var(--wed-surface)] text-[color:var(--wed-ink)] hover:bg-[color:var(--wed-accent)]/12'
+                }`}
             >
               Aa
             </button>
@@ -868,7 +907,7 @@ export function HostCelebrationView({
                   <div className="flex items-center justify-between gap-2">
                     <h2 className="weds-editorial-heading text-lg font-semibold">Live Updates</h2>
                     <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[color:var(--wed-accent)]">
-                      Synced
+                      {sseConnected ? 'Live' : 'Reconnecting'}
                     </span>
                   </div>
 
@@ -990,11 +1029,10 @@ export function HostCelebrationView({
                       key={pill.key}
                       type="button"
                       onClick={() => setGuestPill(pill.key)}
-                      className={`min-h-[40px] px-4 rounded-full text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 border transition-colors cursor-pointer weds-tabular ${
-                        active
-                          ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] border-transparent'
-                          : 'bg-[color:var(--wed-surface)] text-[color:var(--wed-ink)] border-[color:var(--wed-accent)]/30'
-                      }`}
+                      className={`min-h-[40px] px-4 rounded-full text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 border transition-colors cursor-pointer weds-tabular ${active
+                        ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] border-transparent'
+                        : 'bg-[color:var(--wed-surface)] text-[color:var(--wed-ink)] border-[color:var(--wed-accent)]/30'
+                        }`}
                     >
                       {pill.label}
                     </button>
@@ -1463,11 +1501,10 @@ export function HostCelebrationView({
                           Dining Table QR Camera
                         </p>
                         <span
-                          className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                            wedding.tableQrEnabled === false
-                              ? 'bg-[color:var(--wed-badge-warn-bg)] text-[color:var(--wed-badge-warn-ink)]'
-                              : 'bg-[color:var(--wed-badge-ok-bg)] text-[color:var(--wed-badge-ok-ink)]'
-                          }`}
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${wedding.tableQrEnabled === false
+                            ? 'bg-[color:var(--wed-badge-warn-bg)] text-[color:var(--wed-badge-warn-ink)]'
+                            : 'bg-[color:var(--wed-badge-ok-bg)] text-[color:var(--wed-badge-ok-ink)]'
+                            }`}
                         >
                           {wedding.tableQrEnabled === false ? 'Paused' : 'Active'}
                         </span>
@@ -1528,8 +1565,9 @@ export function HostCelebrationView({
                       Guest candid photos &amp; reels will appear here live during the celebrations.
                     </div>
                   ) : (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-                      {guestCamPhotos.slice(0, 18).map((p: any) => {
+                    <div className="space-y-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                        {guestCamPhotos.slice(0, photosVisibleCount).map((p: any) => {
                         const isPendingPhoto = p.moderationStatus === 'pending_review';
                         const isVideo = Boolean(p.mimeType?.startsWith('video/'));
                         return (
@@ -1603,6 +1641,18 @@ export function HostCelebrationView({
                           </article>
                         );
                       })}
+                      </div>
+                      {guestCamPhotos.length > photosVisibleCount && (
+                        <div className="text-center pt-1">
+                          <button
+                            type="button"
+                            onClick={() => setPhotosVisibleCount((c) => c + 18)}
+                            className="min-h-[42px] px-5 rounded-full border border-[color:var(--wed-accent)]/35 bg-[color:var(--wed-surface)] text-xs font-semibold text-[color:var(--wed-ink)] cursor-pointer"
+                          >
+                            Show More Photos ({guestCamPhotos.length - photosVisibleCount} remaining)
+                          </button>
+                        </div>
+                      )}
                     </div>
                   )}
                 </section>
@@ -1621,8 +1671,9 @@ export function HostCelebrationView({
                       Warm wishes from guests will appear here as they arrive.
                     </div>
                   ) : (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      {blessings.slice(0, 10).map((b: any) => (
+                    <div className="space-y-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        {blessings.slice(0, blessingsVisibleCount).map((b: any) => (
                         <article
                           key={b.blessingId}
                           className="weds-ornamental-card rounded-[22px] p-4 space-y-2.5 flex flex-col"
@@ -1650,6 +1701,18 @@ export function HostCelebrationView({
                           </div>
                         </article>
                       ))}
+                      </div>
+                      {blessings.length > blessingsVisibleCount && (
+                        <div className="text-center pt-1">
+                          <button
+                            type="button"
+                            onClick={() => setBlessingsVisibleCount((c) => c + 12)}
+                            className="min-h-[42px] px-5 rounded-full border border-[color:var(--wed-accent)]/35 bg-[color:var(--wed-surface)] text-xs font-semibold text-[color:var(--wed-ink)] cursor-pointer"
+                          >
+                            Show More Blessings ({blessings.length - blessingsVisibleCount} remaining)
+                          </button>
+                        </div>
+                      )}
                     </div>
                   )}
                 </section>
@@ -1668,11 +1731,10 @@ export function HostCelebrationView({
           <button
             type="button"
             onClick={() => setActiveTab('home')}
-            className={`min-h-[48px] rounded-full flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-semibold cursor-pointer transition-colors ${
-              activeTab === 'home'
-                ? 'bg-[color:var(--wed-primary)]/14 text-[color:var(--wed-primary)]'
-                : 'text-[color:var(--wed-muted-ink)]'
-            }`}
+            className={`min-h-[48px] rounded-full flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-semibold cursor-pointer transition-colors ${activeTab === 'home'
+              ? 'bg-[color:var(--wed-primary)]/14 text-[color:var(--wed-primary)]'
+              : 'text-[color:var(--wed-muted-ink)]'
+              }`}
           >
             <Home className="w-[19px] h-[19px]" />
             <span>{isHindi ? 'होम' : 'Home'}</span>
@@ -1681,11 +1743,10 @@ export function HostCelebrationView({
           <button
             type="button"
             onClick={() => setActiveTab('guests')}
-            className={`min-h-[48px] rounded-full flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-semibold cursor-pointer transition-colors ${
-              activeTab === 'guests'
-                ? 'bg-[color:var(--wed-primary)]/14 text-[color:var(--wed-primary)]'
-                : 'text-[color:var(--wed-muted-ink)]'
-            }`}
+            className={`min-h-[48px] rounded-full flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-semibold cursor-pointer transition-colors ${activeTab === 'guests'
+              ? 'bg-[color:var(--wed-primary)]/14 text-[color:var(--wed-primary)]'
+              : 'text-[color:var(--wed-muted-ink)]'
+              }`}
           >
             <Users className="w-[19px] h-[19px]" />
             <span>{isHindi ? 'मेहमान' : 'Guests'}</span>
@@ -1708,11 +1769,10 @@ export function HostCelebrationView({
             type="button"
             onClick={() => setActiveTab('stays')}
             aria-label="Stays and Travel"
-            className={`min-h-[48px] rounded-full flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-semibold cursor-pointer transition-colors ${
-              activeTab === 'stays'
-                ? 'bg-[color:var(--wed-primary)]/14 text-[color:var(--wed-primary)]'
-                : 'text-[color:var(--wed-muted-ink)]'
-            }`}
+            className={`min-h-[48px] rounded-full flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-semibold cursor-pointer transition-colors ${activeTab === 'stays'
+              ? 'bg-[color:var(--wed-primary)]/14 text-[color:var(--wed-primary)]'
+              : 'text-[color:var(--wed-muted-ink)]'
+              }`}
           >
             <BedDouble className="w-[19px] h-[19px]" />
             <span>{isHindi ? 'ठहराव' : 'Stays'}</span>
@@ -1722,11 +1782,10 @@ export function HostCelebrationView({
             type="button"
             onClick={() => setActiveTab('events')}
             aria-label="Events and Moments"
-            className={`min-h-[48px] rounded-full flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-semibold cursor-pointer transition-colors ${
-              activeTab === 'events'
-                ? 'bg-[color:var(--wed-primary)]/14 text-[color:var(--wed-primary)]'
-                : 'text-[color:var(--wed-muted-ink)]'
-            }`}
+            className={`min-h-[48px] rounded-full flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-semibold cursor-pointer transition-colors ${activeTab === 'events'
+              ? 'bg-[color:var(--wed-primary)]/14 text-[color:var(--wed-primary)]'
+              : 'text-[color:var(--wed-muted-ink)]'
+              }`}
           >
             <CalendarDays className="w-[19px] h-[19px]" />
             <span>{isHindi ? 'इवेंट्स' : 'Events'}</span>

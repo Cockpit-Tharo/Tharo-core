@@ -26,6 +26,7 @@ interface WeddingRetentionArchiveViewProps {
   wedding: any;
   ceremonies: any[];
   showKpiWidgets: boolean;
+  isReadOnly?: boolean;
   onRefresh: () => Promise<void> | void;
 }
 
@@ -33,6 +34,7 @@ export function WeddingRetentionArchiveView({
   wedding,
   ceremonies,
   showKpiWidgets,
+  isReadOnly = false,
   onRefresh,
 }: WeddingRetentionArchiveViewProps) {
   const [idDays, setIdDays] = useState<number>(wedding.idRetentionDays || 10);
@@ -139,11 +141,40 @@ export function WeddingRetentionArchiveView({
     };
   }, [wedding?.endDate, wedding?.galleryRetentionDays, wedding?.retentionState?.galleryPurgeScheduledFor]);
 
+  const [tableQrBusy, setTableQrBusy] = useState(false);
+
   const momentsUploadUrl = useMemo(() => {
     const slug = String(wedding?.subdomainSlug || '');
     const host = typeof window !== 'undefined' ? window.location.host : undefined;
+    const token = String(wedding?.tableQrToken || '').trim();
+    if (token) {
+      return buildWeddingAbsoluteUrl(slug, `upload?t=${encodeURIComponent(token)}`, host);
+    }
     return buildWeddingAbsoluteUrl(slug, 'moments', host);
-  }, [wedding?.subdomainSlug]);
+  }, [wedding?.subdomainSlug, wedding?.tableQrToken]);
+
+  const handleToggleTableQr = async () => {
+    if (!wedding?._id) return;
+    setTableQrBusy(true);
+    setNotice(null);
+    try {
+      const nextEnabled = wedding?.tableQrEnabled === false ? true : !wedding?.tableQrToken ? true : false;
+      await weddingApiFetch(`/planner/weddings/${encodeURIComponent(wedding._id)}/table-qr`, {
+        method: 'PATCH',
+        body: JSON.stringify({ enabled: nextEnabled }),
+      });
+      setNotice(
+        nextEnabled
+          ? 'Zero-OTP Dining Table QR is active — guests can scan and upload directly into the review queue.'
+          : 'Dining Table QR uploads paused.'
+      );
+      await onRefresh();
+    } catch (err: any) {
+      setNotice(err?.message || 'Unable to update Table QR setting');
+    } finally {
+      setTableQrBusy(false);
+    }
+  };
 
   const pollMasterArchiveUntilReady = (attempt = 0) => {
     if (attempt >= 30) {
@@ -623,7 +654,29 @@ export function WeddingRetentionArchiveView({
                 Auto-styled from your active wedding theme tokens — print for dining tables &amp; cocktail bars
               </p>
             </div>
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {!isReadOnly && (
+                <button
+                  type="button"
+                  disabled={tableQrBusy}
+                  onClick={() => void handleToggleTableQr()}
+                  className={`h-8 px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 ${
+                    wedding?.tableQrEnabled === false
+                      ? 'bg-amber-100 dark:bg-amber-950/50 text-amber-900 dark:text-amber-200 border border-amber-300/60'
+                      : 'salon-tahoe-control-pill text-slate-700 dark:text-zinc-200'
+                  }`}
+                >
+                  <span>
+                    {tableQrBusy
+                      ? 'Updating...'
+                      : !wedding?.tableQrToken
+                      ? 'Activate Zero-OTP QR'
+                      : wedding?.tableQrEnabled === false
+                      ? 'Resume Table QR'
+                      : 'Pause Table QR'}
+                  </span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={handleDownloadTableQrSvg}
@@ -753,10 +806,10 @@ export function WeddingRetentionArchiveView({
                 {masterArchiveState?.status === 'building'
                   ? 'Building Master Keepsake ZIP in the background...'
                   : masterArchiveState?.status === 'failed'
-                  ? `Build failed: ${masterArchiveState?.error || 'Try again'}`
-                  : masterArchiveState?.status === 'ready'
-                  ? `Master ZIP ready (${masterArchiveState?.fileCount ?? 0} files)`
-                  : 'Async R2 archive generation — guests download individual photos cleanly from Moments.'}
+                    ? `Build failed: ${masterArchiveState?.error || 'Try again'}`
+                    : masterArchiveState?.status === 'ready'
+                      ? `Master ZIP ready (${masterArchiveState?.fileCount ?? 0} files)`
+                      : 'Async R2 archive generation — guests download individual photos cleanly from Moments.'}
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -786,8 +839,8 @@ export function WeddingRetentionArchiveView({
                   {masterArchiveState?.status === 'building'
                     ? 'Preparing ZIP...'
                     : masterArchiveState?.status === 'failed'
-                    ? 'Retry Master ZIP'
-                    : 'Download Master ZIP'}
+                      ? 'Retry Master ZIP'
+                      : 'Download Master ZIP'}
                 </span>
               </button>
             </div>
@@ -817,10 +870,10 @@ export function WeddingRetentionArchiveView({
                       {zipStatus === 'building'
                         ? 'Building ZIP...'
                         : zipStatus === 'ready'
-                        ? `Ready · ${zipMeta?.fileCount ?? 0} files`
-                        : zipStatus === 'failed'
-                        ? 'Build failed'
-                        : c.phaseKey}
+                          ? `Ready · ${zipMeta?.fileCount ?? 0} files`
+                          : zipStatus === 'failed'
+                            ? 'Build failed'
+                            : c.phaseKey}
                     </p>
                   </div>
                   <div className="flex items-center gap-1.5">
@@ -833,10 +886,10 @@ export function WeddingRetentionArchiveView({
                       {zipStatus === 'building'
                         ? 'Preparing...'
                         : zipStatus === 'ready'
-                        ? 'Download ZIP'
-                        : zipStatus === 'failed'
-                        ? 'Retry ZIP'
-                        : 'Build Ceremony ZIP'}
+                          ? 'Download ZIP'
+                          : zipStatus === 'failed'
+                            ? 'Retry ZIP'
+                            : 'Build Ceremony ZIP'}
                     </button>
                     {zipStatus === 'ready' && (
                       <button

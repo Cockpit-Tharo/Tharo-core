@@ -18,6 +18,7 @@ export function useGuestPortalData(slug: string, weddingId: string) {
   const [data, setData] = useState<any | null>(null);
   const [loading, setLoading] = useState(true);
   const [usingOfflineCache, setUsingOfflineCache] = useState(false);
+  const [sseConnected, setSseConnected] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const loadPortal = useCallback(async () => {
@@ -66,39 +67,80 @@ export function useGuestPortalData(slug: string, weddingId: string) {
     loadPortal();
   }, [loadPortal]);
 
-  // Live SSE sync for Planner +45m delays & Room Publish Reveal Lock
+  // Auto-reload when device reconnects from offline mode
   useEffect(() => {
-    const accessToken = data?.household?.accessToken;
-    if (!accessToken || isOffline || typeof EventSource === 'undefined') return;
+    if (!isOffline && usingOfflineCache) {
+      void loadPortal();
+    }
+  }, [isOffline, usingOfflineCache, loadPortal]);
 
+  // Live SSE sync for both /g/:accessToken and cookie-authenticated /me sessions with backoff reconnect
+  useEffect(() => {
+    if (!data?.wedding || isOffline || typeof EventSource === 'undefined') {
+      setSseConnected(false);
+      return;
+    }
+
+    const accessToken = data?.household?.accessToken;
     const sseBase = (process.env.NEXT_PUBLIC_API_URL || '').trim().replace(/\/+$/, '');
-    const es = new EventSource(
-      `${sseBase}/api/wedding/guest/portal/${encodeURIComponent(slug)}/g/${encodeURIComponent(accessToken)}/events/stream`,
-      { withCredentials: true }
-    );
+    const streamUrl = accessToken
+      ? `${sseBase}/api/wedding/guest/portal/${encodeURIComponent(slug)}/g/${encodeURIComponent(accessToken)}/events/stream`
+      : `${sseBase}/api/wedding/guest/portal/${encodeURIComponent(slug)}/me/events/stream`;
+
+    let closed = false;
+    let es: EventSource | null = null;
+    let retryTimer: number | null = null;
+    let retryDelayMs = 2000;
+
     const refreshHandler = () => {
-      loadPortal();
+      void loadPortal();
     };
-    es.addEventListener('ceremony.status_changed', refreshHandler);
-    es.addEventListener('room.published', refreshHandler);
-    es.addEventListener('room.updated', refreshHandler);
-    es.addEventListener('pickup.updated', refreshHandler);
-    es.addEventListener('rsvp.updated', refreshHandler);
-    es.addEventListener('family_slot_claimed', refreshHandler);
-    es.addEventListener('wedding.post_wedding_published', refreshHandler);
-    es.addEventListener('wedding.theme_published', refreshHandler);
-    es.addEventListener('guest.blessing_posted', refreshHandler);
-    es.addEventListener('media.moderated', refreshHandler);
+
+    const connect = () => {
+      if (closed) return;
+      es = new EventSource(streamUrl, { withCredentials: true });
+      es.onopen = () => {
+        retryDelayMs = 2000;
+        setSseConnected(true);
+      };
+      es.onerror = () => {
+        setSseConnected(false);
+        es?.close();
+        es = null;
+        if (!closed) {
+          retryTimer = window.setTimeout(() => {
+            retryDelayMs = Math.min(15000, retryDelayMs * 2);
+            connect();
+          }, retryDelayMs);
+        }
+      };
+      es.addEventListener('ceremony.status_changed', refreshHandler);
+      es.addEventListener('room.published', refreshHandler);
+      es.addEventListener('room.updated', refreshHandler);
+      es.addEventListener('pickup.updated', refreshHandler);
+      es.addEventListener('rsvp.updated', refreshHandler);
+      es.addEventListener('family_slot_claimed', refreshHandler);
+      es.addEventListener('wedding.post_wedding_published', refreshHandler);
+      es.addEventListener('wedding.theme_published', refreshHandler);
+      es.addEventListener('guest.blessing_posted', refreshHandler);
+      es.addEventListener('media.moderated', refreshHandler);
+    };
+
+    connect();
 
     return () => {
-      es.close();
+      closed = true;
+      setSseConnected(false);
+      if (retryTimer !== null) window.clearTimeout(retryTimer);
+      es?.close();
     };
-  }, [slug, data?.household?.accessToken, isOffline, loadPortal]);
+  }, [slug, data?.wedding?.id, data?.household?.accessToken, isOffline, loadPortal]);
 
   return {
     data,
     loading,
     error,
+    sseConnected,
     isOffline: isOffline || usingOfflineCache,
     reload: loadPortal,
   };

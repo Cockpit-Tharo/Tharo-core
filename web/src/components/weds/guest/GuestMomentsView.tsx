@@ -105,8 +105,79 @@ export function GuestMomentsView({ slug, host, weddingId, coupleLabel }: GuestMo
   const isReadOnlyPreview = Boolean(
     data?.isPlannerDemoPreview || data?.role === 'HOST' || data?.role === 'PLANNER' || isMomentsViewer
   );
-  const btsFeed: any[] = data?.unlockedDetails?.btsFeed || [];
-  const blessingsFeed: any[] = data?.unlockedDetails?.blessingsFeed || [];
+  const baseBtsFeed: any[] = data?.unlockedDetails?.btsFeed || [];
+  const baseBlessingsFeed: any[] = data?.unlockedDetails?.blessingsFeed || [];
+  const [extraMedia, setExtraMedia] = useState<any[]>([]);
+  const [mediaPage, setMediaPage] = useState(1);
+  const [hasMoreMedia, setHasMoreMedia] = useState(true);
+  const [loadingMoreMedia, setLoadingMoreMedia] = useState(false);
+
+  const [extraBlessings, setExtraBlessings] = useState<any[]>([]);
+  const [blessingsPage, setBlessingsPage] = useState(1);
+  const [hasMoreBlessings, setHasMoreBlessings] = useState(true);
+  const [loadingMoreBlessings, setLoadingMoreBlessings] = useState(false);
+
+  const btsFeed = useMemo(() => {
+    const seen = new Set<string>();
+    const out: any[] = [];
+    for (const p of [...baseBtsFeed, ...extraMedia]) {
+      const id = String(p._id);
+      if (seen.has(id)) continue;
+      seen.add(id);
+      out.push(p);
+    }
+    return out;
+  }, [baseBtsFeed, extraMedia]);
+
+  const blessingsFeed = useMemo(() => {
+    const seen = new Set<string>();
+    const out: any[] = [];
+    for (const b of [...baseBlessingsFeed, ...extraBlessings]) {
+      const id = String(b.blessingId || `${b.authorName}-${b.createdAt}`);
+      if (seen.has(id)) continue;
+      seen.add(id);
+      out.push(b);
+    }
+    return out;
+  }, [baseBlessingsFeed, extraBlessings]);
+
+  const handleLoadMoreMedia = async () => {
+    setLoadingMoreMedia(true);
+    try {
+      const nextPage = mediaPage + 1;
+      const res = await weddingApiFetch<{ items?: any[]; hasMore?: boolean }>(
+        `/guest/portal/${encodeURIComponent(slug)}/me/media?page=${nextPage}&limit=24`
+      );
+      if (Array.isArray(res?.items) && res.items.length > 0) {
+        setExtraMedia((prev) => [...prev, ...res.items!]);
+        setMediaPage(nextPage);
+      }
+      setHasMoreMedia(Boolean(res?.hasMore));
+    } catch {
+      setHasMoreMedia(false);
+    } finally {
+      setLoadingMoreMedia(false);
+    }
+  };
+
+  const handleLoadMoreBlessings = async () => {
+    setLoadingMoreBlessings(true);
+    try {
+      const nextPage = blessingsPage + 1;
+      const res = await weddingApiFetch<{ items?: any[]; hasMore?: boolean }>(
+        `/guest/portal/${encodeURIComponent(slug)}/me/blessings?page=${nextPage}&limit=24`
+      );
+      if (Array.isArray(res?.items) && res.items.length > 0) {
+        setExtraBlessings((prev) => [...prev, ...res.items!]);
+        setBlessingsPage(nextPage);
+      }
+      setHasMoreBlessings(Boolean(res?.hasMore));
+    } catch {
+      setHasMoreBlessings(false);
+    } finally {
+      setLoadingMoreBlessings(false);
+    }
+  };
   const games: any[] = isMomentsViewer ? [] : (data?.unlockedDetails?.games || []);
   const visibleCeremonies: any[] = isMomentsViewer ? [] : (data?.ceremonyView?.visibleCeremonies || []);
   const isPostWedding = wedding?.status === 'post_wedding' || wedding?.status === 'archived';
@@ -818,6 +889,18 @@ export function GuestMomentsView({ slug, host, weddingId, coupleLabel }: GuestMo
                   })}
                 </div>
               )}
+              {hasMoreMedia && btsFeed.length >= 24 && (
+                <div className="text-center pt-2">
+                  <button
+                    type="button"
+                    disabled={loadingMoreMedia}
+                    onClick={() => void handleLoadMoreMedia()}
+                    className="min-h-[44px] px-5 rounded-full border border-[color:var(--wed-accent)]/35 bg-[color:var(--wed-surface)] text-xs sm:text-sm font-semibold text-[color:var(--wed-ink)] cursor-pointer disabled:opacity-50"
+                  >
+                    {loadingMoreMedia ? 'Loading more photos...' : 'Load More Photos'}
+                  </button>
+                </div>
+              )}
             </div>
           )}
 
@@ -873,27 +956,41 @@ export function GuestMomentsView({ slug, host, weddingId, coupleLabel }: GuestMo
                   Be the first family to leave a heartfelt blessing for the couple.
                 </p>
               ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {blessingsFeed.slice(0, 20).map((b: any) => (
-                    <article
-                      key={b.blessingId || `${b.authorName}-${b.createdAt}`}
-                      className="rounded-2xl p-4 bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/25 space-y-2.5 flex flex-col"
-                    >
-                      <p className="text-sm text-[color:var(--wed-ink)] leading-relaxed whitespace-normal break-words">
-                        &ldquo;{b.message}&rdquo;
-                      </p>
-                      <div className="mt-auto flex flex-wrap items-center justify-between gap-2 text-xs text-[color:var(--wed-muted-ink)] pt-1">
-                        <span className="font-semibold text-[color:var(--wed-primary)]">
-                          — {b.authorName}
-                        </span>
-                        {b.relationshipTag && (
-                          <span className="rounded-full px-2.5 py-0.5 bg-[color:var(--wed-surface)] border border-[color:var(--wed-accent)]/25">
-                            {b.relationshipTag}
+                <div className="space-y-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {blessingsFeed.map((b: any) => (
+                      <article
+                        key={b.blessingId || `${b.authorName}-${b.createdAt}`}
+                        className="rounded-2xl p-4 bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/25 space-y-2.5 flex flex-col"
+                      >
+                        <p className="text-sm text-[color:var(--wed-ink)] leading-relaxed whitespace-normal break-words">
+                          &ldquo;{b.message}&rdquo;
+                        </p>
+                        <div className="mt-auto flex flex-wrap items-center justify-between gap-2 text-xs text-[color:var(--wed-muted-ink)] pt-1">
+                          <span className="font-semibold text-[color:var(--wed-primary)]">
+                            — {b.authorName}
                           </span>
-                        )}
-                      </div>
-                    </article>
-                  ))}
+                          {b.relationshipTag && (
+                            <span className="rounded-full px-2.5 py-0.5 bg-[color:var(--wed-surface)] border border-[color:var(--wed-accent)]/25">
+                              {b.relationshipTag}
+                            </span>
+                          )}
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+                  {hasMoreBlessings && blessingsFeed.length >= 20 && (
+                    <div className="text-center pt-1">
+                      <button
+                        type="button"
+                        disabled={loadingMoreBlessings}
+                        onClick={() => void handleLoadMoreBlessings()}
+                        className="min-h-[44px] px-5 rounded-full border border-[color:var(--wed-accent)]/35 bg-[color:var(--wed-bg)] text-xs sm:text-sm font-semibold text-[color:var(--wed-ink)] cursor-pointer disabled:opacity-50"
+                      >
+                        {loadingMoreBlessings ? 'Loading more blessings...' : 'Load More Blessings'}
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
             </section>
