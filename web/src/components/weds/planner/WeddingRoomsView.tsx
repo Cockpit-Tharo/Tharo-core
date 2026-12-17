@@ -22,7 +22,7 @@ import {
   Wand2,
   X,
 } from 'lucide-react';
-import { weddingApiFetch } from '@/weds/lib/apiClient';
+import { weddingApiFetch, WEDDING_API_BASE } from '@/weds/lib/apiClient';
 import { SalonKpiCard, SalonKpiStrip } from '@/components/salon/shared/SalonKpiStrip';
 import { MicroGradientRing, MicroProportionalTrack } from '@/components/widgets/SalonBentoCharts';
 import {
@@ -35,6 +35,7 @@ import {
   SalonToolbarOverflowMenu,
   SalonToolbarPrimaryButton,
   SalonToolbarSearch,
+  SalonViewModeToggle,
   useSalonDynamicPageSize,
   useSalonFilterController,
 } from '@/components/salon/shared/SalonToolbarPrimitives';
@@ -123,13 +124,18 @@ export function WeddingRoomsView({
   const [statusFilter, setStatusFilter] = useState<RoomStatusFilter>('all');
   const [hotelFilter, setHotelFilter] = useState('all');
   const [wingFilter, setWingFilter] = useState('all');
+  const [unitTypeFilter, setUnitTypeFilter] = useState<'all' | StayUnitType>('all');
+  const [elderOnlyFilter, setElderOnlyFilter] = useState(false);
+  const [earlyOnlyFilter, setEarlyOnlyFilter] = useState(false);
+  const [maintenanceOnlyFilter, setMaintenanceOnlyFilter] = useState(false);
   const [viewMode, setViewMode] = useState<'table' | 'grid'>(() =>
     typeof window !== 'undefined' && window.innerWidth < 768 ? 'grid' : 'table'
   );
   const [currentPage, setCurrentPage] = useState(1);
   const [hotelOpen, setHotelOpen] = useState(true);
   const [wingOpen, setWingOpen] = useState(false);
-  const [statusOpen, setStatusOpen] = useState(true);
+  const [unitTypeOpen, setUnitTypeOpen] = useState(true);
+  const [specialOpen, setSpecialOpen] = useState(false);
   const listContainerRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -219,12 +225,14 @@ export function WeddingRoomsView({
     return rooms.filter((r) => {
       if (hotelFilter !== 'all' && String(r.hotelName || '') !== hotelFilter) return false;
       if (wingFilter !== 'all' && String(r.wing || '') !== wingFilter) return false;
+      if (unitTypeFilter !== 'all' && String(r.unitType || 'room') !== unitTypeFilter) return false;
+      if (elderOnlyFilter && !r.elderFriendly) return false;
+      if (earlyOnlyFilter && !r.earlyArrivalReserved) return false;
+      if (maintenanceOnlyFilter && r.visibility !== 'maintenance') return false;
       if (statusFilter === 'published' && r.visibility !== 'published') return false;
       if (statusFilter === 'draft' && r.visibility !== 'draft_assigned') return false;
       if (statusFilter === 'available' && (Boolean(r.assignedHouseholdId) || r.visibility === 'maintenance')) return false;
       if (statusFilter === 'checked_in' && !(r.visibility === 'checked_in' || r.keyHandedOver)) return false;
-      if (statusFilter === 'early' && !r.earlyArrivalReserved) return false;
-      if (statusFilter === 'maintenance' && r.visibility !== 'maintenance') return false;
       if (!q) return true;
       const hh = r.assignedHouseholdId ? householdById.get(String(r.assignedHouseholdId)) : null;
       return (
@@ -235,7 +243,7 @@ export function WeddingRoomsView({
         String(hh?.householdName || '').toLowerCase().includes(q)
       );
     });
-  }, [rooms, search, hotelFilter, wingFilter, statusFilter, householdById]);
+  }, [rooms, search, hotelFilter, wingFilter, unitTypeFilter, elderOnlyFilter, earlyOnlyFilter, maintenanceOnlyFilter, statusFilter, householdById]);
 
   const filterController = useSalonFilterController(
     'tharo_wedding_rooms_filters_open',
@@ -498,7 +506,24 @@ export function WeddingRoomsView({
   };
 
   const activeFiltersCount =
-    (hotelFilter !== 'all' ? 1 : 0) + (wingFilter !== 'all' ? 1 : 0) + (statusFilter !== 'all' ? 1 : 0);
+    (hotelFilter !== 'all' ? 1 : 0) +
+    (wingFilter !== 'all' ? 1 : 0) +
+    (unitTypeFilter !== 'all' ? 1 : 0) +
+    (elderOnlyFilter ? 1 : 0) +
+    (earlyOnlyFilter ? 1 : 0) +
+    (maintenanceOnlyFilter ? 1 : 0) +
+    (statusFilter !== 'all' ? 1 : 0);
+
+  const resetAllRoomFilters = () => {
+    setHotelFilter('all');
+    setWingFilter('all');
+    setUnitTypeFilter('all');
+    setElderOnlyFilter(false);
+    setEarlyOnlyFilter(false);
+    setMaintenanceOnlyFilter(false);
+    setStatusFilter('all');
+    setSearch('');
+  };
 
   const addRangeBlocks: SalonPagedFormBlock[] = [
     {
@@ -869,11 +894,7 @@ export function WeddingRoomsView({
                 {activeFiltersCount > 0 && (
                   <button
                     type="button"
-                    onClick={() => {
-                      setHotelFilter('all');
-                      setWingFilter('all');
-                      setStatusFilter('all');
-                    }}
+                    onClick={resetAllRoomFilters}
                     className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 hover:underline cursor-pointer"
                   >
                     Reset
@@ -929,22 +950,21 @@ export function WeddingRoomsView({
               </SalonSelect>
             </SalonFilterDisclosureSection>
 
-            <SalonFilterDisclosureSection title="Room Status" isOpen={statusOpen} onToggle={() => setStatusOpen((v) => !v)}>
+            <SalonFilterDisclosureSection title="Unit Type" isOpen={unitTypeOpen} onToggle={() => setUnitTypeOpen((v) => !v)}>
               {[
-                { value: 'all', label: 'All Rooms' },
-                { value: 'published', label: 'Visible to Guests' },
-                { value: 'draft', label: 'Hidden Drafts' },
-                { value: 'checked_in', label: 'Key Handed Over' },
-                { value: 'available', label: 'Available' },
-                { value: 'early', label: 'Early Check-In Hold' },
-                { value: 'maintenance', label: 'Maintenance' },
+                { value: 'all', label: 'All Units' },
+                { value: 'room', label: 'Rooms' },
+                { value: 'suite', label: 'Suites' },
+                { value: 'villa', label: 'Villas' },
+                { value: 'cottage', label: 'Cottages' },
+                { value: 'tent', label: 'Tents' },
               ].map((opt) => (
                 <button
                   key={opt.value}
                   type="button"
-                  onClick={() => setStatusFilter(opt.value as RoomStatusFilter)}
+                  onClick={() => setUnitTypeFilter(opt.value as 'all' | StayUnitType)}
                   className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
-                    statusFilter === opt.value
+                    unitTypeFilter === opt.value
                       ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
                       : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
                   }`}
@@ -952,6 +972,47 @@ export function WeddingRoomsView({
                   <span>{opt.label}</span>
                 </button>
               ))}
+            </SalonFilterDisclosureSection>
+
+            <SalonFilterDisclosureSection title="Special Flags" isOpen={specialOpen} onToggle={() => setSpecialOpen((v) => !v)}>
+              <div className="space-y-1">
+                <button
+                  type="button"
+                  onClick={() => setElderOnlyFilter((v) => !v)}
+                  className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
+                    elderOnlyFilter
+                      ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
+                      : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
+                  }`}
+                >
+                  <span>Elder / Lift Friendly</span>
+                  {elderOnlyFilter && <Check className="w-3.5 h-3.5" />}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEarlyOnlyFilter((v) => !v)}
+                  className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
+                    earlyOnlyFilter
+                      ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
+                      : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
+                  }`}
+                >
+                  <span>Early Check-In Hold</span>
+                  {earlyOnlyFilter && <Check className="w-3.5 h-3.5" />}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMaintenanceOnlyFilter((v) => !v)}
+                  className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
+                    maintenanceOnlyFilter
+                      ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
+                      : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
+                  }`}
+                >
+                  <span>Maintenance</span>
+                  {maintenanceOnlyFilter && <Check className="w-3.5 h-3.5" />}
+                </button>
+              </div>
             </SalonFilterDisclosureSection>
           </div>
         </SalonAdaptiveFilterDrawer>
@@ -977,8 +1038,8 @@ export function WeddingRoomsView({
                   { value: 'all', label: 'All' },
                   { value: 'published', label: 'Visible' },
                   { value: 'draft', label: 'Hidden' },
+                  { value: 'checked_in', label: 'Keys Out' },
                   { value: 'available', label: 'Open' },
-                  { value: 'early', label: 'Early Check-In' },
                 ]}
               />
             </div>
@@ -997,17 +1058,15 @@ export function WeddingRoomsView({
                 onPageChange={setCurrentPage}
                 compact={filterController.isToolbarCompact}
               />
+              <SalonViewModeToggle
+                layoutId="wedding-rooms-view"
+                value={viewMode}
+                includeAtlas={false}
+                onChange={(next) => setViewMode(next === 'table' ? 'table' : 'grid')}
+              />
               <SalonToolbarOverflowMenu
-                viewToggle={{
-                  layoutId: 'wedding-rooms-view',
-                  ariaLabel: 'Rooms layout',
-                  value: viewMode,
-                  onChange: (next) => setViewMode(next as 'table' | 'grid'),
-                  options: [
-                    { value: 'table', label: 'Table View', icon: <List className="w-3.5 h-3.5 shrink-0" /> },
-                    { value: 'grid', label: 'Property Tiles', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
-                  ],
-                }}
+                compact
+                label="Room actions"
                 items={[
                   ...(!isReadOnly && rooms.length > 0
                     ? [
@@ -1039,6 +1098,28 @@ export function WeddingRoomsView({
                     label: 'Upload Rooming Sheet (.xlsx/.csv)',
                     icon: <Upload className="w-3.5 h-3.5" />,
                     onClick: () => fileInputRef.current?.click(),
+                  },
+                  {
+                    id: 'export-rooming',
+                    label: 'Export Rooming Sheet (.xlsx)',
+                    icon: <Download className="w-3.5 h-3.5" />,
+                    onClick: () =>
+                      window.open(
+                        `${WEDDING_API_BASE}/planner/weddings/${encodeURIComponent(wedding._id)}/exports/hotel?format=xlsx`,
+                        '_blank',
+                        'noopener,noreferrer'
+                      ),
+                  },
+                  {
+                    id: 'export-hotel-pack',
+                    label: 'Export Hotel Check-In Pack (ZIP)',
+                    icon: <Download className="w-3.5 h-3.5" />,
+                    onClick: () =>
+                      window.open(
+                        `${WEDDING_API_BASE}/planner/weddings/${encodeURIComponent(wedding._id)}/exports/hotel-pack`,
+                        '_blank',
+                        'noopener,noreferrer'
+                      ),
                   },
                   {
                     id: 'sample-sheet',
@@ -1213,11 +1294,58 @@ export function WeddingRoomsView({
                       </tr>
                     );
                   })}
+                  {pagedRooms.length === 0 && (
+                    <tr>
+                      <td colSpan={4} className="py-12 px-4 text-center">
+                        <div className="space-y-2">
+                          <p className="text-xs font-semibold text-slate-700 dark:text-zinc-200">
+                            No rooms match the current filters
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setHotelFilter('all');
+                              setWingFilter('all');
+                              setUnitTypeFilter('all');
+                              setElderOnlyFilter(false);
+                              setStatusFilter('all');
+                              setSearch('');
+                            }}
+                            className="h-8 px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold cursor-pointer"
+                          >
+                            Reset Filters
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  )}
                 </tbody>
               </table>
             </div>
           ) : (
             <div ref={listContainerRef} className="flex-1 min-h-0 overflow-y-auto scrollbar-none pb-24 lg:pb-2">
+              {pagedRooms.length === 0 ? (
+                <div className="salon-tahoe-grid-card rounded-2xl p-8 max-w-md mx-auto my-8 text-center space-y-3">
+                  <div className="w-10 h-10 rounded-2xl bg-slate-100 dark:bg-white/[0.08] text-slate-500 dark:text-zinc-300 inline-flex items-center justify-center mx-auto">
+                    <BedDouble className="w-5 h-5" />
+                  </div>
+                  <div className="space-y-1">
+                    <p className="text-sm font-semibold text-slate-900 dark:text-white">
+                      No rooms match the active filters
+                    </p>
+                    <p className="text-xs text-slate-500 dark:text-zinc-400">
+                      Try switching status tabs or clearing filters to view all {rooms.length} room{rooms.length === 1 ? '' : 's'}.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={resetAllRoomFilters}
+                    className="h-8 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold cursor-pointer"
+                  >
+                    Reset Filters
+                  </button>
+                </div>
+              ) : (
               <div className="grid grid-cols-1 @[560px]:grid-cols-2 @[900px]:grid-cols-3 gap-3">
                 {pagedRooms.map((r) => {
                   const rid = String(r._id);
@@ -1257,6 +1385,7 @@ export function WeddingRoomsView({
                   );
                 })}
               </div>
+              )}
             </div>
           )}
         </div>

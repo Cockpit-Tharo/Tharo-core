@@ -402,6 +402,12 @@ export const requireWeddingHostOrPlanner = async (req: Request, res: Response, n
     return next();
   }
 
+  const previewPlanner = await resolvePlannerSessionFromRequest(req, paramWeddingId || undefined).catch(() => null);
+  if (previewPlanner) {
+    req.weddingUser = previewPlanner;
+    return next();
+  }
+
   return res.status(401).json({ error: 'Host or Planner authentication required.' });
 };
 

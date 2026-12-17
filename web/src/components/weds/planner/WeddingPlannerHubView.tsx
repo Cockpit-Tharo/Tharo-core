@@ -130,8 +130,8 @@ const MODULE_META: Record<WeddingPlannerSubTab, { title: string; subtitle: strin
     subtitle: 'Import guest lists, manage family invite codes, and oversee guest origin tiers',
   },
   rooms: {
-    title: 'Rooms & Reveal Lock',
-    subtitle: 'Organize hotel room inventory, assign families cleanly, and control reveal timing',
+    title: 'Rooms & Keys',
+    subtitle: 'Organize hotel room inventory, assign families cleanly, and track room keys & guest visibility',
   },
   pickups: {
     title: 'Travel & Pickups',

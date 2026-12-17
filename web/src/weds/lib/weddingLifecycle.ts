@@ -95,8 +95,22 @@ export async function openWeddingPreviewTab(
   const slug = String(wedding.subdomainSlug);
   const fallbackHref = buildWeddingHref(host, slug, target === 'host' ? 'host' : '');
 
-  // Open tab synchronously on user click to prevent mobile/Safari popup blockers, then hydrate URL.
-  const popup = window.open('about:blank', '_blank', 'noopener,noreferrer');
+  // Open tab synchronously WITHOUT `noopener` so browsers return a live Window handle
+  // (`noopener` forces window.open to return `null`, stranding the tab on `about:blank`).
+  // Immediately sever `popup.opener = null` for tabnabbing safety before redirecting.
+  const popup = window.open('', '_blank');
+  if (popup) {
+    try {
+      popup.opener = null;
+      popup.document.title = target === 'host' ? 'Opening Host Lounge...' : 'Opening Guest Preview...';
+      popup.document.body.innerHTML =
+        '<div style="font-family:system-ui,-apple-system,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;color:#475569;font-size:14px;">Opening wedding preview…</div>';
+    } catch {
+      // Ignore cross-context access issues
+    }
+  }
+
+  let targetUrl = fallbackHref;
   try {
     if (wedding._id) {
       const res = await weddingApiFetch(
@@ -106,22 +120,16 @@ export async function openWeddingPreviewTab(
       if (token) {
         const baseHref = buildWeddingHref(host, slug, target === 'host' ? 'host' : '');
         const sep = baseHref.includes('?') ? '&' : '?';
-        const targetUrl = `${baseHref}${sep}preview=${encodeURIComponent(token)}`;
-        if (popup) {
-          popup.location.replace(targetUrl);
-          return;
-        }
-        window.open(targetUrl, '_blank', 'noopener,noreferrer');
-        return;
+        targetUrl = `${baseHref}${sep}preview=${encodeURIComponent(token)}`;
       }
     }
   } catch {
     // Fall back to direct URL if preview-link endpoint fails (non-demo public weddings still render)
   }
 
-  if (popup) {
-    popup.location.replace(fallbackHref);
+  if (popup && !popup.closed) {
+    popup.location.replace(targetUrl);
   } else {
-    window.open(fallbackHref, '_blank', 'noopener,noreferrer');
+    window.location.assign(targetUrl);
   }
 }

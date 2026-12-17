@@ -31,6 +31,18 @@ export async function weddingApiFetch<T = any>(
     ...((init?.headers as Record<string, string>) || {}),
   };
 
+  // Forward signed short-lived planner preview token (when opened via Preview as Guest / Preview as Host)
+  if (typeof window !== 'undefined' && !headers['x-wedding-preview-token']) {
+    try {
+      const previewParam = new URLSearchParams(window.location.search).get('preview');
+      if (previewParam && previewParam.trim()) {
+        headers['x-wedding-preview-token'] = previewParam.trim();
+      }
+    } catch {
+      // Ignore URL parsing errors
+    }
+  }
+
   // Forward Core JWT only for Planner/Host/SSO routes when no explicit Authorization header is set,
   // keeping Planner CSR APIs & SSR cookies synced to the same workspace without affecting Guest/Crew auth.
   if (

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useContext, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useMemo, useState } from 'react';
 import {
   buildWeddingThemeCssVars,
   DEFAULT_WEDDING_THEME_TOKENS,
@@ -15,7 +15,7 @@ interface WeddingThemeContextValue {
 
 const WeddingThemeContext = createContext<WeddingThemeContextValue>({
   tokens: DEFAULT_WEDDING_THEME_TOKENS,
-  setThemeTokens: () => {},
+  setThemeTokens: () => { },
 });
 
 export function useWeddingTheme() {
@@ -44,14 +44,26 @@ export function WeddingThemeProvider({
 
   const cssVars = useMemo(() => buildWeddingThemeCssVars(tokens), [tokens]);
 
+  const setThemeTokens = useCallback(
+    (next: Partial<WeddingThemeTokens>, nextPresetKey?: string) => {
+      const resolved = resolveThemeTokens(next, nextPresetKey || presetKey);
+      setTokens((prev) => {
+        const keys = Object.keys(resolved) as Array<keyof WeddingThemeTokens>;
+        if (keys.every((k) => prev[k] === resolved[k])) {
+          return prev;
+        }
+        return resolved;
+      });
+    },
+    [presetKey]
+  );
+
   const value = useMemo<WeddingThemeContextValue>(
     () => ({
       tokens,
-      setThemeTokens: (next, nextPresetKey) => {
-        setTokens(resolveThemeTokens(next, nextPresetKey || presetKey));
-      },
+      setThemeTokens,
     }),
-    [tokens, presetKey]
+    [tokens, setThemeTokens]
   );
 
   return (
