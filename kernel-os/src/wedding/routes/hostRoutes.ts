@@ -41,6 +41,8 @@ import { invalidateWeddingPhoneCache } from '../services/inboundReplyService';
 import { CONTINGENCY_SUGGESTION_PRESETS } from '../data/rsvpSuggestionRegistry';
 import { createCrewPass } from '../services/pickupClusterService';
 import {
+  ensureWeddingTableQrToken,
+  generateTableQrToken,
   getUnifiedGamesAndActivityLeaderboard,
   issuePresignedUploadUrl,
   markPendingUploadsAttached,
@@ -243,14 +245,72 @@ router.get('/weddings/:weddingId/dashboard', async (req: Request, res: Response)
           if (b.moderationStatus === 'pending_review' && a.moderationStatus !== 'pending_review') return 1;
           return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
         })
-        .map(async (p: any) => ({
-          ...p,
-          signedUrl: await storage.createPresignedDownloadUrl(p.storageKey, 300),
-          thumbnailSignedUrl: p.thumbnailKey
-            ? await storage.createPresignedDownloadUrl(p.thumbnailKey, 300)
-            : undefined,
-        }))
+        .map(async (p: any) => {
+          const { reactedByKeys, ...safePost } = p;
+          return {
+            ...safePost,
+            signedUrl: await storage.createPresignedDownloadUrl(p.storageKey, 300),
+            thumbnailSignedUrl: p.thumbnailKey
+              ? await storage.createPresignedDownloadUrl(p.thumbnailKey, 300)
+              : undefined,
+          };
+        })
     );
+
+    const tableQrToken = wedding.tableQrToken || (await ensureWeddingTableQrToken(String(wedding._id)));
+    const maybeCount = households.filter((h: any) => h.rsvpStatus === 'maybe').length;
+    const pendingMediaCount = guestCamPhotos.filter((p: any) => p.moderationStatus === 'pending_review').length;
+
+    // Aggregate high-clarity catering & dietary breakdown across attending households
+    const dietaryTagCounts: Record<string, number> = {};
+    let totalAttendingGuests = 0;
+    let vegCount = 0;
+    let jainCount = 0;
+    let nonVegCount = 0;
+    let kidsCount = 0;
+    let barGuestsCount = 0;
+    for (const h of households as any[]) {
+      if (h.rsvpStatus === 'declined') continue;
+      for (const m of h.members || []) {
+        const isAttendingAny =
+          (m.ceremonyRsvps || []).some((r: any) => r.status === 'attending') ||
+          h.rsvpStatus === 'confirmed';
+        if (!isAttendingAny) continue;
+        totalAttendingGuests += 1;
+        if (m.ageGroup === 'child' || m.ageGroup === 'infant') kidsCount += 1;
+        const tags: string[] = Array.isArray(m.dietaryTags) ? m.dietaryTags : [];
+        let hasVegOrJainOrNonVeg = false;
+        for (const t of tags) {
+          const cleanTag = String(t || '').trim();
+          if (!cleanTag) continue;
+          dietaryTagCounts[cleanTag] = (dietaryTagCounts[cleanTag] || 0) + 1;
+          const lower = cleanTag.toLowerCase();
+          if (lower.includes('jain')) {
+            jainCount += 1;
+            hasVegOrJainOrNonVeg = true;
+          } else if (lower.includes('non-veg') || lower.includes('non veg') || lower.includes('halal')) {
+            nonVegCount += 1;
+            hasVegOrJainOrNonVeg = true;
+          } else if (lower.includes('veg') || lower.includes('satvik')) {
+            vegCount += 1;
+            hasVegOrJainOrNonVeg = true;
+          }
+          if (lower.includes('bar') || lower.includes('drink') || lower.includes('alcohol')) {
+            barGuestsCount += 1;
+          }
+        }
+        if (!hasVegOrJainOrNonVeg) vegCount += 1;
+      }
+    }
+    const cateringBreakdown = {
+      totalAttendingGuests,
+      vegCount,
+      jainCount,
+      nonVegCount,
+      kidsCount,
+      barGuestsCount,
+      dietaryTagCounts,
+    };
 
     const blessingsFeed = [
       ...blessingDocs.map((b: any) => ({
@@ -318,6 +378,8 @@ router.get('/weddings/:weddingId/dashboard', async (req: Request, res: Response)
         themeConfirmedByHost: Boolean(wedding.themeConfirmedByHost),
         themeConfirmedAt: wedding.themeConfirmedAt || null,
         hostSideIsolation: Boolean(wedding.hostSideIsolation),
+        tableQrEnabled: wedding.tableQrEnabled !== false,
+        tableQrToken,
         hostIntake: wedding.hostIntake || { status: 'not_started' },
         viewerHostSide,
         baseThemeTokens: wedding.baseThemeTokens,
@@ -349,6 +411,9 @@ router.get('/weddings/:weddingId/dashboard', async (req: Request, res: Response)
       },
       ceremonies,
       catering,
+      cateringBreakdown,
+      maybeCount,
+      pendingMediaCount,
       households,
       vvipAndElderArrivals,
       familyCodeJoins,
@@ -1109,6 +1174,49 @@ router.post('/weddings/:weddingId/intake', async (req: Request, res: Response) =
     return res.json({ hostIntake: wedding.hostIntake });
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+/**
+ * Host Pause / Resume Dining Table QR (`PATCH /weddings/:weddingId/table-qr`)
+ */
+router.patch('/weddings/:weddingId/table-qr', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadHostScopedWedding(req, {
+      requireEdit: true,
+      requiredHostPermission: 'canModerateMoments',
+    });
+    if (typeof req.body?.enabled === 'boolean') {
+      wedding.tableQrEnabled = req.body.enabled;
+    }
+    if (req.body?.rotateToken === true || !wedding.tableQrToken) {
+      wedding.tableQrToken = generateTableQrToken();
+    }
+    await wedding.save();
+
+    await emitWeddingDomainEvent({
+      agencyId: String(wedding.agencyId),
+      weddingId: String(wedding._id),
+      eventName: 'media.moderated',
+      audience: 'all',
+      data: { tableQrEnabled: wedding.tableQrEnabled !== false },
+      activity: {
+        actorRole: 'host',
+        actorId: req.weddingUser!.userId,
+        actorName: req.weddingUser!.name || 'Family Host',
+        summary: `Host ${wedding.tableQrEnabled === false ? 'paused' : 'resumed'} Table QR photo uploads`,
+        entityType: 'wedding',
+        entityId: String(wedding._id),
+        hostVisible: true,
+      },
+    });
+
+    return res.json({
+      tableQrEnabled: wedding.tableQrEnabled !== false,
+      tableQrToken: wedding.tableQrToken,
+    });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
   }
 });
 

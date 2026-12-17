@@ -604,7 +604,11 @@ export async function approveHostESignProof(input: {
 export function buildHouseholdIcsCalendar(
   wedding: Pick<IWedding, 'title' | 'coupleNames'>,
   ceremonies: CeremonyRecordView[],
-  options?: { household?: HouseholdCeremonyView; attendingOnly?: boolean }
+  options?: {
+    household?: HouseholdCeremonyView;
+    attendingOnly?: boolean;
+    hidePrivateVenueDetails?: boolean;
+  }
 ): string {
   const formatIcsUtc = (d: Date) =>
     d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
@@ -641,7 +645,10 @@ export function buildHouseholdIcsCalendar(
     const delayMs = (c.delayMinutes || 0) * 60 * 1000;
     const start = new Date(new Date(c.startTime).getTime() + delayMs);
     const end = new Date(new Date(c.endTime).getTime() + delayMs);
-    const venue = c.usingBackupVenue && c.backupVenueName ? c.backupVenueName : c.venueName;
+    const rawVenue = c.usingBackupVenue && c.backupVenueName ? c.backupVenueName : c.venueName;
+    const venue = options?.hidePrivateVenueDetails
+      ? 'Private Wedding Venue — Sign in to invite portal'
+      : rawVenue;
     const reasonBit = c.activeNoticeReason ? `Update: ${c.activeNoticeReason} | ` : '';
     const noteBit = c.activeChangeNote ? ` | Note: ${c.activeChangeNote}` : '';
     const desc = `${reasonBit}Dress Code: ${c.dressCode || 'Festive Traditional'}${noteBit}`;

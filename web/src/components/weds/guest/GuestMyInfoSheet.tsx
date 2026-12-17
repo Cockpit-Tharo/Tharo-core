@@ -88,11 +88,21 @@ export function GuestMyInfoSheet({
     return dietaryOpts.length > 0 ? dietaryOpts : DEFAULT_MEAL_TAGS;
   }, [wedding?.rsvpConfig?.mealTags, wedding?.rsvpConfig?.dietaryOptions]);
 
-  // Member RSVP + Meal draft
+  // Member RSVP (`attending | maybe | declined`) + Meal + Sangeet Dance draft
   const [memberDraft, setMemberDraft] = useState<
-    Record<string, { going: boolean; mealTag: string }>
+    Record<string, { status: 'attending' | 'maybe' | 'declined'; mealTag: string }>
   >({});
+  const [danceOptIn, setDanceOptIn] = useState(false);
   const [savingRsvp, setSavingRsvp] = useState(false);
+
+  // Request +1 extra seat inline state
+  const [plusOneOpen, setPlusOneOpen] = useState(false);
+  const [plusOneName, setPlusOneName] = useState('');
+  const [plusOneNote, setPlusOneNote] = useState('');
+  const [submittingPlusOne, setSubmittingPlusOne] = useState(false);
+
+  const allowMaybeRsvp = wedding?.rsvpConfig?.allowMaybeRsvp !== false;
+  const allowDanceOptIn = Boolean(wedding?.rsvpConfig?.allowDanceOptIn);
 
   // ID Proof upload state
   const [dpdpConsent, setDpdpConsent] = useState(true);
@@ -119,19 +129,28 @@ export function GuestMyInfoSheet({
     if (!open) return;
     setNotice(null);
     setErrorMsg(null);
-    const nextDraft: Record<string, { going: boolean; mealTag: string }> = {};
+    const nextDraft: Record<string, { status: 'attending' | 'maybe' | 'declined'; mealTag: string }> = {};
     for (const m of members) {
       const mId = String(m._id);
       const rsvps = Array.isArray(m.ceremonyRsvps) ? m.ceremonyRsvps : [];
       const hasExplicitDecline = rsvps.length > 0 && rsvps.every((r: any) => r.status === 'declined');
-      const going = !hasExplicitDecline && household?.rsvpStatus !== 'declined';
+      const hasMaybe =
+        household?.rsvpStatus === 'maybe' ||
+        (rsvps.length > 0 && rsvps.some((r: any) => r.status === 'maybe'));
+      const status: 'attending' | 'maybe' | 'declined' =
+        hasExplicitDecline || household?.rsvpStatus === 'declined'
+          ? 'declined'
+          : hasMaybe
+            ? 'maybe'
+            : 'attending';
       const firstTag =
         Array.isArray(m.dietaryTags) && m.dietaryTags.length > 0
           ? String(m.dietaryTags[0])
           : mealTagOptions[0] || 'Veg';
-      nextDraft[mId] = { going, mealTag: firstTag };
+      nextDraft[mId] = { status, mealTag: firstTag };
     }
     setMemberDraft(nextDraft);
+    setDanceOptIn(Boolean(household?.sangeetPerformanceOptIn));
 
     const primaryMember = members[0];
     const arrival = (primaryMember?.travelLegs || []).find((l: any) => l.direction !== 'departure');
@@ -140,8 +159,8 @@ export function GuestMyInfoSheet({
     setArrivalCode(arrival?.carrierCode || '');
     setArrivalDateTime(toDatetimeLocalValue(arrival?.arrivalTime));
     setDepartureCode(departure?.carrierCode || '');
-    setDepartureDateTime(toDatetimeLocalValue(departure?.arrivalTime));
-  }, [open, members, household?.rsvpStatus, mealTagOptions]);
+    setDepartureDateTime(toDatetimeLocalValue(departure?.departureTime || departure?.arrivalTime));
+  }, [open, members, household?.rsvpStatus, household?.sangeetPerformanceOptIn, mealTagOptions]);
 
   useEffect(() => {
     if (!open || !initialSection) return;
@@ -166,29 +185,69 @@ export function GuestMyInfoSheet({
       const rsvpCeremonyIds = visibleCeremonies
         .filter((c) => !c.rsvpOverrides?.skipRsvp)
         .map((c) => String(c._id));
-      const anyGoing = members.some((m) => memberDraft[String(m._id)]?.going !== false);
+      const statuses = members.map((m) => memberDraft[String(m._id)]?.status || 'attending');
+      const anyAttending = statuses.some((s) => s === 'attending');
+      const anyMaybe = statuses.some((s) => s === 'maybe');
+      const mode: 'attending' | 'maybe' | 'declined' = anyAttending
+        ? 'attending'
+        : anyMaybe
+          ? 'maybe'
+          : 'declined';
 
       await weddingApiFetch(`/guest/portal/${encodeURIComponent(slug)}/me/rsvp`, {
         method: 'POST',
         body: JSON.stringify({
-          mode: anyGoing ? 'attending' : 'declined',
+          mode,
+          sangeetPerformanceOptIn: allowDanceOptIn ? danceOptIn : undefined,
           memberUpdates: members.map((m) => {
             const mId = String(m._id);
-            const draft = memberDraft[mId] || { going: true, mealTag: mealTagOptions[0] || 'Veg' };
+            const draft = memberDraft[mId] || { status: 'attending', mealTag: mealTagOptions[0] || 'Veg' };
             return {
               memberId: mId,
-              attendingCeremonyIds: draft.going ? rsvpCeremonyIds : [],
+              attendingCeremonyIds: draft.status === 'attending' ? rsvpCeremonyIds : [],
+              maybeCeremonyIds: draft.status === 'maybe' ? rsvpCeremonyIds : [],
               dietaryTags: draft.mealTag ? [draft.mealTag] : [],
             };
           }),
         }),
       });
-      setNotice('Family RSVP & meal preferences saved.');
+      setNotice(
+        mode === 'maybe'
+          ? 'Saved as Will Decide Later — you can confirm anytime.'
+          : 'Family RSVP & meal preferences saved.'
+      );
       await reload();
     } catch (err: any) {
       setErrorMsg(err?.message || 'Unable to save RSVP preferences.');
     } finally {
       setSavingRsvp(false);
+    }
+  };
+
+  const handleSubmitPlusOneRequest = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!plusOneName.trim()) return;
+    setSubmittingPlusOne(true);
+    setNotice(null);
+    setErrorMsg(null);
+    try {
+      await weddingApiFetch(`/guest/portal/${encodeURIComponent(slug)}/me/extra-seat-request`, {
+        method: 'POST',
+        body: JSON.stringify({
+          guestName: plusOneName.trim(),
+          requestedExtraSeats: 1,
+          note: plusOneNote.trim() || undefined,
+        }),
+      });
+      setPlusOneName('');
+      setPlusOneNote('');
+      setPlusOneOpen(false);
+      setNotice('Extra seat (+1) request sent to the wedding planners for approval.');
+      await reload();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Could not submit extra seat request.');
+    } finally {
+      setSubmittingPlusOne(false);
     }
   };
 
@@ -295,11 +354,13 @@ export function GuestMyInfoSheet({
         });
       }
       if (departureCode.trim() || departureDateTime) {
+        const depIso = departureDateTime ? new Date(departureDateTime).toISOString() : undefined;
         legs.push({
           direction: 'departure',
           mode: arrivalMode,
           carrierCode: departureCode.trim() || undefined,
-          arrivalTime: departureDateTime ? new Date(departureDateTime).toISOString() : undefined,
+          arrivalTime: depIso,
+          departureTime: depIso,
         });
       }
       await weddingApiFetch(`/guest/portal/${encodeURIComponent(slug)}/me/rsvp`, {
@@ -403,7 +464,7 @@ export function GuestMyInfoSheet({
           <div className="space-y-3">
             {members.map((m) => {
               const mId = String(m._id);
-              const draft = memberDraft[mId] || { going: true, mealTag: mealTagOptions[0] || 'Veg' };
+              const draft = memberDraft[mId] || { status: 'attending' as const, mealTag: mealTagOptions[0] || 'Veg' };
               const hasId = Boolean(m.hasIdDoc);
               return (
                 <div
@@ -426,7 +487,7 @@ export function GuestMyInfoSheet({
                       </span>
                     </div>
 
-                    {/* Going / Not Going Tactile Segmented Toggle */}
+                    {/* Going / Maybe / Unable Tactile Segmented Toggle */}
                     <div className="inline-flex rounded-full p-0.5 bg-[color:var(--wed-surface)] border border-[color:var(--wed-accent)]/25">
                       <button
                         type="button"
@@ -434,37 +495,55 @@ export function GuestMyInfoSheet({
                         onClick={() =>
                           setMemberDraft((prev) => ({
                             ...prev,
-                            [mId]: { ...draft, going: true },
+                            [mId]: { ...draft, status: 'attending' },
                           }))
                         }
-                        className={`min-h-[36px] px-3 rounded-full text-xs font-semibold transition cursor-pointer disabled:opacity-60 ${draft.going
+                        className={`min-h-[36px] px-3 rounded-full text-xs font-semibold transition cursor-pointer disabled:opacity-60 ${draft.status === 'attending'
                           ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)]'
                           : 'text-[color:var(--wed-muted-ink)]'
                           }`}
                       >
                         Going
                       </button>
+                      {allowMaybeRsvp && (
+                        <button
+                          type="button"
+                          disabled={isReadOnlyPreview}
+                          onClick={() =>
+                            setMemberDraft((prev) => ({
+                              ...prev,
+                              [mId]: { ...draft, status: 'maybe' },
+                            }))
+                          }
+                          className={`min-h-[36px] px-2.5 rounded-full text-xs font-semibold transition cursor-pointer disabled:opacity-60 ${draft.status === 'maybe'
+                            ? 'bg-[color:var(--wed-accent)] text-[color:var(--wed-bg)]'
+                            : 'text-[color:var(--wed-muted-ink)]'
+                            }`}
+                        >
+                          Maybe
+                        </button>
+                      )}
                       <button
                         type="button"
                         disabled={isReadOnlyPreview}
                         onClick={() =>
                           setMemberDraft((prev) => ({
                             ...prev,
-                            [mId]: { ...draft, going: false },
+                            [mId]: { ...draft, status: 'declined' },
                           }))
                         }
-                        className={`min-h-[36px] px-3 rounded-full text-xs font-semibold transition cursor-pointer disabled:opacity-60 ${!draft.going
+                        className={`min-h-[36px] px-3 rounded-full text-xs font-semibold transition cursor-pointer disabled:opacity-60 ${draft.status === 'declined'
                           ? 'bg-[color:var(--wed-ink)] text-[color:var(--wed-bg)]'
                           : 'text-[color:var(--wed-muted-ink)]'
                           }`}
                       >
-                        Not Going
+                        Unable
                       </button>
                     </div>
                   </div>
 
                   {/* Meal Tag Pills */}
-                  {draft.going && (
+                  {draft.status !== 'declined' && (
                     <div className="space-y-1.5">
                       <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[color:var(--wed-muted-ink)]">
                         Meal Preference
@@ -560,6 +639,29 @@ export function GuestMyInfoSheet({
             </button>
           )}
 
+          {allowDanceOptIn && !isReadOnlyPreview && (
+            <button
+              type="button"
+              role="switch"
+              aria-checked={danceOptIn}
+              onClick={() => setDanceOptIn((v) => !v)}
+              className="w-full rounded-2xl px-3.5 py-2.5 bg-[color:var(--wed-bg)]/80 border border-[color:var(--wed-accent)]/25 flex items-center justify-between gap-3 text-left cursor-pointer"
+            >
+              <span className="text-xs font-medium text-[color:var(--wed-ink)] leading-snug">
+                Count our family in for a Sangeet / Dance Performance!
+              </span>
+              <span
+                className={`w-10 h-6 rounded-full p-0.5 transition-colors shrink-0 inline-flex items-center ${
+                  danceOptIn
+                    ? 'bg-[color:var(--wed-primary)] justify-end'
+                    : 'bg-[color:var(--wed-badge-neutral-bg)] justify-start'
+                }`}
+              >
+                <span className="w-5 h-5 rounded-full bg-white shadow-sm" />
+              </span>
+            </button>
+          )}
+
           {!isReadOnlyPreview && members.length > 0 && (
             <button
               type="button"
@@ -569,6 +671,58 @@ export function GuestMyInfoSheet({
             >
               {savingRsvp ? 'Saving Family RSVP...' : 'Save RSVP & Meal Preferences'}
             </button>
+          )}
+
+          {!isReadOnlyPreview && (
+            <div className="pt-1 border-t border-[color:var(--wed-accent)]/15">
+              {!plusOneOpen ? (
+                <button
+                  type="button"
+                  onClick={() => setPlusOneOpen(true)}
+                  className="w-full min-h-[40px] rounded-full border border-[color:var(--wed-accent)]/35 bg-[color:var(--wed-bg)] text-xs font-semibold text-[color:var(--wed-ink)] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Users className="w-3.5 h-3.5 text-[color:var(--wed-primary)]" />
+                  <span>Bringing a Plus-One? Request Extra Seat</span>
+                </button>
+              ) : (
+                <form onSubmit={handleSubmitPlusOneRequest} className="rounded-2xl bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/25 p-3 space-y-2.5">
+                  <p className="text-xs font-semibold text-[color:var(--wed-ink)]">
+                    Request an Extra Seat (+1)
+                  </p>
+                  <input
+                    type="text"
+                    required
+                    value={plusOneName}
+                    onChange={(e) => setPlusOneName(e.target.value)}
+                    placeholder="Additional guest full name"
+                    className="w-full min-h-[42px] rounded-xl px-3 text-sm bg-[color:var(--wed-surface)] border border-[color:var(--wed-accent)]/30 text-[color:var(--wed-ink)]"
+                  />
+                  <input
+                    type="text"
+                    value={plusOneNote}
+                    onChange={(e) => setPlusOneNote(e.target.value)}
+                    placeholder="Relation or note (optional)"
+                    className="w-full min-h-[42px] rounded-xl px-3 text-sm bg-[color:var(--wed-surface)] border border-[color:var(--wed-accent)]/30 text-[color:var(--wed-ink)]"
+                  />
+                  <div className="flex items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setPlusOneOpen(false)}
+                      className="min-h-[38px] px-3.5 rounded-full text-xs font-semibold text-[color:var(--wed-muted-ink)] cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={submittingPlusOne || !plusOneName.trim()}
+                      className="min-h-[38px] px-4 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-xs font-semibold cursor-pointer disabled:opacity-50"
+                    >
+                      {submittingPlusOne ? 'Sending...' : 'Send Request'}
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
           )}
         </section>
 
@@ -659,9 +813,14 @@ export function GuestMyInfoSheet({
             id="guest-info-section-travel"
             className="rounded-[22px] bg-[color:var(--wed-surface)] border border-[color:var(--wed-accent)]/25 p-4 space-y-3.5"
           >
-            <div className="flex items-center gap-2">
-              <PlaneLanding className="w-4 h-4 text-[color:var(--wed-primary)] shrink-0" />
-              <h4 className="weds-editorial-heading text-lg font-semibold">My Travel &amp; Pickup</h4>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <PlaneLanding className="w-4 h-4 text-[color:var(--wed-primary)] shrink-0" />
+                <h4 className="weds-editorial-heading text-lg font-semibold">My Travel &amp; Pickup</h4>
+              </div>
+              <span className="px-2.5 py-1 rounded-full bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/25 text-[11px] font-semibold text-[color:var(--wed-muted-ink)] weds-tabular">
+                Venue Time: {venueTz}
+              </span>
             </div>
 
             {driverBatch && (

@@ -146,15 +146,21 @@ export async function markPendingUploadsAttached(
 /**
  * Queries BTS Feed & Memories Gallery strictly respecting Ceremony Privacy, Story Expiry & Post-Wedding open toggle.
  */
-export async function getGuestMediaFeed(input: {
+export async function getPaginatedGuestMediaFeed(input: {
   weddingId: string;
   householdInvitedCeremonyIds: string[];
   postWeddingGalleryOpenToAll: boolean;
   weddingStatus: string;
   viewerHouseholdKey?: string;
+  page?: number;
+  limit?: number;
 }) {
   const MediaPost = getMediaPostModel();
   const now = new Date();
+  const safeLimit = Math.min(100, Math.max(1, Number(input.limit) || 30));
+  const safePage = Math.max(1, Number(input.page) || 1);
+  const skip = (safePage - 1) * safeLimit;
+
   const andFilters: any[] = [
     { weddingId: input.weddingId, moderationStatus: 'published' },
     {
@@ -184,24 +190,56 @@ export async function getGuestMediaFeed(input: {
     });
   }
 
-  const posts = await MediaPost.find({ $and: andFilters }).sort({ createdAt: -1 }).limit(120).lean();
-  const storage = getStorageAdapter();
+  const query = { $and: andFilters };
+  const [total, posts] = await Promise.all([
+    MediaPost.countDocuments(query),
+    MediaPost.find(query).sort({ createdAt: -1 }).skip(skip).limit(safeLimit).lean(),
+  ]);
 
-  return Promise.all(
-    posts.map(async (p: any) => ({
-      ...p,
-      signedUrl: await storage.createPresignedDownloadUrl(p.storageKey, 300),
-      thumbnailSignedUrl: p.thumbnailKey
-        ? await storage.createPresignedDownloadUrl(p.thumbnailKey, 300)
-        : undefined,
-      mediaSignedUrls: Array.isArray(p.mediaKeys) && p.mediaKeys.length > 0
-        ? await Promise.all(p.mediaKeys.map((k: string) => storage.createPresignedDownloadUrl(k, 300)))
-        : undefined,
-      viewerHasLiked: input.viewerHouseholdKey
-        ? Array.isArray(p.reactedByKeys) && p.reactedByKeys.includes(`${input.viewerHouseholdKey}:heart`)
-        : false,
-    }))
+  const storage = getStorageAdapter();
+  const items = await Promise.all(
+    posts.map(async (p: any) => {
+      const { reactedByKeys, ...safePost } = p;
+      return {
+        ...safePost,
+        signedUrl: await storage.createPresignedDownloadUrl(p.storageKey, 300),
+        thumbnailSignedUrl: p.thumbnailKey
+          ? await storage.createPresignedDownloadUrl(p.thumbnailKey, 300)
+          : undefined,
+        mediaSignedUrls:
+          Array.isArray(p.mediaKeys) && p.mediaKeys.length > 0
+            ? await Promise.all(p.mediaKeys.map((k: string) => storage.createPresignedDownloadUrl(k, 300)))
+            : undefined,
+        viewerHasLiked: input.viewerHouseholdKey
+          ? Array.isArray(reactedByKeys) && reactedByKeys.includes(`${input.viewerHouseholdKey}:heart`)
+          : false,
+      };
+    })
   );
+
+  return {
+    items,
+    total,
+    page: safePage,
+    limit: safeLimit,
+    hasMore: skip + items.length < total,
+  };
+}
+
+export async function getGuestMediaFeed(input: {
+  weddingId: string;
+  householdInvitedCeremonyIds: string[];
+  postWeddingGalleryOpenToAll: boolean;
+  weddingStatus: string;
+  viewerHouseholdKey?: string;
+  limit?: number;
+}) {
+  const result = await getPaginatedGuestMediaFeed({
+    ...input,
+    page: 1,
+    limit: input.limit || 40,
+  });
+  return result.items;
 }
 
 /**
@@ -785,17 +823,15 @@ export async function submitGameResponse(input: {
     score = Math.max(10, answeredCount * 10);
   }
 
-  const existingIdx = (game.responses || []).findIndex((r: any) => {
-    if (String(r.householdId) !== String(input.householdId)) return false;
-    if (input.memberId && r.memberId) return String(r.memberId) === String(input.memberId);
-    return true;
-  });
+  const hhObjId = new Types.ObjectId(input.householdId);
+  const memberObjId =
+    input.memberId && Types.ObjectId.isValid(input.memberId)
+      ? new Types.ObjectId(input.memberId)
+      : undefined;
 
   const payload = {
-    householdId: new Types.ObjectId(input.householdId),
-    ...(input.memberId && Types.ObjectId.isValid(input.memberId)
-      ? { memberId: new Types.ObjectId(input.memberId) }
-      : {}),
+    householdId: hhObjId,
+    ...(memberObjId ? { memberId: memberObjId } : {}),
     memberName: input.memberName,
     answers: input.answers,
     photoStorageKey: input.photoStorageKey,
@@ -803,14 +839,27 @@ export async function submitGameResponse(input: {
     submittedAt: new Date(),
   };
 
-  if (existingIdx >= 0) {
-    game.responses[existingIdx] = payload as any;
-  } else {
-    game.responses.push(payload as any);
-  }
-  await game.save();
+  const pullMatch = memberObjId
+    ? { householdId: hhObjId, memberId: memberObjId }
+    : { householdId: hhObjId };
 
-  return { score, totalResponses: game.responses.length };
+  await Game.updateOne(
+    { _id: game._id, weddingId: input.weddingId },
+    { $pull: { responses: pullMatch } }
+  );
+
+  const updatedGame = await Game.findOneAndUpdate(
+    { _id: game._id, weddingId: input.weddingId },
+    { $push: { responses: payload } },
+    { new: true, projection: { responses: 1 } }
+  ).lean();
+
+  return {
+    score,
+    totalResponses: Array.isArray((updatedGame as any)?.responses)
+      ? (updatedGame as any).responses.length
+      : (game.responses?.length || 0) + 1,
+  };
 }
 
 /**
@@ -1681,4 +1730,178 @@ export async function streamPlannerHotelCheckInPackZip(input: {
       hostVisible: false,
     },
   });
+}
+
+// ── Slice 3.1: Signed Zero-OTP Dining Table QR Instant Photo/Video Upload ──
+
+const tableQrRateBuckets = new Map<string, number[]>();
+const TABLE_QR_WINDOW_MS = 15 * 60 * 1000;
+const TABLE_QR_MAX_UPLOADS_PER_WINDOW = 10;
+
+export function generateTableQrToken(): string {
+  return generateUrlToken(16);
+}
+
+export async function ensureWeddingTableQrToken(weddingId: string): Promise<string> {
+  const Wedding = getWeddingModelDef();
+  const wedding = await Wedding.findById(weddingId).select('tableQrToken').lean();
+  if (wedding?.tableQrToken && String(wedding.tableQrToken).trim().length >= 16) {
+    return String(wedding.tableQrToken).trim();
+  }
+  const freshToken = generateTableQrToken();
+  await Wedding.updateOne({ _id: weddingId }, { $set: { tableQrToken: freshToken } });
+  return freshToken;
+}
+
+export function assertTableQrRateLimit(weddingId: string, clientFingerprint: string, maxPerWindow = TABLE_QR_MAX_UPLOADS_PER_WINDOW): void {
+  const key = `${weddingId}:${clientFingerprint || 'anon'}`;
+  const now = Date.now();
+  const existing = (tableQrRateBuckets.get(key) || []).filter((ts) => now - ts < TABLE_QR_WINDOW_MS);
+  if (existing.length >= maxPerWindow) {
+    const err: any = new Error('Too many uploads from this device. Please wait a few minutes before uploading more.');
+    err.status = 429;
+    err.code = 'TABLE_QR_RATE_LIMITED';
+    throw err;
+  }
+  existing.push(now);
+  tableQrRateBuckets.set(key, existing);
+  if (tableQrRateBuckets.size > 5000) {
+    for (const [k, vals] of tableQrRateBuckets.entries()) {
+      const fresh = vals.filter((ts) => now - ts < TABLE_QR_WINDOW_MS);
+      if (fresh.length === 0) tableQrRateBuckets.delete(k);
+      else tableQrRateBuckets.set(k, fresh);
+    }
+  }
+}
+
+export async function createTableQrUploadUrl(input: {
+  wedding: any;
+  token: string;
+  mimeType: string;
+  fileName: string;
+  fileSizeBytes?: number;
+  clientFingerprint: string;
+}) {
+  if (input.wedding.tableQrEnabled === false) {
+    const err: any = new Error('Table QR uploads are currently paused by the wedding hosts.');
+    err.status = 403;
+    err.code = 'TABLE_QR_PAUSED';
+    throw err;
+  }
+  const expectedToken = String(input.wedding.tableQrToken || '').trim();
+  if (!expectedToken || !input.token || input.token.trim() !== expectedToken) {
+    const err: any = new Error('Invalid or expired Table QR link.');
+    err.status = 403;
+    err.code = 'TABLE_QR_INVALID_TOKEN';
+    throw err;
+  }
+
+  const mime = String(input.mimeType || '').toLowerCase();
+  if (!mime.startsWith('image/') && !mime.startsWith('video/')) {
+    const err: any = new Error('Only photos (JPG/PNG/WebP) and short videos (MP4/MOV/WebM) are accepted.');
+    err.status = 400;
+    throw err;
+  }
+
+  assertTableQrRateLimit(String(input.wedding._id), input.clientFingerprint);
+
+  return issuePresignedUploadUrl({
+    agencyId: String(input.wedding.agencyId),
+    weddingId: String(input.wedding._id),
+    category: 'guest_cam',
+    mimeType: mime,
+    fileName: input.fileName || 'table-moment.jpg',
+    fileSizeBytes: input.fileSizeBytes,
+  });
+}
+
+export async function commitTableQrMediaPost(input: {
+  wedding: any;
+  token: string;
+  guestName: string;
+  caption?: string;
+  ceremonyId?: string;
+  storageKey: string;
+  mimeType: string;
+  fileSizeBytes?: number;
+}) {
+  if (input.wedding.tableQrEnabled === false) {
+    const err: any = new Error('Table QR uploads are currently paused by the wedding hosts.');
+    err.status = 403;
+    err.code = 'TABLE_QR_PAUSED';
+    throw err;
+  }
+  const expectedToken = String(input.wedding.tableQrToken || '').trim();
+  if (!expectedToken || !input.token || input.token.trim() !== expectedToken) {
+    const err: any = new Error('Invalid or expired Table QR link.');
+    err.status = 403;
+    err.code = 'TABLE_QR_INVALID_TOKEN';
+    throw err;
+  }
+
+  const cleanName = String(input.guestName || '').trim().slice(0, 80);
+  if (!cleanName) {
+    const err: any = new Error('Please enter your name before sharing a moment.');
+    err.status = 400;
+    throw err;
+  }
+
+  const { assertValidWeddingStorageKey } = await import('../adapters/storage/PrivateR2WeddingAdapter');
+  assertValidWeddingStorageKey(input.storageKey, {
+    agencyId: String(input.wedding.agencyId),
+    weddingId: String(input.wedding._id),
+  });
+
+  const mime = String(input.mimeType || 'image/jpeg').toLowerCase();
+  const isVideo = mime.startsWith('video/');
+
+  let validCeremonyId: Types.ObjectId | undefined;
+  if (input.ceremonyId && Types.ObjectId.isValid(input.ceremonyId)) {
+    const cer = await getCeremonyModel()
+      .findOne({ _id: input.ceremonyId, weddingId: input.wedding._id, isPrivate: { $ne: true } })
+      .select('_id')
+      .lean();
+    if (cer) validCeremonyId = cer._id as Types.ObjectId;
+  }
+
+  const MediaPost = getMediaPostModel();
+  // Locked Slice 3.1 default: Table QR uploads enter `pending_review` so Host/Planner approve before public feed
+  const post = await MediaPost.create({
+    agencyId: input.wedding.agencyId,
+    weddingId: input.wedding._id,
+    ceremonyId: validCeremonyId,
+    authorType: 'guest',
+    authorName: cleanName,
+    kind: isVideo ? 'reel' : 'guest_cam',
+    storageKey: input.storageKey,
+    mimeType: mime,
+    sizeBytes: Number(input.fileSizeBytes) > 0 ? Number(input.fileSizeBytes) : 1024,
+    caption: String(input.caption || '').trim().slice(0, 280) || undefined,
+    moderationStatus: 'pending_review',
+  });
+
+  await markPendingUploadsAttached([input.storageKey]);
+
+  await emitWeddingDomainEvent({
+    agencyId: String(input.wedding.agencyId),
+    weddingId: String(input.wedding._id),
+    eventName: 'media.moderated',
+    audience: 'host',
+    data: {
+      postId: String(post._id),
+      moderationStatus: 'pending_review',
+      source: 'table_qr',
+      authorName: cleanName,
+    },
+    activity: {
+      actorRole: 'guest',
+      actorName: cleanName,
+      summary: `${cleanName} uploaded a Table QR ${isVideo ? 'video' : 'photo'} (awaiting review)`,
+      entityType: 'media_post',
+      entityId: String(post._id),
+      hostVisible: true,
+    },
+  });
+
+  return post;
 }

@@ -52,14 +52,45 @@
 
 .weds-ornamental-divider {
   height: 1px;
-  background: linear-gradient(
-    90deg,
-    transparent 0%,
-    color-mix(in srgb, var(--wed-accent) 55%, transparent) 50%,
-    transparent 100%
-  );
+  background: linear-gradient(90deg,
+      transparent 0%,
+      color-mix(in srgb, var(--wed-accent) 55%, transparent) 50%,
+      transparent 100%);
 }
 
 .weds-tabular {
   font-variant-numeric: tabular-nums;
+}
+
+/* Elder-Friendly Large Text Mode (Aa toggle inside Guest Portal & Host Lounge) */
+.weds-large-text {
+  font-size: 112.5%;
+  line-height: 1.55;
+}
+
+.weds-large-text .text-xs,
+.weds-large-text .text-\[11px\],
+.weds-large-text .text-\[11\.5px\] {
+  font-size: 0.92rem !important;
+  line-height: 1.45 !important;
+}
+
+.weds-large-text .text-sm {
+  font-size: 1.05rem !important;
+  line-height: 1.5 !important;
+}
+
+.weds-large-text .text-base {
+  font-size: 1.18rem !important;
+}
+
+/* Floating iOS 26 Capsule Pill Dock strictly on Guest & Host Mobile Chrome */
+.weds-floating-pill-dock {
+  background-color: var(--wed-glass-bg);
+  -webkit-backdrop-filter: blur(28px) saturate(160%);
+  backdrop-filter: blur(28px) saturate(160%);
+  border: 1px solid color-mix(in srgb, var(--wed-accent) 28%, transparent);
+  box-shadow:
+    0 16px 38px -12px color-mix(in srgb, var(--wed-ink) 28%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.55);
 }

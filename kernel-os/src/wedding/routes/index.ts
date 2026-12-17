@@ -35,6 +35,11 @@ import {
 import getCeremonyModel from '../models/Ceremony';
 import getHouseholdModel from '../models/Household';
 import getWeddingModelDef from '../models/Wedding';
+import {
+  commitTableQrMediaPost,
+  createTableQrUploadUrl,
+  ensureWeddingTableQrToken,
+} from '../services/mediaAndArchiveService';
 
 const weddingRouter = Router();
 
@@ -481,6 +486,7 @@ weddingRouter.get('/:slug/calendar.ics', async (req: Request, res: Response) => 
     const ics = buildHouseholdIcsCalendar(wedding as any, visibleCeremonies as any, {
       household: household || undefined,
       attendingOnly,
+      hidePrivateVenueDetails: !household,
     });
     res.setHeader('Content-Type', 'text/calendar; charset=utf-8');
     res.setHeader('Content-Disposition', `inline; filename="${wedding.subdomainSlug}-schedule.ics"`);
@@ -488,6 +494,123 @@ weddingRouter.get('/:slug/calendar.ics', async (req: Request, res: Response) => 
     return res.send(ics);
   } catch (err: any) {
     return res.status(err.status || 400).send(err.message || 'Invalid calendar request.');
+  }
+});
+
+/**
+ * Dining Table QR Zero-OTP Status (`GET /api/wedding/:slug/table-qr/status?t=<token>`)
+ * Returns minimal public ceremony titles & theme tokens ONLY when token matches and Table QR is enabled.
+ */
+weddingRouter.get('/:slug/table-qr/status', async (req: Request, res: Response) => {
+  try {
+    const cleanSlug = assertValidWeddingSlug(String(req.params.slug));
+    const wedding = await getWeddingModelDef().findOne({ subdomainSlug: cleanSlug }).lean();
+    if (!wedding) return res.status(404).json({ error: 'Wedding not found.' });
+    if (wedding.isDemo) {
+      const planner = await resolvePlannerSessionFromRequest(req, String(wedding._id));
+      const isOwner = Boolean(planner && canUserAccessWedding(planner, String(wedding.agencyId), String(wedding._id)));
+      if (!isOwner) return res.status(404).json({ error: 'Wedding not found.' });
+    }
+
+    const token = typeof req.query.t === 'string' ? req.query.t.trim() : '';
+    const expectedToken = wedding.tableQrToken || (await ensureWeddingTableQrToken(String(wedding._id)));
+    if (!token || token !== expectedToken) {
+      return res.status(403).json({ error: 'Invalid or expired Table QR code.', code: 'TABLE_QR_INVALID_TOKEN' });
+    }
+
+    const ceremonies = await getCeremonyModel()
+      .find({ weddingId: wedding._id, isPrivate: { $ne: true } })
+      .sort({ sortOrder: 1 })
+      .select('_id title')
+      .lean();
+
+    return res.json({
+      enabled: wedding.tableQrEnabled !== false,
+      wedding: {
+        title: wedding.title,
+        coupleNames: wedding.coupleNames,
+        subdomainSlug: wedding.subdomainSlug,
+        themePresetKey: wedding.themePresetKey,
+        baseThemeTokens: wedding.baseThemeTokens,
+        customPaletteOverrides: wedding.customPaletteOverrides || null,
+      },
+      ceremonies: ceremonies.map((c: any) => ({ _id: String(c._id), title: c.title })),
+    });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+/**
+ * Dining Table QR Zero-OTP Signed Upload URL (`POST /api/wedding/:slug/table-qr/upload-url`)
+ * Strictly token-validated, rate-capped per device/IP, and bounded by R2 byte caps.
+ */
+weddingRouter.post('/:slug/table-qr/upload-url', async (req: Request, res: Response) => {
+  try {
+    const cleanSlug = assertValidWeddingSlug(String(req.params.slug));
+    const wedding = await getWeddingModelDef().findOne({ subdomainSlug: cleanSlug }).lean();
+    if (!wedding) return res.status(404).json({ error: 'Wedding not found.' });
+    if (wedding.isDemo) {
+      const planner = await resolvePlannerSessionFromRequest(req, String(wedding._id));
+      const isOwner = Boolean(planner && canUserAccessWedding(planner, String(wedding.agencyId), String(wedding._id)));
+      if (!isOwner) return res.status(404).json({ error: 'Wedding not found.' });
+    }
+
+    const clientFp = String(
+      req.headers['x-forwarded-for'] || req.ip || req.socket.remoteAddress || 'anon'
+    )
+      .split(',')[0]
+      .trim();
+
+    const upload = await createTableQrUploadUrl({
+      wedding,
+      token: String(req.body?.token || ''),
+      mimeType: String(req.body?.mimeType || 'image/jpeg'),
+      fileName: String(req.body?.fileName || 'table-moment.jpg'),
+      fileSizeBytes: req.body?.fileSizeBytes !== undefined ? Number(req.body.fileSizeBytes) : undefined,
+      clientFingerprint: clientFp,
+    });
+    return res.json(upload);
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
+  }
+});
+
+/**
+ * Dining Table QR Zero-OTP Media Commit (`POST /api/wedding/:slug/table-qr/media`)
+ * Creates a MediaPost in `pending_review` moderation status by default.
+ */
+weddingRouter.post('/:slug/table-qr/media', async (req: Request, res: Response) => {
+  try {
+    const cleanSlug = assertValidWeddingSlug(String(req.params.slug));
+    const wedding = await getWeddingModelDef().findOne({ subdomainSlug: cleanSlug }).lean();
+    if (!wedding) return res.status(404).json({ error: 'Wedding not found.' });
+    if (wedding.isDemo) {
+      const planner = await resolvePlannerSessionFromRequest(req, String(wedding._id));
+      const isOwner = Boolean(planner && canUserAccessWedding(planner, String(wedding.agencyId), String(wedding._id)));
+      if (!isOwner) return res.status(404).json({ error: 'Wedding not found.' });
+    }
+
+    const post = await commitTableQrMediaPost({
+      wedding,
+      token: String(req.body?.token || ''),
+      guestName: String(req.body?.guestName || ''),
+      caption: typeof req.body?.caption === 'string' ? req.body.caption : undefined,
+      ceremonyId: typeof req.body?.ceremonyId === 'string' ? req.body.ceremonyId : undefined,
+      storageKey: String(req.body?.storageKey || ''),
+      mimeType: String(req.body?.mimeType || 'image/jpeg'),
+      fileSizeBytes: req.body?.fileSizeBytes !== undefined ? Number(req.body.fileSizeBytes) : undefined,
+    });
+    return res.status(201).json({
+      post: {
+        _id: String(post._id),
+        authorName: post.authorName,
+        moderationStatus: post.moderationStatus,
+        createdAt: post.createdAt,
+      },
+    });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
   }
 });
 

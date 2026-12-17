@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
+  Bell,
   CalendarDays,
   Camera,
   Headphones,
@@ -12,8 +13,11 @@ import {
   WifiOff,
 } from 'lucide-react';
 import { buildWeddingHref } from '@/weds/lib/routing';
+import { useWeddingLocale } from '../WeddingLocaleProvider';
+import { LocalePillSwitcher } from '../LocalePillSwitcher';
 import { GuestHelpdeskSheet } from './GuestHelpdeskSheet';
 import { GuestMyInfoFocusSection, GuestMyInfoSheet } from './GuestMyInfoSheet';
+import { GuestUpdatesSheet } from './GuestUpdatesSheet';
 
 export type GuestTabKey = 'home' | 'timetable' | 'venue' | 'moments';
 
@@ -57,10 +61,19 @@ export function GuestBottomNavShell({
   onInfoSheetClosed,
   children,
 }: GuestBottomNavShellProps) {
+  const { activeScript, largeText, toggleLargeText, t } = useWeddingLocale();
   const [previewSuffix, setPreviewSuffix] = useState('');
   const [helpdeskOpen, setHelpdeskOpen] = useState(false);
   const [infoOpen, setInfoOpen] = useState(false);
+  const [updatesOpen, setUpdatesOpen] = useState(false);
   const [focusedSection, setFocusedSection] = useState<GuestMyInfoFocusSection>(null);
+  const guestUpdates: any[] = Array.isArray(data?.unlockedDetails?.guestUpdates)
+    ? data.unlockedDetails.guestUpdates
+    : [];
+  const hasUrgentUpdate = guestUpdates.some(
+    (u) => u?.severity === 'urgent' || String(u?.type || '').includes('delay')
+  );
+  const isHindi = activeScript === 'hi';
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -102,7 +115,7 @@ export function GuestBottomNavShell({
   const venueHref = `${buildWeddingHref(host, slug, 'venue')}${previewSuffix}`;
   const momentsHref = `${buildWeddingHref(host, slug, 'moments')}${previewSuffix}`;
 
-  const safeReload = reload || (async () => {});
+  const safeReload = reload || (async () => { });
 
   return (
     <div className="min-h-[100dvh] flex flex-col bg-[color:var(--wed-bg)] text-[color:var(--wed-ink)]">
@@ -142,25 +155,23 @@ export function GuestBottomNavShell({
             <nav aria-label="Wedding navigation" className="hidden md:flex items-center gap-1">
               <Link
                 href={homeHref}
-                className={`px-3.5 py-2 rounded-full text-sm font-semibold inline-flex items-center gap-1.5 transition-colors ${
-                  activeTab === 'home'
-                    ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)]'
-                    : 'text-[color:var(--wed-ink)]/80 hover:bg-[color:var(--wed-surface)]'
-                }`}
+                className={`px-3.5 py-2 rounded-full text-sm font-semibold inline-flex items-center gap-1.5 transition-colors ${activeTab === 'home'
+                  ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)]'
+                  : 'text-[color:var(--wed-ink)]/80 hover:bg-[color:var(--wed-surface)]'
+                  }`}
               >
                 <Home className="w-4 h-4" />
-                <span>Home</span>
+                <span>{isHindi ? 'होम' : 'Home'}</span>
               </Link>
               <Link
                 href={scheduleHref}
-                className={`px-3.5 py-2 rounded-full text-sm font-semibold inline-flex items-center gap-1.5 transition-colors ${
-                  activeTab === 'timetable'
-                    ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)]'
-                    : 'text-[color:var(--wed-ink)]/80 hover:bg-[color:var(--wed-surface)]'
-                }`}
+                className={`px-3.5 py-2 rounded-full text-sm font-semibold inline-flex items-center gap-1.5 transition-colors ${activeTab === 'timetable'
+                  ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)]'
+                  : 'text-[color:var(--wed-ink)]/80 hover:bg-[color:var(--wed-surface)]'
+                  }`}
               >
                 <CalendarDays className="w-4 h-4" />
-                <span>Schedule</span>
+                <span>{t('nav_timetable')}</span>
               </Link>
               <button
                 type="button"
@@ -168,50 +179,97 @@ export function GuestBottomNavShell({
                 className="px-3.5 py-2 rounded-full text-sm font-semibold inline-flex items-center gap-1.5 text-[color:var(--wed-primary)] bg-[color:var(--wed-primary)]/10 hover:bg-[color:var(--wed-primary)]/18 transition-colors cursor-pointer"
               >
                 <Headphones className="w-4 h-4" />
-                <span>Helpdesk</span>
+                <span>{isHindi ? 'हेल्पडेस्क' : 'Helpdesk'}</span>
               </button>
               <Link
                 href={venueHref}
-                className={`px-3.5 py-2 rounded-full text-sm font-semibold inline-flex items-center gap-1.5 transition-colors ${
-                  activeTab === 'venue'
-                    ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)]'
-                    : 'text-[color:var(--wed-ink)]/80 hover:bg-[color:var(--wed-surface)]'
-                }`}
+                className={`px-3.5 py-2 rounded-full text-sm font-semibold inline-flex items-center gap-1.5 transition-colors ${activeTab === 'venue'
+                  ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)]'
+                  : 'text-[color:var(--wed-ink)]/80 hover:bg-[color:var(--wed-surface)]'
+                  }`}
               >
                 <MapPin className="w-4 h-4" />
-                <span>Venue</span>
+                <span>{isHindi ? 'वेन्यू' : 'Venue'}</span>
               </Link>
               <Link
                 href={momentsHref}
-                className={`px-3.5 py-2 rounded-full text-sm font-semibold inline-flex items-center gap-1.5 transition-colors ${
-                  activeTab === 'moments'
-                    ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)]'
-                    : 'text-[color:var(--wed-ink)]/80 hover:bg-[color:var(--wed-surface)]'
-                }`}
+                className={`px-3.5 py-2 rounded-full text-sm font-semibold inline-flex items-center gap-1.5 transition-colors ${activeTab === 'moments'
+                  ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)]'
+                  : 'text-[color:var(--wed-ink)]/80 hover:bg-[color:var(--wed-surface)]'
+                  }`}
               >
                 <Camera className="w-4 h-4" />
-                <span>Moments</span>
+                <span>{t('nav_moments')}</span>
               </Link>
             </nav>
           )}
 
-          {/* Right: Single "My Info & Pass" Action */}
-          {!isMomentsViewer && (
+          {/* Right: Elder Aa Toggle, Locale Pill, Updates Bell & My Info & Pass */}
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
-              onClick={openInfoDefault}
-              className="relative min-h-[40px] px-3.5 rounded-full border border-[color:var(--wed-accent)]/35 bg-[color:var(--wed-surface)] text-[color:var(--wed-ink)] text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer hover:bg-[color:var(--wed-accent)]/12 transition-colors"
+              onClick={toggleLargeText}
+              aria-pressed={largeText}
+              aria-label={largeText ? 'Switch to standard text size' : 'Switch to larger easy-read text'}
+              title={largeText ? 'Standard text size' : 'Larger text for easy reading'}
+              className={`min-h-[38px] min-w-[38px] px-2 rounded-full border text-xs font-bold transition-colors cursor-pointer ${
+                largeText
+                  ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] border-transparent'
+                  : 'border-[color:var(--wed-accent)]/35 bg-[color:var(--wed-surface)] text-[color:var(--wed-ink)] hover:bg-[color:var(--wed-accent)]/12'
+              }`}
             >
-              <UserRound className="w-4 h-4 text-[color:var(--wed-primary)] shrink-0" />
-              <span>My Info &amp; Pass</span>
-              {attentionDot && (
-                <span
-                  aria-label="Action pending"
-                  className="w-2 h-2 rounded-full bg-[color:var(--wed-primary)] shrink-0"
-                />
-              )}
+              Aa
             </button>
-          )}
+
+            <div className="hidden sm:block">
+              <LocalePillSwitcher />
+            </div>
+
+            {!isMomentsViewer && (
+              <button
+                type="button"
+                onClick={() => {
+                  setHelpdeskOpen(false);
+                  setInfoOpen(false);
+                  setUpdatesOpen(true);
+                }}
+                aria-label="Celebration updates and announcements"
+                className="relative min-h-[38px] min-w-[38px] rounded-full border border-[color:var(--wed-accent)]/35 bg-[color:var(--wed-surface)] text-[color:var(--wed-ink)] inline-flex items-center justify-center cursor-pointer hover:bg-[color:var(--wed-accent)]/12 transition-colors"
+              >
+                <Bell className="w-4 h-4 text-[color:var(--wed-primary)]" />
+                {guestUpdates.length > 0 && (
+                  <span
+                    aria-label={`${guestUpdates.length} updates`}
+                    className={`absolute -top-0.5 -right-0.5 min-w-[16px] h-[16px] px-1 rounded-full text-[9.5px] font-bold flex items-center justify-center weds-tabular ${
+                      hasUrgentUpdate
+                        ? 'bg-rose-600 text-white'
+                        : 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)]'
+                    }`}
+                  >
+                    {guestUpdates.length > 9 ? '9+' : guestUpdates.length}
+                  </span>
+                )}
+              </button>
+            )}
+
+            {!isMomentsViewer && (
+              <button
+                type="button"
+                onClick={openInfoDefault}
+                className="relative min-h-[40px] px-3 sm:px-3.5 rounded-full border border-[color:var(--wed-accent)]/35 bg-[color:var(--wed-surface)] text-[color:var(--wed-ink)] text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer hover:bg-[color:var(--wed-accent)]/12 transition-colors"
+              >
+                <UserRound className="w-4 h-4 text-[color:var(--wed-primary)] shrink-0" />
+                <span className="hidden sm:inline">{isHindi ? 'मेरी जानकारी' : 'My Info & Pass'}</span>
+                <span className="sm:hidden">{isHindi ? 'पास' : 'Pass'}</span>
+                {attentionDot && (
+                  <span
+                    aria-label="Action pending"
+                    className="w-2 h-2 rounded-full bg-[color:var(--wed-primary)] shrink-0"
+                  />
+                )}
+              </button>
+            )}
+          </div>
         </div>
       </header>
 
@@ -220,83 +278,90 @@ export function GuestBottomNavShell({
         {children}
       </main>
 
-      {/* 5-Slot Mobile Bottom Navigation Bar (< md) */}
+      {/* Apple Floating Rounded Pill Mobile Bottom Dock (< md) */}
       {!isMomentsViewer && (
         <nav
           aria-label="Mobile wedding navigation"
-          className="md:hidden fixed bottom-0 inset-x-0 z-40 border-t border-[color:var(--wed-border-subtle)] backdrop-blur-md pb-[env(safe-area-inset-bottom,0px)]"
-          style={{ backgroundColor: 'var(--wed-glass-bg)' }}
+          className="md:hidden fixed left-3 right-3 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:w-full sm:max-w-[440px] bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-40 rounded-full weds-floating-pill-dock px-1.5 py-1.5 select-none"
         >
-          <div className="grid grid-cols-5 items-center min-h-[68px] px-1.5 py-1">
+          <div className="grid grid-cols-5 items-center gap-0.5">
             {/* Slot 1: Home */}
             <Link
               href={homeHref}
-              className={`min-h-[48px] flex flex-col items-center justify-center gap-1 text-[11px] font-semibold transition-colors ${
+              className={`min-h-[48px] rounded-full flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-semibold transition-colors ${
                 activeTab === 'home'
-                  ? 'text-[color:var(--wed-primary)]'
+                  ? 'bg-[color:var(--wed-primary)]/14 text-[color:var(--wed-primary)]'
                   : 'text-[color:var(--wed-muted-ink)]'
               }`}
             >
-              <Home className="w-5 h-5" />
-              <span>Home</span>
+              <Home className="w-[19px] h-[19px]" />
+              <span>{isHindi ? 'होम' : 'Home'}</span>
             </Link>
 
             {/* Slot 2: Schedule */}
             <Link
               href={scheduleHref}
-              className={`min-h-[48px] flex flex-col items-center justify-center gap-1 text-[11px] font-semibold transition-colors ${
+              className={`min-h-[48px] rounded-full flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-semibold transition-colors ${
                 activeTab === 'timetable'
-                  ? 'text-[color:var(--wed-primary)]'
+                  ? 'bg-[color:var(--wed-primary)]/14 text-[color:var(--wed-primary)]'
                   : 'text-[color:var(--wed-muted-ink)]'
               }`}
             >
-              <CalendarDays className="w-5 h-5" />
-              <span>Schedule</span>
+              <CalendarDays className="w-[19px] h-[19px]" />
+              <span>{isHindi ? 'कार्यक्रम' : 'Schedule'}</span>
             </Link>
 
-            {/* Slot 3: Center Elevated [Helpdesk] Concierge Button */}
+            {/* Slot 3: Center Elevated [Helpdesk] Concierge Capsule */}
             <div className="flex items-center justify-center">
               <button
                 type="button"
                 onClick={openHelpdesk}
                 aria-label="Open Helpdesk & Gate QR Pass"
-                className="min-w-[56px] min-h-[48px] px-3 rounded-2xl bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] shadow-md flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold cursor-pointer active:scale-95 transition-transform"
+                className="w-full min-h-[48px] px-2 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] shadow-md flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold cursor-pointer active:scale-95 transition-transform"
               >
                 <Headphones className="w-4 h-4" />
-                <span>Helpdesk</span>
+                <span>{isHindi ? 'मदद' : 'Helpdesk'}</span>
               </button>
             </div>
 
             {/* Slot 4: Venue */}
             <Link
               href={venueHref}
-              className={`min-h-[48px] flex flex-col items-center justify-center gap-1 text-[11px] font-semibold transition-colors ${
+              className={`min-h-[48px] rounded-full flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-semibold transition-colors ${
                 activeTab === 'venue'
-                  ? 'text-[color:var(--wed-primary)]'
+                  ? 'bg-[color:var(--wed-primary)]/14 text-[color:var(--wed-primary)]'
                   : 'text-[color:var(--wed-muted-ink)]'
               }`}
             >
-              <MapPin className="w-5 h-5" />
-              <span>Venue</span>
+              <MapPin className="w-[19px] h-[19px]" />
+              <span>{isHindi ? 'वेन्यू' : 'Venue'}</span>
             </Link>
 
             {/* Slot 5: Moments */}
             <Link
               href={momentsHref}
-              className={`min-h-[48px] flex flex-col items-center justify-center gap-1 text-[11px] font-semibold transition-colors ${
+              className={`min-h-[48px] rounded-full flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-semibold transition-colors ${
                 activeTab === 'moments'
-                  ? 'text-[color:var(--wed-primary)]'
+                  ? 'bg-[color:var(--wed-primary)]/14 text-[color:var(--wed-primary)]'
                   : 'text-[color:var(--wed-muted-ink)]'
               }`}
             >
-              <Camera className="w-5 h-5" />
-              <span>Moments</span>
+              <Camera className="w-[19px] h-[19px]" />
+              <span>{isHindi ? 'यादें' : 'Moments'}</span>
             </Link>
           </div>
         </nav>
       )}
 
       {/* Accessible-Everywhere Sheets */}
+      <GuestUpdatesSheet
+        open={updatesOpen}
+        onClose={() => setUpdatesOpen(false)}
+        slug={slug}
+        venueTimezone={data?.wedding?.venueTimezone || 'Asia/Kolkata'}
+        initialUpdates={guestUpdates}
+      />
+
       <GuestHelpdeskSheet
         open={helpdeskOpen}
         onClose={() => setHelpdeskOpen(false)}

@@ -13,6 +13,7 @@ import {
   ChevronRight,
   Clock,
   Compass,
+  Copy,
   ExternalLink,
   Eye,
   EyeOff,
@@ -22,18 +23,25 @@ import {
   MapPin,
   MessageCircle,
   Palette,
+  PauseCircle,
   Phone,
   PlaneLanding,
+  PlayCircle,
+  QrCode,
+  Search,
   ShieldCheck,
   Sparkles,
   UserPlus,
   UserRound,
   Users,
+  Utensils,
 } from 'lucide-react';
 import { weddingApiFetch } from '@/weds/lib/apiClient';
-import { buildWeddingAbsoluteUrl, buildWeddingHref } from '@/weds/lib/routing';
+import { buildWeddingAbsoluteUrl, buildWeddingHref, copyTextSafe } from '@/weds/lib/routing';
 import { getThemeCatalogEntry } from '@/weds/lib/themeEngine';
 import { useWeddingTheme } from '../WeddingThemeProvider';
+import { useWeddingLocale } from '../WeddingLocaleProvider';
+import { LocalePillSwitcher } from '../LocalePillSwitcher';
 import { GuestCeremonyDetailSheet } from '../guest/GuestCeremonyDetailSheet';
 import {
   HostMyPassSheet,
@@ -56,7 +64,7 @@ import {
 } from '../shared/consumerHelpers';
 
 type HostTab = 'home' | 'guests' | 'stays' | 'events';
-type HostGuestPill = 'all' | 'confirmed' | 'pending' | 'outstation';
+type HostGuestPill = 'all' | 'confirmed' | 'maybe' | 'pending' | 'outstation';
 type HostStaysSubTab = 'arrivals' | 'rooms';
 type HostEventsSubTab = 'schedule' | 'moments';
 
@@ -80,9 +88,13 @@ export function HostCelebrationView({
   isPlannerPreview = false,
 }: HostCelebrationViewProps) {
   const { setThemeTokens } = useWeddingTheme();
+  const { activeScript, largeText, toggleLargeText } = useWeddingLocale();
+  const isHindi = activeScript === 'hi';
 
   const [activeTab, setActiveTab] = useState<HostTab>('home');
   const [guestPill, setGuestPill] = useState<HostGuestPill>('all');
+  const [guestSearch, setGuestSearch] = useState('');
+  const [copiedTableQr, setCopiedTableQr] = useState(false);
   const [staysSubTab, setStaysSubTab] = useState<HostStaysSubTab>('arrivals');
   const [eventsSubTab, setEventsSubTab] = useState<HostEventsSubTab>('schedule');
   const [selectedDayKey, setSelectedDayKey] = useState<string>('');
@@ -306,13 +318,14 @@ export function HostCelebrationView({
     await weddingApiFetch(`/${encodeURIComponent(slug)}/session/logout`, {
       method: 'POST',
       body: JSON.stringify({ clearPlanner: false }),
-    }).catch(() => {});
+    }).catch(() => { });
     window.location.href = buildWeddingHref(host, slug, '');
   };
 
   const wedding = dashboard?.wedding;
   const venueTz = wedding?.venueTimezone || 'Asia/Kolkata';
   const catering = dashboard?.catering || {};
+  const cateringBreakdown = dashboard?.cateringBreakdown || null;
   const ceremonies: any[] = dashboard?.ceremonies || [];
   const households: any[] = dashboard?.households || [];
   const rooms: any[] = dashboard?.roomsOverview || [];
@@ -321,9 +334,17 @@ export function HostCelebrationView({
   const guestRequests: any[] = dashboard?.guestRequests || [];
   const guestCamPhotos: any[] = dashboard?.guestCamPhotos || [];
   const blessings: any[] = dashboard?.blessingsFeed || [];
+  const pendingMediaCount = Number(
+    dashboard?.pendingMediaCount ??
+      guestCamPhotos.filter((p) => p.moderationStatus === 'pending_review').length
+  );
 
   const confirmedHouseholds = useMemo(
     () => households.filter((h) => h.rsvpStatus === 'confirmed' || h.rsvpStatus === 'partial'),
+    [households]
+  );
+  const maybeHouseholds = useMemo(
+    () => households.filter((h) => h.rsvpStatus === 'maybe'),
     [households]
   );
   const pendingHouseholds = useMemo(
@@ -336,11 +357,54 @@ export function HostCelebrationView({
   );
 
   const filteredHouseholds = useMemo(() => {
-    if (guestPill === 'confirmed') return confirmedHouseholds;
-    if (guestPill === 'pending') return pendingHouseholds;
-    if (guestPill === 'outstation') return outstationHouseholds;
-    return households;
-  }, [guestPill, households, confirmedHouseholds, pendingHouseholds, outstationHouseholds]);
+    let list = households;
+    if (guestPill === 'confirmed') list = confirmedHouseholds;
+    else if (guestPill === 'maybe') list = maybeHouseholds;
+    else if (guestPill === 'pending') list = pendingHouseholds;
+    else if (guestPill === 'outstation') list = outstationHouseholds;
+
+    const q = guestSearch.trim().toLowerCase();
+    if (!q) return list;
+    return list.filter((hh: any) => {
+      if (String(hh.householdName || '').toLowerCase().includes(q)) return true;
+      if (String(hh.primaryPhoneE164 || '').toLowerCase().includes(q)) return true;
+      if (String(hh.city || '').toLowerCase().includes(q)) return true;
+      return (hh.members || []).some((m: any) => String(m.fullName || '').toLowerCase().includes(q));
+    });
+  }, [guestPill, guestSearch, households, confirmedHouseholds, maybeHouseholds, pendingHouseholds, outstationHouseholds]);
+
+  const handleToggleTableQr = async () => {
+    if (!weddingId) return;
+    setBusy(true);
+    setNotice(null);
+    try {
+      const nextEnabled = wedding?.tableQrEnabled === false;
+      await weddingApiFetch(`/host/weddings/${encodeURIComponent(weddingId)}/table-qr`, {
+        method: 'PATCH',
+        body: JSON.stringify({ enabled: nextEnabled }),
+      });
+      setNotice(nextEnabled ? 'Table QR uploads resumed.' : 'Table QR uploads paused.');
+      await loadHostDashboard();
+    } catch (err: any) {
+      setNotice(err?.message || 'Unable to update Table QR status right now.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCopyTableQrUrl = async () => {
+    if (!wedding?.tableQrToken) return;
+    const url = buildWeddingAbsoluteUrl(
+      slug,
+      `upload?t=${encodeURIComponent(String(wedding.tableQrToken))}`,
+      host
+    );
+    if (await copyTextSafe(url)) {
+      setCopiedTableQr(true);
+      setNotice('Table QR camera upload link copied.');
+      window.setTimeout(() => setCopiedTableQr(false), 1800);
+    }
+  };
 
   const roomsByHouseholdId = useMemo(() => {
     const map = new Map<string, any>();
@@ -494,11 +558,10 @@ export function HostCelebrationView({
             <button
               type="button"
               onClick={() => setActiveTab('home')}
-              className={`px-3 py-2 rounded-full text-sm font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
-                activeTab === 'home'
-                  ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)]'
-                  : 'text-[color:var(--wed-ink)]/80 hover:bg-[color:var(--wed-surface)]'
-              }`}
+              className={`px-3 py-2 rounded-full text-sm font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${activeTab === 'home'
+                ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)]'
+                : 'text-[color:var(--wed-ink)]/80 hover:bg-[color:var(--wed-surface)]'
+                }`}
             >
               <Home className="w-4 h-4" />
               <span>Home</span>
@@ -506,11 +569,10 @@ export function HostCelebrationView({
             <button
               type="button"
               onClick={() => setActiveTab('guests')}
-              className={`px-3 py-2 rounded-full text-sm font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
-                activeTab === 'guests'
-                  ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)]'
-                  : 'text-[color:var(--wed-ink)]/80 hover:bg-[color:var(--wed-surface)]'
-              }`}
+              className={`px-3 py-2 rounded-full text-sm font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${activeTab === 'guests'
+                ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)]'
+                : 'text-[color:var(--wed-ink)]/80 hover:bg-[color:var(--wed-surface)]'
+                }`}
             >
               <Users className="w-4 h-4" />
               <span>Guests</span>
@@ -526,11 +588,10 @@ export function HostCelebrationView({
             <button
               type="button"
               onClick={() => setActiveTab('stays')}
-              className={`px-3 py-2 rounded-full text-sm font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
-                activeTab === 'stays'
-                  ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)]'
-                  : 'text-[color:var(--wed-ink)]/80 hover:bg-[color:var(--wed-surface)]'
-              }`}
+              className={`px-3 py-2 rounded-full text-sm font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${activeTab === 'stays'
+                ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)]'
+                : 'text-[color:var(--wed-ink)]/80 hover:bg-[color:var(--wed-surface)]'
+                }`}
             >
               <BedDouble className="w-4 h-4" />
               <span>Stays &amp; Travel</span>
@@ -538,26 +599,46 @@ export function HostCelebrationView({
             <button
               type="button"
               onClick={() => setActiveTab('events')}
-              className={`px-3 py-2 rounded-full text-sm font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
-                activeTab === 'events'
-                  ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)]'
-                  : 'text-[color:var(--wed-ink)]/80 hover:bg-[color:var(--wed-surface)]'
-              }`}
+              className={`px-3 py-2 rounded-full text-sm font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${activeTab === 'events'
+                ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)]'
+                : 'text-[color:var(--wed-ink)]/80 hover:bg-[color:var(--wed-surface)]'
+                }`}
             >
               <CalendarDays className="w-4 h-4" />
               <span>Events &amp; Moments</span>
             </button>
           </nav>
 
-          {/* Right: Single "My Pass & Info" Action */}
-          <button
-            type="button"
-            onClick={() => setMyPassOpen(true)}
-            className="min-h-[40px] px-3.5 rounded-full border border-[color:var(--wed-accent)]/35 bg-[color:var(--wed-surface)] text-[color:var(--wed-ink)] text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer hover:bg-[color:var(--wed-accent)]/12 transition-colors"
-          >
-            <UserRound className="w-4 h-4 text-[color:var(--wed-primary)] shrink-0" />
-            <span>My Pass &amp; Info</span>
-          </button>
+          {/* Right: Elder Aa Toggle, Locale Pill & My Pass & Info */}
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={toggleLargeText}
+              aria-pressed={largeText}
+              aria-label={largeText ? 'Standard text size' : 'Larger easy-read text'}
+              className={`min-h-[38px] min-w-[38px] px-2 rounded-full border text-xs font-bold transition-colors cursor-pointer ${
+                largeText
+                  ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] border-transparent'
+                  : 'border-[color:var(--wed-accent)]/35 bg-[color:var(--wed-surface)] text-[color:var(--wed-ink)] hover:bg-[color:var(--wed-accent)]/12'
+              }`}
+            >
+              Aa
+            </button>
+
+            <div className="hidden sm:block">
+              <LocalePillSwitcher />
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setMyPassOpen(true)}
+              className="min-h-[40px] px-3 sm:px-3.5 rounded-full border border-[color:var(--wed-accent)]/35 bg-[color:var(--wed-surface)] text-[color:var(--wed-ink)] text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer hover:bg-[color:var(--wed-accent)]/12 transition-colors"
+            >
+              <UserRound className="w-4 h-4 text-[color:var(--wed-primary)] shrink-0" />
+              <span className="hidden sm:inline">{isHindi ? 'मेरा पास' : 'My Pass & Info'}</span>
+              <span className="sm:hidden">{isHindi ? 'पास' : 'Pass'}</span>
+            </button>
+          </div>
         </div>
       </header>
 
@@ -735,11 +816,10 @@ export function HostCelebrationView({
                       </p>
                     </div>
                     <span
-                      className={`rounded-full px-3 py-1 text-xs font-semibold shrink-0 ${
-                        wedding.themeConfirmedByHost
-                          ? 'bg-[color:var(--wed-badge-ok-bg)] text-[color:var(--wed-badge-ok-ink)]'
-                          : 'bg-[color:var(--wed-badge-warn-bg)] text-[color:var(--wed-badge-warn-ink)]'
-                      }`}
+                      className={`rounded-full px-3 py-1 text-xs font-semibold shrink-0 ${wedding.themeConfirmedByHost
+                        ? 'bg-[color:var(--wed-badge-ok-bg)] text-[color:var(--wed-badge-ok-ink)]'
+                        : 'bg-[color:var(--wed-badge-warn-bg)] text-[color:var(--wed-badge-warn-ink)]'
+                        }`}
                     >
                       {wedding.themeConfirmedByHost ? 'Confirmed' : 'Pending Approval'}
                     </span>
@@ -847,32 +927,80 @@ export function HostCelebrationView({
               </button>
             </div>
 
-            {/* Simple Status Pills ONLY (All | Confirmed | Pending | Outstation/NRI) */}
-            <div className="flex items-center gap-2 overflow-x-auto pb-1 -mx-1 px-1">
-              {(
-                [
-                  { key: 'all', label: `All (${households.length})` },
-                  { key: 'confirmed', label: `Confirmed (${confirmedHouseholds.length})` },
-                  { key: 'pending', label: `Pending (${pendingHouseholds.length})` },
-                  { key: 'outstation', label: `Outstation / NRI (${outstationHouseholds.length})` },
-                ] as Array<{ key: HostGuestPill; label: string }>
-              ).map((pill) => {
-                const active = guestPill === pill.key;
-                return (
-                  <button
-                    key={pill.key}
-                    type="button"
-                    onClick={() => setGuestPill(pill.key)}
-                    className={`min-h-[40px] px-4 rounded-full text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 border transition-colors cursor-pointer weds-tabular ${
-                      active
-                        ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] border-transparent'
-                        : 'bg-[color:var(--wed-surface)] text-[color:var(--wed-ink)] border-[color:var(--wed-accent)]/30'
-                    }`}
-                  >
-                    {pill.label}
-                  </button>
-                );
-              })}
+            {/* Catering & Dietary Snapshot Card */}
+            {cateringBreakdown && (
+              <section className="weds-ornamental-card rounded-[24px] p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Utensils className="w-4 h-4 text-[color:var(--wed-primary)] shrink-0" />
+                    <h2 className="weds-editorial-heading text-lg font-semibold">
+                      Catering &amp; Dietary Count
+                    </h2>
+                  </div>
+                  <span className="text-xs font-semibold text-[color:var(--wed-muted-ink)] weds-tabular">
+                    {cateringBreakdown.totalAttendingGuests} Attending Guests
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-center weds-tabular">
+                  {[
+                    { label: 'Veg', val: cateringBreakdown.vegCount },
+                    { label: 'Jain', val: cateringBreakdown.jainCount },
+                    { label: 'Non-Veg', val: cateringBreakdown.nonVegCount },
+                    { label: 'Kids', val: cateringBreakdown.kidsCount },
+                    { label: 'Bar / Drinks', val: cateringBreakdown.barGuestsCount },
+                  ].map((item) => (
+                    <div
+                      key={item.label}
+                      className="rounded-2xl bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/20 px-3 py-2.5"
+                    >
+                      <p className="text-lg font-bold text-[color:var(--wed-ink)]">{item.val}</p>
+                      <p className="text-[11px] font-medium text-[color:var(--wed-muted-ink)]">{item.label}</p>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {/* Search Bar + Status Pills (`All | Confirmed | Maybe | Pending | Outstation/NRI`) */}
+            <div className="space-y-2.5">
+              <div className="relative">
+                <Search className="w-4 h-4 text-[color:var(--wed-muted-ink)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="search"
+                  value={guestSearch}
+                  onChange={(e) => setGuestSearch(e.target.value)}
+                  placeholder="Search family name, guest, phone, or city..."
+                  className="w-full min-h-[44px] pl-10 pr-4 rounded-full bg-[color:var(--wed-surface)] border border-[color:var(--wed-accent)]/30 text-sm text-[color:var(--wed-ink)] placeholder:text-[color:var(--wed-muted-ink)]/75 focus:outline-none focus:border-[color:var(--wed-primary)]"
+                />
+              </div>
+
+              <div className="flex items-center gap-2 overflow-x-auto pb-1 -mx-1 px-1">
+                {(
+                  [
+                    { key: 'all', label: `All (${households.length})` },
+                    { key: 'confirmed', label: `Confirmed (${confirmedHouseholds.length})` },
+                    { key: 'maybe', label: `Maybe (${maybeHouseholds.length})` },
+                    { key: 'pending', label: `Pending (${pendingHouseholds.length})` },
+                    { key: 'outstation', label: `Outstation / NRI (${outstationHouseholds.length})` },
+                  ] as Array<{ key: HostGuestPill; label: string }>
+                ).map((pill) => {
+                  const active = guestPill === pill.key;
+                  return (
+                    <button
+                      key={pill.key}
+                      type="button"
+                      onClick={() => setGuestPill(pill.key)}
+                      className={`min-h-[40px] px-4 rounded-full text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 border transition-colors cursor-pointer weds-tabular ${
+                        active
+                          ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] border-transparent'
+                          : 'bg-[color:var(--wed-surface)] text-[color:var(--wed-ink)] border-[color:var(--wed-accent)]/30'
+                      }`}
+                    >
+                      {pill.label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             {/* Clean Family Cards */}
@@ -910,13 +1038,12 @@ export function HostCelebrationView({
                       </div>
 
                       <span
-                        className={`rounded-full px-2.5 py-0.5 text-xs font-semibold capitalize shrink-0 ${
-                          isPending
-                            ? 'bg-[color:var(--wed-badge-warn-bg)] text-[color:var(--wed-badge-warn-ink)]'
-                            : hh.rsvpStatus === 'declined'
+                        className={`rounded-full px-2.5 py-0.5 text-xs font-semibold capitalize shrink-0 ${isPending
+                          ? 'bg-[color:var(--wed-badge-warn-bg)] text-[color:var(--wed-badge-warn-ink)]'
+                          : hh.rsvpStatus === 'declined'
                             ? 'bg-[color:var(--wed-badge-neutral-bg)] text-[color:var(--wed-badge-neutral-ink)]'
                             : 'bg-[color:var(--wed-badge-ok-bg)] text-[color:var(--wed-badge-ok-ink)]'
-                        }`}
+                          }`}
                       >
                         {isPending ? 'Pending' : hh.rsvpStatus}
                       </span>
@@ -966,13 +1093,12 @@ export function HostCelebrationView({
                           {reqItem.householdName}
                         </p>
                         <span
-                          className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold capitalize ${
-                            reqItem.status === 'approved'
-                              ? 'bg-[color:var(--wed-badge-ok-bg)] text-[color:var(--wed-badge-ok-ink)]'
-                              : reqItem.status === 'declined'
+                          className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold capitalize ${reqItem.status === 'approved'
+                            ? 'bg-[color:var(--wed-badge-ok-bg)] text-[color:var(--wed-badge-ok-ink)]'
+                            : reqItem.status === 'declined'
                               ? 'bg-[color:var(--wed-badge-danger-bg)] text-[color:var(--wed-badge-danger-ink)]'
                               : 'bg-[color:var(--wed-badge-warn-bg)] text-[color:var(--wed-badge-warn-ink)]'
-                          }`}
+                            }`}
                         >
                           {String(reqItem.status || 'pending').replace('_', ' ')}
                         </span>
@@ -1012,22 +1138,20 @@ export function HostCelebrationView({
                 <button
                   type="button"
                   onClick={() => setStaysSubTab('arrivals')}
-                  className={`min-h-[38px] px-4 rounded-full text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
-                    staysSubTab === 'arrivals'
-                      ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)]'
-                      : 'text-[color:var(--wed-ink)]/80'
-                  }`}
+                  className={`min-h-[38px] px-4 rounded-full text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${staysSubTab === 'arrivals'
+                    ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)]'
+                    : 'text-[color:var(--wed-ink)]/80'
+                    }`}
                 >
                   Arrivals &amp; Pickups
                 </button>
                 <button
                   type="button"
                   onClick={() => setStaysSubTab('rooms')}
-                  className={`min-h-[38px] px-4 rounded-full text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
-                    staysSubTab === 'rooms'
-                      ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)]'
-                      : 'text-[color:var(--wed-ink)]/80'
-                  }`}
+                  className={`min-h-[38px] px-4 rounded-full text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${staysSubTab === 'rooms'
+                    ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)]'
+                    : 'text-[color:var(--wed-ink)]/80'
+                    }`}
                 >
                   Rooms &amp; Stays
                 </button>
@@ -1056,11 +1180,10 @@ export function HostCelebrationView({
                           </p>
                         </div>
                         <span
-                          className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold shrink-0 ${
-                            item.driverBatch
-                              ? 'bg-[color:var(--wed-badge-ok-bg)] text-[color:var(--wed-badge-ok-ink)]'
-                              : 'bg-[color:var(--wed-badge-neutral-bg)] text-[color:var(--wed-badge-neutral-ink)]'
-                          }`}
+                          className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold shrink-0 ${item.driverBatch
+                            ? 'bg-[color:var(--wed-badge-ok-bg)] text-[color:var(--wed-badge-ok-ink)]'
+                            : 'bg-[color:var(--wed-badge-neutral-bg)] text-[color:var(--wed-badge-neutral-ink)]'
+                            }`}
                         >
                           {item.driverBatch ? 'Driver Assigned' : 'Awaiting Driver'}
                         </span>
@@ -1117,11 +1240,10 @@ export function HostCelebrationView({
                           </p>
                         </div>
                         <span
-                          className={`rounded-full px-2.5 py-0.5 text-xs font-semibold shrink-0 weds-tabular ${
-                            assignedRoom
-                              ? 'bg-[color:var(--wed-badge-ok-bg)] text-[color:var(--wed-badge-ok-ink)]'
-                              : 'bg-[color:var(--wed-badge-warn-bg)] text-[color:var(--wed-badge-warn-ink)]'
-                          }`}
+                          className={`rounded-full px-2.5 py-0.5 text-xs font-semibold shrink-0 weds-tabular ${assignedRoom
+                            ? 'bg-[color:var(--wed-badge-ok-bg)] text-[color:var(--wed-badge-ok-ink)]'
+                            : 'bg-[color:var(--wed-badge-warn-bg)] text-[color:var(--wed-badge-warn-ink)]'
+                            }`}
                         >
                           {assignedRoom ? roomLabel : 'Unassigned'}
                         </span>
@@ -1189,22 +1311,20 @@ export function HostCelebrationView({
                 <button
                   type="button"
                   onClick={() => setEventsSubTab('schedule')}
-                  className={`min-h-[38px] px-4 rounded-full text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
-                    eventsSubTab === 'schedule'
-                      ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)]'
-                      : 'text-[color:var(--wed-ink)]/80'
-                  }`}
+                  className={`min-h-[38px] px-4 rounded-full text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${eventsSubTab === 'schedule'
+                    ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)]'
+                    : 'text-[color:var(--wed-ink)]/80'
+                    }`}
                 >
                   Schedule
                 </button>
                 <button
                   type="button"
                   onClick={() => setEventsSubTab('moments')}
-                  className={`min-h-[38px] px-4 rounded-full text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
-                    eventsSubTab === 'moments'
-                      ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)]'
-                      : 'text-[color:var(--wed-ink)]/80'
-                  }`}
+                  className={`min-h-[38px] px-4 rounded-full text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${eventsSubTab === 'moments'
+                    ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)]'
+                    : 'text-[color:var(--wed-ink)]/80'
+                    }`}
                 >
                   Moments &amp; Blessings
                 </button>
@@ -1222,11 +1342,10 @@ export function HostCelebrationView({
                           key={g.dateKey}
                           type="button"
                           onClick={() => setSelectedDayKey(g.dateKey)}
-                          className={`min-h-[40px] px-4 rounded-full text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 border cursor-pointer weds-tabular ${
-                            active
-                              ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] border-transparent'
-                              : 'bg-[color:var(--wed-surface)] text-[color:var(--wed-ink)] border-[color:var(--wed-accent)]/30'
-                          }`}
+                          className={`min-h-[40px] px-4 rounded-full text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 border cursor-pointer weds-tabular ${active
+                            ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] border-transparent'
+                            : 'bg-[color:var(--wed-surface)] text-[color:var(--wed-ink)] border-[color:var(--wed-accent)]/30'
+                            }`}
                         >
                           {g.pillLabel}
                         </button>
@@ -1334,12 +1453,74 @@ export function HostCelebrationView({
                   </section>
                 )}
 
-                {/* Guest Photos Feed Preview */}
+                {/* Dining Table QR Instant Camera Control Card */}
+                {wedding?.tableQrToken && (
+                  <section className="weds-ornamental-card rounded-[26px] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2">
+                        <QrCode className="w-4 h-4 text-[color:var(--wed-primary)]" />
+                        <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[color:var(--wed-accent)]">
+                          Dining Table QR Camera
+                        </p>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                            wedding.tableQrEnabled === false
+                              ? 'bg-[color:var(--wed-badge-warn-bg)] text-[color:var(--wed-badge-warn-ink)]'
+                              : 'bg-[color:var(--wed-badge-ok-bg)] text-[color:var(--wed-badge-ok-ink)]'
+                          }`}
+                        >
+                          {wedding.tableQrEnabled === false ? 'Paused' : 'Active'}
+                        </span>
+                      </div>
+                      <h2 className="weds-editorial-heading text-lg font-semibold">
+                        Zero-OTP Guest Photo &amp; Video Drop
+                      </h2>
+                      <p className="text-xs text-[color:var(--wed-muted-ink)]">
+                        Guests scan at dinner tables and upload candid photos/clips into your review queue below.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={handleCopyTableQrUrl}
+                        className="min-h-[42px] px-4 rounded-full border border-[color:var(--wed-accent)]/35 bg-[color:var(--wed-bg)] text-[color:var(--wed-ink)] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        {copiedTableQr ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                        <span>{copiedTableQr ? 'Copied' : 'Copy QR Link'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={handleToggleTableQr}
+                        className="min-h-[42px] px-4 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      >
+                        {wedding.tableQrEnabled === false ? (
+                          <>
+                            <PlayCircle className="w-3.5 h-3.5" />
+                            <span>Resume Uploads</span>
+                          </>
+                        ) : (
+                          <>
+                            <PauseCircle className="w-3.5 h-3.5" />
+                            <span>Pause QR</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </section>
+                )}
+
+                {/* Guest Photos & Videos Moderation Feed */}
                 <section className="space-y-3">
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <h2 className="weds-editorial-heading text-xl font-semibold">
-                      Guest Photos ({guestCamPhotos.length})
+                      Guest Photos &amp; Videos ({guestCamPhotos.length})
                     </h2>
+                    {pendingMediaCount > 0 && (
+                      <span className="rounded-full px-3 py-1 text-xs font-semibold bg-[color:var(--wed-badge-warn-bg)] text-[color:var(--wed-badge-warn-ink)] weds-tabular">
+                        {pendingMediaCount} awaiting review
+                      </span>
+                    )}
                   </div>
 
                   {guestCamPhotos.length === 0 ? (
@@ -1348,15 +1529,24 @@ export function HostCelebrationView({
                     </div>
                   ) : (
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-                      {guestCamPhotos.slice(0, 12).map((p: any) => {
+                      {guestCamPhotos.slice(0, 18).map((p: any) => {
                         const isPendingPhoto = p.moderationStatus === 'pending_review';
+                        const isVideo = Boolean(p.mimeType?.startsWith('video/'));
                         return (
                           <article
                             key={String(p._id)}
                             className="weds-ornamental-card rounded-[22px] overflow-hidden flex flex-col"
                           >
                             <div className="aspect-[4/3] bg-[color:var(--wed-bg)] flex items-center justify-center overflow-hidden">
-                              {p.signedUrl && p.mimeType?.startsWith('image/') ? (
+                              {p.signedUrl && isVideo ? (
+                                <video
+                                  src={p.signedUrl}
+                                  controls
+                                  playsInline
+                                  preload="metadata"
+                                  className="w-full h-full object-cover"
+                                />
+                              ) : p.signedUrl && p.mimeType?.startsWith('image/') ? (
                                 <img
                                   src={p.signedUrl}
                                   alt={p.caption || p.authorName}
@@ -1370,13 +1560,12 @@ export function HostCelebrationView({
                               <div className="flex items-center justify-between gap-2 text-xs">
                                 <span className="font-semibold truncate">{p.authorName}</span>
                                 <span
-                                  className={`rounded-full px-2 py-0.5 text-[10px] font-semibold capitalize shrink-0 ${
-                                    p.moderationStatus === 'published'
-                                      ? 'bg-[color:var(--wed-badge-ok-bg)] text-[color:var(--wed-badge-ok-ink)]'
-                                      : isPendingPhoto
+                                  className={`rounded-full px-2 py-0.5 text-[10px] font-semibold capitalize shrink-0 ${p.moderationStatus === 'published'
+                                    ? 'bg-[color:var(--wed-badge-ok-bg)] text-[color:var(--wed-badge-ok-ink)]'
+                                    : isPendingPhoto
                                       ? 'bg-[color:var(--wed-badge-warn-bg)] text-[color:var(--wed-badge-warn-ink)]'
                                       : 'bg-[color:var(--wed-badge-neutral-bg)] text-[color:var(--wed-badge-neutral-ink)]'
-                                  }`}
+                                    }`}
                                 >
                                   {String(p.moderationStatus || '').replace('_', ' ')}
                                 </span>
@@ -1470,49 +1659,48 @@ export function HostCelebrationView({
         )}
       </main>
 
-      {/* Matching 5-Slot Mobile Bottom Navigation (< md): Home | Guests | [Planner] | Stays | Events */}
+      {/* Apple Floating Rounded Pill Mobile Bottom Dock (< md): Home | Guests | [Planner] | Stays | Events */}
       <nav
         aria-label="Mobile host navigation"
-        className="md:hidden fixed bottom-0 inset-x-0 z-40 border-t border-[color:var(--wed-border-subtle)] backdrop-blur-md pb-[env(safe-area-inset-bottom,0px)]"
-        style={{ backgroundColor: 'var(--wed-glass-bg)' }}
+        className="md:hidden fixed left-3 right-3 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:w-full sm:max-w-[440px] bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-40 rounded-full weds-floating-pill-dock px-1.5 py-1.5 select-none"
       >
-        <div className="grid grid-cols-5 items-center min-h-[68px] px-1.5 py-1">
+        <div className="grid grid-cols-5 items-center gap-0.5">
           <button
             type="button"
             onClick={() => setActiveTab('home')}
-            className={`min-h-[48px] flex flex-col items-center justify-center gap-1 text-[11px] font-semibold cursor-pointer ${
+            className={`min-h-[48px] rounded-full flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-semibold cursor-pointer transition-colors ${
               activeTab === 'home'
-                ? 'text-[color:var(--wed-primary)]'
+                ? 'bg-[color:var(--wed-primary)]/14 text-[color:var(--wed-primary)]'
                 : 'text-[color:var(--wed-muted-ink)]'
             }`}
           >
-            <Home className="w-5 h-5" />
-            <span>Home</span>
+            <Home className="w-[19px] h-[19px]" />
+            <span>{isHindi ? 'होम' : 'Home'}</span>
           </button>
 
           <button
             type="button"
             onClick={() => setActiveTab('guests')}
-            className={`min-h-[48px] flex flex-col items-center justify-center gap-1 text-[11px] font-semibold cursor-pointer ${
+            className={`min-h-[48px] rounded-full flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-semibold cursor-pointer transition-colors ${
               activeTab === 'guests'
-                ? 'text-[color:var(--wed-primary)]'
+                ? 'bg-[color:var(--wed-primary)]/14 text-[color:var(--wed-primary)]'
                 : 'text-[color:var(--wed-muted-ink)]'
             }`}
           >
-            <Users className="w-5 h-5" />
-            <span>Guests</span>
+            <Users className="w-[19px] h-[19px]" />
+            <span>{isHindi ? 'मेहमान' : 'Guests'}</span>
           </button>
 
-          {/* Center Elevated [Planner] Concierge Button */}
+          {/* Center Elevated [Planner] Concierge Capsule */}
           <div className="flex items-center justify-center">
             <button
               type="button"
               onClick={() => setPlannerSheetOpen(true)}
               aria-label="Open Planner Concierge & VIP Pass"
-              className="min-w-[56px] min-h-[48px] px-3 rounded-2xl bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] shadow-md flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold cursor-pointer active:scale-95 transition-transform"
+              className="w-full min-h-[48px] px-2 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] shadow-md flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold cursor-pointer active:scale-95 transition-transform"
             >
               <Headphones className="w-4 h-4" />
-              <span>Planner</span>
+              <span>{isHindi ? 'प्लानर' : 'Planner'}</span>
             </button>
           </div>
 
@@ -1520,28 +1708,28 @@ export function HostCelebrationView({
             type="button"
             onClick={() => setActiveTab('stays')}
             aria-label="Stays and Travel"
-            className={`min-h-[48px] flex flex-col items-center justify-center gap-1 text-[11px] font-semibold cursor-pointer ${
+            className={`min-h-[48px] rounded-full flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-semibold cursor-pointer transition-colors ${
               activeTab === 'stays'
-                ? 'text-[color:var(--wed-primary)]'
+                ? 'bg-[color:var(--wed-primary)]/14 text-[color:var(--wed-primary)]'
                 : 'text-[color:var(--wed-muted-ink)]'
             }`}
           >
-            <BedDouble className="w-5 h-5" />
-            <span>Stays</span>
+            <BedDouble className="w-[19px] h-[19px]" />
+            <span>{isHindi ? 'ठहराव' : 'Stays'}</span>
           </button>
 
           <button
             type="button"
             onClick={() => setActiveTab('events')}
             aria-label="Events and Moments"
-            className={`min-h-[48px] flex flex-col items-center justify-center gap-1 text-[11px] font-semibold cursor-pointer ${
+            className={`min-h-[48px] rounded-full flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-semibold cursor-pointer transition-colors ${
               activeTab === 'events'
-                ? 'text-[color:var(--wed-primary)]'
+                ? 'bg-[color:var(--wed-primary)]/14 text-[color:var(--wed-primary)]'
                 : 'text-[color:var(--wed-muted-ink)]'
             }`}
           >
-            <CalendarDays className="w-5 h-5" />
-            <span>Events</span>
+            <CalendarDays className="w-[19px] h-[19px]" />
+            <span>{isHindi ? 'इवेंट्स' : 'Events'}</span>
           </button>
         </div>
       </nav>
@@ -1560,11 +1748,8 @@ export function HostCelebrationView({
         onClose={() => setMyPassOpen(false)}
         slug={slug}
         host={host}
-        weddingId={weddingId}
         wedding={wedding}
         ceremonies={ceremonies}
-        senderStatus={dashboard?.senderStatus || null}
-        onRefreshDashboard={loadHostDashboard}
         isPlannerPreview={isPlannerPreview}
         onSignOut={handleSignOut}
       />

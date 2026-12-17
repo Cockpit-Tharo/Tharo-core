@@ -5265,11 +5265,242 @@ async function main() {
       assert.equal(delVehRes14v.status, 200);
 
       console.log('✓ 14v. Slice 2.4 Rooms Auto-Wiring, Bulk Range, Key Handover CAS, Pickup Queues & Vehicle CRUD verified');
+
+      // ─────────────────────────────────────────────────────────────────────────────
+      // 15v. Slice 3.1: Public ICS Venue Strip, reactedByKeys Strip, Paginated Media/Blessings,
+      //      Table QR Zero-OTP Signed Upload (`pending_review` + Pause 403), Guest +1 Request,
+      //      Host Maybe Count & Catering Breakdown, and Atomic Game Responses
+      // ─────────────────────────────────────────────────────────────────────────────
+      console.log('15v. Testing Slice 3.1 ICS Privacy, Feed Strip/Pagination, Table QR, Guest +1, Host Catering & Atomic Games...');
+      const WeddingMod15v = (await import('../models/Wedding')).default();
+      const CeremonyMod15v = (await import('../models/Ceremony')).default();
+      const MediaMod15v = (await import('../models/MediaPost')).default();
+      const GameMod15v = (await import('../models/WeddingGame')).default();
+      const HostReqMod15v = (await import('../models/HostGuestRequest')).default();
+
+      const wed15v = await WeddingMod15v.findById(freshWid14v);
+      assert.ok(wed15v, 'Wedding for 15v must exist');
+      const slug15v = wed15v!.subdomainSlug;
+
+      // Create a public ceremony with a real venue name and verify unauthenticated /calendar.ics strips venue
+      const cer15v = await CeremonyMod15v.create({
+        agencyId: wed15v!.agencyId,
+        weddingId: wed15v!._id,
+        title: 'Sangeet Gala 15v',
+        slug: 'sangeet-gala-15v',
+        sortOrder: 1,
+        startTime: new Date(Date.now() + 9 * 86400000),
+        endTime: new Date(Date.now() + 9 * 86400000 + 3 * 3600000),
+        venueName: 'Secret Taj Rambagh Ballroom',
+        themeTokens: wed15v!.baseThemeTokens,
+        isPrivate: false,
+      });
+
+      const pubIcsRes15v = await fetch(`${baseUrl}/${encodeURIComponent(slug15v)}/calendar.ics`);
+      assert.equal(pubIcsRes15v.status, 200);
+      const pubIcsText15v = await pubIcsRes15v.text();
+      assert.ok(!pubIcsText15v.includes('Secret Taj Rambagh Ballroom'), 'Public unauthenticated /calendar.ics MUST strip real venue names');
+      assert.ok(pubIcsText15v.includes('Private Wedding Venue'), 'Public /calendar.ics must use placeholder venue text');
+
+      // Authenticate via household token for ICS -> real venue IS shown
+      const authIcsRes15v = await fetch(
+        `${baseUrl}/${encodeURIComponent(slug15v)}/calendar.ics?token=${encodeURIComponent(hhNeedsRoom14v.accessToken)}`
+      );
+      assert.equal(authIcsRes15v.status, 200);
+      const authIcsText15v = await authIcsRes15v.text();
+      assert.ok(authIcsText15v.includes('Secret Taj Rambagh Ballroom'), 'Authenticated household /calendar.ics must include real venue');
+
+      // Ensure Table QR token via Planner PATCH endpoint
+      const qrToggleRes15v = await fetch(
+        `${baseUrl}/planner/weddings/${String(freshWid14v)}/table-qr`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+          body: JSON.stringify({ enabled: true, rotateToken: true }),
+        }
+      );
+      assert.equal(qrToggleRes15v.status, 200);
+      const qrToggleJson15v = (await qrToggleRes15v.json()) as any;
+      assert.ok(qrToggleJson15v.tableQrToken && qrToggleJson15v.tableQrToken.length >= 16);
+      const tableQrTok15v = String(qrToggleJson15v.tableQrToken);
+
+      // Invalid token must fail 403
+      const badQrStatus15v = await fetch(`${baseUrl}/${encodeURIComponent(slug15v)}/table-qr/status?t=badtoken`);
+      assert.equal(badQrStatus15v.status, 403);
+
+      // Valid token succeeds + returns ceremony list
+      const okQrStatus15v = await fetch(`${baseUrl}/${encodeURIComponent(slug15v)}/table-qr/status?t=${encodeURIComponent(tableQrTok15v)}`);
+      assert.equal(okQrStatus15v.status, 200);
+      const okQrStatusJson15v = (await okQrStatus15v.json()) as any;
+      assert.equal(okQrStatusJson15v.enabled, true);
+
+      // Signed zero-OTP upload URL + commit -> enters pending_review
+      const qrUrlRes15v = await fetch(`${baseUrl}/${encodeURIComponent(slug15v)}/table-qr/upload-url`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          token: tableQrTok15v,
+          mimeType: 'image/jpeg',
+          fileName: 'table5-selfie.jpg',
+          fileSizeBytes: 245000,
+        }),
+      });
+      assert.equal(qrUrlRes15v.status, 200);
+      const qrUrlJson15v = (await qrUrlRes15v.json()) as any;
+      assert.ok(qrUrlJson15v.storageKey);
+
+      const qrCommitRes15v = await fetch(`${baseUrl}/${encodeURIComponent(slug15v)}/table-qr/media`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          token: tableQrTok15v,
+          guestName: 'Chacha Ji Table 5',
+          caption: 'Best sangeet night!',
+          ceremonyId: String(cer15v._id),
+          storageKey: qrUrlJson15v.storageKey,
+          mimeType: 'image/jpeg',
+          fileSizeBytes: 245000,
+        }),
+      });
+      assert.equal(qrCommitRes15v.status, 201);
+      const qrCommitJson15v = (await qrCommitRes15v.json()) as any;
+      assert.equal(qrCommitJson15v.post.moderationStatus, 'pending_review', 'Table QR upload must default to pending_review');
+
+      // Pause Table QR -> subsequent upload-url must return 403 TABLE_QR_PAUSED
+      const qrPauseRes15v = await fetch(
+        `${baseUrl}/planner/weddings/${String(freshWid14v)}/table-qr`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+          body: JSON.stringify({ enabled: false }),
+        }
+      );
+      assert.equal(qrPauseRes15v.status, 200);
+      const qrPausedAttempt15v = await fetch(`${baseUrl}/${encodeURIComponent(slug15v)}/table-qr/upload-url`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: tableQrTok15v, mimeType: 'image/jpeg', fileName: 'blocked.jpg' }),
+      });
+      assert.equal(qrPausedAttempt15v.status, 403);
+
+      // Verify reactedByKeys stripped from paginated media feed
+      await MediaMod15v.create({
+        agencyId: wed15v!.agencyId,
+        weddingId: wed15v!._id,
+        ceremonyId: cer15v._id,
+        authorType: 'guest',
+        authorName: 'Test Poster 15v',
+        kind: 'guest_cam',
+        storageKey: qrUrlJson15v.storageKey,
+        mimeType: 'image/jpeg',
+        sizeBytes: 1024,
+        moderationStatus: 'published',
+        reactedByKeys: [`${String(hhNeedsRoom14v._id)}:heart`, 'secret-other-hh:heart'],
+        reactionsCount: 2,
+      });
+
+      const { getPaginatedGuestMediaFeed, submitGameResponse } = await import('../services/mediaAndArchiveService');
+      const pagedFeed15v = await getPaginatedGuestMediaFeed({
+        weddingId: String(freshWid14v),
+        householdInvitedCeremonyIds: [String(cer15v._id)],
+        postWeddingGalleryOpenToAll: true,
+        weddingStatus: 'live',
+        viewerHouseholdKey: String(hhNeedsRoom14v._id),
+        page: 1,
+        limit: 10,
+      });
+      assert.equal(pagedFeed15v.items.length, 1);
+      assert.equal(pagedFeed15v.items[0].viewerHasLiked, true);
+      assert.equal((pagedFeed15v.items[0] as any).reactedByKeys, undefined, 'reactedByKeys MUST be stripped from guest media feed');
+
+      // Verify atomic concurrent game submissions don't clobber each other
+      const game15v = await GameMod15v.create({
+        agencyId: wed15v!.agencyId,
+        weddingId: wed15v!._id,
+        type: 'trivia',
+        title: 'Couple Quiz 15v',
+        isEnabled: true,
+        isPausedByHost: false,
+        lockedDuringSolemnRitual: false,
+        questions: [{ questionId: 'q1', prompt: 'Where did they meet?', options: ['Jaipur', 'Mumbai'], correctOptionIndex: 0 }],
+        responses: [],
+      });
+      await Promise.all([
+        submitGameResponse({
+          weddingId: String(freshWid14v),
+          gameId: String(game15v._id),
+          householdId: String(hhNeedsRoom14v._id),
+          memberName: 'Vikram 15v',
+          answers: { q1: 0 },
+        }),
+        submitGameResponse({
+          weddingId: String(freshWid14v),
+          gameId: String(game15v._id),
+          householdId: String(hhOwnStay14v._id),
+          memberName: 'Pooja 15v',
+          answers: { q1: 1 },
+        }),
+      ]);
+      const gameAfter15v = await GameMod15v.findById(game15v._id).lean();
+      assert.equal((gameAfter15v?.responses || []).length, 2, 'Concurrent atomic game responses must preserve both submissions');
+
+      // Verify Host Dashboard exposes maybeCount, pendingMediaCount, cateringBreakdown & strips reactedByKeys
+      await getHouseholdModel().updateOne(
+        { _id: hhOwnStay14v._id },
+        { $set: { rsvpStatus: 'maybe' } }
+      );
+      const hostDashRes15v = await fetch(
+        `${baseUrl}/host/weddings/${String(freshWid14v)}/dashboard`,
+        { headers: { Cookie: plannerCookie } }
+      );
+      assert.equal(hostDashRes15v.status, 200);
+      const hostDashJson15v = (await hostDashRes15v.json()) as any;
+      assert.equal(hostDashJson15v.maybeCount, 1, 'Host dashboard must report maybeCount');
+      assert.equal(hostDashJson15v.pendingMediaCount, 1, 'Host dashboard must report pending Table QR review count');
+      assert.ok(hostDashJson15v.cateringBreakdown && typeof hostDashJson15v.cateringBreakdown.vegCount === 'number');
+      assert.ok(
+        (hostDashJson15v.guestCamPhotos || []).every((p: any) => p.reactedByKeys === undefined),
+        'Host dashboard guestCamPhotos must also strip reactedByKeys'
+      );
+
+      // Verify Guest Request +1 creates extra_seat HostGuestRequest
+      const guestSessionToken15v = (await import('../utils/cryptoUtils')).generateUrlToken(24);
+      const { hashWeddingSecret: hashSecret15v } = await import('../utils/cryptoUtils');
+      const GuestSessionMod15v = (await import('../models/GuestSession')).default();
+      await GuestSessionMod15v.create({
+        agencyId: wed15v!.agencyId,
+        weddingId: wed15v!._id,
+        householdId: hhNeedsRoom14v._id,
+        role: 'GUEST',
+        deviceSessionId: 'dev-15v-session',
+        verifiedVia: 'phone',
+        verifiedIdentifier: hhNeedsRoom14v.primaryPhoneE164,
+        tokenHash: hashSecret15v(guestSessionToken15v, 'guest_session_v1'),
+        expiresAt: new Date(Date.now() + 86400000),
+      });
+      const guestCookie15v = `wed_sid_${String(freshWid14v)}=${guestSessionToken15v}`;
+      const plusOneRes15v = await fetch(
+        `${baseUrl}/guest/portal/${encodeURIComponent(slug15v)}/me/extra-seat-request`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: guestCookie15v },
+          body: JSON.stringify({ guestName: 'Aarav Cousin', requestedExtraSeats: 1, note: 'Visiting from Pune' }),
+        }
+      );
+      assert.equal(plusOneRes15v.status, 201);
+      const savedPlusOne15v = await HostReqMod15v.findOne({
+        weddingId: wed15v!._id,
+        targetHouseholdId: hhNeedsRoom14v._id,
+        requestType: 'extra_seat',
+      }).lean();
+      assert.ok(savedPlusOne15v && savedPlusOne15v.memberNames.includes('Aarav Cousin'));
+
+      console.log('✓ 15v. Slice 3.1 ICS Privacy, Feed Strip/Pagination, Table QR, Guest +1, Host Catering & Atomic Games verified');
     } finally {
       httpServer.close();
     }
 
-    console.log('\nALL 13 PHASE 1.5 STRESS TEST SUITES + ENTRY 024 & ENTRY 025 + SLICE 1.1–2.4 SUITES PASSED SUCCESSFULLY (ZERO FAILURES).');
+    console.log('\nALL 13 PHASE 1.5 STRESS TEST SUITES + ENTRY 024 & ENTRY 025 + SLICE 1.1–3.1 SUITES PASSED SUCCESSFULLY (ZERO FAILURES).');
   } finally {
     await mongoose.disconnect();
     await mongod.stop();

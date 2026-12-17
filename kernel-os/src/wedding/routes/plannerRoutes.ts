@@ -5111,4 +5111,27 @@ router.post('/weddings/:weddingId/contacts/promote', async (req: Request, res: R
   }
 });
 
+/**
+ * Planner Pause / Resume / Rotate Dining Table QR (`PATCH /weddings/:weddingId/table-qr`)
+ */
+router.patch('/weddings/:weddingId/table-qr', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    if (typeof req.body?.enabled === 'boolean') {
+      wedding.tableQrEnabled = req.body.enabled;
+    }
+    if (req.body?.rotateToken === true || !wedding.tableQrToken) {
+      const { generateTableQrToken } = await import('../services/mediaAndArchiveService');
+      wedding.tableQrToken = generateTableQrToken();
+    }
+    await wedding.save();
+    return res.json({
+      tableQrEnabled: wedding.tableQrEnabled !== false,
+      tableQrToken: wedding.tableQrToken,
+    });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
+  }
+});
+
 export default router;

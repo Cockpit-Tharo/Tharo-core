@@ -921,3 +921,30 @@
   - `web`: `npx next typegen`, `npx tsc --noEmit`, and `npm run build` — **Passed (`exit 0`)**.
   - `git status --short`: **Zero Salon OS / shared primitive / `globals.css` / Core Chats / shared shell edits confirmed.**
 - **Next Planned Milestone:** **Phase 3 (Slice 3.1)** — Elder-Friendly Guest Portal, Bounded Host Lounge & Instant Table QR Moments.
+
+---
+
+## Entry 025.14 (Slice 3.1) — 2026-12-17 — Elder-Friendly Guest Portal, Floating Pill Dock, Bounded Host Lounge & Zero-OTP Table QR Moments
+
+- **Who:** User + AI Coding Assistant
+- **What Changed (Strict Wedding OS Isolation — Zero Salon OS / Shared Primitive / `globals.css` / Core Chats / Shared Shell Edits):**
+  1. **Backend Privacy, Pagination, Atomic Games, Guest `+1` & Zero-OTP Table QR ([ceremonyStateService.ts](file:///d:/tharo%20projects/tharo-core/Tharo-core/kernel-os/src/wedding/services/ceremonyStateService.ts), [mediaAndArchiveService.ts](file:///d:/tharo%20projects/tharo-core/Tharo-core/kernel-os/src/wedding/services/mediaAndArchiveService.ts), [routes/index.ts](file:///d:/tharo%20projects/tharo-core/Tharo-core/kernel-os/src/wedding/routes/index.ts), [guestPortalRoutes.ts](file:///d:/tharo%20projects/tharo-core/Tharo-core/kernel-os/src/wedding/routes/guestPortalRoutes.ts), [hostRoutes.ts](file:///d:/tharo%20projects/tharo-core/Tharo-core/kernel-os/src/wedding/routes/hostRoutes.ts), [plannerRoutes.ts](file:///d:/tharo%20projects/tharo-core/Tharo-core/kernel-os/src/wedding/routes/plannerRoutes.ts), [stressTestWeddingBackend.ts](file:///d:/tharo%20projects/tharo-core/Tharo-core/kernel-os/src/wedding/scripts/stressTestWeddingBackend.ts)):**
+     - Stripped real venue locations from unauthenticated public `GET /:slug/calendar.ics` (`hidePrivateVenueDetails: !household`), keeping real venues strictly for verified household links/sessions.
+     - Stripped `reactedByKeys` completely from `getPaginatedGuestMediaFeed` & Host `guestCamPhotos` (preventing cross-household ID exposure), added paginated `GET /portal/:slug/me/media` & `GET /portal/:slug/me/blessings`, and replaced read-modify-write game submission with atomic `$pull` + `$push` updates in `submitGameResponse`.
+     - Added signed, rate-capped (10 uploads / 15 min per device), pauseable zero-OTP Dining Table QR APIs (`GET /:slug/table-qr/status`, `POST /:slug/table-qr/upload-url`, `POST /:slug/table-qr/media` defaulting strictly to `moderationStatus: 'pending_review'`), plus `PATCH /host/weddings/:weddingId/table-qr` and `PATCH /planner/weddings/:weddingId/table-qr`.
+     - Added `POST /portal/:slug/me/extra-seat-request` for Guest **`Request +1`** approval flow and expanded `GET /host/weddings/:weddingId/dashboard` with `maybeCount`, `pendingMediaCount`, `tableQrEnabled`, `tableQrToken`, and `cateringBreakdown` (`Veg | Jain | Non-Veg | Kids | Bar`).
+     - Added **Suite 15v** in `stressTestWeddingBackend.ts` verifying every Slice 3.1 contract end-to-end.
+  2. **Elder-Friendly Guest Portal, `GuestUpdatesSheet` & Zero-OTP Table QR Upload Funnel ([WeddingLocaleProvider.tsx](file:///d:/tharo%20projects/tharo-core/Tharo-core/web/src/components/weds/WeddingLocaleProvider.tsx), [wedding.css](file:///d:/tharo%20projects/tharo-core/Tharo-core/web/src/app/weds/wedding.css), [GuestUpdatesSheet.tsx](file:///d:/tharo%20projects/tharo-core/Tharo-core/web/src/components/weds/guest/GuestUpdatesSheet.tsx), [GuestBottomNavShell.tsx](file:///d:/tharo%20projects/tharo-core/Tharo-core/web/src/components/weds/guest/GuestBottomNavShell.tsx), [GuestMyInfoSheet.tsx](file:///d:/tharo%20projects/tharo-core/Tharo-core/web/src/components/weds/guest/GuestMyInfoSheet.tsx), [TableQrUploadView.tsx](file:///d:/tharo%20projects/tharo-core/Tharo-core/web/src/components/weds/guest/TableQrUploadView.tsx), [upload/page.tsx](file:///d:/tharo%20projects/tharo-core/Tharo-core/web/src/app/weds/%5Bslug%5D/upload/page.tsx)):**
+     - Added persistent **`Aa` Large Text Mode** (`.weds-large-text`) + **`LocalePillSwitcher`** (`EN | HI`) across signed-in Guest & Host headers.
+     - Built full `GuestUpdatesSheet.tsx` wired to Header **Bell** with live count badge & Gate-1 `/me/updates` feed.
+     - Upgraded mobile navigation on both Guest Portal & Host Lounge to an **Apple iOS 26 floating rounded pill capsule dock** (`.weds-floating-pill-dock`).
+     - Upgraded `GuestMyInfoSheet.tsx` with 3-state **`Going | Maybe | Unable`**, **`Sangeet / Dance Performance Opt-In`**, inline **`Request Extra Seat (+1)`**, and explicit **`Venue Time`** timezone badge on travel pickers.
+     - Created `/weds/[slug]/upload` (`TableQrUploadView.tsx`) for zero-OTP table camera uploads with client-side photo compression, short video support, and calm paused/submitted states.
+  3. **Bounded Host Lounge Upgrades ([HostCelebrationView.tsx](file:///d:/tharo%20projects/tharo-core/Tharo-core/web/src/components/weds/host/HostCelebrationView.tsx)):**
+     - Added live **Guest Search bar**, dedicated **`Maybe`** (`Will Decide Later`) count & filter pill (`All | Confirmed | Maybe | Pending | Outstation`), and a **Catering & Dietary Count** card (`Veg | Jain | Non-Veg | Kids | Bar`).
+     - Added **Dining Table QR Camera** control card (`Copy QR Link` + 1-tap **`Pause QR / Resume Uploads`**) and upgraded moderation cards to preview both photos and `<video controls playsInline>` clips with `awaiting review` badge and 1-tap `Approve` / `Hide`.
+- **Verification Results (Observed 2026-12-17):**
+  - `kernel-os`: `npx tsc --noEmit`, `npm run build`, and `stressTestWeddingBackend.ts` (all suites **1–15v** including new **Suite 15v**) — **Passed (`exit 0`)**.
+  - `web`: `npx next typegen`, `npx tsc --noEmit`, and `npm run build` — **Passed (`exit 0`)**.
+  - `git status --short`: **Zero Salon OS / shared primitive / `globals.css` / Core Chats / shared shell edits confirmed.**
+- **Next Planned Milestone:** **Slice 3.2** (Luxury Invitation & Destination Theme Studio) + **Saved User Reminder:** Revisit Planner OS polish pass alongside remaining Phase 3.2 / Phase 4 Planner slices.

@@ -20,7 +20,9 @@ interface WeddingLocaleContextValue {
   activeScript: SupportedUiScript;
   enabledPills: LocalePillMeta[];
   dict: WeddingUiDictionary;
+  largeText: boolean;
   setActiveLocale: (locale: string) => void;
+  toggleLargeText: () => void;
   t: (key: keyof WeddingUiDictionary) => string;
 }
 
@@ -29,7 +31,9 @@ const WeddingLocaleContext = createContext<WeddingLocaleContextValue>({
   activeScript: 'en',
   enabledPills: getEnabledLocalePills(['en', 'hi']),
   dict: enFallback,
+  largeText: false,
   setActiveLocale: () => {},
+  toggleLargeText: () => {},
   t: (key) => enFallback[key] || String(key),
 });
 
@@ -52,6 +56,31 @@ export function WeddingLocaleProvider({
 }: WeddingLocaleProviderProps) {
   const [activeLocale, setLocaleState] = useState<string>(defaultLocale);
   const [dict, setDict] = useState<WeddingUiDictionary>(initialDictionary || enFallback);
+  const [largeText, setLargeText] = useState<boolean>(false);
+
+  useEffect(() => {
+    try {
+      if (typeof window !== 'undefined' && window.localStorage.getItem('wed_large_text') === '1') {
+        setLargeText(true);
+      }
+    } catch {
+      // ignore storage access issues
+    }
+  }, []);
+
+  const toggleLargeText = useCallback(() => {
+    setLargeText((prev) => {
+      const next = !prev;
+      try {
+        if (typeof window !== 'undefined') {
+          window.localStorage.setItem('wed_large_text', next ? '1' : '0');
+        }
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }, []);
 
   const activeScript = useMemo(() => extractScriptFromLocale(activeLocale), [activeLocale]);
   const enabledPills = useMemo(() => getEnabledLocalePills(enabledLocales), [enabledLocales]);
@@ -87,15 +116,22 @@ export function WeddingLocaleProvider({
       activeScript,
       enabledPills,
       dict,
+      largeText,
       setActiveLocale,
+      toggleLargeText,
       t,
     }),
-    [activeLocale, activeScript, enabledPills, dict, setActiveLocale, t]
+    [activeLocale, activeScript, enabledPills, dict, largeText, setActiveLocale, toggleLargeText, t]
   );
 
   return (
     <WeddingLocaleContext.Provider value={value}>
-      <div style={{ fontFamily: getFontFamilyForScript(activeScript) }}>{children}</div>
+      <div
+        className={largeText ? 'weds-large-text' : undefined}
+        style={{ fontFamily: getFontFamilyForScript(activeScript) }}
+      >
+        {children}
+      </div>
     </WeddingLocaleContext.Provider>
   );
 }

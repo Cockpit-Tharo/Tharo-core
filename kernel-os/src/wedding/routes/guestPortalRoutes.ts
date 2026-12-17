@@ -9,6 +9,7 @@ import getTravelBatchModel from '../models/TravelBatch';
 import getMediaPostModel from '../models/MediaPost';
 import getWeddingGameModel from '../models/WeddingGame';
 import getWeddingBlessingModel from '../models/WeddingBlessing';
+import getHostGuestRequestModel from '../models/HostGuestRequest';
 import {
   emitWeddingDomainEvent,
   replayWeddingSseEvents,
@@ -40,6 +41,7 @@ import {
   buildCeremonyZipArchive,
   buildGuestUpdatesFeed,
   getGuestMediaFeed,
+  getPaginatedGuestMediaFeed,
   getUnifiedGamesAndActivityLeaderboard,
   issuePresignedUploadUrl,
   isSolemnRitualCurrentlyActive,
@@ -1312,6 +1314,149 @@ router.get('/portal/:slug/me/updates', async (req: Request, res: Response) => {
     room: (publishedRooms as any[])[0] || null,
   });
   return res.json({ updates });
+});
+
+/**
+ * Paginated Guest Media Feed (`GET /api/wedding/guest/portal/:slug/me/media?page=1&limit=24`)
+ * Strips `reactedByKeys` so no other household IDs ever leave the server.
+ */
+router.get('/portal/:slug/me/media', async (req: Request, res: Response) => {
+  const ctx = await resolveAuthenticatedPortalContext(req, res);
+  if (!ctx) return;
+
+  const page = Math.max(1, Number(req.query.page) || 1);
+  const limit = Math.min(60, Math.max(1, Number(req.query.limit) || 24));
+  const invitedCerIds = Array.from(
+    new Set(
+      (ctx.household.members || []).flatMap((m: any) =>
+        (m.invitedCeremonyIds || []).map((id: any) => String(id))
+      )
+    )
+  ) as string[];
+
+  const result = await getPaginatedGuestMediaFeed({
+    weddingId: String(ctx.wedding._id),
+    householdInvitedCeremonyIds: invitedCerIds,
+    postWeddingGalleryOpenToAll: Boolean(ctx.wedding.postWeddingGalleryOpenToAll),
+    weddingStatus: ctx.wedding.status,
+    viewerHouseholdKey: String(ctx.household._id),
+    page,
+    limit,
+  });
+  return res.json(result);
+});
+
+/**
+ * Paginated Guest Blessings Feed (`GET /api/wedding/guest/portal/:slug/me/blessings?page=1&limit=24`)
+ */
+router.get('/portal/:slug/me/blessings', async (req: Request, res: Response) => {
+  const ctx = await resolveAuthenticatedPortalContext(req, res);
+  if (!ctx) return;
+
+  const page = Math.max(1, Number(req.query.page) || 1);
+  const limit = Math.min(60, Math.max(1, Number(req.query.limit) || 24));
+  const skip = (page - 1) * limit;
+
+  const WeddingBlessing = getWeddingBlessingModel();
+  const [total, docs] = await Promise.all([
+    WeddingBlessing.countDocuments({ weddingId: ctx.wedding._id, status: 'published' }),
+    WeddingBlessing.find({ weddingId: ctx.wedding._id, status: 'published' })
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(limit)
+      .lean(),
+  ]);
+
+  const items = docs.map((b: any) => ({
+    blessingId: String(b._id),
+    authorName: b.authorName,
+    householdName: b.authorName,
+    relationshipTag: b.relationshipTag || '',
+    message: b.message,
+    blessingNote: b.message,
+    source: b.source,
+    createdAt: b.createdAt,
+  }));
+
+  return res.json({
+    items,
+    total,
+    page,
+    limit,
+    hasMore: skip + items.length < total,
+  });
+});
+
+/**
+ * Guest Request +1 / Extra Seat (`POST /api/wedding/guest/portal/:slug/me/extra-seat-request`)
+ * Submits a bounded extra-seat request into HostGuestRequest for Planner/Host approval.
+ */
+router.post('/portal/:slug/me/extra-seat-request', async (req: Request, res: Response) => {
+  const ctx = await resolveAuthenticatedPortalContext(req, res);
+  if (!ctx) return;
+  if (ctx.role === 'MOMENTS_VIEWER') {
+    return res.status(403).json({ error: 'Moments passes cannot request physical event seats.' });
+  }
+
+  const guestName = String(req.body?.guestName || '').trim().slice(0, 100);
+  const requestedExtraSeats = Math.min(4, Math.max(1, Number(req.body?.requestedExtraSeats) || 1));
+  const note = String(req.body?.note || '').trim().slice(0, 300);
+  if (!guestName) {
+    return res.status(400).json({ error: 'Please enter the additional guest name.' });
+  }
+
+  const HostGuestRequest = getHostGuestRequestModel();
+  const existingPending = await HostGuestRequest.countDocuments({
+    weddingId: ctx.wedding._id,
+    targetHouseholdId: ctx.household._id,
+    requestType: 'extra_seat',
+    status: 'pending_review',
+  });
+  if (existingPending >= 3) {
+    return res.status(429).json({
+      error: 'You already have pending extra-seat requests awaiting approval from the wedding planners.',
+    });
+  }
+
+  const created = await HostGuestRequest.create({
+    agencyId: ctx.wedding.agencyId,
+    weddingId: ctx.wedding._id,
+    requestType: 'extra_seat',
+    targetHouseholdId: ctx.household._id,
+    submittedByUserId: ctx.household._id,
+    submittedByName: ctx.household.householdName,
+    householdName: ctx.household.householdName,
+    salutation: ctx.household.salutation || 'Dear',
+    side: ctx.household.side || 'both',
+    primaryPhoneE164: ctx.household.primaryPhoneE164,
+    estimatedSeats: requestedExtraSeats,
+    memberNames: [guestName],
+    notes: note || `Requested +${requestedExtraSeats} additional seat (${guestName}) from Guest Portal`,
+    status: 'pending_review',
+  });
+
+  await emitWeddingDomainEvent({
+    agencyId: String(ctx.wedding.agencyId),
+    weddingId: String(ctx.wedding._id),
+    eventName: 'host.guest_request_created',
+    audience: 'planner',
+    data: {
+      requestId: String(created._id),
+      requestType: 'extra_seat',
+      householdName: ctx.household.householdName,
+      requestedExtraSeats,
+    },
+    activity: {
+      actorRole: 'guest',
+      actorName: ctx.household.householdName,
+      summary: `${ctx.household.householdName} requested +${requestedExtraSeats} seat (${guestName})`,
+      entityType: 'household',
+      entityId: String(ctx.household._id),
+      hostVisible: true,
+    },
+  });
+
+  return res.status(201).json({ request: created });
 });
 
 /**
