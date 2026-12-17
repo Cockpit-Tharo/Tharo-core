@@ -27,6 +27,27 @@ All team members contributing to Tharo Core must append their entries adhering t
   2. **Multi-Branch WhatsApp Segmented Toggle Pages (`ChatsView.tsx`, `Tenant.ts`, `channelRouter.ts`, `customerRouter.ts`, `salonCustomerSyncService.ts`):**
      * Added `branchId` support on `IWhatsAppChannel` and `buildChannelPhoneFilterClause` on `GET /api/customers` so each branch's WhatsApp conversations stay strictly isolated.
      * Replaced the `"All Lines"` dropdown in `ChatsView.tsx` with a Tahoe `SalonSegmentedControl` branch/line toggle bar (`Maitri Garden`, `Hansnagar`, `Charai`) for Super Admins and multi-number workspaces, with automatic outbound line fallback and cross-branch SSE isolation.
+  3. **Settings Control Centre Navigation Cleanup (`UserProfileModal.tsx`):**
+     * Removed the redundant `"All Settings"` button from the desktop Settings sidebar and defaulted desktop Settings to open directly into the first section (`Salon Locations & Branches`), renaming the mobile back pill to `Sections`.
+* **Why Added / Business Necessity**: Prepare Salon OS for launch testing with realistic multi-branch data, clean first-run empty states, and strict per-branch WhatsApp inbox separation without disrupting other OS verticals.
+* **Decision Rationale & Architecture**: Scoped empty-state and auth-gating strictly to `activeVertical === 'salon'` while binding WhatsApp channels to `branchId` and enforcing single-channel selection in `ChatsView`.
+
+---
+
+## Release: v3.12.0-dev (17 December 2026)
+
+### Launch Salon Auth Scoping, Unified Empty States & Multi-Branch WhatsApp Toggle Pages (`kernel-os/` & `web/`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 17 December 2026
+* **Feature / Modification**:
+  1. **Launch Salon Workspaces & Scoped Empty States (`seedLaunchSalons.ts`, `page.tsx`, `BranchContext.tsx`, `api.ts`, `UtilitySidePanels.tsx`, `SalonEmptyState.tsx`):**
+     * Provisioned `Central Salon Thane` (`himanklalani@gmail.com`, `large` dataset across 3 branches) and `Santosh Salon` (`rathodronak006@gmail.com`, `medium` dataset on 1 branch), while keeping Salon OS empty when signed out in dev mode with `/login` quick-switchers and unified single-CTA `<SalonEmptyState />` views across all 19 Salon modules.
+     * Restored 100% of `tharo-demo` auto-bootstrap, `/api/dev/demo-token`, `Demo & Test Data` controls, and persona switching for all non-Salon OS verticals (`dental`, `developer_os`, `broker_os`, `real_estate`, `wedding_os`).
+  2. **Multi-Branch WhatsApp Segmented Toggle Pages (`ChatsView.tsx`, `Tenant.ts`, `channelRouter.ts`, `customerRouter.ts`, `salonCustomerSyncService.ts`):**
+     * Added `branchId` support on `IWhatsAppChannel` and `buildChannelPhoneFilterClause` on `GET /api/customers` so each branch's WhatsApp conversations stay strictly isolated.
+     * Replaced the `"All Lines"` dropdown in `ChatsView.tsx` with a Tahoe `SalonSegmentedControl` branch/line toggle bar (`Maitri Garden`, `Hansnagar`, `Charai`) for Super Admins and multi-number workspaces, with automatic outbound line fallback and cross-branch SSE isolation.
+  3. **Settings Control Centre Navigation Cleanup (`UserProfileModal.tsx`):**
+     * Removed the redundant `"All Settings"` button from the desktop Settings sidebar and defaulted desktop Settings to open directly into the first section (`Salon Locations & Branches`), renaming the mobile back pill to `Sections`.
 * **Why Added / Business Necessity**: Prepare Salon OS for launch testing with realistic multi-branch data, clean first-run empty states, and strict per-branch WhatsApp inbox separation without disrupting other OS verticals.
 * **Decision Rationale & Architecture**: Scoped empty-state and auth-gating strictly to `activeVertical === 'salon'` while binding WhatsApp channels to `branchId` and enforcing single-channel selection in `ChatsView`.
 

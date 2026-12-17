@@ -329,7 +329,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     isSuperAdmin
   } = useBranch();
 
-  const [activeSection, setActiveSection] = useState<SettingsSectionId | null>(initialSection);
+  const [activeSection, setActiveSection] = useState<SettingsSectionId | null>(initialSection || 'clinic');
   const [settingsQuery, setSettingsQuery] = useState('');
   const [highlightedAnchor, setHighlightedAnchor] = useState<string | null>(initialAnchorId);
   const [presenceMenuOpen, setPresenceMenuOpen] = useState(false);
@@ -376,7 +376,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     let active = true;
     queueMicrotask(() => {
       if (!active) return;
-      setActiveSection(initialSection || null);
+      const fallbackSection: SettingsSectionId | null =
+        typeof window !== 'undefined' && window.innerWidth < 768
+          ? null
+          : settingsCatalog[0]?.id || 'clinic';
+      setActiveSection(initialSection || fallbackSection);
       setHighlightedAnchor(initialAnchorId || null);
       if (initialSearchFocus) {
         setSettingsQuery('');
@@ -759,19 +763,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <nav className="flex-1 overflow-y-auto p-2.5 space-y-3 [scrollbar-width:thin]">
               {!normalizedQuery ? (
                 <>
-                  <button
-                    type="button"
-                    onClick={() => handleSelectSection(null)}
-                    className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-left text-xs font-semibold transition-colors cursor-pointer ${
-                      activeSection === null
-                        ? 'bg-white dark:bg-white/[0.12] text-[#0f766e] dark:text-teal-300 shadow-2xs border border-slate-200/80 dark:border-white/[0.10]'
-                        : 'text-slate-700 dark:text-zinc-300 hover:bg-slate-900/5 dark:hover:bg-white/[0.06]'
-                    }`}
-                  >
-                    <Settings className="w-4 h-4 shrink-0" />
-                    <span>All Settings</span>
-                  </button>
-
                   {SETTINGS_GROUPS.map((grp) => {
                     const items = settingsCatalog.filter((m) => m.groupId === grp.id);
                     return (
@@ -1020,7 +1011,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     className="md:hidden flex items-center gap-1.5 min-h-[44px] px-3 rounded-xl bg-slate-900/6 dark:bg-white/[0.07] hover:bg-slate-900/10 dark:hover:bg-white/[0.12] text-slate-700 dark:text-zinc-200 font-semibold text-xs transition cursor-pointer"
                   >
                     <ArrowLeft className="w-3.5 h-3.5" />
-                    <span>All Settings</span>
+                    <span>Sections</span>
                   </button>
 
                   <div className="min-w-0">
