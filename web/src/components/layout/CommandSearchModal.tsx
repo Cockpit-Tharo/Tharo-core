@@ -1238,7 +1238,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
         onOpenSettings?.(entry.sectionId, { anchorId: entry.anchorId });
       }
     })),
-    ...(process.env.NEXT_PUBLIC_ENABLE_DEMO_MODE === 'true' ? [{
+    ...(!isSalon && process.env.NEXT_PUBLIC_ENABLE_DEMO_MODE === 'true' ? [{
       id: 'tool-action-seed-demo',
       category: 'System & Settings' as const,
       title: 'Load / Reset Demo Data',

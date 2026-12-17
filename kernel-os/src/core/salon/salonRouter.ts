@@ -13731,7 +13731,7 @@ router.post('/seed-mock', requireSalonAdmin, async (req: Request, res: Response)
 
     const size = normalizeDemoSize(rawSize, 'medium');
     clearSecondarySalonBranchSeedCache(tenantId);
-    const summary = await seedSalonDataset(tenantId, size, true);
+    const summary = await seedSalonDataset(tenantId, size, true, { preserveBranches: !demo });
 
     systemLogService.logInfo(
       'SALON',

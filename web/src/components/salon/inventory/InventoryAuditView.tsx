@@ -584,7 +584,7 @@ export const InventoryAuditView: React.FC<InventoryAuditViewProps> = ({
             </p>
           </div>
           <div className="flex items-center justify-center gap-2 pt-1">
-            {totalAuditsCount > 0 && (
+            {totalAuditsCount > 0 ? (
               <button
                 type="button"
                 onClick={onResetFilters}
@@ -592,15 +592,16 @@ export const InventoryAuditView: React.FC<InventoryAuditViewProps> = ({
               >
                 Reset Filters
               </button>
+            ) : (
+              <button
+                type="button"
+                onClick={onStartAudit}
+                className="h-8 px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Start First Stock Audit</span>
+              </button>
             )}
-            <button
-              type="button"
-              onClick={onStartAudit}
-              className="h-8 px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Start Stock Audit</span>
-            </button>
           </div>
         </div>
       ) : (

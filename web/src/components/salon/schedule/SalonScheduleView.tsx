@@ -10,6 +10,7 @@ import { useSalonAnchorPage } from '../shared/SalonSemanticAtlas';
 import {
   SALON_MOBILE_CARD_GRID_CLASS,
   SalonAdaptiveFilterDrawer,
+  SalonEmptyState,
   SalonFilterDisclosureSection,
   SalonFilterSortSection,
   SalonFiltersToggleButton,
@@ -5111,7 +5112,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                   }}
                 />
 
-                {activeSidePanel !== 'booking' && (
+                {activeSidePanel !== 'booking' && (viewMode === 'calendar' || appointments.length > 0) && (
                   <SalonToolbarPrimaryButton
                     icon={<Plus className="w-3.5 h-3.5" />}
                     label="Book Appointment"
@@ -6332,9 +6333,19 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                             )}
 
                             {dayAppointments.length === 0 ? (
-                              <div className="p-6 text-center rounded-2xl bg-slate-50 dark:bg-[#181920] border border-slate-200 dark:border-white/[0.09] text-slate-400 text-xs">
-                                No appointments on this date.
-                              </div>
+                              <SalonEmptyState
+                                icon={<CalendarIcon className="w-5 h-5" />}
+                                title={appointments.length === 0 ? 'No appointments scheduled yet' : 'No appointments on this date'}
+                                hint={
+                                  appointments.length === 0
+                                    ? 'Schedule your first client visit, assign a stylist and station, and track chair progress'
+                                    : 'No visits are booked for the selected date under active filters'
+                                }
+                                actionLabel={appointments.length === 0 ? 'Schedule First Appointment' : undefined}
+                                onAction={appointments.length === 0 ? () => handleOpenBooking() : undefined}
+                                secondaryLabel={appointments.length > 0 ? 'Clear Filters' : undefined}
+                                onSecondaryAction={appointments.length > 0 ? handleResetScheduleFilters : undefined}
+                              />
                             ) : (
                               <div className="space-y-1.5">
                                 {dayAppointments.map(a => renderMobileAppointmentCard(a))}
@@ -6352,6 +6363,23 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
             {/* ── WORKSPACE VIEW 2: TABLE VIEW (Desktop Table + Mobile Cards - ZERO SLIDING) ── */}
             {viewMode === 'table' && (
               <div ref={scheduleCanvasRef} data-salon-scroll-canvas="true" className="flex-1 min-w-0 lg:min-h-0 lg:flex lg:flex-col lg:overflow-hidden @container">
+              {filteredAppointments.length === 0 ? (
+                <SalonEmptyState
+                  icon={<CalendarIcon className="w-5 h-5" />}
+                  title={isLoading ? 'Loading appointments' : appointments.length === 0 ? 'No appointments scheduled yet' : 'No appointments match your filters'}
+                  hint={
+                    isLoading
+                      ? 'Syncing stylist bookings and chair status'
+                      : appointments.length === 0
+                        ? 'Schedule your first client visit, assign a stylist and station, and track live floor progress'
+                        : 'Adjust your search keywords, stylist, or status filter to view matching bookings'
+                  }
+                  actionLabel={!isLoading && appointments.length === 0 ? 'Schedule First Appointment' : undefined}
+                  onAction={!isLoading && appointments.length === 0 ? () => handleOpenBooking() : undefined}
+                  secondaryLabel={!isLoading && appointments.length > 0 ? 'Clear Filters' : undefined}
+                  onSecondaryAction={!isLoading && appointments.length > 0 ? handleResetScheduleFilters : undefined}
+                />
+              ) : (
               <div className="h-fit max-h-full lg:min-h-0 flex flex-col salon-tahoe-table-shell rounded-2xl overflow-hidden">
 
                 {/* Desktop Table */}
@@ -6492,6 +6520,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                   )}
                 </div>
               </div>
+              )}
               </div>
             )}
 

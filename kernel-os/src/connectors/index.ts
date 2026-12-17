@@ -1,5 +1,7 @@
 export * from './payments/upiConnector';
 export * from './payments/razorpayConnector';
+export * from './payments/phonepeConnector';
+export * from './payments/payuConnector';
 export * from './payments/stripeConnector';
 export { default as paymentsRouter } from './payments/paymentsRouter';
 export * from './reputation/reviewConnector';

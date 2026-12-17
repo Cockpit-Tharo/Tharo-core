@@ -11,9 +11,11 @@ import {
   ListChecks,
   Loader2,
   LogOut,
+  MessageSquare,
   Plus,
   RefreshCw,
   Search,
+  Send,
   ShieldCheck,
   Trash2,
   TrendingUp,
@@ -208,6 +210,38 @@ interface HqSupportRequest {
   createdAt: string;
 }
 
+interface HqSupportTicketMessage {
+  _id?: string;
+  senderType: 'customer' | 'hq_team' | 'system';
+  senderName: string;
+  senderEmail?: string;
+  body: string;
+  createdAt: string;
+}
+
+interface HqSupportTicket {
+  _id: string;
+  ticketNumber: string;
+  tenantId: string;
+  tenantName: string;
+  tenantSlug: string;
+  vertical: string;
+  branchId?: string;
+  branchName?: string;
+  createdByName: string;
+  createdByEmail: string;
+  category: string;
+  priority: 'normal' | 'high' | 'urgent';
+  affectedPage?: string;
+  affectedPageLabel?: string;
+  subject: string;
+  status: 'open' | 'in_progress' | 'waiting_for_customer' | 'resolved' | 'closed';
+  messages: HqSupportTicketMessage[];
+  lastMessageAt: string;
+  unreadByHq?: boolean;
+  createdAt: string;
+}
+
 const VENDOR_CATEGORIES = [
   'hosting',
   'database',
@@ -255,7 +289,8 @@ export default function HqDashboardPage() {
   const [editLogNote, setEditLogNote] = useState('');
   const [savingLogResolution, setSavingLogResolution] = useState(false);
 
-  // JIT Support Access state
+  // JIT Support Access & Customer Support Tickets state
+  const [supportSubTab, setSupportSubTab] = useState<'tickets' | 'jit'>('tickets');
   const [supportRequests, setSupportRequests] = useState<HqSupportRequest[]>([]);
   const [supportTargetTenantId, setSupportTargetTenantId] = useState('');
   const [supportMode, setSupportMode] = useState<'READ_ONLY' | 'WRITE_APPROVED'>('READ_ONLY');
@@ -263,6 +298,14 @@ export default function HqDashboardPage() {
   const [supportReason, setSupportReason] = useState('');
   const [submittingSupport, setSubmittingSupport] = useState(false);
   const [startingSessionId, setStartingSessionId] = useState<string | null>(null);
+  const [tickets, setTickets] = useState<HqSupportTicket[]>([]);
+  const [ticketUnreadCount, setTicketUnreadCount] = useState(0);
+  const [ticketStatusFilter, setTicketStatusFilter] = useState<string>('all');
+  const [ticketSearch, setTicketSearch] = useState('');
+  const [selectedTicketId, setSelectedTicketId] = useState<string | null>(null);
+  const [ticketReplyText, setTicketReplyText] = useState('');
+  const [ticketNextStatus, setTicketNextStatus] = useState<HqSupportTicket['status']>('in_progress');
+  const [sendingTicketReply, setSendingTicketReply] = useState(false);
 
   const [loading, setLoading] = useState(true);
   const [rollingUp, setRollingUp] = useState(false);
@@ -282,12 +325,13 @@ export default function HqDashboardPage() {
   const [savingVendor, setSavingVendor] = useState(false);
 
   const loadData = useCallback(async (days: 7 | 30 | 90) => {
-    const [ovRes, mRes, vRes, hRes, sRes] = await Promise.all([
+    const [ovRes, mRes, vRes, hRes, sRes, tRes] = await Promise.all([
       hqFetch<HqOverview>('/overview'),
       hqFetch<MarginPayload>(`/cogs/margins?days=${days}`),
       hqFetch<{ vendors: VendorRecord[]; summary: VendorSummary }>('/vendors'),
       hqFetch<PlatformHealthReport>('/health'),
       hqFetch<{ requests: HqSupportRequest[] }>('/support/requests'),
+      hqFetch<{ tickets: HqSupportTicket[]; unreadCount: number }>('/tickets'),
     ]);
     if (ovRes.ok) setOverview(ovRes.data);
     if (mRes.ok) setMargins(mRes.data);
@@ -302,7 +346,62 @@ export default function HqDashboardPage() {
       }
     }
     if (sRes.ok) setSupportRequests(sRes.data.requests || []);
+    if (tRes.ok) {
+      const list = tRes.data.tickets || [];
+      setTickets(list);
+      setTicketUnreadCount(Number(tRes.data.unreadCount || 0));
+      setSelectedTicketId((prev) => (prev && list.some((x) => x._id === prev) ? prev : list[0]?._id ?? null));
+    }
   }, [supportTargetTenantId]);
+
+  const handleSelectTicket = async (ticket: HqSupportTicket) => {
+    setSelectedTicketId(ticket._id);
+    setTicketNextStatus(ticket.status === 'open' ? 'in_progress' : ticket.status);
+    if (ticket.unreadByHq) {
+      setTickets((prev) => prev.map((t) => (t._id === ticket._id ? { ...t, unreadByHq: false } : t)));
+      setTicketUnreadCount((c) => Math.max(0, c - 1));
+      await hqFetch(`/tickets/${ticket._id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ unreadByHq: false }),
+      });
+    }
+  };
+
+  const handleReplyTicket = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedTicketId || !ticketReplyText.trim() || sendingTicketReply) return;
+    setSendingTicketReply(true);
+    try {
+      const res = await hqFetch<{ ticket?: HqSupportTicket; error?: string }>(`/tickets/${selectedTicketId}/reply`, {
+        method: 'POST',
+        body: JSON.stringify({
+          message: ticketReplyText.trim(),
+          status: ticketNextStatus,
+        }),
+      });
+      if (res.ok && res.data.ticket) {
+        setTicketReplyText('');
+        setTickets((prev) => prev.map((t) => (t._id === res.data.ticket!._id ? res.data.ticket! : t)));
+        setNotice(`Replied to ticket ${res.data.ticket.ticketNumber}`);
+      } else {
+        setNotice(res.data.error || 'Failed to reply to ticket');
+      }
+    } finally {
+      setSendingTicketReply(false);
+    }
+  };
+
+  const handleUpdateTicketStatus = async (ticketId: string, status: HqSupportTicket['status']) => {
+    const res = await hqFetch<{ ticket?: HqSupportTicket }>(`/tickets/${ticketId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status }),
+    });
+    if (res.ok && res.data.ticket) {
+      setTickets((prev) => prev.map((t) => (t._id === res.data.ticket!._id ? res.data.ticket! : t)));
+      setTicketNextStatus(status);
+      setNotice(`Ticket ${res.data.ticket.ticketNumber} marked ${status.replace(/_/g, ' ')}`);
+    }
+  };
 
   const loadAuditLogs = useCallback(async () => {
     setAuditLoading(true);
@@ -665,7 +764,7 @@ export default function HqDashboardPage() {
                 { id: 'vendors', label: 'Vendor Ledger' },
                 { id: 'health', label: 'Client Health' },
                 { id: 'logs', label: 'Audit Logs' },
-                { id: 'support', label: 'Support Access' },
+                { id: 'support', label: ticketUnreadCount > 0 ? `Support (${ticketUnreadCount})` : 'Support' },
               ] as const
             ).map((tab) => (
               <button
@@ -746,6 +845,33 @@ export default function HqDashboardPage() {
                     <X className="h-2.5 w-2.5" />
                   </button>
                 )}
+              </div>
+            )}
+
+            {activeTab === 'support' && (
+              <div className="inline-flex items-center h-8 p-[3px] rounded-xl bg-black/[0.04] dark:bg-white/[0.06]">
+                <button
+                  type="button"
+                  onClick={() => setSupportSubTab('tickets')}
+                  className={`h-[26px] px-2.5 rounded-[9px] text-[12px] font-semibold transition-colors ${
+                    supportSubTab === 'tickets'
+                      ? 'bg-white dark:bg-[#23262f] text-[#111827] dark:text-white shadow-sm'
+                      : 'text-[#5c6670] dark:text-[#9ca3af]'
+                  }`}
+                >
+                  Support Tickets{tickets.length > 0 ? ` (${tickets.length})` : ''}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSupportSubTab('jit')}
+                  className={`h-[26px] px-2.5 rounded-[9px] text-[12px] font-semibold transition-colors ${
+                    supportSubTab === 'jit'
+                      ? 'bg-white dark:bg-[#23262f] text-[#111827] dark:text-white shadow-sm'
+                      : 'text-[#5c6670] dark:text-[#9ca3af]'
+                  }`}
+                >
+                  JIT Diagnostic Access
+                </button>
               </div>
             )}
           </div>
@@ -1418,7 +1544,240 @@ export default function HqDashboardPage() {
           </div>
         )}
 
-        {activeTab === 'support' && (
+        {activeTab === 'support' && supportSubTab === 'tickets' && (() => {
+          const filteredTickets = tickets.filter((t) => {
+            if (ticketStatusFilter !== 'all' && t.status !== ticketStatusFilter) return false;
+            if (ticketSearch.trim()) {
+              const q = ticketSearch.toLowerCase().trim();
+              return (
+                t.ticketNumber.toLowerCase().includes(q) ||
+                t.subject.toLowerCase().includes(q) ||
+                t.tenantName.toLowerCase().includes(q) ||
+                t.createdByEmail.toLowerCase().includes(q)
+              );
+            }
+            return true;
+          });
+          const activeTicket = filteredTickets.find((t) => t._id === selectedTicketId) || filteredTickets[0] || null;
+          return (
+            <div className="space-y-3">
+              {/* Filter Bar */}
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-black/[0.08] dark:border-white/[0.1] bg-white/95 dark:bg-[#14161c]/95 px-3 py-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(['all', 'open', 'in_progress', 'waiting_for_customer', 'resolved'] as const).map((st) => (
+                    <button
+                      key={st}
+                      type="button"
+                      onClick={() => setTicketStatusFilter(st)}
+                      className={`h-7 px-2.5 rounded-lg text-[11px] font-semibold transition-colors ${
+                        ticketStatusFilter === st
+                          ? 'bg-[#111827] dark:bg-white text-white dark:text-[#111827]'
+                          : 'text-[#5c6670] dark:text-[#9ca3af] hover:bg-black/[0.04] dark:hover:bg-white/[0.06]'
+                      }`}
+                    >
+                      {st === 'all' ? 'All Tickets' : st.replace(/_/g, ' ')}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex items-center gap-1.5 h-8 px-2.5 rounded-xl border border-black/[0.1] dark:border-white/[0.12] bg-black/[0.02] dark:bg-white/[0.04]">
+                  <Search className="h-3.5 w-3.5 text-[#5c6670] dark:text-[#9ca3af]" />
+                  <input
+                    type="text"
+                    value={ticketSearch}
+                    onChange={(e) => setTicketSearch(e.target.value)}
+                    placeholder="Search ticket, salon, user"
+                    className="w-44 bg-transparent text-[12px] outline-none placeholder:text-[#7a828c]"
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-col lg:flex-row gap-3 items-start">
+                <div className="flex-1 min-w-0 w-full rounded-2xl border border-black/[0.08] dark:border-white/[0.1] bg-white/95 dark:bg-[#14161c]/95 overflow-hidden">
+                  <div className="overflow-x-auto">
+                    <table className="w-full border-collapse text-[12px]">
+                      <thead>
+                        <tr className="border-b border-black/[0.08] dark:border-white/[0.1] text-[#5c6670] dark:text-[#9ca3af]">
+                          <th className="py-2.5 px-3 text-center font-semibold border-r border-black/[0.06] dark:border-white/[0.08]">Ticket &amp; Workspace</th>
+                          <th className="py-2.5 px-3 text-center font-semibold border-r border-black/[0.06] dark:border-white/[0.08]">Urgency</th>
+                          <th className="py-2.5 px-3 text-center font-semibold border-r border-black/[0.06] dark:border-white/[0.08]">Status</th>
+                          <th className="py-2.5 px-3 text-center font-semibold">Updated</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {filteredTickets.length === 0 ? (
+                          <tr>
+                            <td colSpan={4} className="py-8 text-center text-[#5c6670] dark:text-[#9ca3af]">
+                              No customer support tickets match the current filter
+                            </td>
+                          </tr>
+                        ) : (
+                          filteredTickets.map((t) => {
+                            const isSelected = activeTicket?._id === t._id;
+                            return (
+                              <tr
+                                key={t._id}
+                                onClick={() => void handleSelectTicket(t)}
+                                className={`cursor-pointer border-b last:border-b-0 border-black/[0.06] dark:border-white/[0.08] transition-colors ${
+                                  isSelected ? 'bg-black/[0.04] dark:bg-white/[0.06]' : 'hover:bg-black/[0.02] dark:hover:bg-white/[0.03]'
+                                }`}
+                              >
+                                <td className="py-2.5 px-3 align-middle text-left border-r border-black/[0.06] dark:border-white/[0.08]">
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    <span className="font-mono text-[10.5px] font-semibold text-[#5c6670] dark:text-[#9ca3af] tabular-nums">
+                                      {t.ticketNumber}
+                                    </span>
+                                    {t.unreadByHq && (
+                                      <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-[#047857] dark:text-[#34d399] text-[10px] font-semibold">
+                                        Unread
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="font-semibold text-[#111827] dark:text-white mt-0.5">
+                                    {t.subject}
+                                  </div>
+                                  <div className="text-[11px] text-[#5c6670] dark:text-[#9ca3af]">
+                                    {t.tenantName} ({t.createdByEmail})
+                                    {t.affectedPageLabel ? ` · Page: ${t.affectedPageLabel}` : ''}
+                                    {t.branchName ? ` · ${t.branchName}` : ''}
+                                  </div>
+                                </td>
+                                <td className="py-2.5 px-3 align-middle text-center capitalize font-semibold border-r border-black/[0.06] dark:border-white/[0.08]">
+                                  {t.priority}
+                                </td>
+                                <td className="py-2.5 px-3 align-middle text-center capitalize font-semibold border-r border-black/[0.06] dark:border-white/[0.08]">
+                                  {t.status.replace(/_/g, ' ')}
+                                </td>
+                                <td className="py-2.5 px-3 align-middle text-center tabular-nums text-[11px] text-[#5c6670] dark:text-[#9ca3af]">
+                                  {new Date(t.lastMessageAt || t.createdAt).toLocaleString('en-IN', {
+                                    day: '2-digit',
+                                    month: 'short',
+                                    hour: '2-digit',
+                                    minute: '2-digit',
+                                  })}
+                                </td>
+                              </tr>
+                            );
+                          })
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                {/* Right Ticket Thread & Reply Drawer */}
+                <aside className="w-full lg:w-[400px] shrink-0 rounded-2xl border border-black/[0.08] dark:border-white/[0.1] bg-[#eef1f6]/95 dark:bg-[#14161c]/95 p-4 space-y-3">
+                  {activeTicket ? (
+                    <>
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="font-mono text-[11px] font-semibold text-[#5c6670] dark:text-[#9ca3af] tabular-nums">
+                            {activeTicket.ticketNumber} · {activeTicket.tenantName}
+                          </div>
+                          <h2 className="text-[14px] font-semibold leading-snug mt-0.5 break-words">
+                            {activeTicket.subject}
+                          </h2>
+                          <div className="text-[11px] text-[#5c6670] dark:text-[#9ca3af] mt-0.5">
+                            From {activeTicket.createdByName} ({activeTicket.createdByEmail})
+                            {activeTicket.affectedPageLabel ? ` · Tagged Page: ${activeTicket.affectedPageLabel}` : ''}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSupportTargetTenantId(activeTicket.tenantId);
+                            setSupportReason(`Support Ticket ${activeTicket.ticketNumber}: ${activeTicket.subject}`.slice(0, 120));
+                            setSupportSubTab('jit');
+                          }}
+                          className="h-7 px-2.5 rounded-lg border border-black/[0.1] dark:border-white/[0.14] bg-white/80 dark:bg-white/[0.06] text-[11px] font-semibold shrink-0"
+                        >
+                          Request JIT
+                        </button>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        {(['open', 'in_progress', 'waiting_for_customer', 'resolved'] as const).map((st) => (
+                          <button
+                            key={st}
+                            type="button"
+                            onClick={() => void handleUpdateTicketStatus(activeTicket._id, st)}
+                            className={`h-6 px-2 rounded-md text-[10.5px] font-semibold capitalize ${
+                              activeTicket.status === st
+                                ? 'bg-[#111827] dark:bg-white text-white dark:text-[#111827]'
+                                : 'bg-white/75 dark:bg-white/[0.05] text-[#5c6670] dark:text-[#9ca3af]'
+                            }`}
+                          >
+                            {st.replace(/_/g, ' ')}
+                          </button>
+                        ))}
+                      </div>
+
+                      <div className="max-h-72 overflow-y-auto space-y-2 pr-1">
+                        {activeTicket.messages.map((m, i) => {
+                          const isHq = m.senderType === 'hq_team';
+                          return (
+                            <div
+                              key={m._id || i}
+                              className={`p-2.5 rounded-xl border text-[12px] space-y-1 ${
+                                isHq
+                                  ? 'bg-emerald-500/10 border-emerald-500/25'
+                                  : 'bg-white/90 dark:bg-white/[0.05] border-black/[0.08] dark:border-white/[0.1]'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-2 text-[10.5px]">
+                                <span className="font-semibold">
+                                  {isHq ? `${m.senderName} (HQ)` : m.senderName}
+                                </span>
+                                <span className="text-[#5c6670] dark:text-[#9ca3af] tabular-nums">
+                                  {new Date(m.createdAt).toLocaleString('en-IN', {
+                                    day: '2-digit',
+                                    month: 'short',
+                                    hour: '2-digit',
+                                    minute: '2-digit',
+                                  })}
+                                </span>
+                              </div>
+                              <p className="whitespace-pre-wrap break-words leading-relaxed">{m.body}</p>
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      <form onSubmit={handleReplyTicket} className="space-y-2 pt-1">
+                        <textarea
+                          rows={2}
+                          value={ticketReplyText}
+                          onChange={(e) => setTicketReplyText(e.target.value)}
+                          placeholder="Type your reply to the workspace owner"
+                          className="w-full rounded-xl border border-black/[0.1] dark:border-white/[0.12] bg-white/90 dark:bg-white/[0.05] p-2.5 text-[12px] outline-none"
+                        />
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] text-[#5c6670] dark:text-[#9ca3af] flex items-center gap-1">
+                            <MessageSquare className="h-3 w-3" />
+                            <span>Visible in their Settings Support tab</span>
+                          </span>
+                          <button
+                            type="submit"
+                            disabled={sendingTicketReply || !ticketReplyText.trim()}
+                            className="h-8 px-3.5 rounded-xl bg-[#111827] dark:bg-white text-white dark:text-[#111827] text-[12px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"
+                          >
+                            <Send className="h-3.5 w-3.5" />
+                            <span>{sendingTicketReply ? 'Sending' : 'Reply'}</span>
+                          </button>
+                        </div>
+                      </form>
+                    </>
+                  ) : (
+                    <div className="py-10 text-center text-[12px] text-[#5c6670] dark:text-[#9ca3af]">
+                      Select a ticket from the inbox to view its conversation and reply.
+                    </div>
+                  )}
+                </aside>
+              </div>
+            </div>
+          );
+        })()}
+
+        {activeTab === 'support' && supportSubTab === 'jit' && (
           <div className="flex flex-col lg:flex-row gap-3 items-start">
             <div className="flex-1 min-w-0 w-full rounded-2xl border border-black/[0.08] dark:border-white/[0.1] bg-white/95 dark:bg-[#14161c]/95 overflow-hidden">
               <div className="overflow-x-auto">

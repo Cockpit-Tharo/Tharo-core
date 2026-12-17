@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Eye, EyeOff, Loader2, Lock, Mail, ArrowRight, User, KeyRound } from 'lucide-react';
-import { storeAuthSession, tryRefreshAccessToken } from '@/lib/api';
+import { clearStoredAuth, storeAuthSession, tryRefreshAccessToken, logoutAndRedirect } from '@/lib/api';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -31,6 +31,15 @@ export default function LoginPage() {
 
   useEffect(() => {
     let active = true;
+    const isSwitchMode =
+      typeof window !== 'undefined' &&
+      new URLSearchParams(window.location.search).get('switch') === '1';
+    if (isSwitchMode) {
+      setIsCheckingSession(false);
+      return () => {
+        active = false;
+      };
+    }
     (async () => {
       try {
         const refreshed = await tryRefreshAccessToken();
@@ -104,6 +113,7 @@ export default function LoginPage() {
         return;
       }
 
+      clearStoredAuth();
       storeAuthSession({
         accessToken: data.accessToken,
         user: data.user || null,
@@ -322,6 +332,81 @@ export default function LoginPage() {
               )}
             </button>
           </form>
+        )}
+
+        {process.env.NODE_ENV !== 'production' && !isCheckingSession && (
+          <div className="mt-5 pt-4 border-t border-black/[0.08] dark:border-white/[0.08] space-y-2">
+            <p className="text-[11px] font-semibold text-[#5c6670] dark:text-[#9ca3af]">
+              Development Account Switcher
+            </p>
+            <div className="grid grid-cols-1 gap-1.5">
+              {[
+                {
+                  label: 'Himank L · Central Salon Thane (Large)',
+                  sub: 'himanklalani@gmail.com · 3 Branches',
+                  email: 'himanklalani@gmail.com',
+                },
+                {
+                  label: 'Ronak R · Santosh Salon (Small-Medium)',
+                  sub: 'rathodronak006@gmail.com · Naupada Branch',
+                  email: 'rathodronak006@gmail.com',
+                },
+              ].map((acct) => (
+                <button
+                  key={acct.email}
+                  type="button"
+                  disabled={isSubmitting}
+                  onClick={async () => {
+                    setErrorMessage('');
+                    setIsSubmitting(true);
+                    try {
+                      const res = await fetch('/api/auth/login', {
+                        method: 'POST',
+                        credentials: 'include',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                          email: acct.email,
+                          password: 'TharoLaunch@2026!',
+                        }),
+                      });
+                      const data = await res.json().catch(() => ({}));
+                      if (!res.ok || !data?.accessToken) {
+                        setEmail(acct.email);
+                        setErrorMessage(
+                          data?.error ||
+                            'Account not found yet — ensure kernel-os backend is running in dev mode.'
+                        );
+                        return;
+                      }
+                      clearStoredAuth();
+                      storeAuthSession({
+                        accessToken: data.accessToken,
+                        user: data.user || null,
+                      });
+                      navigateAfterAuth();
+                    } catch {
+                      setErrorMessage('Could not reach backend auth endpoint.');
+                    } finally {
+                      setIsSubmitting(false);
+                    }
+                  }}
+                  className="w-full px-3 py-2 rounded-xl border border-black/[0.08] dark:border-white/[0.1] bg-black/[0.02] dark:bg-white/[0.03] hover:bg-black/[0.05] dark:hover:bg-white/[0.07] text-left transition cursor-pointer"
+                >
+                  <div className="text-[12px] font-semibold text-[#111827] dark:text-white">
+                    {acct.label}
+                  </div>
+                  <div className="text-[11px] text-[#5c6670] dark:text-[#9ca3af]">{acct.sub}</div>
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => void logoutAndRedirect('/')}
+                className="w-full py-2 px-3 rounded-xl text-[12px] font-medium text-[#5c6670] dark:text-[#9ca3af] hover:text-[#111827] dark:hover:text-white hover:bg-black/[0.03] dark:hover:bg-white/[0.05] transition cursor-pointer"
+              >
+                Use Empty System (Signed Out · 0 Data)
+              </button>
+            </div>
+          </div>
         )}
       </div>
     </main>

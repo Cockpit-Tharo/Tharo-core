@@ -36,6 +36,7 @@ import {
   SALON_STANDARD_GRID_BREAKPOINTS,
   SALON_STANDARD_GRID_COLS_CLASS,
   SalonAdaptiveFilterDrawer,
+  SalonEmptyState,
   SalonFilterDisclosureSection,
   SalonFilterSortSection,
   SalonFiltersToggleButton,
@@ -1158,7 +1159,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                   ]),
                 }}
               />
-              {!(isModalOpen && !editingExpense) && (
+              {!(isModalOpen && !editingExpense) && expenses.length > 0 && (
                 <SalonToolbarPrimaryButton
                   icon={<Plus className="w-3.5 h-3.5" />}
                   label="Log Expense"
@@ -1189,13 +1190,20 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
             <span className="text-xs salon-active-shimmer">Loading operational expenses ledger...</span>
           </div>
         ) : filteredExpenses.length === 0 ? (
-          <div className="p-12 text-center text-slate-400 flex flex-col items-center justify-center gap-2">
-            <Receipt className="w-8 h-8 text-slate-300 dark:text-slate-600" />
-            <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">No matching salon expenses found</p>
-            <p className="text-[11px] text-slate-400 max-w-xs">
-              Try adjusting your search criteria or log a new operational cost using the button above.
-            </p>
-          </div>
+          <SalonEmptyState
+            variant="inline"
+            icon={<Receipt className="w-5 h-5" />}
+            title={expenses.length === 0 ? 'No expenses recorded yet' : 'No matching expenses found'}
+            hint={
+              expenses.length === 0
+                ? 'Log rent, utilities, supplies, and petty cash payouts to keep branch profit and cash register balances accurate'
+                : 'Adjust your search query, category, or date window to view matching expenses'
+            }
+            actionLabel={expenses.length === 0 ? 'Record First Expense' : undefined}
+            onAction={expenses.length === 0 ? () => handleOpenAddModal() : undefined}
+            secondaryLabel={expenses.length > 0 ? 'Clear Filters' : undefined}
+            onSecondaryAction={expenses.length > 0 ? handleResetExpenseFilters : undefined}
+          />
         ) : viewMode === 'atlas' ? (
           <div className="pb-2">
             <SalonSemanticAtlas

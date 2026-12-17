@@ -11,7 +11,8 @@ export type SettingsSectionId =
   | 'payments_gst'
   | 'operating_hours'
   | 'payroll_commissions'
-  | 'loyalty_inventory';
+  | 'loyalty_inventory'
+  | 'help_support';
 
 export type SettingsGroupId = 'team_workspace' | 'ai_messaging' | 'billing_security';
 
@@ -213,12 +214,24 @@ export function buildSettingsCatalog(
       id: 'payments_gst',
       groupId: 'billing_security',
       title: 'POS Rules, Payments & GST',
-      shortSubtitle: 'UPI VPA, Razorpay, GST slabs, discount caps, void guardrails & tipping',
+      shortSubtitle: 'Cashfree, Razorpay, PhonePe PG, PayU, Stripe, bank vault, GST & tipping',
       keywords: [
         'payments',
         'upi',
         'vpa',
         'razorpay',
+        'cashfree',
+        'phonepe',
+        'payu',
+        'stripe',
+        'bank',
+        'bank account',
+        'ifsc',
+        'account number',
+        'settlement',
+        'vault',
+        'lock',
+        'unlock',
         'gst',
         'gstin',
         'tax',
@@ -303,6 +316,27 @@ export function buildSettingsCatalog(
         'brand accent',
         'idle lock',
         'ip allowlist'
+      ]
+    },
+    {
+      id: 'help_support',
+      groupId: 'billing_security',
+      title: 'Help & Contact Support',
+      shortSubtitle: 'Raise a ticket, message the Tharo team, or reach support email & phone',
+      keywords: [
+        'help',
+        'support',
+        'contact',
+        'ticket',
+        'raise ticket',
+        'message',
+        'chat support',
+        'email',
+        'phone',
+        'whatsapp support',
+        'issue',
+        'bug',
+        'assistance'
       ]
     }
   ];
@@ -540,6 +574,24 @@ export function buildSettingsSearchItems(
       sectionTitle: titleOf('security'),
       subtitle: 'Custom booking hostname, accent hex color, shared desk idle timeout & register IP allowlist',
       keywords: ['white label', 'custom domain', 'brand accent', 'idle lock', 'cash register', 'ip allowlist']
+    },
+    {
+      id: 'deep-payments-bank-vault',
+      sectionId: 'payments_gst',
+      anchorId: 'payments-bank-settlement',
+      title: 'Banking & Settlement Account + Credentials Vault Lock',
+      sectionTitle: titleOf('payments_gst'),
+      subtitle: 'Add bank account / IFSC, Razorpay & Cashfree keys and lock or unlock credentials',
+      keywords: ['bank', 'ifsc', 'account number', 'settlement', 'vault', 'lock', 'unlock', 'razorpay', 'cashfree']
+    },
+    {
+      id: 'deep-support-ticket',
+      sectionId: 'help_support',
+      anchorId: 'support-ticket-form',
+      title: 'Raise Support Ticket & Direct Helpline',
+      sectionTitle: titleOf('help_support'),
+      subtitle: 'Message the Tharo team directly, view ticket replies, or call/email support',
+      keywords: ['support', 'contact', 'ticket', 'help', 'email', 'phone', 'message']
     }
   ];
 }

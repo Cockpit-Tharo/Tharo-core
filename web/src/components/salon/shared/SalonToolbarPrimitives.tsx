@@ -16,6 +16,7 @@ import {
   LayoutGrid,
   List,
   MoreHorizontal,
+  Plus,
   Search,
   X,
 } from 'lucide-react';
@@ -2879,5 +2880,89 @@ export function SalonFilterSortSection<T extends string = string>({
     </SalonFilterDisclosureSection>
   );
 }
+
+export interface SalonEmptyStateProps {
+  icon?: React.ReactNode;
+  title: string;
+  hint: string;
+  actionLabel?: string;
+  actionIcon?: React.ReactNode;
+  onAction?: () => void;
+  actionDisabled?: boolean;
+  secondaryLabel?: string;
+  onSecondaryAction?: () => void;
+  variant?: 'panel' | 'inline';
+  className?: string;
+}
+
+/**
+ * Canonical macOS 26 Tahoe empty state across Salon OS lists, tables, and sub-pages.
+ * Supports first-run onboarding ("Add First ...", "Schedule First ...") cleanly separated
+ * from filtered empty states ("Clear Filters") so toolbars never duplicate primary CTAs.
+ */
+export const SalonEmptyState: React.FC<SalonEmptyStateProps> = ({
+  icon,
+  title,
+  hint,
+  actionLabel,
+  actionIcon,
+  onAction,
+  actionDisabled = false,
+  secondaryLabel,
+  onSecondaryAction,
+  variant = 'panel',
+  className = '',
+}) => {
+  const cleanTitle = title.replace(/\.+$/, '').trim();
+  const cleanHint = hint.replace(/\.+$/, '').trim();
+
+  return (
+    <div
+      className={`${
+        variant === 'panel'
+          ? 'p-10 rounded-2xl salon-tahoe-table-shell text-center'
+          : 'py-12 px-4 text-center'
+      } flex flex-col items-center justify-center gap-3 ${className}`}
+    >
+      {icon && (
+        <div className="w-10 h-10 rounded-2xl bg-slate-100/90 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 text-slate-500 dark:text-zinc-400 flex items-center justify-center shrink-0">
+          {icon}
+        </div>
+      )}
+      <div className="space-y-1 max-w-md mx-auto">
+        <div className="text-[13.5px] font-semibold text-slate-900 dark:text-white leading-snug whitespace-normal break-words">
+          {cleanTitle}
+        </div>
+        <p className="text-[12px] text-slate-500 dark:text-zinc-400 leading-relaxed whitespace-normal break-words">
+          {cleanHint}
+        </p>
+      </div>
+      {(actionLabel || secondaryLabel) && (
+        <div className="flex flex-wrap items-center justify-center gap-2 pt-0.5">
+          {secondaryLabel && onSecondaryAction && (
+            <button
+              type="button"
+              onClick={() => onSecondaryAction()}
+              className="h-9 px-3.5 rounded-xl border border-slate-200/85 dark:border-white/12 bg-white dark:bg-white/[0.05] hover:bg-slate-50 dark:hover:bg-white/[0.09] text-xs font-semibold text-slate-700 dark:text-zinc-200 transition cursor-pointer"
+            >
+              {secondaryLabel}
+            </button>
+          )}
+          {actionLabel && onAction && (
+            <button
+              type="button"
+              disabled={actionDisabled}
+              onClick={() => onAction()}
+              className="h-9 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 shadow-2xs transition-colors duration-150 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {actionIcon ?? <Plus className="w-3.5 h-3.5 shrink-0" />}
+              <span>{actionLabel}</span>
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};
 
 

@@ -466,6 +466,61 @@ function parseFilterDate(raw: unknown, endOfDay = false): Date | null {
   return parsed;
 }
 
+function buildChannelPhoneFilterClause(
+  channelsList: any[],
+  requestedChannelKey: string
+): Record<string, any> | null {
+  const cleanKey = requestedChannelKey.trim();
+  if (!cleanKey || cleanKey === 'all') return null;
+  const matchedChannel = channelsList.find(
+    (ch: any) => ch.phoneNumberId === cleanKey || ch.channelId === cleanKey
+  );
+  if (!matchedChannel) {
+    return { lastChannelPhoneNumberId: cleanKey };
+  }
+
+  const channelOr: any[] = [];
+  if (matchedChannel.phoneNumberId) {
+    channelOr.push({ lastChannelPhoneNumberId: matchedChannel.phoneNumberId });
+  }
+  if (matchedChannel.channelId && matchedChannel.channelId !== matchedChannel.phoneNumberId) {
+    channelOr.push({ lastChannelPhoneNumberId: matchedChannel.channelId });
+  }
+  const unsetPhoneFilter = {
+    $or: [
+      { lastChannelPhoneNumberId: { $exists: false } },
+      { lastChannelPhoneNumberId: null },
+      { lastChannelPhoneNumberId: '' },
+    ],
+  };
+  if (matchedChannel.branchId) {
+    channelOr.push({
+      $and: [unsetPhoneFilter, { 'customFields.branchId': matchedChannel.branchId }],
+    });
+  }
+  if (matchedChannel.isDefault) {
+    const otherBranchIds = channelsList
+      .filter((ch: any) => ch.branchId && ch.channelId !== matchedChannel.channelId)
+      .map((ch: any) => String(ch.branchId));
+    channelOr.push({
+      $and: [
+        unsetPhoneFilter,
+        {
+          $or: [
+            { 'customFields.branchId': { $exists: false } },
+            { 'customFields.branchId': null },
+            { 'customFields.branchId': '' },
+            ...(otherBranchIds.length > 0
+              ? [{ 'customFields.branchId': { $nin: otherBranchIds } }]
+              : []),
+          ],
+        },
+      ],
+    });
+  }
+  return channelOr.length > 0 ? { $or: channelOr } : { lastChannelPhoneNumberId: cleanKey };
+}
+
 async function resolveVisibilityContext(req: Request, tenantId: string) {
   const [tenant, dbUser, membership] = await Promise.all([
     Tenant.findById(tenantId).select('channels settings').lean(),
@@ -613,13 +668,12 @@ router.get('/', async (req: Request, res: Response) => {
         query.collaborators = new mongoose.Types.ObjectId(targetCollab);
       }
     }
-    if (
+    const requestedChannelKey =
       typeof req.query.channelPhoneNumberId === 'string' &&
       req.query.channelPhoneNumberId.trim() &&
       req.query.channelPhoneNumberId !== 'all'
-    ) {
-      query.lastChannelPhoneNumberId = req.query.channelPhoneNumberId.trim();
-    }
+        ? req.query.channelPhoneNumberId.trim()
+        : '';
     if (req.query.slaBreached === 'true') {
       query.slaBreached = true;
     }
@@ -657,6 +711,13 @@ router.get('/', async (req: Request, res: Response) => {
     await applyVerticalCustomerFilter(req, query);
     await applyAgentQueueScope(req, query, req.query.chatQueue);
     const visCtx = await resolveVisibilityContext(req, tenantId);
+    const channelScopeClause = buildChannelPhoneFilterClause(
+      Array.isArray(visCtx.tenant?.channels) ? visCtx.tenant!.channels : [],
+      requestedChannelKey
+    );
+    if (channelScopeClause) {
+      query.$and = [...(Array.isArray(query.$and) ? query.$and : []), channelScopeClause];
+    }
     const visFilter = buildVisibilityFilterForUser({
       user: visCtx.user,
       tenant: visCtx.tenant,

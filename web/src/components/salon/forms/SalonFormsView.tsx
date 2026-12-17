@@ -11,6 +11,7 @@ import {
   SALON_STANDARD_GRID_BREAKPOINTS,
   SALON_STANDARD_GRID_COLS_CLASS,
   SalonAdaptiveFilterDrawer,
+  SalonEmptyState,
   SalonFilterDisclosureSection,
   SalonFilterSortSection,
   SalonFiltersToggleButton,
@@ -1360,7 +1361,10 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                 />
                 {!(activeTab === 'templates'
                   ? isCreateTemplateOpen && !editingTemplate
-                  : isNewFormOpen && !activeDispatchTemplate) && (
+                  : isNewFormOpen && !activeDispatchTemplate) &&
+                  ((activeTab === 'templates' && templates.length > 0) ||
+                    (activeTab === 'submissions' && submissions.length > 0) ||
+                    (activeTab === 'allergies' && flaggedSubmissions.length > 0)) && (
                   <SalonToolbarPrimaryButton
                     icon={<Plus className="w-3.5 h-3.5" />}
                     label={activeTab === 'templates' ? 'New Template' : 'New Form'}
@@ -1422,9 +1426,24 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
               <span className="salon-active-shimmer">Loading digital consultation records...</span>
             </div>
           ) : submissions.length === 0 ? (
-            <div className="salon-tahoe-table-shell rounded-2xl p-12 text-center text-slate-400 text-xs">
-              No consultation submissions found matching the selected filter.
-            </div>
+            <SalonEmptyState
+              icon={<ClipboardList className="w-5 h-5" />}
+              title="No client form submissions yet"
+              hint={
+                templates.length === 0
+                  ? 'Create your first digital consent or allergy consultation template before sending forms to clients'
+                  : 'Send a consent or consultation form to capture client patch-test approvals and allergy disclosures'
+              }
+              actionLabel={templates.length === 0 ? 'Create First Form Template' : 'Send First Form'}
+              onAction={() => {
+                if (templates.length === 0) {
+                  setActiveTab('templates');
+                  handleToggleCreateTemplate();
+                } else {
+                  handleToggleNewForm();
+                }
+              }}
+            />
           ) : viewMode === 'atlas' ? (
             <SalonSemanticAtlas
               layoutId="salon-forms-submissions-atlas"
@@ -1926,9 +1945,19 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
               <span className="salon-active-shimmer">Loading consultation templates...</span>
             </div>
           ) : filteredTemplates.length === 0 ? (
-            <div className="salon-tahoe-table-shell rounded-2xl p-12 text-center text-slate-400 text-xs">
-              No consultation templates found matching the selected filter.
-            </div>
+            <SalonEmptyState
+              icon={<ClipboardList className="w-5 h-5" />}
+              title={templates.length === 0 ? 'No form templates created yet' : 'No matching templates found'}
+              hint={
+                templates.length === 0
+                  ? 'Build your first digital intake, chemical consent, or patch-test form for clients to sign in studio or via WhatsApp'
+                  : 'Adjust your search keywords or category filter to view matching templates'
+              }
+              actionLabel={templates.length === 0 ? 'Create First Form Template' : undefined}
+              onAction={templates.length === 0 ? () => handleToggleCreateTemplate() : undefined}
+              secondaryLabel={templates.length > 0 ? 'Clear Filters' : undefined}
+              onSecondaryAction={templates.length > 0 ? handleResetFormsFilters : undefined}
+            />
           ) : (
             <div className="@container h-fit max-h-full flex flex-col salon-tahoe-table-shell rounded-2xl overflow-hidden">
             <div className="hidden lg:block overflow-x-auto overscroll-x-contain flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
@@ -2212,9 +2241,17 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
               <span className="salon-active-shimmer">Loading allergy &amp; sensitivity alerts...</span>
             </div>
           ) : flaggedSubmissions.length === 0 ? (
-            <div className="salon-tahoe-table-shell rounded-2xl p-12 text-center text-xs text-slate-400">
-              No active allergy or sensitivity flags reported for this period.
-            </div>
+            <SalonEmptyState
+              icon={<ShieldCheck className="w-5 h-5" />}
+              title="No allergy alerts reported yet"
+              hint="Clients who report chemical sensitivities, patch-test reactions, or retinoid use in consultation forms appear here automatically"
+              actionLabel={submissions.length === 0 && templates.length > 0 ? 'Send First Form' : undefined}
+              onAction={
+                submissions.length === 0 && templates.length > 0
+                  ? () => handleToggleNewForm()
+                  : undefined
+              }
+            />
           ) : (
             <div className="@container h-fit max-h-full flex flex-col salon-tahoe-table-shell rounded-2xl overflow-hidden">
               <div className="hidden lg:block overflow-x-auto overscroll-x-contain flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">

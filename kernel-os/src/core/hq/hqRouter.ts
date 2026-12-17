@@ -15,6 +15,8 @@ import SystemEventLog from '../logging/SystemEventLog';
 import { redactSensitiveData } from '../logging/sanitizer';
 import { systemLogService } from '../logging/systemLogService';
 import SupportAccessRequest from './SupportAccessRequest';
+import SupportTicket from './SupportTicket';
+import { broadcastRealtimeEvent } from '../events/pusherService';
 import {
   registerActiveJitSession,
   revokeActiveJitSession,
@@ -867,6 +869,163 @@ router.post('/support/export-worm', requireHqAuth, async (req: Request, res: Res
     return res.status(200).json({ success: true, ...result });
   } catch (err: any) {
     return res.status(500).json({ error: err?.message || 'Failed to export WORM support audit.' });
+  }
+});
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// Client Support Ticket Inbox (HQ Platform Owner <-> Customer Workspaces)
+// ═══════════════════════════════════════════════════════════════════════════════
+
+/**
+ * GET /api/hq/tickets
+ * Lists customer support tickets across all workspaces with open/unread summary counts.
+ */
+router.get('/tickets', requireHqAuth, async (req: Request, res: Response) => {
+  try {
+    const statusFilter = typeof req.query.status === 'string' ? req.query.status.trim().toLowerCase() : '';
+    const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
+
+    const query: Record<string, any> = {};
+    if (statusFilter && statusFilter !== 'all') {
+      query.status = statusFilter;
+    }
+    if (search) {
+      const escaped = search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      query.$or = [
+        { ticketNumber: { $regex: escaped, $options: 'i' } },
+        { subject: { $regex: escaped, $options: 'i' } },
+        { tenantName: { $regex: escaped, $options: 'i' } },
+        { tenantSlug: { $regex: escaped, $options: 'i' } },
+        { createdByEmail: { $regex: escaped, $options: 'i' } },
+      ];
+    }
+
+    const [tickets, openCount, unreadCount] = await Promise.all([
+      SupportTicket.find(query)
+        .setOptions({ controlPlaneBypass: true })
+        .sort({ lastMessageAt: -1 })
+        .limit(80)
+        .lean(),
+      SupportTicket.countDocuments({ status: { $in: ['open', 'in_progress', 'waiting_for_customer'] } })
+        .setOptions({ controlPlaneBypass: true }),
+      SupportTicket.countDocuments({ unreadByHq: true })
+        .setOptions({ controlPlaneBypass: true }),
+    ]);
+
+    return res.status(200).json({
+      success: true,
+      openCount,
+      unreadCount,
+      tickets,
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Failed to load HQ support tickets.' });
+  }
+});
+
+/**
+ * POST /api/hq/tickets/:id/reply
+ * HQ Platform Owner replies to a customer support ticket and optionally updates status.
+ */
+router.post('/tickets/:id/reply', requireHqAuth, async (req: Request, res: Response) => {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid ticket ID.' });
+    }
+    const messageRaw = String(req.body?.message || req.body?.body || '').trim();
+    if (!messageRaw) {
+      return res.status(400).json({ error: 'Reply message cannot be empty.' });
+    }
+
+    const ticket = await SupportTicket.findById(req.params.id).setOptions({ controlPlaneBypass: true });
+    if (!ticket) {
+      return res.status(404).json({ error: 'Support ticket not found.' });
+    }
+
+    const now = new Date();
+    const senderName = String(req.hqOwner?.name || 'Tharo Support Team').trim();
+    const senderEmail = String(req.hqOwner?.email || '').trim().toLowerCase();
+
+    ticket.messages.push({
+      senderType: 'hq_team',
+      senderName,
+      senderEmail,
+      body: messageRaw.slice(0, 4000),
+      createdAt: now,
+    });
+
+    const requestedStatus = typeof req.body?.status === 'string' ? req.body.status.trim().toLowerCase() : '';
+    const allowedStatuses = new Set(['open', 'in_progress', 'waiting_for_customer', 'resolved', 'closed']);
+    if (requestedStatus && allowedStatuses.has(requestedStatus)) {
+      ticket.status = requestedStatus as any;
+    } else if (ticket.status === 'open') {
+      ticket.status = 'in_progress';
+    }
+
+    if (ticket.status === 'resolved' && !ticket.resolvedAt) ticket.resolvedAt = now;
+    if (ticket.status === 'closed' && !ticket.closedAt) ticket.closedAt = now;
+
+    ticket.lastMessageAt = now;
+    ticket.lastReplyBy = 'hq_team';
+    ticket.unreadByHq = false;
+    ticket.unreadByCustomer = true;
+
+    await ticket.save();
+
+    try {
+      await broadcastRealtimeEvent(ticket.tenantId.toString(), 'support:ticket_reply', {
+        ticketId: ticket._id.toString(),
+        ticketNumber: ticket.ticketNumber,
+        subject: ticket.subject,
+        status: ticket.status,
+        senderName,
+        preview: messageRaw.slice(0, 140),
+      });
+    } catch {
+      // Non-fatal if realtime hub is unconfigured
+    }
+
+    return res.status(200).json({ success: true, ticket });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Failed to post HQ reply.' });
+  }
+});
+
+/**
+ * PATCH /api/hq/tickets/:id
+ * HQ Platform Owner updates ticket status, priority, or marks read.
+ */
+router.patch('/tickets/:id', requireHqAuth, async (req: Request, res: Response) => {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid ticket ID.' });
+    }
+    const ticket = await SupportTicket.findById(req.params.id).setOptions({ controlPlaneBypass: true });
+    if (!ticket) {
+      return res.status(404).json({ error: 'Support ticket not found.' });
+    }
+
+    const nextStatus = typeof req.body?.status === 'string' ? req.body.status.trim().toLowerCase() : '';
+    const allowedStatuses = new Set(['open', 'in_progress', 'waiting_for_customer', 'resolved', 'closed']);
+    if (nextStatus && allowedStatuses.has(nextStatus)) {
+      ticket.status = nextStatus as any;
+      if (nextStatus === 'resolved') ticket.resolvedAt = new Date();
+      if (nextStatus === 'closed') ticket.closedAt = new Date();
+    }
+
+    const nextPriority = typeof req.body?.priority === 'string' ? req.body.priority.trim().toLowerCase() : '';
+    if (nextPriority && ['normal', 'high', 'urgent'].includes(nextPriority)) {
+      ticket.priority = nextPriority as any;
+    }
+
+    if (req.body?.unreadByHq === false) {
+      ticket.unreadByHq = false;
+    }
+
+    await ticket.save();
+    return res.status(200).json({ success: true, ticket });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Failed to update ticket.' });
   }
 });
 

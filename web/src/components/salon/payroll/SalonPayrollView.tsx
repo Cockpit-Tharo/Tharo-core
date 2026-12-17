@@ -38,6 +38,7 @@ import {
   SALON_STANDARD_GRID_BREAKPOINTS,
   SALON_STANDARD_GRID_COLS_CLASS,
   SalonAdaptiveFilterDrawer,
+  SalonEmptyState,
   SalonFilterDisclosureSection,
   SalonFilterSortSection,
   SalonFiltersToggleButton,
@@ -1487,12 +1488,31 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                 <span className="salon-active-shimmer">Reconciling attendance, commissions &amp; taxes</span>
               </div>
             ) : filteredRecords.length === 0 ? (
-              <div className="p-12 text-center bg-white dark:bg-[#14161c]/95 rounded-2xl border border-slate-200/80 dark:border-white/[0.09]">
-                <Wallet className="w-8 h-8 mx-auto text-slate-300 dark:text-slate-600 mb-2" />
-                <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                  No payroll slips found for {formatPayrollMonthLabel(selectedMonth)}
-                </p>
-              </div>
+              <SalonEmptyState
+                icon={<Wallet className="w-5 h-5" />}
+                title={
+                  records.length === 0
+                    ? `No payroll slips for ${formatPayrollMonthLabel(selectedMonth)}`
+                    : 'No matching payroll slips found'
+                }
+                hint={
+                  records.length === 0
+                    ? 'Add active staff members and settle invoices to compute monthly base salaries, commissions, and statutory deductions'
+                    : 'Adjust your search query or payroll status filter to view matching staff slips'
+                }
+                actionLabel={records.length === 0 ? 'Recalculate Live Commissions' : undefined}
+                actionIcon={records.length === 0 ? <RefreshCw className="w-3.5 h-3.5 shrink-0" /> : undefined}
+                onAction={records.length === 0 ? () => fetchPayroll(selectedMonth) : undefined}
+                secondaryLabel={records.length > 0 ? 'Clear Filters' : undefined}
+                onSecondaryAction={
+                  records.length > 0
+                    ? () => {
+                        setStatusFilter('all');
+                        setSearchQuery('');
+                      }
+                    : undefined
+                }
+              />
             ) : viewMode === 'atlas' ? (
               <div className="salon-grid-shadow-canvas lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2 @container">
                 <SalonSemanticAtlas

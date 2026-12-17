@@ -38,6 +38,7 @@ import {
   SALON_STANDARD_GRID_BREAKPOINTS,
   SALON_STANDARD_GRID_COLS_CLASS,
   SalonAdaptiveFilterDrawer,
+  SalonEmptyState,
   SalonFilterDisclosureSection,
   SalonFilterSortSection,
   SalonFiltersToggleButton,
@@ -2241,7 +2242,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                   ]),
                 }}
               />
-              {!(isModalOpen && !editingService) && (
+              {!(isModalOpen && !editingService) && services.length > 0 && (
                 <SalonToolbarPrimaryButton
                   icon={<Plus className="w-3.5 h-3.5" />}
                   label="Add Service"
@@ -2269,23 +2270,21 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
             }`}
           >
             {filteredServices.length === 0 ? (
-              <div className="flex flex-col items-center justify-center p-12 text-center bg-white dark:bg-[#14161c]/95 rounded-2xl border border-slate-200/80 dark:border-white/[0.09] shadow-2xs">
-                <Scissors className="w-8 h-8 text-slate-400 mb-2" />
-                <h3 className="text-sm font-bold text-slate-700 dark:text-slate-300">
-                  No services found
-                </h3>
-                <p className="text-xs text-slate-400 mt-1 max-w-xs">
-                  No services matched &ldquo;{searchQuery}&rdquo; in category &ldquo;{selectedCategory}&rdquo;.
-                </p>
-                <button
-                  type="button"
-                  onClick={handleOpenAdd}
-                  className="mt-3 px-3.5 py-1.5 rounded-xl bg-teal-600 text-white font-bold text-xs flex items-center gap-1 shadow-2xs transition cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Create Service</span>
-                </button>
-              </div>
+              <SalonEmptyState
+                icon={<Scissors className="w-5 h-5" />}
+                title={isLoading ? 'Loading service menu' : services.length === 0 ? 'No services in your menu yet' : 'No matching services found'}
+                hint={
+                  isLoading
+                    ? 'Syncing treatment catalog and pricing'
+                    : services.length === 0
+                      ? 'Add your first salon service with duration, GST rate, and stylist commission to enable bookings and POS billing'
+                      : 'Adjust your search keywords or category filter to view matching treatments'
+                }
+                actionLabel={!isLoading && services.length === 0 ? 'Add First Service' : undefined}
+                onAction={!isLoading && services.length === 0 ? () => handleOpenAdd() : undefined}
+                secondaryLabel={!isLoading && services.length > 0 ? 'Clear Filters' : undefined}
+                onSecondaryAction={!isLoading && services.length > 0 ? handleResetServiceFilters : undefined}
+              />
             ) : viewMode === 'atlas' ? (
               <SalonSemanticAtlas
                 layoutId="salon-services-atlas"

@@ -20,6 +20,7 @@ import {
   SALON_STANDARD_GRID_BREAKPOINTS,
   SALON_STANDARD_GRID_COLS_CLASS,
   SalonAdaptiveFilterDrawer,
+  SalonEmptyState,
   SalonFilterDisclosureSection,
   SalonFilterSortSection,
   SalonFiltersToggleButton,
@@ -2661,7 +2662,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                   }}
                 />
                 {activeTab === 'coupons' ? (
-                  !(isCouponModalOpen && !editingCoupon) && (
+                  !(isCouponModalOpen && !editingCoupon) && coupons.length > 0 && (
                     <SalonToolbarPrimaryButton
                       icon={<Plus className="w-3.5 h-3.5" />}
                       label="New Coupon"
@@ -2672,7 +2673,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                     />
                   )
                 ) : activeTab === 'gift_cards' ? (
-                  !isIssueGiftCardOpen && (
+                  !isIssueGiftCardOpen && giftCards.length > 0 && (
                     <SalonToolbarPrimaryButton
                       icon={<Plus className="w-3.5 h-3.5" />}
                       label="Issue Gift Card"
@@ -2683,7 +2684,10 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                     />
                   )
                 ) : (
-                  !(isCreateTemplateModalOpen && !editingTemplate) && (
+                  !(isCreateTemplateModalOpen && !editingTemplate) &&
+                  ((activeTab === 'templates' && templates.length > 0) ||
+                    (activeTab === 'active_packages' && activePackages.length > 0) ||
+                    (activeTab === 'members' && clientDirectory.length > 0)) && (
                     <SalonToolbarPrimaryButton
                       icon={<Plus className="w-3.5 h-3.5" />}
                       label="New Package"
@@ -2701,8 +2705,31 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
       {activeTab === 'members' && (
         <div className="space-y-3 lg:space-y-0 lg:flex-1 lg:min-h-0 lg:flex lg:flex-col lg:overflow-y-clip lg:overflow-x-visible">
           {/* Members Table / Grid */}
-          <div className={`${sortedMembers.length > 0 ? 'lg:flex-1 lg:min-h-0' : 'h-fit max-h-full lg:min-h-0 salon-tahoe-table-shell overflow-hidden'} flex flex-col rounded-2xl`}>
-            {membersViewMode === 'atlas' && sortedMembers.length > 0 ? (
+          <div className={`${sortedMembers.length > 0 ? 'lg:flex-1 lg:min-h-0' : 'h-fit max-h-full lg:min-h-0 overflow-hidden'} flex flex-col rounded-2xl`}>
+            {sortedMembers.length === 0 ? (
+              <SalonEmptyState
+                icon={<Award className="w-5 h-5" />}
+                title={clientDirectory.length === 0 ? 'No loyalty members yet' : 'No matching loyalty members'}
+                hint={
+                  clientDirectory.length === 0
+                    ? 'Client profiles, loyalty points, membership tiers, and prepaid wallets appear here once you add or bill your first client'
+                    : 'Adjust your search keywords or membership tier filter to view matching clients'
+                }
+                actionLabel={
+                  clientDirectory.length === 0 && templates.length === 0 ? 'Create First Package' : undefined
+                }
+                onAction={
+                  clientDirectory.length === 0 && templates.length === 0
+                    ? () => {
+                        setActiveTab('templates');
+                        handleToggleCreateTemplate();
+                      }
+                    : undefined
+                }
+                secondaryLabel={clientDirectory.length > 0 ? 'Clear Filters' : undefined}
+                onSecondaryAction={clientDirectory.length > 0 ? handleResetLoyaltyFilters : undefined}
+              />
+            ) : membersViewMode === 'atlas' && sortedMembers.length > 0 ? (
               <div ref={loyaltyCanvasRef} data-salon-scroll-canvas="true" className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2 salon-grid-shadow-canvas @container">
                 <SalonSemanticAtlas
                   layoutId="salon-loyalty-members-atlas"
@@ -3065,7 +3092,21 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
 
       {/* ── TAB 2: PACKAGE TEMPLATES ── */}
       {activeTab === 'templates' && (
-        templatesViewMode === 'atlas' ? (
+        filteredTemplates.length === 0 ? (
+          <SalonEmptyState
+            icon={<Gift className="w-5 h-5" />}
+            title={templates.length === 0 ? 'No package templates created yet' : 'No matching package templates'}
+            hint={
+              templates.length === 0
+                ? 'Bundle treatments into multi-session prepaid packages with automatic savings and validity tracking'
+                : 'Adjust your search keywords or package category filter to view matching passes'
+            }
+            actionLabel={templates.length === 0 ? 'Create First Package' : undefined}
+            onAction={templates.length === 0 ? () => handleToggleCreateTemplate() : undefined}
+            secondaryLabel={templates.length > 0 ? 'Clear Filters' : undefined}
+            onSecondaryAction={templates.length > 0 ? handleResetLoyaltyFilters : undefined}
+          />
+        ) : templatesViewMode === 'atlas' ? (
           <div ref={loyaltyCanvasRef} data-salon-scroll-canvas="true" className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2 salon-grid-shadow-canvas @container">
             <SalonSemanticAtlas
               layoutId="salon-loyalty-templates-atlas"
@@ -3387,8 +3428,41 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
       {/* ── TAB 3: ACTIVE CLIENT PACKAGES & PASSES ── */}
       {activeTab === 'active_packages' && (
         <div className="space-y-3 lg:space-y-0 lg:flex-1 lg:min-h-0 lg:flex lg:flex-col lg:overflow-y-clip lg:overflow-x-visible">
-        <div className={`${filteredActivePackages.length > 0 ? 'lg:flex-1 lg:min-h-0' : 'h-fit max-h-full lg:min-h-0 salon-tahoe-table-shell overflow-hidden'} flex flex-col rounded-2xl`}>
-          {passesViewMode === 'atlas' && filteredActivePackages.length > 0 ? (
+        <div className={`${filteredActivePackages.length > 0 ? 'lg:flex-1 lg:min-h-0' : 'h-fit max-h-full lg:min-h-0 overflow-hidden'} flex flex-col rounded-2xl`}>
+          {filteredActivePackages.length === 0 ? (
+            <SalonEmptyState
+              icon={<Layers className="w-5 h-5" />}
+              title={activePackages.length === 0 ? 'No active client passes yet' : 'No matching package enrollments'}
+              hint={
+                activePackages.length === 0
+                  ? templates.length === 0
+                    ? 'Create a package template first so you can enroll clients in multi-session passes'
+                    : 'Enroll a client in any package template to track session balance, redemptions, and expiry'
+                  : 'Adjust your search keywords or pass status filter to view matching enrollments'
+              }
+              actionLabel={
+                activePackages.length === 0
+                  ? templates.length === 0
+                    ? 'Create First Package'
+                    : 'Enroll First Client Pass'
+                  : undefined
+              }
+              onAction={
+                activePackages.length === 0
+                  ? () => {
+                      if (templates.length === 0) {
+                        setActiveTab('templates');
+                        handleToggleCreateTemplate();
+                      } else {
+                        handleOpenSellPackageForTemplate(templates[0]._id);
+                      }
+                    }
+                  : undefined
+              }
+              secondaryLabel={activePackages.length > 0 ? 'Clear Filters' : undefined}
+              onSecondaryAction={activePackages.length > 0 ? handleResetLoyaltyFilters : undefined}
+            />
+          ) : passesViewMode === 'atlas' && filteredActivePackages.length > 0 ? (
             <div ref={loyaltyCanvasRef} data-salon-scroll-canvas="true" className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2 salon-grid-shadow-canvas @container">
               <SalonSemanticAtlas
                 layoutId="salon-loyalty-passes-atlas"
@@ -3767,6 +3841,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
       {activeTab === 'coupons' && (
         <SalonCouponsContent
           coupons={sortedCoupons}
+          totalCouponsCount={coupons.length}
           paginatedCoupons={paginatedCoupons}
           viewMode={couponsViewMode}
           dynamicPageSize={dynamicPageSize}
@@ -3794,6 +3869,8 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
             setSelectedCouponScope(scope);
             handleResetPageOnFilter();
           }}
+          onCreateCoupon={() => handleToggleCreateCoupon()}
+          onResetFilters={handleResetLoyaltyFilters}
         />
       )}
 
@@ -3801,6 +3878,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
       {activeTab === 'gift_cards' && (
         <SalonGiftCardsContent
           giftCards={sortedGiftCards}
+          totalGiftCardsCount={giftCards.length}
           paginatedGiftCards={paginatedGiftCards}
           viewMode={giftCardsViewMode}
           dynamicPageSize={dynamicPageSize}
@@ -3824,6 +3902,8 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
             setSelectedGiftCardStatus(st);
             handleResetPageOnFilter();
           }}
+          onIssueGiftCard={() => handleToggleIssueGiftCard()}
+          onResetFilters={handleResetLoyaltyFilters}
         />
       )}
       </div>

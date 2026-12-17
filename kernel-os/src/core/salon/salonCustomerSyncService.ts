@@ -244,8 +244,30 @@ export async function syncSalonClientToCustomer(
   const cf = ensureCustomerCustomFieldsMap(customer);
   cf.set('vertical', 'salon');
   if (clientIdStr) cf.set('salonClientId', clientIdStr);
-  if (client.branchId || options.branchId) {
-    cf.set('branchId', normalizeSalonBranchId(String(client.branchId || options.branchId)));
+  const resolvedBranchId = client.branchId || options.branchId
+    ? normalizeSalonBranchId(String(client.branchId || options.branchId))
+    : '';
+  if (resolvedBranchId) {
+    cf.set('branchId', resolvedBranchId);
+  }
+  if (!customer.lastChannelPhoneNumberId && resolvedBranchId) {
+    try {
+      const tenantDoc = await Tenant.findById(mongoTenantId).select('channels').lean();
+      const chList = Array.isArray((tenantDoc as any)?.channels) ? (tenantDoc as any).channels : [];
+      const matchedCh =
+        chList.find((ch: any) => ch.branchId && String(ch.branchId) === resolvedBranchId) ||
+        (resolvedBranchId === 'main'
+          ? chList.find((ch: any) => Boolean(ch.isDefault)) || chList[0]
+          : undefined);
+      if (matchedCh?.phoneNumberId) {
+        customer.lastChannelPhoneNumberId = String(matchedCh.phoneNumberId);
+        if (!customer.channelLabel && matchedCh.label) {
+          customer.channelLabel = String(matchedCh.label);
+        }
+      }
+    } catch {
+      // Non-fatal channel tag lookup
+    }
   }
   if (client.segment) cf.set('segment', String(client.segment));
   if (client.membershipTier) cf.set('membershipTier', String(client.membershipTier));

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
+import { useRouter } from 'next/navigation';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   User,
@@ -25,7 +26,9 @@ import {
   Clock,
   Key,
   Percent,
-  Package
+  Package,
+  Headphones,
+  LogOut
 } from 'lucide-react';
 import {
   useBranch,
@@ -37,6 +40,7 @@ import {
   isDoctorDutyActive,
   DemoDatasetSize
 } from '@/context/BranchContext';
+import { logoutAndRedirect } from '@/lib/api';
 import { IndustryVerticalId } from '@/config/verticals/types';
 import {
   SETTINGS_GROUPS,
@@ -96,6 +100,7 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
   activeTenantId,
   onSwitchWorkspace,
 }) => {
+  const router = useRouter();
   const {
     activeVertical,
     verticalConfig,
@@ -220,7 +225,8 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
     payments_gst: <CreditCard className="w-4 h-4 text-sky-600 dark:text-sky-400" />,
     loyalty_inventory: <Package className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
     billing: <Wallet className="w-4 h-4 text-amber-600 dark:text-amber-400" />,
-    security: <Lock className="w-4 h-4 text-rose-600 dark:text-rose-400" />
+    security: <Lock className="w-4 h-4 text-rose-600 dark:text-rose-400" />,
+    help_support: <Headphones className="w-4 h-4 text-[#0f766e] dark:text-teal-400" />
   };
 
   const settingsCatalog = buildSettingsCatalog(terminology, verticalConfig);
@@ -270,23 +276,28 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
             >
               {/* Identity Summary */}
               {(() => {
-                const resolvedName =
-                  authUserProfile?.name?.trim() ||
-                  (selectedPersona.id === 'super_admin' ? 'Workspace Account' : selectedPersona.name);
-                const resolvedRole = authUserProfile?.role?.trim() || selectedPersona.role;
-                const resolvedInitials =
-                  (authUserProfile?.name?.trim()
-                    ? authUserProfile.name
-                        .trim()
-                        .split(/\s+/)
-                        .filter(Boolean)
-                        .slice(0, 2)
-                        .map((p) => p[0]?.toUpperCase() || '')
-                        .join('')
-                    : '') || selectedPersona.avatarInitials;
+                const isSalonUnauth = activeVertical === 'salon' && !authUserProfile?.email;
+                const resolvedName = isSalonUnauth
+                  ? 'Empty System (Signed Out)'
+                  : authUserProfile?.name?.trim() ||
+                    (selectedPersona.id === 'super_admin' ? 'Workspace Account' : selectedPersona.name);
+                const resolvedRole = isSalonUnauth
+                  ? 'Zero Data · Sign in to load workspace'
+                  : authUserProfile?.role?.trim() || selectedPersona.role;
+                const resolvedInitials = isSalonUnauth
+                  ? '—'
+                  : (authUserProfile?.name?.trim()
+                      ? authUserProfile.name
+                          .trim()
+                          .split(/\s+/)
+                          .filter(Boolean)
+                          .slice(0, 2)
+                          .map((p) => p[0]?.toUpperCase() || '')
+                          .join('')
+                      : '') || selectedPersona.avatarInitials;
                 return (
                   <div className="flex items-center gap-2.5 px-2 py-2 rounded-xl bg-slate-900/4 dark:bg-white/5 mb-2">
-                    <div className="w-9 h-9 rounded-full bg-[#008069] text-white text-xs font-semibold flex items-center justify-center shrink-0">
+                    <div className={`w-9 h-9 rounded-full ${isSalonUnauth ? 'bg-slate-400 dark:bg-zinc-700' : 'bg-[#008069]'} text-white text-xs font-semibold flex items-center justify-center shrink-0`}>
                       {resolvedInitials}
                     </div>
                     <div className="min-w-0 flex-1">
@@ -294,7 +305,9 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
                         {resolvedName}
                       </div>
                       <div className="text-[11px] text-slate-500 dark:text-zinc-400 truncate">
-                        {resolvedRole} · {currentBranch?.name || terminology.orgEntityNameDefault}
+                        {isSalonUnauth
+                          ? resolvedRole
+                          : `${resolvedRole} · ${currentBranch?.name || terminology.orgEntityNameDefault}`}
                       </div>
                     </div>
                   </div>
@@ -386,22 +399,63 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
                 </div>
               )}
 
-              <div className="border-t border-slate-200/70 dark:border-white/10 pt-1.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    handleClose();
-                    onOpenProfile();
-                  }}
-                  data-testid="open-full-profile-btn"
-                  className={rowClass(false)}
-                >
-                  <span className="flex items-center gap-2.5">
-                    <User className="w-4 h-4 text-slate-500 dark:text-zinc-400" />
-                    <span className="font-medium">Edit Personal Profile</span>
-                  </span>
-                  <ChevronRight className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400" />
-                </button>
+              <div className="border-t border-slate-200/70 dark:border-white/10 pt-1.5 space-y-0.5">
+                {(activeVertical !== 'salon' || Boolean(authUserProfile?.email)) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleClose();
+                      onOpenProfile();
+                    }}
+                    data-testid="open-full-profile-btn"
+                    className={rowClass(false)}
+                  >
+                    <span className="flex items-center gap-2.5">
+                      <User className="w-4 h-4 text-slate-500 dark:text-zinc-400" />
+                      <span className="font-medium">Edit Personal Profile</span>
+                    </span>
+                    <ChevronRight className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400" />
+                  </button>
+                )}
+
+                {activeVertical === 'salon' && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleClose();
+                        router.push('/login?switch=1');
+                      }}
+                      data-testid="switch-account-btn"
+                      className={rowClass(false)}
+                    >
+                      <span className="flex items-center gap-2.5">
+                        <Key className="w-4 h-4 text-[#008069] dark:text-emerald-400" />
+                        <span className="font-medium">
+                          {authUserProfile?.email ? 'Switch Account / Login' : 'Sign In / Create Account'}
+                        </span>
+                      </span>
+                      <ChevronRight className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400" />
+                    </button>
+
+                    {authUserProfile?.email && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          handleClose();
+                          void logoutAndRedirect();
+                        }}
+                        data-testid="sign-out-btn"
+                        className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-[12.5px] text-left transition-colors cursor-pointer text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/35"
+                      >
+                        <span className="flex items-center gap-2.5">
+                          <LogOut className="w-4 h-4 shrink-0" />
+                          <span className="font-medium">Sign Out (Empty Mode)</span>
+                        </span>
+                      </button>
+                    )}
+                  </>
+                )}
               </div>
             </motion.div>
           )}
@@ -505,7 +559,7 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
                   </button>
                   )}
 
-                  {process.env.NODE_ENV !== 'production' && (
+                  {activeVertical !== 'salon' && (isSuperAdmin || process.env.NODE_ENV !== 'production') && (
                     <button
                       type="button"
                       onMouseEnter={() => handleRowHover('demo')}
@@ -541,8 +595,22 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
                   </button>
                 </div>
 
-                {canViewAuditLogs && (
-                  <div className="border-t border-slate-200/70 dark:border-white/10 mt-1.5 pt-1.5">
+                <div className="border-t border-slate-200/70 dark:border-white/10 mt-1.5 pt-1.5 space-y-0.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleClose();
+                      onOpenSettings('help_support');
+                    }}
+                    className={rowClass(false)}
+                  >
+                    <span className="flex items-center gap-2.5">
+                      <Headphones className="w-4 h-4 text-[#0f766e] dark:text-teal-400" />
+                      <span>Help &amp; Contact Support</span>
+                    </span>
+                  </button>
+
+                  {canViewAuditLogs && (
                     <button
                       type="button"
                       onClick={() => {
@@ -556,8 +624,8 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
                         <span>Audit &amp; Activity Logs</span>
                       </span>
                     </button>
-                  </div>
-                )}
+                  )}
+                </div>
               </div>
 
               {/* Stage 2 Adjacent Submenu Card */}
@@ -975,7 +1043,7 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
                       </div>
                     )}
 
-                    {process.env.NODE_ENV !== 'production' && activeSubmenu === 'demo' && (
+                    {activeVertical !== 'salon' && (isSuperAdmin || process.env.NODE_ENV !== 'production') && activeSubmenu === 'demo' && (
                       <div className="flex flex-col min-h-0 space-y-2.5 overflow-y-auto max-h-[420px] pr-0.5 [scrollbar-width:thin]">
                         <div>
                           <div className="px-1 pb-1 text-[11.5px] font-semibold text-slate-500 dark:text-zinc-400">

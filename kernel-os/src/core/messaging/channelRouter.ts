@@ -37,6 +37,7 @@ function serializeChannel(c: IWhatsAppChannel) {
   return {
     channelId: c.channelId,
     label: c.label,
+    branchId: c.branchId || null,
     wabaId: c.wabaId,
     phoneNumberId: c.phoneNumberId,
     displayPhoneNumber: c.displayPhoneNumber,
@@ -743,6 +744,7 @@ router.patch(
 const ManualChannelSchema = z.object({
   channelId: z.string().min(2).max(60).optional(),
   label: z.string().min(1).max(80),
+  branchId: z.string().trim().max(60).optional(),
   wabaId: z.string().min(2).max(80).default('waba_multi_001'),
   phoneNumberId: z.string().min(2).max(80),
   displayPhoneNumber: z.string().min(5).max(30),
@@ -857,6 +859,7 @@ router.post(
       const newChannel: IWhatsAppChannel = {
         channelId: finalChannelId,
         label: parse.data.label.trim(),
+        ...(parse.data.branchId ? { branchId: parse.data.branchId.trim() } : {}),
         wabaId: parse.data.wabaId.trim(),
         phoneNumberId: cleanPhoneId,
         displayPhoneNumber: cleanDisplayPhone,
@@ -1086,6 +1089,7 @@ router.post(
 // ── 4. PATCH /api/channels/:channelId : Bind Agent / Mode / Default ─────────
 const UpdateChannelSchema = z.object({
   label: z.string().min(1).max(80).optional(),
+  branchId: z.string().trim().max(60).nullable().optional(),
   assignedAgentId: z.string().nullable().optional(),
   assignedQueues: z.array(z.string()).optional(),
   isDefault: z.boolean().optional(),
@@ -1111,6 +1115,9 @@ router.patch(
       if (!ch) return res.status(404).json({ error: 'Channel not found.' });
 
       if (parse.data.label !== undefined) ch.label = parse.data.label.trim();
+      if (parse.data.branchId !== undefined) {
+        ch.branchId = parse.data.branchId ? parse.data.branchId.trim() : undefined;
+      }
       if (parse.data.assignedQueues !== undefined) ch.assignedQueues = parse.data.assignedQueues;
       if (parse.data.connectionMode !== undefined) {
         ch.connectionMode = parse.data.connectionMode;

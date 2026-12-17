@@ -21,6 +21,7 @@ import {
   SALON_STANDARD_GRID_BREAKPOINTS,
   SALON_STANDARD_GRID_COLS_CLASS,
   SalonAdaptiveFilterDrawer,
+  SalonEmptyState,
   SalonFilterDisclosureSection,
   SalonFilterSortSection,
   SalonFiltersToggleButton,
@@ -1768,7 +1769,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                   <span>{filterController.isToolbarCompact || isInvoiceInspectorOpen ? 'Z-Report' : 'Close Register (Z-Report)'}</span>
                 </button>
               )}
-              {!isNewBillOpen && (
+              {!isNewBillOpen && invoices.length > 0 && (
                 <SalonToolbarPrimaryButton
                   icon={<Plus className="w-3.5 h-3.5" />}
                   label="New Bill"
@@ -1795,13 +1796,27 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
             </p>
           </div>
         ) : filteredInvoices.length === 0 ? (
-          <div className="py-16 text-center space-y-3">
-            <FileText className="w-10 h-10 text-slate-300 dark:text-slate-600 mx-auto" />
-            <p className="text-xs font-bold text-slate-700 dark:text-slate-300">No invoices found matching criteria</p>
-            <p className="text-[11px] text-slate-400 max-w-xs mx-auto">
-              Try adjusting your search query, status filters, or check out a client in the POS module.
-            </p>
-          </div>
+          <SalonEmptyState
+            variant="inline"
+            icon={<FileText className="w-5 h-5" />}
+            title={invoices.length === 0 ? 'No invoices billed yet' : 'No matching invoices found'}
+            hint={
+              invoices.length === 0
+                ? 'Create your first GST invoice or check out a client at Point of Sale to track collections and receipts'
+                : 'Adjust your search query, date range, or payment status filter to view matching invoices'
+            }
+            actionLabel={invoices.length === 0 ? 'Create First Invoice' : undefined}
+            onAction={
+              invoices.length === 0
+                ? () => {
+                    setIsCashShiftOpen(false);
+                    handleOpenNewBill();
+                  }
+                : undefined
+            }
+            secondaryLabel={invoices.length > 0 ? 'Clear Filters' : undefined}
+            onSecondaryAction={invoices.length > 0 ? handleResetInvoiceFilters : undefined}
+          />
         ) : viewMode === 'atlas' ? (
           <div ref={invoicesCanvasRef} data-salon-scroll-canvas="true" className="salon-grid-shadow-canvas lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2 @container">
             <SalonSemanticAtlas

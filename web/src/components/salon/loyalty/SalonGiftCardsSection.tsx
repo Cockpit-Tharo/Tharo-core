@@ -20,6 +20,7 @@ import {
 import {
   SALON_MOBILE_CARD_GRID_CLASS,
   SALON_STANDARD_GRID_COLS_CLASS,
+  SalonEmptyState,
   SalonSortState,
   SalonSortableHeader,
   SalonViewMode,
@@ -112,6 +113,7 @@ function formatCardDate(iso?: string | null): string {
 
 interface SalonGiftCardsContentProps {
   giftCards: SalonGiftCard[];
+  totalGiftCardsCount: number;
   paginatedGiftCards: SalonGiftCard[];
   viewMode: SalonViewMode;
   dynamicPageSize: number;
@@ -127,10 +129,13 @@ interface SalonGiftCardsContentProps {
   onInspectCard: (card: SalonGiftCard) => void;
   onVoidCard: (card: SalonGiftCard, anchorEl: HTMLElement | null) => void;
   onFilterByStatus: (status: 'all' | SalonGiftCardStatus) => void;
+  onIssueGiftCard: () => void;
+  onResetFilters: () => void;
 }
 
 export const SalonGiftCardsContent: React.FC<SalonGiftCardsContentProps> = ({
   giftCards,
+  totalGiftCardsCount,
   paginatedGiftCards,
   viewMode,
   dynamicPageSize,
@@ -146,6 +151,8 @@ export const SalonGiftCardsContent: React.FC<SalonGiftCardsContentProps> = ({
   onInspectCard,
   onVoidCard,
   onFilterByStatus,
+  onIssueGiftCard,
+  onResetFilters,
 }) => {
   return (
     <div className="space-y-3 lg:space-y-0 lg:flex-1 lg:min-h-0 lg:flex lg:flex-col lg:overflow-y-clip lg:overflow-x-visible">
@@ -153,10 +160,24 @@ export const SalonGiftCardsContent: React.FC<SalonGiftCardsContentProps> = ({
         className={`${
           giftCards.length > 0
             ? 'lg:flex-1 lg:min-h-0'
-            : 'h-fit max-h-full lg:min-h-0 salon-tahoe-table-shell overflow-hidden'
+            : 'h-fit max-h-full lg:min-h-0 overflow-hidden'
         } flex flex-col rounded-2xl`}
       >
-        {viewMode === 'atlas' && giftCards.length > 0 ? (
+        {giftCards.length === 0 ? (
+          <SalonEmptyState
+            icon={<CreditCard className="w-5 h-5" />}
+            title={totalGiftCardsCount === 0 ? 'No gift cards issued yet' : 'No matching gift cards found'}
+            hint={
+              totalGiftCardsCount === 0
+                ? 'Issue digital or physical gift cards with custom codes, expiry dates, and instant POS balance redemption'
+                : 'Adjust your search keywords or gift card status filter to view matching vouchers'
+            }
+            actionLabel={totalGiftCardsCount === 0 ? 'Issue First Gift Card' : undefined}
+            onAction={totalGiftCardsCount === 0 ? () => onIssueGiftCard() : undefined}
+            secondaryLabel={totalGiftCardsCount > 0 ? 'Clear Filters' : undefined}
+            onSecondaryAction={totalGiftCardsCount > 0 ? onResetFilters : undefined}
+          />
+        ) : viewMode === 'atlas' && giftCards.length > 0 ? (
           <div
             ref={canvasRef}
             data-salon-scroll-canvas="true"

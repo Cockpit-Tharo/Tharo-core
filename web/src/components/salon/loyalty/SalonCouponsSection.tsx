@@ -26,6 +26,7 @@ import { SalonPagedForm, SalonPagedFormBlock } from '../shared/SalonPagedForm';
 import {
   SALON_MOBILE_CARD_GRID_CLASS,
   SALON_STANDARD_GRID_COLS_CLASS,
+  SalonEmptyState,
   SalonSortState,
   SalonSortableHeader,
   SalonViewMode,
@@ -128,6 +129,7 @@ export function getCouponStatusBadge(status?: SalonCouponLifecycleStatus): {
 
 interface SalonCouponsContentProps {
   coupons: SalonCoupon[];
+  totalCouponsCount: number;
   paginatedCoupons: SalonCoupon[];
   viewMode: SalonViewMode;
   dynamicPageSize: number;
@@ -143,10 +145,13 @@ interface SalonCouponsContentProps {
   onToggleActiveCoupon: (coupon: SalonCoupon) => void;
   onDeleteCoupon: (coupon: SalonCoupon, anchorEl?: HTMLElement | null) => void;
   onFilterByScope: (scope: SalonCouponScope | 'all_scopes') => void;
+  onCreateCoupon: () => void;
+  onResetFilters: () => void;
 }
 
 export const SalonCouponsContent: React.FC<SalonCouponsContentProps> = ({
   coupons,
+  totalCouponsCount,
   paginatedCoupons,
   viewMode,
   dynamicPageSize,
@@ -162,6 +167,8 @@ export const SalonCouponsContent: React.FC<SalonCouponsContentProps> = ({
   onToggleActiveCoupon,
   onDeleteCoupon,
   onFilterByScope,
+  onCreateCoupon,
+  onResetFilters,
 }) => {
   const renderDiscountSummary = (c: SalonCoupon) => {
     const main =
@@ -180,8 +187,22 @@ export const SalonCouponsContent: React.FC<SalonCouponsContentProps> = ({
 
   return (
     <div className="space-y-3 lg:space-y-0 lg:flex-1 lg:min-h-0 lg:flex lg:flex-col lg:overflow-y-clip lg:overflow-x-visible">
-      <div className={`${coupons.length > 0 ? 'lg:flex-1 lg:min-h-0' : 'h-fit max-h-full lg:min-h-0 salon-tahoe-table-shell overflow-hidden'} flex flex-col rounded-2xl`}>
-        {viewMode === 'atlas' && coupons.length > 0 ? (
+      <div className={`${coupons.length > 0 ? 'lg:flex-1 lg:min-h-0' : 'h-fit max-h-full lg:min-h-0 overflow-hidden'} flex flex-col rounded-2xl`}>
+        {coupons.length === 0 ? (
+          <SalonEmptyState
+            icon={<Tag className="w-5 h-5" />}
+            title={totalCouponsCount === 0 ? 'No promo coupons created yet' : 'No matching coupons found'}
+            hint={
+              totalCouponsCount === 0
+                ? 'Create promo codes with percentage or flat discounts, day-of-week rules, and minimum spend checks for bills and packages'
+                : 'Adjust your search keywords or applicability scope filter to view matching coupons'
+            }
+            actionLabel={totalCouponsCount === 0 ? 'Create First Coupon' : undefined}
+            onAction={totalCouponsCount === 0 ? () => onCreateCoupon() : undefined}
+            secondaryLabel={totalCouponsCount > 0 ? 'Clear Filters' : undefined}
+            onSecondaryAction={totalCouponsCount > 0 ? onResetFilters : undefined}
+          />
+        ) : viewMode === 'atlas' && coupons.length > 0 ? (
           <div
             ref={canvasRef}
             data-salon-scroll-canvas="true"

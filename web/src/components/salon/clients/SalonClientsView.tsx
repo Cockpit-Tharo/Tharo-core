@@ -17,6 +17,7 @@ import {
   SALON_STANDARD_GRID_BREAKPOINTS,
   SALON_STANDARD_GRID_COLS_CLASS,
   SalonAdaptiveFilterDrawer,
+  SalonEmptyState,
   SalonFilterDisclosureSection,
   SalonFilterSortSection,
   SalonFiltersToggleButton,
@@ -2669,7 +2670,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                   }}
                 />
 
-                {!(panelMode === 'form' && !editingClient) && (
+                {!(panelMode === 'form' && !editingClient) && clients.length > 0 && (
                   <SalonToolbarPrimaryButton
                     icon={<Plus className="w-3.5 h-3.5" />}
                     label="Add Client"
@@ -2700,40 +2701,19 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
 
             {/* ── EMPTY STATE ── */}
             {visibleClients.length === 0 ? (
-              <div className="p-8 rounded-2xl bg-white dark:bg-[#121216] border border-slate-200/80 dark:border-white/10 text-center space-y-3">
-                <div className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-white/[0.06] text-slate-500 dark:text-zinc-400 mx-auto flex items-center justify-center">
-                  <Users className="w-5 h-5" />
-                </div>
-                <div className="space-y-1">
-                  <div className="text-sm font-semibold text-slate-900 dark:text-white">
-                    {clients.length === 0 ? 'No clients yet' : 'No matching clients'}
-                  </div>
-                  <p className="text-xs text-slate-500 dark:text-zinc-400">
-                    {clients.length === 0
-                      ? 'Add your first salon client to track formulas, visits, and loyalty.'
-                      : 'Try adjusting your search keywords or segment filter.'}
-                  </p>
-                </div>
-                <div className="pt-1">
-                  {clients.length === 0 ? (
-                    <button
-                      type="button"
-                      onClick={handleOpenAdd}
-                      className="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold transition cursor-pointer"
-                    >
-                      Add First Client
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={handleResetClientFilters}
-                      className="px-4 py-2 rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-white/[0.04] hover:bg-slate-50 dark:hover:bg-white/10 text-xs font-medium text-slate-700 dark:text-zinc-200 transition cursor-pointer"
-                    >
-                      Clear Filters
-                    </button>
-                  )}
-                </div>
-              </div>
+              <SalonEmptyState
+                icon={<Users className="w-5 h-5" />}
+                title={clients.length === 0 ? 'No clients added yet' : 'No matching clients'}
+                hint={
+                  clients.length === 0
+                    ? 'Add your first salon client to track colour formulas, visit history, loyalty points, and wallet balance'
+                    : 'Adjust your search keywords or segment filter to view matching clients'
+                }
+                actionLabel={clients.length === 0 ? 'Add First Client' : undefined}
+                onAction={clients.length === 0 ? () => handleOpenAdd() : undefined}
+                secondaryLabel={clients.length > 0 ? 'Clear Filters' : undefined}
+                onSecondaryAction={clients.length > 0 ? handleResetClientFilters : undefined}
+              />
             ) : viewMode === 'atlas' ? (
               <SalonSemanticAtlas
                 layoutId="salon-clients-atlas"

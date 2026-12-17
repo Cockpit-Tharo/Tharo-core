@@ -1816,7 +1816,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
       return {
         label: 'Add Product',
         mobileLabel: 'Add',
-        hidden: drawer?.kind === 'product_create',
+        hidden: drawer?.kind === 'product_create' || (!loading && products.length === 0),
         onClick: () => setDrawer({ kind: 'product_create' }),
       };
     }
@@ -1825,14 +1825,14 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
         return {
           label: 'Add Supplier',
           mobileLabel: 'Supplier',
-          hidden: drawer?.kind === 'supplier_form' && !drawer.supplier,
+          hidden: (drawer?.kind === 'supplier_form' && !drawer.supplier) || (!loading && suppliers.length === 0),
           onClick: () => setDrawer({ kind: 'supplier_form', supplier: null }),
         };
       }
       return {
         label: 'New PO',
         mobileLabel: 'PO',
-        hidden: drawer?.kind === 'po_create',
+        hidden: drawer?.kind === 'po_create' || (!loading && purchaseOrders.length === 0),
         onClick: () => setDrawer({ kind: 'po_create' }),
       };
     }
@@ -1840,17 +1840,30 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
       return {
         label: 'Log Usage',
         mobileLabel: 'Log',
-        hidden: drawer?.kind === 'usage_log',
+        hidden:
+          drawer?.kind === 'usage_log' ||
+          (!loading && usageSection === 'ledger' && movements.length === 0),
         onClick: () => setDrawer({ kind: 'usage_log' }),
       };
     }
     return {
       label: 'Start Audit',
       mobileLabel: 'Audit',
-      hidden: drawer?.kind === 'audit_start',
+      hidden: drawer?.kind === 'audit_start' || (!loading && audits.length === 0),
       onClick: () => setDrawer({ kind: 'audit_start' }),
     };
-  }, [activeSubPage, ordersSection, drawer]);
+  }, [
+    activeSubPage,
+    ordersSection,
+    usageSection,
+    drawer,
+    loading,
+    products.length,
+    suppliers.length,
+    purchaseOrders.length,
+    movements.length,
+    audits.length,
+  ]);
 
   const overflowActions: SalonToolbarOverflowActionItem[] = useMemo(
     () => [

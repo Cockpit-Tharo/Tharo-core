@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import { apiClient } from '@/lib/api';
 import { sanitizeHref } from '@/lib/sanitizeUrl';
+import SupportAccessAuditPanel from '../profile/SupportAccessAuditPanel';
 
 type CanonicalAuditVertical = 'dental' | 'salon' | 'developer_os' | 'broker_os';
 type ResolutionStatus = 'open' | 'investigating' | 'resolved' | 'archived';
@@ -189,6 +190,7 @@ export const SystemLogsModal: React.FC<SystemLogsModalProps> = ({
   const [editNote, setEditNote] = useState<string>('');
   const [isSavingResolution, setIsSavingResolution] = useState(false);
   const [saveFeedback, setSaveFeedback] = useState<string | null>(null);
+  const [modalTab, setModalTab] = useState<'events' | 'support_access'>('events');
   const backdropMouseDownRef = useRef(false);
 
   // Filters
@@ -380,6 +382,31 @@ export const SystemLogsModal: React.FC<SystemLogsModalProps> = ({
           </div>
 
           <div className="flex items-center gap-2">
+            <div className="inline-flex items-center p-0.5 rounded-xl bg-slate-200/70 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs">
+              <button
+                type="button"
+                onClick={() => setModalTab('events')}
+                className={`px-2.5 py-1 rounded-[9px] font-semibold transition cursor-pointer ${
+                  modalTab === 'events'
+                    ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-2xs'
+                    : 'text-slate-600 dark:text-slate-400'
+                }`}
+              >
+                System Events
+              </button>
+              <button
+                type="button"
+                onClick={() => setModalTab('support_access')}
+                className={`px-2.5 py-1 rounded-[9px] font-semibold transition cursor-pointer ${
+                  modalTab === 'support_access'
+                    ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-2xs'
+                    : 'text-slate-600 dark:text-slate-400'
+                }`}
+              >
+                Support &amp; Audit Access
+              </button>
+            </div>
+
             <button
               onClick={fetchLogs}
               disabled={loading}
@@ -400,6 +427,20 @@ export const SystemLogsModal: React.FC<SystemLogsModalProps> = ({
           </div>
         </div>
 
+        {modalTab === 'support_access' ? (
+          <div className="flex-1 overflow-y-auto p-5 sm:p-7 space-y-4">
+            <div className="p-4 sm:p-5 rounded-2xl bg-slate-50/70 dark:bg-slate-900/50 border border-slate-200/80 dark:border-slate-800 space-y-2">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                Tharo Support Diagnostic &amp; Audit Log Access (JIT)
+              </h3>
+              <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                When our team requests temporary inspection access to help troubleshoot an issue, you can approve, deny, or immediately revoke access below and review every PII field reveal. You can also manage this anytime from Settings &rarr; Help &amp; Contact Support.
+              </p>
+              <SupportAccessAuditPanel />
+            </div>
+          </div>
+        ) : (
+          <>
         {/* ── 24H KPI SUMMARY RIBBON ── */}
         {stats && (
           <div className="px-5 sm:px-7 py-2.5 bg-white dark:bg-[#0b141a] border-b border-slate-200/60 dark:border-slate-800/80 grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs shrink-0">
@@ -1066,6 +1107,8 @@ export const SystemLogsModal: React.FC<SystemLogsModalProps> = ({
             )}
           </div>
         </div>
+          </>
+        )}
       </div>
     </div>
   );

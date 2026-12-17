@@ -12,6 +12,7 @@ import { TahoeSwitch } from '@/components/shared/TahoeSwitch';
 import { useAdaptiveWorkspaceLayout } from '@/hooks/useAdaptiveWorkspaceLayout';
 import {
   SALON_MOBILE_CARD_GRID_CLASS,
+  SalonEmptyState,
   SalonListPagination,
   SalonSortState,
   SalonSortableHeader,
@@ -1922,6 +1923,34 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
             <div className="p-12 text-center text-xs text-slate-400">
               <span className="salon-active-shimmer">Loading salon catalog...</span>
             </div>
+          ) : paginatedCatalogItems.length === 0 ? (
+            <SalonEmptyState
+              icon={<ShoppingBag className="w-5 h-5" />}
+              title={
+                services.length === 0 && retailProducts.length === 0 && packages.length === 0
+                  ? 'No services or retail items in catalog yet'
+                  : 'No matching POS catalog items'
+              }
+              hint={
+                services.length === 0 && retailProducts.length === 0 && packages.length === 0
+                  ? 'Add services in Service Menu, retail products in Inventory, or passes in Loyalty & Packages to start billing clients'
+                  : 'Adjust your search query or switch between Services, Retail, and Packages to view catalog items'
+              }
+              secondaryLabel={
+                services.length > 0 || retailProducts.length > 0 || packages.length > 0
+                  ? 'Reset Catalog Filters'
+                  : undefined
+              }
+              onSecondaryAction={
+                services.length > 0 || retailProducts.length > 0 || packages.length > 0
+                  ? () => {
+                      setCatalogTab('all');
+                      setSearchQuery('');
+                      setCatalogPage(1);
+                    }
+                  : undefined
+              }
+            />
           ) : catalogViewMode === 'atlas' ? (
             <div ref={posCanvasRef} data-salon-scroll-canvas="true" className="salon-grid-shadow-canvas lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2 @container">
               <SalonSemanticAtlas

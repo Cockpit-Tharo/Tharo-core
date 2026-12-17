@@ -270,7 +270,7 @@ export const InventoryCatalogView: React.FC<InventoryCatalogViewProps> = ({
           </p>
         </div>
         <div className="flex items-center justify-center gap-2 pt-1">
-          {products.length > 0 && (
+          {products.length > 0 ? (
             <button
               type="button"
               onClick={onResetFilters}
@@ -278,15 +278,16 @@ export const InventoryCatalogView: React.FC<InventoryCatalogViewProps> = ({
             >
               Reset Filters
             </button>
+          ) : (
+            <button
+              type="button"
+              onClick={onCreateProduct}
+              className="h-8 px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Add First Product</span>
+            </button>
           )}
-          <button
-            type="button"
-            onClick={onCreateProduct}
-            className="h-8 px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Add Product</span>
-          </button>
         </div>
       </div>
     );

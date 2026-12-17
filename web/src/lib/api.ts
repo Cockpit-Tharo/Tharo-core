@@ -92,8 +92,37 @@ export function clearStoredAuth(): void {
     localStorage.removeItem('tharo_user_id');
     localStorage.removeItem('tharo_user_email');
     localStorage.removeItem('tharo_user_name');
+    localStorage.removeItem('tharo_active_branch_id');
+    try {
+      for (const key of Object.keys(localStorage)) {
+        if (
+          key.startsWith('tharo_branches_') ||
+          key.startsWith('tharo_staff_') ||
+          key.startsWith('tharo_roles_') ||
+          key.startsWith('tharo_demo_')
+        ) {
+          localStorage.removeItem(key);
+        }
+      }
+    } catch {}
     window.dispatchEvent(new CustomEvent('tharo:role_verified', { detail: { role: 'VIEWER' } }));
     window.dispatchEvent(new CustomEvent('tharo:auth_changed', { detail: { user: null } }));
+  }
+}
+
+export async function logoutAndRedirect(redirectTo?: string): Promise<void> {
+  try {
+    await fetch('/api/auth/logout', {
+      method: 'POST',
+      credentials: 'include',
+    });
+  } catch {
+    // Clear client session state even if network request fails
+  }
+  clearStoredAuth();
+  if (typeof window !== 'undefined') {
+    const dest = redirectTo ?? (process.env.NODE_ENV === 'production' ? '/login' : '/');
+    window.location.assign(dest);
   }
 }
 
@@ -163,7 +192,19 @@ export async function tryRefreshAccessToken(): Promise<string> {
   return inFlightRefreshPromise;
 }
 
-export async function getAuthToken(forceRefresh = false): Promise<string> {
+function isSalonVerticalActive(): boolean {
+  if (typeof window === 'undefined') return false;
+  const urlVert = new URLSearchParams(window.location.search).get('vertical')?.trim().toLowerCase();
+  if (urlVert) return urlVert === 'salon';
+  if (window.location.hostname.toLowerCase().startsWith('salon.')) return true;
+  const storedVert = localStorage.getItem('tharo_active_vertical')?.trim().toLowerCase();
+  return !storedVert || storedVert === 'salon';
+}
+
+export async function getAuthToken(
+  forceRefresh = false,
+  options?: { allowDevDemoToken?: boolean }
+): Promise<string> {
   if (forceRefresh) {
     clearStoredAuth();
   }
@@ -177,14 +218,15 @@ export async function getAuthToken(forceRefresh = false): Promise<string> {
     }
   }
 
-  // 1. Always attempt HttpOnly refresh cookie rotation first (works seamlessly on *.tharo.tech)
+  // 1. Attempt HttpOnly refresh cookie rotation
   const refreshed = await tryRefreshAccessToken();
   if (refreshed) {
     return refreshed;
   }
 
-  // 2. Local development convenience only — never auto-fetch unauthenticated demo tokens in production
-  if (process.env.NODE_ENV !== 'production') {
+  // 2. Non-Salon verticals in development keep tharo-demo auto-token behavior untouched; Salon requires explicit sign-in
+  const allowDevDemo = options?.allowDevDemoToken ?? !isSalonVerticalActive();
+  if (process.env.NODE_ENV !== 'production' && allowDevDemo) {
     try {
       const res = await fetch('/api/dev/demo-token');
       if (res.ok) {

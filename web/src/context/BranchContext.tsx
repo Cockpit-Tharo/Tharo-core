@@ -400,14 +400,10 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
   const verticalConfig = getVerticalConfig(activeVertical);
   const terminology = verticalConfig.terminology;
 
-  const [branches, setBranches] = useState<DentalBranch[]>(() => getDefaultBranchesForVertical(activeVertical));
-  const [staff, setStaff] = useState<DentalStaff[]>(() => getDefaultStaffForVertical(activeVertical));
-  const [roles, setRoles] = useState<DentalRole[]>(() => getDefaultRolesForVertical(activeVertical));
-  const [selectedBranchId, setSelectedBranchId] = useState<string>(() => {
-    const defaults = getDefaultBranchesForVertical(activeVertical);
-    const primary = defaults.find((b) => b.isPrimary) || defaults[0];
-    return primary?.id || primary?.branchId || 'main';
-  });
+  const [branches, setBranches] = useState<DentalBranch[]>([]);
+  const [staff, setStaff] = useState<DentalStaff[]>([]);
+  const [roles, setRoles] = useState<DentalRole[]>([]);
+  const [selectedBranchId, setSelectedBranchId] = useState<string>('');
 
   const [demoPlan, setDemoPlanState] = useState<DemoPlanTier>('PRO');
   const [isMultiBranch, setIsMultiBranch] = useState<boolean>(true);
@@ -600,26 +596,35 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
         }
       }
 
-      // 2. Hydrate custom branches/staff/roles for current active vertical
-      const nextBranches = getStoredBranchesForVertical(currentActive);
-      const nextStaff = getStoredStaffForVertical(currentActive);
-      const nextRoles = getStoredRolesForVertical(currentActive);
-      setBranches(nextBranches);
-      setStaff(nextStaff);
-      setRoles(nextRoles);
+      // 2. Hydrate custom branches/staff/roles (Salon starts empty when unauthenticated; other OSes keep demo defaults)
+      const hasToken = Boolean(localStorage.getItem('tharo_jwt_token'));
+      const isUnauthSalon = currentActive === 'salon' && !hasToken;
+      if (!isUnauthSalon) {
+        const nextBranches = getStoredBranchesForVertical(currentActive);
+        const nextStaff = getStoredStaffForVertical(currentActive);
+        const nextRoles = getStoredRolesForVertical(currentActive);
+        setBranches(nextBranches);
+        setStaff(nextStaff);
+        setRoles(nextRoles);
 
-      const storedBranch = localStorage.getItem('tharo_active_branch_id');
-      if (storedBranch && nextBranches.some(b => b.id === storedBranch || b.branchId === storedBranch)) {
-        setSelectedBranchId(storedBranch);
-      } else {
-        const primary = nextBranches.find((b) => b.isPrimary) || nextBranches[0];
-        if (primary) {
-          const nextPrimaryId = primary.id || primary.branchId || '';
-          setSelectedBranchId(nextPrimaryId);
-          if (nextPrimaryId) {
-            localStorage.setItem('tharo_active_branch_id', nextPrimaryId);
+        const storedBranch = localStorage.getItem('tharo_active_branch_id');
+        if (storedBranch && nextBranches.some(b => b.id === storedBranch || b.branchId === storedBranch)) {
+          setSelectedBranchId(storedBranch);
+        } else {
+          const primary = nextBranches.find((b) => b.isPrimary) || nextBranches[0];
+          if (primary) {
+            const nextPrimaryId = primary.id || primary.branchId || '';
+            setSelectedBranchId(nextPrimaryId);
+            if (nextPrimaryId) {
+              localStorage.setItem('tharo_active_branch_id', nextPrimaryId);
+            }
           }
         }
+      } else {
+        setBranches([]);
+        setStaff([]);
+        setRoles([]);
+        setSelectedBranchId('');
       }
 
       const storedStatus = localStorage.getItem('tharo_presence_status') as PresenceStatus | null;
@@ -691,33 +696,36 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
       // Safe fallback
     }
 
-    // Reconcile per-OS dataset tier from backend tenant record
-    void (async () => {
-      try {
-        const res = await apiClient('/api/dev/demo-seed-state');
-        if (res?.success && res?.demoSeedState && typeof res.demoSeedState === 'object') {
-          const normalized: Partial<Record<IndustryVerticalId, DemoDatasetSize>> = {};
-          for (const [k, v] of Object.entries(res.demoSeedState as Record<string, unknown>)) {
-            normalized[k as IndustryVerticalId] =
-              v === 'large' ? 'large' : v === 'no_data' ? 'no_data' : 'medium';
-          }
-          setDemoSizeByOs((prev) => {
-            const next = { ...prev, ...normalized };
-            try {
-              localStorage.setItem('tharo_demo_size_by_os', JSON.stringify(next));
-            } catch {}
-            return next;
-          });
-          for (const [k, v] of Object.entries(normalized)) {
-            if (v === 'no_data') {
-              applyBranchesAndStaffForSize(k as IndustryVerticalId, 'no_data');
+    // Reconcile per-OS dataset tier from backend tenant record for non-Salon demo OSes
+    if (activeVerticalRef.current !== 'salon') {
+      void (async () => {
+        try {
+          const res = await apiClient('/api/dev/demo-seed-state');
+          if (res?.success && res?.demoSeedState && typeof res.demoSeedState === 'object') {
+            const normalized: Partial<Record<IndustryVerticalId, DemoDatasetSize>> = {};
+            for (const [k, v] of Object.entries(res.demoSeedState as Record<string, unknown>)) {
+              if (k === 'salon') continue;
+              normalized[k as IndustryVerticalId] =
+                v === 'large' ? 'large' : v === 'no_data' ? 'no_data' : 'medium';
+            }
+            setDemoSizeByOs((prev) => {
+              const next = { ...prev, ...normalized };
+              try {
+                localStorage.setItem('tharo_demo_size_by_os', JSON.stringify(next));
+              } catch {}
+              return next;
+            });
+            for (const [k, v] of Object.entries(normalized)) {
+              if (v === 'no_data') {
+                applyBranchesAndStaffForSize(k as IndustryVerticalId, 'no_data');
+              }
             }
           }
+        } catch {
+          // Optional when offline or unauthenticated
         }
-      } catch {
-        // Optional when offline or unauthenticated
-      }
-    })();
+      })();
+    }
   }, []);
 
   const setLanguage = useCallback((lang: AppLanguage) => {
@@ -940,6 +948,16 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
 
   useEffect(() => {
     activeVerticalRef.current = activeVertical;
+    const hasToken = typeof window !== 'undefined' && Boolean(localStorage.getItem('tharo_jwt_token'));
+    if (activeVertical === 'salon' && !hasToken) {
+      queueMicrotask(() => {
+        setBranches([]);
+        setStaff([]);
+        setRoles([]);
+        setSelectedBranchId('');
+      });
+      return;
+    }
     // Ensure cross-vertical branch lists never leak across OS boundaries (e.g. dental branches staying loaded under wedding_os)
     if (activeVertical !== 'dental') {
       const hasDentalBranch = branches.some(
@@ -974,6 +992,8 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
   useEffect(() => {
     let active = true;
     const syncAuthOperator = async () => {
+      const hasToken = typeof window !== 'undefined' && Boolean(localStorage.getItem('tharo_jwt_token'));
+      if (!hasToken) return;
       try {
         const res = await apiClient<{
           user?: {
@@ -1016,11 +1036,26 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
 
     syncAuthOperator();
     const onAuthChanged = () => {
+      const hasToken = typeof window !== 'undefined' && Boolean(localStorage.getItem('tharo_jwt_token'));
+      if (!hasToken) {
+        if (activeVerticalRef.current === 'salon') {
+          setBranches([]);
+          setStaff([]);
+          setRoles([]);
+          setSelectedBranchId('');
+        }
+        setAuthUserRole(null);
+        setAuthUserProfile(null);
+        return;
+      }
       try {
         const storedRole = localStorage.getItem('tharo_user_role');
         if (storedRole) setAuthUserRole(storedRole);
       } catch {}
       void syncAuthOperator();
+      void refreshBranches();
+      void refreshStaff();
+      void refreshRoles();
     };
     window.addEventListener('tharo:auth_changed', onAuthChanged);
     window.addEventListener('storage', onAuthChanged);

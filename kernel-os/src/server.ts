@@ -82,6 +82,7 @@ import { developerPortalRouter, publicV1Router } from './core/dev/developerApiRo
 import { testPipoAiBrain } from './core/ai/aiReplyEngine';
 import aiAgentsRouter, { applyAiConfigUpdates, sanitizeAiConfigResponse } from './core/ai/aiAgentsRouter';
 import { telephonyRouter, metaAdsRouter, paymentsRouter } from './connectors';
+import { getPaymentVaultStatus } from './connectors/payments/paymentsRouter';
 import workflowRouter, { customEventsRouter } from './core/automation/workflowRouter';
 import { triggerWorkflowsForEvent } from './core/automation/workflowEngine';
 import pipoRouter from './core/pipo/pipoRouter';
@@ -96,6 +97,7 @@ import ecosystemConnectorsRouter from './connectors/ecosystem/ecosystemConnector
 import weddingRouter, { weddingInternalRouter } from './wedding/routes';
 import hqRouter from './core/hq/hqRouter';
 import supportAccessRouter from './core/hq/supportAccessRouter';
+import supportTicketRouter from './core/hq/supportTicketRouter';
 import { initWeddingConnection, closeWeddingConnection, getWeddingConnection } from './wedding/db/weddingConnection';
 import { ensureSystemPresetsSeeded } from './wedding/services/demoWeddingSeeder';
 import { backfillExistingWeddingAgenciesToCore } from './wedding/services/coreBridgeService';
@@ -279,6 +281,7 @@ app.get('/r/:tenantId/:customerId', publicEndpointLimiter, handleReviewRedirectP
 
 // ── 9. SUPER-ADMIN & TENANT PROVISIONING ROUTES ───────────────────────────────
 app.use('/api/admin/support', supportAccessRouter);
+app.use('/api/support', tenantApiLimiter, supportTicketRouter);
 app.use('/api/admin', adminRouter);
 app.use('/api/roles', rolesRouter);
 
@@ -953,6 +956,7 @@ app.get('/api/tenants/:slug/metadata', requireAuth, async (req, res) => {
           wabaId: c.wabaId || undefined,
           phoneNumberId: c.phoneNumberId,
           label: c.label,
+          branchId: c.branchId || undefined,
           displayPhoneNumber: c.displayPhoneNumber,
           qualityRating: c.qualityRating,
           messagingLimitTier: c.messagingLimitTier,
@@ -2436,6 +2440,30 @@ app.put('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
 
     if (paymentGateways && typeof paymentGateways === 'object') {
       if (!tenant.paymentGateways) tenant.paymentGateways = {};
+      const vaultStatus = getPaymentVaultStatus(tenant);
+      const upiChanged = Boolean(
+        paymentGateways.upiDirect &&
+        (
+          (paymentGateways.upiDirect.enabled !== undefined && Boolean(paymentGateways.upiDirect.enabled) !== Boolean(tenant.paymentGateways.upiDirect?.enabled ?? true)) ||
+          (updateGlobalBranchDefaults && paymentGateways.upiDirect.vpa !== undefined && String(paymentGateways.upiDirect.vpa).trim() !== String(tenant.paymentGateways.upiDirect?.vpa || '')) ||
+          (updateGlobalBranchDefaults && paymentGateways.upiDirect.payeeName !== undefined && String(paymentGateways.upiDirect.payeeName).trim() !== String(tenant.paymentGateways.upiDirect?.payeeName || ''))
+        )
+      );
+      const rzpChanged = Boolean(
+        paymentGateways.razorpay &&
+        (
+          (paymentGateways.razorpay.enabled !== undefined && Boolean(paymentGateways.razorpay.enabled) !== Boolean(tenant.paymentGateways.razorpay?.enabled)) ||
+          (paymentGateways.razorpay.keyId !== undefined && String(paymentGateways.razorpay.keyId).trim() !== String(tenant.paymentGateways.razorpay?.keyId || '')) ||
+          (paymentGateways.razorpay.keySecret && !String(paymentGateways.razorpay.keySecret).startsWith('••')) ||
+          (paymentGateways.razorpay.webhookSecret && !String(paymentGateways.razorpay.webhookSecret).startsWith('••'))
+        )
+      );
+      if (vaultStatus.isEffectivelyLocked && (upiChanged || rzpChanged)) {
+        return res.status(423).json({
+          error: 'Payment & banking credentials are locked. Unlock the vault to modify UPI or Razorpay keys.',
+          code: 'VAULT_LOCKED',
+        });
+      }
       if (paymentGateways.upiDirect) {
         tenant.paymentGateways.upiDirect = {
           enabled: paymentGateways.upiDirect.enabled ?? tenant.paymentGateways.upiDirect?.enabled ?? true,
@@ -3872,6 +3900,7 @@ async function bootstrap() {
       readPreference: 'secondaryPreferred'
     };
 
+    let usedMemoryDb = false;
     try {
       if (isPlaceholderUri) {
         throw new Error('Placeholder MongoDB URI in development');
@@ -3893,6 +3922,7 @@ async function bootstrap() {
         const mongod = await MongoMemoryServer.create({ instance: { launchTimeout: 60000 } });
         mongoUri = mongod.getUri();
         await mongoose.connect(mongoUri, mongooseConnectionOptions);
+        usedMemoryDb = true;
         console.log(` [Database] Embedded in-memory MongoDB online: ${mongoUri}`);
       } else {
         throw connectErr;
@@ -3924,7 +3954,7 @@ async function bootstrap() {
     initRedis();
     startBullMqWorkers(processSingleScheduledMessageById, processInboundWebhookInboxById);
 
-    // Auto-attach Meta Sandbox Test channel strictly to `tharo-demo` workspace (never arbitrary tenants)
+    // Auto-attach Meta Sandbox Test channel strictly to `tharo-demo` workspace for non-Salon demo OSes
     const testWabaId = process.env.META_TEST_WABA_ID;
     const testPhoneId = process.env.META_TEST_PHONE_NUMBER_ID;
     const testToken = process.env.META_TEST_ACCESS_TOKEN;
@@ -3969,6 +3999,23 @@ async function bootstrap() {
       await targetTenant.save();
       await invalidateTenantCache(targetTenant);
       console.log(` [Meta Sandbox] Attached ${testDisplay} (${testPhoneId}) to tenant "${targetTenant.slug}".`);
+    }
+
+    // Seed Central Salon Thane (large) & Santosh Salon (medium) automatically on embedded dev DB (or explicit opt-in)
+    if (
+      usedMemoryDb ||
+      process.env.SEED_LAUNCH_SALONS_ON_BOOT === 'true'
+    ) {
+      try {
+        const { seedLaunchSalonWorkspaces } = await import('./scripts/seedLaunchSalons');
+        await seedLaunchSalonWorkspaces({
+          forceReseed: false,
+          cleanLegacyDemo: true,
+          silent: false,
+        });
+      } catch (seedBootErr: any) {
+        console.warn('[Launch Salons Boot Seed Warning]', seedBootErr?.message || seedBootErr);
+      }
     }
 
     // Ensure configured SUPER_ADMIN exists in non-production (e.g. embedded MongoMemoryServer)

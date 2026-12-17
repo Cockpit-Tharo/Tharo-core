@@ -121,7 +121,7 @@ export const InventoryUsageView: React.FC<InventoryUsageViewProps> = ({
               </p>
             </div>
             <div className="flex items-center justify-center gap-2 pt-1">
-              {totalMovementsCount > 0 && (
+              {totalMovementsCount > 0 ? (
                 <button
                   type="button"
                   onClick={onResetFilters}
@@ -129,15 +129,16 @@ export const InventoryUsageView: React.FC<InventoryUsageViewProps> = ({
                 >
                   Reset Filters
                 </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={onLogUsage}
+                  className="h-8 px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Log First Backbar Usage</span>
+                </button>
               )}
-              <button
-                type="button"
-                onClick={onLogUsage}
-                className="h-8 px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Log Backbar Usage</span>
-              </button>
             </div>
           </div>
         ) : (

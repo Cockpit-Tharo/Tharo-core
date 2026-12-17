@@ -28,6 +28,7 @@ import {
   SALON_STANDARD_GRID_BREAKPOINTS,
   SALON_STANDARD_GRID_COLS_CLASS,
   SalonAdaptiveFilterDrawer,
+  SalonEmptyState,
   SalonFilterDisclosureSection,
   SalonFilterSortSection,
   SalonFiltersToggleButton,
@@ -1259,7 +1260,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                   ]),
                 }}
               />
-              {!(isAddModalOpen && !editingEntry) && (
+              {!(isAddModalOpen && !editingEntry) && stats.total > 0 && (
                 <SalonToolbarPrimaryButton
                   icon={<UserPlus className="w-3.5 h-3.5" />}
                   label="Add to Waitlist"
@@ -1287,40 +1288,21 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
         }`}
       >
         {sortedWaitlist.length === 0 ? (
-          <div className="p-8 rounded-2xl salon-tahoe-table-shell text-center space-y-3">
-            <div className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-white/[0.06] text-slate-500 dark:text-zinc-400 mx-auto flex items-center justify-center">
-              <Clock className="w-5 h-5" />
-            </div>
-            <div className="space-y-1">
-              <div className="text-sm font-semibold text-slate-900 dark:text-white">
-                {stats.total === 0 ? 'No clients on standby yet' : 'No matching standby entries'}
-              </div>
-              <p className="text-xs text-slate-500 dark:text-zinc-400">
-                {stats.total === 0
-                  ? 'Click \u201CAdd to Waitlist\u201D to queue a client for slot openings.'
-                  : 'Try adjusting your search keywords or queue status filter.'}
-              </p>
-            </div>
-            <div className="pt-1">
-              {stats.total === 0 ? (
-                <button
-                  type="button"
-                  onClick={handleOpenAddEntry}
-                  className="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold transition cursor-pointer"
-                >
-                  Add to Waitlist
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={handleResetWaitlistFilters}
-                  className="px-4 py-2 rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-white/[0.04] hover:bg-slate-50 dark:hover:bg-white/10 text-xs font-medium text-slate-700 dark:text-zinc-200 transition cursor-pointer"
-                >
-                  Clear Filters
-                </button>
-              )}
-            </div>
-          </div>
+          <SalonEmptyState
+            icon={<Clock className="w-5 h-5" />}
+            title={loading ? 'Loading waitlist queue' : stats.total === 0 ? 'No clients on waitlist yet' : 'No matching waitlist entries'}
+            hint={
+              loading
+                ? 'Syncing standby slot requests'
+                : stats.total === 0
+                  ? 'Queue your first walk-in or requested client so the desk can notify them when a chair opens'
+                  : 'Adjust your search keywords or queue status filter to view matching entries'
+            }
+            actionLabel={!loading && stats.total === 0 ? 'Add First Client to Waitlist' : undefined}
+            onAction={!loading && stats.total === 0 ? () => handleOpenAddEntry() : undefined}
+            secondaryLabel={!loading && stats.total > 0 ? 'Clear Filters' : undefined}
+            onSecondaryAction={!loading && stats.total > 0 ? handleResetWaitlistFilters : undefined}
+          />
         ) : viewMode === 'atlas' ? (
           <SalonSemanticAtlas
             layoutId="salon-waitlist-atlas"

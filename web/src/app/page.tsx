@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { MotionConfig, motion } from 'framer-motion';
 import { TabType, Tenant, Customer } from '@/types';
-import { apiClient, getAuthToken, getStoredTenantId, setStoredTenantId, storeAuthSession } from '@/lib/api';
+import { apiClient, clearStoredAuth, getAuthToken, getStoredTenantId, setStoredTenantId, storeAuthSession } from '@/lib/api';
 import { Header } from '@/components/layout/Header';
 import { FloatingNavRail } from '@/components/layout/FloatingNavRail';
 import { UtilityRail, UtilityPanelType } from '@/components/layout/UtilityRail';
@@ -51,12 +51,12 @@ import { PersonalProfileModal, SettingsModal, SettingsSectionId } from '@/compon
 import { SystemLogsModal } from '@/components/admin/SystemLogsModal';
 import { ClientResolutionAlertBanner } from '@/components/notifications/ClientResolutionAlertBanner';
 import { useMobileKeyboardViewport } from '@/hooks/useMobileKeyboardViewport';
-import { BranchProvider, useBranch, DemoDatasetSize } from '@/context/BranchContext';
+import { BranchProvider, DemoDatasetSize, useBranch } from '@/context/BranchContext';
+import { getVerticalConfig } from '@/config/verticals';
 import { UpgradePlanModal } from '@/components/profile/UpgradePlanModal';
 import { ConnectedEditWidgetsModal } from '@/components/widgets/EditWidgetsModal';
 import { MobilePullToRefresh } from '@/components/layout/MobilePullToRefresh';
 import { MobileProfileView } from '@/components/layout/MobileProfileView';
-import { getVerticalConfig } from '@/config/verticals';
 import { IndustryVerticalId } from '@/config/verticals/types';
 import { isWeddingSubdomainHost } from '@/weds/lib/routing';
 import {
@@ -98,11 +98,11 @@ function HomeContent() {
     isPlatformDeveloper,
     canViewAuditLogs,
     canEditAuditLogs,
+    selectedPersona,
+    presenceStatus,
     activeDemoSize,
     setDemoSizeForOs,
-    applyBranchesAndStaffForSize,
-    selectedPersona,
-    presenceStatus
+    applyBranchesAndStaffForSize
   } = useBranch();
   const [activeTab, setActiveTab] = useState<TabType>('chats');
   const [tabSlideDir, setTabSlideDir] = useState<-1 | 0 | 1>(0);
@@ -119,13 +119,14 @@ function HomeContent() {
   const [tenant, setTenant] = useState<Tenant | null>(null);
   const [activeWorkspaces, setActiveWorkspaces] = useState<WorkspaceSwitchOption[]>([]);
   const [pendingInvites, setPendingInvites] = useState<PendingInviteSummary[]>([]);
+  const [isLoadingDemo, setIsLoadingDemo] = useState(false);
+  const [seedNotice, setSeedNotice] = useState<string | null>(null);
   const [authUser, setAuthUser] = useState<{ id?: string; email?: string; name?: string; role?: string } | null>(null);
+  const [authChecked, setAuthChecked] = useState(false);
   const [isHoldingZeroAccess, setIsHoldingZeroAccess] = useState(false);
   useTenantRealtimeEvents(tenant?.id);
   const [activeCustomer, setActiveCustomer] = useState<Customer | null>(null);
-  const [isLoadingDemo, setIsLoadingDemo] = useState(false);
   const [broadcastDraft, setBroadcastDraft] = useState<any>(null);
-  const [seedNotice, setSeedNotice] = useState<string | null>(null);
   const [isDarkMode, setIsDarkMode] = useState(false);
   const [isWorkspaceOpen, setIsWorkspaceOpen] = useState(false);
   const [isNotificationOpen, setIsNotificationOpen] = useState(false);
@@ -822,23 +823,113 @@ function HomeContent() {
   };
 
   // Load tenant metadata, multi-workspace memberships & authentication
-  const fetchTenantData = async (forceRefresh = false) => {
+  // Load tenant metadata, multi-workspace memberships & authentication
+  const fetchTenantData = async (forceRefresh = false, verticalOverride?: IndustryVerticalId) => {
     try {
-      const token = forceRefresh ? await getAuthToken(true) : await getAuthToken();
-      if (!token && process.env.NODE_ENV === 'production') {
-        window.location.replace('/login');
-        return;
+      let effectiveVertical: IndustryVerticalId = verticalOverride || activeVertical;
+      if (!verticalOverride && typeof window !== 'undefined') {
+        const urlVert = normalizeFrontendVertical(
+          new URLSearchParams(window.location.search).get('vertical')
+        ) as IndustryVerticalId | null;
+        const hostVert = resolveVerticalFromHostname(window.location.hostname) as IndustryVerticalId | null;
+        const storedVert = normalizeFrontendVertical(
+          localStorage.getItem('tharo_active_vertical')
+        ) as IndustryVerticalId | null;
+        if (urlVert || hostVert || storedVert) {
+          effectiveVertical = (urlVert || hostVert || storedVert) as IndustryVerticalId;
+        }
+      }
+      const isSalonVertical = effectiveVertical === 'salon';
+
+      const token = await getAuthToken(forceRefresh, {
+        allowDevDemoToken: !isSalonVertical
+      });
+
+      if (!token) {
+        if (isSalonVertical || process.env.NODE_ENV === 'production') {
+          clearStoredAuth();
+          setAuthUser(null);
+          setActiveWorkspaces([]);
+          setPendingInvites([]);
+          setTenant(null);
+          setIsHoldingZeroAccess(false);
+          if (typeof window !== 'undefined' && process.env.NODE_ENV === 'production') {
+            window.location.replace('/login');
+          }
+          return;
+        }
       }
 
-      let targetSlug = 'tharo-demo';
-      let wsResponse: any = null;
+      let targetSlug = isSalonVertical ? '' : 'tharo-demo';
+      let wsResponse: {
+        user?: { id?: string; email?: string; name?: string; role?: string } | null;
+        activeWorkspaces?: WorkspaceSwitchOption[];
+        pendingInvites?: PendingInviteSummary[];
+        activeTenantId?: string;
+      } | null = null;
       try {
         wsResponse = await apiClient('/api/auth/workspaces');
       } catch {
         wsResponse = null;
       }
 
-      if (wsResponse && wsResponse.user) {
+      if (isSalonVertical) {
+        if (!wsResponse || !wsResponse.user) {
+          clearStoredAuth();
+          setAuthUser(null);
+          setActiveWorkspaces([]);
+          setPendingInvites([]);
+          setTenant(null);
+          setIsHoldingZeroAccess(false);
+          if (typeof window !== 'undefined' && process.env.NODE_ENV === 'production') {
+            window.location.replace('/login');
+          }
+          return;
+        }
+
+        const list: WorkspaceSwitchOption[] = Array.isArray(wsResponse.activeWorkspaces)
+          ? wsResponse.activeWorkspaces
+          : [];
+        const pending: PendingInviteSummary[] = Array.isArray(wsResponse.pendingInvites)
+          ? wsResponse.pendingInvites
+          : [];
+        setAuthUser(wsResponse.user);
+        setActiveWorkspaces(list);
+        setPendingInvites(pending);
+
+        if (list.length === 0) {
+          setIsHoldingZeroAccess(true);
+          setTenant(null);
+          return;
+        }
+        setIsHoldingZeroAccess(false);
+
+        const currentStored = getStoredTenantId();
+        const chosen =
+          (currentStored && list.find((w) => w.tenantId === currentStored)) ||
+          (wsResponse.activeTenantId && list.find((w) => w.tenantId === wsResponse.activeTenantId)) ||
+          list[0];
+        targetSlug = chosen.slug;
+        setStoredTenantId(chosen.tenantId);
+
+        if (wsResponse.activeTenantId && wsResponse.activeTenantId !== chosen.tenantId) {
+          try {
+            const switched = await apiClient('/api/auth/switch-workspace', {
+              method: 'POST',
+              body: JSON.stringify({ tenantId: chosen.tenantId }),
+            });
+            if (switched?.accessToken) {
+              storeAuthSession({
+                accessToken: switched.accessToken,
+                user: switched.user || null,
+                tenant: { id: chosen.tenantId },
+              });
+            }
+          } catch {
+            // Keep metadata fetch moving cleanly
+          }
+        }
+      } else if (wsResponse && wsResponse.user) {
         const list: WorkspaceSwitchOption[] = Array.isArray(wsResponse.activeWorkspaces)
           ? wsResponse.activeWorkspaces
           : [];
@@ -885,27 +976,35 @@ function HomeContent() {
         }
       }
 
-      // Fetch tenant metadata
+      if (!targetSlug) {
+        return;
+      }
+
       let res;
       try {
         res = await apiClient(`/api/tenants/${encodeURIComponent(targetSlug)}/metadata`);
-      } catch (err: any) {
+      } catch (err: unknown) {
+        const message = err instanceof Error ? err.message : '';
         const isAuthOrMissing =
-          err.message?.includes('Tenant not found') ||
-          err.message?.includes('404') ||
-          err.message?.includes('Access denied') ||
-          err.message?.includes('Not authenticated') ||
-          err.message?.includes('token');
+          message.includes('Tenant not found') ||
+          message.includes('404') ||
+          message.includes('Access denied') ||
+          message.includes('Not authenticated') ||
+          message.includes('token');
 
-        if (isAuthOrMissing && process.env.NODE_ENV !== 'production' && targetSlug === 'tharo-demo') {
-          console.log('Bootstrapping demo tenant on fresh run...');
-          await getAuthToken(true);
+        if (
+          !isSalonVertical &&
+          isAuthOrMissing &&
+          process.env.NODE_ENV !== 'production' &&
+          targetSlug === 'tharo-demo'
+        ) {
+          await getAuthToken(true, { allowDevDemoToken: true });
           try {
             await apiClient('/api/dev/seed-demo', { method: 'POST' });
           } catch {
             // Safe fallback if already initialized
           }
-          await getAuthToken(true);
+          await getAuthToken(true, { allowDevDemoToken: true });
           res = await apiClient('/api/tenants/tharo-demo/metadata');
         } else {
           throw err;
@@ -942,6 +1041,8 @@ function HomeContent() {
       }
     } catch (err) {
       console.warn('Could not load tenant metadata:', err);
+    } finally {
+      setAuthChecked(true);
     }
   };
 
@@ -982,14 +1083,15 @@ function HomeContent() {
   }, []);
 
   const handleSeedDemo = async (options?: { size?: DemoDatasetSize; applyAllOs?: boolean }) => {
+    if (activeVertical === 'salon' && !options?.applyAllOs) return;
     const targetSize: DemoDatasetSize = options?.size || activeDemoSize || 'medium';
     const applyAllOs = Boolean(options?.applyAllOs);
     setIsLoadingDemo(true);
     try {
-      await getAuthToken(true);
+      await getAuthToken(true, { allowDevDemoToken: true });
       if (!tenant?.id) {
         await apiClient('/api/dev/seed-demo', { method: 'POST' });
-        await getAuthToken(true);
+        await getAuthToken(true, { allowDevDemoToken: true });
         await fetchTenantData(true);
       }
 
@@ -1005,11 +1107,11 @@ function HomeContent() {
         } catch {
           // Optional Wedding OS sandbox reset in dev
         }
-        (['dental', 'salon', 'developer_os', 'broker_os', 'wedding_os'] as IndustryVerticalId[]).forEach((v) => {
+        (['dental', 'developer_os', 'broker_os', 'wedding_os'] as IndustryVerticalId[]).forEach((v) => {
           setDemoSizeForOs(v, targetSize);
           applyBranchesAndStaffForSize(v, targetSize);
         });
-        setSeedNotice(`Loaded ${targetSize} demo datasets across all 5 Operating Systems.`);
+        setSeedNotice(`Loaded ${targetSize} demo datasets across non-Salon Operating Systems.`);
       } else if (activeVertical === 'wedding_os') {
         setDemoSizeForOs('wedding_os', targetSize);
         applyBranchesAndStaffForSize('wedding_os', targetSize);
@@ -1032,8 +1134,8 @@ function HomeContent() {
       if (typeof window !== 'undefined') {
         window.location.reload();
       }
-    } catch (err: any) {
-      setSeedNotice(err.message || 'Failed to seed demo data.');
+    } catch (err: unknown) {
+      setSeedNotice(err instanceof Error ? err.message : 'Failed to seed demo data.');
       setTimeout(() => setSeedNotice(null), 5000);
     } finally {
       setIsLoadingDemo(false);
@@ -1191,7 +1293,31 @@ function HomeContent() {
     setActiveTab(targetTab);
     const currentSub = getSubTabForVertical(vert);
     syncUrlAndStorage(vert, targetTab, currentSub);
+
+    if (vert === 'salon' && tenant?.slug === 'tharo-demo') {
+      clearStoredAuth();
+      setAuthUser(null);
+      setActiveWorkspaces([]);
+      setPendingInvites([]);
+      setTenant(null);
+      setIsHoldingZeroAccess(false);
+    } else if (vert !== 'salon' && !tenant?.id && process.env.NODE_ENV !== 'production') {
+      void fetchTenantData(false, vert);
+    }
   };
+
+  if (!authChecked || (!authUser && process.env.NODE_ENV === 'production')) {
+    return (
+      <div className="min-h-screen w-full flex items-center justify-center bg-[#f8fafc] dark:bg-[#0a0a0c] text-slate-600 dark:text-zinc-400">
+        <div className="text-center space-y-3">
+          <div className="inline-flex h-10 w-10 items-center justify-center rounded-2xl bg-[#111827] dark:bg-white text-white dark:text-[#111827] text-sm font-semibold">
+            T
+          </div>
+          <p className="text-[13px] font-medium">Checking workspace session...</p>
+        </div>
+      </div>
+    );
+  }
 
   if (isHoldingZeroAccess && authUser) {
     return (
@@ -1270,9 +1396,9 @@ function HomeContent() {
         onWeddingSubTabChange={handleNavigateWeddingSubTab}
         weddingHasActiveSlug={Boolean(activeWeddingSlug)}
         isWeddingHostLocked={isWeddingHostLocked}
+        isMobileOpen={isWorkspaceOpen}
         onSeedDemo={handleSeedDemo}
         isLoadingDemo={isLoadingDemo}
-        isMobileOpen={isWorkspaceOpen}
         onCloseMobile={() => setIsWorkspaceOpen(false)}
         onOpenSystemLogs={() => setIsSystemLogsOpen(true)}
         onOpenEditWidgets={() => setIsEditWidgetsOpen(true)}
@@ -1366,13 +1492,19 @@ function HomeContent() {
           />
         )}
 
-      {/* Floating System Toast Notice */}
-      {seedNotice && (
-        <div className="fixed top-14 right-4 z-50 bg-[#18181d] text-white px-4 py-2.5 rounded-xl shadow-xl text-xs flex items-center gap-2 border border-white/10">
-          <span>{seedNotice}</span>
-          <button type="button" onClick={() => setSeedNotice(null)} className="text-white/60 hover:text-white font-semibold ml-2 cursor-pointer">×</button>
-        </div>
-      )}
+        {/* Demo Seeding Feedback Toast */}
+        {seedNotice && (
+          <div className="mx-4 mt-2.5 px-4 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-[12px] font-medium flex items-center justify-between shadow-sm">
+            <span>{seedNotice}</span>
+            <button
+              type="button"
+              onClick={() => setSeedNotice(null)}
+              className="text-emerald-700 hover:underline ml-3 cursor-pointer"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
 
         {/* Workspace Row: Main System Canvas + Right Collapsible Pipo AI Drawer */}
         <div className="flex-1 flex min-h-0 overflow-hidden relative">
