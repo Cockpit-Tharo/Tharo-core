@@ -613,13 +613,13 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
           right={<DeltaChip text={String(d.change || `${rsvpPct}% confirmed`)} dotTone="teal" />}
         />
 
-        <div className={`flex ${isLgOrXl ? 'flex-col sm:flex-row' : 'flex-row'} items-center gap-3 flex-1 min-h-0`}>
+        <div className={`flex ${isLgOrXl ? 'flex-col sm:flex-row' : 'flex-row'} items-center gap-2.5 sm:gap-3 flex-1 min-h-0`}>
           <HeroMultiSegmentRing
             slices={slices}
             centerPrimary={hoveredRsvpSlice ? `${hoveredRsvpSlice.pctRevenue}%` : String(d.formatted || '0 Guests')}
             centerSub={hoveredRsvpSlice ? hoveredRsvpSlice.name : `${rsvpPct}% RSVP`}
-            sizePx={isMd ? 104 : 132}
-            strokeWidth={isMd ? 11 : 13}
+            sizePx={isMd ? 92 : 128}
+            strokeWidth={isMd ? 10 : 12}
             isDarkMode={isDarkMode}
             onHoverSlice={setHoveredRsvpSlice}
           />
@@ -1046,11 +1046,11 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
           right={<DeltaChip text={`${activePasses} active passes`} dotTone="sky" />}
         />
 
-        <div className="flex items-center justify-between gap-3 flex-1 min-h-0">
+        <div className="flex items-center justify-between gap-2.5 sm:gap-3 flex-1 min-h-0">
           <SegmentedSpeedometerGauge
             score={dispatchScore}
             label={`${batchesCount} Fleet Runs`}
-            sizePx={isMd ? 124 : 144}
+            sizePx={isMd ? 104 : 136}
             isDarkMode={isDarkMode}
           />
           <div className="flex-1 min-w-0 space-y-1.5">
@@ -1133,11 +1133,11 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
         }
       />
 
-      <div className="flex items-center justify-between gap-3 flex-1 min-h-0">
+      <div className="flex items-center justify-between gap-2.5 sm:gap-3 flex-1 min-h-0">
         <SegmentedSpeedometerGauge
           score={approvalScore}
           label={pendingCount === 0 ? 'Signed & Clear' : `${pendingCount} Action Required`}
-          sizePx={isMd ? 124 : 144}
+          sizePx={isMd ? 104 : 136}
           isDarkMode={isDarkMode}
         />
         <div className="flex-1 min-w-0 space-y-1.5">

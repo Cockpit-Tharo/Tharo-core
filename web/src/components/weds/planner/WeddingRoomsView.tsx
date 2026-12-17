@@ -796,7 +796,7 @@ export function WeddingRoomsView({
   ];
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col gap-3 overflow-hidden">
+    <div className="flex-1 min-h-0 flex flex-col gap-3 lg:overflow-hidden">
       <input
         ref={fileInputRef}
         type="file"
@@ -879,7 +879,7 @@ export function WeddingRoomsView({
         </div>
       )}
 
-      <div className="relative flex-1 min-h-0 flex overflow-hidden">
+      <div className="relative flex-1 min-h-0 flex flex-col lg:flex-row lg:overflow-hidden">
         <SalonAdaptiveFilterDrawer
           mode={filterController.mode}
           isDockedOpen={filterController.isDockedOpen}
@@ -1017,7 +1017,7 @@ export function WeddingRoomsView({
           </div>
         </SalonAdaptiveFilterDrawer>
 
-        <div className="flex-1 min-w-0 min-h-0 flex flex-col gap-3 overflow-hidden">
+        <div className="flex-1 min-w-0 min-h-0 flex flex-col gap-3 lg:overflow-hidden">
           <SalonToolbarBar workspaceId="wedding-os-workspace">
             <div className="flex items-center gap-2 min-w-0">
               {!filterController.isInlineDocked && (
@@ -1058,15 +1058,31 @@ export function WeddingRoomsView({
                 onPageChange={setCurrentPage}
                 compact={filterController.isToolbarCompact}
               />
-              <SalonViewModeToggle
-                layoutId="wedding-rooms-view"
-                value={viewMode}
-                includeAtlas={false}
-                onChange={(next) => setViewMode(next === 'table' ? 'table' : 'grid')}
-              />
+              {!filterController.isToolbarCompact && (
+                <SalonViewModeToggle
+                  layoutId="wedding-rooms-view"
+                  value={viewMode}
+                  includeAtlas={false}
+                  onChange={(next) => setViewMode(next === 'table' ? 'table' : 'grid')}
+                />
+              )}
               <SalonToolbarOverflowMenu
                 compact
                 label="Room actions"
+                viewToggle={
+                  filterController.isToolbarCompact
+                    ? {
+                        value: viewMode,
+                        layoutId: 'wedding-rooms-view-compact',
+                        ariaLabel: 'Switch rooms layout',
+                        onChange: (next) => setViewMode(next === 'table' ? 'table' : 'grid'),
+                        options: [
+                          { value: 'table', label: 'Table View', icon: <List className="w-3.5 h-3.5" /> },
+                          { value: 'grid', label: 'Tile View', icon: <LayoutGrid className="w-3.5 h-3.5" /> },
+                        ],
+                      }
+                    : undefined
+                }
                 items={[
                   ...(!isReadOnly && rooms.length > 0
                     ? [
@@ -1188,7 +1204,7 @@ export function WeddingRoomsView({
               </div>
             </div>
           ) : viewMode === 'table' ? (
-            <div ref={listContainerRef} className="flex-1 min-h-0 overflow-auto salon-tahoe-table-shell scrollbar-none">
+            <div ref={listContainerRef} className="flex-1 min-h-0 overflow-x-auto lg:overflow-auto salon-tahoe-table-shell scrollbar-none">
               <table data-tahoe-grid-table="true" className="w-full border-collapse text-xs">
                 <thead className="sticky top-0 z-10">
                   <tr>
@@ -1316,7 +1332,7 @@ export function WeddingRoomsView({
               </table>
             </div>
           ) : (
-            <div ref={listContainerRef} className="flex-1 min-h-0 overflow-y-auto scrollbar-none pb-24 lg:pb-2">
+            <div ref={listContainerRef} className="flex-1 min-h-0 lg:overflow-y-auto scrollbar-none pb-4 lg:pb-2">
               {pagedRooms.length === 0 ? (
                 <div className="salon-tahoe-grid-card rounded-2xl p-8 max-w-md mx-auto my-8 text-center space-y-3">
                   <div className="w-10 h-10 rounded-2xl bg-slate-100 dark:bg-white/[0.08] text-slate-500 dark:text-zinc-300 inline-flex items-center justify-center mx-auto">
