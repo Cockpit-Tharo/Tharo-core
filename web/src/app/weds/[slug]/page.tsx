@@ -12,11 +12,12 @@ export default async function WeddingPublicCoverPage({
   searchParams,
 }: {
   params: Promise<{ slug: string }>;
-  searchParams?: Promise<{ preview?: string }>;
+  searchParams?: Promise<{ preview?: string; view?: string; replay?: string }>;
 }) {
   const { slug } = await params;
   const resolvedSearch = searchParams ? await searchParams : undefined;
   const previewToken = typeof resolvedSearch?.preview === 'string' ? resolvedSearch.preview.trim() : null;
+  const replaySeal = resolvedSearch?.replay === '1' || resolvedSearch?.view === 'invite';
   const [cover, session, host] = await Promise.all([
     fetchPublicInviteServer(slug, previewToken),
     fetchWeddingSessionServer(slug, previewToken),
@@ -45,6 +46,7 @@ export default async function WeddingPublicCoverPage({
       host={host}
       authenticatedDefaultSubpath={authenticatedDefaultSubpath}
       isPlannerPreview={Boolean(session?.authenticated && session?.role === 'PLANNER')}
+      initialReplaySeal={replaySeal}
     />
   );
 }

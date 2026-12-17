@@ -1,10 +1,23 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
-import { Check, Palette, Sparkles, MapPin, Send, AlertCircle } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertCircle,
+  Check,
+  CheckCircle2,
+  ImagePlus,
+  MapPin,
+  Palette,
+  Send,
+  ShieldCheck,
+  Sparkles,
+  Trash2,
+} from 'lucide-react';
 import {
   CeremonyPhaseKey,
   COMMUNITY_TONE_RECOMMENDATIONS,
+  computeHexContrastRatio,
+  getThemeTokensForPhase,
   normalizeThemeKey,
   VENUE_SETTING_OPTIONS,
   WEDDING_THEME_CATALOG,
@@ -14,6 +27,7 @@ import { weddingApiFetch } from '@/weds/lib/apiClient';
 import { ThemeMobilePreviewFrame } from '../themes/ThemeMobilePreviewFrame';
 import { SalonKpiCard, SalonKpiStrip } from '@/components/salon/shared/SalonKpiStrip';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
+import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
 
 interface PlannerThemeDesignTabProps {
   wedding: any;
@@ -42,6 +56,9 @@ export function PlannerThemeDesignTab({
 }: PlannerThemeDesignTabProps) {
   const [tonePackKey, setTonePackKey] = useState<string>(wedding.tonePackKey || 'pack_marwari_roman');
   const [themeKey, setThemeKey] = useState<string>(wedding.themePresetKey || 'royal_rajasthani');
+  const [inviteCardMode, setInviteCardMode] = useState<'layered_theme' | 'full_custom_designer'>(
+    wedding.inviteCardMode === 'full_custom_designer' ? 'full_custom_designer' : 'layered_theme'
+  );
   const [sacredCrest, setSacredCrest] = useState<string>(
     wedding.sacredCrest || wedding.toneCopy?.default?.blessingHeader || ''
   );
@@ -53,11 +70,22 @@ export function PlannerThemeDesignTab({
   const [customCoverBannerUrl, setCustomCoverBannerUrl] = useState<string>(
     wedding.customCoverBannerUrl || ''
   );
+  const [backdropWebpKey, setBackdropWebpKey] = useState<string>(wedding.backdropWebpKey || '');
+  const [backdropPreviewUrl, setBackdropPreviewUrl] = useState<string>(wedding.backdropWebpUrl || '');
+  const [crestWebpKey, setCrestWebpKey] = useState<string>(wedding.crestWebpKey || '');
+  const [crestPreviewUrl, setCrestPreviewUrl] = useState<string>(wedding.crestWebpUrl || '');
+  const [uploadingSlot, setUploadingSlot] = useState<'backdrop' | 'crest' | null>(null);
   const [overridePrimary, setOverridePrimary] = useState<string>(
     wedding.customPaletteOverrides?.primary || ''
   );
   const [overrideAccent, setOverrideAccent] = useState<string>(
     wedding.customPaletteOverrides?.accent || ''
+  );
+  const [overrideBackground, setOverrideBackground] = useState<string>(
+    wedding.customPaletteOverrides?.background || ''
+  );
+  const [overrideInk, setOverrideInk] = useState<string>(
+    wedding.customPaletteOverrides?.ink || ''
   );
   const [previewPhase, setPreviewPhase] = useState<CeremonyPhaseKey>('pre_wedding');
   const [previewSeal, setPreviewSeal] = useState<boolean>(false);
@@ -65,16 +93,28 @@ export function PlannerThemeDesignTab({
   const [feedback, setFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const backdropFileRef = useRef<HTMLInputElement | null>(null);
+  const crestFileRef = useRef<HTMLInputElement | null>(null);
+
   useEffect(() => {
     setTonePackKey(wedding.tonePackKey || 'pack_marwari_roman');
     setThemeKey(wedding.themePresetKey || 'royal_rajasthani');
+    setInviteCardMode(
+      wedding.inviteCardMode === 'full_custom_designer' ? 'full_custom_designer' : 'layered_theme'
+    );
     setSacredCrest(wedding.sacredCrest || wedding.toneCopy?.default?.blessingHeader || '');
     setVenueCity(wedding.venueCity || 'Udaipur');
     setVenueSetting(wedding.venueSetting || 'city_banquet');
     setCustomCrestUrl(wedding.customCrestUrl || '');
     setCustomCoverBannerUrl(wedding.customCoverBannerUrl || '');
+    setBackdropWebpKey(wedding.backdropWebpKey || '');
+    setBackdropPreviewUrl(wedding.backdropWebpUrl || '');
+    setCrestWebpKey(wedding.crestWebpKey || '');
+    setCrestPreviewUrl(wedding.crestWebpUrl || '');
     setOverridePrimary(wedding.customPaletteOverrides?.primary || '');
     setOverrideAccent(wedding.customPaletteOverrides?.accent || '');
+    setOverrideBackground(wedding.customPaletteOverrides?.background || '');
+    setOverrideInk(wedding.customPaletteOverrides?.ink || '');
     setFeedback(null);
     setError(null);
   }, [wedding?._id, wedding?.updatedAt]);
@@ -92,8 +132,75 @@ export function PlannerThemeDesignTab({
     const out: Record<string, string> = {};
     if (/^#[0-9a-fA-F]{3,8}$/.test(overridePrimary.trim())) out.primary = overridePrimary.trim();
     if (/^#[0-9a-fA-F]{3,8}$/.test(overrideAccent.trim())) out.accent = overrideAccent.trim();
+    if (/^#[0-9a-fA-F]{3,8}$/.test(overrideBackground.trim())) out.background = overrideBackground.trim();
+    if (/^#[0-9a-fA-F]{3,8}$/.test(overrideInk.trim())) out.ink = overrideInk.trim();
     return Object.keys(out).length > 0 ? out : null;
-  }, [overridePrimary, overrideAccent]);
+  }, [overridePrimary, overrideAccent, overrideBackground, overrideInk]);
+
+  const basePreviewTokens = useMemo(
+    () => getThemeTokensForPhase(themeKey, 'pre_wedding'),
+    [themeKey]
+  );
+
+  const contrastMetrics = useMemo(() => {
+    const bg = activeOverrides?.background || basePreviewTokens.background;
+    const ink = activeOverrides?.ink || basePreviewTokens.ink;
+    const ratio = computeHexContrastRatio(bg, ink);
+    return {
+      ratio,
+      passesAa: ratio === null ? true : ratio >= 4.5,
+    };
+  }, [activeOverrides, basePreviewTokens]);
+
+  const hostESignApproved = Boolean(wedding.eSignApproval?.approved);
+  const hostESignApprovedBy = wedding.eSignApproval?.approvedByName || 'Family Host';
+
+  const handleUploadArtwork = async (slot: 'backdrop' | 'crest', file: File | null) => {
+    if (!file) return;
+    setUploadingSlot(slot);
+    setError(null);
+    setFeedback(null);
+    try {
+      const mimeType = file.type || 'image/webp';
+      const uploadMeta = await weddingApiFetch(
+        `/planner/weddings/${encodeURIComponent(wedding._id)}/theme-artwork/upload-url`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            slot: slot === 'backdrop' && inviteCardMode === 'full_custom_designer' ? 'custom_card' : slot,
+            fileName: file.name,
+            mimeType,
+            fileSizeBytes: file.size,
+          }),
+        }
+      );
+      const putRes = await fetch(uploadMeta.uploadUrl, {
+        method: 'PUT',
+        headers: { 'Content-Type': mimeType },
+        body: file,
+      });
+      if (!putRes.ok) {
+        throw new Error('Could not upload artwork to secure storage.');
+      }
+      const localUrl = URL.createObjectURL(file);
+      if (slot === 'backdrop') {
+        setBackdropWebpKey(uploadMeta.storageKey);
+        setBackdropPreviewUrl(localUrl);
+      } else {
+        setCrestWebpKey(uploadMeta.storageKey);
+        setCrestPreviewUrl(localUrl);
+      }
+      setFeedback(
+        slot === 'backdrop'
+          ? 'Artwork uploaded — click Publish Theme Live to apply it to Guest & Host covers'
+          : 'Monogram crest uploaded — click Publish Theme Live to save'
+      );
+    } catch (err: any) {
+      setError(err?.message || 'Artwork upload failed.');
+    } finally {
+      setUploadingSlot(null);
+    }
+  };
 
   const pendingHostReq =
     wedding.hostDesignRequest && wedding.hostDesignRequest.status === 'pending'
@@ -148,6 +255,7 @@ export function PlannerThemeDesignTab({
         method: 'PATCH',
         body: JSON.stringify({
           themePresetKey: overridePayload?.themePresetKey || themeKey,
+          inviteCardMode,
           tonePackKey,
           sacredCrest:
             overridePayload?.sacredCrest !== undefined ? overridePayload.sacredCrest : sacredCrest,
@@ -155,6 +263,8 @@ export function PlannerThemeDesignTab({
           venueSetting: overridePayload?.venueSetting || venueSetting,
           customCrestUrl: customCrestUrl.trim(),
           customCoverBannerUrl: customCoverBannerUrl.trim(),
+          backdropWebpKey: backdropWebpKey.trim(),
+          crestWebpKey: crestWebpKey.trim(),
           customPaletteOverrides: activeOverrides,
           approveHostRequest: Boolean(overridePayload?.approveHostRequest),
         }),
@@ -190,10 +300,22 @@ export function PlannerThemeDesignTab({
           tone="blue"
         />
         <SalonKpiCard
-          label="Host Design Request"
-          value={pendingHostReq ? 'Pending' : 'Synced'}
-          subtext={pendingHostReq ? `From ${pendingHostReq.requestedByName || 'Host'}` : 'No unreviewed requests'}
-          tone={pendingHostReq ? 'amber' : 'neutral'}
+          label="Host Approval"
+          value={
+            pendingHostReq
+              ? 'Change Requested'
+              : hostESignApproved
+              ? 'Confirmed'
+              : 'Awaiting Host'
+          }
+          subtext={
+            pendingHostReq
+              ? `From ${pendingHostReq.requestedByName || 'Host'}`
+              : hostESignApproved
+              ? `Signed by ${hostESignApprovedBy}`
+              : 'Host can confirm in Host Lounge'
+          }
+          tone={pendingHostReq ? 'amber' : hostESignApproved ? 'teal' : 'neutral'}
         />
       </SalonKpiStrip>
 
@@ -414,65 +536,233 @@ export function PlannerThemeDesignTab({
               </div>
             </section>
 
-            {/* Optional Designer Asset & Palette Override Layer */}
-            <section className="salon-tahoe-grid-card rounded-2xl p-4 space-y-3">
-              <div>
-                <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
-                  Creative Team Designer Overrides (Optional)
-                </h3>
-                <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
-                  Layer a bespoke couple crest SVG, watercolor cover banner, or custom hex accent onto any active theme
-                </p>
+            {/* Invitation Card Format, Private R2 Artwork & WCAG Palette Overrides */}
+            <section className="salon-tahoe-grid-card rounded-2xl p-4 space-y-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                    Invitation Card Mode, Artwork &amp; Palette
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+                    Use a 3-layer luxury theme card or upload a full-bleed custom designer invite (.webp, .png, .jpg)
+                  </p>
+                </div>
+                <SalonSegmentedControl
+                  layoutId="wedding-invite-card-mode"
+                  ariaLabel="Invitation card mode"
+                  value={inviteCardMode}
+                  onChange={(v) => setInviteCardMode(v as 'layered_theme' | 'full_custom_designer')}
+                  options={[
+                    { value: 'layered_theme', label: 'Layered Theme Card' },
+                    { value: 'full_custom_designer', label: 'Full Custom Designer Card' },
+                  ]}
+                />
               </div>
+
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                <label className="block space-y-1">
-                  <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                    Custom Crest URL (SVG / PNG)
-                  </span>
+                {/* Direct R2 Upload: Backdrop or Full Custom Designer Card */}
+                <div className="rounded-xl border border-slate-200/85 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.03] p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200">
+                      {inviteCardMode === 'full_custom_designer'
+                        ? 'Custom Designer Invite Card (R2)'
+                        : 'Optional Backdrop Texture / Artwork (R2)'}
+                    </span>
+                    {(backdropWebpKey || backdropPreviewUrl) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setBackdropWebpKey('');
+                          setBackdropPreviewUrl('');
+                        }}
+                        className="text-[11px] font-semibold text-rose-600 dark:text-rose-400 inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                        <span>Remove</span>
+                      </button>
+                    )}
+                  </div>
                   <input
-                    type="url"
-                    value={customCrestUrl}
-                    onChange={(e) => setCustomCrestUrl(e.target.value)}
-                    placeholder="https://"
-                    className="w-full h-9 rounded-xl border border-slate-200/85 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.05] px-3 text-xs text-slate-900 dark:text-white"
+                    ref={backdropFileRef}
+                    type="file"
+                    accept="image/webp,image/png,image/jpeg"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0] || null;
+                      e.target.value = '';
+                      void handleUploadArtwork('backdrop', f);
+                    }}
                   />
-                </label>
-                <label className="block space-y-1">
-                  <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                    Custom Cover Banner URL
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={uploadingSlot !== null}
+                      onClick={() => backdropFileRef.current?.click()}
+                      className="h-8 px-3 rounded-xl bg-white dark:bg-white/[0.08] border border-slate-200/90 dark:border-white/15 text-xs font-semibold text-slate-800 dark:text-white inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    >
+                      <ImagePlus className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                      <span>
+                        {uploadingSlot === 'backdrop'
+                          ? 'Uploading...'
+                          : backdropWebpKey
+                          ? 'Replace Image'
+                          : 'Upload Artwork'}
+                      </span>
+                    </button>
+                    {backdropWebpKey && (
+                      <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-300 inline-flex items-center gap-1">
+                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                        <span>Stored in private vault</span>
+                      </span>
+                    )}
+                  </div>
                   <input
                     type="url"
                     value={customCoverBannerUrl}
                     onChange={(e) => setCustomCoverBannerUrl(e.target.value)}
-                    placeholder="https://"
-                    className="w-full h-9 rounded-xl border border-slate-200/85 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.05] px-3 text-xs text-slate-900 dark:text-white"
+                    placeholder="Or paste cover image URL (https://)"
+                    className="w-full h-8 rounded-lg border border-slate-200/80 dark:border-white/10 bg-white/90 dark:bg-white/[0.05] px-2.5 text-[11px] text-slate-900 dark:text-white"
                   />
-                </label>
-                <label className="block space-y-1">
-                  <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                    Primary Hex Override
-                  </span>
+                </div>
+
+                {/* Direct R2 Upload: Couple Monogram Crest */}
+                <div className="rounded-xl border border-slate-200/85 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.03] p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200">
+                      Couple Monogram Crest (R2)
+                    </span>
+                    {(crestWebpKey || crestPreviewUrl) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCrestWebpKey('');
+                          setCrestPreviewUrl('');
+                        }}
+                        className="text-[11px] font-semibold text-rose-600 dark:text-rose-400 inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                        <span>Remove</span>
+                      </button>
+                    )}
+                  </div>
                   <input
-                    type="text"
-                    value={overridePrimary}
-                    onChange={(e) => setOverridePrimary(e.target.value)}
-                    placeholder="e.g. #8B1E2B"
-                    className="w-full h-9 rounded-xl border border-slate-200/85 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.05] px-3 text-xs font-mono text-slate-900 dark:text-white"
+                    ref={crestFileRef}
+                    type="file"
+                    accept="image/webp,image/png,image/jpeg"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0] || null;
+                      e.target.value = '';
+                      void handleUploadArtwork('crest', f);
+                    }}
                   />
-                </label>
-                <label className="block space-y-1">
-                  <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                    Accent Metallic Hex Override
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={uploadingSlot !== null}
+                      onClick={() => crestFileRef.current?.click()}
+                      className="h-8 px-3 rounded-xl bg-white dark:bg-white/[0.08] border border-slate-200/90 dark:border-white/15 text-xs font-semibold text-slate-800 dark:text-white inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    >
+                      <ImagePlus className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                      <span>
+                        {uploadingSlot === 'crest'
+                          ? 'Uploading...'
+                          : crestWebpKey
+                          ? 'Replace Crest'
+                          : 'Upload Crest'}
+                      </span>
+                    </button>
+                    {crestWebpKey && (
+                      <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-300 inline-flex items-center gap-1">
+                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                        <span>Stored in private vault</span>
+                      </span>
+                    )}
+                  </div>
                   <input
-                    type="text"
-                    value={overrideAccent}
-                    onChange={(e) => setOverrideAccent(e.target.value)}
-                    placeholder="e.g. #C68B2C"
-                    className="w-full h-9 rounded-xl border border-slate-200/85 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.05] px-3 text-xs font-mono text-slate-900 dark:text-white"
+                    type="url"
+                    value={customCrestUrl}
+                    onChange={(e) => setCustomCrestUrl(e.target.value)}
+                    placeholder="Or paste crest URL (https://)"
+                    className="w-full h-8 rounded-lg border border-slate-200/80 dark:border-white/10 bg-white/90 dark:bg-white/[0.05] px-2.5 text-[11px] text-slate-900 dark:text-white"
                   />
-                </label>
+                </div>
+              </div>
+
+              {/* Palette Hex Overrides + Live WCAG AA Elder Readability Indicator */}
+              <div className="space-y-2 pt-1">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                    Optional Custom Palette Overrides
+                  </span>
+                  {contrastMetrics.ratio !== null && (
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold tabular-nums ${
+                        contrastMetrics.passesAa
+                          ? 'bg-emerald-50 text-emerald-800 border border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-200 dark:border-emerald-500/30'
+                          : 'bg-rose-50 text-rose-800 border border-rose-200 dark:bg-rose-500/15 dark:text-rose-200 dark:border-rose-500/30'
+                      }`}
+                    >
+                      <ShieldCheck className="w-3 h-3 shrink-0" />
+                      <span>
+                        {contrastMetrics.passesAa
+                          ? `WCAG AA Readable (${contrastMetrics.ratio}:1)`
+                          : `Low Contrast (${contrastMetrics.ratio}:1 — min 4.5:1)`}
+                      </span>
+                    </span>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
+                  <label className="block space-y-1">
+                    <span className="text-[11px] font-medium text-slate-600 dark:text-zinc-400">
+                      Primary Hex
+                    </span>
+                    <input
+                      type="text"
+                      value={overridePrimary}
+                      onChange={(e) => setOverridePrimary(e.target.value)}
+                      placeholder="e.g. #8B1E2B"
+                      className="w-full h-9 rounded-xl border border-slate-200/85 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.05] px-3 text-xs font-mono text-slate-900 dark:text-white"
+                    />
+                  </label>
+                  <label className="block space-y-1">
+                    <span className="text-[11px] font-medium text-slate-600 dark:text-zinc-400">
+                      Accent Metallic
+                    </span>
+                    <input
+                      type="text"
+                      value={overrideAccent}
+                      onChange={(e) => setOverrideAccent(e.target.value)}
+                      placeholder="e.g. #C68B2C"
+                      className="w-full h-9 rounded-xl border border-slate-200/85 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.05] px-3 text-xs font-mono text-slate-900 dark:text-white"
+                    />
+                  </label>
+                  <label className="block space-y-1">
+                    <span className="text-[11px] font-medium text-slate-600 dark:text-zinc-400">
+                      Background Hex
+                    </span>
+                    <input
+                      type="text"
+                      value={overrideBackground}
+                      onChange={(e) => setOverrideBackground(e.target.value)}
+                      placeholder="e.g. #FAF5EC"
+                      className="w-full h-9 rounded-xl border border-slate-200/85 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.05] px-3 text-xs font-mono text-slate-900 dark:text-white"
+                    />
+                  </label>
+                  <label className="block space-y-1">
+                    <span className="text-[11px] font-medium text-slate-600 dark:text-zinc-400">
+                      Text Ink Hex
+                    </span>
+                    <input
+                      type="text"
+                      value={overrideInk}
+                      onChange={(e) => setOverrideInk(e.target.value)}
+                      placeholder="e.g. #1E1412"
+                      className="w-full h-9 rounded-xl border border-slate-200/85 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.05] px-3 text-xs font-mono text-slate-900 dark:text-white"
+                    />
+                  </label>
+                </div>
               </div>
             </section>
 
@@ -595,7 +885,9 @@ export function PlannerThemeDesignTab({
               venueSetting={venueSetting}
               sacredCrest={sacredCrest}
               dateRangeLabel={dateRangeLabel}
-              customCrestUrl={customCrestUrl.trim() || undefined}
+              inviteCardMode={inviteCardMode}
+              backdropArtworkUrl={backdropPreviewUrl || customCoverBannerUrl.trim() || undefined}
+              customCrestUrl={crestPreviewUrl || customCrestUrl.trim() || undefined}
               customPaletteOverrides={activeOverrides}
               previewEnvelopeSeal={previewSeal}
               onBreakPreviewSeal={() => setPreviewSeal(false)}

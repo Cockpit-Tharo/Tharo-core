@@ -306,7 +306,7 @@ export function GuestIdMaskingModal({
             type="button"
             disabled={loading || Boolean(loadError)}
             onClick={handleAutoMaskPreset}
-            className="min-h-[44px] px-3.5 rounded-xl bg-[color:var(--wed-primary)] text-[color:var(--wed-bg)] text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-45"
+            className="min-h-[44px] px-3.5 rounded-xl bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-45"
           >
             <Sparkles className="w-4 h-4 shrink-0" />
             <span>Auto-Mask Sensitive Zone</span>
@@ -386,7 +386,7 @@ export function GuestIdMaskingModal({
             type="button"
             disabled={loading || exporting || Boolean(loadError)}
             onClick={handleConfirmUpload}
-            className="flex-1 sm:flex-initial min-h-[46px] px-6 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-bg)] text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-45"
+            className="flex-1 sm:flex-initial min-h-[46px] px-6 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-45"
           >
             <Check className="w-4 h-4 shrink-0" />
             <span>{exporting ? 'Saving Masked Copy...' : 'Upload Masked ID Securely'}</span>

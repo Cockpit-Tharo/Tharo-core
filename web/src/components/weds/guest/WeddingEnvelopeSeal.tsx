@@ -38,19 +38,24 @@ export function WeddingEnvelopeSeal({
   const handleBreakSeal = () => {
     if (opening) return;
     setOpening(true);
+    const reduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     setTimeout(() => {
       onOpen();
-    }, 360);
+    }, reduced ? 80 : 480);
   };
 
   return (
     <div
-      className={`w-full flex flex-col items-center justify-center transition-all duration-400 ${
+      className={`w-full flex flex-col items-center justify-center transition-all duration-500 motion-reduce:transition-none ${
         compact ? 'min-h-[430px] px-3 py-4' : 'min-h-[100dvh] px-4 py-8'
       } ${opening ? 'opacity-0 scale-[1.03]' : 'opacity-100 scale-100'}`}
       style={{
         backgroundColor: 'var(--wed-bg)',
         color: 'var(--wed-ink)',
+        perspective: '1100px',
         backgroundImage:
           'radial-gradient(circle at 25% 15%, color-mix(in srgb, var(--wed-accent) 18%, transparent), transparent 52%), radial-gradient(circle at 75% 85%, color-mix(in srgb, var(--wed-primary) 14%, transparent), transparent 52%)',
       }}
@@ -61,35 +66,60 @@ export function WeddingEnvelopeSeal({
         </div>
       )}
 
-      {/* Tactile Folded Stationery Envelope */}
+      {/* Tactile 3D Folded Stationery Envelope */}
       <button
         type="button"
         onClick={handleBreakSeal}
         aria-label={`Open wedding invitation for ${partner1} and ${partner2}`}
         className={`group relative w-full ${
           compact ? 'max-w-[260px] rounded-[24px] p-5' : 'max-w-md rounded-[30px] p-7 sm:p-9'
-        } text-center border-2 shadow-2xl overflow-hidden cursor-pointer transition-transform duration-300 hover:-translate-y-0.5 active:scale-[0.99]`}
+        } text-center border-2 shadow-2xl overflow-visible cursor-pointer transition-transform duration-300 motion-reduce:transition-none hover:-translate-y-0.5 active:scale-[0.99]`}
         style={{
           backgroundColor: 'var(--wed-surface)',
           borderColor: 'color-mix(in srgb, var(--wed-accent) 52%, transparent)',
+          transformStyle: 'preserve-3d',
           boxShadow:
             '0 28px 60px -18px rgba(15, 23, 42, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.65)',
         }}
       >
-        {/* Envelope Diagonal Flap Geometry */}
-        <svg
+        {/* 3D Animated Top Envelope Flap (lifts smoothly along top hinge when seal breaks) */}
+        <div
           aria-hidden="true"
-          viewBox="0 0 400 130"
-          className="pointer-events-none absolute top-0 inset-x-0 w-full h-auto opacity-30"
-          preserveAspectRatio="none"
+          className="pointer-events-none absolute top-0 inset-x-0 z-20 transition-transform duration-500 ease-out motion-reduce:transition-none"
+          style={{
+            height: compact ? '84px' : '124px',
+            transformOrigin: 'top center',
+            transform: opening ? 'rotateX(-165deg)' : 'rotateX(0deg)',
+            backfaceVisibility: 'hidden',
+          }}
         >
-          <path
-            d="M0 0 L200 112 L400 0"
-            fill="none"
-            stroke="var(--wed-accent)"
-            strokeWidth="1.6"
-          />
-        </svg>
+          <svg
+            viewBox="0 0 400 130"
+            className="w-full h-full drop-shadow-xs"
+            preserveAspectRatio="none"
+          >
+            <path
+              d="M0 0 L200 118 L400 0 Z"
+              fill="color-mix(in srgb, var(--wed-bg) 52%, var(--wed-surface))"
+              fillOpacity="0.88"
+              stroke="var(--wed-accent)"
+              strokeOpacity="0.48"
+              strokeWidth="1.6"
+            />
+          </svg>
+        </div>
+
+        {/* Rising Inner Stationery Card Peek on Opening */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-4 top-3 h-10 rounded-t-2xl border border-b-0 transition-all duration-500 motion-reduce:transition-none"
+          style={{
+            backgroundColor: 'var(--wed-bg)',
+            borderColor: 'color-mix(in srgb, var(--wed-accent) 45%, transparent)',
+            opacity: opening ? 1 : 0,
+            transform: opening ? 'translateY(-18px)' : 'translateY(4px)',
+          }}
+        />
 
         {/* Corner Heritage Filigree Flourishes */}
         <span
@@ -171,7 +201,7 @@ export function WeddingEnvelopeSeal({
                 }}
               >
                 <span
-                  className={`weds-editorial-heading font-bold tracking-wider text-[color:var(--wed-bg)] ${
+                  className={`weds-editorial-heading font-bold tracking-wider text-[color:var(--wed-primary-ink)] ${
                     compact ? 'text-xs' : 'text-sm'
                   }`}
                 >

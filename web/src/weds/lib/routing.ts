@@ -84,7 +84,11 @@ export function buildWeddingHref(
     return buildWeddingPlannerHref(host, slug);
   }
   const base = getWeddingBasePath(host, slug);
-  const formattedSub = cleanSub ? `/${cleanSub}` : '';
+  const formattedSub = !cleanSub
+    ? ''
+    : cleanSub.startsWith('?') || cleanSub.startsWith('#')
+    ? cleanSub
+    : `/${cleanSub}`;
   return `${base}${formattedSub}` || '/';
 }
 

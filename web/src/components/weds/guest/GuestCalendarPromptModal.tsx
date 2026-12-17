@@ -84,7 +84,7 @@ export function GuestCalendarPromptModal({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           <a
             href={webcalUrl}
-            className="min-h-[46px] px-4 py-2.5 rounded-2xl bg-[color:var(--wed-primary)] text-[color:var(--wed-bg)] text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 text-center shadow-xs"
+            className="min-h-[46px] px-4 py-2.5 rounded-2xl bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 text-center shadow-xs"
           >
             <CalendarPlus className="w-4 h-4 shrink-0" />
             <span>Subscribe on Apple Calendar</span>

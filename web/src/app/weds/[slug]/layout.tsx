@@ -5,6 +5,7 @@ import { cookies } from 'next/headers';
 import { fetchPublicInviteServer, getWeddingRequestHost } from '@/weds/lib/serverSession';
 import { buildWeddingHref } from '@/weds/lib/routing';
 import { WeddingThemeProvider } from '@/components/weds/WeddingThemeProvider';
+import { mergeDesignerTokens } from '@/components/weds/themes/sharedPrimitives';
 import { WeddingLocaleProvider } from '@/components/weds/WeddingLocaleProvider';
 import { extractScriptFromLocale } from '@/weds/lib/fontLoader';
 import { loadUiDictionary } from '@/weds/locales/registry';
@@ -59,9 +60,14 @@ export default async function WeddingSlugLayout({
       : cover.defaultLocale || 'en';
   const initialDict = await loadUiDictionary(extractScriptFromLocale(resolvedLocale));
 
+  const initialMergedTokens = mergeDesignerTokens(
+    cover.baseThemeTokens,
+    cover.customPaletteOverrides
+  );
+
   return (
     <WeddingThemeProvider
-      initialTokens={cover.baseThemeTokens}
+      initialTokens={initialMergedTokens}
       presetKey={cover.themePresetKey}
     >
       <WeddingLocaleProvider

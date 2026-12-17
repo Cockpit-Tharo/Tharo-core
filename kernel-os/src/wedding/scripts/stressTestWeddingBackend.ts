@@ -5496,11 +5496,128 @@ async function main() {
       assert.ok(savedPlusOne15v && savedPlusOne15v.memberNames.includes('Aarav Cousin'));
 
       console.log('✓ 15v. Slice 3.1 ICS Privacy, Feed Strip/Pagination, Table QR, Guest +1, Host Catering & Atomic Games verified');
+
+      // ── 16v. Slice 3.2 Luxury Theme Studio: R2 Artwork Upload, WCAG Contrast Guard & Public Invite Mode ──
+      const badArtworkMimeRes = await fetch(
+        `${baseUrl}/planner/weddings/${String(freshWid14v)}/theme-artwork/upload-url`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+          body: JSON.stringify({ slot: 'backdrop', fileName: 'script.svg', mimeType: 'image/svg+xml' }),
+        }
+      );
+      assert.equal(badArtworkMimeRes.status, 400, 'SVG/unsupported artwork mime must be rejected');
+
+      const backdropUploadRes16v = await fetch(
+        `${baseUrl}/planner/weddings/${String(freshWid14v)}/theme-artwork/upload-url`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+          body: JSON.stringify({
+            slot: 'backdrop',
+            fileName: 'palace-card.webp',
+            mimeType: 'image/webp',
+            fileSizeBytes: 185000,
+          }),
+        }
+      );
+      assert.equal(backdropUploadRes16v.status, 200);
+      const backdropUploadJson16v = (await backdropUploadRes16v.json()) as any;
+      assert.ok(
+        String(backdropUploadJson16v.storageKey || '').startsWith(
+          `wedding/${String(wed15v!.agencyId)}/${String(freshWid14v)}/`
+        )
+      );
+
+      const crestUploadRes16v = await fetch(
+        `${baseUrl}/planner/weddings/${String(freshWid14v)}/theme-artwork/upload-url`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+          body: JSON.stringify({
+            slot: 'crest',
+            fileName: 'monogram.png',
+            mimeType: 'image/png',
+            fileSizeBytes: 42000,
+          }),
+        }
+      );
+      assert.equal(crestUploadRes16v.status, 200);
+      const crestUploadJson16v = (await crestUploadRes16v.json()) as any;
+
+      // Reject unreadable low-contrast custom palette (< 4.5:1 WCAG AA)
+      const lowContrastRes16v = await fetch(
+        `${baseUrl}/planner/weddings/${String(freshWid14v)}/theme-design`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+          body: JSON.stringify({
+            customPaletteOverrides: {
+              background: '#FDFBF7',
+              ink: '#E2D8CE',
+            },
+          }),
+        }
+      );
+      assert.equal(lowContrastRes16v.status, 400, 'Low-contrast ink on background must be rejected with 400');
+      const lowContrastJson16v = (await lowContrastRes16v.json()) as any;
+      assert.equal(lowContrastJson16v.code, 'CONTRAST_TOO_LOW');
+
+      // Reject cross-wedding artwork key injection
+      const badScopeArtRes16v = await fetch(
+        `${baseUrl}/planner/weddings/${String(freshWid14v)}/theme-design`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+          body: JSON.stringify({
+            backdropWebpKey: 'wedding/other-agency/other-wedding/wedding-media/custom_invite/hijack.webp',
+          }),
+        }
+      );
+      assert.equal(badScopeArtRes16v.status, 403, 'Cross-wedding artwork key must be blocked with 403');
+
+      // Save valid WCAG AA palette + Full Custom Designer mode + scoped R2 artwork keys
+      const saveThemeRes16v = await fetch(
+        `${baseUrl}/planner/weddings/${String(freshWid14v)}/theme-design`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+          body: JSON.stringify({
+            inviteCardMode: 'full_custom_designer',
+            backdropWebpKey: backdropUploadJson16v.storageKey,
+            crestWebpKey: crestUploadJson16v.storageKey,
+            customPaletteOverrides: {
+              background: '#FAF5EC',
+              surface: '#FFFDF8',
+              primary: '#7D1935',
+              accent: '#B98C3D',
+              ink: '#1E1412',
+              mutedInk: '#64524D',
+            },
+          }),
+        }
+      );
+      assert.equal(saveThemeRes16v.status, 200);
+      const saveThemeJson16v = (await saveThemeRes16v.json()) as any;
+      assert.equal(saveThemeJson16v.wedding.inviteCardMode, 'full_custom_designer');
+      assert.ok(saveThemeJson16v.wedding.backdropWebpUrl, 'PATCH /theme-design must return signed backdropWebpUrl');
+      assert.ok(saveThemeJson16v.wedding.crestWebpUrl, 'PATCH /theme-design must return signed crestWebpUrl');
+
+      // Public invite must hydrate inviteCardMode, signed artwork URLs, and customPaletteOverrides
+      const pubInviteRes16v = await fetch(`${baseUrl}/${encodeURIComponent(slug15v)}/public-invite`);
+      assert.equal(pubInviteRes16v.status, 200);
+      const pubInviteJson16v = (await pubInviteRes16v.json()) as any;
+      assert.equal(pubInviteJson16v.inviteCardMode, 'full_custom_designer');
+      assert.ok(pubInviteJson16v.backdropWebpUrl, 'public-invite must return signed backdropWebpUrl');
+      assert.ok(pubInviteJson16v.crestWebpUrl, 'public-invite must return signed crestWebpUrl');
+      assert.equal(pubInviteJson16v.customPaletteOverrides?.primary, '#7D1935');
+
+      console.log('✓ 16v. Slice 3.2 Luxury Theme Studio (R2 Artwork, WCAG AA Guard, inviteCardMode & Public Invite) verified');
     } finally {
       httpServer.close();
     }
 
-    console.log('\nALL 13 PHASE 1.5 STRESS TEST SUITES + ENTRY 024 & ENTRY 025 + SLICE 1.1–3.1 SUITES PASSED SUCCESSFULLY (ZERO FAILURES).');
+    console.log('\nALL 13 PHASE 1.5 STRESS TEST SUITES + ENTRY 024 & ENTRY 025 + SLICE 1.1–3.2 SUITES PASSED SUCCESSFULLY (ZERO FAILURES).');
   } finally {
     await mongoose.disconnect();
     await mongod.stop();

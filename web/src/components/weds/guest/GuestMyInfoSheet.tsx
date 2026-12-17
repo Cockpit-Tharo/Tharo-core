@@ -10,6 +10,7 @@ import {
   FileUp,
   Home,
   LogOut,
+  MailOpen,
   MessageCircle,
   Phone,
   PlaneLanding,
@@ -1015,27 +1016,33 @@ export function GuestMyInfoSheet({
 
         {/* Quiet Session / Role Controls */}
         <div className="pt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[color:var(--wed-accent)]/20">
-          {role === 'PLANNER' ? (
-            <a
-              href={buildWeddingPlannerHref(host, slug)}
-              className="min-h-[44px] px-4 rounded-full border border-[color:var(--wed-primary)]/40 text-[color:var(--wed-primary)] text-xs font-semibold inline-flex items-center gap-1.5"
-            >
-              <Home className="w-3.5 h-3.5 shrink-0" />
-              <span>Return to Planner View</span>
-            </a>
-          ) : role === 'HOST' ? (
+          <div className="flex flex-wrap items-center gap-2">
             <Link
-              href={buildWeddingHref(host, slug, 'host')}
-              className="min-h-[44px] px-4 rounded-full border border-[color:var(--wed-primary)]/40 text-[color:var(--wed-primary)] text-xs font-semibold inline-flex items-center gap-1.5"
+              href={buildWeddingHref(host, slug, '?view=invite&replay=1')}
+              onClick={onClose}
+              className="min-h-[44px] px-4 rounded-full border border-[color:var(--wed-accent)]/40 bg-[color:var(--wed-bg)] text-[color:var(--wed-ink)] text-xs font-semibold inline-flex items-center gap-1.5"
             >
-              <Home className="w-3.5 h-3.5 shrink-0" />
-              <span>Return to Host Lounge</span>
+              <MailOpen className="w-3.5 h-3.5 text-[color:var(--wed-primary)] shrink-0" />
+              <span>View Invitation Card</span>
             </Link>
-          ) : (
-            <span className="text-xs text-[color:var(--wed-muted-ink)]">
-              Private family session
-            </span>
-          )}
+            {role === 'PLANNER' ? (
+              <a
+                href={buildWeddingPlannerHref(host, slug)}
+                className="min-h-[44px] px-4 rounded-full border border-[color:var(--wed-primary)]/40 text-[color:var(--wed-primary)] text-xs font-semibold inline-flex items-center gap-1.5"
+              >
+                <Home className="w-3.5 h-3.5 shrink-0" />
+                <span>Return to Planner View</span>
+              </a>
+            ) : role === 'HOST' ? (
+              <Link
+                href={buildWeddingHref(host, slug, 'host')}
+                className="min-h-[44px] px-4 rounded-full border border-[color:var(--wed-primary)]/40 text-[color:var(--wed-primary)] text-xs font-semibold inline-flex items-center gap-1.5"
+              >
+                <Home className="w-3.5 h-3.5 shrink-0" />
+                <span>Return to Host Lounge</span>
+              </Link>
+            ) : null}
+          </div>
           {!data?.isPlannerDemoPreview && role !== 'PLANNER' && (
             <button
               type="button"

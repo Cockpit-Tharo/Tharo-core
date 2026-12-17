@@ -49,10 +49,11 @@ export function useGuestPortalData(slug: string, weddingId: string) {
         setUsingOfflineCache(true);
         setError(null);
         if (cached.payload?.ceremonyView?.activeThemeTokens) {
-          setThemeTokens(
+          const mergedOffline = mergeDesignerTokens(
             cached.payload.ceremonyView.activeThemeTokens,
-            cached.payload?.wedding?.themePresetKey
+            cached.payload?.wedding?.customPaletteOverrides
           );
+          setThemeTokens(mergedOffline, cached.payload?.wedding?.themePresetKey);
         }
       } else {
         setError(err?.message || 'Unable to load wedding pass.');

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useId, useState } from 'react';
+import React, { useState } from 'react';
 import { MapPin, Sparkles } from 'lucide-react';
 import type { WeddingThemeTokens } from '@/weds/lib/themeEngine';
 import type { CeremonyCardSkinProps, WeddingThemeFrameProps } from './contract';
@@ -55,15 +55,14 @@ export function TactilePaperFrame({
   roundedClassName = 'rounded-[28px]',
   cornerVariant = 'jharokha',
 }: WeddingThemeFrameProps & { cornerVariant?: CornerFlourishVariant }) {
-  const filterId = useId().replace(/:/g, '');
   const innerRadius = roundedClassName.includes('rounded-none')
     ? 'rounded-none'
     : roundedClassName.includes('rounded-t-[160px]')
     ? 'rounded-t-[152px] rounded-b-[22px]'
     : 'rounded-[22px]';
 
-  const freq = texture === 'silk' ? '0.92 0.28' : texture === 'velvet' ? '1.3' : '0.78';
-  const grainOpacity = texture === 'velvet' ? 0.065 : texture === 'silk' ? 0.045 : 0.055;
+  const weaveOpacity = texture === 'velvet' ? 0.055 : texture === 'silk' ? 0.035 : 0.045;
+  const weaveStep = texture === 'silk' ? '6px' : texture === 'velvet' ? '4px' : '5px';
 
   const CornerOrnament = ({ posClass }: { posClass: string }) => (
     <svg
@@ -106,17 +105,15 @@ export function TactilePaperFrame({
     <article
       className={`relative overflow-hidden ${roundedClassName} bg-[color:var(--wed-surface)] border border-[color:var(--wed-accent)]/55 shadow-xl p-[4px] ${className}`}
     >
-      {/* Inline SVG Tactile Cotton / Silk Grain Overlay (< 1 KB) */}
-      <svg
+      {/* GPU-Safe CSS Cotton / Silk Micro-Weave Stationery Texture (Zero feTurbulence jank) */}
+      <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 h-full w-full"
-        style={{ opacity: grainOpacity }}
-      >
-        <filter id={`grain-${filterId}`}>
-          <feTurbulence type="fractalNoise" baseFrequency={freq} numOctaves="2" stitchTiles="stitch" />
-        </filter>
-        <rect width="100%" height="100%" filter={`url(#grain-${filterId})`} />
-      </svg>
+        className="pointer-events-none absolute inset-0"
+        style={{
+          opacity: weaveOpacity,
+          backgroundImage: `repeating-linear-gradient(0deg, transparent, transparent ${weaveStep}, var(--wed-ink) ${weaveStep}, var(--wed-ink) calc(${weaveStep} + 1px)), repeating-linear-gradient(90deg, transparent, transparent ${weaveStep}, var(--wed-accent) ${weaveStep}, var(--wed-accent) calc(${weaveStep} + 1px))`,
+        }}
+      />
 
       {/* 4px Inset Double-Hairline Metallic Stationery Frame */}
       <div

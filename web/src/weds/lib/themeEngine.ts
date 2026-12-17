@@ -330,6 +330,33 @@ export function isDarkHexColor(hex?: string | null): boolean {
   return lum < 0.22;
 }
 
+export function computeHexContrastRatio(hexA?: string | null, hexB?: string | null): number | null {
+  const toLum = (hex?: string | null): number | null => {
+    const raw = String(hex || '').replace('#', '').trim();
+    const full =
+      raw.length === 3
+        ? raw
+            .split('')
+            .map((c) => c + c)
+            .join('')
+        : raw.length >= 6
+        ? raw.slice(0, 6)
+        : '';
+    if (!/^[0-9a-fA-F]{6}$/.test(full)) return null;
+    const r = parseInt(full.slice(0, 2), 16) / 255;
+    const g = parseInt(full.slice(2, 4), 16) / 255;
+    const b = parseInt(full.slice(4, 6), 16) / 255;
+    const lin = (c: number) => (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
+    return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+  };
+  const l1 = toLum(hexA);
+  const l2 = toLum(hexB);
+  if (l1 === null || l2 === null) return null;
+  const lighter = Math.max(l1, l2);
+  const darker = Math.min(l1, l2);
+  return Number(((lighter + 0.05) / (darker + 0.05)).toFixed(2));
+}
+
 /**
  * Converts WeddingThemeTokens into isolated `--wed-*` CSS custom properties,
  * including WCAG AA/AAA semantic badge tokens for both light & dark ceremony skins.

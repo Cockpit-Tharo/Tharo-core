@@ -24,6 +24,8 @@ interface ThemeMobilePreviewFrameProps {
   sacredCrest?: string;
   greetingLine?: string;
   dateRangeLabel?: string;
+  inviteCardMode?: 'layered_theme' | 'full_custom_designer';
+  backdropArtworkUrl?: string;
   customCrestUrl?: string;
   customPaletteOverrides?: DesignerPaletteOverrides | null;
   previewEnvelopeSeal?: boolean;
@@ -54,6 +56,8 @@ export function ThemeMobilePreviewFrame({
   sacredCrest,
   greetingLine,
   dateRangeLabel = '14 Nov – 16 Nov',
+  inviteCardMode = 'layered_theme',
+  backdropArtworkUrl,
   customCrestUrl,
   customPaletteOverrides,
   previewEnvelopeSeal = false,
@@ -102,13 +106,48 @@ export function ThemeMobilePreviewFrame({
             <span style={{ color: 'var(--wed-muted-ink)' }}>EN · हिं</span>
           </div>
 
+          {inviteCardMode === 'full_custom_designer' && backdropArtworkUrl && phase === 'pre_wedding' ? (
+            <div
+              className="rounded-[22px] overflow-hidden border shadow-sm"
+              style={{
+                backgroundColor: 'var(--wed-surface)',
+                borderColor: 'color-mix(in srgb, var(--wed-accent) 45%, transparent)',
+              }}
+            >
+              <img
+                src={backdropArtworkUrl}
+                alt={`${partner1} & ${partner2} designer invitation`}
+                className="w-full max-h-[240px] object-cover block"
+              />
+              <div className="p-3 space-y-1">
+                <p className="weds-editorial-heading text-base font-semibold leading-tight">
+                  {partner1} &amp; {partner2}
+                </p>
+                <p className="text-[10px] weds-tabular" style={{ color: 'var(--wed-muted-ink)' }}>
+                  {venueCity} · {dateRangeLabel}
+                </p>
+              </div>
+            </div>
+          ) : (
           <div
-            className="rounded-[22px] p-3.5 border shadow-sm space-y-2"
+            className="rounded-[22px] p-3.5 border shadow-sm space-y-2 relative overflow-hidden"
             style={{
               backgroundColor: 'var(--wed-surface)',
               borderColor: 'color-mix(in srgb, var(--wed-accent) 45%, transparent)',
             }}
           >
+            {backdropArtworkUrl && phase === 'pre_wedding' && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 opacity-[0.14]"
+                style={{
+                  backgroundImage: `url(${backdropArtworkUrl})`,
+                  backgroundSize: 'cover',
+                  backgroundPosition: 'center',
+                }}
+              />
+            )}
+            <div className="relative z-10 space-y-2">
             {effectiveCrest && (
               <p
                 className="text-[9.5px] font-semibold uppercase tracking-[0.18em]"
@@ -154,7 +193,9 @@ export function ThemeMobilePreviewFrame({
             >
               {dateRangeLabel}
             </div>
+            </div>
           </div>
+          )}
 
           <div
             className="rounded-2xl p-2.5 text-left border space-y-1"
@@ -188,7 +229,7 @@ export function ThemeMobilePreviewFrame({
           className="mt-3 rounded-full py-2 px-4 text-xs font-semibold"
           style={{
             backgroundColor: 'var(--wed-primary)',
-            color: 'var(--wed-bg)',
+            color: 'var(--wed-primary-ink)',
           }}
         >
           Enter Celebration

@@ -35,8 +35,12 @@ export interface PublicInviteCoverData {
   } | null;
   baseThemeTokens: WeddingThemeTokens;
   themePresetKey?: string;
+  inviteCardMode?: 'layered_theme' | 'full_custom_designer';
   customCrestUrl?: string;
   customCoverBannerUrl?: string;
+  backdropWebpUrl?: string;
+  archFrameWebpUrl?: string;
+  crestWebpUrl?: string;
   customPaletteOverrides?: DesignerPaletteOverrides | null;
   defaultLocale: string;
   enabledLocales: string[];

@@ -27,7 +27,7 @@ export function LocalePillSwitcher({ className = '' }: { className?: string }) {
             onClick={() => setActiveLocale(pill.code)}
             className={`min-h-[32px] px-3 py-1 rounded-full text-xs sm:text-sm font-medium transition-colors cursor-pointer ${
               isActive
-                ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-bg)] shadow-xs'
+                ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] shadow-xs'
                 : 'text-[color:var(--wed-ink)]/80 hover:text-[color:var(--wed-ink)]'
             }`}
           >

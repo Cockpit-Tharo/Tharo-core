@@ -35,6 +35,7 @@ import {
 import getCeremonyModel from '../models/Ceremony';
 import getHouseholdModel from '../models/Household';
 import getWeddingModelDef from '../models/Wedding';
+import { getStorageAdapter } from '../adapters';
 import {
   commitTableQrMediaPost,
   createTableQrUploadUrl,
@@ -156,6 +157,22 @@ weddingRouter.get('/:slug/public-invite', async (req: Request, res: Response) =>
       isPrivate: { $ne: true },
     });
 
+    const storage = getStorageAdapter();
+    const signOptionalArtwork = async (key?: string): Promise<string> => {
+      const trimmed = String(key || '').trim();
+      if (!trimmed) return '';
+      try {
+        return await storage.createPresignedDownloadUrl(trimmed, 3600);
+      } catch {
+        return '';
+      }
+    };
+    const [backdropWebpUrl, archFrameWebpUrl, crestWebpUrl] = await Promise.all([
+      signOptionalArtwork((wedding as any).backdropWebpKey),
+      signOptionalArtwork((wedding as any).archFrameWebpKey),
+      signOptionalArtwork((wedding as any).crestWebpKey),
+    ]);
+
     return res.json({
       weddingId: String(wedding._id),
       slug: wedding.subdomainSlug,
@@ -175,8 +192,12 @@ weddingRouter.get('/:slug/public-invite', async (req: Request, res: Response) =>
       coverMedia: publishedCoverMedia,
       baseThemeTokens: wedding.baseThemeTokens,
       themePresetKey: wedding.themePresetKey,
-      customCrestUrl: wedding.customCrestUrl || '',
-      customCoverBannerUrl: wedding.customCoverBannerUrl || '',
+      inviteCardMode: (wedding as any).inviteCardMode || 'layered_theme',
+      customCrestUrl: crestWebpUrl || wedding.customCrestUrl || '',
+      customCoverBannerUrl: backdropWebpUrl || wedding.customCoverBannerUrl || '',
+      backdropWebpUrl,
+      archFrameWebpUrl,
+      crestWebpUrl,
       customPaletteOverrides: wedding.customPaletteOverrides || null,
       defaultLocale: wedding.defaultLocale,
       enabledLocales: wedding.enabledLocales,

@@ -209,7 +209,7 @@ export function WeddingPortfolioView({
   const [autoSeedCeremonies, setAutoSeedCeremonies] = useState(true);
   const [tonePackKey, setTonePackKey] = useState('pack_marwari_roman');
   const [themePresetKey, setThemePresetKey] = useState('royal_rajasthani');
-  const [sacredCrest, setSacredCrest] = useState('|| Shree Ganeshay Namah ||');
+  const [sacredCrest, setSacredCrest] = useState('');
   // Lead Partner (persisted to Wedding + WeddingUser) & Optional First Family Host
   const [agencyTeamAdmins, setAgencyTeamAdmins] = useState<any[]>([]);
   const [leadPartnerName, setLeadPartnerName] = useState('');
@@ -378,7 +378,7 @@ export function WeddingPortfolioView({
     setAutoSeedCeremonies(true);
     setTonePackKey('pack_marwari_roman');
     setThemePresetKey('royal_rajasthani');
-    setSacredCrest('|| Shree Ganeshay Namah ||');
+    setSacredCrest('');
     setLeadPartnerName('');
     setLeadPartnerPhone('');
     setInitialHostName('');

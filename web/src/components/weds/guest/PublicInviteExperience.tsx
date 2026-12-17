@@ -34,6 +34,7 @@ interface PublicInviteExperienceProps {
   personalized?: PersonalizedTokenInfo | null;
   authenticatedDefaultSubpath?: string | null;
   isPlannerPreview?: boolean;
+  initialReplaySeal?: boolean;
 }
 
 function renderTemplate(str: string, vars: Record<string, string>) {
@@ -49,13 +50,16 @@ export function PublicInviteExperience({
   personalized,
   authenticatedDefaultSubpath,
   isPlannerPreview = false,
+  initialReplaySeal = false,
 }: PublicInviteExperienceProps) {
   const { activeLocale, t } = useWeddingLocale();
   const [showDeclineBox, setShowDeclineBox] = useState(false);
   const [showAvailabilitySheet, setShowAvailabilitySheet] = useState(false);
   const [showShareModal, setShowShareModal] = useState(false);
   const [copiedInviteUrl, setCopiedInviteUrl] = useState(false);
-  const [envelopeOpened, setEnvelopeOpened] = useState(() => Boolean(authenticatedDefaultSubpath || personalized?.isVerifiedSession));
+  const [envelopeOpened, setEnvelopeOpened] = useState(() =>
+    initialReplaySeal ? false : Boolean(authenticatedDefaultSubpath || personalized?.isVerifiedSession)
+  );
   const [blessingNote, setBlessingNote] = useState('');
   const [declineSaved, setDeclineSaved] = useState(personalized?.rsvpStatus === 'declined');
   const [declining, setDeclining] = useState(false);
@@ -84,6 +88,10 @@ export function PublicInviteExperience({
   }, [personalized]);
 
   useEffect(() => {
+    if (initialReplaySeal) {
+      setEnvelopeOpened(false);
+      return;
+    }
     if (authenticatedDefaultSubpath || personalized?.isVerifiedSession) {
       setEnvelopeOpened(true);
       return;
@@ -96,7 +104,7 @@ export function PublicInviteExperience({
     } catch {
       // Ignore storage access errors
     }
-  }, [cover.slug, authenticatedDefaultSubpath, personalized?.isVerifiedSession]);
+  }, [cover.slug, authenticatedDefaultSubpath, personalized?.isVerifiedSession, initialReplaySeal]);
 
   const handleOpenEnvelope = () => {
     setEnvelopeOpened(true);
@@ -183,9 +191,18 @@ export function PublicInviteExperience({
     <div className="flex flex-wrap items-center justify-between gap-2 px-1">
       <div className="flex items-center gap-2">
         {cover.isDemoPlannerPreview && (
-          <span className="inline-flex items-center rounded-full px-3 py-1 text-xs font-semibold bg-[color:var(--wed-primary)] text-[color:var(--wed-bg)]">
+          <span className="inline-flex items-center rounded-full px-3 py-1 text-xs font-semibold bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)]">
             {t('label_demo_preview')}
           </span>
+        )}
+        {authenticatedDefaultSubpath && (
+          <Link
+            href={buildWeddingHref(host, cover.slug, authenticatedDefaultSubpath)}
+            className="min-h-[44px] px-3.5 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-xs font-semibold inline-flex items-center gap-1.5"
+          >
+            <span>Return to Pass</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </Link>
         )}
         <button
           type="button"
@@ -322,7 +339,7 @@ export function PublicInviteExperience({
           {isSignedIn ? (
             <Link
               href={buildWeddingHref(host, cover.slug, authenticatedDefaultSubpath || 'timetable')}
-              className="w-full sm:w-auto min-h-[48px] px-6 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-bg)] font-semibold text-base inline-flex items-center justify-center gap-2"
+              className="w-full sm:w-auto min-h-[48px] px-6 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] font-semibold text-base inline-flex items-center justify-center gap-2"
             >
               <CheckCircle2 className="w-4 h-4" />
               <span>{t('cta_enter_portal')}</span>
@@ -334,7 +351,7 @@ export function PublicInviteExperience({
                 setShowShareModal(false);
                 setShowAvailabilitySheet(true);
               }}
-              className="w-full sm:w-auto min-h-[48px] px-6 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-bg)] font-semibold text-base inline-flex items-center justify-center gap-2 cursor-pointer"
+              className="w-full sm:w-auto min-h-[48px] px-6 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] font-semibold text-base inline-flex items-center justify-center gap-2 cursor-pointer"
             >
               <CheckCircle2 className="w-4 h-4" />
               <span>Confirm Your Availability</span>
@@ -391,7 +408,7 @@ export function PublicInviteExperience({
           setShowShareModal(false);
           setShowAvailabilitySheet(true);
         }}
-        className="w-full sm:w-auto min-h-[48px] px-7 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-bg)] font-semibold text-base inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer"
+        className="w-full sm:w-auto min-h-[48px] px-7 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] font-semibold text-base inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer"
       >
         <CalendarCheck2 className="w-4 h-4" />
         <span>Confirm Your Availability</span>
@@ -415,7 +432,7 @@ export function PublicInviteExperience({
       <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
         <Link
           href={buildWeddingHref(host, cover.slug, authenticatedDefaultSubpath)}
-          className="w-full sm:w-auto min-h-[48px] px-7 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-bg)] font-semibold text-base inline-flex items-center justify-center gap-2"
+          className="w-full sm:w-auto min-h-[48px] px-7 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] font-semibold text-base inline-flex items-center justify-center gap-2"
         >
           <span>{isPlannerPreview ? 'Enter Guest Celebration' : t('cta_enter_portal')}</span>
           <ArrowRight className="w-4 h-4" />
@@ -446,7 +463,7 @@ export function PublicInviteExperience({
           setShowShareModal(false);
           setShowAvailabilitySheet(true);
         }}
-        className="w-full sm:w-auto min-h-[48px] px-7 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-bg)] font-semibold text-base inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer"
+        className="w-full sm:w-auto min-h-[48px] px-7 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] font-semibold text-base inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer"
       >
         <CalendarCheck2 className="w-4 h-4" />
         <span>Confirm Your Availability</span>
@@ -523,7 +540,7 @@ export function PublicInviteExperience({
               )}`}
               target="_blank"
               rel="noreferrer"
-              className="min-h-[44px] rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-bg)] text-sm font-semibold inline-flex items-center justify-center gap-1.5"
+              className="min-h-[44px] rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-sm font-semibold inline-flex items-center justify-center gap-1.5"
             >
               <span>WhatsApp</span>
               <ArrowRight className="w-4 h-4" />

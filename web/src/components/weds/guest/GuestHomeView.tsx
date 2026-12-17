@@ -10,6 +10,7 @@ import {
   ChevronRight,
   Clock,
   Compass,
+  MailOpen,
   MapPin,
   Sparkles,
 } from 'lucide-react';
@@ -198,6 +199,16 @@ export function GuestHomeView({
                 {[wedding.venueName, wedding.venueCity].filter(Boolean).join(' · ')}
               </p>
             )}
+
+            <div className="pt-1.5 flex justify-center">
+              <Link
+                href={buildWeddingHref(host, slug, '?view=invite&replay=1')}
+                className="min-h-[38px] px-4 rounded-full border border-[color:var(--wed-accent)]/40 bg-[color:var(--wed-bg)]/80 text-[color:var(--wed-ink)] text-xs font-semibold inline-flex items-center gap-1.5 hover:border-[color:var(--wed-primary)]/50 transition-colors"
+              >
+                <MailOpen className="w-3.5 h-3.5 text-[color:var(--wed-primary)] shrink-0" />
+                <span>View Invitation Card</span>
+              </Link>
+            </div>
           </section>
 
           {/* Desktop 2-Column Calm Editorial Layout */}

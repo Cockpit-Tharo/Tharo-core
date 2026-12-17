@@ -1,4 +1,5 @@
 import { Router, Request, Response } from 'express';
+import { getStorageAdapter } from '../adapters';
 import { assertValidWeddingStorageKey } from '../adapters/storage/PrivateR2WeddingAdapter';
 import multer from 'multer';
 import { Types } from 'mongoose';
@@ -1118,12 +1119,14 @@ router.get('/weddings/:weddingId/overview', async (req: Request, res: Response) 
       wedding.inviteTiers && wedding.inviteTiers.length > 0
         ? wedding.inviteTiers
         : buildStarterInviteTiersFromCeremonies(ceremonies);
+    const signedThemeArtwork = await resolveSignedThemeArtworkUrls(wedding);
 
     return res.json({
       wedding: {
         ...(typeof (wedding as any).toObject === 'function' ? (wedding as any).toObject() : wedding),
         rsvpConfig: effectiveRsvpConfig,
         inviteTiers: effectiveInviteTiers,
+        ...signedThemeArtwork,
       },
       catering,
       ceremonies,
@@ -1137,10 +1140,103 @@ router.get('/weddings/:weddingId/overview', async (req: Request, res: Response) 
   }
 });
 
+function parseHexColorRgb(hex: string): [number, number, number] | null {
+  const raw = String(hex || '').trim().replace(/^#/, '');
+  if (raw.length === 3) {
+    const r = parseInt(raw[0] + raw[0], 16);
+    const g = parseInt(raw[1] + raw[1], 16);
+    const b = parseInt(raw[2] + raw[2], 16);
+    return Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b) ? null : [r, g, b];
+  }
+  if (raw.length === 6 || raw.length === 8) {
+    const r = parseInt(raw.slice(0, 2), 16);
+    const g = parseInt(raw.slice(2, 4), 16);
+    const b = parseInt(raw.slice(4, 6), 16);
+    return Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b) ? null : [r, g, b];
+  }
+  return null;
+}
+
+function relativeLuminance(rgb: [number, number, number]): number {
+  const [r, g, b] = rgb.map((c) => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function computeHexContrastRatio(hexA: string, hexB: string): number | null {
+  const rgbA = parseHexColorRgb(hexA);
+  const rgbB = parseHexColorRgb(hexB);
+  if (!rgbA || !rgbB) return null;
+  const l1 = relativeLuminance(rgbA);
+  const l2 = relativeLuminance(rgbB);
+  const lighter = Math.max(l1, l2);
+  const darker = Math.min(l1, l2);
+  return Number(((lighter + 0.05) / (darker + 0.05)).toFixed(2));
+}
+
+async function resolveSignedThemeArtworkUrls(wedding: any): Promise<{
+  backdropWebpUrl: string;
+  archFrameWebpUrl: string;
+  crestWebpUrl: string;
+}> {
+  const storage = getStorageAdapter();
+  const signOptional = async (key?: string): Promise<string> => {
+    const trimmed = String(key || '').trim();
+    if (!trimmed) return '';
+    try {
+      return await storage.createPresignedDownloadUrl(trimmed, 3600);
+    } catch {
+      return '';
+    }
+  };
+  const [backdropWebpUrl, archFrameWebpUrl, crestWebpUrl] = await Promise.all([
+    signOptional(wedding?.backdropWebpKey),
+    signOptional(wedding?.archFrameWebpKey),
+    signOptional(wedding?.crestWebpKey),
+  ]);
+  return { backdropWebpUrl, archFrameWebpUrl, crestWebpUrl };
+}
+
+/**
+ * Planner Theme Artwork Presigned Upload URL (`POST /api/wedding/planner/weddings/:weddingId/theme-artwork/upload-url`):
+ * Issues a scoped private R2 presigned PUT URL for luxury invitation backdrop, arch frame, monogram crest,
+ * or full custom designer invitation card uploads (WEBP / PNG / JPG).
+ */
+router.post('/weddings/:weddingId/theme-artwork/upload-url', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    const slot = String(req.body?.slot || 'backdrop').trim();
+    if (!['backdrop', 'arch_frame', 'crest', 'custom_card'].includes(slot)) {
+      return res.status(400).json({ error: 'Invalid artwork slot.' });
+    }
+    const mimeType = String(req.body?.mimeType || 'image/webp').trim().toLowerCase();
+    if (!['image/webp', 'image/png', 'image/jpeg', 'image/jpg'].includes(mimeType)) {
+      return res.status(400).json({ error: 'Only WEBP, PNG, or JPG artwork images are supported.' });
+    }
+    const fileName = String(req.body?.fileName || `${slot}.webp`).trim();
+    const fileSizeBytes =
+      req.body?.fileSizeBytes !== undefined ? Number(req.body.fileSizeBytes) : undefined;
+    const upload = await issuePresignedUploadUrl({
+      agencyId: String(wedding.agencyId),
+      weddingId: String(wedding._id),
+      category: 'custom_invite',
+      fileName: `${slot}-${fileName}`,
+      mimeType,
+      fileSizeBytes,
+    });
+    return res.json({ ...upload, slot });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
+  }
+});
+
 /**
  * Planner Theme & Design Publisher (`PATCH /api/wedding/planner/weddings/:weddingId/theme-design`):
- * Publishes any of the 9 religion/tradition themes, sacred crest, venueSetting, and community tone pack,
- * syncs ceremony skins, invalidates slug cache, and optionally marks a pending Host design request published.
+ * Publishes any of the 9 religion/tradition themes, sacred crest, venueSetting, 3-layer R2 artwork,
+ * inviteCardMode, WCAG-validated palette overrides, and community tone pack, syncs ceremony skins,
+ * invalidates slug cache, and optionally marks a pending Host design request published.
  */
 router.patch('/weddings/:weddingId/theme-design', async (req: Request, res: Response) => {
   try {
@@ -1180,12 +1276,38 @@ router.patch('/weddings/:weddingId/theme-design', async (req: Request, res: Resp
       );
     }
 
+    if (req.body?.inviteCardMode !== undefined) {
+      const mode = String(req.body.inviteCardMode).trim();
+      if (mode !== 'layered_theme' && mode !== 'full_custom_designer') {
+        return res.status(400).json({ error: 'inviteCardMode must be layered_theme or full_custom_designer.' });
+      }
+      wedding.inviteCardMode = mode;
+    }
+
     if (req.body?.customCrestUrl !== undefined) {
       wedding.customCrestUrl = String(req.body.customCrestUrl || '').trim().slice(0, 500);
     }
 
     if (req.body?.customCoverBannerUrl !== undefined) {
       wedding.customCoverBannerUrl = String(req.body.customCoverBannerUrl || '').trim().slice(0, 500);
+    }
+
+    const keysToAttach: string[] = [];
+    const scopeCheck = { agencyId: String(wedding.agencyId), weddingId: String(wedding._id) };
+    if (req.body?.backdropWebpKey !== undefined) {
+      const raw = String(req.body.backdropWebpKey || '').trim();
+      wedding.backdropWebpKey = raw ? assertValidWeddingStorageKey(raw, scopeCheck) : '';
+      if (wedding.backdropWebpKey) keysToAttach.push(wedding.backdropWebpKey);
+    }
+    if (req.body?.archFrameWebpKey !== undefined) {
+      const raw = String(req.body.archFrameWebpKey || '').trim();
+      wedding.archFrameWebpKey = raw ? assertValidWeddingStorageKey(raw, scopeCheck) : '';
+      if (wedding.archFrameWebpKey) keysToAttach.push(wedding.archFrameWebpKey);
+    }
+    if (req.body?.crestWebpKey !== undefined) {
+      const raw = String(req.body.crestWebpKey || '').trim();
+      wedding.crestWebpKey = raw ? assertValidWeddingStorageKey(raw, scopeCheck) : '';
+      if (wedding.crestWebpKey) keysToAttach.push(wedding.crestWebpKey);
     }
 
     if (req.body?.customPaletteOverrides !== undefined) {
@@ -1195,7 +1317,7 @@ router.patch('/weddings/:weddingId/theme-design', async (req: Request, res: Resp
         const p = req.body.customPaletteOverrides;
         const cleanHex = (v: any) =>
           typeof v === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(v.trim()) ? v.trim() : undefined;
-        wedding.customPaletteOverrides = {
+        const nextOverrides = {
           background: cleanHex(p.background),
           surface: cleanHex(p.surface),
           primary: cleanHex(p.primary),
@@ -1203,6 +1325,31 @@ router.patch('/weddings/:weddingId/theme-design', async (req: Request, res: Resp
           ink: cleanHex(p.ink),
           mutedInk: cleanHex(p.mutedInk),
         };
+        const resolvedBg = nextOverrides.background || wedding.baseThemeTokens?.background || '#FDFBF7';
+        const resolvedSurface = nextOverrides.surface || wedding.baseThemeTokens?.surface || resolvedBg;
+        const resolvedInk = nextOverrides.ink || wedding.baseThemeTokens?.ink || '#1E1A18';
+
+        if (nextOverrides.background || nextOverrides.ink) {
+          const bgRatio = computeHexContrastRatio(resolvedBg, resolvedInk);
+          if (bgRatio !== null && bgRatio < 4.5) {
+            return res.status(400).json({
+              error: `Text contrast (${bgRatio}:1) is too low for elder readability. Choose a darker text or lighter background (minimum 4.5:1).`,
+              code: 'CONTRAST_TOO_LOW',
+              contrastRatio: bgRatio,
+            });
+          }
+        }
+        if (nextOverrides.surface || nextOverrides.ink) {
+          const surfaceRatio = computeHexContrastRatio(resolvedSurface, resolvedInk);
+          if (surfaceRatio !== null && surfaceRatio < 4.5) {
+            return res.status(400).json({
+              error: `Card surface contrast (${surfaceRatio}:1) is too low for readability (minimum 4.5:1).`,
+              code: 'CONTRAST_TOO_LOW',
+              contrastRatio: surfaceRatio,
+            });
+          }
+        }
+        wedding.customPaletteOverrides = nextOverrides;
       }
     }
 
@@ -1245,7 +1392,11 @@ router.patch('/weddings/:weddingId/theme-design', async (req: Request, res: Resp
     }
 
     await wedding.save();
+    if (keysToAttach.length > 0) {
+      await markPendingUploadsAttached(keysToAttach).catch(() => {});
+    }
     await cacheDel(`wed:slug:${wedding.subdomainSlug}`).catch(() => {});
+    const signedArtwork = await resolveSignedThemeArtworkUrls(wedding);
 
     await emitWeddingDomainEvent({
       agencyId: String(wedding.agencyId),
@@ -1254,6 +1405,7 @@ router.patch('/weddings/:weddingId/theme-design', async (req: Request, res: Resp
       audience: 'all',
       data: {
         themePresetKey: wedding.themePresetKey,
+        inviteCardMode: wedding.inviteCardMode || 'layered_theme',
         venueSetting: wedding.venueSetting,
         sacredCrest: wedding.sacredCrest,
       },
@@ -1268,7 +1420,12 @@ router.patch('/weddings/:weddingId/theme-design', async (req: Request, res: Resp
       },
     });
 
-    return res.json({ wedding });
+    return res.json({
+      wedding: {
+        ...(typeof (wedding as any).toObject === 'function' ? (wedding as any).toObject() : wedding),
+        ...signedArtwork,
+      },
+    });
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message });
   }

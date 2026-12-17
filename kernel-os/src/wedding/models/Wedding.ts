@@ -29,6 +29,8 @@ export type WeddingVenueSetting =
   | 'temple_heritage'
   | 'city_banquet';
 
+export type WeddingInviteCardMode = 'layered_theme' | 'full_custom_designer';
+
 export interface IDesignerPaletteOverrides {
   background?: string;
   surface?: string;
@@ -257,10 +259,14 @@ export interface IWedding extends Document {
     updatedByUserId?: Types.ObjectId;
   };
   themePresetKey: string;
+  inviteCardMode?: WeddingInviteCardMode;
   baseThemeTokens: IThemeTokens;
   postWeddingThemeTokens?: IThemeTokens;
   customCrestUrl?: string;
   customCoverBannerUrl?: string;
+  backdropWebpKey?: string;
+  archFrameWebpKey?: string;
+  crestWebpKey?: string;
   customPaletteOverrides?: IDesignerPaletteOverrides;
   hostDesignRequest?: IHostDesignRequest;
   customInviteMedia: {
@@ -520,10 +526,18 @@ const WeddingSchema = new Schema<IWedding>(
       updatedByUserId: { type: Schema.Types.ObjectId },
     },
     themePresetKey: { type: String, default: 'royal_rajasthani' },
+    inviteCardMode: {
+      type: String,
+      enum: ['layered_theme', 'full_custom_designer'],
+      default: 'layered_theme',
+    },
     baseThemeTokens: { type: ThemeTokenInlineSchema, required: true },
     postWeddingThemeTokens: { type: ThemeTokenInlineSchema },
     customCrestUrl: { type: String, trim: true, default: '' },
     customCoverBannerUrl: { type: String, trim: true, default: '' },
+    backdropWebpKey: { type: String, trim: true, default: '' },
+    archFrameWebpKey: { type: String, trim: true, default: '' },
+    crestWebpKey: { type: String, trim: true, default: '' },
     customPaletteOverrides: {
       background: { type: String, trim: true },
       surface: { type: String, trim: true },

@@ -257,7 +257,7 @@ export function EnterCelebrationLoginCard({
           }}
           className={`min-h-[40px] px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
             tab === 'invited'
-              ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-bg)]'
+              ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)]'
               : 'text-[color:var(--wed-ink)]/75 hover:text-[color:var(--wed-ink)]'
           }`}
         >
@@ -273,7 +273,7 @@ export function EnterCelebrationLoginCard({
           }}
           className={`min-h-[40px] px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
             tab === 'family_code'
-              ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-bg)]'
+              ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)]'
               : 'text-[color:var(--wed-ink)]/75 hover:text-[color:var(--wed-ink)]'
           }`}
         >
@@ -290,7 +290,7 @@ export function EnterCelebrationLoginCard({
             }}
             className={`min-h-[40px] px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
               tab === 'moments'
-                ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-bg)]'
+                ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)]'
                 : 'text-[color:var(--wed-ink)]/75 hover:text-[color:var(--wed-ink)]'
             }`}
           >
@@ -506,7 +506,7 @@ export function EnterCelebrationLoginCard({
           <button
             type="submit"
             disabled={busy}
-            className="w-full min-h-[48px] rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-bg)] font-semibold text-sm sm:text-base inline-flex items-center justify-center gap-2 transition-opacity hover:opacity-90 disabled:opacity-50 cursor-pointer"
+            className="w-full min-h-[48px] rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] font-semibold text-sm sm:text-base inline-flex items-center justify-center gap-2 transition-opacity hover:opacity-90 disabled:opacity-50 cursor-pointer"
           >
             <span>{busy ? 'Sending...' : t('cta_send_otp')}</span>
             <ArrowRight className="w-4 h-4" />
@@ -561,7 +561,7 @@ export function EnterCelebrationLoginCard({
             <button
               type="submit"
               disabled={busy || otpCode.length !== 6}
-              className="flex-1 min-h-[48px] rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-bg)] font-semibold text-sm sm:text-base inline-flex items-center justify-center gap-2 transition-opacity hover:opacity-90 disabled:opacity-50 cursor-pointer"
+              className="flex-1 min-h-[48px] rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] font-semibold text-sm sm:text-base inline-flex items-center justify-center gap-2 transition-opacity hover:opacity-90 disabled:opacity-50 cursor-pointer"
             >
               <span>{busy ? 'Verifying...' : t('cta_verify_enter')}</span>
               <ArrowRight className="w-4 h-4" />
