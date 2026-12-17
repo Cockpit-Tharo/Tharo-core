@@ -1303,14 +1303,7 @@ export function WeddingRoomsView({
                           </p>
                           <button
                             type="button"
-                            onClick={() => {
-                              setHotelFilter('all');
-                              setWingFilter('all');
-                              setUnitTypeFilter('all');
-                              setElderOnlyFilter(false);
-                              setStatusFilter('all');
-                              setSearch('');
-                            }}
+                            onClick={resetAllRoomFilters}
                             className="h-8 px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold cursor-pointer"
                           >
                             Reset Filters

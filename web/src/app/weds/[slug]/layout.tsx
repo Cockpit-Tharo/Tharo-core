@@ -5,7 +5,7 @@ import { cookies } from 'next/headers';
 import { fetchPublicInviteServer, getWeddingRequestHost } from '@/weds/lib/serverSession';
 import { buildWeddingHref } from '@/weds/lib/routing';
 import { WeddingThemeProvider } from '@/components/weds/WeddingThemeProvider';
-import { mergeDesignerTokens } from '@/components/weds/themes/sharedPrimitives';
+import { mergeDesignerTokens } from '@/weds/lib/themeEngine';
 import { WeddingLocaleProvider } from '@/components/weds/WeddingLocaleProvider';
 import { extractScriptFromLocale } from '@/weds/lib/fontLoader';
 import { loadUiDictionary } from '@/weds/locales/registry';

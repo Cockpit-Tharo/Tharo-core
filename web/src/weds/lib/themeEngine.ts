@@ -11,6 +11,35 @@ export interface WeddingThemeTokens {
   headerBanner?: string;
 }
 
+export interface WeddingPaletteOverrides {
+  background?: string;
+  surface?: string;
+  primary?: string;
+  accent?: string;
+  ink?: string;
+  mutedInk?: string;
+}
+
+/**
+ * Pure isomorphic helper (safe in both React Server Components and Client Components)
+ * that merges optional custom designer hex overrides onto resolved WeddingThemeTokens.
+ */
+export function mergeDesignerTokens(
+  base: WeddingThemeTokens,
+  overrides?: WeddingPaletteOverrides | null
+): WeddingThemeTokens {
+  if (!overrides) return base;
+  return {
+    ...base,
+    background: overrides.background || base.background,
+    surface: overrides.surface || base.surface,
+    primary: overrides.primary || base.primary,
+    accent: overrides.accent || base.accent,
+    ink: overrides.ink || base.ink,
+    mutedInk: overrides.mutedInk || base.mutedInk,
+  };
+}
+
 export type CeremonyPhaseKey =
   | 'pre_wedding'
   | 'haldi'
@@ -65,12 +94,12 @@ export const VENUE_SETTING_OPTIONS: Array<{
   label: string;
   subtitle: string;
 }> = [
-  { key: 'palace_fort', label: 'Palace & Fort', subtitle: 'Chhatri domes, sandstone arches & royal courtyards' },
-  { key: 'beach_resort', label: 'Beach & Coastal', subtitle: 'Sunlit waves, palm breeze & sunset horizons' },
-  { key: 'hills_garden', label: 'Hills & Garden', subtitle: 'Misty ridges, lawns & botanical pavilions' },
-  { key: 'temple_heritage', label: 'Temple & Heritage', subtitle: 'Gopuram spires, haveli pillars & brass lamps' },
-  { key: 'city_banquet', label: 'City Banquet', subtitle: 'Grand chandelier ballroom & architectural arches' },
-];
+    { key: 'palace_fort', label: 'Palace & Fort', subtitle: 'Chhatri domes, sandstone arches & royal courtyards' },
+    { key: 'beach_resort', label: 'Beach & Coastal', subtitle: 'Sunlit waves, palm breeze & sunset horizons' },
+    { key: 'hills_garden', label: 'Hills & Garden', subtitle: 'Misty ridges, lawns & botanical pavilions' },
+    { key: 'temple_heritage', label: 'Temple & Heritage', subtitle: 'Gopuram spires, haveli pillars & brass lamps' },
+    { key: 'city_banquet', label: 'City Banquet', subtitle: 'Grand chandelier ballroom & architectural arches' },
+  ];
 
 export const DEFAULT_WEDDING_THEME_TOKENS: WeddingThemeTokens = {
   background: '#FFFDF7',
@@ -317,9 +346,9 @@ export function isDarkHexColor(hex?: string | null): boolean {
   const full =
     raw.length === 3
       ? raw
-          .split('')
-          .map((c) => c + c)
-          .join('')
+        .split('')
+        .map((c) => c + c)
+        .join('')
       : raw;
   if (!/^[0-9a-fA-F]{6}$/.test(full)) return false;
   const r = parseInt(full.slice(0, 2), 16) / 255;
@@ -336,12 +365,12 @@ export function computeHexContrastRatio(hexA?: string | null, hexB?: string | nu
     const full =
       raw.length === 3
         ? raw
-            .split('')
-            .map((c) => c + c)
-            .join('')
+          .split('')
+          .map((c) => c + c)
+          .join('')
         : raw.length >= 6
-        ? raw.slice(0, 6)
-        : '';
+          ? raw.slice(0, 6)
+          : '';
     if (!/^[0-9a-fA-F]{6}$/.test(full)) return null;
     const r = parseInt(full.slice(0, 2), 16) / 255;
     const g = parseInt(full.slice(2, 4), 16) / 255;

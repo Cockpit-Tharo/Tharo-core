@@ -11,6 +11,7 @@ import {
 import { extractScriptFromLocale } from '@/weds/lib/fontLoader';
 import { loadUiDictionary } from '@/weds/locales/registry';
 import { WeddingThemeProvider } from '@/components/weds/WeddingThemeProvider';
+import { mergeDesignerTokens } from '@/weds/lib/themeEngine';
 import { WeddingLocaleProvider } from '@/components/weds/WeddingLocaleProvider';
 import { PublicInviteExperience } from '@/components/weds/guest/PublicInviteExperience';
 
@@ -64,8 +65,13 @@ export default async function DirectTokenInvitePage({
         : 'home'
       : null;
 
+  const initialMergedTokens = mergeDesignerTokens(
+    cover.baseThemeTokens,
+    cover.customPaletteOverrides
+  );
+
   return (
-    <WeddingThemeProvider initialTokens={cover.baseThemeTokens} presetKey={cover.themePresetKey}>
+    <WeddingThemeProvider initialTokens={initialMergedTokens} presetKey={cover.themePresetKey}>
       <WeddingLocaleProvider
         defaultLocale={resolvedLocale}
         enabledLocales={cover.enabledLocales}

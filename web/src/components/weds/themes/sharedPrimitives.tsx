@@ -2,9 +2,10 @@
 
 import React, { useState } from 'react';
 import { MapPin, Sparkles } from 'lucide-react';
-import type { WeddingThemeTokens } from '@/weds/lib/themeEngine';
+import { mergeDesignerTokens, type WeddingThemeTokens } from '@/weds/lib/themeEngine';
 import type { CeremonyCardSkinProps, WeddingThemeFrameProps } from './contract';
-import type { DesignerPaletteOverrides } from './types';
+
+export { mergeDesignerTokens };
 
 export type CornerFlourishVariant =
   | 'jharokha'
@@ -25,22 +26,6 @@ export type MonogramVariant =
   | 'jaali'
   | 'minimal'
   | 'artdeco';
-
-export function mergeDesignerTokens(
-  base: WeddingThemeTokens,
-  overrides?: DesignerPaletteOverrides | null
-): WeddingThemeTokens {
-  if (!overrides) return base;
-  return {
-    ...base,
-    background: overrides.background || base.background,
-    surface: overrides.surface || base.surface,
-    primary: overrides.primary || base.primary,
-    accent: overrides.accent || base.accent,
-    ink: overrides.ink || base.ink,
-    mutedInk: overrides.mutedInk || base.mutedInk,
-  };
-}
 
 /**
  * Tactile Stationery Frame:
