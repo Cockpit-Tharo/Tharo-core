@@ -611,12 +611,22 @@ export async function getPlannerReplyTriage(input: {
     enrichHouseholdReply(hh, hh.replyChannels?.includes('audio') ? 'audio' : 'text')
   );
 
+  const unreviewedAudio = enrichedAudio.filter((r) => r.reviewStatus === 'unreviewed');
+  const unreviewedText = enrichedText.filter((r) => r.reviewStatus === 'unreviewed');
+  const unreviewedHouseholdIds = new Set<string>();
+  for (const r of [...unreviewedAudio, ...unreviewedText, ...enrichedChanged]) {
+    if (r.householdId) unreviewedHouseholdIds.add(String(r.householdId));
+  }
+
   const counts = {
     audio_replies: enrichedAudio.length,
     text_replies: enrichedText.length,
     changed_follow_up: enrichedChanged.length,
     unlinked_numbers: unlinkedReplies.length,
     no_reply_yet: noReplyHouseholds.length,
+    unreviewed_audio: unreviewedAudio.length,
+    unreviewed_text: unreviewedText.length,
+    unreviewed_total: unreviewedHouseholdIds.size + unlinkedReplies.length,
   };
 
   return {

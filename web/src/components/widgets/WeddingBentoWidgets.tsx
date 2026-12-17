@@ -355,7 +355,7 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
               heroValue: String(d.formatted || `${blockersCount} Blockers`),
               headline:
                 blockersCount > 0
-                  ? 'Live blocker matrix synchronized across households, rooms & WhatsApp triage.'
+                  ? 'Live readiness summary across rooms, guest messages & host sign-off.'
                   : 'All wedding hospitality gates are green across RSVPs, rooms, and transport.',
               detail: 'Switch slides or click below to open any operational queue.',
               chartTitle: 'Operational Queue Mix',
@@ -366,7 +366,7 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
                   valueLabel: `${Number(d.unassignedConfirmed ?? d.unassignedRooms ?? 0)} fam`
                 },
                 {
-                  label: 'Triage',
+                  label: 'Messages',
                   value: Number(d.pendingTriage ?? 0),
                   valueLabel: `${Number(d.pendingTriage ?? 0)} due`
                 },
@@ -384,18 +384,32 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
               kpis: [
                 {
                   label: 'Need Rooms',
-                  value: `${Number(d.unassignedConfirmed ?? d.unassignedRooms ?? 0)} (${Number(d.availableRooms ?? 0)} free)`
+                  value: `${Number(d.unassignedConfirmed ?? d.unassignedRooms ?? 0)} (${Number(d.availableRooms ?? 0)} open)`
                 },
-                { label: 'Reply Triage', value: String(d.pendingTriage ?? 0) }
+                { label: 'WhatsApp Inbox', value: String(d.pendingTriage ?? 0) }
               ],
-              ctaLabel: 'Open Live Control',
-              targetSubTab: 'live_control'
+              ctaLabel:
+                Number(d.unassignedConfirmed ?? d.unassignedRooms ?? 0) > 0
+                  ? 'Assign Rooms'
+                  : Number(d.pendingTriage ?? 0) > 0
+                  ? 'Open WhatsApp Chats'
+                  : Number(d.pendingApprovals ?? 0) > 0
+                  ? 'Review Approvals'
+                  : 'Open Live Control',
+              targetSubTab:
+                Number(d.unassignedConfirmed ?? d.unassignedRooms ?? 0) > 0
+                  ? 'rooms'
+                  : Number(d.pendingTriage ?? 0) > 0
+                  ? 'chats'
+                  : Number(d.pendingApprovals ?? 0) > 0
+                  ? 'theme_design'
+                  : 'live_control'
             },
             {
               id: 'hospitality',
               theme: 'purple',
               tag: 'Hospitality Split',
-              heroValue: `${Number(d.confirmedPax ?? 0)} Pax`,
+              heroValue: `${Number(d.confirmedPax ?? 0)} Guests`,
               headline: 'Confirmed guest headcount, room allotment progress & crew shuttle dispatches.',
               detail: 'Rooms remain hidden from guests until you release the Reveal Lock.',
               chartTitle: 'Guest & Room Progress',
@@ -541,7 +555,7 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
     const slices: DonutSliceDatum[] = [
       {
         id: 'confirmed',
-        name: 'Confirmed HH',
+        name: 'Confirmed Families',
         pctRevenue: Math.round((confirmedHh / totalHh) * 100),
         tone: 'teal' as SalonChartTone,
         valueLabel: `${confirmedHh} families`
@@ -573,7 +587,7 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
           <div className="flex items-center justify-between gap-2 my-auto">
             <div className="min-w-0">
               <div className="text-[24px] font-bold tabular-nums tracking-[-0.03em] text-slate-950 dark:text-white leading-none">
-                {String(d.formatted || '0 Pax')}
+                {String(d.formatted || '0 Guests')}
               </div>
               <p className="text-[10.5px] text-slate-500 dark:text-zinc-400 mt-1.5">
                 {confirmedHh} of {confirmedHh + pendingHh + declinedHh} households confirmed
@@ -602,7 +616,7 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
         <div className={`flex ${isLgOrXl ? 'flex-col sm:flex-row' : 'flex-row'} items-center gap-3 flex-1 min-h-0`}>
           <HeroMultiSegmentRing
             slices={slices}
-            centerPrimary={hoveredRsvpSlice ? `${hoveredRsvpSlice.pctRevenue}%` : String(d.formatted || '0 Pax')}
+            centerPrimary={hoveredRsvpSlice ? `${hoveredRsvpSlice.pctRevenue}%` : String(d.formatted || '0 Guests')}
             centerSub={hoveredRsvpSlice ? hoveredRsvpSlice.name : `${rsvpPct}% RSVP`}
             sizePx={isMd ? 104 : 132}
             strokeWidth={isMd ? 11 : 13}
@@ -693,7 +707,7 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
                 {String(d.formatted || `${published + draftLocked}/${totalRooms}`)}
               </div>
               <p className="text-[10px] text-slate-500 dark:text-zinc-400 mt-1">
-                {published} live · {draftLocked} draft · {available} free
+                {published} visible · {draftLocked} hidden · {available} open
               </p>
             </div>
             <svg width={58} height={58} viewBox="0 0 58 58" className="shrink-0" aria-hidden="true">
@@ -739,7 +753,7 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
     return (
       <div className="relative z-10 h-full w-full flex flex-col justify-between min-w-0 gap-2">
         <BentoHeader
-          title="Rooms & Reveal Lock"
+          title="Rooms & Keys"
           right={<DeltaChip text={String(d.formatted || `${roomPct}% allotted`)} dotTone="blue" />}
         />
         <div className="flex-1 min-h-0 flex items-center">
@@ -769,14 +783,17 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
     );
   }
 
-  // 4. WHATSAPP REPLY TRIAGE (Unclipped Wedding Bar Chart)
+  // 4. WHATSAPP INBOX (Unclipped Wedding Bar Chart — deduplicated unread count)
   if (definition.id === 'wedding_reply_triage') {
     const audio = Number(d.audioReplies ?? 0);
     const text = Number(d.textReplies ?? 0);
     const followUp = Number(d.followUps ?? 0);
     const unlinked = Number(d.unlinkedNums ?? 0);
     const noReply = Number(d.noReplyCount ?? 0);
-    const totalPending = audio + text + followUp + unlinked;
+    const totalPending =
+      typeof d.totalPending === 'number'
+        ? Number(d.totalPending)
+        : audio + text + unlinked;
 
     const bars: WeddingBarDatum[] = [
       { label: 'Text', value: text, valueLabel: `${text}`, tone: 'amber' },
@@ -788,16 +805,19 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
 
     if (isSm) {
       return (
-        <div className="relative z-10 h-full w-full flex flex-col justify-between min-w-0 gap-2">
-          <BentoHeader title="Reply Triage" right={<DeltaChip text="WhatsApp" dotTone="amber" />} />
+        <div
+          onClick={(e) => jumpTo('chats', e)}
+          className="relative z-10 h-full w-full flex flex-col justify-between min-w-0 gap-2 cursor-pointer"
+        >
+          <BentoHeader title="WhatsApp Inbox" right={<DeltaChip text="Chats" dotTone="amber" />} />
           <div className="my-auto flex items-baseline justify-between gap-2">
             <span className="text-[24px] font-bold tabular-nums tracking-[-0.03em] text-slate-950 dark:text-white leading-none">
-              {totalPending} Pending
+              {totalPending > 0 ? `${totalPending} Unread` : 'All Caught Up'}
             </span>
             <MessageCircle className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0" />
           </div>
           <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 truncate">
-            {text} text · {audio} voice notes · {noReply} awaiting reply
+            {text} text · {audio} voice{unlinked > 0 ? ` · ${unlinked} unlinked` : ''} · {noReply} awaiting RSVP
           </div>
         </div>
       );
@@ -806,16 +826,28 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
     return (
       <div className="relative z-10 h-full w-full flex flex-col justify-between min-w-0 gap-2">
         <BentoHeader
-          title="WhatsApp Reply Triage"
-          right={<DeltaChip text={`${totalPending} actionable`} dotTone={totalPending > 0 ? 'amber' : 'teal'} />}
+          title="WhatsApp Inbox"
+          right={<DeltaChip text={totalPending > 0 ? `${totalPending} unread` : 'Caught up'} dotTone={totalPending > 0 ? 'amber' : 'teal'} />}
         />
         <WeddingCompactBarChart
           bars={bars}
           defaultTone="amber"
           compact={isMd}
-          insightText={`Voice replies open in WhatsApp · ${noReply} families awaiting RSVP`}
+          insightText={`Open Chats to review voice & text replies · ${noReply} families awaiting RSVP`}
           isDarkMode={isDarkMode}
         />
+        {!isPreview && handlers?.onNavigateSubTab && (
+          <div className="flex justify-end text-[10.5px]">
+            <button
+              type="button"
+              onClick={(e) => jumpTo('chats', e)}
+              className="font-semibold text-amber-700 dark:text-amber-300 hover:underline inline-flex items-center gap-0.5 cursor-pointer"
+            >
+              <span>Open WhatsApp Chats</span>
+              <ArrowUpRight className="w-3 h-3" />
+            </button>
+          </div>
+        )}
       </div>
     );
   }
@@ -847,14 +879,29 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
           ];
 
     if (isSm) {
+      const nextTime = String(d.nextTime || items[0]?.time || '');
+      const isLiveNow = Boolean(d.isLiveNow);
       return (
-        <div className="relative z-10 h-full w-full flex flex-col justify-between min-w-0 gap-2">
-          <BentoHeader title="Ceremony Pulse" right={<DeltaChip text={String(d.status || 'On time')} dotTone="purple" />} />
-          <div className="my-auto flex items-baseline justify-between gap-2">
-            <span className="text-[20px] font-bold tabular-nums tracking-[-0.03em] text-slate-950 dark:text-white leading-tight line-clamp-2">
-              {String(d.formatted || `${items.length} Events`)}
-            </span>
-            <Calendar className="w-5 h-5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+        <div
+          onClick={(e) => jumpTo('ceremonies', e)}
+          className="relative z-10 h-full w-full flex flex-col justify-between min-w-0 gap-2 cursor-pointer"
+        >
+          <BentoHeader
+            title="Ceremony Pulse"
+            right={<DeltaChip text={isLiveNow ? 'LIVE' : String(d.status || 'On time')} dotTone={isLiveNow ? 'teal' : 'purple'} />}
+          />
+          <div className="my-auto space-y-1 min-w-0">
+            <div className="flex items-start justify-between gap-2">
+              <span className="text-[17px] font-bold tracking-[-0.02em] text-slate-950 dark:text-white leading-snug line-clamp-2">
+                {String(d.formatted || `${items.length} Events`)}
+              </span>
+              <Calendar className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0 mt-0.5" />
+            </div>
+            {nextTime && (
+              <div className="text-[11px] font-semibold tabular-nums text-indigo-700 dark:text-indigo-300">
+                {isLiveNow ? 'Happening now' : `Next · ${nextTime}`}
+              </div>
+            )}
           </div>
           <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 truncate">
             {String(d.upcomingNext || items[0]?.name || 'Manage run of show')}

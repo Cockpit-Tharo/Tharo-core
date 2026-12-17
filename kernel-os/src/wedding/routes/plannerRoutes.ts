@@ -1088,27 +1088,38 @@ router.get('/weddings/:weddingId/overview', async (req: Request, res: Response) 
     const [catering, ceremonies, households, rooms, batches, triage] = await Promise.all([
       computeWeddingCateringSummary(String(wedding._id)),
       getCeremonyModel().find({ weddingId: wedding._id }).sort({ sortOrder: 1 }).lean(),
-      getHouseholdModel().find({ weddingId: wedding._id }).select('rsvpStatus members roomIds').lean(),
+      getHouseholdModel()
+        .find({ weddingId: wedding._id })
+        .select('rsvpStatus members roomIds guestOrigin needsRoom needsPickup')
+        .lean(),
       getRoomModel().find({ weddingId: wedding._id }).select('visibility assignedHouseholdId').lean(),
       getTravelBatchModel().find({ weddingId: wedding._id }).select('status').lean(),
       getPlannerReplyTriage({ agencyId: String(wedding.agencyId), weddingId: String(wedding._id) }),
     ]);
 
-    const confirmedWithoutRooms = households.filter(
-      (h) => (h.rsvpStatus === 'confirmed' || h.rsvpStatus === 'partial') && (!h.roomIds || h.roomIds.length === 0)
-    ).length;
-    const confirmedMissingTravel = households.filter(
-      (h) =>
-        (h.rsvpStatus === 'confirmed' || h.rsvpStatus === 'partial') &&
-        !h.members.some((m) => m.travelLegs && m.travelLegs.length > 0)
-    ).length;
+    const confirmedWithoutRooms = households.filter((h: any) => {
+      if (h.rsvpStatus !== 'confirmed' && h.rsvpStatus !== 'partial') return false;
+      if (h.roomIds && h.roomIds.length > 0) return false;
+      if (h.needsRoom === 'yes') return true;
+      if (h.needsRoom === 'own_stay' || h.needsRoom === 'not_needed') return false;
+      return h.guestOrigin !== 'local';
+    }).length;
+    const confirmedMissingTravel = households.filter((h: any) => {
+      if (h.rsvpStatus !== 'confirmed' && h.rsvpStatus !== 'partial') return false;
+      if (h.members.some((m: any) => m.travelLegs && m.travelLegs.length > 0)) return false;
+      if (h.needsPickup === 'yes') return true;
+      if (h.needsPickup === 'not_needed') return false;
+      return h.guestOrigin !== 'local';
+    }).length;
     const draftAssignedRoomsCount = rooms.filter((r) => r.visibility === 'draft_assigned').length;
 
     const readinessRadar = {
       confirmedWithoutRooms,
       confirmedMissingTravel,
       draftAssignedRoomsCount,
-      unreviewedRepliesCount: triage.changedFollowUp.length + triage.counts.unlinked_numbers,
+      unreviewedRepliesCount:
+        (triage.counts as any).unreviewed_total ??
+        triage.changedFollowUp.length + triage.counts.unlinked_numbers,
       hostESignApproved: Boolean(wedding.eSignApproval?.approved),
       inviteMediaStatus: wedding.customInviteMedia?.status || 'none',
       pendingHostDesignRequest: wedding.hostDesignRequest?.status === 'pending',

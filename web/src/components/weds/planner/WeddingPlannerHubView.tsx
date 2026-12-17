@@ -153,6 +153,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
   controlledWeddingSlug,
   onWeddingSlugChange,
   onSubTabChange,
+  onNavigateToChats,
   initialSlug,
   standaloneMode = false,
   host: hostProp,
@@ -260,11 +261,15 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
 
   const navigateSubTab = useCallback(
     (next: string) => {
+      if (next === 'chats' || next === 'triage') {
+        onNavigateToChats?.();
+        return;
+      }
       if (onSubTabChange) {
         onSubTabChange(next);
       }
     },
-    [onSubTabChange]
+    [onSubTabChange, onNavigateToChats]
   );
 
   const loadPortfolio = useCallback(async () => {
@@ -680,7 +685,9 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
     const assignedRooms = rooms.filter((r) => Boolean(r.assignedHouseholdId)).length;
     const revealedRooms = rooms.filter((r) => r.visibility === 'published' || r.visibility === 'checked_in').length;
     const draftLockedRooms = rooms.filter((r) => r.visibility === 'draft_assigned').length;
-    const availableRoomsCount = Math.max(0, rooms.length - revealedRooms - draftLockedRooms);
+    const availableRoomsCount = rooms.filter(
+      (r) => !r.assignedHouseholdId && r.visibility !== 'maintenance'
+    ).length;
     const roomPct = rooms.length > 0 ? Math.round((assignedRooms / rooms.length) * 100) : 0;
 
     const hhNameById = new Map<string, string>();
@@ -688,18 +695,44 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
       if (h?._id) hhNameById.set(String(h._id), h.householdName || '');
     }
 
-    const audioReplies = triage?.audioReplies?.length ?? 0;
-    const textReplies = triage?.textReplies?.length ?? 0;
+    const unreviewedAudioReplies =
+      typeof triage?.counts?.unreviewed_audio === 'number'
+        ? triage.counts.unreviewed_audio
+        : (triage?.audioReplies || []).filter((r: any) => r.hasUnreviewedReply || r.reviewStatus === 'unreviewed').length;
+    const unreviewedTextReplies =
+      typeof triage?.counts?.unreviewed_text === 'number'
+        ? triage.counts.unreviewed_text
+        : (triage?.textReplies || []).filter((r: any) => r.hasUnreviewedReply || r.reviewStatus === 'unreviewed').length;
+    const audioReplies = unreviewedAudioReplies;
+    const textReplies = unreviewedTextReplies;
     const followUps = triage?.changedFollowUp?.length ?? 0;
     const unlinkedNums = triage?.unlinkedNumbers?.length ?? 0;
     const noReplyCount = triage?.noReplyYet?.length ?? triage?.no_reply_yet ?? pendingHh;
-    const totalTriage = audioReplies + textReplies + followUps + unlinkedNums;
+    const totalTriage =
+      typeof triage?.counts?.unreviewed_total === 'number'
+        ? triage.counts.unreviewed_total
+        : new Set([
+            ...(triage?.audioReplies || [])
+              .filter((r: any) => r.hasUnreviewedReply || r.reviewStatus === 'unreviewed')
+              .map((r: any) => String(r.householdId || r._id)),
+            ...(triage?.textReplies || [])
+              .filter((r: any) => r.hasUnreviewedReply || r.reviewStatus === 'unreviewed')
+              .map((r: any) => String(r.householdId || r._id)),
+            ...(triage?.changedFollowUp || []).map((r: any) => String(r.householdId || r._id)),
+          ]).size + unlinkedNums;
 
     const liveCeremony = displayCeremonies.find((c: any) => c.state === 'live');
     const nextCeremony = displayCeremonies.find((c: any) => c.state !== 'ended' && c.state !== 'completed') || displayCeremonies[0];
     const activeDelay = activeWedding?.liveOverride?.delayMinutes || 0;
 
-    const unassignedConfirmed = Math.max(0, confirmedHh - assignedRooms);
+    // Match Rooms & Keys exact auto-wiring: only count confirmed/partial families who actually need a room
+    const unassignedConfirmed = households.filter((h) => {
+      if (h.rsvpStatus !== 'confirmed' && h.rsvpStatus !== 'partial') return false;
+      if (Array.isArray(h.roomIds) && h.roomIds.length > 0) return false;
+      if (h.needsRoom === 'yes') return true;
+      if (h.needsRoom === 'own_stay' || h.needsRoom === 'not_needed') return false;
+      return h.guestOrigin !== 'local';
+    }).length;
     const pendingHostDesign = activeWedding?.hostDesignRequest?.status === 'pending' ? 1 : 0;
     const pendingESign = activeWedding?.eSignApproval?.approved ? 0 : 1;
     const pendingDrafts = activeWedding?.customInviteMedia?.status === 'host_draft' ? 1 : 0;
@@ -745,7 +778,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
 
     return {
       wedding_confirmed_guests: {
-        formatted: `${confirmedPax} Pax`,
+        formatted: `${confirmedPax} Guests`,
         status: `${confirmedHh}/${totalHouseholds} families confirmed · ${scopeLabel}`,
         percentage: rsvpPct,
         change: `${rsvpPct}% RSVP`,
@@ -754,14 +787,14 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
         declinedHh,
         items: households.slice(0, 4).map((h) => ({
           name: h.householdName,
-          category: `${h.side || 'common'} · ${h.members?.length || 0} members`,
+          category: `${h.side || 'common'} · ${h.members?.length || 0} guests`,
           status: h.rsvpStatus || 'pending',
           time: h.familyInviteCode || '',
         })),
       },
       wedding_room_readiness: {
         formatted: `${assignedRooms}/${rooms.length}`,
-        status: `${revealedRooms} revealed to guests`,
+        status: `${revealedRooms} visible to guests`,
         percentage: roomPct,
         publishedRooms: revealedRooms,
         draftRooms: draftLockedRooms,
@@ -771,17 +804,18 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
           category: r.roomType || 'suite',
           status:
             r.visibility === 'published' || r.visibility === 'checked_in'
-              ? 'Revealed'
+              ? 'Visible'
               : r.visibility === 'draft_assigned'
-              ? 'Reveal Lock'
-              : 'Available',
+              ? 'Hidden'
+              : 'Open',
           time: (r.assignedHouseholdId && hhNameById.get(String(r.assignedHouseholdId))) || 'Unassigned',
         })),
       },
       wedding_reply_triage: {
-        formatted: `${totalTriage} Pending`,
+        formatted: totalTriage > 0 ? `${totalTriage} Unread` : 'All Caught Up',
         status: `${audioReplies} voice · ${textReplies} text`,
-        channels: 'Open guest voice notes in WhatsApp',
+        channels: 'Open guest replies in WhatsApp Chats',
+        totalPending: totalTriage,
         audioReplies,
         textReplies,
         followUps,
@@ -803,6 +837,8 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
       wedding_ceremony_pulse: {
         formatted: liveCeremony ? liveCeremony.title : nextCeremony?.title || 'Scheduled',
         status: activeDelay > 0 ? `+${activeDelay}m delay` : `${displayCeremonies.length} ${scopeLabel}`,
+        nextTime: nextCeremony ? fmtCeremonyTime(nextCeremony.startTime) : '',
+        isLiveNow: Boolean(liveCeremony),
         upcomingNext: nextCeremony?.venueName || activeWedding?.venueCity || 'Venue ready',
         items: displayCeremonies.slice(0, 5).map((c: any) => ({
           name: c.title,
@@ -915,7 +951,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
 
   const readinessAlerts = useMemo(() => {
     if (!activeWedding) return [];
-    const alerts: Array<{ id: string; label: string; actionLabel: string; targetTab: WeddingPlannerSubTab }> = [];
+    const alerts: Array<{ id: string; label: string; actionLabel: string; targetTab: string }> = [];
     if (activeWedding.hostDesignRequest?.status === 'pending') {
       alerts.push({
         id: 'host-design',
@@ -928,16 +964,20 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
       alerts.push({
         id: 'host-draft',
         label: 'Host submitted a draft WhatsApp invite for planner approval',
-        actionLabel: 'Open Retention',
-        targetTab: 'retention',
+        actionLabel: 'Review Invite',
+        targetTab: 'theme_design',
       });
     }
-    if ((triage?.audioReplies?.length || 0) > 0) {
+    const unreviewedAudioCount =
+      typeof triage?.counts?.unreviewed_audio === 'number'
+        ? triage.counts.unreviewed_audio
+        : (triage?.audioReplies || []).filter((r: any) => r.hasUnreviewedReply || r.reviewStatus === 'unreviewed').length;
+    if (unreviewedAudioCount > 0) {
       alerts.push({
         id: 'audio-triage',
-        label: `${triage.audioReplies.length} inbound WhatsApp audio replies awaiting review`,
-        actionLabel: 'Open Live Control',
-        targetTab: 'live_control',
+        label: `${unreviewedAudioCount} guest WhatsApp voice ${unreviewedAudioCount === 1 ? 'note' : 'notes'} awaiting review`,
+        actionLabel: 'Open WhatsApp Chats',
+        targetTab: 'chats',
       });
     }
     return alerts;
@@ -1051,25 +1091,32 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
           ref={dashboardHeaderRef}
           className={
             currentSubTab === 'dashboard'
-              ? 'absolute top-0 left-0 right-0 z-[35] px-3 sm:px-6 py-3 sm:py-3.5 salon-tahoe-header flex flex-col xl:flex-row xl:items-center justify-between gap-2.5 sm:gap-3 min-w-0 shrink-0'
+              ? 'absolute top-0 left-0 right-0 z-[35] px-3 sm:px-6 py-2.5 sm:py-3 salon-tahoe-header flex flex-col gap-2 min-w-0 shrink-0'
               : 'px-3 sm:px-6 pt-3 pb-2 bg-transparent flex flex-col xl:flex-row xl:items-center justify-between gap-2.5 min-w-0 shrink-0'
           }
         >
           {/* Left: Greeting Hero on Dashboard, Active Module Identity on Sub-Modules */}
-          <div className="min-w-0 flex-1 py-0.5">
+          <div
+            className={
+              currentSubTab === 'dashboard'
+                ? 'flex flex-col 2xl:flex-row 2xl:items-center justify-between gap-2 min-w-0 w-full'
+                : 'min-w-0 flex-1 py-0.5'
+            }
+          >
             {currentSubTab === 'dashboard' ? (
-              <div className="min-w-0 max-w-2xl">
+              <div className="min-w-0">
                 <AnimatePresence mode="wait" initial={false}>
                   <motion.div
                     key={activeWeddingId || 'default'}
-                    initial={{ opacity: 0, y: 8, filter: 'blur(4px)' }}
+                    initial={{ opacity: 0, y: 6, filter: 'blur(4px)' }}
                     animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-                    exit={{ opacity: 0, y: -6, filter: 'blur(4px)' }}
-                    transition={{ duration: 0.36, ease: [0.22, 1, 0.36, 1] }}
+                    exit={{ opacity: 0, y: -4, filter: 'blur(4px)' }}
+                    transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
+                    className="space-y-0.5"
                   >
                     <div className="flex flex-wrap items-center gap-2">
                       <h1
-                        className={`${weddingDisplayFont.className} text-[22px] sm:text-[26px] font-semibold text-slate-900 dark:text-white leading-[1.2]`}
+                        className={`${weddingDisplayFont.className} text-[21px] sm:text-[24px] font-semibold text-slate-900 dark:text-white leading-tight`}
                       >
                         {greetingText}
                       </h1>
@@ -1082,20 +1129,25 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                         </span>
                       )}
                     </div>
-                    <motion.p
-                      initial={{ opacity: 0, y: 4 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={{ duration: 0.32, delay: 0.06, ease: [0.22, 1, 0.36, 1] }}
-                      className={`${weddingBodyFont.className} text-[13.5px] sm:text-[15px] font-medium text-slate-500 dark:text-zinc-400 mt-1 leading-snug`}
+                    <p
+                      className={`${weddingBodyFont.className} text-[13px] font-medium text-slate-500 dark:text-zinc-400 leading-snug`}
                     >
                       {activeWedding
-                        ? `${activeWedding.title} · ${activeWedding.venueCity} · ${sseConnected ? 'Live SSE synced' : 'Synced'}`
+                        ? [
+                            activeWedding.coupleNames?.partner1 && activeWedding.coupleNames?.partner2
+                              ? `${activeWedding.coupleNames.partner1} & ${activeWedding.coupleNames.partner2}`
+                              : activeWedding.title,
+                            activeWedding.venueCity,
+                            sseConnected ? 'Live' : 'Synced',
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')
                         : `Event Planner Studio · ${weddings.length} assigned wedding${weddings.length === 1 ? '' : 's'}${
                             isAgencySuperAdmin && pendingEditRequestsCount > 0
                               ? ` · ${pendingEditRequestsCount} pending lead request${pendingEditRequestsCount === 1 ? '' : 's'}`
                               : ''
                           }`}
-                    </motion.p>
+                    </p>
                   </motion.div>
                 </AnimatePresence>
               </div>
@@ -1119,16 +1171,16 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                 </p>
               </div>
             )}
-          </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {currentSubTab === 'dashboard' ? (
+          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
             {/* RBAC-Scoped Wedding Switcher — strictly Dashboard-only */}
-            {currentSubTab === 'dashboard' && (weddings.length > 0 || (isAgencySuperAdmin && demoWedding)) && (
+            {(weddings.length > 0 || (isAgencySuperAdmin && demoWedding)) && (
               <SalonSelect
                 value={activeWeddingId || ''}
                 onChange={(e) => selectWeddingContext(e.target.value || null)}
                 aria-label="Switch active wedding workspace"
-                className="h-8 min-w-[200px] max-w-[268px] rounded-xl salon-tahoe-control-pill px-2.5 text-xs font-semibold text-slate-800 dark:text-zinc-100"
+                className="h-8 min-w-[175px] max-w-[230px] rounded-xl salon-tahoe-control-pill px-2.5 text-xs font-semibold text-slate-800 dark:text-zinc-100"
               >
                 {!activeWeddingId && <option value="">Select a wedding workspace…</option>}
                 {weddings.map((w) => (
@@ -1138,29 +1190,30 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                 ))}
                 {isAgencySuperAdmin && demoWedding && (
                   <option value={String(demoWedding._id)}>
-                    {demoWedding.title} ({demoWedding.venueCity}) · Demo
+                    {demoWedding.coupleNames?.partner1 && demoWedding.coupleNames?.partner2
+                      ? `${demoWedding.coupleNames.partner1} & ${demoWedding.coupleNames.partner2}`
+                      : demoWedding.title}{' '}
+                    ({demoWedding.venueCity}) · Demo
                   </option>
                 )}
               </SalonSelect>
             )}
 
             {/* Dashboard Time Scope Switcher */}
-            {currentSubTab === 'dashboard' && (
-              <SalonSegmentedControl
-                layoutId="wedding-dashboard-scope"
-                ariaLabel="Dashboard horizon"
-                equalWidth={false}
-                value={timeScope}
-                onChange={(v) => setTimeScope(v as 'today' | 'week' | 'event')}
-                options={[
-                  { value: 'today', label: 'Today' },
-                  { value: 'week', label: 'Week' },
-                  { value: 'event', label: 'Full Event' },
-                ]}
-              />
-            )}
+            <SalonSegmentedControl
+              layoutId="wedding-dashboard-scope"
+              ariaLabel="Dashboard horizon"
+              equalWidth={false}
+              value={timeScope}
+              onChange={(v) => setTimeScope(v as 'today' | 'week' | 'event')}
+              options={[
+                { value: 'today', label: 'Today' },
+                { value: 'week', label: 'Week' },
+                { value: 'event', label: 'Full Event' },
+              ]}
+            />
 
-            {/* Persistent Share Links Button + Dashboard / All Weddings-Only Preview & Real Wedding Actions */}
+            {/* Dashboard Share + Preview Guest/Host + Create Real Wedding */}
             {activeWedding?.subdomainSlug && (
               <div className="inline-flex flex-wrap items-center gap-1.5">
                 <button
@@ -1172,7 +1225,78 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                   <Link2 className="w-3.5 h-3.5" />
                   <span className="hidden sm:inline">Share Links</span>
                 </button>
-                {(currentSubTab === 'dashboard' || currentSubTab === 'weddings') && (
+                <button
+                  type="button"
+                  onClick={() => void openWeddingPreviewTab(activeWedding, host, 'guest')}
+                  data-tahoe-tooltip="Preview as Guest"
+                  className="h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5 transition cursor-pointer shrink-0"
+                >
+                  <span>Preview Guest</span>
+                  <ExternalLink className="w-3 h-3 opacity-70" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void openWeddingPreviewTab(activeWedding, host, 'host')}
+                  data-tahoe-tooltip="Preview as Host"
+                  className="h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5 transition cursor-pointer shrink-0"
+                >
+                  <span>Preview Host</span>
+                  <ExternalLink className="w-3 h-3 opacity-70" />
+                </button>
+                {activeWedding.isDemo && (
+                  weddings.length > 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => selectWeddingContext(String(weddings[0]._id))}
+                      className="h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-teal-700 dark:text-teal-300 inline-flex items-center gap-1.5 transition cursor-pointer shrink-0"
+                    >
+                      Exit Demo
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => navigateSubTab('weddings')}
+                      className="h-8 px-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer shrink-0"
+                    >
+                      Create Real Wedding
+                    </button>
+                  )
+                )}
+              </div>
+            )}
+
+            {/* Manual Refresh Trigger */}
+            <button
+              type="button"
+              onClick={() => {
+                loadPortfolio();
+                if (activeWeddingId) loadActiveWeddingDetails(activeWeddingId);
+              }}
+              aria-label="Refresh wedding data"
+              data-tahoe-tooltip="Refresh live data"
+              className="h-8 w-8 rounded-xl salon-tahoe-control-pill text-slate-600 dark:text-zinc-300 inline-flex items-center justify-center transition cursor-pointer shrink-0"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+            </button>
+          </div>
+          ) : null}
+          </div>
+
+          {currentSubTab !== 'dashboard' && (
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {/* Persistent Share Links Button + All Weddings-Only Preview & Exit Demo Actions */}
+            {activeWedding?.subdomainSlug && (
+              <div className="inline-flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setShareLinksOpen(true)}
+                  data-tahoe-tooltip="Share Guest, Host, Crew & Calendar links"
+                  className="h-8 px-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer shrink-0"
+                >
+                  <Link2 className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Share Links</span>
+                </button>
+                {currentSubTab === 'weddings' && (
                   <>
                     <button
                       type="button"
@@ -1192,24 +1316,14 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                       <span>Preview Host</span>
                       <ExternalLink className="w-3 h-3 opacity-70" />
                     </button>
-                    {activeWedding.isDemo && (
-                      weddings.length > 0 ? (
-                        <button
-                          type="button"
-                          onClick={() => selectWeddingContext(String(weddings[0]._id))}
-                          className="h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-teal-700 dark:text-teal-300 inline-flex items-center gap-1.5 transition cursor-pointer shrink-0"
-                        >
-                          Exit Demo
-                        </button>
-                      ) : currentSubTab === 'dashboard' ? (
-                        <button
-                          type="button"
-                          onClick={() => navigateSubTab('weddings')}
-                          className="h-8 px-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer shrink-0"
-                        >
-                          Create Real Wedding
-                        </button>
-                      ) : null
+                    {activeWedding.isDemo && weddings.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => selectWeddingContext(String(weddings[0]._id))}
+                        className="h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-teal-700 dark:text-teal-300 inline-flex items-center gap-1.5 transition cursor-pointer shrink-0"
+                      >
+                        Exit Demo
+                      </button>
                     )}
                   </>
                 )}
@@ -1224,14 +1338,14 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                 if (activeWeddingId) loadActiveWeddingDetails(activeWeddingId);
               }}
               aria-label="Refresh wedding data"
-              data-tahoe-tooltip="Refresh live telemetry"
+              data-tahoe-tooltip="Refresh live data"
               className="h-8 w-8 rounded-xl salon-tahoe-control-pill text-slate-600 dark:text-zinc-300 inline-flex items-center justify-center transition cursor-pointer shrink-0"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
             </button>
 
             {/* Hide / Show KPI Widgets Toggle Pill (Matches Salon OS Header) */}
-            {currentSubTab !== 'dashboard' && (() => {
+            {(() => {
               const tabHasKpiWidgets = [
                 'weddings',
                 'setup_templates',
@@ -1294,6 +1408,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
               );
             })()}
           </div>
+          )}
         </header>
 
         {/* ── WEDDING WORKSPACE ROOT + SCROLLABLE BODY (Matches #salon-os-workspace 1:1) ── */}
@@ -1481,9 +1596,13 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                       onDismissed={() => loadActiveWeddingDetails(activeWeddingId)}
                     />
 
-                    {/* Calm Actionable Readiness Alerts Strip (only shown when blockers exist) */}
+                    {/* Calm Actionable Readiness Alerts Strip (full width for 1 alert, 2-col for 2+) */}
                     {readinessAlerts.length > 0 && (
-                      <div className="grid grid-cols-1 @[760px]:grid-cols-2 gap-2.5">
+                      <div
+                        className={`grid grid-cols-1 ${
+                          readinessAlerts.length >= 2 ? '@[760px]:grid-cols-2' : ''
+                        } gap-2.5`}
+                      >
                         {readinessAlerts.map((al) => (
                           <div
                             key={al.id}
