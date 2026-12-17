@@ -1790,25 +1790,25 @@ function HomeContent() {
             ] as const;
             const activeWedSub = activeTab === 'contacts' ? 'households' : weddingSubTab;
             const activeWedIdx =
-              activeTab === 'wedding_os' || activeTab === 'contacts'
+              activeTab === 'profile'
+                ? 4
+                : activeTab === 'wedding_os' || activeTab === 'contacts'
                 ? WEDDING_DOCK_SLOTS.findIndex((s) => s.id === activeWedSub)
                 : -1;
             return (
               <nav
                 aria-label="Wedding Mobile Navigation"
-                className="fixed lg:hidden left-3 right-3 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:w-full sm:max-w-[420px] bottom-[max(0.75rem,env(safe-area-inset-bottom))] h-[62px] p-[5px] rounded-full tahoe-golden-gate-dock salon-mobile-dock-shell z-30 select-none"
+                className="fixed lg:hidden left-3 right-3 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:w-full sm:max-w-[460px] bottom-[max(0.75rem,env(safe-area-inset-bottom))] h-[62px] p-[5px] rounded-full tahoe-golden-gate-dock salon-mobile-dock-shell z-30 select-none"
               >
-                <div className="relative grid grid-cols-4 w-full h-full">
+                <div className="relative grid grid-cols-5 w-full h-full">
                   {activeWedIdx !== -1 && (
-                    <motion.span
+                    <div
                       aria-hidden="true"
-                      initial={{ opacity: 0, x: `${activeWedIdx * 100}%` }}
-                      animate={{ opacity: 1, x: `${activeWedIdx * 100}%` }}
-                      transition={{
-                        x: { type: 'spring', stiffness: 460, damping: 36, mass: 0.72 },
-                        opacity: { duration: 0.14, ease: 'easeOut' },
+                      style={{
+                        width: '20%',
+                        transform: `translate3d(${activeWedIdx * 100}%, 0, 0)`,
                       }}
-                      className="pointer-events-none absolute inset-y-0 left-0 w-1/4 rounded-full bg-slate-900 dark:bg-white shadow-[0_4px_14px_rgba(15,23,42,0.22),inset_0_1px_0_rgba(255,255,255,0.22)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.35)] will-change-transform"
+                      className="pointer-events-none absolute top-0 bottom-0 left-0 z-0 h-full rounded-full bg-slate-900 dark:bg-white shadow-[0_4px_14px_rgba(15,23,42,0.22),inset_0_1px_0_rgba(255,255,255,0.22)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.35)] transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform"
                     />
                   )}
                   {WEDDING_DOCK_SLOTS.map(({ id, label, Icon }) => {
@@ -1820,17 +1820,44 @@ function HomeContent() {
                         type="button"
                         onClick={() => handleNavigateWeddingSubTab(id)}
                         data-testid={`wedding-mobile-dock-${id}`}
-                        className={`relative z-10 h-full min-h-[44px] min-w-0 px-1 rounded-full flex flex-col items-center justify-center gap-0.5 transition-colors duration-150 cursor-pointer ${
+                        className={`relative z-10 h-full min-h-[44px] min-w-0 px-0.5 rounded-full flex flex-col items-center justify-center gap-0.5 transition-colors duration-150 cursor-pointer ${
                           isSlotActive
                             ? 'text-white dark:text-slate-900 font-semibold'
                             : 'text-slate-700 dark:text-zinc-200 hover:text-slate-950 dark:hover:text-white font-medium'
                         }`}
                       >
                         <Icon className="w-[18px] h-[18px] shrink-0" />
-                        <span className="text-[10.5px] leading-[1.15]">{label}</span>
+                        <span className="text-[10px] leading-[1.15]">{label}</span>
                       </button>
                     );
                   })}
+                  <button
+                    type="button"
+                    onClick={() => handleNavigateTab('profile')}
+                    aria-current={activeTab === 'profile' ? 'page' : undefined}
+                    aria-label="Profile, Wallet & Settings"
+                    data-testid="wedding-mobile-dock-profile"
+                    className={`relative z-10 h-full min-h-[44px] min-w-0 px-0.5 rounded-full flex flex-col items-center justify-center gap-0.5 transition-colors duration-150 cursor-pointer ${
+                      activeTab === 'profile'
+                        ? 'text-white dark:text-slate-900 font-semibold'
+                        : 'text-slate-700 dark:text-zinc-200 hover:text-slate-950 dark:hover:text-white font-medium'
+                    }`}
+                  >
+                    <span
+                      className={`w-5 h-5 rounded-full bg-[#008069] text-white text-[9.5px] font-bold flex items-center justify-center shrink-0 ring-[1.5px] ${
+                        presenceStatus === 'online'
+                          ? 'ring-emerald-400/90'
+                          : presenceStatus === 'inclinic'
+                          ? 'ring-amber-400/90'
+                          : presenceStatus === 'offline'
+                          ? 'ring-rose-400/90'
+                          : 'ring-slate-400/75'
+                      }`}
+                    >
+                      {selectedPersona.avatarInitials}
+                    </span>
+                    <span className="text-[10px] leading-[1.15]">Profile</span>
+                  </button>
                 </div>
               </nav>
             );
