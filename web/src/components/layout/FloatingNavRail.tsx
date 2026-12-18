@@ -61,6 +61,7 @@ interface FloatingNavRailProps {
   onOpenEditWidgets?: () => void;
   onOpenProfile?: () => void;
   onOpenSettings?: (options?: { focusSearch?: boolean }) => void;
+  disabledPages?: string[];
 }
 
 export interface OSDefinition {
@@ -175,7 +176,8 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
   onOpenSystemLogs,
   onOpenEditWidgets,
   onOpenProfile,
-  onOpenSettings
+  onOpenSettings,
+  disabledPages = []
 }) => {
   const [isExpanded, setIsExpanded] = useState(true);
   const desktopScrollRef = useRef<HTMLDivElement>(null);
@@ -243,6 +245,7 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
 
   const currentVertical = getVerticalConfig(activeVertical);
   const currentPages = currentVertical.navPages.filter((page) => {
+    if (disabledPages.includes(page.id)) return false;
     if (page.id === 'vastu_analyse' || page.id === 'vastu_builder') {
       if (activeVertical === 'developer_os') return vastuEnabledByOs.developer_os;
       if (activeVertical === 'broker_os') return vastuEnabledByOs.broker_os;

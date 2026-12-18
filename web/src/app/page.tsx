@@ -58,6 +58,8 @@ import { ConnectedEditWidgetsModal } from '@/components/widgets/EditWidgetsModal
 import { MobilePullToRefresh } from '@/components/layout/MobilePullToRefresh';
 import { MobileProfileView } from '@/components/layout/MobileProfileView';
 import { IndustryVerticalId } from '@/config/verticals/types';
+import { usePlatformStatus } from '@/hooks/usePlatformStatus';
+import { PlatformMaintenanceScreen, PlatformStatusBanner } from '@/components/layout/PlatformStatusBanner';
 import { isWeddingSubdomainHost } from '@/weds/lib/routing';
 import {
   MessageSquare,
@@ -107,6 +109,7 @@ function HomeContent() {
     setDemoSizeForOs,
     applyBranchesAndStaffForSize
   } = useBranch();
+  const platformStatus = usePlatformStatus(activeVertical);
   const [activeTab, setActiveTab] = useState<TabType>('chats');
   const [tabSlideDir, setTabSlideDir] = useState<-1 | 0 | 1>(0);
   const [dentalSubTab, setDentalSubTab] = useState<string>('appointments');
@@ -1333,6 +1336,14 @@ function HomeContent() {
     );
   }
 
+  if (
+    platformStatus?.downtime?.active &&
+    platformStatus.downtime.mode === 'maintenance' &&
+    !platformStatus.bypassed
+  ) {
+    return <PlatformMaintenanceScreen status={platformStatus} />;
+  }
+
   return (
     <div className={`salon-app-viewport-root flex h-[calc(100dvh-var(--keyboard-inset,0px))] w-full overflow-hidden ${isDarkMode
       ? 'dark bg-[#0a0a0c] text-zinc-100'
@@ -1413,6 +1424,7 @@ function HomeContent() {
         onOpenSystemLogs={() => setIsSystemLogsOpen(true)}
         onOpenEditWidgets={() => setIsEditWidgetsOpen(true)}
         onOpenProfile={() => setIsProfileOpen(true)}
+        disabledPages={platformStatus?.disabledPages || []}
         onOpenSettings={(opts) => {
           setSettingsInitialSection(null);
           setSettingsInitialAnchorId(null);
@@ -1493,6 +1505,7 @@ function HomeContent() {
             setActiveCustomer(null);
           }}
         />
+        <PlatformStatusBanner status={platformStatus} />
 
         {/* Client-Facing Actionable Resolution Banner (omitted when Event Planner OS is active) */}
         {activeVertical !== 'wedding_os' && (

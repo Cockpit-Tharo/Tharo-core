@@ -96,6 +96,7 @@ import { broadcastRealtimeEvent } from './core/events/pusherService';
 import ecosystemConnectorsRouter from './connectors/ecosystem/ecosystemConnectorsRouter';
 import weddingRouter, { weddingInternalRouter } from './wedding/routes';
 import hqRouter from './core/hq/hqRouter';
+import { enforcePlatformRuntimeStatus, getPublicPlatformStatusHandler } from './core/hq/platformStatusMiddleware';
 import supportAccessRouter from './core/hq/supportAccessRouter';
 import supportTicketRouter from './core/hq/supportTicketRouter';
 import { initWeddingConnection, closeWeddingConnection, getWeddingConnection } from './wedding/db/weddingConnection';
@@ -260,6 +261,10 @@ app.get('/health', (_req, res) => {
     environment: process.env.NODE_ENV || 'development'
   });
 });
+
+// ── 4B. PUBLIC PLATFORM STATUS & RUNTIME MAINTENANCE GUARD ────────────────────
+app.get('/api/platform/status', publicEndpointLimiter, getPublicPlatformStatusHandler);
+app.use(enforcePlatformRuntimeStatus);
 
 // ── 5. AUTHENTICATION, INVITES & SAAS PROVISIONING ROUTES ──────────────────────
 app.use('/api/auth/login', authLimiter);
