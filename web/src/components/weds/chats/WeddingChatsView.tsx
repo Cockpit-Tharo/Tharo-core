@@ -471,12 +471,12 @@ export function WeddingChatsView({
         )}
       </section>
 
-      {/* ── COLUMN 2: CONVERSATION CANVAS (WhatsApp Wallpaper + Floating 56px Header) ── */}
+      {/* ── COLUMN 2: CONVERSATION CANVAS (Authentic WhatsApp Wallpaper + Floating 56px Header) ── */}
       <section
         className={`${
           mobileOpen ? 'flex' : 'hidden md:flex'
         } @container flex-1 min-w-0 h-full flex-col relative overflow-hidden ${
-          isDarkMode ? styles.whatsappWallpaperDark : styles.whatsappWallpaperLight
+          isDarkMode ? styles.chatCanvasSalonDark : styles.chatCanvasSalonLight
         }`}
       >
         {!activeThread ? (
@@ -626,7 +626,7 @@ export function WeddingChatsView({
             </header>
 
             {/* Message Feed */}
-            <div className="flex-1 min-h-0 overflow-y-auto px-3 sm:px-6 py-4 space-y-2.5 scrollbar-none">
+            <div className="relative z-10 flex-1 min-h-0 overflow-y-auto px-3 sm:px-6 py-4 space-y-2.5 scrollbar-none">
               <div className="flex justify-center">
                 <span className="px-3 py-1 rounded-full bg-white/85 dark:bg-[#1a1d24]/90 border border-slate-200/75 dark:border-white/[0.08] text-[10.5px] font-semibold text-slate-600 dark:text-zinc-300 shadow-2xs">
                   {wedding?.title || 'Wedding Celebration'} · Guest Thread
@@ -774,28 +774,30 @@ export function WeddingChatsView({
             </div>
 
             {/* Bottom Composer Bar (with strict 24h closed-window gate) */}
-            <WeddingComposerQuickBar
-              thread={activeThread}
-              templates={templates || []}
-              sending={sending}
-              onSend={async (payload) => {
-                setSending(true);
-                try {
-                  await sendMessage({ thread: activeThread, ...payload });
-                  showNotice(
-                    payload.isInternalNote
-                      ? 'Private note saved'
-                      : payload.scheduledFor
-                      ? 'Message scheduled'
-                      : 'Message sent'
-                  );
-                } catch (err: any) {
-                  showNotice(err?.message || 'Could not send message');
-                } finally {
-                  setSending(false);
-                }
-              }}
-            />
+            <div className="relative z-10 shrink-0">
+              <WeddingComposerQuickBar
+                thread={activeThread}
+                templates={templates || []}
+                sending={sending}
+                onSend={async (payload) => {
+                  setSending(true);
+                  try {
+                    await sendMessage({ thread: activeThread, ...payload });
+                    showNotice(
+                      payload.isInternalNote
+                        ? 'Private note saved'
+                        : payload.scheduledFor
+                        ? 'Message scheduled'
+                        : 'Message sent'
+                    );
+                  } catch (err: any) {
+                    showNotice(err?.message || 'Could not send message');
+                  } finally {
+                    setSending(false);
+                  }
+                }}
+              />
+            </div>
           </>
         )}
       </section>
