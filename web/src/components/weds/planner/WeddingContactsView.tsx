@@ -674,9 +674,9 @@ export function WeddingContactsView({
           </div>
         </SalonAdaptiveFilterDrawer>
 
-        <div className="flex-1 min-w-0 min-h-0 flex flex-col gap-3 overflow-hidden">
-          <SalonToolbarBar workspaceId="wedding-os-workspace">
-            <div className="flex items-center gap-2 min-w-0">
+        <div className="@container flex-1 min-w-0 min-h-0 flex flex-col gap-3 lg:overflow-hidden">
+          <SalonToolbarBar workspaceId="wedding-os-workspace" compactThreshold={920}>
+            <div className="flex items-center gap-2 min-w-0 shrink-0">
               {!filterController.isInlineDocked && (
                 <SalonFiltersToggleButton
                   isOpen={filterController.mode !== 'docked' && filterController.isOverlayOpen}
@@ -687,7 +687,6 @@ export function WeddingContactsView({
               <SalonSegmentedControl
                 layoutId="wedding-contacts-status-filter"
                 ariaLabel="Contact invitation status"
-                compact={filterController.isToolbarCompact}
                 equalWidth={false}
                 value={statusFilter}
                 onChange={(v) => setStatusFilter(v as any)}
@@ -755,7 +754,7 @@ export function WeddingContactsView({
             {loading ? (
               <div className="salon-tahoe-grid-card rounded-2xl p-8 flex items-center justify-center gap-2 text-xs text-slate-500 dark:text-zinc-400">
                 <Loader2 className="w-4 h-4 animate-spin text-teal-600" />
-                <span>Loading Agency Contacts…</span>
+                <span>Loading Agency Contacts</span>
               </div>
             ) : contacts.length === 0 ? (
               <div className="salon-tahoe-grid-card rounded-2xl p-8 text-center space-y-3 max-w-xl mx-auto mt-4">
@@ -793,15 +792,15 @@ export function WeddingContactsView({
                 </div>
               </div>
             ) : (
-              <div className="salon-tahoe-grid-card rounded-2xl overflow-hidden">
-                <table className="w-full text-xs">
+              <div className="@container salon-tahoe-table-shell overflow-x-auto scrollbar-none">
+                <table data-tahoe-grid-table="true" className="w-full text-xs border-collapse">
                   <thead>
                     <tr className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
                       <th className="w-10 py-2.5 px-3 text-center">Sel</th>
-                      <th className="py-2.5 px-3 text-left">Contact Name</th>
-                      <th className="py-2.5 px-3 text-center">Mobile (E.164)</th>
-                      <th className="py-2.5 px-3 text-center hidden md:table-cell">Side / Origin</th>
-                      <th className="py-2.5 px-3 text-center hidden lg:table-cell">Tag / Source</th>
+                      <th className="py-2.5 px-3 text-center">Contact Name</th>
+                      <th className="py-2.5 px-3 text-center hidden @[480px]:table-cell">Mobile (E.164)</th>
+                      <th className="py-2.5 px-3 text-center hidden @[660px]:table-cell">Side / Origin</th>
+                      <th className="py-2.5 px-3 text-center hidden @[840px]:table-cell">Tag / Source</th>
                       <th className="py-2.5 px-3 text-center">Wedding Status</th>
                       <th className="w-16 py-2.5 px-3 text-center">Action</th>
                     </tr>
@@ -837,16 +836,27 @@ export function WeddingContactsView({
                               {c.fullName}
                             </div>
                             {c.email && (
-                              <div className="text-[11px] text-slate-500 dark:text-zinc-400">{c.email}</div>
+                              <div className="text-[11px] text-slate-500 dark:text-zinc-400 break-all">{c.email}</div>
+                            )}
+                            <div className="@[480px]:hidden text-[11px] font-mono tabular-nums text-slate-600 dark:text-zinc-300 mt-0.5">
+                              Mobile: {c.phoneE164}
+                            </div>
+                            <div className="@[660px]:hidden text-[11px] text-slate-500 dark:text-zinc-400 capitalize mt-0.5">
+                              Side: {c.defaultSide || 'bride'} · {c.defaultOrigin || 'outstation'}
+                            </div>
+                            {c.familyTag && (
+                              <div className="@[840px]:hidden text-[10.5px] text-slate-500 dark:text-zinc-400 mt-0.5">
+                                Tag: {c.familyTag}
+                              </div>
                             )}
                           </td>
-                          <td className="py-2.5 px-3 text-center align-middle font-mono tabular-nums text-slate-700 dark:text-zinc-200">
+                          <td className="py-2.5 px-3 text-center align-middle hidden @[480px]:table-cell font-mono tabular-nums text-slate-700 dark:text-zinc-200">
                             {c.phoneE164}
                           </td>
-                          <td className="py-2.5 px-3 text-center align-middle hidden md:table-cell capitalize text-slate-700 dark:text-zinc-300">
+                          <td className="py-2.5 px-3 text-center align-middle hidden @[660px]:table-cell capitalize text-slate-700 dark:text-zinc-300">
                             {c.defaultSide || 'bride'} · {c.defaultOrigin || 'outstation'}
                           </td>
-                          <td className="py-2.5 px-3 text-center align-middle hidden lg:table-cell">
+                          <td className="py-2.5 px-3 text-center align-middle hidden @[840px]:table-cell">
                             <div className="text-slate-700 dark:text-zinc-300">{c.familyTag || '—'}</div>
                             {c.sourceFile && (
                               <div className="text-[10.5px] text-slate-400 dark:text-zinc-500 truncate max-w-[160px] mx-auto">

@@ -1017,9 +1017,9 @@ export function WeddingRoomsView({
           </div>
         </SalonAdaptiveFilterDrawer>
 
-        <div className="flex-1 min-w-0 min-h-0 flex flex-col gap-3 lg:overflow-hidden">
-          <SalonToolbarBar workspaceId="wedding-os-workspace">
-            <div className="flex items-center gap-2 min-w-0">
+        <div className="@container flex-1 min-w-0 min-h-0 flex flex-col gap-3 lg:overflow-hidden">
+          <SalonToolbarBar workspaceId="wedding-os-workspace" compactThreshold={920}>
+            <div className="flex items-center gap-2 min-w-0 shrink-0">
               {!filterController.isInlineDocked && (
                 <SalonFiltersToggleButton
                   isOpen={filterController.mode !== 'docked' && filterController.isOverlayOpen}
@@ -1030,7 +1030,6 @@ export function WeddingRoomsView({
               <SalonSegmentedControl
                 layoutId="wedding-rooms-status-pills"
                 ariaLabel="Filter rooms"
-                compact={filterController.isToolbarCompact}
                 equalWidth={false}
                 value={statusFilter}
                 onChange={(v) => setStatusFilter(v as RoomStatusFilter)}
@@ -1204,7 +1203,7 @@ export function WeddingRoomsView({
               </div>
             </div>
           ) : viewMode === 'table' ? (
-            <div ref={listContainerRef} className="flex-1 min-h-0 overflow-x-auto lg:overflow-auto salon-tahoe-table-shell scrollbar-none">
+            <div ref={listContainerRef} className="@container flex-1 min-h-0 overflow-x-auto lg:overflow-auto salon-tahoe-table-shell scrollbar-none">
               <table data-tahoe-grid-table="true" className="w-full border-collapse text-xs">
                 <thead className="sticky top-0 z-10">
                   <tr>
@@ -1332,7 +1331,7 @@ export function WeddingRoomsView({
               </table>
             </div>
           ) : (
-            <div ref={listContainerRef} className="flex-1 min-h-0 lg:overflow-y-auto scrollbar-none pb-4 lg:pb-2">
+            <div ref={listContainerRef} className="@container flex-1 min-h-0 lg:overflow-y-auto scrollbar-none pb-24 lg:pb-2">
               {pagedRooms.length === 0 ? (
                 <div className="salon-tahoe-grid-card rounded-2xl p-8 max-w-md mx-auto my-8 text-center space-y-3">
                   <div className="w-10 h-10 rounded-2xl bg-slate-100 dark:bg-white/[0.08] text-slate-500 dark:text-zinc-300 inline-flex items-center justify-center mx-auto">

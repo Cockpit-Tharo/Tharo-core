@@ -711,7 +711,7 @@ export function PlannerHouseholdsTab({
   ];
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+    <div className="flex-1 min-h-0 flex flex-col lg:overflow-hidden">
       <SalonKpiStrip visible={showKpiWidgets} columns={4}>
         <SalonKpiCard
           label="Total Households"
@@ -1025,9 +1025,9 @@ export function PlannerHouseholdsTab({
         </SalonAdaptiveFilterDrawer>
 
         {/* Center Operational Workspace Column */}
-        <div className="flex-1 min-w-0 min-h-0 flex flex-col gap-3 overflow-hidden">
-          <SalonToolbarBar workspaceId="wedding-os-workspace">
-            <div className="flex items-center gap-2 min-w-0">
+        <div className="@container flex-1 min-w-0 min-h-0 flex flex-col gap-3 lg:overflow-hidden">
+          <SalonToolbarBar workspaceId="wedding-os-workspace" compactThreshold={940}>
+            <div className="flex items-center gap-2 min-w-0 shrink-0">
               {!filterController.isInlineDocked && (
                 <SalonFiltersToggleButton
                   isOpen={filterController.mode !== 'docked' && filterController.isOverlayOpen}
@@ -1038,7 +1038,6 @@ export function PlannerHouseholdsTab({
               <SalonSegmentedControl
                 layoutId="wedding-households-rsvp"
                 ariaLabel="Filter households by RSVP"
-                compact={filterController.isToolbarCompact}
                 equalWidth={false}
                 value={rsvpFilter}
                 onChange={setRsvpFilter}
@@ -1132,7 +1131,7 @@ export function PlannerHouseholdsTab({
           )}
 
           {viewMode === 'table' ? (
-            <div ref={listContainerRef} className="flex-1 min-h-0 salon-tahoe-table-shell overflow-auto scrollbar-none">
+            <div ref={listContainerRef} className="@container flex-1 min-h-0 salon-tahoe-table-shell overflow-x-auto lg:overflow-auto scrollbar-none">
               <table data-tahoe-grid-table="true" className="w-full text-xs border-collapse">
                 <thead className="sticky top-0 z-10">
                   <tr>
@@ -1254,7 +1253,7 @@ export function PlannerHouseholdsTab({
               </table>
             </div>
           ) : (
-            <div ref={listContainerRef} className="flex-1 min-h-0 overflow-y-auto scrollbar-none">
+            <div ref={listContainerRef} className="@container flex-1 min-h-0 lg:overflow-y-auto scrollbar-none pb-24 lg:pb-2">
               <div className="grid grid-cols-1 @[560px]:grid-cols-2 @[900px]:grid-cols-3 gap-3 pb-2">
                 {pagedHouseholds.map((hh) => {
                   const isSelected = activeDrawer === 'inspector' && String(hh._id) === selectedId;

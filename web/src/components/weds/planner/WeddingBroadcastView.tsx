@@ -579,7 +579,7 @@ export function WeddingBroadcastView({
   }, [messageTemplate, households, wedding?.subdomainSlug]);
 
   const workspaceBody = (
-    <div className="flex-1 min-h-0 flex flex-col overflow-hidden gap-3">
+    <div className="flex-1 min-h-0 flex flex-col lg:overflow-hidden gap-3">
       {viewMode === 'pipeline' ? (
         <>
           <SalonKpiStrip visible={showKpiWidgets} columns={4}>
@@ -701,9 +701,9 @@ export function WeddingBroadcastView({
               </div>
             </SalonAdaptiveFilterDrawer>
 
-            <div className="flex-1 min-w-0 min-h-0 flex flex-col gap-3 overflow-hidden">
-              <SalonToolbarBar workspaceId="wedding-os-workspace">
-                <div className="flex items-center gap-2 min-w-0">
+            <div className="@container flex-1 min-w-0 min-h-0 flex flex-col gap-3 lg:overflow-hidden">
+              <SalonToolbarBar workspaceId="wedding-os-workspace" compactThreshold={860}>
+                <div className="flex items-center gap-2 min-w-0 shrink-0">
                   {!filterController.isInlineDocked && (
                     <SalonFiltersToggleButton
                       isOpen={filterController.mode !== 'docked' && filterController.isOverlayOpen}
@@ -714,7 +714,6 @@ export function WeddingBroadcastView({
                   <SalonSegmentedControl
                     layoutId="wedding-broadcast-pipeline-tabs"
                     ariaLabel="Filter broadcast pipeline"
-                    compact={filterController.isToolbarCompact}
                     equalWidth={false}
                     value={pipelineTab}
                     onChange={(v) => setPipelineTab(v as any)}
@@ -772,7 +771,7 @@ export function WeddingBroadcastView({
               </SalonToolbarBar>
 
               {pipelineLayout === 'table' ? (
-                <div className="flex-1 min-h-0 salon-tahoe-table-shell overflow-auto scrollbar-none">
+                <div className="@container flex-1 min-h-0 salon-tahoe-table-shell overflow-x-auto lg:overflow-auto scrollbar-none">
                   <table data-tahoe-grid-table="true" className="w-full text-xs border-collapse">
                     <thead className="sticky top-0 z-10">
                       <tr>
@@ -1552,7 +1551,7 @@ export function WeddingBroadcastView({
 
   if (embedded) {
     return (
-      <div className="flex-1 min-h-0 flex flex-col overflow-hidden gap-3">
+      <div className="flex-1 min-h-0 flex flex-col lg:overflow-hidden gap-3">
         <div className="flex items-center justify-between gap-2 shrink-0">
           <SalonSegmentedControl
             layoutId="wedding-broadcast-embedded-mode"

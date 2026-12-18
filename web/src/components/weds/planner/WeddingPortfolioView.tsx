@@ -1204,10 +1204,10 @@ export function WeddingPortfolioView({
         />
       </SalonKpiStrip>
 
-      <div className="flex-1 min-h-0 flex items-stretch overflow-hidden">
-        <div className="flex-1 min-w-0 min-h-0 flex flex-col gap-3 overflow-hidden">
-          <SalonToolbarBar workspaceId="wedding-os-workspace">
-            <div className="flex items-center gap-2 min-w-0">
+      <div className="flex-1 min-h-0 flex items-stretch lg:overflow-hidden">
+        <div className="@container flex-1 min-w-0 min-h-0 flex flex-col gap-3 lg:overflow-hidden">
+          <SalonToolbarBar workspaceId="wedding-os-workspace" compactThreshold={920}>
+            <div className="flex items-center gap-2 min-w-0 shrink-0">
               <SalonSegmentedControl
                 layoutId="wedding-portfolio-filter"
                 ariaLabel="Filter real weddings by lifecycle"
@@ -1323,7 +1323,7 @@ export function WeddingPortfolioView({
           )}
 
           {viewMode === 'table' ? (
-            <div ref={listContainerRef} className="flex-1 min-h-0 salon-tahoe-table-shell overflow-auto scrollbar-none">
+            <div ref={listContainerRef} className="@container flex-1 min-h-0 salon-tahoe-table-shell overflow-x-auto lg:overflow-auto scrollbar-none">
               <table data-tahoe-grid-table="true" className="w-full text-xs border-collapse">
                 <thead className="sticky top-0 z-10">
                   <tr>
@@ -1443,7 +1443,7 @@ export function WeddingPortfolioView({
               </table>
             </div>
           ) : (
-            <div ref={listContainerRef} className="flex-1 min-h-0 overflow-y-auto scrollbar-none pb-2">
+            <div ref={listContainerRef} className="@container flex-1 min-h-0 lg:overflow-y-auto scrollbar-none pb-24 lg:pb-2">
               <div className="grid grid-cols-1 @[580px]:grid-cols-2 @[980px]:grid-cols-3 gap-3">
                 {pagedWeddings.map((w) => {
                   const isSelected = String(w._id) === activeWeddingId;

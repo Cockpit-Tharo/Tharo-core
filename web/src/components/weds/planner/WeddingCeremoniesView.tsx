@@ -753,7 +753,7 @@ export function WeddingCeremoniesView({
   ];
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+    <div className="flex-1 min-h-0 flex flex-col lg:overflow-hidden">
       <SalonKpiStrip visible={showKpiWidgets} columns={4}>
         <SalonKpiCard
           label="Total Ceremonies"
@@ -818,7 +818,7 @@ export function WeddingCeremoniesView({
         />
       </SalonKpiStrip>
 
-      <div className="flex-1 min-h-0 flex items-stretch overflow-hidden">
+      <div className="flex-1 min-h-0 flex items-stretch lg:overflow-hidden">
         <SalonAdaptiveFilterDrawer
           mode={filterController.mode}
           isDockedOpen={filterController.isDockedOpen}
@@ -865,6 +865,40 @@ export function WeddingCeremoniesView({
             </div>
 
             <SalonFilterDisclosureSection
+              title="Privacy & Access"
+              isOpen={privacyOpen}
+              onToggle={() => setPrivacyOpen((v) => !v)}
+              summary={
+                privacyFilter === 'all'
+                  ? 'All Events'
+                  : privacyFilter === 'public'
+                  ? 'All Guests'
+                  : 'Selected Families'
+              }
+            >
+              {(
+                [
+                  { value: 'all', label: 'All Events' },
+                  { value: 'public', label: 'All Guests' },
+                  { value: 'private', label: 'Selected Families' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => setPrivacyFilter(opt.value)}
+                  className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
+                    privacyFilter === opt.value
+                      ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
+                      : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
+                  }`}
+                >
+                  <span>{opt.label}</span>
+                </button>
+              ))}
+            </SalonFilterDisclosureSection>
+
+            <SalonFilterDisclosureSection
               title="Sort By"
               isOpen={sortOpen}
               onToggle={() => setSortOpen((v) => !v)}
@@ -892,9 +926,9 @@ export function WeddingCeremoniesView({
           </div>
         </SalonAdaptiveFilterDrawer>
 
-        <div className="flex-1 min-w-0 min-h-0 flex flex-col gap-3 overflow-hidden">
-          <SalonToolbarBar workspaceId="wedding-os-workspace">
-            <div className="flex items-center gap-2 min-w-0">
+        <div className="@container flex-1 min-w-0 min-h-0 flex flex-col gap-3 lg:overflow-hidden">
+          <SalonToolbarBar workspaceId="wedding-os-workspace" compactThreshold={860}>
+            <div className="flex items-center gap-2 min-w-0 shrink-0">
               {!filterController.isInlineDocked && (
                 <SalonFiltersToggleButton
                   isOpen={filterController.mode !== 'docked' && filterController.isOverlayOpen}
@@ -905,7 +939,6 @@ export function WeddingCeremoniesView({
               <SalonSegmentedControl
                 layoutId="wedding-ceremonies-privacy"
                 ariaLabel="Filter ceremonies by privacy"
-                compact={filterController.isToolbarCompact}
                 equalWidth={false}
                 value={privacyFilter}
                 onChange={(v) => setPrivacyFilter(v as 'all' | 'public' | 'private')}
@@ -963,7 +996,7 @@ export function WeddingCeremoniesView({
           )}
 
           {viewMode === 'table' ? (
-            <div ref={listContainerRef} className="flex-1 min-h-0 overflow-auto salon-tahoe-table-shell scrollbar-none">
+            <div ref={listContainerRef} className="@container flex-1 min-h-0 overflow-x-auto lg:overflow-auto salon-tahoe-table-shell scrollbar-none">
               <table data-tahoe-grid-table="true" className="w-full border-collapse text-xs">
                 <thead className="sticky top-0 z-10">
                   <tr>
@@ -1025,7 +1058,7 @@ export function WeddingCeremoniesView({
                           <p className="font-medium text-slate-800 dark:text-zinc-200 whitespace-normal break-words">
                             {c.usingBackupVenue && c.backupVenueName ? c.backupVenueName : c.venueName}
                           </p>
-                          <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                          <p className="text-[11px] text-slate-500 dark:text-zinc-400 max-h-10 overflow-y-auto scrollbar-none">
                             {c.venueMode === 'external_map'
                               ? 'External Venue · Maps Pin'
                               : c.wayfindingNote || 'In-Property Hall / Lawn'}
@@ -1110,7 +1143,7 @@ export function WeddingCeremoniesView({
               </table>
             </div>
           ) : (
-            <div ref={listContainerRef} className="flex-1 min-h-0 overflow-y-auto scrollbar-none">
+            <div ref={listContainerRef} className="@container flex-1 min-h-0 lg:overflow-y-auto scrollbar-none pb-24 lg:pb-2">
               <div className="grid grid-cols-1 @[560px]:grid-cols-2 @[900px]:grid-cols-3 gap-3 pb-2">
                 {pagedCeremonies.map((c) => {
                   const headcount = (catering?.perCeremony || []).find(

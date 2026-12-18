@@ -689,9 +689,9 @@ export function WeddingTemplatesView({
           </div>
         </SalonAdaptiveFilterDrawer>
 
-        <div className="flex-1 min-w-0 min-h-0 flex flex-col gap-3 overflow-hidden">
-          <SalonToolbarBar workspaceId="wedding-os-workspace">
-            <div className="flex items-center gap-2 min-w-0">
+        <div className="@container flex-1 min-w-0 min-h-0 flex flex-col gap-3 lg:overflow-hidden">
+          <SalonToolbarBar workspaceId="wedding-os-workspace" compactThreshold={880}>
+            <div className="flex items-center gap-2 min-w-0 shrink-0">
               {!filterController.isInlineDocked && (
                 <SalonFiltersToggleButton
                   isOpen={filterController.mode !== 'docked' && filterController.isOverlayOpen}
@@ -702,7 +702,6 @@ export function WeddingTemplatesView({
               <SalonSegmentedControl
                 layoutId="wedding-templates-cat"
                 ariaLabel="Filter templates"
-                compact={filterController.isToolbarCompact}
                 equalWidth={false}
                 value={category}
                 onChange={(v) => {
@@ -764,7 +763,7 @@ export function WeddingTemplatesView({
           </SalonToolbarBar>
 
           {viewMode === 'table' ? (
-            <div className="flex-1 min-h-0 salon-tahoe-table-shell overflow-auto scrollbar-none">
+            <div className="@container flex-1 min-h-0 salon-tahoe-table-shell overflow-x-auto lg:overflow-auto scrollbar-none">
               <table data-tahoe-grid-table="true" className="w-full text-xs border-collapse">
                 <thead className="sticky top-0 z-10">
                   <tr>
@@ -2003,9 +2002,9 @@ export function WeddingConnectorsView({
         id="wedding-os-workspace"
         className="@container flex-1 min-h-0 flex items-stretch overflow-hidden px-3 sm:px-5 pt-2.5 sm:pt-3 pb-28 lg:pb-4"
       >
-        <div className="flex-1 min-w-0 flex flex-col min-h-0 overflow-hidden gap-3">
-          <SalonToolbarBar workspaceId="wedding-os-workspace" className="shrink-0">
-            <div className="flex items-center gap-2 min-w-0">
+        <div className="@container flex-1 min-w-0 flex flex-col min-h-0 lg:overflow-hidden gap-3">
+          <SalonToolbarBar workspaceId="wedding-os-workspace" compactThreshold={880} className="shrink-0">
+            <div className="flex items-center gap-2 min-w-0 shrink-0">
               <SalonSegmentedControl
                 layoutId="wedding-connectors-cat"
                 ariaLabel="Filter wedding connectors"
@@ -3285,7 +3284,7 @@ export function WeddingAutomationsView({
           </div>
         </SalonAdaptiveFilterDrawer>
 
-        <div className="flex-1 min-w-0 flex flex-col min-h-0 gap-3 overflow-hidden">
+        <div className="@container flex-1 min-w-0 flex flex-col min-h-0 gap-3 lg:overflow-hidden">
           <SalonKpiStrip visible columns={4}>
             <SalonKpiCard label="Active Rules" value={rules.filter((r) => r.enabled).length} subtext="Wedding triggers" tone="teal" />
             <SalonKpiCard
@@ -3307,8 +3306,8 @@ export function WeddingAutomationsView({
             <SalonKpiCard label="Retention Vault" value={`${idRetDays}d / ${galleryRetDays}d`} subtext="ID purge & photo archive" tone="blue" />
           </SalonKpiStrip>
 
-          <SalonToolbarBar workspaceId="wedding-os-workspace">
-            <div className="flex items-center gap-2 min-w-0">
+          <SalonToolbarBar workspaceId="wedding-os-workspace" compactThreshold={780}>
+            <div className="flex items-center gap-2 min-w-0 shrink-0">
               {!filterController.isInlineDocked && (
                 <SalonFiltersToggleButton
                   isOpen={filterController.mode !== 'docked' && filterController.isOverlayOpen}

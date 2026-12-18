@@ -196,6 +196,7 @@ export async function getPickupQueuesForWedding(input: {
     primaryPhoneE164: string;
     side: string;
     guestOrigin: string;
+    memberCount: number;
     memberId: string;
     memberName: string;
     travelLegId: string;
@@ -238,6 +239,7 @@ export async function getPickupQueuesForWedding(input: {
               primaryPhoneE164: hh.primaryPhoneE164,
               side: hh.side,
               guestOrigin: hh.guestOrigin || 'outstation',
+              memberCount: (hh.members || []).length || 1,
               memberId: String(m._id),
               memberName: m.fullName,
               travelLegId: String(leg._id),

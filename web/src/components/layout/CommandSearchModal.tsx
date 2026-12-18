@@ -535,13 +535,16 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
     {
       id: 'wed-triage',
       category: 'Navigation & Tools',
-      title: 'Zero-Audio Reply Triage',
+      title: 'WhatsApp Guest Replies & Inbox',
       badge: 'WhatsApp Inbox',
-      subtitle: 'Audio metadata, text replies, unlinked spouse numbers & 1-click RSVP',
+      subtitle: 'Voice notes, text replies, unlinked spouse numbers & 1-click RSVP',
       icon: <MessageSquare className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />,
       iconContainerClass: 'bg-emerald-500/10',
-      tags: ['triage', 'audio', 'reply', 'whatsapp'],
-      action: () => navigateToView('wedding_os', 'triage')
+      tags: ['triage', 'audio', 'reply', 'whatsapp', 'chats', 'inbox'],
+      action: () => {
+        onTabChange('chats');
+        onClose();
+      }
     },
     {
       id: 'wed-ceremonies',

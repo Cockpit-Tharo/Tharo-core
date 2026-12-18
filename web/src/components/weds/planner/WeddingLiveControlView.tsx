@@ -235,12 +235,12 @@ export function WeddingLiveControlView({
       </SalonKpiStrip>
 
       {/* Calm Tahoe Live Control Toolbar */}
-      <SalonToolbarBar workspaceId="wedding-os-workspace">
-        <div className="flex flex-wrap items-center gap-2 min-w-0">
+      <SalonToolbarBar workspaceId="wedding-os-workspace" compactThreshold={880}>
+        <div className="flex items-center gap-2 min-w-0 shrink-0">
           <SalonSelect
             value={selectedCeremonyId}
             onChange={(e) => setSelectedCeremonyId(e.target.value)}
-            className="h-8 min-w-[200px] rounded-xl bg-white/90 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 px-2.5 text-xs font-semibold"
+            className="h-8 min-w-[160px] max-w-[240px] rounded-xl bg-white/90 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 px-2.5 text-xs font-semibold"
           >
             {ceremonies.map((c) => (
               <option key={String(c._id)} value={String(c._id)}>

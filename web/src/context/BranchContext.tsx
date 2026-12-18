@@ -254,6 +254,19 @@ function getStoredBranchesForVertical(verticalId: IndustryVerticalId): DentalBra
             localStorage.setItem(`tharo_branches_${verticalId}`, JSON.stringify(defaults));
             return defaults;
           }
+          // Guard wedding_os against stale Salon/Dental branch cache pollution
+          if (
+            verticalId === 'wedding_os' &&
+            parsed.some(
+              (b: any) =>
+                ['main', 'branch_hansnagar', 'branch_charai', 'branch_naupada', 'salon_main', 'salon_calicut'].includes(
+                  String(b?.id || b?.branchId || '')
+                ) || /salon|clinic|dental/i.test(String(b?.name || ''))
+            )
+          ) {
+            localStorage.setItem(`tharo_branches_${verticalId}`, JSON.stringify(defaults));
+            return defaults;
+          }
           if (
             verticalId === 'broker_os' &&
             parsed.some((b: { name?: string }) =>
@@ -958,8 +971,33 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
       });
       return;
     }
-    // Ensure cross-vertical branch lists never leak across OS boundaries (e.g. dental branches staying loaded under wedding_os)
-    if (activeVertical !== 'dental') {
+    // Ensure cross-vertical branch lists never leak across OS boundaries (e.g. dental or salon branches staying loaded under wedding_os)
+    if (activeVertical === 'wedding_os') {
+      const wedCleanBranches = getStoredBranchesForVertical('wedding_os');
+      const wedCleanStaff = getStoredStaffForVertical('wedding_os');
+      const wedCleanRoles = getStoredRolesForVertical('wedding_os');
+      const expectedWedIds = new Set(wedCleanBranches.map((b) => String(b.id || b.branchId || '')));
+      const hasForeignBranch =
+        branches.length === 0 ||
+        branches.some(
+          (b) =>
+            !expectedWedIds.has(String(b?.id || b?.branchId || '')) ||
+            /salon|clinic|dental/i.test(String(b?.name || ''))
+        );
+      if (hasForeignBranch) {
+        setBranches(wedCleanBranches);
+        setStaff(wedCleanStaff);
+        setRoles(wedCleanRoles);
+        const primary = wedCleanBranches.find((b) => b.isPrimary) || wedCleanBranches[0];
+        if (primary) {
+          const nextId = primary.id || primary.branchId || '';
+          setSelectedBranchId(nextId);
+          try {
+            localStorage.setItem('tharo_active_branch_id', nextId);
+          } catch {}
+        }
+      }
+    } else if (activeVertical !== 'dental') {
       const hasDentalBranch = branches.some(
         (b) =>
           ['branch_calicut', 'branch_kochi', 'branch_bangalore'].includes(

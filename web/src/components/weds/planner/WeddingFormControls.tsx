@@ -17,7 +17,7 @@ export const WEDDING_SLATE_TEXTAREA_CLASS =
 export function WeddingReadOnlyGuard({
   isReadOnly,
   children,
-  className = 'flex-1 min-h-0 flex flex-col overflow-hidden',
+  className = 'flex-1 min-h-0 flex flex-col lg:overflow-hidden',
 }: {
   isReadOnly: boolean;
   children: React.ReactNode;

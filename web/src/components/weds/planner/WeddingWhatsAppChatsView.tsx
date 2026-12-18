@@ -225,8 +225,8 @@ export function WeddingWhatsAppChatsView({
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [mobileOpenKey, setMobileOpenKey] = useState<string | null>(null);
 
-  // Salon ChatsView parity states
-  const [isDossierOpen, setIsDossierOpen] = useState(true);
+  // Salon ChatsView parity states (Dossier closed by default so middle chat canvas always stays wide)
+  const [isDossierOpen, setIsDossierOpen] = useState(false);
   const [isConvoSearchOpen, setIsConvoSearchOpen] = useState(false);
   const [convoSearch, setConvoSearch] = useState('');
   const [draftReply, setDraftReply] = useState('');
@@ -1260,7 +1260,7 @@ export function WeddingWhatsAppChatsView({
 
       {/* ── COLUMN 1: LIQUID GLASS QUEUE & HOUSEHOLD SIDEBAR ── */}
       <div
-        className={`relative z-10 w-full md:w-[296px] xl:w-[348px] flex flex-col h-full shrink-0 ${
+        className={`relative z-10 w-full md:w-[272px] lg:w-[292px] xl:w-[308px] 2xl:w-[332px] flex flex-col h-full shrink-0 overflow-hidden ${
           isDarkMode ? styles.sidebarGlassDark : styles.sidebarGlassLight
         } ${mobileOpenKey !== null ? 'hidden md:flex' : 'flex'}`}
       >
@@ -1378,8 +1378,15 @@ export function WeddingWhatsAppChatsView({
             ]}
           />
 
-          <div className="flex items-center gap-1 overflow-x-auto scrollbar-none pb-0.5">
-            {['ALL', 'Bride Desk', 'Groom Desk', 'Hospitality', 'Logistics', 'UNASSIGNED'].map((dk) => (
+          <div className="flex flex-wrap items-center gap-1 pb-0.5">
+            {([
+              ['ALL', 'All Desks'],
+              ['Bride Desk', 'Bride'],
+              ['Groom Desk', 'Groom'],
+              ['Hospitality', 'Rooms'],
+              ['Logistics', 'Pickups'],
+              ['UNASSIGNED', 'Unassigned'],
+            ] as const).map(([dk, label]) => (
               <button
                 key={dk}
                 type="button"
@@ -1390,7 +1397,7 @@ export function WeddingWhatsAppChatsView({
                     : 'bg-white/75 dark:bg-white/[0.06] text-slate-600 dark:text-zinc-300 hover:bg-white dark:hover:bg-white/[0.12]'
                 }`}
               >
-                {dk === 'ALL' ? 'All Desks' : dk === 'UNASSIGNED' ? 'Unassigned' : dk}
+                {label}
               </button>
             ))}
           </div>
@@ -1582,9 +1589,9 @@ export function WeddingWhatsAppChatsView({
       >
         {activeThread ? (
           <>
-            {/* Frosted Liquid Glass Chat Header (Salon OS Parity) */}
-            <header className="relative z-20 px-3 sm:px-5 py-2.5 bg-white/85 dark:bg-[#16161b]/90 backdrop-blur-xl border-b border-slate-200/75 dark:border-white/[0.08] flex items-center justify-between gap-2 shrink-0">
-              <div className="flex items-center gap-2 min-w-0">
+            {/* Frosted Liquid Glass Chat Header (Container-Query Aware & Overflow-Safe) */}
+            <header className="relative z-20 px-3 sm:px-4 py-2.5 bg-white/85 dark:bg-[#16161b]/90 backdrop-blur-xl border-b border-slate-200/75 dark:border-white/[0.08] flex items-center justify-between gap-2 shrink-0 min-w-0 overflow-hidden">
+              <div className="flex items-center gap-2 flex-1 min-w-0 overflow-hidden">
                 <button
                   type="button"
                   onClick={() => setMobileOpenKey(null)}
@@ -1596,18 +1603,24 @@ export function WeddingWhatsAppChatsView({
                 <button
                   type="button"
                   onClick={() => setIsDossierOpen((v) => !v)}
-                  className="flex items-center gap-2.5 min-w-0 text-left cursor-pointer hover:opacity-90 transition"
+                  className="flex items-center gap-2.5 flex-1 min-w-0 text-left cursor-pointer hover:opacity-90 transition overflow-hidden"
                 >
                   <div className="w-9 h-9 rounded-full bg-teal-700/15 dark:bg-teal-400/20 text-teal-800 dark:text-teal-200 flex items-center justify-center text-xs font-bold shrink-0">
                     {activeThread.initials || 'FM'}
                   </div>
-                  <div className="min-w-0">
-                    <h2 className="text-sm font-semibold text-slate-900 dark:text-white leading-snug whitespace-normal break-words">
+                  <div className="min-w-0 flex-1 overflow-hidden">
+                    <h2
+                      title={activeThread.title}
+                      className="text-sm font-semibold text-slate-900 dark:text-white leading-snug truncate"
+                    >
                       {activeThread.title}
                     </h2>
-                    <p className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums whitespace-normal break-words">
+                    <p
+                      title={`${activeThread.phone} · ${(activeThread.members || []).length} members${activeThread.inviteCode ? ` · Code ${activeThread.inviteCode}` : ''} · ${activeWindow24h.label}`}
+                      className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums truncate"
+                    >
                       {activeThread.phone} · {(activeThread.members || []).length} members
-                      {activeThread.inviteCode ? ` · Code ${activeThread.inviteCode}` : ''}
+                      {activeThread.inviteCode ? ` · ${activeThread.inviteCode}` : ''}
                       {' · '}
                       <span
                         className={
@@ -1624,7 +1637,7 @@ export function WeddingWhatsAppChatsView({
               </div>
 
               <div className="flex items-center gap-1.5 shrink-0">
-                <div className="hidden lg:block w-32">
+                <div className="hidden @[640px]:block w-32">
                   <SalonSelect
                     aria-label="Assign coordinator desk"
                     value={activeMeta.deskTag || ''}
@@ -1644,7 +1657,7 @@ export function WeddingWhatsAppChatsView({
                   onClick={handleExportThread}
                   data-tahoe-tooltip="Export Conversation Thread"
                   aria-label="Export conversation thread"
-                  className="w-8 h-8 rounded-xl salon-tahoe-control-pill inline-flex items-center justify-center text-slate-700 dark:text-zinc-200 cursor-pointer transition"
+                  className="hidden @[440px]:inline-flex w-8 h-8 rounded-xl salon-tahoe-control-pill items-center justify-center text-slate-700 dark:text-zinc-200 cursor-pointer transition"
                 >
                   <Download className="w-3.5 h-3.5" />
                 </button>
@@ -1668,7 +1681,7 @@ export function WeddingWhatsAppChatsView({
                     href={`tel:${activeThread.phone}`}
                     data-tahoe-tooltip={`Call ${activeThread.phone}`}
                     aria-label={`Call ${activeThread.title}`}
-                    className="w-8 h-8 rounded-xl salon-tahoe-control-pill inline-flex items-center justify-center text-slate-700 dark:text-zinc-200"
+                    className="hidden @[380px]:inline-flex w-8 h-8 rounded-xl salon-tahoe-control-pill items-center justify-center text-slate-700 dark:text-zinc-200"
                   >
                     <Phone className="w-3.5 h-3.5" />
                   </a>
@@ -1679,28 +1692,15 @@ export function WeddingWhatsAppChatsView({
                   onClick={() => updateActiveMeta({ resolved: !activeMeta.resolved })}
                   data-tahoe-tooltip={activeMeta.resolved ? 'Reopen family chat' : 'Mark chat resolved'}
                   aria-label={activeMeta.resolved ? 'Reopen family chat' : 'Mark chat resolved'}
-                  className={`h-8 px-2.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1 cursor-pointer transition ${
+                  className={`h-8 px-2 @[520px]:px-2.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1 cursor-pointer transition ${
                     activeMeta.resolved
                       ? 'bg-teal-700 text-white'
                       : 'salon-tahoe-control-pill text-slate-700 dark:text-zinc-200'
                   }`}
                 >
-                  <CheckCheck className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">{activeMeta.resolved ? 'Resolved' : 'Resolve'}</span>
+                  <CheckCheck className="w-3.5 h-3.5 shrink-0" />
+                  <span className="hidden @[520px]:inline">{activeMeta.resolved ? 'Resolved' : 'Resolve'}</span>
                 </button>
-
-                {activeThread.whatsappOpenLink && (
-                  <a
-                    href={activeThread.whatsappOpenLink}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="h-8 px-2.5 sm:px-3 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 text-white text-xs font-semibold inline-flex items-center gap-1.5 shrink-0"
-                  >
-                    <ExternalLink className="w-3.5 h-3.5" />
-                    <span className="hidden xl:inline">Open in WhatsApp</span>
-                    <span className="xl:hidden">WA</span>
-                  </a>
-                )}
 
                 <button
                   type="button"
@@ -2402,18 +2402,18 @@ export function WeddingWhatsAppChatsView({
         )}
       </div>
 
-      {/* ── COLUMN 3: FAMILY CRM DOSSIER DRAWER (Matches Salon CustomerDrawer Parity) ── */}
+      {/* ── COLUMN 3: FAMILY CRM DOSSIER DRAWER (Inline at >= 2xl, Overlay below 2xl to prevent middle pane squish) ── */}
       {activeThread && isDossierOpen && (
         <>
           <div
             onClick={() => setIsDossierOpen(false)}
             aria-hidden="true"
-            className="hidden max-xl:block fixed inset-0 z-10 bg-black/[0.08]"
+            className="hidden max-2xl:block absolute inset-0 z-20 bg-black/[0.08]"
           />
           <aside
-            className={`relative z-20 w-[min(324px,90vw)] h-full border-l border-slate-200/75 dark:border-white/[0.08] flex flex-col shrink-0 overflow-hidden ${
+            className={`relative z-30 w-[min(324px,90vw)] h-full border-l border-slate-200/75 dark:border-white/[0.08] flex flex-col shrink-0 overflow-hidden ${
               isDarkMode ? styles.sidebarGlassDark : styles.sidebarGlassLight
-            } max-xl:absolute max-xl:right-0 max-xl:top-0 max-xl:shadow-2xl`}
+            } max-2xl:absolute max-2xl:right-0 max-2xl:top-0 max-2xl:shadow-2xl`}
           >
           <div className="px-4 py-3 border-b border-slate-200/60 dark:border-white/10 flex items-center justify-between gap-2 shrink-0">
             <div className="min-w-0">

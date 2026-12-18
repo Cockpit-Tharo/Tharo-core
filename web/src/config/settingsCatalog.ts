@@ -99,8 +99,10 @@ export function buildSettingsCatalog(
     {
       id: 'operating_hours',
       groupId: 'team_workspace',
-      title: 'Hours, Holidays & Booking Rules',
-      shortSubtitle: `Open timings, slot length, holidays, lead windows, deposits & consent`,
+      title: isWeddingOs ? 'Business Hours & Holidays' : 'Hours, Holidays & Booking Rules',
+      shortSubtitle: isWeddingOs
+        ? `Agency office timings, response hours & holiday schedule`
+        : `Open timings, slot length, holidays, lead windows, deposits & consent`,
       keywords: [
         'hours',
         'working hours',
@@ -122,28 +124,32 @@ export function buildSettingsCatalog(
         'chemical consent'
       ]
     },
-    {
-      id: 'payroll_commissions',
-      groupId: 'team_workspace',
-      title: 'Commissions, Payroll & Statutory',
-      shortSubtitle: `Commission basis, package payout rules, tiered slabs, EPF/ESIC/PT & grace time`,
-      keywords: [
-        'commission',
-        'payroll',
-        'slabs',
-        'tiered slabs',
-        'retail commission',
-        'epf',
-        'esic',
-        'professional tax',
-        'pt',
-        'grace minutes',
-        'package commission',
-        'gross',
-        'net ex gst',
-        'backbar'
-      ]
-    },
+    ...(!isWeddingOs
+      ? [
+          {
+            id: 'payroll_commissions' as SettingsSectionId,
+            groupId: 'team_workspace' as SettingsGroupId,
+            title: 'Commissions, Payroll & Statutory',
+            shortSubtitle: `Commission basis, package payout rules, tiered slabs, EPF/ESIC/PT & grace time`,
+            keywords: [
+              'commission',
+              'payroll',
+              'slabs',
+              'tiered slabs',
+              'retail commission',
+              'epf',
+              'esic',
+              'professional tax',
+              'pt',
+              'grace minutes',
+              'package commission',
+              'gross',
+              'net ex gst',
+              'backbar'
+            ]
+          }
+        ]
+      : []),
     {
       id: 'ai_receptionist',
       groupId: 'ai_messaging',
@@ -213,8 +219,10 @@ export function buildSettingsCatalog(
     {
       id: 'payments_gst',
       groupId: 'billing_security',
-      title: 'POS Rules, Payments & GST',
-      shortSubtitle: 'Cashfree, Razorpay, PhonePe PG, PayU, Stripe, bank vault, GST & tipping',
+      title: isWeddingOs ? 'Payments, UPI & GST' : 'POS Rules, Payments & GST',
+      shortSubtitle: isWeddingOs
+        ? 'UPI VPA, Cashfree, Razorpay keys, business GSTIN & invoice letterhead'
+        : 'Cashfree, Razorpay, PhonePe PG, PayU, Stripe, bank vault, GST & tipping',
       keywords: [
         'payments',
         'upi',
@@ -248,32 +256,36 @@ export function buildSettingsCatalog(
         'pos'
       ]
     },
-    {
-      id: 'loyalty_inventory',
-      groupId: 'billing_security',
-      title: 'Loyalty, Anti-Leak & Inventory',
-      shortSubtitle: 'Points earn/burn, VIP tier perks, phone masking, FEFO/FIFO & backbar',
-      keywords: [
-        'loyalty',
-        'points',
-        'tiers',
-        'silver',
-        'gold',
-        'platinum',
-        'auto discount',
-        'anti leak',
-        'phone masking',
-        'unmask alert',
-        'csv export',
-        'inventory',
-        'fefo',
-        'fifo',
-        'wac',
-        'expiry alert',
-        'backbar',
-        'auto po'
-      ]
-    },
+    ...(!isWeddingOs
+      ? [
+          {
+            id: 'loyalty_inventory' as SettingsSectionId,
+            groupId: 'billing_security' as SettingsGroupId,
+            title: 'Loyalty, Anti-Leak & Inventory',
+            shortSubtitle: 'Points earn/burn, VIP tier perks, phone masking, FEFO/FIFO & backbar',
+            keywords: [
+              'loyalty',
+              'points',
+              'tiers',
+              'silver',
+              'gold',
+              'platinum',
+              'auto discount',
+              'anti leak',
+              'phone masking',
+              'unmask alert',
+              'csv export',
+              'inventory',
+              'fefo',
+              'fifo',
+              'wac',
+              'expiry alert',
+              'backbar',
+              'auto po'
+            ]
+          }
+        ]
+      : []),
     {
       id: 'billing',
       groupId: 'billing_security',
@@ -344,8 +356,9 @@ export function buildSettingsCatalog(
 
 export function buildSettingsSearchItems(
   terminology: VerticalTerminology,
-  verticalConfig?: Pick<VerticalConfig, 'permissionModules'> | null
+  verticalConfig?: (Pick<VerticalConfig, 'permissionModules'> & { id?: string }) | null
 ): SettingsDeepSearchItem[] {
+  const isWeddingOs = verticalConfig?.id === 'wedding_os';
   const modules = buildSettingsCatalog(terminology, verticalConfig);
   const titleOf = (id: SettingsSectionId) => modules.find((m) => m.id === id)?.title || 'Settings';
 
@@ -503,78 +516,82 @@ export function buildSettingsSearchItems(
       subtitle: 'Inspect phone/PII reveal logs & toggle read-only support diagnostics',
       keywords: ['pii', 'unmask', 'audit', 'privacy', 'dpdp', 'support access']
     },
-    {
-      id: 'deep-salon-pos-antitheft',
-      sectionId: 'payments_gst',
-      anchorId: 'salon-pos-antitheft',
-      title: 'POS Guardrails, Discount Caps, Tips & Receipt Logo',
-      sectionTitle: titleOf('payments_gst'),
-      subtitle: 'Default GST slab, tax-inclusive toggle, cashier/manager discount caps & void reason lock',
-      keywords: ['pos', 'anti theft', 'discount cap', 'cashier', 'manager', 'void', 'refund', 'tips', 'pooling', 'round off', 'whatsapp receipt']
-    },
-    {
-      id: 'deep-salon-commission-payroll',
-      sectionId: 'payroll_commissions',
-      anchorId: 'salon-commission-payroll',
-      title: 'Commission Basis, Tiered Slabs & Statutory EPF/ESIC/PT',
-      sectionTitle: titleOf('payroll_commissions'),
-      subtitle: 'Configure Gross vs Net commission basis, package redemption payout, retail % & attendance grace',
-      keywords: ['commission', 'payroll', 'slabs', 'epf', 'esic', 'pt', 'retail rate', 'package commission', 'grace minutes']
-    },
-    {
-      id: 'deep-salon-booking-safety',
-      sectionId: 'operating_hours',
-      anchorId: 'salon-booking-safety',
-      title: 'Online Booking Lead Window, Buffers, Deposits & Consent',
-      sectionTitle: titleOf('operating_hours'),
-      subtitle: 'Min lead minutes, max booking horizon, multi-service cart, high-ticket deposits & chemical consent',
-      keywords: ['booking', 'lead minutes', 'buffer', 'deposit', 'cancellation forfeit', 'chemical consent', 'safety']
-    },
-    {
-      id: 'deep-salon-loyalty-antileak',
-      sectionId: 'loyalty_inventory',
-      anchorId: 'salon-loyalty-antileak',
-      title: 'Loyalty Points, Tier Auto-Discounts & Phone Anti-Leak',
-      sectionTitle: titleOf('loyalty_inventory'),
-      subtitle: 'Earn/burn rules, Silver/Gold/Platinum thresholds, non-admin phone masking & bulk unmask alert',
-      keywords: ['loyalty', 'points', 'tiers', 'silver', 'gold', 'platinum', 'phone masking', 'csv export', 'bulk unmask', 'anti leak']
-    },
-    {
-      id: 'deep-salon-inventory-supply',
-      sectionId: 'loyalty_inventory',
-      anchorId: 'salon-inventory-supply',
-      title: 'Inventory Valuation (FEFO/FIFO/WAC) & Backbar Triggers',
-      sectionTitle: titleOf('loyalty_inventory'),
-      subtitle: 'Expiry lead warnings (30/60/90d), backbar consumption trigger & auto-draft PO on low stock',
-      keywords: ['inventory', 'fefo', 'fifo', 'wac', 'expiry', 'backbar', 'auto po', 'low stock', 'supply']
-    },
-    {
-      id: 'deep-salon-whatsapp-quiet-hours',
-      sectionId: 'integrations',
-      anchorId: 'salon-whatsapp-quiet-hours',
-      title: 'WhatsApp Quiet Hours & Lifecycle Template Map',
-      sectionTitle: titleOf('integrations'),
-      subtitle: 'Pause outbound notifications overnight & map approved Meta template names per event',
-      keywords: ['quiet hours', 'dnd', 'whatsapp', 'template map', 'booking confirm', 'birthday', 'rebooking', 'waitlist', 'payment recovery']
-    },
-    {
-      id: 'deep-salon-pipo-governance',
-      sectionId: 'ai_receptionist',
-      anchorId: 'salon-pipo-governance',
-      title: 'Pipo Tone Preset & High-Risk Action Lock',
-      sectionTitle: titleOf('ai_receptionist'),
-      subtitle: 'Require explicit confirmation for high-risk mutations and select luxury/concise voice preset',
-      keywords: ['pipo', 'confirmation lock', 'high risk', 'tone preset', 'warm luxury', 'concise desk']
-    },
-    {
-      id: 'deep-salon-whitelabel-security',
-      sectionId: 'security',
-      anchorId: 'salon-whitelabel-security',
-      title: 'White-Label Domain, Brand Accent & Cash Register IP Lock',
-      sectionTitle: titleOf('security'),
-      subtitle: 'Custom booking hostname, accent hex color, shared desk idle timeout & register IP allowlist',
-      keywords: ['white label', 'custom domain', 'brand accent', 'idle lock', 'cash register', 'ip allowlist']
-    },
+    ...(!isWeddingOs
+      ? [
+          {
+            id: 'deep-salon-pos-antitheft',
+            sectionId: 'payments_gst' as SettingsSectionId,
+            anchorId: 'salon-pos-antitheft',
+            title: 'POS Guardrails, Discount Caps, Tips & Receipt Logo',
+            sectionTitle: titleOf('payments_gst'),
+            subtitle: 'Default GST slab, tax-inclusive toggle, cashier/manager discount caps & void reason lock',
+            keywords: ['pos', 'anti theft', 'discount cap', 'cashier', 'manager', 'void', 'refund', 'tips', 'pooling', 'round off', 'whatsapp receipt']
+          },
+          {
+            id: 'deep-salon-commission-payroll',
+            sectionId: 'payroll_commissions' as SettingsSectionId,
+            anchorId: 'salon-commission-payroll',
+            title: 'Commission Basis, Tiered Slabs & Statutory EPF/ESIC/PT',
+            sectionTitle: titleOf('payroll_commissions'),
+            subtitle: 'Configure Gross vs Net commission basis, package redemption payout, retail % & attendance grace',
+            keywords: ['commission', 'payroll', 'slabs', 'epf', 'esic', 'pt', 'retail rate', 'package commission', 'grace minutes']
+          },
+          {
+            id: 'deep-salon-booking-safety',
+            sectionId: 'operating_hours' as SettingsSectionId,
+            anchorId: 'salon-booking-safety',
+            title: 'Online Booking Lead Window, Buffers, Deposits & Consent',
+            sectionTitle: titleOf('operating_hours'),
+            subtitle: 'Min lead minutes, max booking horizon, multi-service cart, high-ticket deposits & chemical consent',
+            keywords: ['booking', 'lead minutes', 'buffer', 'deposit', 'cancellation forfeit', 'chemical consent', 'safety']
+          },
+          {
+            id: 'deep-salon-loyalty-antileak',
+            sectionId: 'loyalty_inventory' as SettingsSectionId,
+            anchorId: 'salon-loyalty-antileak',
+            title: 'Loyalty Points, Tier Auto-Discounts & Phone Anti-Leak',
+            sectionTitle: titleOf('loyalty_inventory'),
+            subtitle: 'Earn/burn rules, Silver/Gold/Platinum thresholds, non-admin phone masking & bulk unmask alert',
+            keywords: ['loyalty', 'points', 'tiers', 'silver', 'gold', 'platinum', 'phone masking', 'csv export', 'bulk unmask', 'anti leak']
+          },
+          {
+            id: 'deep-salon-inventory-supply',
+            sectionId: 'loyalty_inventory' as SettingsSectionId,
+            anchorId: 'salon-inventory-supply',
+            title: 'Inventory Valuation (FEFO/FIFO/WAC) & Backbar Triggers',
+            sectionTitle: titleOf('loyalty_inventory'),
+            subtitle: 'Expiry lead warnings (30/60/90d), backbar consumption trigger & auto-draft PO on low stock',
+            keywords: ['inventory', 'fefo', 'fifo', 'wac', 'expiry', 'backbar', 'auto po', 'low stock', 'supply']
+          },
+          {
+            id: 'deep-salon-whatsapp-quiet-hours',
+            sectionId: 'integrations' as SettingsSectionId,
+            anchorId: 'salon-whatsapp-quiet-hours',
+            title: 'WhatsApp Quiet Hours & Lifecycle Template Map',
+            sectionTitle: titleOf('integrations'),
+            subtitle: 'Pause outbound notifications overnight & map approved Meta template names per event',
+            keywords: ['quiet hours', 'dnd', 'whatsapp', 'template map', 'booking confirm', 'birthday', 'rebooking', 'waitlist', 'payment recovery']
+          },
+          {
+            id: 'deep-salon-pipo-governance',
+            sectionId: 'ai_receptionist' as SettingsSectionId,
+            anchorId: 'salon-pipo-governance',
+            title: 'Pipo Tone Preset & High-Risk Action Lock',
+            sectionTitle: titleOf('ai_receptionist'),
+            subtitle: 'Require explicit confirmation for high-risk mutations and select luxury/concise voice preset',
+            keywords: ['pipo', 'confirmation lock', 'high risk', 'tone preset', 'warm luxury', 'concise desk']
+          },
+          {
+            id: 'deep-salon-whitelabel-security',
+            sectionId: 'security' as SettingsSectionId,
+            anchorId: 'salon-whitelabel-security',
+            title: 'White-Label Domain, Brand Accent & Cash Register IP Lock',
+            sectionTitle: titleOf('security'),
+            subtitle: 'Custom booking hostname, accent hex color, shared desk idle timeout & register IP allowlist',
+            keywords: ['white label', 'custom domain', 'brand accent', 'idle lock', 'cash register', 'ip allowlist']
+          }
+        ]
+      : []),
     {
       id: 'deep-payments-bank-vault',
       sectionId: 'payments_gst',

@@ -1029,15 +1029,18 @@ function HomeContent() {
         });
 
         // For real paid/invited workspaces (not tharo-demo multi-OS sandbox), align active OS to workspace vertical
+        // unless the user is explicitly on the Wedding OS host/URL/vertical.
         if (res.tenant.slug !== 'tharo-demo') {
           const workspaceVert = normalizeFrontendVertical(res.tenant.vertical);
-          if (workspaceVert) {
+          const p = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+          const isExplicitWeddingContext =
+            effectiveVertical === 'wedding_os' ||
+            (typeof window !== 'undefined' && isWeddingSubdomainHost(window.location.host)) ||
+            normalizeFrontendVertical(p?.get('vertical')) === 'wedding_os';
+          if (workspaceVert && !isExplicitWeddingContext) {
             setActiveVertical(workspaceVert);
-            if (typeof window !== 'undefined') {
-              const p = new URLSearchParams(window.location.search);
-              if (!p.get('vertical') && !p.get('tab') && !p.get('openSettings')) {
-                setActiveTab(workspaceVert);
-              }
+            if (p && !p.get('vertical') && !p.get('tab') && !p.get('openSettings')) {
+              setActiveTab(workspaceVert);
             }
           }
         }

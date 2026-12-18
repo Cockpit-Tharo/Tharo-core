@@ -75,7 +75,8 @@ interface PickupQueueItem {
   primaryPhoneE164?: string;
   guestOrigin?: string;
   needsPickup?: string;
-  memberCount: number;
+  memberCount?: number;
+  travelLegId?: string;
   carrierCode?: string;
   mode?: string;
   terminalOrStation?: string;
@@ -192,6 +193,7 @@ export function WeddingPickupsView({
   const [crewRoleSectionOpen, setCrewRoleSectionOpen] = useState(true);
   const [showQueuePanel, setShowQueuePanel] = useState(true);
   const [queueBucketTab, setQueueBucketTab] = useState<'ready' | 'pending'>('ready');
+  const [queuePage, setQueuePage] = useState(1);
   const [currentPage, setCurrentPage] = useState(1);
 
   // Live queues from backend (`GET /pickups/queues`)
@@ -422,6 +424,25 @@ export function WeddingPickupsView({
   useEffect(() => {
     setCurrentPage(1);
   }, [activeTab, search, statusFilter, vehicleTypeFilter, driverFilter, crewRoleFilter]);
+
+  useEffect(() => {
+    setQueuePage(1);
+  }, [activeDirection, queueBucketTab, queues.readyToCluster.length, queues.flightDetailsPending.length]);
+
+  const hhMemberCountById = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const h of households) {
+      map.set(String(h._id), Array.isArray(h.members) && h.members.length > 0 ? h.members.length : 1);
+    }
+    return map;
+  }, [households]);
+
+  const activeQueueItems =
+    queueBucketTab === 'ready' ? queues.readyToCluster : queues.flightDetailsPending;
+  const pagedQueue = useMemo(
+    () => paginateSalonItems(activeQueueItems, queuePage, 3),
+    [activeQueueItems, queuePage]
+  );
 
   const activeItems = activeTab === 'crew' ? filteredCrew : filteredBatches;
   const paginated = useMemo(
@@ -1321,7 +1342,7 @@ export function WeddingPickupsView({
   const completedPct = batches.length > 0 ? Math.round((completedCount / batches.length) * 100) : 0;
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+    <div className="flex-1 min-h-0 flex flex-col lg:overflow-hidden">
       <SalonKpiStrip visible={showKpiWidgets} columns={4}>
         <SalonKpiCard
           label="Active Vehicles"
@@ -1357,7 +1378,7 @@ export function WeddingPickupsView({
         />
       </SalonKpiStrip>
 
-      <div className="relative flex-1 min-h-0 flex items-stretch overflow-hidden">
+      <div className="relative flex-1 min-h-0 flex items-stretch lg:overflow-hidden">
         <SalonAdaptiveFilterDrawer
           mode={filterController.mode}
           isDockedOpen={filterController.isDockedOpen}
@@ -1368,9 +1389,9 @@ export function WeddingPickupsView({
           {filterDrawerContent}
         </SalonAdaptiveFilterDrawer>
 
-        <div className="flex-1 min-w-0 min-h-0 flex flex-col gap-3 overflow-hidden">
-          <SalonToolbarBar workspaceId="wedding-os-workspace">
-            <div className="flex items-center gap-2 min-w-0">
+        <div className="@container flex-1 min-w-0 min-h-0 flex flex-col gap-3 lg:overflow-hidden">
+          <SalonToolbarBar workspaceId="wedding-os-workspace" compactThreshold={920}>
+            <div className="flex items-center gap-2 min-w-0 shrink-0">
               {!filterController.isInlineDocked && (
                 <SalonFiltersToggleButton
                   activeCount={activeFilterCount}
@@ -1390,34 +1411,24 @@ export function WeddingPickupsView({
                   { value: 'crew', label: `Ground Crew (${crewPasses.length})` },
                 ]}
               />
-              {activeTab !== 'crew' && !isReadOnly && (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={handleAutoCluster}
-                  className="h-8 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center gap-1.5 cursor-pointer shrink-0 disabled:opacity-50"
-                >
-                  <Wand2 className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-                  <span className="hidden @[860px]:inline">Auto-Cluster</span>
-                </button>
-              )}
               {activeTab !== 'crew' && totalQueueCount > 0 && (
                 <button
                   type="button"
                   onClick={() => setShowQueuePanel((v) => !v)}
-                  className="h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center gap-1.5 cursor-pointer shrink-0 tabular-nums"
+                  className="h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center gap-1.5 cursor-pointer shrink-0 tabular-nums whitespace-nowrap"
                 >
-                  <Plane className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                  <Plane className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
                   <span>Queue ({totalQueueCount})</span>
-                  {showQueuePanel ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                  {showQueuePanel ? <ChevronUp className="w-3.5 h-3.5 shrink-0" /> : <ChevronDown className="w-3.5 h-3.5 shrink-0" />}
                 </button>
               )}
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center gap-1.5 min-w-0 shrink-0">
               <SalonToolbarSearch
                 value={search}
                 onChange={setSearch}
+                compact={filterController.isSearchCompact}
                 placeholder={
                   activeTab === 'crew'
                     ? 'Search crew name, role, phone'
@@ -1434,7 +1445,19 @@ export function WeddingPickupsView({
                 />
               )}
               <SalonToolbarOverflowMenu
+                compact
+                label="Pickup actions"
                 items={[
+                  ...(!isReadOnly && activeTab !== 'crew'
+                    ? [
+                        {
+                          id: 'auto-cluster',
+                          label: 'Auto-Cluster Arrivals',
+                          icon: <Wand2 className="w-3.5 h-3.5" />,
+                          onClick: () => void handleAutoCluster(),
+                        },
+                      ]
+                    : []),
                   {
                     id: 'export-pickup',
                     label: 'Download Pickup Sheet (.xlsx)',
@@ -1517,9 +1540,9 @@ export function WeddingPickupsView({
 
           {/* Two-Bucket Guest Queue Strip (`Ready to Cluster` vs `Flight Details Pending`) */}
           {activeTab !== 'crew' && showQueuePanel && totalQueueCount > 0 && (
-            <section className="shrink-0 salon-tahoe-grid-card rounded-2xl p-3 space-y-2.5">
+            <section className="@container shrink-0 salon-tahoe-grid-card rounded-2xl p-3 space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2 min-w-0">
                   <SalonSegmentedControl
                     layoutId="wedding-pickup-queue-buckets"
                     ariaLabel="Pickup guest queue bucket"
@@ -1532,138 +1555,157 @@ export function WeddingPickupsView({
                     ]}
                   />
                   {queuesLoading && (
-                    <span className="text-[11px] text-slate-400 dark:text-zinc-500">Syncing...</span>
+                    <span className="text-[11px] text-slate-400 dark:text-zinc-500">Syncing</span>
                   )}
                 </div>
-                {queueBucketTab === 'ready' && queues.readyToCluster.length > 0 && !isReadOnly && (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={handleAutoCluster}
-                    className="h-7 px-2.5 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
-                  >
-                    <Wand2 className="w-3 h-3" />
-                    <span>Auto-Cluster All ({queues.readyToCluster.length})</span>
-                  </button>
-                )}
+                <div className="flex items-center gap-2 shrink-0">
+                  {activeQueueItems.length > 3 && (
+                    <SalonListPagination
+                      totalItems={activeQueueItems.length}
+                      currentPage={pagedQueue.safePage}
+                      pageSize={3}
+                      onPageChange={setQueuePage}
+                      compact
+                    />
+                  )}
+                  {queueBucketTab === 'ready' && queues.readyToCluster.length > 0 && !isReadOnly && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={handleAutoCluster}
+                      className="h-8 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                    >
+                      <Wand2 className="w-3.5 h-3.5 shrink-0" />
+                      <span>Auto-Cluster All ({queues.readyToCluster.length})</span>
+                    </button>
+                  )}
+                </div>
               </div>
 
-              <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-none">
+              <div className="grid grid-cols-1 @[540px]:grid-cols-2 @[820px]:grid-cols-3 gap-2">
                 {queueBucketTab === 'ready' ? (
-                  queues.readyToCluster.length > 0 ? (
-                    queues.readyToCluster.map((item) => (
+                  pagedQueue.pagedItems.length > 0 ? (
+                    pagedQueue.pagedItems.map((item, idx) => {
+                      const guestCount =
+                        Number(item.memberCount) || hhMemberCountById.get(item.householdId) || 1;
+                      return (
+                        <div
+                          key={`${item.householdId}-${item.travelLegId || idx}`}
+                          className="min-w-0 rounded-xl bg-white/90 dark:bg-[#1a1c22] border border-slate-200/80 dark:border-white/10 p-2.5 flex flex-col justify-between gap-2"
+                        >
+                          <div className="space-y-0.5 min-w-0">
+                            <div className="flex items-center justify-between gap-2">
+                              <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                                {item.householdName}
+                              </p>
+                              <span className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 tabular-nums shrink-0 whitespace-nowrap">
+                                {guestCount} {guestCount === 1 ? 'guest' : 'guests'}
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-slate-600 dark:text-zinc-300 tabular-nums truncate">
+                              {item.carrierCode ? `${item.carrierCode} · ` : ''}
+                              {formatDateTime(item.scheduledTime, venueTimezone)}
+                            </p>
+                            {item.terminalOrStation && (
+                              <p className="text-[10.5px] text-slate-500 dark:text-zinc-400 truncate">
+                                {item.terminalOrStation}
+                              </p>
+                            )}
+                          </div>
+                          {!isReadOnly && (
+                            <div className="w-full min-w-0">
+                              {directionBatches.length > 0 ? (
+                                <SalonSelect
+                                  aria-label={`Assign ${item.householdName} to vehicle`}
+                                  value=""
+                                  onChange={(e) => {
+                                    const bid = e.target.value;
+                                    if (!bid) return;
+                                    void handlePatchBatchQuick(
+                                      bid,
+                                      { addHouseholdIds: [item.householdId] },
+                                      `Assigned ${item.householdName} to vehicle.`
+                                    );
+                                  }}
+                                  className="w-full h-8 rounded-lg bg-white dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2.5 text-[11.5px] font-medium whitespace-nowrap"
+                                >
+                                  <option value="">Assign vehicle</option>
+                                  {directionBatches.map((b) => (
+                                    <option key={String(b._id)} value={String(b._id)}>
+                                      {b.vehicleLabel || b.batchLabel}
+                                    </option>
+                                  ))}
+                                </SalonSelect>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => openCreateVehicle([item.householdId])}
+                                  className="w-full h-8 px-2.5 rounded-lg bg-teal-600/10 text-teal-700 dark:text-teal-300 text-xs font-semibold inline-flex items-center justify-center gap-1 cursor-pointer"
+                                >
+                                  <Plus className="w-3.5 h-3.5" />
+                                  <span>Create Vehicle</span>
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })
+                  ) : (
+                    <p className="col-span-full text-xs text-slate-500 dark:text-zinc-400 py-2">
+                      No unclustered families with confirmed flight times right now
+                    </p>
+                  )
+                ) : pagedQueue.pagedItems.length > 0 ? (
+                  pagedQueue.pagedItems.map((item, idx) => {
+                    const guestCount =
+                      Number(item.memberCount) || hhMemberCountById.get(item.householdId) || 1;
+                    return (
                       <div
-                        key={item.householdId}
-                        className="w-[260px] shrink-0 rounded-xl bg-white/90 dark:bg-[#1a1c22] border border-slate-200/80 dark:border-white/10 p-2.5 flex flex-col justify-between gap-2"
+                        key={`${item.householdId}-pending-${idx}`}
+                        className="min-w-0 rounded-xl bg-amber-50/75 dark:bg-[#221d16] border border-amber-200/80 dark:border-amber-500/20 p-2.5 flex flex-col justify-between gap-2"
                       >
-                        <div className="space-y-0.5">
-                          <div className="flex items-center justify-between gap-1.5">
+                        <div className="space-y-0.5 min-w-0">
+                          <div className="flex items-center justify-between gap-2">
                             <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
                               {item.householdName}
                             </p>
-                            <span className="text-[10.5px] font-semibold text-teal-700 dark:text-teal-300 tabular-nums shrink-0">
-                              {item.memberCount} pax
+                            <span className="text-[11px] font-semibold text-amber-800 dark:text-amber-300 tabular-nums shrink-0 whitespace-nowrap">
+                              {guestCount} {guestCount === 1 ? 'guest' : 'guests'}
                             </span>
                           </div>
-                          <p className="text-[11px] text-slate-600 dark:text-zinc-300 tabular-nums">
-                            {item.carrierCode ? `${item.carrierCode} · ` : ''}
-                            {formatDateTime(item.scheduledTime, venueTimezone)}
+                          <p className="text-[11px] text-amber-900/80 dark:text-amber-200/80 inline-flex items-center gap-1">
+                            <AlertCircle className="w-3 h-3 shrink-0" />
+                            <span>Needs pickup · flight/train time missing</span>
                           </p>
-                          {item.terminalOrStation && (
-                            <p className="text-[10.5px] text-slate-500 dark:text-zinc-400 truncate">
-                              {item.terminalOrStation}
-                            </p>
-                          )}
                         </div>
-                        {!isReadOnly && (
-                          <div className="flex items-center gap-1.5">
-                            {directionBatches.length > 0 ? (
-                              <SalonSelect
-                                aria-label={`Assign ${item.householdName} to vehicle`}
-                                value=""
-                                onChange={(e) => {
-                                  const bid = e.target.value;
-                                  if (!bid) return;
-                                  void handlePatchBatchQuick(
-                                    bid,
-                                    { addHouseholdIds: [item.householdId] },
-                                    `Assigned ${item.householdName} to vehicle.`
-                                  );
-                                }}
-                                className="flex-1 h-7 rounded-lg bg-white dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2 text-[11px] font-medium"
-                              >
-                                <option value="">Assign to vehicle...</option>
-                                {directionBatches.map((b) => (
-                                  <option key={String(b._id)} value={String(b._id)}>
-                                    {b.vehicleLabel || b.batchLabel}
-                                  </option>
-                                ))}
-                              </SalonSelect>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => openCreateVehicle([item.householdId])}
-                                className="flex-1 h-7 px-2 rounded-lg bg-teal-600/10 text-teal-700 dark:text-teal-300 text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer"
-                              >
-                                <Plus className="w-3 h-3" />
-                                <span>Create Vehicle</span>
-                              </button>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    ))
-                  ) : (
-                    <p className="text-xs text-slate-500 dark:text-zinc-400 py-2">
-                      No unclustered families with confirmed flight times right now.
-                    </p>
-                  )
-                ) : queues.flightDetailsPending.length > 0 ? (
-                  queues.flightDetailsPending.map((item) => (
-                    <div
-                      key={item.householdId}
-                      className="w-[260px] shrink-0 rounded-xl bg-amber-50/75 dark:bg-[#221d16] border border-amber-200/80 dark:border-amber-500/20 p-2.5 flex flex-col justify-between gap-2"
-                    >
-                      <div className="space-y-0.5">
-                        <div className="flex items-center justify-between gap-1.5">
-                          <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
-                            {item.householdName}
-                          </p>
-                          <span className="text-[10.5px] font-semibold text-amber-800 dark:text-amber-300 tabular-nums shrink-0">
-                            {item.memberCount} pax
-                          </span>
-                        </div>
-                        <p className="text-[11px] text-amber-900/80 dark:text-amber-200/80 inline-flex items-center gap-1">
-                          <AlertCircle className="w-3 h-3 shrink-0" />
-                          <span>Needs pickup · flight/train time missing</span>
-                        </p>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => openWhatsAppFlightReminder(item)}
-                          className="flex-1 h-7 px-2.5 rounded-lg bg-[#25D366] hover:bg-[#1ebe5d] text-white text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer"
-                        >
-                          <MessageCircle className="w-3 h-3" />
-                          <span>WhatsApp Reminder</span>
-                        </button>
-                        {!isReadOnly && (
+                        <div className="flex items-center gap-1.5">
                           <button
                             type="button"
-                            onClick={() => openCreateVehicle([item.householdId])}
-                            aria-label={`Assign ${item.householdName} manually`}
-                            data-tahoe-tooltip="Assign to new vehicle"
-                            className="h-7 w-7 rounded-lg bg-white dark:bg-white/10 border border-slate-200/80 dark:border-white/15 inline-flex items-center justify-center text-slate-700 dark:text-zinc-200 cursor-pointer shrink-0"
+                            onClick={() => openWhatsAppFlightReminder(item)}
+                            className="flex-1 h-8 px-2.5 rounded-lg bg-[#25D366] hover:bg-[#1ebe5d] text-white text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer"
                           >
-                            <Plus className="w-3.5 h-3.5" />
+                            <MessageCircle className="w-3 h-3 shrink-0" />
+                            <span>WhatsApp Reminder</span>
                           </button>
-                        )}
+                          {!isReadOnly && (
+                            <button
+                              type="button"
+                              onClick={() => openCreateVehicle([item.householdId])}
+                              aria-label={`Assign ${item.householdName} manually`}
+                              data-tahoe-tooltip="Assign to new vehicle"
+                              className="h-8 w-8 rounded-lg bg-white dark:bg-white/10 border border-slate-200/80 dark:border-white/15 inline-flex items-center justify-center text-slate-700 dark:text-zinc-200 cursor-pointer shrink-0"
+                            >
+                              <Plus className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  ))
+                    );
+                  })
                 ) : (
-                  <p className="text-xs text-slate-500 dark:text-zinc-400 py-2">
-                    Every family requesting pickup has shared their arrival or departure time.
+                  <p className="col-span-full text-xs text-slate-500 dark:text-zinc-400 py-2">
+                    Every family requesting pickup has shared their arrival or departure time
                   </p>
                 )}
               </div>
@@ -1671,7 +1713,7 @@ export function WeddingPickupsView({
           )}
 
           {/* Main Grid Area */}
-          <div ref={listContainerRef} className="flex-1 min-h-0 overflow-y-auto scrollbar-none pb-4">
+          <div ref={listContainerRef} className="@container flex-1 min-h-0 lg:overflow-y-auto scrollbar-none pb-24 lg:pb-4">
             {activeTab === 'crew' ? (
               <div className="grid grid-cols-1 @[680px]:grid-cols-2 @[1060px]:grid-cols-3 gap-3">
                 {paginated.pagedItems.map((p: any) => {
