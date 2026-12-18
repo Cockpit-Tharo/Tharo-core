@@ -9,6 +9,8 @@ export type WeddingChatQueueTab = 'all' | 'unread' | 'pending' | 'unlinked';
 
 export interface WeddingChatMessageItem {
   id: string;
+  rawId?: string;
+  wamid?: string;
   direction: 'inbound' | 'outbound' | 'internal';
   replyType?: 'text' | 'audio' | 'reaction' | 'other';
   text: string;
@@ -22,6 +24,9 @@ export interface WeddingChatMessageItem {
   replyId?: string;
   reviewStatus?: string;
   needsWeddingTag?: boolean;
+  plannerReaction?: string;
+  quotedText?: string;
+  quotedSender?: string;
 }
 
 export interface WeddingChatThread {
@@ -33,6 +38,8 @@ export interface WeddingChatThread {
   side: string;
   origin: string;
   rsvpStatus: string;
+  needsRoom: boolean;
+  needsPickup: boolean;
   memberCount: number;
   inviteCode: string;
   portalUrl: string;
@@ -206,20 +213,19 @@ export function useWeddingChats(_controlledWeddingSlug?: string | null) {
     const nowMs = Date.now();
     const cutoff24h = nowMs - 24 * 60 * 60 * 1000;
 
-    // Group replies and jobs by householdId or phone
+    // Group real InboundReply docs ONLY (never mix Household triage summary rows which caused duplicate bubbles & doubled unread counts!)
     const repliesByHh = new Map<string, any[]>();
     const unlinkedRepliesByPhone = new Map<string, any[]>();
-    const allReplies = [
-      ...timelineReplies,
-      ...(triage?.audioReplies || []),
-      ...(triage?.textReplies || []),
-      ...(triage?.unlinkedNumbers || []),
-    ];
-    const seenReplyIds = new Set<string>();
+    const allReplies = [...timelineReplies, ...(triage?.unlinkedNumbers || [])];
+    const seenReplyKeys = new Set<string>();
     for (const r of allReplies) {
-      const rid = String(r._id || r.id || r.wamid || '');
-      if (rid && seenReplyIds.has(rid)) continue;
-      if (rid) seenReplyIds.add(rid);
+      const rid = String(r._id || r.id || '');
+      const wamidKey = r.wamid ? `w:${String(r.wamid)}` : '';
+      if ((rid && seenReplyKeys.has(`id:${rid}`)) || (wamidKey && seenReplyKeys.has(wamidKey))) {
+        continue;
+      }
+      if (rid) seenReplyKeys.add(`id:${rid}`);
+      if (wamidKey) seenReplyKeys.add(wamidKey);
       if (r.householdId) {
         const key = String(r.householdId);
         const list = repliesByHh.get(key) || [];
@@ -289,6 +295,14 @@ export function useWeddingChats(_controlledWeddingSlug?: string | null) {
           ? buildWeddingAbsoluteUrl(wedding.subdomainSlug, `g/${hh.accessToken}`, host)
           : '';
 
+      const assignedRoom = roomByHouseholdId.get(hhId) || null;
+      const assignedPickup = batchByHouseholdId.get(hhId) || null;
+      const needsRoomFlag =
+        !assignedRoom &&
+        (hh.needsRoom === 'yes' ||
+          (hh.needsRoom !== 'own_stay' && hh.needsRoom !== 'not_needed' && hh.guestOrigin !== 'local'));
+      const needsPickupFlag = !assignedPickup && hh.needsPickup === 'yes';
+
       list.push({
         key: `hh:${hhId}`,
         isUnlinked: false,
@@ -298,6 +312,8 @@ export function useWeddingChats(_controlledWeddingSlug?: string | null) {
         side: hh.side || 'both',
         origin: hh.guestOrigin || 'outstation',
         rsvpStatus: hh.rsvpStatus || 'pending',
+        needsRoom: needsRoomFlag,
+        needsPickup: needsPickupFlag,
         memberCount: Array.isArray(hh.members) ? hh.members.length : 1,
         inviteCode: hh.familyInviteCode || '',
         portalUrl,
@@ -314,8 +330,8 @@ export function useWeddingChats(_controlledWeddingSlug?: string | null) {
         lastActivityAt: new Date(lastActivityTs || nowMs).toISOString(),
         lastSnippet,
         household: hh,
-        room: roomByHouseholdId.get(hhId) || null,
-        pickupBatch: batchByHouseholdId.get(hhId) || null,
+        room: assignedRoom,
+        pickupBatch: assignedPickup,
       });
     }
 
@@ -338,6 +354,8 @@ export function useWeddingChats(_controlledWeddingSlug?: string | null) {
         side: 'unlinked',
         origin: 'unknown',
         rsvpStatus: 'unlinked',
+        needsRoom: false,
+        needsPickup: false,
         memberCount: 1,
         inviteCode: '',
         portalUrl: '',
@@ -378,6 +396,8 @@ export function useWeddingChats(_controlledWeddingSlug?: string | null) {
           if (String(j.householdId || '') !== hhId) continue;
           items.push({
             id: `job:${String(j._id)}`,
+            rawId: String(j._id),
+            wamid: j.wamid || undefined,
             direction: 'outbound',
             text: String(j.resolvedBody || ''),
             createdAt: j.sentAt || j.createdAt || new Date().toISOString(),
@@ -385,6 +405,9 @@ export function useWeddingChats(_controlledWeddingSlug?: string | null) {
             templateName: j.templateName,
             isScheduled: j.status === 'queued',
             scheduledFor: j.scheduledFor,
+            plannerReaction: j.plannerReaction || '',
+            quotedText: j.quotedText || undefined,
+            quotedSender: j.quotedSender || undefined,
           });
         }
         const meta = threadMetaMap[hhId];
@@ -399,17 +422,14 @@ export function useWeddingChats(_controlledWeddingSlug?: string | null) {
         }
       }
 
-      const allReplies = [
-        ...timelineReplies,
-        ...(triage?.audioReplies || []),
-        ...(triage?.textReplies || []),
-        ...(triage?.unlinkedNumbers || []),
-      ];
+      const allReplies = [...timelineReplies, ...(triage?.unlinkedNumbers || [])];
       const seen = new Set<string>();
       for (const r of allReplies) {
-        const rid = String(r._id || r.id || r.wamid || '');
-        if (rid && seen.has(rid)) continue;
-        if (rid) seen.add(rid);
+        const rid = String(r._id || r.id || '');
+        const wKey = r.wamid ? `w:${String(r.wamid)}` : '';
+        if ((rid && seen.has(`id:${rid}`)) || (wKey && seen.has(wKey))) continue;
+        if (rid) seen.add(`id:${rid}`);
+        if (wKey) seen.add(wKey);
 
         const matchesThread = thread.householdId
           ? String(r.householdId || '') === thread.householdId
@@ -417,7 +437,9 @@ export function useWeddingChats(_controlledWeddingSlug?: string | null) {
         if (!matchesThread) continue;
 
         items.push({
-          id: `reply:${rid}`,
+          id: `reply:${rid || wKey}`,
+          rawId: rid || undefined,
+          wamid: r.wamid || undefined,
           direction: 'inbound',
           replyType: r.replyType || 'text',
           text:
@@ -430,6 +452,7 @@ export function useWeddingChats(_controlledWeddingSlug?: string | null) {
           replyId: rid,
           reviewStatus: r.reviewStatus,
           needsWeddingTag: Boolean(r.needsWeddingTag),
+          plannerReaction: r.plannerReaction || '',
         });
       }
 
@@ -447,6 +470,9 @@ export function useWeddingChats(_controlledWeddingSlug?: string | null) {
       isInternalNote?: boolean;
       templateName?: string;
       scheduledFor?: string;
+      replyToWamid?: string;
+      quotedText?: string;
+      quotedSender?: string;
     }) => {
       if (!wedding?._id) return;
       await weddingApiFetch(`/planner/weddings/${encodeURIComponent(wedding._id)}/chats/send`, {
@@ -458,11 +484,48 @@ export function useWeddingChats(_controlledWeddingSlug?: string | null) {
           isInternalNote: Boolean(payload.isInternalNote),
           templateName: payload.templateName || undefined,
           scheduledFor: payload.scheduledFor || undefined,
+          replyToWamid: payload.replyToWamid || undefined,
+          quotedText: payload.quotedText || undefined,
+          quotedSender: payload.quotedSender || undefined,
         }),
       });
       await loadTimeline();
     },
     [wedding?._id, loadTimeline]
+  );
+
+  const reactToMessage = useCallback(
+    async (targetType: 'inbound' | 'outbound', targetId: string, emoji: string) => {
+      if (!wedding?._id || !targetId) return;
+      // Optimistic local update for instant WhatsApp feel
+      if (targetType === 'inbound') {
+        setTimelineReplies((prev) =>
+          prev.map((r) => (String(r._id || r.id) === targetId ? { ...r, plannerReaction: emoji } : r))
+        );
+      } else {
+        setTimelineJobs((prev) =>
+          prev.map((j) => (String(j._id) === targetId ? { ...j, plannerReaction: emoji } : j))
+        );
+      }
+      await weddingApiFetch(`/planner/weddings/${encodeURIComponent(wedding._id)}/chats/react`, {
+        method: 'POST',
+        body: JSON.stringify({ targetType, targetId, emoji }),
+      });
+      await loadTimeline();
+    },
+    [wedding?._id, loadTimeline]
+  );
+
+  const markThreadRead = useCallback(
+    async (householdId: string) => {
+      if (!wedding?._id || !householdId) return;
+      await weddingApiFetch(
+        `/planner/weddings/${encodeURIComponent(wedding._id)}/households/${encodeURIComponent(householdId)}/mark-read`,
+        { method: 'POST', body: JSON.stringify({}) }
+      );
+      await Promise.all([loadTimeline(), reload()]);
+    },
+    [wedding?._id, loadTimeline, reload]
   );
 
   const updateThreadMeta = useCallback(
@@ -544,6 +607,8 @@ export function useWeddingChats(_controlledWeddingSlug?: string | null) {
     threads,
     getThreadMessages,
     sendMessage,
+    reactToMessage,
+    markThreadRead,
     updateThreadMeta,
     applyRsvpStatus,
     linkOrCreateHousehold,

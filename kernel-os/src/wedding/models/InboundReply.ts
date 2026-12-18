@@ -29,6 +29,7 @@ export interface IInboundReply extends Document {
   needsWeddingTag: boolean;
   isUnlinkedNumber: boolean;
   reviewStatus: InboundReviewStatus;
+  plannerReaction?: string;
   appliedRsvpSnapshot?: {
     rsvpStatus: string;
     notes?: string;
@@ -70,6 +71,7 @@ const InboundReplySchema = new Schema<IInboundReply>(
       enum: ['unreviewed', 'applied', 'dismissed'],
       default: 'unreviewed',
     },
+    plannerReaction: { type: String, trim: true, default: '' },
     appliedRsvpSnapshot: {
       rsvpStatus: { type: String },
       notes: { type: String },

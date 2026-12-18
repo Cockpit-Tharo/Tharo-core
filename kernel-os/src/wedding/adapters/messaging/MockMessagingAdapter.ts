@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import {
   IWeddingMessagingAdapter,
   MessagingSendFreeFormInput,
+  MessagingSendReactionInput,
   MessagingSendResult,
   MessagingSendTemplateInput,
   ParsedWebhookInboundEvent,
@@ -9,7 +10,7 @@ import {
 import { normalizeToE164 } from '../../utils/phoneUtils';
 
 export interface SimulatedSendRecord {
-  kind: 'template' | 'free_form';
+  kind: 'template' | 'free_form' | 'reaction';
   toPhoneE164: string;
   templateName?: string;
   body: string;
@@ -44,6 +45,18 @@ export class MockMessagingAdapter implements IWeddingMessagingAdapter {
       kind: 'free_form',
       toPhoneE164: input.toPhoneE164,
       body: input.text,
+      wamid,
+      createdAt: new Date(),
+    });
+    return { success: true, wamid, simulated: true };
+  }
+
+  async sendReaction(input: MessagingSendReactionInput): Promise<MessagingSendResult> {
+    const wamid = `wamid.sim.react.${crypto.randomUUID()}`;
+    this.sentLog.push({
+      kind: 'reaction',
+      toPhoneE164: input.toPhoneE164,
+      body: `${input.emoji} -> ${input.targetWamid}`,
       wamid,
       createdAt: new Date(),
     });

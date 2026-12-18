@@ -6,6 +6,9 @@ import {
   Check,
   CheckCheck,
   CheckCircle2,
+  ChevronDown,
+  Copy,
+  CornerUpLeft,
   Download,
   ExternalLink,
   Filter,
@@ -17,6 +20,7 @@ import {
   Phone,
   RefreshCw,
   Search,
+  Smile,
   X,
 } from 'lucide-react';
 import styles from '@/components/chats/ChatsView.module.css';
@@ -24,7 +28,6 @@ import { TahoeAnchoredPopover } from '@/components/shared/TahoeAnchoredPopover';
 import { TahoeDelegatedTooltips } from '@/components/shared/TahoeHoverPill';
 import { SalonNoticeToast } from '@/components/salon/shared/SalonConfirmPopover';
 import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
-import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import {
   paginateSalonItems,
   SalonListPagination,
@@ -33,6 +36,7 @@ import {
   formatChatClock,
   formatChatDayChip,
   useWeddingChats,
+  WeddingChatMessageItem,
   WeddingChatQueueTab,
   WeddingChatThread,
 } from './useWeddingChats';
@@ -48,14 +52,35 @@ export interface WeddingChatsViewProps {
   onMobileThreadOpenChange?: (isOpen: boolean) => void;
 }
 
+const QUICK_REACTIONS = ['👍', '❤️', '🙏', '😂', '😮', '🎉'];
+
+const HONORIFIC_STOP_WORDS = new Set([
+  'shri',
+  'smt',
+  'shrimati',
+  'mr',
+  'mrs',
+  'ms',
+  'miss',
+  'dr',
+  'dear',
+  'family',
+  'parivar',
+  'parivaar',
+  'and',
+  'ji',
+]);
+
 function getInitials(name: string): string {
-  const parts = String(name || 'G')
-    .replace(/^(Dear|Shri|Smt\.?|Mr\.?|Mrs\.?)\s+/i, '')
+  const words = String(name || '')
+    .replace(/[&.,/()-]+/g, ' ')
     .trim()
     .split(/\s+/)
-    .filter(Boolean);
-  if (parts.length >= 2) return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
-  return (parts[0] || 'G').slice(0, 2).toUpperCase();
+    .filter((w) => w.length > 0 && !HONORIFIC_STOP_WORDS.has(w.toLowerCase()));
+  if (words.length >= 2) return `${words[0][0]}${words[1][0]}`.toUpperCase();
+  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+  const fallback = String(name || 'G').replace(/[^a-zA-Z0-9]/g, '');
+  return (fallback || 'G').slice(0, 2).toUpperCase();
 }
 
 /**
@@ -79,6 +104,8 @@ export function WeddingChatsView({
     threads,
     getThreadMessages,
     sendMessage,
+    reactToMessage,
+    markThreadRead,
     updateThreadMeta,
     applyRsvpStatus,
     linkOrCreateHousehold,
@@ -88,7 +115,8 @@ export function WeddingChatsView({
   const [queueTab, setQueueTab] = useState<WeddingChatQueueTab>('all');
   const [search, setSearch] = useState('');
   const [sideFilter, setSideFilter] = useState('all');
-  const [deskFilter, setDeskFilter] = useState('all');
+  const [rsvpFilter, setRsvpFilter] = useState('all');
+  const [focusFilter, setFocusFilter] = useState<'all' | 'voice' | 'needs_room' | 'needs_pickup' | 'resolved'>('all');
   const [page, setPage] = useState(1);
 
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
@@ -96,6 +124,14 @@ export function WeddingChatsView({
   const [drawerOpen, setDrawerOpen] = useState(false); // Closed by default (Salon OS pattern)
   const [filterOpen, setFilterOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [inChatSearchOpen, setInChatSearchOpen] = useState(false);
+  const [inChatQuery, setInChatQuery] = useState('');
+  const [replyingTo, setReplyingTo] = useState<WeddingChatMessageItem | null>(null);
+  const [reactionTargetId, setReactionTargetId] = useState<string | null>(null);
+  const [msgMenuState, setMsgMenuState] = useState<{
+    message: WeddingChatMessageItem;
+    anchorEl: HTMLElement | null;
+  } | null>(null);
   const [sending, setSending] = useState(false);
   const [rsvpBusy, setRsvpBusy] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -130,7 +166,11 @@ export function WeddingChatsView({
       if (queueTab === 'pending' && (t.isUnlinked || t.rsvpStatus !== 'pending')) return false;
       if (queueTab === 'unlinked' && !t.isUnlinked) return false;
       if (sideFilter !== 'all' && t.side !== sideFilter) return false;
-      if (deskFilter !== 'all' && t.deskTag !== deskFilter) return false;
+      if (rsvpFilter !== 'all' && t.rsvpStatus !== rsvpFilter) return false;
+      if (focusFilter === 'voice' && !t.hasVoiceReply) return false;
+      if (focusFilter === 'needs_room' && !t.needsRoom) return false;
+      if (focusFilter === 'needs_pickup' && !t.needsPickup) return false;
+      if (focusFilter === 'resolved' && !t.resolved) return false;
       if (!q) return true;
       return (
         t.title.toLowerCase().includes(q) ||
@@ -139,11 +179,11 @@ export function WeddingChatsView({
         t.inviteCode.toLowerCase().includes(q)
       );
     });
-  }, [threads, queueTab, sideFilter, deskFilter, search]);
+  }, [threads, queueTab, sideFilter, rsvpFilter, focusFilter, search]);
 
   useEffect(() => {
     setPage(1);
-  }, [queueTab, sideFilter, deskFilter, search]);
+  }, [queueTab, sideFilter, rsvpFilter, focusFilter, search]);
 
   const { pagedItems: pagedThreads, safePage } = useMemo(
     () => paginateSalonItems(filteredThreads, page, 18),
@@ -181,11 +221,33 @@ export function WeddingChatsView({
     setSelectedKey(thread.key);
     setMobileOpen(true);
     setMoreOpen(false);
-    // Keep Family Drawer closed by default when switching chats (except unlinked numbers on xl+)
+    setReplyingTo(null);
+    setReactionTargetId(null);
+    setMsgMenuState(null);
+    setInChatSearchOpen(false);
+    setInChatQuery('');
+    // Keep Family Drawer closed by default when switching chats
     if (typeof window !== 'undefined' && window.innerWidth < 1280) {
       setDrawerOpen(false);
     }
   };
+
+  const handleToggleReaction = async (m: WeddingChatMessageItem, emoji: string) => {
+    if (!m.rawId || (m.direction !== 'inbound' && m.direction !== 'outbound')) return;
+    const nextEmoji = m.plannerReaction === emoji ? '' : emoji;
+    setReactionTargetId(null);
+    try {
+      await reactToMessage(m.direction, m.rawId, nextEmoji);
+    } catch (err: any) {
+      showNotice(err?.message || 'Could not update reaction');
+    }
+  };
+
+  const displayedMessages = useMemo(() => {
+    const q = inChatQuery.trim().toLowerCase();
+    if (!q) return messages;
+    return messages.filter((m) => m.text.toLowerCase().includes(q));
+  }, [messages, inChatQuery]);
 
   const handleExportThread = () => {
     if (!activeThread) return;
@@ -231,7 +293,10 @@ export function WeddingChatsView({
     }
   };
 
-  const activeFilterCount = (sideFilter !== 'all' ? 1 : 0) + (deskFilter !== 'all' ? 1 : 0);
+  const activeFilterCount =
+    (sideFilter !== 'all' ? 1 : 0) +
+    (rsvpFilter !== 'all' ? 1 : 0) +
+    (focusFilter !== 'all' ? 1 : 0);
   const waDirectUrl = activeThread
     ? `https://wa.me/${activeThread.phone.replace(/\D/g, '')}`
     : '';
@@ -330,16 +395,16 @@ export function WeddingChatsView({
           />
         </div>
 
-        {/* Filter Popover (Side + Desk) */}
+        {/* Inline 1-Tap Filter Popover (Zero nested portaled select z-index traps!) */}
         <TahoeAnchoredPopover
           open={filterOpen}
           onClose={() => setFilterOpen(false)}
           anchorEl={filterBtnRef.current}
           preferredPlacement="bottom-end"
-          width={240}
+          width={272}
           ariaLabel="Filter wedding threads"
         >
-          <div className="p-3 space-y-2.5">
+          <div className="p-3 space-y-3">
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold text-slate-900 dark:text-white">Filter Chats</span>
               {activeFilterCount > 0 && (
@@ -347,7 +412,8 @@ export function WeddingChatsView({
                   type="button"
                   onClick={() => {
                     setSideFilter('all');
-                    setDeskFilter('all');
+                    setRsvpFilter('all');
+                    setFocusFilter('all');
                   }}
                   className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 hover:underline cursor-pointer"
                 >
@@ -355,34 +421,90 @@ export function WeddingChatsView({
                 </button>
               )}
             </div>
-            <label className="block space-y-1">
-              <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">Family Side</span>
-              <SalonSelect
-                value={sideFilter}
-                onChange={(e) => setSideFilter(e.target.value)}
-                className="w-full h-8 rounded-lg bg-white dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2 text-xs"
-              >
-                <option value="all">All Sides</option>
-                <option value="bride">Bride Side</option>
-                <option value="groom">Groom Side</option>
-                <option value="both">Common</option>
-                <option value="vip">VIP</option>
-              </SalonSelect>
-            </label>
-            <label className="block space-y-1">
-              <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">Desk Tag</span>
-              <SalonSelect
-                value={deskFilter}
-                onChange={(e) => setDeskFilter(e.target.value)}
-                className="w-full h-8 rounded-lg bg-white dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2 text-xs"
-              >
-                <option value="all">All Desks</option>
-                <option value="bride_desk">Bride Side Desk</option>
-                <option value="groom_desk">Groom Side Desk</option>
-                <option value="hospitality">Hospitality &amp; Rooms</option>
-                <option value="logistics">Airport &amp; Pickups</option>
-              </SalonSelect>
-            </label>
+
+            <div className="space-y-1.5">
+              <span className="text-[10.5px] font-semibold text-slate-500 dark:text-zinc-400">
+                Family Side
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  { value: 'all', label: 'All' },
+                  { value: 'bride', label: 'Bride' },
+                  { value: 'groom', label: 'Groom' },
+                  { value: 'both', label: 'Common' },
+                  { value: 'vip', label: 'VIP' },
+                ].map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setSideFilter(opt.value)}
+                    className={`h-7 px-2.5 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
+                      sideFilter === opt.value
+                        ? 'bg-teal-700 text-white'
+                        : 'bg-slate-100 dark:bg-white/[0.07] text-slate-700 dark:text-zinc-200 hover:bg-slate-200/80 dark:hover:bg-white/[0.12]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <span className="text-[10.5px] font-semibold text-slate-500 dark:text-zinc-400">
+                RSVP Status
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  { value: 'all', label: 'All' },
+                  { value: 'confirmed', label: 'Confirmed' },
+                  { value: 'maybe', label: 'Maybe' },
+                  { value: 'pending', label: 'Pending' },
+                  { value: 'declined', label: 'Declined' },
+                ].map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setRsvpFilter(opt.value)}
+                    className={`h-7 px-2.5 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
+                      rsvpFilter === opt.value
+                        ? 'bg-teal-700 text-white'
+                        : 'bg-slate-100 dark:bg-white/[0.07] text-slate-700 dark:text-zinc-200 hover:bg-slate-200/80 dark:hover:bg-white/[0.12]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <span className="text-[10.5px] font-semibold text-slate-500 dark:text-zinc-400">
+                Hospitality Focus
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  { value: 'all', label: 'Any' },
+                  { value: 'voice', label: 'Voice Notes' },
+                  { value: 'needs_room', label: 'Needs Room' },
+                  { value: 'needs_pickup', label: 'Needs Pickup' },
+                  { value: 'resolved', label: 'Resolved' },
+                ].map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setFocusFilter(opt.value as any)}
+                    className={`h-7 px-2.5 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
+                      focusFilter === opt.value
+                        ? 'bg-teal-700 text-white'
+                        : 'bg-slate-100 dark:bg-white/[0.07] text-slate-700 dark:text-zinc-200 hover:bg-slate-200/80 dark:hover:bg-white/[0.12]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
         </TahoeAnchoredPopover>
 
@@ -530,6 +652,23 @@ export function WeddingChatsView({
               </div>
 
               <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setInChatSearchOpen((v) => !v);
+                    if (inChatSearchOpen) setInChatQuery('');
+                  }}
+                  data-tahoe-tooltip="Search in conversation"
+                  aria-label="Search in conversation"
+                  className={`w-8 h-8 rounded-xl salon-tahoe-control-pill inline-flex items-center justify-center cursor-pointer ${
+                    inChatSearchOpen
+                      ? 'ring-1 ring-teal-600/40 text-teal-700 dark:text-teal-300'
+                      : 'text-slate-600 dark:text-zinc-300'
+                  }`}
+                >
+                  <Search className="w-3.5 h-3.5" />
+                </button>
+
                 {activeThread.phone && (
                   <a
                     href={`tel:${activeThread.phone}`}
@@ -596,10 +735,25 @@ export function WeddingChatsView({
                   onClose={() => setMoreOpen(false)}
                   anchorEl={moreBtnRef.current}
                   preferredPlacement="bottom-end"
-                  width={210}
+                  width={215}
                   ariaLabel="Chat actions"
                 >
                   <div className="p-1.5 space-y-0.5">
+                    {!activeThread.isUnlinked && activeThread.householdId && activeThread.unreadCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMoreOpen(false);
+                          void markThreadRead(activeThread.householdId!).then(() =>
+                            showNotice('Marked replies as read')
+                          );
+                        }}
+                        className="w-full px-2.5 py-2 rounded-xl hover:bg-slate-900/[0.05] dark:hover:bg-white/[0.08] text-left text-xs font-medium text-slate-800 dark:text-zinc-100 flex items-center justify-between gap-2 cursor-pointer"
+                      >
+                        <span>Mark Replies Read</span>
+                        <CheckCheck className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                      </button>
+                    )}
                     {waDirectUrl && (
                       <a
                         href={waDirectUrl}
@@ -625,6 +779,38 @@ export function WeddingChatsView({
               </div>
             </header>
 
+            {inChatSearchOpen && (
+              <div className="relative z-10 shrink-0 px-3 sm:px-5 py-2 bg-white/92 dark:bg-[#14161c]/92 border-b border-slate-200/75 dark:border-white/[0.08] flex items-center gap-2">
+                <div className="salon-tahoe-search-well flex-1 h-8 rounded-xl px-2.5 flex items-center gap-1.5">
+                  <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                  <input
+                    type="text"
+                    autoFocus
+                    value={inChatQuery}
+                    onChange={(e) => setInChatQuery(e.target.value)}
+                    placeholder="Find messages in this chat"
+                    className="flex-1 min-w-0 bg-transparent text-xs text-slate-900 dark:text-white focus:outline-none"
+                  />
+                  {inChatQuery && (
+                    <span className="text-[10.5px] font-semibold text-slate-500 tabular-nums">
+                      {displayedMessages.length} found
+                    </span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setInChatSearchOpen(false);
+                    setInChatQuery('');
+                  }}
+                  aria-label="Close search"
+                  className="w-7 h-7 rounded-lg hover:bg-slate-900/[0.06] dark:hover:bg-white/10 inline-flex items-center justify-center text-slate-500 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+
             {/* Message Feed */}
             <div className="relative z-10 flex-1 min-h-0 overflow-y-auto px-3 sm:px-6 py-4 space-y-2.5 scrollbar-none">
               <div className="flex justify-center">
@@ -633,17 +819,20 @@ export function WeddingChatsView({
                 </span>
               </div>
 
-              {messages.length === 0 ? (
+              {displayedMessages.length === 0 ? (
                 <div className="pt-8 text-center">
                   <span className="inline-block px-3.5 py-2 rounded-2xl bg-white/85 dark:bg-[#1a1d24]/90 border border-slate-200/75 dark:border-white/[0.08] text-xs text-slate-500 dark:text-zinc-400">
-                    No messages exchanged with {activeThread.title} yet.
+                    {inChatQuery.trim()
+                      ? 'No messages match that search.'
+                      : `No messages exchanged with ${activeThread.title} yet.`}
                   </span>
                 </div>
               ) : (
-                messages.map((m, idx) => {
-                  const prevDay = idx > 0 ? formatChatDayChip(messages[idx - 1].createdAt) : '';
+                displayedMessages.map((m, idx) => {
+                  const prevDay = idx > 0 ? formatChatDayChip(displayedMessages[idx - 1].createdAt) : '';
                   const currDay = formatChatDayChip(m.createdAt);
                   const showDay = currDay !== prevDay;
+                  const reactionOpenHere = reactionTargetId === m.id;
 
                   return (
                     <React.Fragment key={m.id}>
@@ -669,10 +858,24 @@ export function WeddingChatsView({
                           </div>
                         </div>
                       ) : m.direction === 'inbound' ? (
-                        <div className="flex justify-start">
-                          <div className="max-w-[82%] sm:max-w-[70%] rounded-2xl rounded-tl-md bg-white dark:bg-[#1f242d] border border-slate-200/75 dark:border-white/[0.08] px-3.5 py-2 shadow-2xs space-y-1.5">
+                        <div className={`group flex items-center justify-start gap-1.5 ${m.plannerReaction ? 'mb-2.5' : ''}`}>
+                          <div className="relative max-w-[82%] sm:max-w-[70%] rounded-2xl rounded-tl-md bg-white dark:bg-[#1f242d] border border-slate-200/75 dark:border-white/[0.08] px-3.5 py-2 shadow-2xs space-y-1.5">
+                            {/* WhatsApp-style top-right hover chevron menu */}
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setReactionTargetId(null);
+                                setMsgMenuState({ message: m, anchorEl: e.currentTarget });
+                              }}
+                              aria-label="Message actions"
+                              className="opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity absolute top-1 right-1 w-6 h-6 rounded-full bg-white/90 dark:bg-[#1f242d]/95 text-slate-500 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white inline-flex items-center justify-center cursor-pointer"
+                            >
+                              <ChevronDown className="w-3.5 h-3.5" />
+                            </button>
+
                             {m.replyType === 'audio' ? (
-                              <div className="space-y-1.5">
+                              <div className="space-y-1.5 pr-4">
                                 <div className="flex items-center gap-2 text-xs font-semibold text-slate-900 dark:text-white">
                                   <span className="w-7 h-7 rounded-full bg-teal-500/15 text-teal-700 dark:text-teal-300 flex items-center justify-center shrink-0">
                                     <Mic className="w-3.5 h-3.5" />
@@ -692,24 +895,125 @@ export function WeddingChatsView({
                                 )}
                               </div>
                             ) : (
-                              <p className="text-[12.5px] text-slate-900 dark:text-white whitespace-pre-wrap break-words leading-relaxed">
+                              <p className="text-[12.5px] text-slate-900 dark:text-white whitespace-pre-wrap break-words leading-relaxed pr-4">
                                 {m.text}
                               </p>
                             )}
                             <div className="flex items-center justify-end gap-1.5 text-[10px] text-slate-400 dark:text-zinc-500 tabular-nums">
                               <span>{formatChatClock(m.createdAt)}</span>
                             </div>
+
+                            {m.plannerReaction && (
+                              <button
+                                type="button"
+                                onClick={() => void handleToggleReaction(m, m.plannerReaction!)}
+                                title="Click to remove reaction"
+                                className="absolute -bottom-3 left-2.5 h-5 px-1.5 rounded-full bg-white dark:bg-[#242a34] border border-slate-200/90 dark:border-white/15 shadow-xs text-[11px] leading-none inline-flex items-center justify-center cursor-pointer"
+                              >
+                                {m.plannerReaction}
+                              </button>
+                            )}
+                          </div>
+
+                          {/* Floating WhatsApp Quick-React Button beside bubble */}
+                          <div className="relative shrink-0">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setMsgMenuState(null);
+                                setReactionTargetId((prev) => (prev === m.id ? null : m.id));
+                              }}
+                              aria-label="React to message"
+                              className={`w-7 h-7 rounded-full bg-white/85 dark:bg-[#1f242d]/90 border border-slate-200/80 dark:border-white/10 text-slate-500 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white inline-flex items-center justify-center shadow-2xs cursor-pointer transition-opacity ${
+                                reactionOpenHere ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus:opacity-100'
+                              }`}
+                            >
+                              <Smile className="w-3.5 h-3.5" />
+                            </button>
+                            {reactionOpenHere && (
+                              <div className="absolute left-0 bottom-8 z-30 flex items-center gap-0.5 px-1.5 py-1 rounded-full bg-white dark:bg-[#1e232d] border border-slate-200/90 dark:border-white/15 shadow-lg">
+                                {QUICK_REACTIONS.map((emoji) => (
+                                  <button
+                                    key={emoji}
+                                    type="button"
+                                    onClick={() => void handleToggleReaction(m, emoji)}
+                                    className={`w-7 h-7 rounded-full hover:bg-slate-100 dark:hover:bg-white/10 text-sm inline-flex items-center justify-center cursor-pointer transition-transform hover:scale-110 ${
+                                      m.plannerReaction === emoji ? 'bg-teal-500/15' : ''
+                                    }`}
+                                  >
+                                    {emoji}
+                                  </button>
+                                ))}
+                              </div>
+                            )}
                           </div>
                         </div>
                       ) : (
-                        <div className="flex justify-end">
-                          <div className="max-w-[82%] sm:max-w-[70%] rounded-2xl rounded-tr-md bg-[#dcf8c6] dark:bg-[#0d4d42] border border-emerald-600/15 dark:border-teal-400/20 px-3.5 py-2 shadow-2xs space-y-1">
+                        <div className={`group flex items-center justify-end gap-1.5 ${m.plannerReaction ? 'mb-2.5' : ''}`}>
+                          {/* Floating WhatsApp Quick-React Button left of outbound bubble */}
+                          <div className="relative shrink-0">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setMsgMenuState(null);
+                                setReactionTargetId((prev) => (prev === m.id ? null : m.id));
+                              }}
+                              aria-label="React to message"
+                              className={`w-7 h-7 rounded-full bg-white/85 dark:bg-[#1f242d]/90 border border-slate-200/80 dark:border-white/10 text-slate-500 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white inline-flex items-center justify-center shadow-2xs cursor-pointer transition-opacity ${
+                                reactionOpenHere ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus:opacity-100'
+                              }`}
+                            >
+                              <Smile className="w-3.5 h-3.5" />
+                            </button>
+                            {reactionOpenHere && (
+                              <div className="absolute right-0 bottom-8 z-30 flex items-center gap-0.5 px-1.5 py-1 rounded-full bg-white dark:bg-[#1e232d] border border-slate-200/90 dark:border-white/15 shadow-lg">
+                                {QUICK_REACTIONS.map((emoji) => (
+                                  <button
+                                    key={emoji}
+                                    type="button"
+                                    onClick={() => void handleToggleReaction(m, emoji)}
+                                    className={`w-7 h-7 rounded-full hover:bg-slate-100 dark:hover:bg-white/10 text-sm inline-flex items-center justify-center cursor-pointer transition-transform hover:scale-110 ${
+                                      m.plannerReaction === emoji ? 'bg-teal-500/15' : ''
+                                    }`}
+                                  >
+                                    {emoji}
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="relative max-w-[82%] sm:max-w-[70%] rounded-2xl rounded-tr-md bg-[#dcf8c6] dark:bg-[#0d4d42] border border-emerald-600/15 dark:border-teal-400/20 px-3.5 py-2 shadow-2xs space-y-1">
+                            {/* WhatsApp-style top-right hover chevron menu */}
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setReactionTargetId(null);
+                                setMsgMenuState({ message: m, anchorEl: e.currentTarget });
+                              }}
+                              aria-label="Message actions"
+                              className="opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity absolute top-1 right-1 w-6 h-6 rounded-full bg-[#dcf8c6]/95 dark:bg-[#0d4d42]/95 text-slate-600 dark:text-teal-100 hover:text-slate-950 dark:hover:text-white inline-flex items-center justify-center cursor-pointer"
+                            >
+                              <ChevronDown className="w-3.5 h-3.5" />
+                            </button>
+
+                            {m.quotedText && (
+                              <div className="rounded-lg bg-black/[0.06] dark:bg-black/25 border-l-2 border-teal-700 dark:border-teal-300 px-2 py-1 text-[11px] space-y-0.5">
+                                <p className="font-semibold text-teal-900 dark:text-teal-200 truncate">
+                                  {m.quotedSender || 'Quoted message'}
+                                </p>
+                                <p className="text-slate-700 dark:text-zinc-200 line-clamp-2">{m.quotedText}</p>
+                              </div>
+                            )}
                             {m.templateName && (
-                              <p className="text-[10px] font-semibold text-teal-900/70 dark:text-teal-200/80">
+                              <p className="text-[10px] font-semibold text-teal-900/70 dark:text-teal-200/80 pr-4">
                                 Template · {m.templateName}
                               </p>
                             )}
-                            <p className="text-[12.5px] text-slate-900 dark:text-white whitespace-pre-wrap break-words leading-relaxed">
+                            <p className="text-[12.5px] text-slate-900 dark:text-white whitespace-pre-wrap break-words leading-relaxed pr-4">
                               {m.text}
                             </p>
                             <div className="flex items-center justify-end gap-1 text-[10px] text-slate-600/80 dark:text-teal-100/75 tabular-nums">
@@ -725,6 +1029,17 @@ export function WeddingChatsView({
                                 <Check className="w-3 h-3" />
                               )}
                             </div>
+
+                            {m.plannerReaction && (
+                              <button
+                                type="button"
+                                onClick={() => void handleToggleReaction(m, m.plannerReaction!)}
+                                title="Click to remove reaction"
+                                className="absolute -bottom-3 right-2.5 h-5 px-1.5 rounded-full bg-white dark:bg-[#242a34] border border-slate-200/90 dark:border-white/15 shadow-xs text-[11px] leading-none inline-flex items-center justify-center cursor-pointer"
+                              >
+                                {m.plannerReaction}
+                              </button>
+                            )}
                           </div>
                         </div>
                       )}
@@ -732,6 +1047,69 @@ export function WeddingChatsView({
                   );
                 })
               )}
+
+              {/* Message Action Menu Popover (Reply, Copy, Apply RSVP, Open in WhatsApp) */}
+              <TahoeAnchoredPopover
+                open={Boolean(msgMenuState)}
+                onClose={() => setMsgMenuState(null)}
+                anchorEl={msgMenuState?.anchorEl || null}
+                preferredPlacement="bottom-end"
+                width={190}
+                ariaLabel="Message options"
+              >
+                {msgMenuState && (
+                  <div className="p-1.5 space-y-0.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setReplyingTo(msgMenuState.message);
+                        setMsgMenuState(null);
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-xl hover:bg-slate-900/[0.05] dark:hover:bg-white/[0.08] text-left text-xs font-medium text-slate-800 dark:text-zinc-100 flex items-center gap-2 cursor-pointer"
+                    >
+                      <CornerUpLeft className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                      <span>Reply</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void navigator.clipboard?.writeText(msgMenuState.message.text);
+                        setMsgMenuState(null);
+                        showNotice('Message copied');
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-xl hover:bg-slate-900/[0.05] dark:hover:bg-white/[0.08] text-left text-xs font-medium text-slate-800 dark:text-zinc-100 flex items-center gap-2 cursor-pointer"
+                    >
+                      <Copy className="w-3.5 h-3.5 opacity-70" />
+                      <span>Copy message</span>
+                    </button>
+                    {msgMenuState.message.direction === 'inbound' && !activeThread.isUnlinked && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMsgMenuState(null);
+                          setDrawerOpen(true);
+                        }}
+                        className="w-full px-2.5 py-1.5 rounded-xl hover:bg-slate-900/[0.05] dark:hover:bg-white/[0.08] text-left text-xs font-medium text-slate-800 dark:text-zinc-100 flex items-center gap-2 cursor-pointer"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                        <span>Update RSVP</span>
+                      </button>
+                    )}
+                    {msgMenuState.message.whatsappOpenLink && (
+                      <a
+                        href={msgMenuState.message.whatsappOpenLink}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={() => setMsgMenuState(null)}
+                        className="w-full px-2.5 py-1.5 rounded-xl hover:bg-slate-900/[0.05] dark:hover:bg-white/[0.08] text-xs font-medium text-slate-800 dark:text-zinc-100 flex items-center gap-2"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5 opacity-70" />
+                        <span>Open in WhatsApp</span>
+                      </a>
+                    )}
+                  </div>
+                )}
+              </TahoeAnchoredPopover>
 
               {/* Contextual Inline RSVP Strip: ONLY shown for unreviewed replies from Pending families */}
               {showContextualRsvpStrip && (
@@ -779,6 +1157,8 @@ export function WeddingChatsView({
                 thread={activeThread}
                 templates={templates || []}
                 sending={sending}
+                replyingTo={replyingTo}
+                onClearReply={() => setReplyingTo(null)}
                 onSend={async (payload) => {
                   setSending(true);
                   try {

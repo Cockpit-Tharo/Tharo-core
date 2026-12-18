@@ -41,6 +41,10 @@ export interface IMessageJob extends Document {
   attempts: number;
   lastError?: string;
   wamid?: string;
+  replyToWamid?: string;
+  quotedText?: string;
+  quotedSender?: string;
+  plannerReaction?: string;
   deliveryStatus?: 'sent' | 'delivered' | 'read' | 'failed' | 'simulated';
   sentAt?: Date;
   isDemoSimulated: boolean;
@@ -99,6 +103,10 @@ const MessageJobSchema = new Schema<IMessageJob>(
     attempts: { type: Number, default: 0 },
     lastError: { type: String },
     wamid: { type: String, index: true, sparse: true },
+    replyToWamid: { type: String, trim: true },
+    quotedText: { type: String, trim: true },
+    quotedSender: { type: String, trim: true },
+    plannerReaction: { type: String, trim: true, default: '' },
     deliveryStatus: { type: String, enum: ['sent', 'delivered', 'read', 'failed', 'simulated'] },
     sentAt: { type: Date },
     isDemoSimulated: { type: Boolean, default: false },

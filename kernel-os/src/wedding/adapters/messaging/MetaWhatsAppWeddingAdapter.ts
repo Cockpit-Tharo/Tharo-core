@@ -2,6 +2,7 @@ import axios from 'axios';
 import {
   IWeddingMessagingAdapter,
   MessagingSendFreeFormInput,
+  MessagingSendReactionInput,
   MessagingSendResult,
   MessagingSendTemplateInput,
   ParsedWebhookInboundEvent,
@@ -146,6 +147,7 @@ export class MetaWhatsAppWeddingAdapter implements IWeddingMessagingAdapter {
           messaging_product: 'whatsapp',
           recipient_type: 'individual',
           to: input.toPhoneE164.replace('+', ''),
+          ...(input.replyToWamid ? { context: { message_id: input.replyToWamid } } : {}),
           type: 'text',
           text: {
             preview_url: true,
@@ -165,6 +167,39 @@ export class MetaWhatsAppWeddingAdapter implements IWeddingMessagingAdapter {
       return { success: true, wamid, simulated: false };
     } catch (err: any) {
       return classifyMetaAxiosError(err, 'Meta free-form send failed');
+    }
+  }
+
+  async sendReaction(input: MessagingSendReactionInput): Promise<MessagingSendResult> {
+    const resolvedToken = decryptSecret(input.accessToken);
+    if (!input.phoneNumberId || !resolvedToken) {
+      return { success: false, simulated: false, error: 'Missing Meta WABA phoneNumberId or accessToken' };
+    }
+    try {
+      const response = await axios.post(
+        `${GRAPH_URL}/${input.phoneNumberId}/messages`,
+        {
+          messaging_product: 'whatsapp',
+          recipient_type: 'individual',
+          to: input.toPhoneE164.replace('+', ''),
+          type: 'reaction',
+          reaction: {
+            message_id: input.targetWamid,
+            emoji: input.emoji,
+          },
+        },
+        {
+          headers: {
+            Authorization: `Bearer ${resolvedToken}`,
+            'Content-Type': 'application/json',
+          },
+          timeout: 10000,
+        }
+      );
+      const wamid = response.data?.messages?.[0]?.id;
+      return { success: true, wamid, simulated: false };
+    } catch (err: any) {
+      return classifyMetaAxiosError(err, 'Meta reaction send failed');
     }
   }
 

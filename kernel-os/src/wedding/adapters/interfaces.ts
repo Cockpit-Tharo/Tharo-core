@@ -15,6 +15,15 @@ export interface MessagingSendFreeFormInput {
   accessToken: string;
   toPhoneE164: string;
   text: string;
+  replyToWamid?: string;
+}
+
+export interface MessagingSendReactionInput {
+  phoneNumberId: string;
+  accessToken: string;
+  toPhoneE164: string;
+  targetWamid: string;
+  emoji: string;
 }
 
 export interface MessagingSendResult {
@@ -54,6 +63,7 @@ export interface IWeddingMessagingAdapter {
   readonly adapterName: string;
   sendTemplate(input: MessagingSendTemplateInput): Promise<MessagingSendResult>;
   sendFreeForm(input: MessagingSendFreeFormInput): Promise<MessagingSendResult>;
+  sendReaction?(input: MessagingSendReactionInput): Promise<MessagingSendResult>;
   parseWebhook(payload: any): ParsedWebhookInboundEvent[];
 }
 

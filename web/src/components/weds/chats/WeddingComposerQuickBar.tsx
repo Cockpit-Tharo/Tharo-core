@@ -14,17 +14,22 @@ import { WhatsAppEmojiPicker } from '@/components/chats/WhatsAppEmojiPicker';
 import { TahoeAnchoredPopover } from '@/components/shared/TahoeAnchoredPopover';
 import { SalonDatePicker } from '@/components/salon/shared/SalonDatePicker';
 import { SalonTimePicker } from '@/components/salon/shared/SalonTimePicker';
-import type { WeddingChatThread } from './useWeddingChats';
+import type { WeddingChatMessageItem, WeddingChatThread } from './useWeddingChats';
 
 interface WeddingComposerQuickBarProps {
   thread: WeddingChatThread;
   templates: any[];
   sending: boolean;
+  replyingTo?: WeddingChatMessageItem | null;
+  onClearReply?: () => void;
   onSend: (payload: {
     text: string;
     isInternalNote?: boolean;
     templateName?: string;
     scheduledFor?: string;
+    replyToWamid?: string;
+    quotedText?: string;
+    quotedSender?: string;
   }) => Promise<void>;
 }
 
@@ -53,6 +58,8 @@ export function WeddingComposerQuickBar({
   thread,
   templates,
   sending,
+  replyingTo,
+  onClearReply,
   onSend,
 }: WeddingComposerQuickBarProps) {
   const [text, setText] = useState('');
@@ -94,10 +101,19 @@ export function WeddingComposerQuickBar({
       isInternalNote: isPrivateNote,
       templateName: !isPrivateNote && selectedTemplate ? selectedTemplate.name : undefined,
       scheduledFor: !isPrivateNote ? buildScheduledIso() : undefined,
+      replyToWamid: !isPrivateNote && replyingTo?.wamid ? replyingTo.wamid : undefined,
+      quotedText: !isPrivateNote && replyingTo ? replyingTo.text.slice(0, 180) : undefined,
+      quotedSender:
+        !isPrivateNote && replyingTo
+          ? replyingTo.direction === 'outbound'
+            ? 'You'
+            : replyingTo.authorName || thread.title
+          : undefined,
     });
     setText('');
     setSelectedTemplate(null);
     setScheduleDate('');
+    onClearReply?.();
   };
 
   const applyTemplate = (tpl: any) => {
@@ -185,6 +201,25 @@ export function WeddingComposerQuickBar({
 
   return (
     <div className="shrink-0 px-3 sm:px-4 py-2.5 bg-transparent">
+      {replyingTo && !isPrivateNote && (
+        <div className="mb-1.5 rounded-xl bg-white/92 dark:bg-[#1a1d24]/95 border border-slate-200/85 dark:border-white/10 border-l-4 border-l-teal-600 px-3 py-1.5 flex items-center justify-between gap-2 shadow-2xs">
+          <div className="min-w-0">
+            <p className="text-[10.5px] font-semibold text-teal-700 dark:text-teal-300 truncate">
+              Replying to {replyingTo.direction === 'outbound' ? 'You' : replyingTo.authorName || thread.title}
+            </p>
+            <p className="text-[11px] text-slate-600 dark:text-zinc-300 truncate">{replyingTo.text}</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onClearReply?.()}
+            aria-label="Cancel quote reply"
+            className="w-6 h-6 rounded-full hover:bg-slate-900/[0.06] dark:hover:bg-white/10 inline-flex items-center justify-center text-slate-500 cursor-pointer shrink-0"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
       {(selectedTemplate || isPrivateNote || scheduleDate) && (
         <div className="mb-1.5 flex flex-wrap items-center gap-1.5 px-1">
           {selectedTemplate && !isPrivateNote && (

@@ -1211,7 +1211,7 @@ export async function getWeddingChatTimeline(input: {
       .sort({ createdAt: -1 })
       .limit(scopedHouseholdId ? 200 : 450)
       .select(
-        '_id householdId memberId recipientPhoneE164 recipientName triggerType autoStage ceremonyId templateCategory templateName resolvedBody scheduledFor status deliveryStatus lastError wamid sentAt isDemoSimulated createdAt'
+        '_id householdId memberId recipientPhoneE164 recipientName triggerType autoStage ceremonyId templateCategory templateName resolvedBody scheduledFor status deliveryStatus lastError wamid replyToWamid quotedText quotedSender plannerReaction sentAt isDemoSimulated createdAt'
       )
       .lean(),
     InboundReply.find({
@@ -1430,6 +1430,9 @@ export async function sendWeddingDirectChatMessage(input: {
   scheduledFor?: Date;
   templateName?: string;
   templateVariables?: string[];
+  replyToWamid?: string;
+  quotedText?: string;
+  quotedSender?: string;
 }) {
   const wedding = await getWeddingModelDef()
     .findOne({ _id: input.weddingId, agencyId: input.agencyId })
@@ -1559,6 +1562,7 @@ export async function sendWeddingDirectChatMessage(input: {
         accessToken,
         toPhoneE164: recipientPhoneE164,
         text: renderedBody,
+        replyToWamid: input.replyToWamid || undefined,
       })
     : await adapter.sendTemplate({
         phoneNumberId,
@@ -1583,6 +1587,9 @@ export async function sendWeddingDirectChatMessage(input: {
     resolvedBody: renderedBody,
     templateVariables: templateVars,
     portalLink: portalLink || undefined,
+    replyToWamid: input.replyToWamid || undefined,
+    quotedText: input.quotedText ? String(input.quotedText).slice(0, 240) : undefined,
+    quotedSender: input.quotedSender ? String(input.quotedSender).slice(0, 80) : undefined,
     scheduledFor: new Date(),
     priority: 1,
     attempts: 1,
@@ -1939,6 +1946,104 @@ export async function upsertWeddingTemplate(input: {
   }
 
   return serializeWeddingTemplate(doc!);
+}
+
+export async function sendWeddingChatReaction(input: {
+  agencyId: string;
+  weddingId: string;
+  targetType: 'inbound' | 'outbound';
+  targetId: string;
+  emoji: string;
+}) {
+  const wedding = await getWeddingModelDef()
+    .findOne({ _id: input.weddingId, agencyId: input.agencyId })
+    .lean();
+  if (!wedding) throw new Error('Wedding not found.');
+  if (!Types.ObjectId.isValid(input.targetId)) throw new Error('Invalid message ID.');
+
+  const cleanEmoji = String(input.emoji || '').trim().slice(0, 8);
+  const agency = await getWeddingAgencyModel().findById(input.agencyId).lean();
+  const effectiveWaba = resolveEffectiveWabaForWedding(agency, wedding);
+  const adapter = resolveMessagingAdapter(Boolean(wedding.isDemo), Boolean(effectiveWaba.accessToken));
+
+  let toPhoneE164 = '';
+  let targetWamid = '';
+  let householdId: string | null = null;
+
+  if (input.targetType === 'inbound') {
+    const doc = await getInboundReplyModel().findOneAndUpdate(
+      { _id: input.targetId, agencyId: input.agencyId },
+      { $set: { plannerReaction: cleanEmoji } },
+      { new: true }
+    );
+    if (!doc) throw new Error('Inbound message not found.');
+    toPhoneE164 = doc.fromPhoneE164 || '';
+    targetWamid = doc.wamid || '';
+    householdId = doc.householdId ? String(doc.householdId) : null;
+  } else {
+    const doc = await getMessageJobModel().findOneAndUpdate(
+      { _id: input.targetId, agencyId: input.agencyId, weddingId: input.weddingId },
+      { $set: { plannerReaction: cleanEmoji } },
+      { new: true }
+    );
+    if (!doc) throw new Error('Outbound message not found.');
+    toPhoneE164 = doc.recipientPhoneE164 || '';
+    targetWamid = doc.wamid || '';
+    householdId = doc.householdId ? String(doc.householdId) : null;
+  }
+
+  let delivered = false;
+  if (toPhoneE164 && targetWamid && adapter.sendReaction) {
+    const res = await adapter.sendReaction({
+      phoneNumberId: effectiveWaba.phoneNumberId,
+      accessToken: effectiveWaba.accessToken,
+      toPhoneE164,
+      targetWamid,
+      emoji: cleanEmoji,
+    });
+    delivered = Boolean(res.success);
+  }
+
+  await emitWeddingDomainEvent({
+    agencyId: input.agencyId,
+    weddingId: String(wedding._id),
+    eventName: 'chat.message_updated',
+    audience: 'planner',
+    data: { householdId, reaction: cleanEmoji, targetId: input.targetId },
+  }).catch(() => null);
+
+  return { success: true, delivered, reaction: cleanEmoji };
+}
+
+export async function markWeddingHouseholdRepliesRead(input: {
+  agencyId: string;
+  weddingId: string;
+  householdId: string;
+}) {
+  if (!Types.ObjectId.isValid(input.householdId)) throw new Error('Invalid household ID.');
+  await Promise.all([
+    getInboundReplyModel().updateMany(
+      {
+        agencyId: input.agencyId,
+        weddingId: input.weddingId,
+        householdId: input.householdId,
+        reviewStatus: 'unreviewed',
+      },
+      { $set: { reviewStatus: 'dismissed' } }
+    ),
+    getHouseholdModel().updateOne(
+      { _id: input.householdId, agencyId: input.agencyId, weddingId: input.weddingId },
+      { $set: { hasUnreviewedReply: false } }
+    ),
+  ]);
+  await emitWeddingDomainEvent({
+    agencyId: input.agencyId,
+    weddingId: input.weddingId,
+    eventName: 'chat.message_updated',
+    audience: 'planner',
+    data: { householdId: input.householdId, markedRead: true },
+  }).catch(() => null);
+  return { markedRead: true };
 }
 
 export async function deleteWeddingTemplate(agencyId: string, templateId: string) {

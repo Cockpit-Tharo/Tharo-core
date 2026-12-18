@@ -116,11 +116,13 @@ import {
   getWeddingReminderSummary,
   listWeddingCampaigns,
   listWeddingTemplates,
+  markWeddingHouseholdRepliesRead,
   previewCustomGroupDispatch,
   queueCustomGroupDispatch,
   queueWeddingInviteCampaign,
   resolveEffectiveWabaForWedding,
   resolveGroupHouseholds,
+  sendWeddingChatReaction,
   sendWeddingDirectChatMessage,
   syncWeddingAutomatedReminders,
   updateWeddingChatMeta,
@@ -3799,6 +3801,40 @@ router.post('/weddings/:weddingId/chats/send', async (req: Request, res: Respons
       templateVariables: Array.isArray(req.body.templateVariables)
         ? req.body.templateVariables.map((v: any) => String(v || ''))
         : undefined,
+      replyToWamid: req.body.replyToWamid ? String(req.body.replyToWamid) : undefined,
+      quotedText: req.body.quotedText ? String(req.body.quotedText) : undefined,
+      quotedSender: req.body.quotedSender ? String(req.body.quotedSender) : undefined,
+    });
+    return res.json(out);
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+router.post('/weddings/:weddingId/chats/react', async (req: Request, res: Response) => {
+  try {
+    await loadPlannerScopedWedding(req);
+    const targetType = req.body?.targetType === 'outbound' ? 'outbound' : 'inbound';
+    const out = await sendWeddingChatReaction({
+      agencyId: req.weddingUser!.agencyId,
+      weddingId: String(req.params.weddingId),
+      targetType,
+      targetId: String(req.body?.targetId || ''),
+      emoji: String(req.body?.emoji || ''),
+    });
+    return res.json(out);
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+router.post('/weddings/:weddingId/households/:householdId/mark-read', async (req: Request, res: Response) => {
+  try {
+    await loadPlannerScopedWedding(req);
+    const out = await markWeddingHouseholdRepliesRead({
+      agencyId: req.weddingUser!.agencyId,
+      weddingId: String(req.params.weddingId),
+      householdId: String(req.params.householdId),
     });
     return res.json(out);
   } catch (err: any) {
