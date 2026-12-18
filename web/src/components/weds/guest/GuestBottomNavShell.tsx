@@ -150,9 +150,9 @@ export function GuestBottomNavShell({
             </div>
           </div>
 
-          {/* Center Desktop 5-Slot Navigation (md+) */}
+          {/* Center Desktop 5-Slot Navigation (lg+ so iPad Portrait uses centered floating pill dock without top-bar crowding) */}
           {!isMomentsViewer && (
-            <nav aria-label="Wedding navigation" className="hidden md:flex items-center gap-1">
+            <nav aria-label="Wedding navigation" className="hidden lg:flex items-center gap-1">
               <Link
                 href={homeHref}
                 className={`px-3.5 py-2 rounded-full text-sm font-semibold inline-flex items-center gap-1.5 transition-colors ${activeTab === 'home'
@@ -274,15 +274,15 @@ export function GuestBottomNavShell({
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 pt-5 pb-28 md:pb-12">
+      <main className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 pt-5 pb-28 lg:pb-12">
         {children}
       </main>
 
-      {/* Apple Floating Rounded Pill Mobile Bottom Dock (< md) */}
+      {/* Apple Floating Rounded Pill Mobile & Tablet Bottom Dock (< lg) */}
       {!isMomentsViewer && (
         <nav
           aria-label="Mobile wedding navigation"
-          className="md:hidden fixed left-3 right-3 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:w-full sm:max-w-[440px] bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-40 rounded-full weds-floating-pill-dock px-1.5 py-1.5 select-none"
+          className="lg:hidden fixed left-3 right-3 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:w-full sm:max-w-[440px] bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-40 rounded-full weds-floating-pill-dock px-1.5 py-1.5 select-none"
         >
           <div className="grid grid-cols-5 items-center gap-0.5">
             {/* Slot 1: Home */}

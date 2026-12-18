@@ -570,7 +570,7 @@ export function PlannerThemeDesignTab({
                 />
               </div>
 
-              <div className={`grid grid-cols-1 gap-3 ${inviteCardMode === 'layered_theme' ? 'md:grid-cols-3' : 'md:grid-cols-2'}`}>
+              <div className={`grid grid-cols-1 gap-3 ${inviteCardMode === 'layered_theme' ? 'sm:grid-cols-2 lg:grid-cols-3' : 'sm:grid-cols-2'}`}>
                 {/* Direct R2 Upload 1: Backdrop or Full Custom Designer Card */}
                 <div className="rounded-xl border border-slate-200/85 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.03] p-3 space-y-2">
                   <div className="flex items-center justify-between gap-2">

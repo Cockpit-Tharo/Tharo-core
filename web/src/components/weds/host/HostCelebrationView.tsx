@@ -593,8 +593,8 @@ export function HostCelebrationView({
             </p>
           </div>
 
-          {/* Center Desktop 5-Slot Navigation (md+) */}
-          <nav aria-label="Host navigation" className="hidden md:flex items-center gap-1">
+          {/* Center Desktop 5-Slot Navigation (lg+ so iPad Portrait stays uncluttered with floating pill dock) */}
+          <nav aria-label="Host navigation" className="hidden lg:flex items-center gap-1">
             <button
               type="button"
               onClick={() => setActiveTab('home')}
@@ -682,7 +682,7 @@ export function HostCelebrationView({
       </header>
 
       {/* Main Content Area */}
-      <main className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 pt-5 pb-28 md:pb-12 space-y-5">
+      <main className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 pt-5 pb-28 lg:pb-12 space-y-5">
         {notice && (
           <div className="rounded-2xl px-4 py-3 bg-[color:var(--wed-badge-ok-bg)] text-[color:var(--wed-badge-ok-ink)] text-xs sm:text-sm font-semibold flex items-center justify-between gap-2">
             <span className="inline-flex items-center gap-2">
@@ -722,23 +722,24 @@ export function HostCelebrationView({
               )}
             </section>
 
-            {/* Glanceable Live 3-KPI Strip */}
-            <section className="grid grid-cols-3 gap-2.5 sm:gap-4">
+            {/* Glanceable 3-KPI Strip — concise mobile labels so 360px phones & Aa large-text stay crisp */}
+            <section className="grid grid-cols-3 gap-2 sm:gap-4">
               <button
                 type="button"
                 onClick={() => {
                   setGuestPill('confirmed');
                   setActiveTab('guests');
                 }}
-                className="weds-ornamental-card rounded-[22px] p-3.5 sm:p-5 text-center space-y-1 cursor-pointer hover:border-[color:var(--wed-primary)]/45 transition-colors"
+                className="min-w-0 weds-ornamental-card rounded-[20px] sm:rounded-[22px] p-2.5 sm:p-5 text-center space-y-1 cursor-pointer hover:border-[color:var(--wed-primary)]/45 transition-colors"
               >
-                <p className="text-[11px] sm:text-xs font-semibold uppercase tracking-wider text-[color:var(--wed-muted-ink)]">
-                  Confirmed RSVPs
+                <p className="text-[10.5px] sm:text-xs font-semibold sm:uppercase sm:tracking-wider text-[color:var(--wed-muted-ink)] leading-tight">
+                  <span className="sm:hidden">RSVPs</span>
+                  <span className="hidden sm:inline">Confirmed RSVPs</span>
                 </p>
-                <p className="weds-editorial-heading text-2xl sm:text-3xl font-bold text-[color:var(--wed-primary)] weds-tabular">
+                <p className="weds-editorial-heading text-xl sm:text-3xl font-bold text-[color:var(--wed-primary)] weds-tabular">
                   {catering.totalAttendingPax ?? catering.totalConfirmedPax ?? confirmedHouseholds.length}
                 </p>
-                <p className="text-[11px] text-[color:var(--wed-muted-ink)] weds-tabular">
+                <p className="text-[10.5px] sm:text-[11px] text-[color:var(--wed-muted-ink)] weds-tabular truncate">
                   {confirmedHouseholds.length}/{households.length} families
                 </p>
               </button>
@@ -749,16 +750,17 @@ export function HostCelebrationView({
                   setStaysSubTab('rooms');
                   setActiveTab('stays');
                 }}
-                className="weds-ornamental-card rounded-[22px] p-3.5 sm:p-5 text-center space-y-1 cursor-pointer hover:border-[color:var(--wed-primary)]/45 transition-colors"
+                className="min-w-0 weds-ornamental-card rounded-[20px] sm:rounded-[22px] p-2.5 sm:p-5 text-center space-y-1 cursor-pointer hover:border-[color:var(--wed-primary)]/45 transition-colors"
               >
-                <p className="text-[11px] sm:text-xs font-semibold uppercase tracking-wider text-[color:var(--wed-muted-ink)]">
-                  Rooms Assigned
+                <p className="text-[10.5px] sm:text-xs font-semibold sm:uppercase sm:tracking-wider text-[color:var(--wed-muted-ink)] leading-tight">
+                  <span className="sm:hidden">Rooms</span>
+                  <span className="hidden sm:inline">Rooms Assigned</span>
                 </p>
-                <p className="weds-editorial-heading text-2xl sm:text-3xl font-bold text-[color:var(--wed-primary)] weds-tabular">
+                <p className="weds-editorial-heading text-xl sm:text-3xl font-bold text-[color:var(--wed-primary)] weds-tabular">
                   {assignedRoomsCount}
                 </p>
-                <p className="text-[11px] text-[color:var(--wed-muted-ink)] weds-tabular">
-                  of {rooms.length} inventory
+                <p className="text-[10.5px] sm:text-[11px] text-[color:var(--wed-muted-ink)] weds-tabular truncate">
+                  of {rooms.length} total
                 </p>
               </button>
 
@@ -768,15 +770,16 @@ export function HostCelebrationView({
                   setStaysSubTab('arrivals');
                   setActiveTab('stays');
                 }}
-                className="weds-ornamental-card rounded-[22px] p-3.5 sm:p-5 text-center space-y-1 cursor-pointer hover:border-[color:var(--wed-primary)]/45 transition-colors"
+                className="min-w-0 weds-ornamental-card rounded-[20px] sm:rounded-[22px] p-2.5 sm:p-5 text-center space-y-1 cursor-pointer hover:border-[color:var(--wed-primary)]/45 transition-colors"
               >
-                <p className="text-[11px] sm:text-xs font-semibold uppercase tracking-wider text-[color:var(--wed-muted-ink)]">
-                  Pickups Scheduled
+                <p className="text-[10.5px] sm:text-xs font-semibold sm:uppercase sm:tracking-wider text-[color:var(--wed-muted-ink)] leading-tight">
+                  <span className="sm:hidden">Pickups</span>
+                  <span className="hidden sm:inline">Pickups Scheduled</span>
                 </p>
-                <p className="weds-editorial-heading text-2xl sm:text-3xl font-bold text-[color:var(--wed-primary)] weds-tabular">
+                <p className="weds-editorial-heading text-xl sm:text-3xl font-bold text-[color:var(--wed-primary)] weds-tabular">
                   {pickups.length}
                 </p>
-                <p className="text-[11px] text-[color:var(--wed-muted-ink)] weds-tabular">
+                <p className="text-[10.5px] sm:text-[11px] text-[color:var(--wed-muted-ink)] weds-tabular truncate">
                   {outstationHouseholds.length} outstation
                 </p>
               </button>
@@ -901,19 +904,16 @@ export function HostCelebrationView({
                 </section>
               </div>
 
-              {/* Live Planner Updates Feed */}
+              {/* Planner & Family Updates Feed */}
               <div className="lg:col-span-5">
                 <section className="weds-ornamental-card rounded-[26px] p-5 space-y-3.5">
                   <div className="flex items-center justify-between gap-2">
-                    <h2 className="weds-editorial-heading text-lg font-semibold">Live Updates</h2>
-                    <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[color:var(--wed-accent)]">
-                      {sseConnected ? 'Live' : 'Reconnecting'}
-                    </span>
+                    <h2 className="weds-editorial-heading text-lg font-semibold">Recent Updates</h2>
                   </div>
 
                   {liveFeed.length === 0 ? (
                     <p className="text-sm text-[color:var(--wed-muted-ink)]">
-                      Updates from your Wedding Planner and guest RSVPs appear here live.
+                      Updates from your Wedding Planner and guest RSVPs appear here automatically.
                     </p>
                   ) : (
                     <div className="space-y-2.5">
@@ -1722,10 +1722,10 @@ export function HostCelebrationView({
         )}
       </main>
 
-      {/* Apple Floating Rounded Pill Mobile Bottom Dock (< md): Home | Guests | [Planner] | Stays | Events */}
+      {/* Apple Floating Rounded Pill Mobile & Tablet Bottom Dock (< lg): Home | Guests | [Planner] | Stays | Events */}
       <nav
         aria-label="Mobile host navigation"
-        className="md:hidden fixed left-3 right-3 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:w-full sm:max-w-[440px] bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-40 rounded-full weds-floating-pill-dock px-1.5 py-1.5 select-none"
+        className="lg:hidden fixed left-3 right-3 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:w-full sm:max-w-[440px] bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-40 rounded-full weds-floating-pill-dock px-1.5 py-1.5 select-none"
       >
         <div className="grid grid-cols-5 items-center gap-0.5">
           <button

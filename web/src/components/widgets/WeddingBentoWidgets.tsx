@@ -355,8 +355,8 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
               heroValue: String(d.formatted || `${blockersCount} Blockers`),
               headline:
                 blockersCount > 0
-                  ? 'Live readiness summary across rooms, guest messages & host sign-off.'
-                  : 'All wedding hospitality gates are green across RSVPs, rooms, and transport.',
+                  ? 'Action summary across rooms, guest messages & host sign-off.'
+                  : 'All wedding hospitality items are ready across RSVPs, rooms, and transport.',
               detail: 'Switch slides or click below to open any operational queue.',
               chartTitle: 'Operational Queue Mix',
               chartSeries: [
@@ -511,7 +511,7 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
           )}
 
           {Array.isArray(slide.kpis) && slide.kpis.length > 0 && (
-            <div className={slide.kpis.length >= 3 ? 'grid grid-cols-3 gap-2' : 'grid grid-cols-2 gap-2'}>
+            <div className={slide.kpis.length >= 3 ? 'grid grid-cols-3 gap-1.5 sm:gap-2' : 'grid grid-cols-2 gap-2'}>
               {slide.kpis.slice(0, 3).map((kpi) => (
                 <button
                   key={kpi.label}
@@ -519,12 +519,12 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
                   onClick={(e) => {
                     if (kpi.targetSubTab) jumpTo(kpi.targetSubTab, e);
                   }}
-                  className={`px-2.5 py-2 rounded-[13px] text-left transition-colors ${
+                  className={`min-w-0 px-2 sm:px-2.5 py-1.5 sm:py-2 rounded-[13px] text-left transition-colors ${
                     kpi.targetSubTab ? 'cursor-pointer hover:bg-white/22' : ''
                   } ${weddingBentoStyles.spotlightSubTile}`}
                 >
-                  <div className="text-[13px] sm:text-[14px] font-bold tabular-nums leading-tight truncate">{kpi.value}</div>
-                  <div className="text-[10px] text-white/75 truncate mt-0.5">{kpi.label}</div>
+                  <div className="text-[11.5px] sm:text-[13.5px] font-bold tabular-nums leading-tight truncate">{kpi.value}</div>
+                  <div className="text-[9.5px] sm:text-[10px] text-white/75 truncate mt-0.5">{kpi.label}</div>
                 </button>
               ))}
             </div>
@@ -542,7 +542,7 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
               <ArrowUpRight className="w-3 h-3" />
             </button>
           ) : (
-            <span className="text-[10px] text-white/75">Live Wedding Telemetry</span>
+            <span className="text-[10px] text-white/75">Wedding Overview</span>
           )}
 
           <div onClick={(e) => e.stopPropagation()} className="flex items-center gap-1">
@@ -924,7 +924,7 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
         >
           <BentoHeader
             title="Ceremony Pulse"
-            right={<DeltaChip text={isLiveNow ? 'LIVE' : String(d.status || 'On time')} dotTone={isLiveNow ? 'teal' : 'purple'} />}
+            right={<DeltaChip text={isLiveNow ? 'Now' : String(d.status || 'On time')} dotTone={isLiveNow ? 'teal' : 'purple'} />}
           />
           <div className="my-auto space-y-1 min-w-0">
             <div className="flex items-start justify-between gap-2">
@@ -1021,7 +1021,7 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
                   </span>
                 ))
               ) : (
-                <span className="text-slate-500 dark:text-zinc-400">Synced dynamically from RSVPs</span>
+                <span className="text-slate-500 dark:text-zinc-400">Updated from guest RSVPs</span>
               )}
             </div>
           </div>
