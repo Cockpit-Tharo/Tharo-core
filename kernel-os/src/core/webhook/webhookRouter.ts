@@ -889,6 +889,31 @@ export async function processWebhookPayload(payload: any) {
         continue;
       }
 
+      if (change.field === 'user_id_update' && change.value) {
+        const val = change.value;
+        const targetPhoneId = String(val.metadata?.phone_number_id || '').trim();
+        const targetTenant = targetPhoneId
+          ? await getTenantByPhoneNumberIdCached(targetPhoneId)
+          : wabaTenant
+          ? await Tenant.findById(wabaTenant._id)
+          : null;
+        const prevBsuid = String(
+          val.user_id?.previous || val.previous_user_id || ''
+        ).trim();
+        const newBsuid = String(
+          typeof val.user_id === 'string'
+            ? val.user_id
+            : val.user_id?.current || val.new_user_id || ''
+        ).trim();
+        if (targetTenant && prevBsuid && newBsuid && prevBsuid !== newBsuid) {
+          await Customer.updateOne(
+            { tenantId: targetTenant._id, bsuid: prevBsuid },
+            { $set: { bsuid: newBsuid } }
+          ).catch(() => {});
+        }
+        continue;
+      }
+
       const isWeddingField = change.field === 'messages' || change.field === 'smb_message_echoes';
       if (!isWeddingField || !change.value) continue;
 
@@ -1162,8 +1187,48 @@ export async function processWebhookPayload(payload: any) {
           continue;
         }
 
-        let fromPhone = messageObj.from;
-        if (!fromPhone.startsWith('+')) fromPhone = '+' + fromPhone;
+        const isCoExEcho = Boolean((messageObj as any).is_echo || value.is_echo);
+        const rawFromId = String(messageObj.from || '').trim();
+        const contactsArr = Array.isArray(value.contacts) ? value.contacts : [];
+        const contactMeta =
+          contactsArr.find(
+            (c: any) =>
+              ((messageObj as any).from_user_id && c?.user_id === (messageObj as any).from_user_id) ||
+              (rawFromId && (c?.wa_id === rawFromId || c?.user_id === rawFromId))
+          ) || contactsArr[0];
+
+        const rawBsuidCandidate = String(
+          (messageObj as any).from_user_id ||
+            (!/^[+]?\d{7,16}$/.test(rawFromId) && rawFromId ? rawFromId : '') ||
+            contactMeta?.user_id ||
+            ''
+        ).trim();
+        const incomingBsuid = rawBsuidCandidate || undefined;
+        const incomingParentBsuid =
+          String((messageObj as any).from_parent_user_id || contactMeta?.parent_user_id || '').trim() ||
+          undefined;
+        const incomingUsername =
+          String(contactMeta?.profile?.username || messageObj.profile?.username || '')
+            .trim()
+            .replace(/^@/, '') || undefined;
+
+        const rawPhoneCandidate = /^[+]?\d{7,16}$/.test(rawFromId)
+          ? rawFromId
+          : /^[+]?\d{7,16}$/.test(String(contactMeta?.wa_id || '').trim())
+          ? String(contactMeta.wa_id).trim()
+          : '';
+        const fromPhone = rawPhoneCandidate
+          ? rawPhoneCandidate.startsWith('+')
+            ? rawPhoneCandidate
+            : `+${rawPhoneCandidate}`
+          : undefined;
+        const senderDisplayId =
+          fromPhone || (incomingUsername ? `@${incomingUsername}` : incomingBsuid) || 'WhatsApp User';
+
+        if (!fromPhone && !incomingBsuid && !isCoExEcho) {
+          console.warn(`[Router] Skipping message ${messageObj.id} with neither phone nor BSUID.`);
+          continue;
+        }
 
         const now = new Date();
 
@@ -1178,8 +1243,8 @@ export async function processWebhookPayload(payload: any) {
           if (groupDoc) {
             const senderName =
               messageObj.profile?.name ||
-              value.contacts?.[0]?.profile?.name ||
-              fromPhone;
+              contactMeta?.profile?.name ||
+              senderDisplayId;
             const bodyText =
               messageObj.text?.body ||
               messageObj.caption ||
@@ -1206,7 +1271,7 @@ export async function processWebhookPayload(payload: any) {
               channelLabel: channel.label,
               senderType: 'customer',
               senderName,
-              senderPhone: fromPhone,
+              senderPhone: fromPhone || incomingBsuid || senderDisplayId,
               direction: 'inbound',
               isInternalNote: false,
               messageType: grpMsgType,
@@ -1223,7 +1288,7 @@ export async function processWebhookPayload(payload: any) {
             groupDoc.lastMessagePreview = {
               content: bodyText,
               senderName,
-              senderPhone: fromPhone,
+              senderPhone: fromPhone || incomingBsuid || senderDisplayId,
               direction: 'inbound',
               createdAt: now,
             };
@@ -1239,24 +1304,49 @@ export async function processWebhookPayload(payload: any) {
         }
 
         // 2. COEX DETECTION BEFORE CUSTOMER UPSERT (Outbound mobile echoes must NOT mutate lastMessageReceivedAt)
-        const isCoExEcho = Boolean((messageObj as any).is_echo || value.is_echo);
         if (isCoExEcho) {
           const rawRecipient = String(
-            (messageObj as any).to || value.contacts?.[0]?.wa_id || messageObj.from || ''
+            (messageObj as any).to ||
+              (messageObj as any).to_user_id ||
+              contactMeta?.wa_id ||
+              contactMeta?.user_id ||
+              messageObj.from ||
+              ''
           ).trim();
-          const recipientPhone = rawRecipient
+          const hasEchoPhone = /^[+]?\d{7,16}$/.test(rawRecipient);
+          const recipientPhone = hasEchoPhone
             ? rawRecipient.startsWith('+')
               ? rawRecipient
               : `+${rawRecipient}`
             : fromPhone;
+          const recipientBsuid =
+            String((messageObj as any).to_user_id || (!hasEchoPhone ? rawRecipient : '') || contactMeta?.user_id || '').trim() ||
+            undefined;
 
-          let echoCustomer = await Customer.findOne({ tenantId: tenant._id, phone: recipientPhone });
+          if (!recipientPhone && !recipientBsuid) {
+            continue;
+          }
+
+          let echoCustomer = recipientPhone
+            ? await Customer.findOne({ tenantId: tenant._id, phone: recipientPhone })
+            : null;
+          if (!echoCustomer && recipientBsuid) {
+            echoCustomer = await Customer.findOne({ tenantId: tenant._id, bsuid: recipientBsuid });
+          }
           if (!echoCustomer) {
+            const echoDisplayName =
+              contactMeta?.profile?.name ||
+              (incomingUsername ? `@${incomingUsername}` : undefined) ||
+              recipientPhone ||
+              recipientBsuid ||
+              'WhatsApp User';
             echoCustomer = await Customer.create({
               tenantId: tenant._id,
-              name: value.contacts?.[0]?.profile?.name || recipientPhone,
-              whatsappName: value.contacts?.[0]?.profile?.name,
-              phone: recipientPhone,
+              name: echoDisplayName,
+              whatsappName: contactMeta?.profile?.name,
+              ...(recipientPhone ? { phone: recipientPhone } : {}),
+              ...(recipientBsuid ? { bsuid: recipientBsuid } : {}),
+              ...(incomingUsername ? { whatsappUsername: incomingUsername } : {}),
               lastChannelPhoneNumberId: incomingPhoneNumberId,
               channelLabel: channel.label,
               lastMessageSentAt: now,
@@ -1265,6 +1355,11 @@ export async function processWebhookPayload(payload: any) {
               chatStatus: 'open',
             });
           } else {
+            if (recipientPhone && !echoCustomer.phone) echoCustomer.phone = recipientPhone;
+            if (recipientBsuid && !echoCustomer.bsuid) echoCustomer.bsuid = recipientBsuid;
+            if (incomingUsername && echoCustomer.whatsappUsername !== incomingUsername) {
+              echoCustomer.whatsappUsername = incomingUsername;
+            }
             echoCustomer.lastMessageSentAt = now;
             echoCustomer.lastInteraction = now;
             echoCustomer.lastChannelPhoneNumberId = incomingPhoneNumberId;
@@ -1275,7 +1370,7 @@ export async function processWebhookPayload(payload: any) {
 
           if (tenant.aiConfig?.humanProxyEnabled !== false) {
             const muteMins = tenant.settings?.humanTakeoverMuteMinutes || 45;
-            console.log(`[CoEx] Outbound echo detected from mobile app for ${recipientPhone}. Activating ${muteMins}-min human proxy snooze.`);
+            console.log(`[CoEx] Outbound echo detected from mobile app for ${recipientPhone || recipientBsuid}. Activating ${muteMins}-min human proxy snooze.`);
             echoCustomer.botMutedUntil = new Date(now.getTime() + muteMins * 60 * 1000);
           }
           await echoCustomer.save();
@@ -1328,6 +1423,8 @@ export async function processWebhookPayload(payload: any) {
               id: echoCustomer._id,
               name: echoCustomer.name,
               phone: echoCustomer.phone,
+              bsuid: echoCustomer.bsuid,
+              whatsappUsername: echoCustomer.whatsappUsername,
               chatStatus: echoCustomer.chatStatus,
               channelLabel: echoCustomer.channelLabel,
               lastChannelPhoneNumberId: echoCustomer.lastChannelPhoneNumberId,
@@ -1341,19 +1438,35 @@ export async function processWebhookPayload(payload: any) {
           continue;
         }
 
-        // 3. FIND OR UPSERT INBOUND CUSTOMER IDENTITY
+        // 3. FIND OR UPSERT INBOUND CUSTOMER IDENTITY (Phone or Optional BSUID)
         const ctwaExpiry = messageObj.referral
           ? new Date(now.getTime() + 72 * 60 * 60 * 1000)
           : undefined;
         let isFirstInboundCustomer = false;
-        let customer = await Customer.findOne({ tenantId: tenant._id, phone: fromPhone });
+        let customer = fromPhone
+          ? await Customer.findOne({ tenantId: tenant._id, phone: fromPhone })
+          : null;
+        if (!customer && incomingBsuid) {
+          customer = await Customer.findOne({ tenantId: tenant._id, bsuid: incomingBsuid });
+        }
+        const resolvedProfileName =
+          messageObj.profile?.name ||
+          contactMeta?.profile?.name ||
+          (incomingUsername ? `@${incomingUsername}` : undefined) ||
+          fromPhone ||
+          incomingBsuid ||
+          'WhatsApp User';
+
         if (!customer) {
           isFirstInboundCustomer = true;
           customer = await Customer.create({
             tenantId: tenant._id,
-            name: messageObj.profile?.name || fromPhone,
-            whatsappName: messageObj.profile?.name,
-            phone: fromPhone,
+            name: resolvedProfileName,
+            whatsappName: messageObj.profile?.name || contactMeta?.profile?.name,
+            ...(fromPhone ? { phone: fromPhone } : {}),
+            ...(incomingBsuid ? { bsuid: incomingBsuid } : {}),
+            ...(incomingParentBsuid ? { parentBsuid: incomingParentBsuid } : {}),
+            ...(incomingUsername ? { whatsappUsername: incomingUsername } : {}),
             lastChannelPhoneNumberId: incomingPhoneNumberId,
             channelLabel: channel.label,
             lastMessageReceivedAt: now,
@@ -1362,6 +1475,26 @@ export async function processWebhookPayload(payload: any) {
             chatStatus: 'open'
           });
         } else {
+          if (fromPhone && !customer.phone) {
+            customer.phone = fromPhone;
+          }
+          if (incomingBsuid && customer.bsuid !== incomingBsuid) {
+            const conflicting = await Customer.findOne({
+              tenantId: tenant._id,
+              bsuid: incomingBsuid,
+              _id: { $ne: customer._id },
+            })
+              .select('_id')
+              .lean();
+            if (!conflicting) {
+              customer.bsuid = incomingBsuid;
+            }
+          }
+          if (incomingParentBsuid) customer.parentBsuid = incomingParentBsuid;
+          if (incomingUsername) customer.whatsappUsername = incomingUsername;
+          if ((messageObj.profile?.name || contactMeta?.profile?.name) && customer.name === customer.bsuid) {
+            customer.name = messageObj.profile?.name || contactMeta?.profile?.name;
+          }
           customer.lastMessageReceivedAt = now;
           customer.lastInteraction = now;
           customer.lastChannelPhoneNumberId = incomingPhoneNumberId;
@@ -1374,6 +1507,10 @@ export async function processWebhookPayload(payload: any) {
           }
           await customer.save();
         }
+        const customerLogLabel =
+          customer.phone ||
+          (customer.whatsappUsername ? `@${customer.whatsappUsername}` : customer.bsuid) ||
+          customer._id.toString();
 
         // 3.1 AUTO-ASSIGN INBOUND LEAD (Channel Owner / Round-Robin / Skill-Based)
         await autoAssignInboundLead({ tenant, customer, channel }).catch((err) =>
@@ -1385,7 +1522,7 @@ export async function processWebhookPayload(payload: any) {
           const targetWamid = messageObj.reaction?.message_id;
           const rawEmoji = messageObj.reaction?.emoji;
 
-          console.log(`[Webhook] Inbound reaction from ${fromPhone} on message ${targetWamid}: "${rawEmoji}"`);
+          console.log(`[Webhook] Inbound reaction from ${customerLogLabel} on message ${targetWamid}: "${rawEmoji}"`);
 
           if (targetWamid) {
             let mappedReaction: string | null = null;
@@ -1456,7 +1593,7 @@ export async function processWebhookPayload(payload: any) {
             mediaR2Key = r2Result.r2Key;
 
             const estSeconds = estimateAudioDurationSeconds(r2Result.fileBuffer, 'voice_note.ogg');
-            const senderDigits = fromPhone.replace(/[^0-9]/g, '').slice(-10);
+            const senderDigits = (fromPhone || '').replace(/[^0-9]/g, '').slice(-10);
             const matchedStaff = senderDigits
               ? await SalonStaff.findOne({ tenantId: tenant._id, phone: { $regex: `${senderDigits}$` } }).lean()
               : null;
@@ -1535,12 +1672,12 @@ export async function processWebhookPayload(payload: any) {
                 content = '[Forwarded Call Recording - Could not process cleanly]';
               }
             } else {
-              const rateCheck = await checkAudioTranscriptionRate(customer.phone);
+              const rateCheck = await checkAudioTranscriptionRate(customer.phone || customer.bsuid || customer._id.toString());
               if (rateCheck.allowed) {
                 transcription = await transcribeAudioStream(r2Result.fileBuffer, 'voice_note.ogg');
                 content = transcription ? `Audio note: "${transcription}"` : '[Voice Note]';
               } else {
-                console.warn(`[Whisper Guard] Audio transcription throttled for ${customer.phone}`);
+                console.warn(`[Whisper Guard] Audio transcription throttled for ${customerLogLabel}`);
                 content = '[Voice Note - Transcription throttled]';
               }
             }
@@ -1742,12 +1879,12 @@ export async function processWebhookPayload(payload: any) {
           systemLogService.logInfo(
             'CHANNELS',
             'WHATSAPP_OPT_OUT',
-            `Customer ${customer.phone} opted out via "${content.trim()}"`,
+            `Customer ${customerLogLabel} opted out via "${content.trim()}"`,
             {
               tenantId: tenant._id,
               tenantSlug: tenant.slug,
               target: { type: 'customer', id: customer._id.toString(), name: customer.name },
-              details: { keyword: content.trim(), phone: customer.phone },
+              details: { keyword: content.trim(), phone: customer.phone, bsuid: customer.bsuid },
             }
           );
 
@@ -1771,12 +1908,12 @@ export async function processWebhookPayload(payload: any) {
           systemLogService.logInfo(
             'CHANNELS',
             'WHATSAPP_OPT_IN',
-            `Customer ${customer.phone} re-subscribed via "${content.trim()}"`,
+            `Customer ${customerLogLabel} re-subscribed via "${content.trim()}"`,
             {
               tenantId: tenant._id,
               tenantSlug: tenant.slug,
               target: { type: 'customer', id: customer._id.toString(), name: customer.name },
-              details: { keyword: content.trim(), phone: customer.phone },
+              details: { keyword: content.trim(), phone: customer.phone, bsuid: customer.bsuid },
             }
           );
 
@@ -1917,6 +2054,8 @@ export async function processWebhookPayload(payload: any) {
             id: customer._id,
             name: customer.name,
             phone: customer.phone,
+            bsuid: customer.bsuid,
+            whatsappUsername: customer.whatsappUsername,
             chatStatus: customer.chatStatus,
             channelLabel: customer.channelLabel,
             lastChannelPhoneNumberId: customer.lastChannelPhoneNumberId,
@@ -2169,7 +2308,7 @@ export async function processWebhookPayload(payload: any) {
               });
 
               if (parsedIntent && parsedIntent.intent && parsedIntent.intent !== 'general_query') {
-                console.log(`[Domain Adapter] Parsed intent "${parsedIntent.intent}" (confidence: ${parsedIntent.confidence}) for customer ${customer.phone}`);
+                console.log(`[Domain Adapter] Parsed intent "${parsedIntent.intent}" (confidence: ${parsedIntent.confidence}) for customer ${customerLogLabel}`);
                 
                 let modifiedCustomer = false;
                 if (parsedIntent.extractedEntities && Object.keys(parsedIntent.extractedEntities).length > 0) {
@@ -2217,7 +2356,7 @@ export async function processWebhookPayload(payload: any) {
                       customText: parsedIntent.suggestedReply
                     });
                     adapterAutoReplied = true;
-                    console.log(`[Domain Adapter] Dispatched intent auto-reply for "${parsedIntent.intent}" to ${customer.phone}`);
+                    console.log(`[Domain Adapter] Dispatched intent auto-reply for "${parsedIntent.intent}" to ${customerLogLabel}`);
                   } catch (replyErr: any) {
                     console.warn('[Domain Adapter] Warning dispatching intent auto-reply:', replyErr.message);
                   }

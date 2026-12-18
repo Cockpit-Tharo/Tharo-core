@@ -15,6 +15,21 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+## Release: v3.12.2-dev (18 December 2026)
+
+### Optional WhatsApp BSUID & Username Support (`kernel-os/` + `web/`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 18 December 2026
+* **Feature / Modification**:
+  1. **Schemas & Partial Indexes (`Customer.ts`, `ScheduledMessage.ts`)**: Made `Customer.phone` optional (`required: false`), added optional `bsuid`, `parentBsuid`, and `whatsappUsername` fields, enforced `pre('validate')` requiring `phone || bsuid || instagramScopedId || email`, and replaced `{ tenantId: 1, phone: 1 }` with `partialFilterExpression` indexes on both `phone` and `bsuid`. Added optional `recipientBsuid` and made `recipientPhone` optional on `ScheduledMessage`.
+  2. **Webhook Ingestion & Outbound Dispatch (`webhookRouter.ts`, `smartInterceptor.ts`, `server.ts`, `customerRouter.ts`)**: Handled `user_id_update` BSUID rotations, extracted `from_user_id` / `contacts[].user_id` / `parent_user_id` / `profile.username` and `recipient_user_id` status updates, implemented dual-key `(phone / bsuid)` lookup and auto-linking, dispatched replies via Graph API `recipient` when `phone` is absent, and extended search/export for `bsuid` and `whatsappUsername`.
+  3. **Optional-Phone Safety & UI Fallbacks**: Made `Customer.phone` optional-safe across backend consumers (`whatsappCallingRouter.ts`, `numericMenuHandler.ts`, `broadcastService.ts`, `zeroGlueLoopService.ts`, `workflowEngine.ts`, `capiConnector.ts`) and added `@whatsappUsername` / `bsuid` display fallbacks in `ChatsView.tsx`, `CustomerDrawer.tsx`, `ForwardMessageModal.tsx`, `CommandSearchModal.tsx`, and `ContactsView.tsx`.
+  4. **Verification**: Added `kernel-os/src/scripts/testBsuidWebhooksAndDispatch.ts` (registered in `kernel-os/package.json`); verified `kernel-os` (`tsc`, `build`, `testBsuidWebhooksAndDispatch.ts`, `testP2ADurableWebhooksAndR2.ts`) and `web` (`next typegen`, `tsc`, `build`, `eslint`).
+* **Why Added / Business Necessity**: Meta Cloud API is rolling out WhatsApp usernames and Business-Scoped User IDs (BSUIDs), including `@meta.bsuid.pinger` readiness checks where `phone` is omitted. Businesses need to receive, display, search, and reply to username-only WhatsApp users without breaking existing phone-based CRM flows or auto-creating phone-less `SalonClient` records.
+* **Decision Rationale & Architecture**: Keeping `bsuid` and `whatsappUsername` strictly optional with `partialFilterExpression` unique indexes preserves 100% backwards compatibility with existing phone-keyed records while enabling seamless dual-key identity linking and Graph API `recipient` routing.
+
+---
+
 ## Release: v3.12.1-dev (18 December 2026)
 
 ### `Message` & `Household` Compound Index Partial Filter + CI Date-Safety Fixes (`kernel-os/`)
@@ -25,6 +40,21 @@ All team members contributing to Tharo Core must append their entries adhering t
   2. Updated `testSalonSyncAndSettings.ts` (`slotStart`) to skip Sunday (`weeklyOffDays: [0]`) in IST and use `05:30 UTC` (`11:00 AM IST`), and updated `testSalonSecurityHardening.ts` to compute a dynamic non-Sunday future IST booking date instead of hardcoded `'2026-12-22'`.
 * **Why Added / Business Necessity**: In MongoDB, a compound `sparse: true` index still indexes documents whenever any key field (`tenantId`) is present, causing `E11000` collisions on `(tenantId, null)` when multiple CRM fallback messages or internal notes are saved without a `whatsappMessageId` (breaking `testSalonSecurityHardening.ts` in CI).
 * **Decision Rationale & Architecture**: Using `partialFilterExpression` scoped to `{ whatsappMessageId: { $type: 'string' } }` preserves atomic `E11000` webhook deduplication for real WhatsApp `wamid` strings while allowing unlimited internal notes and CRM-only messages per tenant.
+
+---
+
+## Release: v3.12.2-dev (18 December 2026)
+
+### Optional WhatsApp BSUID & Username Support (`kernel-os/` + `web/`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 18 December 2026
+* **Feature / Modification**:
+  1. **Schemas & Partial Indexes (`Customer.ts`, `ScheduledMessage.ts`)**: Made `Customer.phone` optional (`required: false`), added optional `bsuid`, `parentBsuid`, and `whatsappUsername` fields, enforced `pre('validate')` requiring `phone || bsuid || instagramScopedId || email`, and replaced `{ tenantId: 1, phone: 1 }` with `partialFilterExpression` indexes on both `phone` and `bsuid`. Added optional `recipientBsuid` and made `recipientPhone` optional on `ScheduledMessage`.
+  2. **Webhook Ingestion & Outbound Dispatch (`webhookRouter.ts`, `smartInterceptor.ts`, `server.ts`, `customerRouter.ts`)**: Handled `user_id_update` BSUID rotations, extracted `from_user_id` / `contacts[].user_id` / `parent_user_id` / `profile.username` and `recipient_user_id` status updates, implemented dual-key `(phone / bsuid)` lookup and auto-linking, dispatched replies via Graph API `recipient` when `phone` is absent, and extended search/export for `bsuid` and `whatsappUsername`.
+  3. **Optional-Phone Safety & UI Fallbacks**: Made `Customer.phone` optional-safe across backend consumers (`whatsappCallingRouter.ts`, `numericMenuHandler.ts`, `broadcastService.ts`, `zeroGlueLoopService.ts`, `workflowEngine.ts`, `capiConnector.ts`) and added `@whatsappUsername` / `bsuid` display fallbacks in `ChatsView.tsx`, `CustomerDrawer.tsx`, `ForwardMessageModal.tsx`, `CommandSearchModal.tsx`, and `ContactsView.tsx`.
+  4. **Verification**: Added `kernel-os/src/scripts/testBsuidWebhooksAndDispatch.ts` (registered in `kernel-os/package.json`); verified `kernel-os` (`tsc`, `build`, `testBsuidWebhooksAndDispatch.ts`, `testP2ADurableWebhooksAndR2.ts`) and `web` (`next typegen`, `tsc`, `build`, `eslint`).
+* **Why Added / Business Necessity**: Meta Cloud API is rolling out WhatsApp usernames and Business-Scoped User IDs (BSUIDs), including `@meta.bsuid.pinger` readiness checks where `phone` is omitted. Businesses need to receive, display, search, and reply to username-only WhatsApp users without breaking existing phone-based CRM flows or auto-creating phone-less `SalonClient` records.
+* **Decision Rationale & Architecture**: Keeping `bsuid` and `whatsappUsername` strictly optional with `partialFilterExpression` unique indexes preserves 100% backwards compatibility with existing phone-keyed records while enabling seamless dual-key identity linking and Graph API `recipient` routing.
 
 ---
 
@@ -60,6 +90,21 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+## Release: v3.12.2-dev (18 December 2026)
+
+### Optional WhatsApp BSUID & Username Support (`kernel-os/` + `web/`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 18 December 2026
+* **Feature / Modification**:
+  1. **Schemas & Partial Indexes (`Customer.ts`, `ScheduledMessage.ts`)**: Made `Customer.phone` optional (`required: false`), added optional `bsuid`, `parentBsuid`, and `whatsappUsername` fields, enforced `pre('validate')` requiring `phone || bsuid || instagramScopedId || email`, and replaced `{ tenantId: 1, phone: 1 }` with `partialFilterExpression` indexes on both `phone` and `bsuid`. Added optional `recipientBsuid` and made `recipientPhone` optional on `ScheduledMessage`.
+  2. **Webhook Ingestion & Outbound Dispatch (`webhookRouter.ts`, `smartInterceptor.ts`, `server.ts`, `customerRouter.ts`)**: Handled `user_id_update` BSUID rotations, extracted `from_user_id` / `contacts[].user_id` / `parent_user_id` / `profile.username` and `recipient_user_id` status updates, implemented dual-key `(phone / bsuid)` lookup and auto-linking, dispatched replies via Graph API `recipient` when `phone` is absent, and extended search/export for `bsuid` and `whatsappUsername`.
+  3. **Optional-Phone Safety & UI Fallbacks**: Made `Customer.phone` optional-safe across backend consumers (`whatsappCallingRouter.ts`, `numericMenuHandler.ts`, `broadcastService.ts`, `zeroGlueLoopService.ts`, `workflowEngine.ts`, `capiConnector.ts`) and added `@whatsappUsername` / `bsuid` display fallbacks in `ChatsView.tsx`, `CustomerDrawer.tsx`, `ForwardMessageModal.tsx`, `CommandSearchModal.tsx`, and `ContactsView.tsx`.
+  4. **Verification**: Added `kernel-os/src/scripts/testBsuidWebhooksAndDispatch.ts` (registered in `kernel-os/package.json`); verified `kernel-os` (`tsc`, `build`, `testBsuidWebhooksAndDispatch.ts`, `testP2ADurableWebhooksAndR2.ts`) and `web` (`next typegen`, `tsc`, `build`, `eslint`).
+* **Why Added / Business Necessity**: Meta Cloud API is rolling out WhatsApp usernames and Business-Scoped User IDs (BSUIDs), including `@meta.bsuid.pinger` readiness checks where `phone` is omitted. Businesses need to receive, display, search, and reply to username-only WhatsApp users without breaking existing phone-based CRM flows or auto-creating phone-less `SalonClient` records.
+* **Decision Rationale & Architecture**: Keeping `bsuid` and `whatsappUsername` strictly optional with `partialFilterExpression` unique indexes preserves 100% backwards compatibility with existing phone-keyed records while enabling seamless dual-key identity linking and Graph API `recipient` routing.
+
+---
+
 ## Release: v3.12.1-dev (18 December 2026)
 
 ### `Message` & `Household` Compound Index Partial Filter + CI Date-Safety Fixes (`kernel-os/`)
@@ -70,6 +115,21 @@ All team members contributing to Tharo Core must append their entries adhering t
   2. Updated `testSalonSyncAndSettings.ts` (`slotStart`) to skip Sunday (`weeklyOffDays: [0]`) in IST and use `05:30 UTC` (`11:00 AM IST`), and updated `testSalonSecurityHardening.ts` to compute a dynamic non-Sunday future IST booking date instead of hardcoded `'2026-12-22'`.
 * **Why Added / Business Necessity**: In MongoDB, a compound `sparse: true` index still indexes documents whenever any key field (`tenantId`) is present, causing `E11000` collisions on `(tenantId, null)` when multiple CRM fallback messages or internal notes are saved without a `whatsappMessageId` (breaking `testSalonSecurityHardening.ts` in CI).
 * **Decision Rationale & Architecture**: Using `partialFilterExpression` scoped to `{ whatsappMessageId: { $type: 'string' } }` preserves atomic `E11000` webhook deduplication for real WhatsApp `wamid` strings while allowing unlimited internal notes and CRM-only messages per tenant.
+
+---
+
+## Release: v3.12.2-dev (18 December 2026)
+
+### Optional WhatsApp BSUID & Username Support (`kernel-os/` + `web/`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 18 December 2026
+* **Feature / Modification**:
+  1. **Schemas & Partial Indexes (`Customer.ts`, `ScheduledMessage.ts`)**: Made `Customer.phone` optional (`required: false`), added optional `bsuid`, `parentBsuid`, and `whatsappUsername` fields, enforced `pre('validate')` requiring `phone || bsuid || instagramScopedId || email`, and replaced `{ tenantId: 1, phone: 1 }` with `partialFilterExpression` indexes on both `phone` and `bsuid`. Added optional `recipientBsuid` and made `recipientPhone` optional on `ScheduledMessage`.
+  2. **Webhook Ingestion & Outbound Dispatch (`webhookRouter.ts`, `smartInterceptor.ts`, `server.ts`, `customerRouter.ts`)**: Handled `user_id_update` BSUID rotations, extracted `from_user_id` / `contacts[].user_id` / `parent_user_id` / `profile.username` and `recipient_user_id` status updates, implemented dual-key `(phone / bsuid)` lookup and auto-linking, dispatched replies via Graph API `recipient` when `phone` is absent, and extended search/export for `bsuid` and `whatsappUsername`.
+  3. **Optional-Phone Safety & UI Fallbacks**: Made `Customer.phone` optional-safe across backend consumers (`whatsappCallingRouter.ts`, `numericMenuHandler.ts`, `broadcastService.ts`, `zeroGlueLoopService.ts`, `workflowEngine.ts`, `capiConnector.ts`) and added `@whatsappUsername` / `bsuid` display fallbacks in `ChatsView.tsx`, `CustomerDrawer.tsx`, `ForwardMessageModal.tsx`, `CommandSearchModal.tsx`, and `ContactsView.tsx`.
+  4. **Verification**: Added `kernel-os/src/scripts/testBsuidWebhooksAndDispatch.ts` (registered in `kernel-os/package.json`); verified `kernel-os` (`tsc`, `build`, `testBsuidWebhooksAndDispatch.ts`, `testP2ADurableWebhooksAndR2.ts`) and `web` (`next typegen`, `tsc`, `build`, `eslint`).
+* **Why Added / Business Necessity**: Meta Cloud API is rolling out WhatsApp usernames and Business-Scoped User IDs (BSUIDs), including `@meta.bsuid.pinger` readiness checks where `phone` is omitted. Businesses need to receive, display, search, and reply to username-only WhatsApp users without breaking existing phone-based CRM flows or auto-creating phone-less `SalonClient` records.
+* **Decision Rationale & Architecture**: Keeping `bsuid` and `whatsappUsername` strictly optional with `partialFilterExpression` unique indexes preserves 100% backwards compatibility with existing phone-keyed records while enabling seamless dual-key identity linking and Graph API `recipient` routing.
 
 ---
 

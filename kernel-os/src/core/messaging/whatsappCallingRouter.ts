@@ -113,7 +113,11 @@ router.post(
         return res.status(400).json({ error: 'Eligible WhatsApp channel access token not found.' });
       }
 
-      const cleanDigits = customer.phone.replace(/[^0-9]/g, '');
+      const cleanDigits = customer.phone ? customer.phone.replace(/[^0-9]/g, '') : '';
+      const targetBsuid = !cleanDigits ? String(customer.bsuid || '').trim() : '';
+      if (!cleanDigits && !targetBsuid) {
+        return res.status(400).json({ error: 'Customer has neither a phone number nor a WhatsApp BSUID.' });
+      }
       const isMockChannel =
         channelToken.startsWith('mock_') ||
         channelToken.includes('Demo') ||
@@ -132,7 +136,7 @@ router.post(
           {
             messaging_product: 'whatsapp',
             recipient_type: 'individual',
-            to: cleanDigits,
+            ...(cleanDigits ? { to: cleanDigits } : { recipient: targetBsuid }),
             type: 'interactive',
             interactive: {
               type: 'call_permission_request',
@@ -199,10 +203,14 @@ router.post(
         return res.status(400).json({ error: 'Eligible WhatsApp channel access token not found.' });
       }
 
-      const cleanDigits = customer.phone.replace(/[^0-9]/g, '');
+      const cleanDigits = customer.phone ? customer.phone.replace(/[^0-9]/g, '') : '';
+      const targetBsuid = !cleanDigits ? String(customer.bsuid || '').trim() : '';
+      if (!cleanDigits && !targetBsuid) {
+        return res.status(400).json({ error: 'Customer has neither a phone number nor a WhatsApp BSUID.' });
+      }
       const graphPayload: Record<string, any> = {
         messaging_product: 'whatsapp',
-        to: cleanDigits,
+        ...(cleanDigits ? { to: cleanDigits } : { recipient: targetBsuid }),
         action: 'connect',
       };
       if (sdp) {

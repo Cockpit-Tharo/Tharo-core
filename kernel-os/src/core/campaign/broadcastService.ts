@@ -285,17 +285,19 @@ export async function previewCsvAudience(
   const optedOutPhones = new Set<string>();
   const hiddenPhones = new Set<string>();
   for (const d of existingDocs) {
-    const norm = normalizeBroadcastPhone(d.phone);
-    if (!norm) continue;
-    if (d.optOut) {
-      optedOutPhones.add(norm);
-    } else if (
-      checkAgentScope &&
-      scopeUser &&
-      !isAdminRole(scopeUser.role) &&
-      !canUserViewCustomer({ user: scopeUser, tenant: scopeTenant, customer: d as any, podUserIds })
-    ) {
-      hiddenPhones.add(norm);
+    if (d.phone) {
+      const norm = normalizeBroadcastPhone(d.phone);
+      if (!norm) continue;
+      if (d.optOut) {
+        optedOutPhones.add(norm);
+      } else if (
+        checkAgentScope &&
+        scopeUser &&
+        !isAdminRole(scopeUser.role) &&
+        !canUserViewCustomer({ user: scopeUser, tenant: scopeTenant, customer: d as any, podUserIds })
+      ) {
+        hiddenPhones.add(norm);
+      }
     }
   }
 
@@ -370,6 +372,7 @@ async function resolveAndUpsertCsvAudience(
 
   const existingByNormPhone = new Map<string, any>();
   for (const doc of existingDocs) {
+    if (!doc.phone) continue;
     const norm = normalizeBroadcastPhone(doc.phone);
     if (norm && !existingByNormPhone.has(norm)) {
       existingByNormPhone.set(norm, doc);
@@ -514,10 +517,11 @@ async function resolveAndUpsertCsvAudience(
       .select('_id phone name assignedTo lastChannelPhoneNumberId customFields')
       .lean();
     for (const doc of insertedDocs) {
-      const srcRow = chunkByPhone.get(doc.phone);
+      const docPhone = String(doc.phone || '');
+      const srcRow = docPhone ? chunkByPhone.get(docPhone) : undefined;
       audience.push({
         customerId: doc._id.toString(),
-        phone: doc.phone,
+        phone: docPhone,
         name: doc.name || 'Customer',
         assignedTo: doc.assignedTo ? doc.assignedTo.toString() : undefined,
         lastChannelPhoneNumberId: doc.lastChannelPhoneNumberId || undefined,
@@ -1531,7 +1535,7 @@ export async function resolveAudience(
   for await (const c of cursor) {
     out.push({
       customerId: c._id.toString(),
-      phone: c.phone,
+      phone: c.phone || c.bsuid || '',
       name: c.name || 'Customer',
       assignedTo: c.assignedTo ? c.assignedTo.toString() : undefined,
       lastChannelPhoneNumberId: c.lastChannelPhoneNumberId || undefined,

@@ -119,14 +119,14 @@ export const ForwardMessageModal: React.FC<ForwardMessageModalProps> = ({
                 >
                   <div className="flex items-center gap-2.5 min-w-0 pr-2">
                     <div className="w-8 h-8 rounded-full bg-slate-200/80 dark:bg-white/10 flex items-center justify-center font-semibold text-xs text-slate-700 dark:text-slate-200 shrink-0">
-                      {(customer.name || customer.phone).charAt(0).toUpperCase()}
+                      {(customer.name || customer.phone || customer.whatsappUsername || customer.bsuid || 'C').charAt(0).toUpperCase()}
                     </div>
                     <div className="min-w-0">
                       <div className="font-semibold text-xs truncate">
                         {customer.name || 'Unnamed Contact'}
                       </div>
                       <div className="text-[10.5px] text-slate-500 dark:text-slate-400 tabular-nums truncate">
-                        {customer.phone}
+                        {customer.phone || (customer.whatsappUsername ? `@${customer.whatsappUsername}` : customer.bsuid || '—')}
                       </div>
                     </div>
                   </div>

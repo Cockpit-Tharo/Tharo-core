@@ -379,18 +379,23 @@ app.post('/api/messages/send', messageLimiter, tenantApiLimiter, requireAuth, re
     }
   }
 
-  // Resolve customer by phone if customerId not provided
-  if (!req.body.customerId && req.body.to) {
-    const rawTo = String(req.body.to).trim();
+  // Resolve customer by phone or BSUID if customerId not provided
+  if (!req.body.customerId && (req.body.to || req.body.recipient)) {
+    const rawTo = String(req.body.recipient || req.body.to || '').trim();
+    const isBsuidTarget = Boolean(req.body.recipient) || !/^[+]?\d{7,16}$/.test(rawTo);
     const digits = rawTo.replace(/[^0-9]/g, '');
     const normalizedDigits = digits.length === 10 ? `91${digits}` : digits;
-    const normalizedPhone = normalizedDigits ? `+${normalizedDigits}` : rawTo;
-    const phoneCandidates = Array.from(new Set([normalizedPhone, normalizedDigits, rawTo].filter(Boolean)));
+    const normalizedPhone = !isBsuidTarget && normalizedDigits ? `+${normalizedDigits}` : '';
+    const phoneCandidates = normalizedPhone
+      ? Array.from(new Set([normalizedPhone, normalizedDigits, rawTo].filter(Boolean)))
+      : [];
 
-    let cust = await Customer.findOne({
-      tenantId: req.body.tenantId,
-      phone: { $in: phoneCandidates }
-    });
+    let cust = isBsuidTarget
+      ? await Customer.findOne({ tenantId: req.body.tenantId, bsuid: rawTo })
+      : await Customer.findOne({
+          tenantId: req.body.tenantId,
+          phone: { $in: phoneCandidates },
+        });
     if (cust && cust.isDeleted) {
       cust.isDeleted = false;
       cust.deletedAt = undefined;
@@ -405,8 +410,8 @@ app.post('/api/messages/send', messageLimiter, tenantApiLimiter, requireAuth, re
         : undefined;
       cust = await Customer.create({
         tenantId: req.body.tenantId,
-        phone: normalizedPhone,
-        name: req.body.customerName || normalizedPhone,
+        ...(isBsuidTarget ? { bsuid: rawTo } : { phone: normalizedPhone || rawTo }),
+        name: req.body.customerName || normalizedPhone || rawTo,
         chatStatus: 'open',
         ...(validVert ? { customFields: new Map([['vertical', validVert]]) } : {})
       });
@@ -1973,7 +1978,7 @@ app.post('/api/tenants/:slug/slots/reserve', requireAuth, async (req, res) => {
     const holdResult = await holdSlot({
       tenantId: tenant._id.toString(),
       customerId: customer._id.toString(),
-      customerPhone: customer.phone,
+      customerPhone: customer.phone || customer.whatsappUsername || customer.bsuid || '',
       resourceId,
       resourceName,
       serviceName,

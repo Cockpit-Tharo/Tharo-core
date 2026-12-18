@@ -42,7 +42,7 @@ async function resolveUpcomingSalonAppointment(params: {
     if (byId) return byId;
   }
 
-  const normalizedPhone = normalizeIndianPhone(params.customer.phone);
+  const normalizedPhone = params.customer.phone ? normalizeIndianPhone(params.customer.phone) : '';
   const digits = normalizedPhone.replace(/[^0-9]/g, '');
   const last10 = digits.length >= 10 ? digits.slice(-10) : digits;
   const phoneRegex = last10 ? new RegExp(`${last10}$`) : undefined;
@@ -55,8 +55,8 @@ async function resolveUpcomingSalonAppointment(params: {
     scheduledTime: { $gte: upcomingWindowStart },
     $or: [
       { clientId: params.customer._id.toString() },
-      { clientPhone: params.customer.phone },
-      { clientPhone: normalizedPhone },
+      ...(params.customer.phone ? [{ clientPhone: params.customer.phone }] : []),
+      ...(normalizedPhone ? [{ clientPhone: normalizedPhone }] : []),
       ...(phoneRegex ? [{ clientPhone: phoneRegex }] : []),
     ],
   }).sort({ scheduledTime: 1 });
