@@ -96,7 +96,7 @@ function ClassicNikahInviteCover({
             partner1={cover.coupleNames.partner1}
             partner2={cover.coupleNames.partner2}
             variant="jaali"
-            customCrestUrl={cover.customCrestUrl}
+            customCrestUrl={cover.crestWebpUrl || cover.customCrestUrl}
           />
 
           <div className="space-y-1 my-3">

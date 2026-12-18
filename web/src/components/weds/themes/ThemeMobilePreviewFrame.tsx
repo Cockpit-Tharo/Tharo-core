@@ -10,9 +10,29 @@ import {
 } from '@/weds/lib/themeEngine';
 import { DestinationHorizonAccent } from './DestinationHorizonAccent';
 import { IPhone18ProFrame } from './IPhone18ProFrame';
-import { CoupleMonogramCrest, mergeDesignerTokens } from './sharedPrimitives';
+import { CoupleMonogramCrest, mergeDesignerTokens, type MonogramVariant } from './sharedPrimitives';
 import { WeddingEnvelopeSeal } from '../guest/WeddingEnvelopeSeal';
 import type { DesignerPaletteOverrides } from './types';
+
+function resolveThemeMonogramVariant(themeKey: string): MonogramVariant {
+  switch (String(themeKey || '').toLowerCase()) {
+    case 'south_indian_gold':
+      return 'temple';
+    case 'classic_nikah':
+      return 'jaali';
+    case 'anand_karaj':
+    case 'heritage_courtyard':
+      return 'medallion';
+    case 'christian_grace':
+      return 'wreath';
+    case 'minimal_ivory':
+      return 'minimal';
+    case 'modern_dark':
+      return 'artdeco';
+    default:
+      return 'lotus';
+  }
+}
 
 interface ThemeMobilePreviewFrameProps {
   themeKey: string;
@@ -26,6 +46,7 @@ interface ThemeMobilePreviewFrameProps {
   dateRangeLabel?: string;
   inviteCardMode?: 'layered_theme' | 'full_custom_designer';
   backdropArtworkUrl?: string;
+  archFrameArtworkUrl?: string;
   customCrestUrl?: string;
   customPaletteOverrides?: DesignerPaletteOverrides | null;
   previewEnvelopeSeal?: boolean;
@@ -58,6 +79,7 @@ export function ThemeMobilePreviewFrame({
   dateRangeLabel = '14 Nov – 16 Nov',
   inviteCardMode = 'layered_theme',
   backdropArtworkUrl,
+  archFrameArtworkUrl,
   customCrestUrl,
   customPaletteOverrides,
   previewEnvelopeSeal = false,
@@ -68,6 +90,7 @@ export function ThemeMobilePreviewFrame({
   const tokens = mergeDesignerTokens(baseTokens, customPaletteOverrides);
   const vars = buildWeddingThemeCssVars(tokens);
   const effectiveCrest = sacredCrest !== undefined ? sacredCrest : entry.defaultSacredCrest;
+  const monogramVariant = resolveThemeMonogramVariant(themeKey);
 
   return (
     <IPhone18ProFrame
@@ -147,6 +170,18 @@ export function ThemeMobilePreviewFrame({
                 }}
               />
             )}
+            {archFrameArtworkUrl && phase === 'pre_wedding' && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 opacity-[0.26]"
+                style={{
+                  backgroundImage: `url(${archFrameArtworkUrl})`,
+                  backgroundSize: 'contain',
+                  backgroundPosition: 'top center',
+                  backgroundRepeat: 'no-repeat',
+                }}
+              />
+            )}
             <div className="relative z-10 space-y-2">
             {effectiveCrest && (
               <p
@@ -165,7 +200,7 @@ export function ThemeMobilePreviewFrame({
               <CoupleMonogramCrest
                 partner1={partner1}
                 partner2={partner2}
-                variant="lotus"
+                variant={monogramVariant}
                 customCrestUrl={customCrestUrl}
               />
             </div>

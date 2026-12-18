@@ -9,18 +9,22 @@ import {
   ChevronDown,
   ChevronUp,
   ExternalLink,
+  Eye,
   LayoutGrid,
   Link2,
+  Plus,
+  Radio,
   RefreshCw,
   ShieldCheck,
+  Users,
 } from 'lucide-react';
 import { Tenant } from '@/types';
 import { useBranch } from '@/context/BranchContext';
 import { useAdaptiveWorkspaceLayout } from '@/hooks/useAdaptiveWorkspaceLayout';
 import { TahoeDelegatedTooltips } from '@/components/shared/TahoeHoverPill';
+import { TahoeAnchoredPopover } from '@/components/shared/TahoeAnchoredPopover';
 import { DashboardWidgetGrid } from '@/components/widgets/DashboardWidgetGrid';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
-import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
 import { weddingApiFetch } from '@/weds/lib/apiClient';
 import { buildWeddingHref } from '@/weds/lib/routing';
 import { WEDDING_ACTIVE_CHANGED_EVENT } from './weddingTopBarShared';
@@ -202,8 +206,10 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
     }
   };
 
-  const [timeScope, setTimeScope] = useState<'today' | 'week' | 'event'>('event');
+  const [timeScope] = useState<'today' | 'week' | 'event'>('event');
   const [shareLinksOpen, setShareLinksOpen] = useState(false);
+  const [previewMenuOpen, setPreviewMenuOpen] = useState(false);
+  const previewBtnRef = useRef<HTMLButtonElement | null>(null);
   const [host, setHost] = useState<string>(hostProp || '');
   const [bootstrapping, setBootstrapping] = useState(true);
   const [needsOtpLogin, setNeedsOtpLogin] = useState(false);
@@ -254,9 +260,10 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
     }
   }, [hostProp]);
 
-  // Auto-close floating Share Links overlay whenever Planner navigates tabs or switches weddings
+  // Auto-close floating Share Links & Preview overlays whenever Planner navigates tabs or switches weddings
   useEffect(() => {
     setShareLinksOpen(false);
+    setPreviewMenuOpen(false);
   }, [currentSubTab, activeWeddingId]);
 
   const navigateSubTab = useCallback(
@@ -821,18 +828,25 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
         followUps,
         unlinkedNums,
         noReplyCount,
-        items: [
-          ...(triage?.audioReplies || []).slice(0, 2).map((m: any) => ({
-            name: m.householdName || m.senderProfileName || m.fromPhoneE164,
-            category: 'Voice reply — open in WhatsApp',
-            status: 'Voice',
-          })),
-          ...(triage?.textReplies || []).slice(0, 2).map((m: any) => ({
-            name: m.householdName || m.senderProfileName || m.fromPhoneE164,
-            category: m.textBody || 'Text reply',
-            status: 'Text',
-          })),
-        ],
+        items:
+          Array.isArray(overview?.inboxPreview) && overview.inboxPreview.length > 0
+            ? overview.inboxPreview.slice(0, 2).map((m: any) => ({
+                name: m.householdName || 'Guest',
+                category: m.type === 'audio' ? 'Voice note awaiting review' : m.snippet || 'Text reply',
+                status: m.type === 'audio' ? 'Voice' : 'Text',
+              }))
+            : [
+                ...(triage?.audioReplies || []).slice(0, 2).map((m: any) => ({
+                  name: m.householdName || m.senderProfileName || m.fromPhoneE164,
+                  category: 'Voice note awaiting review',
+                  status: 'Voice',
+                })),
+                ...(triage?.textReplies || []).slice(0, 2).map((m: any) => ({
+                  name: m.householdName || m.senderProfileName || m.fromPhoneE164,
+                  category: m.textBody || 'Text reply',
+                  status: 'Text',
+                })),
+              ].slice(0, 2),
       },
       wedding_ceremony_pulse: {
         formatted: liveCeremony ? liveCeremony.title : nextCeremony?.title || 'Scheduled',
@@ -911,14 +925,25 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
               ],
       },
       wedding_pickup_batches: {
-        formatted: `${displayBatches.length} Shuttles`,
+        formatted: `${displayBatches.length} Vehicles`,
         status: `${activePasses} active 72h crew passes`,
         activePasses,
         batchesCount: displayBatches.length,
         completedBatches: completedBatchesCount,
+        readyToClusterCount: Number(overview?.pickupSummary?.readyToClusterCount ?? 0),
+        pendingFlightCount: Number(overview?.pickupSummary?.pendingFlightCount ?? 0),
+        nextArrivalLabel: overview?.pickupSummary?.nextArrival
+          ? [
+              overview.pickupSummary.nextArrival.carrierCode,
+              fmtCeremonyTime(overview.pickupSummary.nextArrival.scheduledTime),
+              overview.pickupSummary.nextArrival.terminalOrStation,
+            ]
+              .filter(Boolean)
+              .join(' · ')
+          : '',
         items: displayBatches.slice(0, 4).map((b: any) => ({
-          name: b.batchLabel || `${b.mode || 'flight'} Transfer`,
-          category: `${b.driverName || 'TBA'} · ${b.vehiclePlate || b.vehicleLabel || 'Assign vehicle'}`,
+          name: b.vehicleLabel || b.batchLabel || `${b.mode || 'flight'} Transfer`,
+          category: `${b.driverName || 'Assign driver'} · ${b.vehiclePlate || 'No plate'}`,
           status: String(b.status || 'scheduled').replace(/_/g, ' '),
           time: `${b.memberStops?.length || 0} stops`,
         })),
@@ -947,7 +972,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
         ],
       },
     };
-  }, [activeWedding, batches, catering, ceremonies, crewPasses, households, rooms, timeScope, triage]);
+  }, [activeWedding, batches, catering, ceremonies, crewPasses, households, overview, rooms, timeScope, triage]);
 
   const readinessAlerts = useMemo(() => {
     if (!activeWedding) return [];
@@ -968,20 +993,8 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
         targetTab: 'theme_design',
       });
     }
-    const unreviewedAudioCount =
-      typeof triage?.counts?.unreviewed_audio === 'number'
-        ? triage.counts.unreviewed_audio
-        : (triage?.audioReplies || []).filter((r: any) => r.hasUnreviewedReply || r.reviewStatus === 'unreviewed').length;
-    if (unreviewedAudioCount > 0) {
-      alerts.push({
-        id: 'audio-triage',
-        label: `${unreviewedAudioCount} guest WhatsApp voice ${unreviewedAudioCount === 1 ? 'note' : 'notes'} awaiting review`,
-        actionLabel: 'Open WhatsApp Chats',
-        targetTab: 'chats',
-      });
-    }
     return alerts;
-  }, [activeWedding, triage]);
+  }, [activeWedding]);
 
   const moduleMeta = MODULE_META[currentSubTab] || MODULE_META.dashboard;
 
@@ -1104,7 +1117,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
             }
           >
             {currentSubTab === 'dashboard' ? (
-              <div className="flex items-start justify-between gap-2 min-w-0">
+              <div className="flex items-start justify-between gap-2 min-w-0 flex-1">
                 <div className="min-w-0">
                   <AnimatePresence mode="wait" initial={false}>
                     <motion.div
@@ -1113,58 +1126,86 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                       animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
                       exit={{ opacity: 0, y: -4, filter: 'blur(4px)' }}
                       transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
-                      className="space-y-0.5"
+                      className="space-y-1"
                     >
-                      <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <h1
-                          className={`${weddingDisplayFont.className} text-[18px] sm:text-[22px] lg:text-[24px] font-semibold text-slate-900 dark:text-white leading-tight`}
+                          className={`${weddingDisplayFont.className} text-[19px] sm:text-[22px] lg:text-[24px] font-semibold text-slate-900 dark:text-white leading-tight`}
                         >
                           {greetingText}
                         </h1>
                         {activeWedding?.isDemo && (
                           <span
                             data-tahoe-tooltip="Viewing isolated Udaipur demo sandbox — real client weddings are unaffected"
-                            className="px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-400/40 text-amber-800 dark:text-amber-200 text-[10px] sm:text-[10.5px] font-semibold tracking-wide shrink-0"
+                            className="px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-400/40 text-amber-800 dark:text-amber-200 text-[10.5px] font-semibold tracking-wide shrink-0"
                           >
                             Demo Mode
                           </span>
                         )}
                       </div>
-                      <p
-                        className={`${weddingBodyFont.className} text-[12px] sm:text-[13px] font-medium text-slate-500 dark:text-zinc-400 leading-snug`}
-                      >
-                        {activeWedding
-                          ? [
-                              activeWedding.coupleNames?.partner1 && activeWedding.coupleNames?.partner2
-                                ? `${activeWedding.coupleNames.partner1} & ${activeWedding.coupleNames.partner2}`
-                                : activeWedding.title,
-                              activeWedding.venueCity,
-                              sseConnected ? 'Live' : 'Synced',
-                            ]
-                              .filter(Boolean)
-                              .join(' · ')
-                          : `Event Planner Studio · ${weddings.length} assigned wedding${weddings.length === 1 ? '' : 's'}${
-                              isAgencySuperAdmin && pendingEditRequestsCount > 0
-                                ? ` · ${pendingEditRequestsCount} pending lead request${pendingEditRequestsCount === 1 ? '' : 's'}`
-                                : ''
-                            }`}
-                      </p>
+
+                      {/* Line 2: Inline single-line Wedding Switcher (eliminates duplicate wedding title & wrapped chevron) */}
+                      <div className="flex flex-wrap items-center gap-2 min-w-0">
+                        {(weddings.length > 0 || (isAgencySuperAdmin && demoWedding)) ? (
+                          <div className="inline-flex items-center max-w-full min-w-0">
+                            <SalonSelect
+                              value={activeWeddingId || ''}
+                              onChange={(e) => selectWeddingContext(e.target.value || null)}
+                              aria-label="Switch active wedding workspace"
+                              className="h-7 max-w-[300px] sm:max-w-[360px] rounded-lg bg-slate-900/[0.04] hover:bg-slate-900/[0.07] dark:bg-white/[0.07] dark:hover:bg-white/[0.11] border border-slate-200/80 dark:border-white/[0.10] px-2.5 text-[12px] font-semibold text-slate-800 dark:text-zinc-100 whitespace-nowrap"
+                            >
+                              {!activeWeddingId && <option value="">Select a wedding workspace</option>}
+                              {weddings.map((w) => (
+                                <option key={String(w._id)} value={String(w._id)}>
+                                  {w.coupleNames?.partner1 && w.coupleNames?.partner2
+                                    ? `${w.coupleNames.partner1} & ${w.coupleNames.partner2}`
+                                    : w.title}
+                                  {w.venueCity ? ` · ${w.venueCity}` : ''}
+                                </option>
+                              ))}
+                              {isAgencySuperAdmin && demoWedding && (
+                                <option value={String(demoWedding._id)}>
+                                  {demoWedding.coupleNames?.partner1 && demoWedding.coupleNames?.partner2
+                                    ? `${demoWedding.coupleNames.partner1} & ${demoWedding.coupleNames.partner2}`
+                                    : demoWedding.title}
+                                  {demoWedding.venueCity ? ` · ${demoWedding.venueCity}` : ''} · Demo
+                                </option>
+                              )}
+                            </SalonSelect>
+                          </div>
+                        ) : (
+                          <p
+                            className={`${weddingBodyFont.className} text-[12px] sm:text-[13px] font-medium text-slate-500 dark:text-zinc-400 leading-snug`}
+                          >
+                            Event Planner Studio · {weddings.length} assigned wedding{weddings.length === 1 ? '' : 's'}
+                          </p>
+                        )}
+                        {activeWedding && (
+                          <span className="inline-flex items-center gap-1.5 text-[11.5px] font-medium text-slate-500 dark:text-zinc-400 whitespace-nowrap">
+                            <span
+                              className={`w-1.5 h-1.5 rounded-full ${
+                                sseConnected ? 'bg-emerald-500' : 'bg-slate-400'
+                              }`}
+                            />
+                            <span>{sseConnected ? 'Live' : 'Synced'}</span>
+                          </span>
+                        )}
+                        {isAgencySuperAdmin && pendingEditRequestsCount > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => navigateSubTab('team_hosts')}
+                            className="text-[11px] font-semibold text-amber-700 dark:text-amber-300 hover:underline cursor-pointer whitespace-nowrap"
+                          >
+                            · {pendingEditRequestsCount} pending request{pendingEditRequestsCount === 1 ? '' : 's'}
+                          </button>
+                        )}
+                      </div>
                     </motion.div>
                   </AnimatePresence>
                 </div>
 
-                {/* Mobile-only compact Share + Refresh on Row 1 beside Greeting */}
+                {/* Mobile-only compact Refresh on Row 1 beside Greeting */}
                 <div className="flex sm:hidden items-center gap-1.5 shrink-0 pt-0.5">
-                  {activeWedding?.subdomainSlug && (
-                    <button
-                      type="button"
-                      onClick={() => setShareLinksOpen(true)}
-                      aria-label="Share wedding links"
-                      className="h-8 w-8 rounded-xl bg-teal-700 hover:bg-teal-800 text-white inline-flex items-center justify-center cursor-pointer"
-                    >
-                      <Link2 className="w-3.5 h-3.5" />
-                    </button>
-                  )}
                   <button
                     type="button"
                     onClick={() => {
@@ -1200,103 +1241,127 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
             )}
 
           {currentSubTab === 'dashboard' ? (
-          <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-1.5 shrink-0 min-w-0">
-            {/* Row A on Mobile (inline on Tablet/Desktop): Wedding Switcher + Time Scope */}
-            <div className="flex items-center gap-1.5 min-w-0">
-              {(weddings.length > 0 || (isAgencySuperAdmin && demoWedding)) && (
-                <SalonSelect
-                  value={activeWeddingId || ''}
-                  onChange={(e) => selectWeddingContext(e.target.value || null)}
-                  aria-label="Switch active wedding workspace"
-                  className="h-8 flex-1 sm:flex-initial min-w-0 sm:min-w-[175px] sm:max-w-[220px] rounded-xl salon-tahoe-control-pill px-2.5 text-xs font-semibold text-slate-800 dark:text-zinc-100"
-                >
-                  {!activeWeddingId && <option value="">Select a wedding workspace…</option>}
-                  {weddings.map((w) => (
-                    <option key={String(w._id)} value={String(w._id)}>
-                      {w.title} ({w.venueCity})
-                    </option>
-                  ))}
-                  {isAgencySuperAdmin && demoWedding && (
-                    <option value={String(demoWedding._id)}>
-                      {demoWedding.coupleNames?.partner1 && demoWedding.coupleNames?.partner2
-                        ? `${demoWedding.coupleNames.partner1} & ${demoWedding.coupleNames.partner2}`
-                        : demoWedding.title}{' '}
-                      ({demoWedding.venueCity}) · Demo
-                    </option>
-                  )}
-                </SalonSelect>
-              )}
-
-              {/* Dashboard Time Scope Switcher (compact pill on narrow screens) */}
-              <div className="shrink-0">
-                <SalonSegmentedControl
-                  layoutId="wedding-dashboard-scope"
-                  ariaLabel="Dashboard horizon"
-                  equalWidth={false}
-                  value={timeScope}
-                  onChange={(v) => setTimeScope(v as 'today' | 'week' | 'event')}
-                  options={[
-                    { value: 'today', label: 'Today' },
-                    { value: 'week', label: 'Week' },
-                    { value: 'event', label: 'Event' },
-                  ]}
-                />
-              </div>
-            </div>
-
-            {/* Row B on Mobile (single clean scrollable strip, zero multi-line blowup; inline on Tablet/Desktop) */}
+          <div className="flex items-center gap-2 shrink-0 min-w-0">
+            {/* Control 1: Unified Preview & Share glass menu (consolidates Preview Guest, Preview Host & Share Links) */}
             {activeWedding?.subdomainSlug && (
-              <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none pb-0.5 sm:pb-0">
+              <>
                 <button
+                  ref={previewBtnRef}
                   type="button"
-                  onClick={() => setShareLinksOpen(true)}
-                  data-tahoe-tooltip="Share Guest, Host, Crew & Calendar links"
-                  className="hidden sm:inline-flex h-8 px-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold items-center gap-1.5 transition cursor-pointer shrink-0"
+                  onClick={() => setPreviewMenuOpen((v) => !v)}
+                  aria-expanded={previewMenuOpen}
+                  aria-haspopup="menu"
+                  className="h-8 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5 transition cursor-pointer shrink-0 whitespace-nowrap"
                 >
-                  <Link2 className="w-3.5 h-3.5" />
-                  <span>Share Links</span>
+                  <Eye className="w-3.5 h-3.5 text-teal-700 dark:text-teal-300 shrink-0" />
+                  <span>Preview &amp; Share</span>
+                  <ChevronDown className={`w-3.5 h-3.5 opacity-70 transition-transform ${previewMenuOpen ? 'rotate-180' : ''}`} />
                 </button>
-                <button
-                  type="button"
-                  onClick={() => void openWeddingPreviewTab(activeWedding, host, 'guest')}
-                  data-tahoe-tooltip="Preview as Guest"
-                  className="h-7 sm:h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-[11.5px] sm:text-xs font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 transition cursor-pointer shrink-0 whitespace-nowrap"
+
+                <TahoeAnchoredPopover
+                  open={previewMenuOpen}
+                  onClose={() => setPreviewMenuOpen(false)}
+                  anchorEl={previewBtnRef.current}
+                  preferredPlacement="bottom-end"
+                  width={256}
+                  ariaLabel="Preview and share wedding links"
+                  role="menu"
                 >
-                  <span>Preview Guest</span>
-                  <ExternalLink className="w-3 h-3 opacity-70" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void openWeddingPreviewTab(activeWedding, host, 'host')}
-                  data-tahoe-tooltip="Preview as Host"
-                  className="h-7 sm:h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-[11.5px] sm:text-xs font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 transition cursor-pointer shrink-0 whitespace-nowrap"
-                >
-                  <span>Preview Host</span>
-                  <ExternalLink className="w-3 h-3 opacity-70" />
-                </button>
-                {activeWedding.isDemo && (
-                  weddings.length > 0 ? (
+                  <div className="p-1.5 space-y-0.5">
                     <button
                       type="button"
-                      onClick={() => selectWeddingContext(String(weddings[0]._id))}
-                      className="h-7 sm:h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-[11.5px] sm:text-xs font-semibold text-teal-700 dark:text-teal-300 inline-flex items-center gap-1 transition cursor-pointer shrink-0 whitespace-nowrap"
+                      onClick={() => {
+                        setPreviewMenuOpen(false);
+                        void openWeddingPreviewTab(activeWedding, host, 'guest');
+                      }}
+                      className="w-full px-2.5 py-2 rounded-xl hover:bg-slate-900/[0.05] dark:hover:bg-white/[0.08] text-left text-xs font-medium text-slate-800 dark:text-zinc-100 flex items-center justify-between gap-2 cursor-pointer"
                     >
-                      Exit Demo
+                      <span className="inline-flex items-center gap-2">
+                        <Users className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                        <span>Preview as Guest</span>
+                      </span>
+                      <ExternalLink className="w-3 h-3 opacity-60" />
                     </button>
-                  ) : (
                     <button
                       type="button"
-                      onClick={() => navigateSubTab('weddings')}
-                      className="h-7 sm:h-8 px-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-[11.5px] sm:text-xs font-semibold inline-flex items-center gap-1 transition cursor-pointer shrink-0 whitespace-nowrap"
+                      onClick={() => {
+                        setPreviewMenuOpen(false);
+                        void openWeddingPreviewTab(activeWedding, host, 'host');
+                      }}
+                      className="w-full px-2.5 py-2 rounded-xl hover:bg-slate-900/[0.05] dark:hover:bg-white/[0.08] text-left text-xs font-medium text-slate-800 dark:text-zinc-100 flex items-center justify-between gap-2 cursor-pointer"
                     >
-                      Create Real Wedding
+                      <span className="inline-flex items-center gap-2">
+                        <ShieldCheck className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+                        <span>Preview as Family Host</span>
+                      </span>
+                      <ExternalLink className="w-3 h-3 opacity-60" />
                     </button>
-                  )
-                )}
-              </div>
+                    <div className="my-1 border-t border-slate-200/75 dark:border-white/[0.08]" />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPreviewMenuOpen(false);
+                        setShareLinksOpen(true);
+                      }}
+                      className="w-full px-2.5 py-2 rounded-xl hover:bg-slate-900/[0.05] dark:hover:bg-white/[0.08] text-left text-xs font-medium text-slate-800 dark:text-zinc-100 flex items-center justify-between gap-2 cursor-pointer"
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        <Link2 className="w-3.5 h-3.5 text-slate-600 dark:text-zinc-300" />
+                        <span>All Invite &amp; Portal Links</span>
+                      </span>
+                    </button>
+                    {activeWedding.isDemo && weddings.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPreviewMenuOpen(false);
+                          selectWeddingContext(String(weddings[0]._id));
+                        }}
+                        className="w-full px-2.5 py-2 rounded-xl hover:bg-teal-50 dark:hover:bg-teal-950/40 text-left text-xs font-semibold text-teal-700 dark:text-teal-300 flex items-center gap-2 cursor-pointer"
+                      >
+                        <span>Switch to Real Wedding</span>
+                      </button>
+                    )}
+                  </div>
+                </TahoeAnchoredPopover>
+              </>
             )}
 
-            {/* Desktop/Tablet Manual Refresh Trigger */}
+            {/* Control 2: Single Clear Primary Teal CTA */}
+            {activeWedding?.isDemo ? (
+              <button
+                type="button"
+                onClick={() => navigateSubTab('weddings')}
+                className="h-8 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer shrink-0 whitespace-nowrap"
+              >
+                <Plus className="w-3.5 h-3.5 shrink-0" />
+                <span>Create Real Wedding</span>
+              </button>
+            ) : activeWedding?.subdomainSlug ? (
+              <button
+                type="button"
+                onClick={() =>
+                  ceremonies.some((c: any) => c.state === 'live')
+                    ? navigateSubTab('live_control')
+                    : setShareLinksOpen(true)
+                }
+                className="h-8 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer shrink-0 whitespace-nowrap"
+              >
+                {ceremonies.some((c: any) => c.state === 'live') ? (
+                  <>
+                    <Radio className="w-3.5 h-3.5 shrink-0" />
+                    <span>Live Control</span>
+                  </>
+                ) : (
+                  <>
+                    <Link2 className="w-3.5 h-3.5 shrink-0" />
+                    <span>Share Links</span>
+                  </>
+                )}
+              </button>
+            ) : null}
+
+            {/* Control 3: Icon-Only Manual Refresh Trigger */}
             <button
               type="button"
               onClick={() => {

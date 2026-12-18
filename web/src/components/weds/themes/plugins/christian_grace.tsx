@@ -84,7 +84,7 @@ function ChristianGraceInviteCover({
             partner1={cover.coupleNames.partner1}
             partner2={cover.coupleNames.partner2}
             variant="wreath"
-            customCrestUrl={cover.customCrestUrl}
+            customCrestUrl={cover.crestWebpUrl || cover.customCrestUrl}
           />
 
           <div className="my-3 space-y-1">

@@ -96,7 +96,7 @@ function HeritageCourtyardInviteCover({
             partner1={cover.coupleNames.partner1}
             partner2={cover.coupleNames.partner2}
             variant="lotus"
-            customCrestUrl={cover.customCrestUrl}
+            customCrestUrl={cover.crestWebpUrl || cover.customCrestUrl}
           />
 
           <div className="my-4 flex flex-col items-center gap-1">

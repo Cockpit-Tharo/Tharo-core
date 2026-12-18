@@ -103,7 +103,7 @@ function SouthIndianGoldInviteCover({
             partner1={cover.coupleNames.partner1}
             partner2={cover.coupleNames.partner2}
             variant="temple"
-            customCrestUrl={cover.customCrestUrl}
+            customCrestUrl={cover.crestWebpUrl || cover.customCrestUrl}
           />
 
           <div className="my-4 py-4 border-y border-[color:var(--wed-accent)]/45">

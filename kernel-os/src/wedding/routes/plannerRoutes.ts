@@ -1090,10 +1090,10 @@ router.get('/weddings/:weddingId/overview', async (req: Request, res: Response) 
       getCeremonyModel().find({ weddingId: wedding._id }).sort({ sortOrder: 1 }).lean(),
       getHouseholdModel()
         .find({ weddingId: wedding._id })
-        .select('rsvpStatus members roomIds guestOrigin needsRoom needsPickup')
+        .select('householdName rsvpStatus members roomIds guestOrigin needsRoom needsPickup')
         .lean(),
       getRoomModel().find({ weddingId: wedding._id }).select('visibility assignedHouseholdId').lean(),
-      getTravelBatchModel().find({ weddingId: wedding._id }).select('status').lean(),
+      getTravelBatchModel().find({ weddingId: wedding._id }).select('status direction').lean(),
       getPlannerReplyTriage({ agencyId: String(wedding.agencyId), weddingId: String(wedding._id) }),
     ]);
 
@@ -1112,6 +1112,73 @@ router.get('/weddings/:weddingId/overview', async (req: Request, res: Response) 
       return h.guestOrigin !== 'local';
     }).length;
     const draftAssignedRoomsCount = rooms.filter((r) => r.visibility === 'draft_assigned').length;
+
+    // Lightweight live pickup summary for Dashboard Bento card (zero extra DB query)
+    let readyToClusterCount = 0;
+    let pendingFlightCount = 0;
+    let nextArrival: {
+      householdName: string;
+      carrierCode?: string;
+      scheduledTime: string;
+      terminalOrStation?: string;
+    } | null = null;
+    for (const h of households as any[]) {
+      if (h.needsPickup === 'self_arranged' || h.needsPickup === 'not_needed') continue;
+      let hasArrivalLeg = false;
+      for (const m of h.members || []) {
+        for (const leg of m.travelLegs || []) {
+          if ((leg.direction || 'arrival') !== 'arrival') continue;
+          const ts = leg.arrivalTime || leg.departureTime;
+          if (!ts) continue;
+          hasArrivalLeg = true;
+          if (!leg.batchId) {
+            readyToClusterCount += 1;
+          }
+          const iso = new Date(ts).toISOString();
+          if (!nextArrival || new Date(iso).getTime() < new Date(nextArrival.scheduledTime).getTime()) {
+            nextArrival = {
+              householdName: h.householdName || 'Guest Family',
+              carrierCode: leg.carrierCode || undefined,
+              scheduledTime: iso,
+              terminalOrStation: leg.terminalOrStation || undefined,
+            };
+          }
+        }
+      }
+      if (h.needsPickup === 'yes' && !hasArrivalLeg) {
+        pendingFlightCount += 1;
+      }
+    }
+    const pickupSummary = {
+      activeVehicles: batches.length,
+      readyToClusterCount,
+      pendingFlightCount,
+      nextArrival,
+    };
+
+    // Top 2 unread/unreviewed WhatsApp replies for Dashboard WhatsApp Inbox preview
+    const inboxPreview = [
+      ...(triage.audioReplies || []).map((m: any) => ({
+        id: String(m._id || m.id || ''),
+        householdName: m.householdName || m.senderProfileName || m.fromPhoneE164 || 'Guest',
+        type: 'audio' as const,
+        snippet: 'Voice note awaiting review',
+        receivedAt: m.receivedAt || m.createdAt || null,
+      })),
+      ...(triage.textReplies || []).map((m: any) => ({
+        id: String(m._id || m.id || ''),
+        householdName: m.householdName || m.senderProfileName || m.fromPhoneE164 || 'Guest',
+        type: 'text' as const,
+        snippet: String(m.textBody || 'Text reply').slice(0, 72),
+        receivedAt: m.receivedAt || m.createdAt || null,
+      })),
+    ]
+      .sort(
+        (a, b) =>
+          (b.receivedAt ? new Date(b.receivedAt).getTime() : 0) -
+          (a.receivedAt ? new Date(a.receivedAt).getTime() : 0)
+      )
+      .slice(0, 2);
 
     const readinessRadar = {
       confirmedWithoutRooms,
@@ -1143,6 +1210,8 @@ router.get('/weddings/:weddingId/overview', async (req: Request, res: Response) 
       ceremonies,
       roomsSummary: { total: rooms.length, draftAssigned: draftAssignedRoomsCount },
       batchesCount: batches.length,
+      pickupSummary,
+      inboxPreview,
       triageCounts: triage.counts,
       readinessRadar,
     });

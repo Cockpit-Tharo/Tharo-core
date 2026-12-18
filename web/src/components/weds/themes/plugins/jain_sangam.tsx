@@ -93,7 +93,7 @@ function JainSangamInviteCover({
             partner1={cover.coupleNames.partner1}
             partner2={cover.coupleNames.partner2}
             variant="lotus"
-            customCrestUrl={cover.customCrestUrl}
+            customCrestUrl={cover.crestWebpUrl || cover.customCrestUrl}
           />
 
           <div className="rounded-2xl bg-[color:var(--wed-bg)]/85 border border-[color:var(--wed-accent)]/30 py-5 px-4 my-3">

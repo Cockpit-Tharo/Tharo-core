@@ -78,7 +78,7 @@ function MinimalIvoryInviteCover({
             partner1={cover.coupleNames.partner1}
             partner2={cover.coupleNames.partner2}
             variant="minimal"
-            customCrestUrl={cover.customCrestUrl}
+            customCrestUrl={cover.crestWebpUrl || cover.customCrestUrl}
           />
 
           <p className="text-xs sm:text-sm font-medium text-[color:var(--wed-muted-ink)] mt-2">

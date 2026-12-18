@@ -18,6 +18,9 @@ export interface IThemePreset extends Document {
   description: string;
   religionTag?: string;
   defaultCrest?: string;
+  backdropWebpKey?: string;
+  archFrameWebpKey?: string;
+  crestWebpKey?: string;
   isSystem: boolean;
   isActive: boolean;
   ceremonySkins: {
@@ -54,6 +57,9 @@ const ThemePresetSchema = new Schema<IThemePreset>(
     description: { type: String, required: true },
     religionTag: { type: String, trim: true, default: '' },
     defaultCrest: { type: String, trim: true, default: '' },
+    backdropWebpKey: { type: String, trim: true, default: '' },
+    archFrameWebpKey: { type: String, trim: true, default: '' },
+    crestWebpKey: { type: String, trim: true, default: '' },
     isSystem: { type: Boolean, default: true },
     isActive: { type: Boolean, default: true, index: true },
     ceremonySkins: {

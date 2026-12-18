@@ -86,17 +86,14 @@ function RoyalRajasthaniInviteCover({
             <circle cx="264" cy="52" r="2" fill="currentColor" opacity="0.75" />
           </svg>
 
-          {/* 1. Bilingual Sacred Blessing */}
-          <div className="space-y-0.5 mb-3">
-            <p className="text-xs sm:text-sm font-semibold tracking-[0.14em] text-[color:var(--wed-primary)]">
-              || श्री गणेशाय नमः ||
-            </p>
-            {crest && (
-              <p className="text-[11px] font-semibold tracking-[0.2em] uppercase text-[color:var(--wed-accent)]">
+          {/* 1. Optional Sacred Blessing / Crest (Empty by default for neutral or interfaith ceremonies) */}
+          {crest && (
+            <div className="mb-3">
+              <p className="text-xs sm:text-sm font-semibold tracking-[0.16em] text-[color:var(--wed-primary)]">
                 {crest}
               </p>
-            )}
-          </div>
+            </div>
+          )}
 
           {/* 2. Parents' Invitation Blessing Line */}
           <p className="text-xs sm:text-sm font-medium text-[color:var(--wed-muted-ink)] max-w-sm mx-auto leading-relaxed">
@@ -108,7 +105,7 @@ function RoyalRajasthaniInviteCover({
             partner1={cover.coupleNames.partner1}
             partner2={cover.coupleNames.partner2}
             variant="lotus"
-            customCrestUrl={cover.customCrestUrl}
+            customCrestUrl={cover.crestWebpUrl || cover.customCrestUrl}
           />
 
           <div className="my-3 space-y-1">

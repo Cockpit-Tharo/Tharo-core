@@ -81,7 +81,7 @@ function ModernDarkInviteCover({
             partner1={cover.coupleNames.partner1}
             partner2={cover.coupleNames.partner2}
             variant="artdeco"
-            customCrestUrl={cover.customCrestUrl}
+            customCrestUrl={cover.crestWebpUrl || cover.customCrestUrl}
           />
 
           <h1 className="weds-editorial-heading text-4xl sm:text-5xl font-semibold tracking-tight leading-tight my-3">

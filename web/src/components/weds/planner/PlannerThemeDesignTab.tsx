@@ -72,9 +72,11 @@ export function PlannerThemeDesignTab({
   );
   const [backdropWebpKey, setBackdropWebpKey] = useState<string>(wedding.backdropWebpKey || '');
   const [backdropPreviewUrl, setBackdropPreviewUrl] = useState<string>(wedding.backdropWebpUrl || '');
+  const [archFrameWebpKey, setArchFrameWebpKey] = useState<string>(wedding.archFrameWebpKey || '');
+  const [archFramePreviewUrl, setArchFramePreviewUrl] = useState<string>(wedding.archFrameWebpUrl || '');
   const [crestWebpKey, setCrestWebpKey] = useState<string>(wedding.crestWebpKey || '');
   const [crestPreviewUrl, setCrestPreviewUrl] = useState<string>(wedding.crestWebpUrl || '');
-  const [uploadingSlot, setUploadingSlot] = useState<'backdrop' | 'crest' | null>(null);
+  const [uploadingSlot, setUploadingSlot] = useState<'backdrop' | 'arch_frame' | 'crest' | null>(null);
   const [overridePrimary, setOverridePrimary] = useState<string>(
     wedding.customPaletteOverrides?.primary || ''
   );
@@ -94,6 +96,7 @@ export function PlannerThemeDesignTab({
   const [error, setError] = useState<string | null>(null);
 
   const backdropFileRef = useRef<HTMLInputElement | null>(null);
+  const archFrameFileRef = useRef<HTMLInputElement | null>(null);
   const crestFileRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -109,6 +112,8 @@ export function PlannerThemeDesignTab({
     setCustomCoverBannerUrl(wedding.customCoverBannerUrl || '');
     setBackdropWebpKey(wedding.backdropWebpKey || '');
     setBackdropPreviewUrl(wedding.backdropWebpUrl || '');
+    setArchFrameWebpKey(wedding.archFrameWebpKey || '');
+    setArchFramePreviewUrl(wedding.archFrameWebpUrl || '');
     setCrestWebpKey(wedding.crestWebpKey || '');
     setCrestPreviewUrl(wedding.crestWebpUrl || '');
     setOverridePrimary(wedding.customPaletteOverrides?.primary || '');
@@ -155,7 +160,7 @@ export function PlannerThemeDesignTab({
   const hostESignApproved = Boolean(wedding.eSignApproval?.approved);
   const hostESignApprovedBy = wedding.eSignApproval?.approvedByName || 'Family Host';
 
-  const handleUploadArtwork = async (slot: 'backdrop' | 'crest', file: File | null) => {
+  const handleUploadArtwork = async (slot: 'backdrop' | 'arch_frame' | 'crest', file: File | null) => {
     if (!file) return;
     setUploadingSlot(slot);
     setError(null);
@@ -186,13 +191,18 @@ export function PlannerThemeDesignTab({
       if (slot === 'backdrop') {
         setBackdropWebpKey(uploadMeta.storageKey);
         setBackdropPreviewUrl(localUrl);
+      } else if (slot === 'arch_frame') {
+        setArchFrameWebpKey(uploadMeta.storageKey);
+        setArchFramePreviewUrl(localUrl);
       } else {
         setCrestWebpKey(uploadMeta.storageKey);
         setCrestPreviewUrl(localUrl);
       }
       setFeedback(
         slot === 'backdrop'
-          ? 'Artwork uploaded — click Publish Theme Live to apply it to Guest & Host covers'
+          ? 'Backdrop artwork uploaded — click Publish Theme Live to apply it to Guest & Host covers'
+          : slot === 'arch_frame'
+          ? 'Arch frame overlay uploaded — click Publish Theme Live to apply it to the 3-layer cover'
           : 'Monogram crest uploaded — click Publish Theme Live to save'
       );
     } catch (err: any) {
@@ -264,6 +274,7 @@ export function PlannerThemeDesignTab({
           customCrestUrl: customCrestUrl.trim(),
           customCoverBannerUrl: customCoverBannerUrl.trim(),
           backdropWebpKey: backdropWebpKey.trim(),
+          archFrameWebpKey: archFrameWebpKey.trim(),
           crestWebpKey: crestWebpKey.trim(),
           customPaletteOverrides: activeOverrides,
           approveHostRequest: Boolean(overridePayload?.approveHostRequest),
@@ -559,21 +570,22 @@ export function PlannerThemeDesignTab({
                 />
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                {/* Direct R2 Upload: Backdrop or Full Custom Designer Card */}
+              <div className={`grid grid-cols-1 gap-3 ${inviteCardMode === 'layered_theme' ? 'md:grid-cols-3' : 'md:grid-cols-2'}`}>
+                {/* Direct R2 Upload 1: Backdrop or Full Custom Designer Card */}
                 <div className="rounded-xl border border-slate-200/85 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.03] p-3 space-y-2">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200">
                       {inviteCardMode === 'full_custom_designer'
-                        ? 'Custom Designer Invite Card (R2)'
-                        : 'Optional Backdrop Texture / Artwork (R2)'}
+                        ? 'Custom Designer Invite Card'
+                        : 'Layer 1 · Backdrop Artwork'}
                     </span>
-                    {(backdropWebpKey || backdropPreviewUrl) && (
+                    {(backdropWebpKey || backdropPreviewUrl || customCoverBannerUrl) && (
                       <button
                         type="button"
                         onClick={() => {
                           setBackdropWebpKey('');
                           setBackdropPreviewUrl('');
+                          setCustomCoverBannerUrl('');
                         }}
                         className="text-[11px] font-semibold text-rose-600 dark:text-rose-400 inline-flex items-center gap-1 cursor-pointer"
                       >
@@ -582,6 +594,11 @@ export function PlannerThemeDesignTab({
                       </button>
                     )}
                   </div>
+                  <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                    {inviteCardMode === 'full_custom_designer'
+                      ? 'Full-bleed portrait invite image (.webp, .png, .jpg)'
+                      : 'Subtle paper or palace texture behind the invite card'}
+                  </p>
                   <input
                     ref={backdropFileRef}
                     type="file"
@@ -593,7 +610,7 @@ export function PlannerThemeDesignTab({
                       void handleUploadArtwork('backdrop', f);
                     }}
                   />
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
                       disabled={uploadingSlot !== null}
@@ -612,31 +629,88 @@ export function PlannerThemeDesignTab({
                     {backdropWebpKey && (
                       <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-300 inline-flex items-center gap-1">
                         <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                        <span>Stored in private vault</span>
+                        <span>Private R2</span>
                       </span>
                     )}
                   </div>
-                  <input
-                    type="url"
-                    value={customCoverBannerUrl}
-                    onChange={(e) => setCustomCoverBannerUrl(e.target.value)}
-                    placeholder="Or paste cover image URL (https://)"
-                    className="w-full h-8 rounded-lg border border-slate-200/80 dark:border-white/10 bg-white/90 dark:bg-white/[0.05] px-2.5 text-[11px] text-slate-900 dark:text-white"
-                  />
                 </div>
 
-                {/* Direct R2 Upload: Couple Monogram Crest */}
+                {/* Direct R2 Upload 2: Optional Arch / Ornamental Frame Overlay (Layered Mode Only) */}
+                {inviteCardMode === 'layered_theme' && (
+                  <div className="rounded-xl border border-slate-200/85 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.03] p-3 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200">
+                        Layer 2 · Arch Frame Overlay
+                      </span>
+                      {(archFrameWebpKey || archFramePreviewUrl) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setArchFrameWebpKey('');
+                            setArchFramePreviewUrl('');
+                          }}
+                          className="text-[11px] font-semibold text-rose-600 dark:text-rose-400 inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                          <span>Remove</span>
+                        </button>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                      Transparent jharokha, floral arch, or border (.webp / .png)
+                    </p>
+                    <input
+                      ref={archFrameFileRef}
+                      type="file"
+                      accept="image/webp,image/png"
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0] || null;
+                        e.target.value = '';
+                        void handleUploadArtwork('arch_frame', f);
+                      }}
+                    />
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={uploadingSlot !== null}
+                        onClick={() => archFrameFileRef.current?.click()}
+                        className="h-8 px-3 rounded-xl bg-white dark:bg-white/[0.08] border border-slate-200/90 dark:border-white/15 text-xs font-semibold text-slate-800 dark:text-white inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      >
+                        <ImagePlus className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                        <span>
+                          {uploadingSlot === 'arch_frame'
+                            ? 'Uploading...'
+                            : archFrameWebpKey
+                            ? 'Replace Frame'
+                            : 'Upload Frame'}
+                        </span>
+                      </button>
+                      {archFrameWebpKey && (
+                        <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-300 inline-flex items-center gap-1">
+                          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                          <span>Private R2</span>
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {/* Direct R2 Upload 3: Couple Monogram Crest */}
                 <div className="rounded-xl border border-slate-200/85 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.03] p-3 space-y-2">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200">
-                      Couple Monogram Crest (R2)
+                      {inviteCardMode === 'layered_theme'
+                        ? 'Layer 3 · Monogram Crest'
+                        : 'Couple Monogram Crest'}
                     </span>
-                    {(crestWebpKey || crestPreviewUrl) && (
+                    {(crestWebpKey || crestPreviewUrl || customCrestUrl) && (
                       <button
                         type="button"
                         onClick={() => {
                           setCrestWebpKey('');
                           setCrestPreviewUrl('');
+                          setCustomCrestUrl('');
                         }}
                         className="text-[11px] font-semibold text-rose-600 dark:text-rose-400 inline-flex items-center gap-1 cursor-pointer"
                       >
@@ -645,6 +719,9 @@ export function PlannerThemeDesignTab({
                       </button>
                     )}
                   </div>
+                  <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                    Transparent couple emblem or initials logo (.webp / .png)
+                  </p>
                   <input
                     ref={crestFileRef}
                     type="file"
@@ -656,7 +733,7 @@ export function PlannerThemeDesignTab({
                       void handleUploadArtwork('crest', f);
                     }}
                   />
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
                       disabled={uploadingSlot !== null}
@@ -675,17 +752,10 @@ export function PlannerThemeDesignTab({
                     {crestWebpKey && (
                       <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-300 inline-flex items-center gap-1">
                         <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                        <span>Stored in private vault</span>
+                        <span>Private R2</span>
                       </span>
                     )}
                   </div>
-                  <input
-                    type="url"
-                    value={customCrestUrl}
-                    onChange={(e) => setCustomCrestUrl(e.target.value)}
-                    placeholder="Or paste crest URL (https://)"
-                    className="w-full h-8 rounded-lg border border-slate-200/80 dark:border-white/10 bg-white/90 dark:bg-white/[0.05] px-2.5 text-[11px] text-slate-900 dark:text-white"
-                  />
                 </div>
               </div>
 
@@ -774,7 +844,7 @@ export function PlannerThemeDesignTab({
                   Destination City &amp; Place Horizon Setting
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
-                  Renders a tailored inline SVG destination skyline and motif badge on every Guest and Host cover
+                  Displays a tailored destination city and venue setting stamp on every Guest and Host invitation cover
                 </p>
               </div>
 
@@ -887,6 +957,7 @@ export function PlannerThemeDesignTab({
               dateRangeLabel={dateRangeLabel}
               inviteCardMode={inviteCardMode}
               backdropArtworkUrl={backdropPreviewUrl || customCoverBannerUrl.trim() || undefined}
+              archFrameArtworkUrl={archFramePreviewUrl || undefined}
               customCrestUrl={crestPreviewUrl || customCrestUrl.trim() || undefined}
               customPaletteOverrides={activeOverrides}
               previewEnvelopeSeal={previewSeal}

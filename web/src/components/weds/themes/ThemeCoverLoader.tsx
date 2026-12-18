@@ -124,6 +124,18 @@ export function ThemeCoverLoader(props: WeddingCoverThemeProps) {
           }}
         />
       )}
+      {props.cover.archFrameWebpUrl && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 z-[1] opacity-[0.22]"
+          style={{
+            backgroundImage: `url(${props.cover.archFrameWebpUrl})`,
+            backgroundSize: 'contain',
+            backgroundPosition: 'top center',
+            backgroundRepeat: 'no-repeat',
+          }}
+        />
+      )}
       <div className="relative z-10">
         <InviteCoverSkin {...props} />
       </div>
