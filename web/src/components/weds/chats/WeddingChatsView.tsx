@@ -115,8 +115,7 @@ export function WeddingChatsView({
   const [queueTab, setQueueTab] = useState<WeddingChatQueueTab>('all');
   const [search, setSearch] = useState('');
   const [sideFilter, setSideFilter] = useState('all');
-  const [rsvpFilter, setRsvpFilter] = useState('all');
-  const [focusFilter, setFocusFilter] = useState<'all' | 'voice' | 'needs_room' | 'needs_pickup' | 'resolved'>('all');
+  const [voiceOnly, setVoiceOnly] = useState(false);
   const [page, setPage] = useState(1);
 
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
@@ -148,29 +147,31 @@ export function WeddingChatsView({
   }, [mobileOpen, onMobileThreadOpenChange]);
 
   const counts = useMemo(() => {
+    let allActive = 0;
     let unread = 0;
-    let pending = 0;
     let unlinked = 0;
+    let resolved = 0;
     for (const t of threads) {
-      if (t.unreadCount > 0) unread += 1;
-      if (!t.isUnlinked && t.rsvpStatus === 'pending') pending += 1;
+      if (t.resolved) {
+        resolved += 1;
+      } else {
+        allActive += 1;
+      }
+      if (t.unreadCount > 0 && !t.resolved) unread += 1;
       if (t.isUnlinked) unlinked += 1;
     }
-    return { all: threads.length, unread, pending, unlinked };
+    return { all: allActive, unread, unlinked, resolved };
   }, [threads]);
 
   const filteredThreads = useMemo(() => {
     const q = search.trim().toLowerCase();
     return threads.filter((t) => {
-      if (queueTab === 'unread' && t.unreadCount === 0) return false;
-      if (queueTab === 'pending' && (t.isUnlinked || t.rsvpStatus !== 'pending')) return false;
+      if (queueTab === 'all' && t.resolved) return false;
+      if (queueTab === 'unread' && (t.unreadCount === 0 || t.resolved)) return false;
       if (queueTab === 'unlinked' && !t.isUnlinked) return false;
+      if (queueTab === 'resolved' && !t.resolved) return false;
       if (sideFilter !== 'all' && t.side !== sideFilter) return false;
-      if (rsvpFilter !== 'all' && t.rsvpStatus !== rsvpFilter) return false;
-      if (focusFilter === 'voice' && !t.hasVoiceReply) return false;
-      if (focusFilter === 'needs_room' && !t.needsRoom) return false;
-      if (focusFilter === 'needs_pickup' && !t.needsPickup) return false;
-      if (focusFilter === 'resolved' && !t.resolved) return false;
+      if (voiceOnly && !t.hasVoiceReply) return false;
       if (!q) return true;
       return (
         t.title.toLowerCase().includes(q) ||
@@ -179,11 +180,11 @@ export function WeddingChatsView({
         t.inviteCode.toLowerCase().includes(q)
       );
     });
-  }, [threads, queueTab, sideFilter, rsvpFilter, focusFilter, search]);
+  }, [threads, queueTab, sideFilter, voiceOnly, search]);
 
   useEffect(() => {
     setPage(1);
-  }, [queueTab, sideFilter, rsvpFilter, focusFilter, search]);
+  }, [queueTab, sideFilter, voiceOnly, search]);
 
   const { pagedItems: pagedThreads, safePage } = useMemo(
     () => paginateSalonItems(filteredThreads, page, 18),
@@ -293,10 +294,7 @@ export function WeddingChatsView({
     }
   };
 
-  const activeFilterCount =
-    (sideFilter !== 'all' ? 1 : 0) +
-    (rsvpFilter !== 'all' ? 1 : 0) +
-    (focusFilter !== 'all' ? 1 : 0);
+  const activeFilterCount = (sideFilter !== 'all' ? 1 : 0) + (voiceOnly ? 1 : 0);
   const waDirectUrl = activeThread
     ? `https://wa.me/${activeThread.phone.replace(/\D/g, '')}`
     : '';
@@ -351,7 +349,7 @@ export function WeddingChatsView({
               ref={filterBtnRef}
               type="button"
               onClick={() => setFilterOpen((v) => !v)}
-              data-tahoe-tooltip="Filter by side or desk"
+              data-tahoe-tooltip="Filter by side or voice notes"
               aria-label="Filter threads"
               className={`relative h-8 w-8 rounded-xl salon-tahoe-control-pill inline-flex items-center justify-center shrink-0 cursor-pointer ${
                 activeFilterCount > 0 ? 'text-teal-700 dark:text-teal-300' : 'text-slate-600 dark:text-zinc-300'
@@ -376,7 +374,7 @@ export function WeddingChatsView({
             </button>
           </div>
 
-          {/* Row 2: 4-Pill Queue Segmented Control (with mobile coarse-pointer 40px track fix) */}
+          {/* Row 2: 4-Pill Pure Messaging Queue Control (matches Salon OS & WhatsApp) */}
           <SalonSegmentedControl<WeddingChatQueueTab>
             layoutId="wedding-chats-queue-segment"
             ariaLabel="Wedding chat queues"
@@ -389,19 +387,19 @@ export function WeddingChatsView({
             options={[
               { value: 'all', label: `All (${counts.all})` },
               { value: 'unread', label: counts.unread > 0 ? `Unread (${counts.unread})` : 'Unread' },
-              { value: 'pending', label: 'Pending' },
               { value: 'unlinked', label: counts.unlinked > 0 ? `Unlisted (${counts.unlinked})` : 'Unlisted' },
+              { value: 'resolved', label: counts.resolved > 0 ? `Resolved (${counts.resolved})` : 'Resolved' },
             ]}
           />
         </div>
 
-        {/* Inline 1-Tap Filter Popover (Zero nested portaled select z-index traps!) */}
+        {/* Ultra-Light Filter Popover: ONLY Family Side + Voice Notes Toggle */}
         <TahoeAnchoredPopover
           open={filterOpen}
           onClose={() => setFilterOpen(false)}
           anchorEl={filterBtnRef.current}
           preferredPlacement="bottom-end"
-          width={272}
+          width={248}
           ariaLabel="Filter wedding threads"
         >
           <div className="p-3 space-y-3">
@@ -412,8 +410,7 @@ export function WeddingChatsView({
                   type="button"
                   onClick={() => {
                     setSideFilter('all');
-                    setRsvpFilter('all');
-                    setFocusFilter('all');
+                    setVoiceOnly(false);
                   }}
                   className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 hover:underline cursor-pointer"
                 >
@@ -450,61 +447,27 @@ export function WeddingChatsView({
               </div>
             </div>
 
-            <div className="space-y-1.5">
-              <span className="text-[10.5px] font-semibold text-slate-500 dark:text-zinc-400">
-                RSVP Status
+            <button
+              type="button"
+              role="switch"
+              aria-checked={voiceOnly}
+              onClick={() => setVoiceOnly((v) => !v)}
+              className="w-full pt-2 border-t border-slate-200/75 dark:border-white/[0.08] flex items-center justify-between gap-2 text-left cursor-pointer"
+            >
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-800 dark:text-zinc-100">
+                <Mic className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                <span>Voice Notes Only</span>
               </span>
-              <div className="flex flex-wrap gap-1.5">
-                {[
-                  { value: 'all', label: 'All' },
-                  { value: 'confirmed', label: 'Confirmed' },
-                  { value: 'maybe', label: 'Maybe' },
-                  { value: 'pending', label: 'Pending' },
-                  { value: 'declined', label: 'Declined' },
-                ].map((opt) => (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    onClick={() => setRsvpFilter(opt.value)}
-                    className={`h-7 px-2.5 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
-                      rsvpFilter === opt.value
-                        ? 'bg-teal-700 text-white'
-                        : 'bg-slate-100 dark:bg-white/[0.07] text-slate-700 dark:text-zinc-200 hover:bg-slate-200/80 dark:hover:bg-white/[0.12]'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <span className="text-[10.5px] font-semibold text-slate-500 dark:text-zinc-400">
-                Hospitality Focus
+              <span
+                className={`w-9 h-5 rounded-full p-0.5 transition-colors inline-flex items-center ${
+                  voiceOnly
+                    ? 'bg-teal-600 justify-end'
+                    : 'bg-slate-300/90 dark:bg-white/15 justify-start'
+                }`}
+              >
+                <span className="w-4 h-4 rounded-full bg-white shadow-2xs" />
               </span>
-              <div className="flex flex-wrap gap-1.5">
-                {[
-                  { value: 'all', label: 'Any' },
-                  { value: 'voice', label: 'Voice Notes' },
-                  { value: 'needs_room', label: 'Needs Room' },
-                  { value: 'needs_pickup', label: 'Needs Pickup' },
-                  { value: 'resolved', label: 'Resolved' },
-                ].map((opt) => (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    onClick={() => setFocusFilter(opt.value as any)}
-                    className={`h-7 px-2.5 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
-                      focusFilter === opt.value
-                        ? 'bg-teal-700 text-white'
-                        : 'bg-slate-100 dark:bg-white/[0.07] text-slate-700 dark:text-zinc-200 hover:bg-slate-200/80 dark:hover:bg-white/[0.12]'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
-            </div>
+            </button>
           </div>
         </TahoeAnchoredPopover>
 

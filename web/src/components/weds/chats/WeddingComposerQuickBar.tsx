@@ -127,17 +127,21 @@ export function WeddingComposerQuickBar({
     setQuickOpen(false);
   };
 
-  // Strict 24h Closed-Window Gate (mirrors Salon OS WhatsApp 24h policy)
+  // Strict 24h Closed-Window / First-Message Gate (mirrors Salon OS WhatsApp policy)
   if (windowClosed && !selectedTemplate) {
     return (
       <div className="shrink-0 px-3 sm:px-4 py-2.5 bg-white/92 dark:bg-[#14161c]/95 border-t border-slate-200/80 dark:border-white/[0.08]">
         <div className="rounded-2xl bg-amber-50/90 dark:bg-amber-950/35 border border-amber-300/75 dark:border-amber-500/30 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
           <div className="min-w-0">
             <p className="text-xs font-semibold text-amber-950 dark:text-amber-100">
-              24-hour WhatsApp reply window closed
+              {thread.hasPastInbound
+                ? '24-hour WhatsApp reply window closed'
+                : 'Start chat with an approved template'}
             </p>
             <p className="text-[11px] text-amber-900/85 dark:text-amber-200/80">
-              Send an approved wedding template to re-open the chat, or log a private desk note.
+              {thread.hasPastInbound
+                ? 'Send an approved wedding template to re-open the chat, or log a private note.'
+                : 'WhatsApp requires an approved template for the first message, or log a private note.'}
             </p>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">

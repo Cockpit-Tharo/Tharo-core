@@ -5,7 +5,7 @@ import { weddingApiFetch } from '@/weds/lib/apiClient';
 import { buildWeddingAbsoluteUrl } from '@/weds/lib/routing';
 import { useActiveWeddingBundle } from '../planner/weddingTopBarShared';
 
-export type WeddingChatQueueTab = 'all' | 'unread' | 'pending' | 'unlinked';
+export type WeddingChatQueueTab = 'all' | 'unread' | 'unlinked' | 'resolved';
 
 export interface WeddingChatMessageItem {
   id: string;
@@ -52,6 +52,7 @@ export interface WeddingChatThread {
   latestUnreviewedReplyId: string | null;
   needsWeddingTag: boolean;
   is24hOpen: boolean;
+  hasPastInbound: boolean;
   hoursLeft24h: number;
   lastActivityAt: string;
   lastSnippet: string;
@@ -326,6 +327,7 @@ export function useWeddingChats(_controlledWeddingSlug?: string | null) {
         latestUnreviewedReplyId: unreviewed[0] ? String(unreviewed[0]._id || unreviewed[0].id) : null,
         needsWeddingTag: hhReplies.some((r) => Boolean(r.needsWeddingTag)),
         is24hOpen,
+        hasPastInbound: bestInboundTs > 0,
         hoursLeft24h,
         lastActivityAt: new Date(lastActivityTs || nowMs).toISOString(),
         lastSnippet,
@@ -368,6 +370,7 @@ export function useWeddingChats(_controlledWeddingSlug?: string | null) {
         latestUnreviewedReplyId: unreviewed[0] ? String(unreviewed[0]._id || unreviewed[0].id) : null,
         needsWeddingTag: sorted.some((r) => Boolean(r.needsWeddingTag)),
         is24hOpen,
+        hasPastInbound: true,
         hoursLeft24h: is24hOpen
           ? Math.max(1, Math.ceil((latestTs + 24 * 60 * 60 * 1000 - nowMs) / (60 * 60 * 1000)))
           : 0,
