@@ -15,6 +15,53 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+## Release: v3.12.3-dev (18 December 2026)
+
+### Pre-Deployment & Meta App Review Readiness (`kernel-os/` + `web/`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 18 December 2026
+* **Feature / Modification**:
+  1. **Cloud API Auto-Registration (`coexOnboardingHelper.ts`, `.env.example`)**: Added `status,code_verification_status,is_on_biz_app` to phone lookup fields and added best-effort `POST /{phone_number_id}/register` (via optional `META_CLOUD_API_PIN`) strictly for non-CoEx Cloud API numbers not yet `CONNECTED` (never called on `coex`).
+  2. **Unified Embedded Signup Handler (`channelRouter.ts`, `adminRouter.ts`)**: Updated `connectEmbeddedSignupChannelToTenant` to support `preferredChannelId` and trigger `ensureAndSubmitSalonFixedTemplates` on `salon` tenants, and deduplicated `POST /api/admin/tenants/:tenantId/channels/embedded-signup` onto it.
+  3. **Production Rate-Limiter & Proxy Safety (`server.ts`, `next.config.ts`, `api.ts`)**: Excluded `/api/webhook`, `/api/webhooks`, `/api/meta/`, and `/api/saas/webhooks` from `globalLimiter` and raised production `globalLimiter` max from `300` to `1500` per 15m; added `https://api.tharo.tech` production fallback to `web/next.config.ts`; added `/privacy`, `/terms`, and `/data-deletion` to `PUBLIC_UNAUTH_PREFIXES` in `web/src/lib/api.ts`.
+  4. **1-Click Embedded Signup UX (`TeamRoutingChannelsCard.tsx`)**: Added `'Primary WhatsApp Line'` default label fallback on `handleLaunchMetaEmbeddedSignup` and updated the placeholder to vertical-neutral copy.
+  5. **Verification**: Verified `kernel-os` (`tsc`, `build`, `testP01MetaLegalAndDeletion.ts`, `testP02CoexWebhooksAndSignup.ts`, `testMultiNumberInvitesAndCoexOnboarding.ts`) and `web` (`next typegen`, `tsc`, `build`, `eslint`).
+* **Why Added / Business Necessity**: Ensures Meta Cloud API onboarding, webhook bursts, Next.js `/api/*` rewrites, and 1-click **Connect via Meta v5** work reliably in production and during Meta Tech Provider App Review.
+* **Decision Rationale & Architecture**: Reusing `connectEmbeddedSignupChannelToTenant` eliminates admin/self-serve drift while keeping `uncomplic8` (`https://tharo.tech`) as the canonical legal & data-deletion hub.
+
+---
+
+## Release: v3.12.2-dev (18 December 2026)
+
+### Optional WhatsApp BSUID & Username Support (`kernel-os/` + `web/`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 18 December 2026
+* **Feature / Modification**:
+  1. **Schemas & Partial Indexes (`Customer.ts`, `ScheduledMessage.ts`)**: Made `Customer.phone` optional (`required: false`), added optional `bsuid`, `parentBsuid`, and `whatsappUsername` fields, enforced `pre('validate')` requiring `phone || bsuid || instagramScopedId || email`, and replaced `{ tenantId: 1, phone: 1 }` with `partialFilterExpression` indexes on both `phone` and `bsuid`. Added optional `recipientBsuid` and made `recipientPhone` optional on `ScheduledMessage`.
+  2. **Webhook Ingestion & Outbound Dispatch (`webhookRouter.ts`, `smartInterceptor.ts`, `server.ts`, `customerRouter.ts`)**: Handled `user_id_update` BSUID rotations, extracted `from_user_id` / `contacts[].user_id` / `parent_user_id` / `profile.username` and `recipient_user_id` status updates, implemented dual-key `(phone / bsuid)` lookup and auto-linking, dispatched replies via Graph API `recipient` when `phone` is absent, and extended search/export for `bsuid` and `whatsappUsername`.
+  3. **Optional-Phone Safety & UI Fallbacks**: Made `Customer.phone` optional-safe across backend consumers (`whatsappCallingRouter.ts`, `numericMenuHandler.ts`, `broadcastService.ts`, `zeroGlueLoopService.ts`, `workflowEngine.ts`, `capiConnector.ts`) and added `@whatsappUsername` / `bsuid` display fallbacks in `ChatsView.tsx`, `CustomerDrawer.tsx`, `ForwardMessageModal.tsx`, `CommandSearchModal.tsx`, and `ContactsView.tsx`.
+  4. **Verification**: Added `kernel-os/src/scripts/testBsuidWebhooksAndDispatch.ts` (registered in `kernel-os/package.json`); verified `kernel-os` (`tsc`, `build`, `testBsuidWebhooksAndDispatch.ts`, `testP2ADurableWebhooksAndR2.ts`) and `web` (`next typegen`, `tsc`, `build`, `eslint`).
+* **Why Added / Business Necessity**: Meta Cloud API is rolling out WhatsApp usernames and Business-Scoped User IDs (BSUIDs), including `@meta.bsuid.pinger` readiness checks where `phone` is omitted. Businesses need to receive, display, search, and reply to username-only WhatsApp users without breaking existing phone-based CRM flows or auto-creating phone-less `SalonClient` records.
+* **Decision Rationale & Architecture**: Keeping `bsuid` and `whatsappUsername` strictly optional with `partialFilterExpression` unique indexes preserves 100% backwards compatibility with existing phone-keyed records while enabling seamless dual-key identity linking and Graph API `recipient` routing.
+
+---
+
+## Release: v3.12.3-dev (18 December 2026)
+
+### Pre-Deployment & Meta App Review Readiness (`kernel-os/` + `web/`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 18 December 2026
+* **Feature / Modification**:
+  1. **Cloud API Auto-Registration (`coexOnboardingHelper.ts`, `.env.example`)**: Added `status,code_verification_status,is_on_biz_app` to phone lookup fields and added best-effort `POST /{phone_number_id}/register` (via optional `META_CLOUD_API_PIN`) strictly for non-CoEx Cloud API numbers not yet `CONNECTED` (never called on `coex`).
+  2. **Unified Embedded Signup Handler (`channelRouter.ts`, `adminRouter.ts`)**: Updated `connectEmbeddedSignupChannelToTenant` to support `preferredChannelId` and trigger `ensureAndSubmitSalonFixedTemplates` on `salon` tenants, and deduplicated `POST /api/admin/tenants/:tenantId/channels/embedded-signup` onto it.
+  3. **Production Rate-Limiter & Proxy Safety (`server.ts`, `next.config.ts`, `api.ts`)**: Excluded `/api/webhook`, `/api/webhooks`, `/api/meta/`, and `/api/saas/webhooks` from `globalLimiter` and raised production `globalLimiter` max from `300` to `1500` per 15m; added `https://api.tharo.tech` production fallback to `web/next.config.ts`; added `/privacy`, `/terms`, and `/data-deletion` to `PUBLIC_UNAUTH_PREFIXES` in `web/src/lib/api.ts`.
+  4. **1-Click Embedded Signup UX (`TeamRoutingChannelsCard.tsx`)**: Added `'Primary WhatsApp Line'` default label fallback on `handleLaunchMetaEmbeddedSignup` and updated the placeholder to vertical-neutral copy.
+  5. **Verification**: Verified `kernel-os` (`tsc`, `build`, `testP01MetaLegalAndDeletion.ts`, `testP02CoexWebhooksAndSignup.ts`, `testMultiNumberInvitesAndCoexOnboarding.ts`) and `web` (`next typegen`, `tsc`, `build`, `eslint`).
+* **Why Added / Business Necessity**: Ensures Meta Cloud API onboarding, webhook bursts, Next.js `/api/*` rewrites, and 1-click **Connect via Meta v5** work reliably in production and during Meta Tech Provider App Review.
+* **Decision Rationale & Architecture**: Reusing `connectEmbeddedSignupChannelToTenant` eliminates admin/self-serve drift while keeping `uncomplic8` (`https://tharo.tech`) as the canonical legal & data-deletion hub.
+
+---
+
 ## Release: v3.12.2-dev (18 December 2026)
 
 ### Optional WhatsApp BSUID & Username Support (`kernel-os/` + `web/`)
@@ -40,6 +87,53 @@ All team members contributing to Tharo Core must append their entries adhering t
   2. Updated `testSalonSyncAndSettings.ts` (`slotStart`) to skip Sunday (`weeklyOffDays: [0]`) in IST and use `05:30 UTC` (`11:00 AM IST`), and updated `testSalonSecurityHardening.ts` to compute a dynamic non-Sunday future IST booking date instead of hardcoded `'2026-12-22'`.
 * **Why Added / Business Necessity**: In MongoDB, a compound `sparse: true` index still indexes documents whenever any key field (`tenantId`) is present, causing `E11000` collisions on `(tenantId, null)` when multiple CRM fallback messages or internal notes are saved without a `whatsappMessageId` (breaking `testSalonSecurityHardening.ts` in CI).
 * **Decision Rationale & Architecture**: Using `partialFilterExpression` scoped to `{ whatsappMessageId: { $type: 'string' } }` preserves atomic `E11000` webhook deduplication for real WhatsApp `wamid` strings while allowing unlimited internal notes and CRM-only messages per tenant.
+
+---
+
+## Release: v3.12.3-dev (18 December 2026)
+
+### Pre-Deployment & Meta App Review Readiness (`kernel-os/` + `web/`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 18 December 2026
+* **Feature / Modification**:
+  1. **Cloud API Auto-Registration (`coexOnboardingHelper.ts`, `.env.example`)**: Added `status,code_verification_status,is_on_biz_app` to phone lookup fields and added best-effort `POST /{phone_number_id}/register` (via optional `META_CLOUD_API_PIN`) strictly for non-CoEx Cloud API numbers not yet `CONNECTED` (never called on `coex`).
+  2. **Unified Embedded Signup Handler (`channelRouter.ts`, `adminRouter.ts`)**: Updated `connectEmbeddedSignupChannelToTenant` to support `preferredChannelId` and trigger `ensureAndSubmitSalonFixedTemplates` on `salon` tenants, and deduplicated `POST /api/admin/tenants/:tenantId/channels/embedded-signup` onto it.
+  3. **Production Rate-Limiter & Proxy Safety (`server.ts`, `next.config.ts`, `api.ts`)**: Excluded `/api/webhook`, `/api/webhooks`, `/api/meta/`, and `/api/saas/webhooks` from `globalLimiter` and raised production `globalLimiter` max from `300` to `1500` per 15m; added `https://api.tharo.tech` production fallback to `web/next.config.ts`; added `/privacy`, `/terms`, and `/data-deletion` to `PUBLIC_UNAUTH_PREFIXES` in `web/src/lib/api.ts`.
+  4. **1-Click Embedded Signup UX (`TeamRoutingChannelsCard.tsx`)**: Added `'Primary WhatsApp Line'` default label fallback on `handleLaunchMetaEmbeddedSignup` and updated the placeholder to vertical-neutral copy.
+  5. **Verification**: Verified `kernel-os` (`tsc`, `build`, `testP01MetaLegalAndDeletion.ts`, `testP02CoexWebhooksAndSignup.ts`, `testMultiNumberInvitesAndCoexOnboarding.ts`) and `web` (`next typegen`, `tsc`, `build`, `eslint`).
+* **Why Added / Business Necessity**: Ensures Meta Cloud API onboarding, webhook bursts, Next.js `/api/*` rewrites, and 1-click **Connect via Meta v5** work reliably in production and during Meta Tech Provider App Review.
+* **Decision Rationale & Architecture**: Reusing `connectEmbeddedSignupChannelToTenant` eliminates admin/self-serve drift while keeping `uncomplic8` (`https://tharo.tech`) as the canonical legal & data-deletion hub.
+
+---
+
+## Release: v3.12.2-dev (18 December 2026)
+
+### Optional WhatsApp BSUID & Username Support (`kernel-os/` + `web/`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 18 December 2026
+* **Feature / Modification**:
+  1. **Schemas & Partial Indexes (`Customer.ts`, `ScheduledMessage.ts`)**: Made `Customer.phone` optional (`required: false`), added optional `bsuid`, `parentBsuid`, and `whatsappUsername` fields, enforced `pre('validate')` requiring `phone || bsuid || instagramScopedId || email`, and replaced `{ tenantId: 1, phone: 1 }` with `partialFilterExpression` indexes on both `phone` and `bsuid`. Added optional `recipientBsuid` and made `recipientPhone` optional on `ScheduledMessage`.
+  2. **Webhook Ingestion & Outbound Dispatch (`webhookRouter.ts`, `smartInterceptor.ts`, `server.ts`, `customerRouter.ts`)**: Handled `user_id_update` BSUID rotations, extracted `from_user_id` / `contacts[].user_id` / `parent_user_id` / `profile.username` and `recipient_user_id` status updates, implemented dual-key `(phone / bsuid)` lookup and auto-linking, dispatched replies via Graph API `recipient` when `phone` is absent, and extended search/export for `bsuid` and `whatsappUsername`.
+  3. **Optional-Phone Safety & UI Fallbacks**: Made `Customer.phone` optional-safe across backend consumers (`whatsappCallingRouter.ts`, `numericMenuHandler.ts`, `broadcastService.ts`, `zeroGlueLoopService.ts`, `workflowEngine.ts`, `capiConnector.ts`) and added `@whatsappUsername` / `bsuid` display fallbacks in `ChatsView.tsx`, `CustomerDrawer.tsx`, `ForwardMessageModal.tsx`, `CommandSearchModal.tsx`, and `ContactsView.tsx`.
+  4. **Verification**: Added `kernel-os/src/scripts/testBsuidWebhooksAndDispatch.ts` (registered in `kernel-os/package.json`); verified `kernel-os` (`tsc`, `build`, `testBsuidWebhooksAndDispatch.ts`, `testP2ADurableWebhooksAndR2.ts`) and `web` (`next typegen`, `tsc`, `build`, `eslint`).
+* **Why Added / Business Necessity**: Meta Cloud API is rolling out WhatsApp usernames and Business-Scoped User IDs (BSUIDs), including `@meta.bsuid.pinger` readiness checks where `phone` is omitted. Businesses need to receive, display, search, and reply to username-only WhatsApp users without breaking existing phone-based CRM flows or auto-creating phone-less `SalonClient` records.
+* **Decision Rationale & Architecture**: Keeping `bsuid` and `whatsappUsername` strictly optional with `partialFilterExpression` unique indexes preserves 100% backwards compatibility with existing phone-keyed records while enabling seamless dual-key identity linking and Graph API `recipient` routing.
+
+---
+
+## Release: v3.12.3-dev (18 December 2026)
+
+### Pre-Deployment & Meta App Review Readiness (`kernel-os/` + `web/`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 18 December 2026
+* **Feature / Modification**:
+  1. **Cloud API Auto-Registration (`coexOnboardingHelper.ts`, `.env.example`)**: Added `status,code_verification_status,is_on_biz_app` to phone lookup fields and added best-effort `POST /{phone_number_id}/register` (via optional `META_CLOUD_API_PIN`) strictly for non-CoEx Cloud API numbers not yet `CONNECTED` (never called on `coex`).
+  2. **Unified Embedded Signup Handler (`channelRouter.ts`, `adminRouter.ts`)**: Updated `connectEmbeddedSignupChannelToTenant` to support `preferredChannelId` and trigger `ensureAndSubmitSalonFixedTemplates` on `salon` tenants, and deduplicated `POST /api/admin/tenants/:tenantId/channels/embedded-signup` onto it.
+  3. **Production Rate-Limiter & Proxy Safety (`server.ts`, `next.config.ts`, `api.ts`)**: Excluded `/api/webhook`, `/api/webhooks`, `/api/meta/`, and `/api/saas/webhooks` from `globalLimiter` and raised production `globalLimiter` max from `300` to `1500` per 15m; added `https://api.tharo.tech` production fallback to `web/next.config.ts`; added `/privacy`, `/terms`, and `/data-deletion` to `PUBLIC_UNAUTH_PREFIXES` in `web/src/lib/api.ts`.
+  4. **1-Click Embedded Signup UX (`TeamRoutingChannelsCard.tsx`)**: Added `'Primary WhatsApp Line'` default label fallback on `handleLaunchMetaEmbeddedSignup` and updated the placeholder to vertical-neutral copy.
+  5. **Verification**: Verified `kernel-os` (`tsc`, `build`, `testP01MetaLegalAndDeletion.ts`, `testP02CoexWebhooksAndSignup.ts`, `testMultiNumberInvitesAndCoexOnboarding.ts`) and `web` (`next typegen`, `tsc`, `build`, `eslint`).
+* **Why Added / Business Necessity**: Ensures Meta Cloud API onboarding, webhook bursts, Next.js `/api/*` rewrites, and 1-click **Connect via Meta v5** work reliably in production and during Meta Tech Provider App Review.
+* **Decision Rationale & Architecture**: Reusing `connectEmbeddedSignupChannelToTenant` eliminates admin/self-serve drift while keeping `uncomplic8` (`https://tharo.tech`) as the canonical legal & data-deletion hub.
 
 ---
 
@@ -90,6 +184,53 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+## Release: v3.12.3-dev (18 December 2026)
+
+### Pre-Deployment & Meta App Review Readiness (`kernel-os/` + `web/`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 18 December 2026
+* **Feature / Modification**:
+  1. **Cloud API Auto-Registration (`coexOnboardingHelper.ts`, `.env.example`)**: Added `status,code_verification_status,is_on_biz_app` to phone lookup fields and added best-effort `POST /{phone_number_id}/register` (via optional `META_CLOUD_API_PIN`) strictly for non-CoEx Cloud API numbers not yet `CONNECTED` (never called on `coex`).
+  2. **Unified Embedded Signup Handler (`channelRouter.ts`, `adminRouter.ts`)**: Updated `connectEmbeddedSignupChannelToTenant` to support `preferredChannelId` and trigger `ensureAndSubmitSalonFixedTemplates` on `salon` tenants, and deduplicated `POST /api/admin/tenants/:tenantId/channels/embedded-signup` onto it.
+  3. **Production Rate-Limiter & Proxy Safety (`server.ts`, `next.config.ts`, `api.ts`)**: Excluded `/api/webhook`, `/api/webhooks`, `/api/meta/`, and `/api/saas/webhooks` from `globalLimiter` and raised production `globalLimiter` max from `300` to `1500` per 15m; added `https://api.tharo.tech` production fallback to `web/next.config.ts`; added `/privacy`, `/terms`, and `/data-deletion` to `PUBLIC_UNAUTH_PREFIXES` in `web/src/lib/api.ts`.
+  4. **1-Click Embedded Signup UX (`TeamRoutingChannelsCard.tsx`)**: Added `'Primary WhatsApp Line'` default label fallback on `handleLaunchMetaEmbeddedSignup` and updated the placeholder to vertical-neutral copy.
+  5. **Verification**: Verified `kernel-os` (`tsc`, `build`, `testP01MetaLegalAndDeletion.ts`, `testP02CoexWebhooksAndSignup.ts`, `testMultiNumberInvitesAndCoexOnboarding.ts`) and `web` (`next typegen`, `tsc`, `build`, `eslint`).
+* **Why Added / Business Necessity**: Ensures Meta Cloud API onboarding, webhook bursts, Next.js `/api/*` rewrites, and 1-click **Connect via Meta v5** work reliably in production and during Meta Tech Provider App Review.
+* **Decision Rationale & Architecture**: Reusing `connectEmbeddedSignupChannelToTenant` eliminates admin/self-serve drift while keeping `uncomplic8` (`https://tharo.tech`) as the canonical legal & data-deletion hub.
+
+---
+
+## Release: v3.12.2-dev (18 December 2026)
+
+### Optional WhatsApp BSUID & Username Support (`kernel-os/` + `web/`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 18 December 2026
+* **Feature / Modification**:
+  1. **Schemas & Partial Indexes (`Customer.ts`, `ScheduledMessage.ts`)**: Made `Customer.phone` optional (`required: false`), added optional `bsuid`, `parentBsuid`, and `whatsappUsername` fields, enforced `pre('validate')` requiring `phone || bsuid || instagramScopedId || email`, and replaced `{ tenantId: 1, phone: 1 }` with `partialFilterExpression` indexes on both `phone` and `bsuid`. Added optional `recipientBsuid` and made `recipientPhone` optional on `ScheduledMessage`.
+  2. **Webhook Ingestion & Outbound Dispatch (`webhookRouter.ts`, `smartInterceptor.ts`, `server.ts`, `customerRouter.ts`)**: Handled `user_id_update` BSUID rotations, extracted `from_user_id` / `contacts[].user_id` / `parent_user_id` / `profile.username` and `recipient_user_id` status updates, implemented dual-key `(phone / bsuid)` lookup and auto-linking, dispatched replies via Graph API `recipient` when `phone` is absent, and extended search/export for `bsuid` and `whatsappUsername`.
+  3. **Optional-Phone Safety & UI Fallbacks**: Made `Customer.phone` optional-safe across backend consumers (`whatsappCallingRouter.ts`, `numericMenuHandler.ts`, `broadcastService.ts`, `zeroGlueLoopService.ts`, `workflowEngine.ts`, `capiConnector.ts`) and added `@whatsappUsername` / `bsuid` display fallbacks in `ChatsView.tsx`, `CustomerDrawer.tsx`, `ForwardMessageModal.tsx`, `CommandSearchModal.tsx`, and `ContactsView.tsx`.
+  4. **Verification**: Added `kernel-os/src/scripts/testBsuidWebhooksAndDispatch.ts` (registered in `kernel-os/package.json`); verified `kernel-os` (`tsc`, `build`, `testBsuidWebhooksAndDispatch.ts`, `testP2ADurableWebhooksAndR2.ts`) and `web` (`next typegen`, `tsc`, `build`, `eslint`).
+* **Why Added / Business Necessity**: Meta Cloud API is rolling out WhatsApp usernames and Business-Scoped User IDs (BSUIDs), including `@meta.bsuid.pinger` readiness checks where `phone` is omitted. Businesses need to receive, display, search, and reply to username-only WhatsApp users without breaking existing phone-based CRM flows or auto-creating phone-less `SalonClient` records.
+* **Decision Rationale & Architecture**: Keeping `bsuid` and `whatsappUsername` strictly optional with `partialFilterExpression` unique indexes preserves 100% backwards compatibility with existing phone-keyed records while enabling seamless dual-key identity linking and Graph API `recipient` routing.
+
+---
+
+## Release: v3.12.3-dev (18 December 2026)
+
+### Pre-Deployment & Meta App Review Readiness (`kernel-os/` + `web/`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 18 December 2026
+* **Feature / Modification**:
+  1. **Cloud API Auto-Registration (`coexOnboardingHelper.ts`, `.env.example`)**: Added `status,code_verification_status,is_on_biz_app` to phone lookup fields and added best-effort `POST /{phone_number_id}/register` (via optional `META_CLOUD_API_PIN`) strictly for non-CoEx Cloud API numbers not yet `CONNECTED` (never called on `coex`).
+  2. **Unified Embedded Signup Handler (`channelRouter.ts`, `adminRouter.ts`)**: Updated `connectEmbeddedSignupChannelToTenant` to support `preferredChannelId` and trigger `ensureAndSubmitSalonFixedTemplates` on `salon` tenants, and deduplicated `POST /api/admin/tenants/:tenantId/channels/embedded-signup` onto it.
+  3. **Production Rate-Limiter & Proxy Safety (`server.ts`, `next.config.ts`, `api.ts`)**: Excluded `/api/webhook`, `/api/webhooks`, `/api/meta/`, and `/api/saas/webhooks` from `globalLimiter` and raised production `globalLimiter` max from `300` to `1500` per 15m; added `https://api.tharo.tech` production fallback to `web/next.config.ts`; added `/privacy`, `/terms`, and `/data-deletion` to `PUBLIC_UNAUTH_PREFIXES` in `web/src/lib/api.ts`.
+  4. **1-Click Embedded Signup UX (`TeamRoutingChannelsCard.tsx`)**: Added `'Primary WhatsApp Line'` default label fallback on `handleLaunchMetaEmbeddedSignup` and updated the placeholder to vertical-neutral copy.
+  5. **Verification**: Verified `kernel-os` (`tsc`, `build`, `testP01MetaLegalAndDeletion.ts`, `testP02CoexWebhooksAndSignup.ts`, `testMultiNumberInvitesAndCoexOnboarding.ts`) and `web` (`next typegen`, `tsc`, `build`, `eslint`).
+* **Why Added / Business Necessity**: Ensures Meta Cloud API onboarding, webhook bursts, Next.js `/api/*` rewrites, and 1-click **Connect via Meta v5** work reliably in production and during Meta Tech Provider App Review.
+* **Decision Rationale & Architecture**: Reusing `connectEmbeddedSignupChannelToTenant` eliminates admin/self-serve drift while keeping `uncomplic8` (`https://tharo.tech`) as the canonical legal & data-deletion hub.
+
+---
+
 ## Release: v3.12.2-dev (18 December 2026)
 
 ### Optional WhatsApp BSUID & Username Support (`kernel-os/` + `web/`)
@@ -115,6 +256,53 @@ All team members contributing to Tharo Core must append their entries adhering t
   2. Updated `testSalonSyncAndSettings.ts` (`slotStart`) to skip Sunday (`weeklyOffDays: [0]`) in IST and use `05:30 UTC` (`11:00 AM IST`), and updated `testSalonSecurityHardening.ts` to compute a dynamic non-Sunday future IST booking date instead of hardcoded `'2026-12-22'`.
 * **Why Added / Business Necessity**: In MongoDB, a compound `sparse: true` index still indexes documents whenever any key field (`tenantId`) is present, causing `E11000` collisions on `(tenantId, null)` when multiple CRM fallback messages or internal notes are saved without a `whatsappMessageId` (breaking `testSalonSecurityHardening.ts` in CI).
 * **Decision Rationale & Architecture**: Using `partialFilterExpression` scoped to `{ whatsappMessageId: { $type: 'string' } }` preserves atomic `E11000` webhook deduplication for real WhatsApp `wamid` strings while allowing unlimited internal notes and CRM-only messages per tenant.
+
+---
+
+## Release: v3.12.3-dev (18 December 2026)
+
+### Pre-Deployment & Meta App Review Readiness (`kernel-os/` + `web/`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 18 December 2026
+* **Feature / Modification**:
+  1. **Cloud API Auto-Registration (`coexOnboardingHelper.ts`, `.env.example`)**: Added `status,code_verification_status,is_on_biz_app` to phone lookup fields and added best-effort `POST /{phone_number_id}/register` (via optional `META_CLOUD_API_PIN`) strictly for non-CoEx Cloud API numbers not yet `CONNECTED` (never called on `coex`).
+  2. **Unified Embedded Signup Handler (`channelRouter.ts`, `adminRouter.ts`)**: Updated `connectEmbeddedSignupChannelToTenant` to support `preferredChannelId` and trigger `ensureAndSubmitSalonFixedTemplates` on `salon` tenants, and deduplicated `POST /api/admin/tenants/:tenantId/channels/embedded-signup` onto it.
+  3. **Production Rate-Limiter & Proxy Safety (`server.ts`, `next.config.ts`, `api.ts`)**: Excluded `/api/webhook`, `/api/webhooks`, `/api/meta/`, and `/api/saas/webhooks` from `globalLimiter` and raised production `globalLimiter` max from `300` to `1500` per 15m; added `https://api.tharo.tech` production fallback to `web/next.config.ts`; added `/privacy`, `/terms`, and `/data-deletion` to `PUBLIC_UNAUTH_PREFIXES` in `web/src/lib/api.ts`.
+  4. **1-Click Embedded Signup UX (`TeamRoutingChannelsCard.tsx`)**: Added `'Primary WhatsApp Line'` default label fallback on `handleLaunchMetaEmbeddedSignup` and updated the placeholder to vertical-neutral copy.
+  5. **Verification**: Verified `kernel-os` (`tsc`, `build`, `testP01MetaLegalAndDeletion.ts`, `testP02CoexWebhooksAndSignup.ts`, `testMultiNumberInvitesAndCoexOnboarding.ts`) and `web` (`next typegen`, `tsc`, `build`, `eslint`).
+* **Why Added / Business Necessity**: Ensures Meta Cloud API onboarding, webhook bursts, Next.js `/api/*` rewrites, and 1-click **Connect via Meta v5** work reliably in production and during Meta Tech Provider App Review.
+* **Decision Rationale & Architecture**: Reusing `connectEmbeddedSignupChannelToTenant` eliminates admin/self-serve drift while keeping `uncomplic8` (`https://tharo.tech`) as the canonical legal & data-deletion hub.
+
+---
+
+## Release: v3.12.2-dev (18 December 2026)
+
+### Optional WhatsApp BSUID & Username Support (`kernel-os/` + `web/`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 18 December 2026
+* **Feature / Modification**:
+  1. **Schemas & Partial Indexes (`Customer.ts`, `ScheduledMessage.ts`)**: Made `Customer.phone` optional (`required: false`), added optional `bsuid`, `parentBsuid`, and `whatsappUsername` fields, enforced `pre('validate')` requiring `phone || bsuid || instagramScopedId || email`, and replaced `{ tenantId: 1, phone: 1 }` with `partialFilterExpression` indexes on both `phone` and `bsuid`. Added optional `recipientBsuid` and made `recipientPhone` optional on `ScheduledMessage`.
+  2. **Webhook Ingestion & Outbound Dispatch (`webhookRouter.ts`, `smartInterceptor.ts`, `server.ts`, `customerRouter.ts`)**: Handled `user_id_update` BSUID rotations, extracted `from_user_id` / `contacts[].user_id` / `parent_user_id` / `profile.username` and `recipient_user_id` status updates, implemented dual-key `(phone / bsuid)` lookup and auto-linking, dispatched replies via Graph API `recipient` when `phone` is absent, and extended search/export for `bsuid` and `whatsappUsername`.
+  3. **Optional-Phone Safety & UI Fallbacks**: Made `Customer.phone` optional-safe across backend consumers (`whatsappCallingRouter.ts`, `numericMenuHandler.ts`, `broadcastService.ts`, `zeroGlueLoopService.ts`, `workflowEngine.ts`, `capiConnector.ts`) and added `@whatsappUsername` / `bsuid` display fallbacks in `ChatsView.tsx`, `CustomerDrawer.tsx`, `ForwardMessageModal.tsx`, `CommandSearchModal.tsx`, and `ContactsView.tsx`.
+  4. **Verification**: Added `kernel-os/src/scripts/testBsuidWebhooksAndDispatch.ts` (registered in `kernel-os/package.json`); verified `kernel-os` (`tsc`, `build`, `testBsuidWebhooksAndDispatch.ts`, `testP2ADurableWebhooksAndR2.ts`) and `web` (`next typegen`, `tsc`, `build`, `eslint`).
+* **Why Added / Business Necessity**: Meta Cloud API is rolling out WhatsApp usernames and Business-Scoped User IDs (BSUIDs), including `@meta.bsuid.pinger` readiness checks where `phone` is omitted. Businesses need to receive, display, search, and reply to username-only WhatsApp users without breaking existing phone-based CRM flows or auto-creating phone-less `SalonClient` records.
+* **Decision Rationale & Architecture**: Keeping `bsuid` and `whatsappUsername` strictly optional with `partialFilterExpression` unique indexes preserves 100% backwards compatibility with existing phone-keyed records while enabling seamless dual-key identity linking and Graph API `recipient` routing.
+
+---
+
+## Release: v3.12.3-dev (18 December 2026)
+
+### Pre-Deployment & Meta App Review Readiness (`kernel-os/` + `web/`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 18 December 2026
+* **Feature / Modification**:
+  1. **Cloud API Auto-Registration (`coexOnboardingHelper.ts`, `.env.example`)**: Added `status,code_verification_status,is_on_biz_app` to phone lookup fields and added best-effort `POST /{phone_number_id}/register` (via optional `META_CLOUD_API_PIN`) strictly for non-CoEx Cloud API numbers not yet `CONNECTED` (never called on `coex`).
+  2. **Unified Embedded Signup Handler (`channelRouter.ts`, `adminRouter.ts`)**: Updated `connectEmbeddedSignupChannelToTenant` to support `preferredChannelId` and trigger `ensureAndSubmitSalonFixedTemplates` on `salon` tenants, and deduplicated `POST /api/admin/tenants/:tenantId/channels/embedded-signup` onto it.
+  3. **Production Rate-Limiter & Proxy Safety (`server.ts`, `next.config.ts`, `api.ts`)**: Excluded `/api/webhook`, `/api/webhooks`, `/api/meta/`, and `/api/saas/webhooks` from `globalLimiter` and raised production `globalLimiter` max from `300` to `1500` per 15m; added `https://api.tharo.tech` production fallback to `web/next.config.ts`; added `/privacy`, `/terms`, and `/data-deletion` to `PUBLIC_UNAUTH_PREFIXES` in `web/src/lib/api.ts`.
+  4. **1-Click Embedded Signup UX (`TeamRoutingChannelsCard.tsx`)**: Added `'Primary WhatsApp Line'` default label fallback on `handleLaunchMetaEmbeddedSignup` and updated the placeholder to vertical-neutral copy.
+  5. **Verification**: Verified `kernel-os` (`tsc`, `build`, `testP01MetaLegalAndDeletion.ts`, `testP02CoexWebhooksAndSignup.ts`, `testMultiNumberInvitesAndCoexOnboarding.ts`) and `web` (`next typegen`, `tsc`, `build`, `eslint`).
+* **Why Added / Business Necessity**: Ensures Meta Cloud API onboarding, webhook bursts, Next.js `/api/*` rewrites, and 1-click **Connect via Meta v5** work reliably in production and during Meta Tech Provider App Review.
+* **Decision Rationale & Architecture**: Reusing `connectEmbeddedSignupChannelToTenant` eliminates admin/self-serve drift while keeping `uncomplic8` (`https://tharo.tech`) as the canonical legal & data-deletion hub.
 
 ---
 

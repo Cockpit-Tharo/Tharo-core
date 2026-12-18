@@ -28,6 +28,8 @@ export interface MetaPhoneNode {
   throughput?: { level?: string };
   platform_type?: string;
   is_on_biz_app?: boolean;
+  status?: string;
+  code_verification_status?: string;
   verified_name?: string;
 }
 
@@ -195,7 +197,7 @@ export async function exchangeEmbeddedSignupOAuth(params: {
     `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(targetWabaId)}/phone_numbers`,
     {
       params: {
-        fields: 'id,display_phone_number,quality_rating,throughput,platform_type,verified_name',
+        fields: 'id,display_phone_number,quality_rating,throughput,platform_type,is_on_biz_app,status,code_verification_status,verified_name',
       },
       headers: { Authorization: `Bearer ${accessToken}` },
       timeout: 10000,
@@ -215,6 +217,26 @@ export async function exchangeEmbeddedSignupOAuth(params: {
 
   const detectedMode = detectConnectionModeFromMeta(primaryPhone, sessionMeta);
   const subRes = await subscribeMetaWabaApps(targetWabaId, accessToken);
+
+  // For brand-new Cloud API (non-CoEx) numbers still pending registration, best-effort register with Meta PIN.
+  // NEVER call /register on WhatsApp Business App Coexistence (coex) numbers.
+  const rawPhoneStatus = String(primaryPhone.status || '').trim().toUpperCase();
+  if (detectedMode === 'cloud_api' && rawPhoneStatus && rawPhoneStatus !== 'CONNECTED') {
+    const cloudApiPin = (process.env.META_CLOUD_API_PIN || '123456').trim();
+    try {
+      await axios.post(
+        `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(primaryPhone.id)}/register`,
+        { messaging_product: 'whatsapp', pin: cloudApiPin },
+        {
+          headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+          timeout: 10000,
+        }
+      );
+    } catch (regErr: any) {
+      const regMsg = regErr?.response?.data?.error?.message || regErr?.message || 'Registration skipped';
+      console.warn(`[Meta Cloud API Register Notice] Phone ${primaryPhone.id} (${rawPhoneStatus}):`, regMsg);
+    }
+  }
 
   console.info(
     `[Meta Embedded Signup] session=${sessionMeta?.sessionId || 'n/a'} event=${sessionMeta?.event || 'FINISH'} waba=${targetWabaId} phone=${primaryPhone.id} mode=${detectedMode} mgmt=${hasManagementScope} msg=${hasMessagingScope}`

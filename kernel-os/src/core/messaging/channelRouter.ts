@@ -7,7 +7,7 @@ import { enforceTenantScope } from '../auth/enforceTenantScope';
 import Tenant, { ITenant, invalidateTenantCache, IWhatsAppChannel, isCoexConnectionMode } from '../tenant/Tenant';
 import User from '../auth/User';
 import Membership from '../auth/Membership';
-import { syncTenantTemplates } from '../templates/templateSyncService';
+import { syncTenantTemplates, ensureAndSubmitSalonFixedTemplates } from '../templates/templateSyncService';
 import { systemLogService } from '../logging';
 import { encryptSecret, resolveChannelAccessToken } from '../security/secretCrypto';
 import { safeAxiosRequest } from '../security/safeHttpClient';
@@ -185,6 +185,7 @@ export async function connectEmbeddedSignupChannelToTenant(params: {
   tenant: ITenant;
   code: string;
   label: string;
+  preferredChannelId?: string;
   assignedAgentId?: string | null;
   isDefault?: boolean;
   skipQuotaCheck?: boolean;
@@ -208,6 +209,7 @@ export async function connectEmbeddedSignupChannelToTenant(params: {
     tenant,
     code,
     label,
+    preferredChannelId,
     assignedAgentId,
     isDefault = false,
     skipQuotaCheck = false,
@@ -330,7 +332,11 @@ export async function connectEmbeddedSignupChannelToTenant(params: {
       });
     }
 
-    const channelId = `${detectedMode}_${Date.now().toString(36)}`;
+    const cleanPreferredId = preferredChannelId?.trim();
+    const channelId =
+      cleanPreferredId && !(tenant.channels || []).some((c) => c.channelId === cleanPreferredId)
+        ? cleanPreferredId
+        : `${detectedMode}_${Date.now().toString(36)}`;
     finalChannelDoc = {
       channelId,
       label: label.trim(),
@@ -372,7 +378,16 @@ export async function connectEmbeddedSignupChannelToTenant(params: {
   if (tenant.vertical === 'wedding') {
     await syncCoreTenantChannelsToWeddingAgency(tenant).catch(() => null);
   }
-  syncTenantTemplates(tenant._id.toString()).catch(() => {});
+  syncTenantTemplates(tenant._id.toString())
+    .then(() =>
+      tenant.vertical === 'salon'
+        ? ensureAndSubmitSalonFixedTemplates(tenant._id.toString(), {
+            trigger: 'embedded_signup',
+            submitToMeta: true,
+          })
+        : undefined
+    )
+    .catch((err) => console.warn('[Embedded Signup Template Sync Notice]', err?.message));
 
   if (detectedMode === 'coex' && !reauthenticated) {
     await scheduleCoexHistorySyncJob({

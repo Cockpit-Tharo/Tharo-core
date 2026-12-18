@@ -187,12 +187,21 @@ app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 
 // ── 3. PRODUCTION RATE LIMITERS ──────────────────────────────────────────────
 
-// Global API limiter: 300 requests / 15 minutes per IP (disabled in development)
+// Global API limiter: 1500 requests / 15 minutes per IP (disabled in development; skips webhook endpoints which have dedicated limiters)
 const isDev = process.env.NODE_ENV !== 'production';
 const globalLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: isDev ? 100000 : 300,
-  skip: () => isDev,
+  max: isDev ? 100000 : 1500,
+  skip: (req) => {
+    if (isDev) return true;
+    const path = req.originalUrl || req.url || '';
+    return (
+      path.startsWith('/api/webhook') ||
+      path.startsWith('/api/webhooks') ||
+      path.startsWith('/api/meta/') ||
+      path.startsWith('/api/saas/webhooks')
+    );
+  },
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many requests. Please slow down.' }

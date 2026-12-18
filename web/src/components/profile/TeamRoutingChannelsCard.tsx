@@ -678,11 +678,7 @@ export function TeamRoutingChannelsCard({
   };
 
   const handleLaunchMetaEmbeddedSignup = async (overrideLabel?: string) => {
-    const effectiveLabel = (overrideLabel ?? newLabel).trim();
-    if (!effectiveLabel) {
-      setChannelNotice({ type: 'error', text: 'Enter a Line Label before launching Meta Embedded Signup' });
-      return;
-    }
+    const effectiveLabel = (overrideLabel ?? newLabel).trim() || 'Primary WhatsApp Line';
     if (!metaAppId || !metaConfigId) {
       setChannelNotice({
         type: 'error',
@@ -1417,7 +1413,7 @@ export function TeamRoutingChannelsCard({
                   </label>
                   <input
                     type="text"
-                    placeholder={isWorkspaceAdmin ? 'e.g. Sales Desk or Clinic Main Line' : 'e.g. Rohan Sharma - Personal Line'}
+                    placeholder={isWorkspaceAdmin ? 'e.g. Reception Desk or Main Line' : 'e.g. Rohan Sharma - Personal Line'}
                     value={newLabel}
                     onChange={(e) => setNewLabel(e.target.value)}
                     className={FIELD_CLASS}
