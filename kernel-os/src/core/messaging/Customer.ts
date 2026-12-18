@@ -9,7 +9,10 @@ export interface ICustomer extends Document {
   // Identity
   name: string;
   whatsappName?: string;             // Push name received from Meta Webhook
-  phone: string;                     // Normalized E.164 (+919876543210)
+  phone?: string;                    // Normalized E.164 (+919876543210); optional when bsuid is set
+  bsuid?: string;                    // Meta Business-Scoped User ID (e.g. "US.13491208655302741918")
+  parentBsuid?: string;              // Optional portfolio-level parent BSUID
+  whatsappUsername?: string;         // Optional WhatsApp @username handle
   email?: string;
   metaLeadId?: string;               // Meta Lead Ads leadgen_id for CAPI Conversion Leads
   metaAdId?: string;                 // Meta Ad ID (critical for creative-level demographic attribution)
@@ -83,7 +86,10 @@ const CustomerSchema = new Schema<ICustomer>({
 
   name: { type: String, required: true, trim: true },
   whatsappName: { type: String, trim: true },
-  phone: { type: String, required: true, trim: true, index: true },
+  phone: { type: String, required: false, trim: true, index: true },
+  bsuid: { type: String, trim: true, index: true },
+  parentBsuid: { type: String, trim: true },
+  whatsappUsername: { type: String, trim: true },
   email: { type: String, trim: true, lowercase: true },
   metaLeadId: { type: String, trim: true, index: true },
   metaAdId: { type: String, trim: true, index: true },
@@ -158,8 +164,25 @@ const CustomerSchema = new Schema<ICustomer>({
   }
 }, { timestamps: true });
 
-// Compound index guaranteeing phone uniqueness per tenant
-CustomerSchema.index({ tenantId: 1, phone: 1 }, { unique: true });
+// Require at least one contact/messaging identifier
+CustomerSchema.pre('validate', function (next) {
+  if (!this.phone && !this.bsuid && !this.instagramScopedId && !this.email) {
+    return next(
+      new Error('Customer requires at least a phone number, BSUID, Instagram ID, or email.')
+    );
+  }
+  next();
+});
+
+// Compound partial indexes guaranteeing phone and BSUID uniqueness per tenant when present
+CustomerSchema.index(
+  { tenantId: 1, phone: 1 },
+  { unique: true, partialFilterExpression: { phone: { $type: 'string', $gt: '' } } }
+);
+CustomerSchema.index(
+  { tenantId: 1, bsuid: 1 },
+  { unique: true, partialFilterExpression: { bsuid: { $type: 'string', $gt: '' } } }
+);
 CustomerSchema.index({ tenantId: 1, chatStatus: 1 });
 CustomerSchema.index({ tenantId: 1, leadStage: 1 });
 CustomerSchema.index({ tenantId: 1, chatQueue: 1, chatStatus: 1 });

@@ -307,7 +307,10 @@ HouseholdSchema.pre('validate', function (next) {
 
 HouseholdSchema.index({ weddingId: 1, accessToken: 1 }, { unique: true });
 HouseholdSchema.index({ weddingId: 1, familyInviteCode: 1 }, { unique: true });
-HouseholdSchema.index({ weddingId: 1, momentsViewerCode: 1 }, { unique: true, sparse: true });
+HouseholdSchema.index(
+  { weddingId: 1, momentsViewerCode: 1 },
+  { unique: true, partialFilterExpression: { momentsViewerCode: { $type: 'string' } } }
+);
 HouseholdSchema.index({ accessToken: 1 });
 HouseholdSchema.index({ agencyId: 1, weddingId: 1, rsvpStatus: 1 });
 HouseholdSchema.index(

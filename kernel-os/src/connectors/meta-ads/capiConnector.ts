@@ -18,7 +18,7 @@ export interface IMetaCAPIEventOptions {
   accessToken: string;
   eventName: MetaCAPIEventName;
   eventTime?: number; // Unix timestamp in seconds
-  userPhone: string;
+  userPhone?: string;
   userEmail?: string;
   leadId?: string;    // Meta Leadgen ID for 100% Match Rate on Conversion Leads
   value?: number;
@@ -64,12 +64,19 @@ export async function sendMetaCAPIEvent(options: IMetaCAPIEventOptions) {
   }
 
   // Clean and hash phone number (E.164 without leading +)
-  const cleanDigits = userPhone.replace(/[^0-9]/g, '');
-  const hashedPhone = hashSHA256(cleanDigits);
+  const cleanDigits = userPhone ? userPhone.replace(/[^0-9]/g, '') : '';
+  if (!cleanDigits && !userEmail && !leadId) {
+    return {
+      success: false,
+      error: 'At least one user identifier (phone, email, or leadId) is required for CAPI.',
+      statusCode: 400,
+    };
+  }
 
-  const userData: any = {
-    ph: [hashedPhone]
-  };
+  const userData: any = {};
+  if (cleanDigits) {
+    userData.ph = [hashSHA256(cleanDigits)];
+  }
 
   if (userEmail) {
     userData.em = [hashSHA256(userEmail)];

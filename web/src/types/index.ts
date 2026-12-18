@@ -65,7 +65,9 @@ export interface Customer {
   tenantId: string;
   name: string;
   whatsappName?: string;
-  phone: string;
+  phone?: string;
+  bsuid?: string;
+  whatsappUsername?: string;
   email?: string;
   tags: string[];
   chatStatus: 'open' | 'awaiting_reply' | 'resolved' | 'expired';

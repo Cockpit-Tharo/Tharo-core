@@ -122,6 +122,14 @@ import {
   SalonEmailInline,
   formatSalonPhone,
 } from '@/components/salon/shared/salonPhone';
+
+function renderContactIdentifier(cust: Customer) {
+  if (cust.phone) return <SalonPhoneInline phone={cust.phone} />;
+  const fallback = cust.whatsappUsername
+    ? `@${cust.whatsappUsername}`
+    : cust.bsuid || '—';
+  return <span className="tabular-nums">{fallback}</span>;
+}
 import {
   MicroCapsuleBars,
   MicroGradientRing,
@@ -1294,7 +1302,9 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
           id: cust._id,
           index,
           title: cust.name || 'Unnamed Contact',
-          subtitle: formatSalonPhone(cust.phone, '') || cust.phone,
+          subtitle:
+            (cust.phone ? formatSalonPhone(cust.phone, '') || cust.phone : '') ||
+            (cust.whatsappUsername ? `@${cust.whatsappUsername}` : cust.bsuid || '—'),
           metric: formatChatStatusLabel(cust.chatStatus),
           statusLabel: domainGroup,
           statusBadgeClass,
@@ -2689,7 +2699,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
 
                                       {/* Responsive Labeled Merges */}
                                       <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5 @[640px]:hidden">
-                                        <SalonPhoneInline phone={cust.phone} />
+                                        {renderContactIdentifier(cust)}
                                       </div>
 
                                       <div className="text-[11px] text-slate-500 dark:text-zinc-400 break-words mt-0.5 @[780px]:hidden">
@@ -2727,7 +2737,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                                 {/* Phone */}
                                 <td className="hidden @[640px]:table-cell py-2.5 px-2.5 @[920px]:px-3 text-center align-middle text-slate-700 dark:text-zinc-300 tabular-nums whitespace-nowrap">
                                   <div className="inline-flex justify-center">
-                                    <SalonPhoneInline phone={cust.phone} />
+                                    {renderContactIdentifier(cust)}
                                   </div>
                                 </td>
 
@@ -2923,7 +2933,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                                       {cust.name || 'Unnamed Contact'}
                                     </h3>
                                     <div className="text-[11px] text-slate-600 dark:text-zinc-300 mt-0.5">
-                                      <SalonPhoneInline phone={cust.phone} />
+                                      {renderContactIdentifier(cust)}
                                     </div>
                                   </div>
                                 </div>
@@ -3143,7 +3153,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                             {/* Body Details: Phone, Email, Labels, Owner (if enabled), Last Active */}
                             <div className="space-y-1.5 min-w-0 flex-1">
                               <div className="text-xs text-slate-800 dark:text-zinc-100 font-medium tabular-nums min-w-0">
-                                <SalonPhoneInline phone={cust.phone} />
+                                {renderContactIdentifier(cust)}
                               </div>
 
                               {cust.email && (

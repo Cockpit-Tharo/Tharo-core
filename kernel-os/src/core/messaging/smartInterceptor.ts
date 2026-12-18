@@ -519,7 +519,9 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
   if (!customer) throw new Error(`Customer not found: ${customerId}`);
 
   if (customer.optOut) {
-    throw new Error(`Customer ${customer.phone} has opted out of WhatsApp messages.`);
+    throw new Error(
+      `Customer ${customer.phone || customer.whatsappUsername || customer.bsuid || customer._id} has opted out of WhatsApp messages.`
+    );
   }
 
   // 1. Resolve Channel
@@ -550,11 +552,17 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
   let wamid!: string;
   try {
 
-  const cleanPhone = customer.phone.replace(/[^0-9]/g, '');
+  const cleanPhone = customer.phone ? customer.phone.replace(/[^0-9]/g, '') : '';
+  const targetBsuid = !cleanPhone ? String(customer.bsuid || '').trim() : '';
+  if (!cleanPhone && !targetBsuid) {
+    throw new Error(`Customer "${customer.name}" has neither a phone number nor a WhatsApp BSUID.`);
+  }
+  const recipientLabel = cleanPhone ? `+${cleanPhone}` : targetBsuid;
+  const trackingRecipientId = cleanPhone || targetBsuid;
 
   // 1.5 Backup Verification: Verify number is registered on WhatsApp before dispatch
   // Outbound cold contacts (who haven't received a message within 24h) are validated to prevent wasted spend and deliverability penalties.
-  if (!customer.lastMessageReceivedAt) {
+  if (cleanPhone && !customer.lastMessageReceivedAt) {
     const check = await checkWhatsAppNumberExists(cleanPhone, channel);
     if (!check.isOnWhatsApp) {
       throw new Error(check.error || `Recipient phone number (+${cleanPhone}) is not registered on WhatsApp.`);
@@ -578,7 +586,7 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
   let payload: any = {
     messaging_product: 'whatsapp',
     recipient_type: 'individual',
-    to: cleanPhone
+    ...(cleanPhone ? { to: cleanPhone } : { recipient: targetBsuid }),
   };
 
   if (replyToMessageId) {
@@ -714,7 +722,7 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
       payload.text = { body: numbered };
       finalContent = numbered;
       await persistPendingNumericMenuIfNeeded();
-      console.log(`[Smart Interceptor] 24h window OPEN! Converted ${menuOptions.length} interactive button(s) to plain-text numeric menu for ${cleanPhone} (Cost: ₹0)`);
+      console.log(`[Smart Interceptor] 24h window OPEN! Converted ${menuOptions.length} interactive button(s) to plain-text numeric menu for ${recipientLabel} (Cost: ₹0)`);
     } else {
       payload.type = 'interactive';
       const interPayload: any = {
@@ -860,7 +868,7 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
       }
 
       payload.interactive = interPayload;
-      console.log(`[Smart Interceptor] Dispatched interactive ${interactive.type} to ${cleanPhone} (Cost: ₹0)`);
+      console.log(`[Smart Interceptor] Dispatched interactive ${interactive.type} to ${recipientLabel} (Cost: ₹0)`);
     }
   }
 
@@ -1026,9 +1034,9 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
     await persistPendingNumericMenuIfNeeded();
 
     if (templateName) {
-      console.log(`[Smart Interceptor] 24h window OPEN! Converted template "${templateName}" to FREE plain text${menuOptions.length ? ' + numbered menu' : ''} for ${cleanPhone}. (Cost: ₹0.00)`);
+      console.log(`[Smart Interceptor] 24h window OPEN! Converted template "${templateName}" to FREE plain text${menuOptions.length ? ' + numbered menu' : ''} for ${recipientLabel}. (Cost: ₹0.00)`);
     } else {
-      console.log(`[Smart Interceptor] 24h window OPEN. Dispatched free-form message to ${cleanPhone} (Cost: ₹0)`);
+      console.log(`[Smart Interceptor] 24h window OPEN. Dispatched free-form message to ${recipientLabel} (Cost: ₹0)`);
     }
   } else if (!payload.type && templateName) {
     // ── SENDING AS META TEMPLATE (BILLED DIRECTLY BY META TO BUSINESS WABA) ─
@@ -1139,7 +1147,7 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
     finalContent = resolvedText
       ? `[Template: ${templateName}] ${resolvedText}`
       : `[Template: ${templateName}] ${normalizedTemplateParams.join(' | ')}`;
-    console.log(`[Smart Interceptor] 24h window CLOSED. Sending approved template "${templateName}" to ${cleanPhone}`);
+    console.log(`[Smart Interceptor] 24h window CLOSED. Sending approved template "${templateName}" to ${recipientLabel}`);
   } else if (!payload.type) {
     throw new Error('Cannot send message: 24-hour customer service window is closed and no approved Meta template provided.');
   }
@@ -1184,20 +1192,21 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
       systemLogService.logError(
         'CHANNELS',
         'META_API_SEND_FAILED',
-        `Meta message delivery failure to +${cleanPhone}: ${errData?.message || apiErr.message}`,
+        `Meta message delivery failure to ${recipientLabel}: ${errData?.message || apiErr.message}`,
         apiErr,
         {
           tenantId: tenant._id,
           tenantSlug: tenant.slug,
           details: {
-            phone: cleanPhone,
+            phone: cleanPhone || undefined,
+            bsuid: targetBsuid || undefined,
             errorCode,
             channelId: channel.channelId,
             phoneNumberId: channel.phoneNumberId
           },
           target: {
             type: 'message_recipient',
-            id: cleanPhone
+            id: trackingRecipientId
           }
         }
       );
@@ -1222,7 +1231,7 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
 
       // Meta error code 131026: Message undeliverable / Recipient is not a valid WhatsApp user
       if (errorCode === 131026 || errorCode === 1013 || errorCode === 131009) {
-        throw new Error(`Phone number +${cleanPhone} is not registered on WhatsApp. (Meta Error ${errorCode}: Message undeliverable)`);
+        throw new Error(`Recipient ${recipientLabel} is not reachable on WhatsApp. (Meta Error ${errorCode}: Message undeliverable)`);
       }
 
       throw apiErr;
@@ -1235,7 +1244,7 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
       if (breaker.isHalfOpenProbe) {
         await resetCircuitBreaker(tenant._id.toString(), channel.phoneNumberId);
       }
-      await trackTierCapacity(tenant._id.toString(), channel.phoneNumberId, cleanPhone);
+      await trackTierCapacity(tenant._id.toString(), channel.phoneNumberId, trackingRecipientId);
     } catch (postSendErr: any) {
       console.warn('[Smart Interceptor] Post-send circuit breaker / tier tracking warning:', postSendErr?.message || postSendErr);
     }
@@ -1357,6 +1366,8 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
       id: customer._id,
       name: customer.name,
       phone: customer.phone,
+      bsuid: customer.bsuid,
+      whatsappUsername: customer.whatsappUsername,
       chatStatus: customer.chatStatus,
       channelLabel: customer.channelLabel,
       lastChannelPhoneNumberId: customer.lastChannelPhoneNumberId,

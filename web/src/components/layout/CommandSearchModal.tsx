@@ -1349,8 +1349,8 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
     return customers.map((c) => ({
       id: `customer-${c._id}`,
       category: 'Patients & Contacts',
-      title: c.name || c.whatsappName || c.phone,
-      subtitle: c.lastMessagePreview?.content || c.phone || (isWedding ? 'Wedding household' : isSalon ? 'Client record' : 'Patient record'),
+      title: c.name || c.whatsappName || c.phone || (c.whatsappUsername ? `@${c.whatsappUsername}` : c.bsuid || 'WhatsApp Contact'),
+      subtitle: c.lastMessagePreview?.content || c.phone || (c.whatsappUsername ? `@${c.whatsappUsername}` : c.bsuid) || (isWedding ? 'Wedding household' : isSalon ? 'Client record' : 'Patient record'),
       tags: c.tags || [],
       iconContainerClass: 'bg-emerald-500/10',
       icon: (

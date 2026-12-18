@@ -5,7 +5,8 @@ export interface IScheduledMessage extends Document {
   tenantId: mongoose.Types.ObjectId;
   customerId?: mongoose.Types.ObjectId;
   channelPhoneNumberId?: string; // Specific branch number to send from
-  recipientPhone: string;
+  recipientPhone?: string;
+  recipientBsuid?: string;
 
   campaignId?: mongoose.Types.ObjectId; // Optional link to broadcast campaign
 
@@ -59,7 +60,8 @@ const ScheduledMessageSchema = new Schema<IScheduledMessage>({
   tenantId: { type: Schema.Types.ObjectId, ref: 'Tenant', required: true, index: true },
   customerId: { type: Schema.Types.ObjectId, ref: 'Customer', required: false, index: true },
   channelPhoneNumberId: { type: String },
-  recipientPhone: { type: String, required: true },
+  recipientPhone: { type: String, required: false },
+  recipientBsuid: { type: String, trim: true },
   campaignId: { type: Schema.Types.ObjectId, ref: 'BroadcastCampaign', index: true },
 
   jobType: {

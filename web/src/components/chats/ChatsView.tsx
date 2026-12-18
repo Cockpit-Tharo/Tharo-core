@@ -1928,7 +1928,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
           });
         }
       }
-      showToast(`Forwarded to ${targetCustomer.name || targetCustomer.phone}.`);
+      showToast(`Forwarded to ${targetCustomer.name || targetCustomer.phone || targetCustomer.bsuid || 'contact'}.`);
       setForwardingMessages(null);
       setIsSelectionMode(false);
       setSelectedMessageIds([]);
@@ -5251,13 +5251,16 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                 const isContactChecked = selectedCustomerIds.includes(c._id);
                 const isMenuOpen = rowMenuState?.customer._id === c._id;
                 const isPinned = isCustomerPinned(c);
-                const initial = (c.name || c.phone || 'C').charAt(0).toUpperCase();
+                const initial = (c.name || c.phone || c.whatsappUsername || c.bsuid || 'C').charAt(0).toUpperCase();
                 const hasUnread = isCustomerUnread(c);
                 const isOutboundPreview =
                   Boolean(c.lastMessagePreview?.content) &&
                   c.lastMessagePreview?.direction === 'outbound';
                 const unmaskedCust = unmaskedCustomers[c._id];
-                const displayRowPhone = unmaskedCust?.phone ?? c.phone;
+                const displayRowPhone =
+                  unmaskedCust?.phone ??
+                  c.phone ??
+                  (c.whatsappUsername ? `@${c.whatsappUsername}` : c.bsuid || '');
                 const preview = c.lastMessagePreview?.content
                   ? c.lastMessagePreview.content.replace(/\n/g, ' ').slice(0, 56) +
                     (c.lastMessagePreview.content.length > 56 ? '…' : '')
@@ -5334,7 +5337,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                               : 'font-semibold text-slate-900 dark:text-zinc-100'
                           }`}
                         >
-                          {c.name || c.phone}
+                          {c.name || c.phone || (c.whatsappUsername ? `@${c.whatsappUsername}` : c.bsuid)}
                         </span>
 
                         <div className="flex items-center gap-1.5 shrink-0">
@@ -5352,7 +5355,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                           {!isContactSelectionMode && (
                             <button
                               type="button"
-                              aria-label={`Chat options for ${c.name || c.phone}`}
+                              aria-label={`Chat options for ${c.name || c.phone || c.whatsappUsername || c.bsuid || 'contact'}`}
                               aria-haspopup="menu"
                               aria-expanded={isMenuOpen}
                               onClick={(e) => {
@@ -5533,13 +5536,13 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                 title={`View ${verticalProfile.contactNoun.toLowerCase()} details`}
               >
                 <div className="w-9 h-9 rounded-full bg-[#008069] text-white flex items-center justify-center font-semibold text-xs shrink-0 shadow-xs">
-                  {(activeCustomer.name || unmaskedCustomers[activeCustomer._id]?.phone || activeCustomer.phone || 'C').charAt(0).toUpperCase()}
+                  {(activeCustomer.name || unmaskedCustomers[activeCustomer._id]?.phone || activeCustomer.phone || activeCustomer.whatsappUsername || activeCustomer.bsuid || 'C').charAt(0).toUpperCase()}
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="text-xs md:text-sm font-semibold text-slate-950 dark:text-white flex items-center gap-1.5 sm:gap-2 min-w-0">
-                    <span className="truncate min-w-0">{activeCustomer.name || unmaskedCustomers[activeCustomer._id]?.phone || activeCustomer.phone}</span>
+                    <span className="truncate min-w-0">{activeCustomer.name || unmaskedCustomers[activeCustomer._id]?.phone || activeCustomer.phone || (activeCustomer.whatsappUsername ? `@${activeCustomer.whatsappUsername}` : activeCustomer.bsuid)}</span>
                     <span className="text-[11px] font-normal text-slate-500 dark:text-slate-400 tabular-nums hidden sm:inline shrink-0">
-                      {unmaskedCustomers[activeCustomer._id]?.phone ?? activeCustomer.phone}
+                      {unmaskedCustomers[activeCustomer._id]?.phone ?? activeCustomer.phone ?? (activeCustomer.whatsappUsername ? `@${activeCustomer.whatsappUsername}` : activeCustomer.bsuid)}
                     </span>
                     {!unmaskedCustomers[activeCustomer._id]?.phone &&
                       hasMaskedPiiValue(activeCustomer.phone) && (
@@ -8906,7 +8909,8 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                   .filter(
                     (c) =>
                       !c.optOut &&
-                      !existingPhones.has(c.phone) &&
+                      Boolean(c.phone) &&
+                      !existingPhones.has(c.phone!) &&
                       (!q ||
                         (c.name || '').toLowerCase().includes(q) ||
                         (c.phone || '').toLowerCase().includes(q))
@@ -8975,7 +8979,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                             >
                               <div className="min-w-0">
                                 <div className="text-[11.5px] font-semibold truncate">
-                                  {c.name || c.phone}
+                                  {c.name || c.phone || (c.whatsappUsername ? `@${c.whatsappUsername}` : c.bsuid)}
                                 </div>
                                 <div className="text-[10px] text-slate-500 dark:text-zinc-400 tabular-nums truncate">
                                   {c.phone}

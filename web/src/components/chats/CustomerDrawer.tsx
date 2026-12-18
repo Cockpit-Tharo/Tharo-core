@@ -282,7 +282,10 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
   const [revealError, setRevealError] = useState<string | null>(null);
 
   const activeUnmasked = unmaskedByCustomer[customer._id];
-  const displayedPhone = activeUnmasked?.phone ?? customer.phone;
+  const displayedPhone =
+    activeUnmasked?.phone ??
+    customer.phone ??
+    (customer.whatsappUsername ? `@${customer.whatsappUsername}` : customer.bsuid || '—');
   const displayedEmail =
     activeUnmasked?.email !== undefined ? activeUnmasked.email || '' : customer.email || '';
   const displayedCustomFields = activeUnmasked?.customFields ?? customer.customFields;
@@ -861,13 +864,18 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
         {/* Profile Summary */}
         <div className="flex flex-col items-center text-center p-4 bg-black/[0.03] dark:bg-white/[0.05] rounded-2xl border border-slate-200/60 dark:border-white/10 relative">
           <div className="w-14 h-14 rounded-2xl bg-[#008069] text-white flex items-center justify-center text-lg font-semibold mb-2.5 shadow-sm">
-            {(customer.name || customer.phone || 'C').charAt(0).toUpperCase()}
+            {(customer.name || customer.phone || customer.whatsappUsername || customer.bsuid || 'C').charAt(0).toUpperCase()}
           </div>
           <h3 className="text-sm font-semibold text-slate-950 dark:text-white">{customer.name || displayedPhone}</h3>
           <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 mt-0.5">
             <Phone className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400" />
             <span className="tabular-nums font-medium">{displayedPhone}</span>
           </div>
+          {!customer.phone && customer.bsuid && (
+            <div className="text-[10.5px] text-slate-400 dark:text-zinc-500 mt-0.5 tabular-nums break-all">
+              BSUID: {customer.bsuid}
+            </div>
+          )}
           {displayedEmail && (
             <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 break-all">
               {displayedEmail}
@@ -1862,7 +1870,7 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
       initialMode={callModalState.mode}
       customerId={customer._id}
       leadId={customer.customFields?.leadId}
-      phone={customer.phone}
+      phone={customer.phone || ''}
       contactName={customer.name}
       project={customer.customFields?.interestedProject}
       agentName={resolvedAgentName}

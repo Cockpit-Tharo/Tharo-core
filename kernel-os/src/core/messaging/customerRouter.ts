@@ -740,8 +740,8 @@ router.get('/', async (req: Request, res: Response) => {
       const searchRegex = new RegExp(escapeRegex(trimmedSearch), 'i');
       const allowPhoneSearch = !visCtx.user?.maskPhoneNumbers || isAdminRole(visCtx.user?.role);
       const searchOr: any[] = allowPhoneSearch
-        ? [{ name: searchRegex }, { phone: searchRegex }]
-        : [{ name: searchRegex }];
+        ? [{ name: searchRegex }, { phone: searchRegex }, { bsuid: searchRegex }, { whatsappUsername: searchRegex }]
+        : [{ name: searchRegex }, { bsuid: searchRegex }, { whatsappUsername: searchRegex }];
       if (req.query.searchMessages === 'true') {
         const msgCustomerAgg = await Message.aggregate([
           {
@@ -1962,6 +1962,13 @@ router.get('/:id/verify-whatsapp', async (req: Request, res: Response) => {
     const channel = tenant?.channels?.[0];
     if (!channel) return res.status(400).json({ error: 'No active WhatsApp channel configured.' });
 
+    if (!customer.phone) {
+      return res.status(400).json({
+        success: false,
+        isOnWhatsApp: false,
+        error: 'This contact has not shared a phone number yet (BSUID username thread).',
+      });
+    }
     const result = await checkWhatsAppNumberExists(customer.phone, channel);
     if (!result.isOnWhatsApp) {
       return res.status(400).json({
@@ -3199,8 +3206,9 @@ router.post('/:id/messages/:messageId/react', requireRole('SUPER_ADMIN', 'TENANT
             || tenantDoc.channels.find(c => c.isDefault)
             || tenantDoc.channels[0];
 
-          if (channel && channel.accessToken) {
-            const cleanPhone = customer.phone.replace(/[^0-9]/g, '');
+          if (channel && channel.accessToken && (customer.phone || customer.bsuid)) {
+            const cleanPhone = customer.phone ? customer.phone.replace(/[^0-9]/g, '') : '';
+            const targetBsuid = !cleanPhone ? String(customer.bsuid || '').trim() : '';
             const REACTION_EMOJI_MAP: Record<string, string> = {
               thumbs_up: '\u{1F44D}',
               heart: '\u{2764}\u{FE0F}',
@@ -3220,7 +3228,7 @@ router.post('/:id/messages/:messageId/react', requireRole('SUPER_ADMIN', 'TENANT
                 {
                   messaging_product: 'whatsapp',
                   recipient_type: 'individual',
-                  to: cleanPhone,
+                  ...(cleanPhone ? { to: cleanPhone } : { recipient: targetBsuid }),
                   type: 'reaction',
                   reaction: {
                     message_id: targetWamid,
@@ -4039,7 +4047,7 @@ router.get('/:id/export', async (req: Request, res: Response) => {
     const [calls, messages, analyticsMap] = await Promise.all([
       CallRecord.find({
         tenantId: tId,
-        $or: [{ customerId: cId }, { phone: customer.phone }],
+        $or: [{ customerId: cId }, ...(customer.phone ? [{ phone: customer.phone }] : [])],
       })
         .sort({ createdAt: -1 })
         .lean(),
@@ -4073,7 +4081,7 @@ router.get('/:id/export', async (req: Request, res: Response) => {
       ['SECTION', 'FIELD / TIMESTAMP', 'VALUE / DIRECTION', 'DETAILS / STATUS', 'METADATA / MEDIA / TRANSCRIPT'],
       ['CLIENT PROFILE', 'Customer ID', String(customer._id), customer.chatStatus || '', ''],
       ['CLIENT PROFILE', 'Name', customer.name || '', customer.whatsappName ? `WhatsApp: ${customer.whatsappName}` : '', ''],
-      ['CLIENT PROFILE', 'Phone', customer.phone || '', customer.channelLabel || '', ''],
+      ['CLIENT PROFILE', 'Phone', customer.phone || (customer.whatsappUsername ? `@${customer.whatsappUsername}` : customer.bsuid || ''), customer.channelLabel || '', ''],
       ['CLIENT PROFILE', 'Email', customer.email || '', '', ''],
       ['CLIENT PROFILE', 'Segment & Status', `Status: ${customer.chatStatus || 'open'}`, `Stage: ${customer.leadStage || 'new_lead'} | Queue: ${customer.chatQueue || 'General'}`, `SLA Breached: ${customer.slaBreached ? 'YES' : 'NO'} | OptOut: ${customer.optOut ? 'YES' : 'NO'}`],
       ['CLIENT PROFILE', 'Labels / Tags', (customer.tags || []).join(', ') || 'None', '', ''],
@@ -4469,7 +4477,8 @@ router.post('/:id/notes', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT'), a
         createdReminder = await ScheduledMessage.create({
           tenantId: new mongoose.Types.ObjectId(tenantId),
           customerId: customer._id,
-          recipientPhone: customer.phone,
+          recipientPhone: customer.phone || undefined,
+      recipientBsuid: customer.bsuid || undefined,
           jobType: 'reminder',
           priority: 1,
           scheduledAt: parsedReminder.scheduledAt,
@@ -4921,7 +4930,8 @@ router.post('/:id/schedule-message', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 
       channelPhoneNumberId:
         (typeof req.body.channelId === 'string' && req.body.channelId.trim()) ||
         customer.lastChannelPhoneNumberId,
-      recipientPhone: customer.phone,
+      recipientPhone: customer.phone || undefined,
+      recipientBsuid: customer.bsuid || undefined,
       jobType: 'one_to_one',
       priority: 2,
       scheduledAt,
@@ -5048,7 +5058,7 @@ router.post('/:id/send-pdf', async (req: Request, res: Response) => {
       tenantId: tenant._id.toString(),
       businessName: tenant.name,
       customerName: customer.name,
-      customerPhone: customer.phone,
+      customerPhone: customer.phone || customer.whatsappUsername || customer.bsuid || '',
       documentTitle: title || 'Service Receipt',
       referenceNumber: refNumber,
       date: new Date(),
