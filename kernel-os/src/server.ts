@@ -234,7 +234,7 @@ const messageLimiter = rateLimit({
 let isShuttingDown = false;
 
 // ── 4. HEALTH CHECK ──────────────────────────────────────────────────────────
-app.get('/health', (_req, res) => {
+const handleHealthCheck = (_req: express.Request, res: express.Response) => {
   const dbConnected = mongoose.connection.readyState === 1;
   const weddingUri = (process.env.WEDDING_MONGO_URI || '').trim();
   const hasDedicatedWeddingUri = Boolean(
@@ -260,7 +260,9 @@ app.get('/health', (_req, res) => {
     timestamp: new Date().toISOString(),
     environment: process.env.NODE_ENV || 'development'
   });
-});
+};
+app.get('/health', handleHealthCheck);
+app.get('/api/health', handleHealthCheck);
 
 // ── 4B. PUBLIC PLATFORM STATUS & RUNTIME MAINTENANCE GUARD ────────────────────
 app.get('/api/platform/status', publicEndpointLimiter, getPublicPlatformStatusHandler);

@@ -15,6 +15,19 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+## Release: v3.12.5-dev (18 December 2026)
+
+### Public `/status` Healthcheck Page & `/api/health` Proxy Alias (`kernel-os/` + `web/`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 18 December 2026
+* **Feature / Modification**:
+  1. Exposed `GET /api/health` in `kernel-os/src/server.ts` alongside `/health` so Next.js `/api/*` rewrites can ping backend health directly.
+  2. Added public `web/src/app/status/page.tsx` (`/status`) and whitelisted `/status` in `PUBLIC_UNAUTH_PREFIXES` (`web/src/lib/api.ts`) to display live Kernel API latency, MongoDB state, maintenance mode, and uptime.
+* **Why Added / Business Necessity**: Provides a single bookmarkable status page and `/api/health` endpoint for uptime monitors and quick post-deploy checks.
+* **Decision Rationale & Architecture**: Reuses the existing `handleHealthCheck` handler and `/api/platform/status` without duplicating logic or requiring authentication.
+
+---
+
 ## Release: v3.12.4-dev (18 December 2026)
 
 ### Tharo HQ Command Center, Downtime & Page Controls (`kernel-os/` + `web/`)
@@ -43,6 +56,19 @@ All team members contributing to Tharo Core must append their entries adhering t
   5. **Verification**: Verified `kernel-os` (`tsc`, `build`, `testP01MetaLegalAndDeletion.ts`, `testP02CoexWebhooksAndSignup.ts`, `testMultiNumberInvitesAndCoexOnboarding.ts`) and `web` (`next typegen`, `tsc`, `build`, `eslint`).
 * **Why Added / Business Necessity**: Ensures Meta Cloud API onboarding, webhook bursts, Next.js `/api/*` rewrites, and 1-click **Connect via Meta v5** work reliably in production and during Meta Tech Provider App Review.
 * **Decision Rationale & Architecture**: Reusing `connectEmbeddedSignupChannelToTenant` eliminates admin/self-serve drift while keeping `uncomplic8` (`https://tharo.tech`) as the canonical legal & data-deletion hub.
+
+---
+
+## Release: v3.12.5-dev (18 December 2026)
+
+### Public `/status` Healthcheck Page & `/api/health` Proxy Alias (`kernel-os/` + `web/`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 18 December 2026
+* **Feature / Modification**:
+  1. Exposed `GET /api/health` in `kernel-os/src/server.ts` alongside `/health` so Next.js `/api/*` rewrites can ping backend health directly.
+  2. Added public `web/src/app/status/page.tsx` (`/status`) and whitelisted `/status` in `PUBLIC_UNAUTH_PREFIXES` (`web/src/lib/api.ts`) to display live Kernel API latency, MongoDB state, maintenance mode, and uptime.
+* **Why Added / Business Necessity**: Provides a single bookmarkable status page and `/api/health` endpoint for uptime monitors and quick post-deploy checks.
+* **Decision Rationale & Architecture**: Reuses the existing `handleHealthCheck` handler and `/api/platform/status` without duplicating logic or requiring authentication.
 
 ---
 
@@ -92,6 +118,19 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+## Release: v3.12.5-dev (18 December 2026)
+
+### Public `/status` Healthcheck Page & `/api/health` Proxy Alias (`kernel-os/` + `web/`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 18 December 2026
+* **Feature / Modification**:
+  1. Exposed `GET /api/health` in `kernel-os/src/server.ts` alongside `/health` so Next.js `/api/*` rewrites can ping backend health directly.
+  2. Added public `web/src/app/status/page.tsx` (`/status`) and whitelisted `/status` in `PUBLIC_UNAUTH_PREFIXES` (`web/src/lib/api.ts`) to display live Kernel API latency, MongoDB state, maintenance mode, and uptime.
+* **Why Added / Business Necessity**: Provides a single bookmarkable status page and `/api/health` endpoint for uptime monitors and quick post-deploy checks.
+* **Decision Rationale & Architecture**: Reuses the existing `handleHealthCheck` handler and `/api/platform/status` without duplicating logic or requiring authentication.
+
+---
+
 ## Release: v3.12.4-dev (18 December 2026)
 
 ### Tharo HQ Command Center, Downtime & Page Controls (`kernel-os/` + `web/`)
@@ -120,6 +159,19 @@ All team members contributing to Tharo Core must append their entries adhering t
   5. **Verification**: Verified `kernel-os` (`tsc`, `build`, `testP01MetaLegalAndDeletion.ts`, `testP02CoexWebhooksAndSignup.ts`, `testMultiNumberInvitesAndCoexOnboarding.ts`) and `web` (`next typegen`, `tsc`, `build`, `eslint`).
 * **Why Added / Business Necessity**: Ensures Meta Cloud API onboarding, webhook bursts, Next.js `/api/*` rewrites, and 1-click **Connect via Meta v5** work reliably in production and during Meta Tech Provider App Review.
 * **Decision Rationale & Architecture**: Reusing `connectEmbeddedSignupChannelToTenant` eliminates admin/self-serve drift while keeping `uncomplic8` (`https://tharo.tech`) as the canonical legal & data-deletion hub.
+
+---
+
+## Release: v3.12.5-dev (18 December 2026)
+
+### Public `/status` Healthcheck Page & `/api/health` Proxy Alias (`kernel-os/` + `web/`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 18 December 2026
+* **Feature / Modification**:
+  1. Exposed `GET /api/health` in `kernel-os/src/server.ts` alongside `/health` so Next.js `/api/*` rewrites can ping backend health directly.
+  2. Added public `web/src/app/status/page.tsx` (`/status`) and whitelisted `/status` in `PUBLIC_UNAUTH_PREFIXES` (`web/src/lib/api.ts`) to display live Kernel API latency, MongoDB state, maintenance mode, and uptime.
+* **Why Added / Business Necessity**: Provides a single bookmarkable status page and `/api/health` endpoint for uptime monitors and quick post-deploy checks.
+* **Decision Rationale & Architecture**: Reuses the existing `handleHealthCheck` handler and `/api/platform/status` without duplicating logic or requiring authentication.
 
 ---
 
@@ -182,6 +234,19 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+## Release: v3.12.5-dev (18 December 2026)
+
+### Public `/status` Healthcheck Page & `/api/health` Proxy Alias (`kernel-os/` + `web/`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 18 December 2026
+* **Feature / Modification**:
+  1. Exposed `GET /api/health` in `kernel-os/src/server.ts` alongside `/health` so Next.js `/api/*` rewrites can ping backend health directly.
+  2. Added public `web/src/app/status/page.tsx` (`/status`) and whitelisted `/status` in `PUBLIC_UNAUTH_PREFIXES` (`web/src/lib/api.ts`) to display live Kernel API latency, MongoDB state, maintenance mode, and uptime.
+* **Why Added / Business Necessity**: Provides a single bookmarkable status page and `/api/health` endpoint for uptime monitors and quick post-deploy checks.
+* **Decision Rationale & Architecture**: Reuses the existing `handleHealthCheck` handler and `/api/platform/status` without duplicating logic or requiring authentication.
+
+---
+
 ## Release: v3.12.4-dev (18 December 2026)
 
 ### Tharo HQ Command Center, Downtime & Page Controls (`kernel-os/` + `web/`)
@@ -210,6 +275,19 @@ All team members contributing to Tharo Core must append their entries adhering t
   5. **Verification**: Verified `kernel-os` (`tsc`, `build`, `testP01MetaLegalAndDeletion.ts`, `testP02CoexWebhooksAndSignup.ts`, `testMultiNumberInvitesAndCoexOnboarding.ts`) and `web` (`next typegen`, `tsc`, `build`, `eslint`).
 * **Why Added / Business Necessity**: Ensures Meta Cloud API onboarding, webhook bursts, Next.js `/api/*` rewrites, and 1-click **Connect via Meta v5** work reliably in production and during Meta Tech Provider App Review.
 * **Decision Rationale & Architecture**: Reusing `connectEmbeddedSignupChannelToTenant` eliminates admin/self-serve drift while keeping `uncomplic8` (`https://tharo.tech`) as the canonical legal & data-deletion hub.
+
+---
+
+## Release: v3.12.5-dev (18 December 2026)
+
+### Public `/status` Healthcheck Page & `/api/health` Proxy Alias (`kernel-os/` + `web/`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 18 December 2026
+* **Feature / Modification**:
+  1. Exposed `GET /api/health` in `kernel-os/src/server.ts` alongside `/health` so Next.js `/api/*` rewrites can ping backend health directly.
+  2. Added public `web/src/app/status/page.tsx` (`/status`) and whitelisted `/status` in `PUBLIC_UNAUTH_PREFIXES` (`web/src/lib/api.ts`) to display live Kernel API latency, MongoDB state, maintenance mode, and uptime.
+* **Why Added / Business Necessity**: Provides a single bookmarkable status page and `/api/health` endpoint for uptime monitors and quick post-deploy checks.
+* **Decision Rationale & Architecture**: Reuses the existing `handleHealthCheck` handler and `/api/platform/status` without duplicating logic or requiring authentication.
 
 ---
 
@@ -259,6 +337,19 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+## Release: v3.12.5-dev (18 December 2026)
+
+### Public `/status` Healthcheck Page & `/api/health` Proxy Alias (`kernel-os/` + `web/`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 18 December 2026
+* **Feature / Modification**:
+  1. Exposed `GET /api/health` in `kernel-os/src/server.ts` alongside `/health` so Next.js `/api/*` rewrites can ping backend health directly.
+  2. Added public `web/src/app/status/page.tsx` (`/status`) and whitelisted `/status` in `PUBLIC_UNAUTH_PREFIXES` (`web/src/lib/api.ts`) to display live Kernel API latency, MongoDB state, maintenance mode, and uptime.
+* **Why Added / Business Necessity**: Provides a single bookmarkable status page and `/api/health` endpoint for uptime monitors and quick post-deploy checks.
+* **Decision Rationale & Architecture**: Reuses the existing `handleHealthCheck` handler and `/api/platform/status` without duplicating logic or requiring authentication.
+
+---
+
 ## Release: v3.12.4-dev (18 December 2026)
 
 ### Tharo HQ Command Center, Downtime & Page Controls (`kernel-os/` + `web/`)
@@ -287,6 +378,19 @@ All team members contributing to Tharo Core must append their entries adhering t
   5. **Verification**: Verified `kernel-os` (`tsc`, `build`, `testP01MetaLegalAndDeletion.ts`, `testP02CoexWebhooksAndSignup.ts`, `testMultiNumberInvitesAndCoexOnboarding.ts`) and `web` (`next typegen`, `tsc`, `build`, `eslint`).
 * **Why Added / Business Necessity**: Ensures Meta Cloud API onboarding, webhook bursts, Next.js `/api/*` rewrites, and 1-click **Connect via Meta v5** work reliably in production and during Meta Tech Provider App Review.
 * **Decision Rationale & Architecture**: Reusing `connectEmbeddedSignupChannelToTenant` eliminates admin/self-serve drift while keeping `uncomplic8` (`https://tharo.tech`) as the canonical legal & data-deletion hub.
+
+---
+
+## Release: v3.12.5-dev (18 December 2026)
+
+### Public `/status` Healthcheck Page & `/api/health` Proxy Alias (`kernel-os/` + `web/`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 18 December 2026
+* **Feature / Modification**:
+  1. Exposed `GET /api/health` in `kernel-os/src/server.ts` alongside `/health` so Next.js `/api/*` rewrites can ping backend health directly.
+  2. Added public `web/src/app/status/page.tsx` (`/status`) and whitelisted `/status` in `PUBLIC_UNAUTH_PREFIXES` (`web/src/lib/api.ts`) to display live Kernel API latency, MongoDB state, maintenance mode, and uptime.
+* **Why Added / Business Necessity**: Provides a single bookmarkable status page and `/api/health` endpoint for uptime monitors and quick post-deploy checks.
+* **Decision Rationale & Architecture**: Reuses the existing `handleHealthCheck` handler and `/api/platform/status` without duplicating logic or requiring authentication.
 
 ---
 
@@ -368,6 +472,19 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+## Release: v3.12.5-dev (18 December 2026)
+
+### Public `/status` Healthcheck Page & `/api/health` Proxy Alias (`kernel-os/` + `web/`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 18 December 2026
+* **Feature / Modification**:
+  1. Exposed `GET /api/health` in `kernel-os/src/server.ts` alongside `/health` so Next.js `/api/*` rewrites can ping backend health directly.
+  2. Added public `web/src/app/status/page.tsx` (`/status`) and whitelisted `/status` in `PUBLIC_UNAUTH_PREFIXES` (`web/src/lib/api.ts`) to display live Kernel API latency, MongoDB state, maintenance mode, and uptime.
+* **Why Added / Business Necessity**: Provides a single bookmarkable status page and `/api/health` endpoint for uptime monitors and quick post-deploy checks.
+* **Decision Rationale & Architecture**: Reuses the existing `handleHealthCheck` handler and `/api/platform/status` without duplicating logic or requiring authentication.
+
+---
+
 ## Release: v3.12.4-dev (18 December 2026)
 
 ### Tharo HQ Command Center, Downtime & Page Controls (`kernel-os/` + `web/`)
@@ -396,6 +513,19 @@ All team members contributing to Tharo Core must append their entries adhering t
   5. **Verification**: Verified `kernel-os` (`tsc`, `build`, `testP01MetaLegalAndDeletion.ts`, `testP02CoexWebhooksAndSignup.ts`, `testMultiNumberInvitesAndCoexOnboarding.ts`) and `web` (`next typegen`, `tsc`, `build`, `eslint`).
 * **Why Added / Business Necessity**: Ensures Meta Cloud API onboarding, webhook bursts, Next.js `/api/*` rewrites, and 1-click **Connect via Meta v5** work reliably in production and during Meta Tech Provider App Review.
 * **Decision Rationale & Architecture**: Reusing `connectEmbeddedSignupChannelToTenant` eliminates admin/self-serve drift while keeping `uncomplic8` (`https://tharo.tech`) as the canonical legal & data-deletion hub.
+
+---
+
+## Release: v3.12.5-dev (18 December 2026)
+
+### Public `/status` Healthcheck Page & `/api/health` Proxy Alias (`kernel-os/` + `web/`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 18 December 2026
+* **Feature / Modification**:
+  1. Exposed `GET /api/health` in `kernel-os/src/server.ts` alongside `/health` so Next.js `/api/*` rewrites can ping backend health directly.
+  2. Added public `web/src/app/status/page.tsx` (`/status`) and whitelisted `/status` in `PUBLIC_UNAUTH_PREFIXES` (`web/src/lib/api.ts`) to display live Kernel API latency, MongoDB state, maintenance mode, and uptime.
+* **Why Added / Business Necessity**: Provides a single bookmarkable status page and `/api/health` endpoint for uptime monitors and quick post-deploy checks.
+* **Decision Rationale & Architecture**: Reuses the existing `handleHealthCheck` handler and `/api/platform/status` without duplicating logic or requiring authentication.
 
 ---
 
@@ -445,6 +575,19 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+## Release: v3.12.5-dev (18 December 2026)
+
+### Public `/status` Healthcheck Page & `/api/health` Proxy Alias (`kernel-os/` + `web/`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 18 December 2026
+* **Feature / Modification**:
+  1. Exposed `GET /api/health` in `kernel-os/src/server.ts` alongside `/health` so Next.js `/api/*` rewrites can ping backend health directly.
+  2. Added public `web/src/app/status/page.tsx` (`/status`) and whitelisted `/status` in `PUBLIC_UNAUTH_PREFIXES` (`web/src/lib/api.ts`) to display live Kernel API latency, MongoDB state, maintenance mode, and uptime.
+* **Why Added / Business Necessity**: Provides a single bookmarkable status page and `/api/health` endpoint for uptime monitors and quick post-deploy checks.
+* **Decision Rationale & Architecture**: Reuses the existing `handleHealthCheck` handler and `/api/platform/status` without duplicating logic or requiring authentication.
+
+---
+
 ## Release: v3.12.4-dev (18 December 2026)
 
 ### Tharo HQ Command Center, Downtime & Page Controls (`kernel-os/` + `web/`)
@@ -473,6 +616,19 @@ All team members contributing to Tharo Core must append their entries adhering t
   5. **Verification**: Verified `kernel-os` (`tsc`, `build`, `testP01MetaLegalAndDeletion.ts`, `testP02CoexWebhooksAndSignup.ts`, `testMultiNumberInvitesAndCoexOnboarding.ts`) and `web` (`next typegen`, `tsc`, `build`, `eslint`).
 * **Why Added / Business Necessity**: Ensures Meta Cloud API onboarding, webhook bursts, Next.js `/api/*` rewrites, and 1-click **Connect via Meta v5** work reliably in production and during Meta Tech Provider App Review.
 * **Decision Rationale & Architecture**: Reusing `connectEmbeddedSignupChannelToTenant` eliminates admin/self-serve drift while keeping `uncomplic8` (`https://tharo.tech`) as the canonical legal & data-deletion hub.
+
+---
+
+## Release: v3.12.5-dev (18 December 2026)
+
+### Public `/status` Healthcheck Page & `/api/health` Proxy Alias (`kernel-os/` + `web/`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 18 December 2026
+* **Feature / Modification**:
+  1. Exposed `GET /api/health` in `kernel-os/src/server.ts` alongside `/health` so Next.js `/api/*` rewrites can ping backend health directly.
+  2. Added public `web/src/app/status/page.tsx` (`/status`) and whitelisted `/status` in `PUBLIC_UNAUTH_PREFIXES` (`web/src/lib/api.ts`) to display live Kernel API latency, MongoDB state, maintenance mode, and uptime.
+* **Why Added / Business Necessity**: Provides a single bookmarkable status page and `/api/health` endpoint for uptime monitors and quick post-deploy checks.
+* **Decision Rationale & Architecture**: Reuses the existing `handleHealthCheck` handler and `/api/platform/status` without duplicating logic or requiring authentication.
 
 ---
 
@@ -535,6 +691,19 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+## Release: v3.12.5-dev (18 December 2026)
+
+### Public `/status` Healthcheck Page & `/api/health` Proxy Alias (`kernel-os/` + `web/`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 18 December 2026
+* **Feature / Modification**:
+  1. Exposed `GET /api/health` in `kernel-os/src/server.ts` alongside `/health` so Next.js `/api/*` rewrites can ping backend health directly.
+  2. Added public `web/src/app/status/page.tsx` (`/status`) and whitelisted `/status` in `PUBLIC_UNAUTH_PREFIXES` (`web/src/lib/api.ts`) to display live Kernel API latency, MongoDB state, maintenance mode, and uptime.
+* **Why Added / Business Necessity**: Provides a single bookmarkable status page and `/api/health` endpoint for uptime monitors and quick post-deploy checks.
+* **Decision Rationale & Architecture**: Reuses the existing `handleHealthCheck` handler and `/api/platform/status` without duplicating logic or requiring authentication.
+
+---
+
 ## Release: v3.12.4-dev (18 December 2026)
 
 ### Tharo HQ Command Center, Downtime & Page Controls (`kernel-os/` + `web/`)
@@ -563,6 +732,19 @@ All team members contributing to Tharo Core must append their entries adhering t
   5. **Verification**: Verified `kernel-os` (`tsc`, `build`, `testP01MetaLegalAndDeletion.ts`, `testP02CoexWebhooksAndSignup.ts`, `testMultiNumberInvitesAndCoexOnboarding.ts`) and `web` (`next typegen`, `tsc`, `build`, `eslint`).
 * **Why Added / Business Necessity**: Ensures Meta Cloud API onboarding, webhook bursts, Next.js `/api/*` rewrites, and 1-click **Connect via Meta v5** work reliably in production and during Meta Tech Provider App Review.
 * **Decision Rationale & Architecture**: Reusing `connectEmbeddedSignupChannelToTenant` eliminates admin/self-serve drift while keeping `uncomplic8` (`https://tharo.tech`) as the canonical legal & data-deletion hub.
+
+---
+
+## Release: v3.12.5-dev (18 December 2026)
+
+### Public `/status` Healthcheck Page & `/api/health` Proxy Alias (`kernel-os/` + `web/`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 18 December 2026
+* **Feature / Modification**:
+  1. Exposed `GET /api/health` in `kernel-os/src/server.ts` alongside `/health` so Next.js `/api/*` rewrites can ping backend health directly.
+  2. Added public `web/src/app/status/page.tsx` (`/status`) and whitelisted `/status` in `PUBLIC_UNAUTH_PREFIXES` (`web/src/lib/api.ts`) to display live Kernel API latency, MongoDB state, maintenance mode, and uptime.
+* **Why Added / Business Necessity**: Provides a single bookmarkable status page and `/api/health` endpoint for uptime monitors and quick post-deploy checks.
+* **Decision Rationale & Architecture**: Reuses the existing `handleHealthCheck` handler and `/api/platform/status` without duplicating logic or requiring authentication.
 
 ---
 
@@ -612,6 +794,19 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+## Release: v3.12.5-dev (18 December 2026)
+
+### Public `/status` Healthcheck Page & `/api/health` Proxy Alias (`kernel-os/` + `web/`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 18 December 2026
+* **Feature / Modification**:
+  1. Exposed `GET /api/health` in `kernel-os/src/server.ts` alongside `/health` so Next.js `/api/*` rewrites can ping backend health directly.
+  2. Added public `web/src/app/status/page.tsx` (`/status`) and whitelisted `/status` in `PUBLIC_UNAUTH_PREFIXES` (`web/src/lib/api.ts`) to display live Kernel API latency, MongoDB state, maintenance mode, and uptime.
+* **Why Added / Business Necessity**: Provides a single bookmarkable status page and `/api/health` endpoint for uptime monitors and quick post-deploy checks.
+* **Decision Rationale & Architecture**: Reuses the existing `handleHealthCheck` handler and `/api/platform/status` without duplicating logic or requiring authentication.
+
+---
+
 ## Release: v3.12.4-dev (18 December 2026)
 
 ### Tharo HQ Command Center, Downtime & Page Controls (`kernel-os/` + `web/`)
@@ -640,6 +835,19 @@ All team members contributing to Tharo Core must append their entries adhering t
   5. **Verification**: Verified `kernel-os` (`tsc`, `build`, `testP01MetaLegalAndDeletion.ts`, `testP02CoexWebhooksAndSignup.ts`, `testMultiNumberInvitesAndCoexOnboarding.ts`) and `web` (`next typegen`, `tsc`, `build`, `eslint`).
 * **Why Added / Business Necessity**: Ensures Meta Cloud API onboarding, webhook bursts, Next.js `/api/*` rewrites, and 1-click **Connect via Meta v5** work reliably in production and during Meta Tech Provider App Review.
 * **Decision Rationale & Architecture**: Reusing `connectEmbeddedSignupChannelToTenant` eliminates admin/self-serve drift while keeping `uncomplic8` (`https://tharo.tech`) as the canonical legal & data-deletion hub.
+
+---
+
+## Release: v3.12.5-dev (18 December 2026)
+
+### Public `/status` Healthcheck Page & `/api/health` Proxy Alias (`kernel-os/` + `web/`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 18 December 2026
+* **Feature / Modification**:
+  1. Exposed `GET /api/health` in `kernel-os/src/server.ts` alongside `/health` so Next.js `/api/*` rewrites can ping backend health directly.
+  2. Added public `web/src/app/status/page.tsx` (`/status`) and whitelisted `/status` in `PUBLIC_UNAUTH_PREFIXES` (`web/src/lib/api.ts`) to display live Kernel API latency, MongoDB state, maintenance mode, and uptime.
+* **Why Added / Business Necessity**: Provides a single bookmarkable status page and `/api/health` endpoint for uptime monitors and quick post-deploy checks.
+* **Decision Rationale & Architecture**: Reuses the existing `handleHealthCheck` handler and `/api/platform/status` without duplicating logic or requiring authentication.
 
 ---
 
