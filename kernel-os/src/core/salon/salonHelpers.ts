@@ -6,7 +6,7 @@ import Message from '../messaging/Message';
 import { sendWhatsAppSmartMessage } from '../messaging/smartInterceptor';
 import { broadcastRealtimeEvent } from '../events/pusherService';
 import SalonSettings, { ISalonHoliday } from '../../models/salon/SalonSettings';
-import { getIstComponents } from '../analytics/timeScopeBuckets';
+import { getIstComponents, makeIstDate } from '../analytics/timeScopeBuckets';
 
 export function normalizeIndianPhone(rawPhone: string): string {
   let clean = String(rawPhone || '').replace(/[^0-9+]/g, '').trim();
@@ -205,6 +205,29 @@ export function getPublicAppBaseUrl(req?: Request): string {
 }
 
 const HHMM_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
+
+export function getIstDateKey(input: Date | string | number = new Date()): string {
+  const dt = input instanceof Date ? input : new Date(input);
+  const safe = Number.isNaN(dt.getTime()) ? new Date() : dt;
+  return getIstComponents(safe).isoDate;
+}
+
+export function getIstMonthKey(input: Date | string | number = new Date()): string {
+  return getIstDateKey(input).slice(0, 7);
+}
+
+export function getIstDayBounds(input?: string | Date): { start: Date; end: Date; dateKey: string } {
+  const dateKey =
+    typeof input === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(input.trim())
+      ? input.trim()
+      : getIstDateKey(input);
+  const [y, m, d] = dateKey.split('-').map(Number);
+  return {
+    dateKey,
+    start: makeIstDate(y, m - 1, d, 0, 0, 0, 0),
+    end: makeIstDate(y, m - 1, d, 23, 59, 59, 999),
+  };
+}
 
 export function parseHHMMToMinutes(hhmm?: string): number | null {
   if (!hhmm || typeof hhmm !== 'string') return null;

@@ -15,6 +15,8 @@ import SalonStockAudit from '../../models/salon/SalonStockAudit';
 import SalonStockMovement from '../../models/salon/SalonStockMovement';
 import SalonSupplier from '../../models/salon/SalonSupplier';
 import SalonCoupon from '../../models/salon/SalonCoupon';
+import SalonGiftCard from '../../models/salon/SalonGiftCard';
+import SalonCashShift from '../../models/salon/SalonCashShift';
 import SalonInvoice from '../../models/salon/SalonInvoice';
 import SalonExpense from '../../models/salon/SalonExpense';
 import SalonWaitlist from '../../models/salon/SalonWaitlist';
@@ -49,18 +51,20 @@ export interface SalonSeedSummary {
 export async function seedSalonDataset(
   tenantId: string,
   rawSize: DemoDatasetSize = 'medium',
-  reset = true
+  reset = true,
+  options: { preserveBranches?: boolean } = {}
 ): Promise<SalonSeedSummary> {
   const size = normalizeDemoSize(rawSize, 'medium');
   const targetCount = size === 'medium' ? 10 : 100;
   const demo = await isDemoTenantId(tenantId);
+  const preserveBranches = options.preserveBranches ?? !demo;
   const tenantIdsToClean = demo ? Array.from(new Set([tenantId, 'tharo-demo'])) : [tenantId];
 
   if (reset) {
     for (const tid of tenantIdsToClean) {
       clearSecondarySalonBranchSeedCache(tid);
     }
-    await Promise.all([
+    const cleanOps: Promise<any>[] = [
       SalonService.deleteMany({ tenantId: { $in: tenantIdsToClean } }),
       SalonClient.deleteMany({ tenantId: { $in: tenantIdsToClean } }),
       SalonStaff.deleteMany({ tenantId: { $in: tenantIdsToClean } }),
@@ -68,7 +72,6 @@ export async function seedSalonDataset(
       SalonPayroll.deleteMany({ tenantId: { $in: tenantIdsToClean } }),
       SalonProduct.deleteMany({ tenantId: { $in: tenantIdsToClean } }),
       SalonInventoryBatch.deleteMany({ tenantId: { $in: tenantIdsToClean } }),
-      SalonInventorySettings.deleteMany({ tenantId: { $in: tenantIdsToClean } }),
       SalonAppointment.deleteMany({ tenantId: { $in: tenantIdsToClean } }),
       SalonInvoice.deleteMany({ tenantId: { $in: tenantIdsToClean } }),
       SalonExpense.deleteMany({ tenantId: { $in: tenantIdsToClean } }),
@@ -76,13 +79,21 @@ export async function seedSalonDataset(
       SalonPackageTemplate.deleteMany({ tenantId: { $in: tenantIdsToClean } }),
       SalonFormSubmission.deleteMany({ tenantId: { $in: tenantIdsToClean } }),
       SalonFormTemplate.deleteMany({ tenantId: { $in: tenantIdsToClean } }),
-      SalonSettings.deleteMany({ tenantId: { $in: tenantIdsToClean } }),
       SalonPurchaseOrder.deleteMany({ tenantId: { $in: tenantIdsToClean } }),
       SalonStockAudit.deleteMany({ tenantId: { $in: tenantIdsToClean } }),
       SalonStockMovement.deleteMany({ tenantId: { $in: tenantIdsToClean } }),
       SalonSupplier.deleteMany({ tenantId: { $in: tenantIdsToClean } }),
-      SalonCoupon.deleteMany({ tenantId: { $in: tenantIdsToClean } })
-    ]);
+      SalonCoupon.deleteMany({ tenantId: { $in: tenantIdsToClean } }),
+      SalonGiftCard.deleteMany({ tenantId: { $in: tenantIdsToClean } }),
+      SalonCashShift.deleteMany({ tenantId: { $in: tenantIdsToClean } }),
+    ];
+    if (!preserveBranches) {
+      cleanOps.push(
+        SalonInventorySettings.deleteMany({ tenantId: { $in: tenantIdsToClean } }),
+        SalonSettings.deleteMany({ tenantId: { $in: tenantIdsToClean } })
+      );
+    }
+    await Promise.all(cleanOps);
   }
 
   // 1. Seed Shared OS Customers/Messages/Templates/Campaigns/Workflows/Roles (0 / 10 / 100 each)
@@ -232,18 +243,30 @@ export async function seedSalonDataset(
     ...(size === 'medium' ? branchSettingsCatalog.slice(0, 2) : branchSettingsCatalog),
     ...secondaryCatalogSettings,
   ];
-  for (const s of settingsToUpsert) {
-    await SalonSettings.findOneAndUpdate(
-      { tenantId, branchId: s.branchId },
-      { $set: { ...s, tenantId } },
-      { upsert: true, new: true }
-    );
+  if (!preserveBranches) {
+    for (const s of settingsToUpsert) {
+      await SalonSettings.findOneAndUpdate(
+        { tenantId, branchId: s.branchId },
+        { $set: { ...s, tenantId } },
+        { upsert: true, new: true }
+      );
+    }
+  } else {
+    const existingBranchCount = await SalonSettings.countDocuments({ tenantId });
+    if (existingBranchCount === 0) {
+      const s = branchSettingsCatalog[0];
+      await SalonSettings.findOneAndUpdate(
+        { tenantId, branchId: 'main' },
+        { $setOnInsert: { ...s, branchId: 'main', isPrimary: true, tenantId } },
+        { upsert: true, new: true }
+      );
+    }
   }
 
   await SalonInventorySettings.findOneAndUpdate(
     { tenantId, branchId: 'main' },
     {
-      $set: {
+      $setOnInsert: {
         tenantId,
         branchId: 'main',
         ...DEFAULT_INVENTORY_SETTINGS,
@@ -1018,9 +1041,111 @@ export async function seedSalonDataset(
     notes: 'Weekly backbar shrinkage check'
   });
 
-  // 15. Secondary catalog branches (Kochi & Bangalore) isolated baseline data
-  await seedSecondaryCatalogBranchRecords(tenantId, 'branch_sal_kochi', size);
-  await seedSecondaryCatalogBranchRecords(tenantId, 'branch_sal_bangalore', size);
+  // 14c. Coupons, Gift Cards & Cash Shifts (complete Loyalty/POS/Register coverage)
+  const couponsToSeed = [
+    {
+      tenantId,
+      branchId,
+      code: 'GLOW10',
+      title: '10% Glow Facial & Spa Privilege',
+      description: '10% off facials, spa rituals & retail serums above Rs. 1,500.',
+      type: 'percentage' as const,
+      value: 10,
+      maxDiscountAmount: 1000,
+      minSubtotal: 1500,
+      applicableTo: 'all' as const,
+      perUserLimit: 3,
+      totalMaxUses: 500,
+      usedCount: 2,
+      active: true,
+    },
+    {
+      tenantId,
+      branchId,
+      code: 'THARO500',
+      title: 'Bridal & Luxury Colour Flat ₹500 Off',
+      description: 'Flat Rs. 500 instant privilege on high-ticket salon bills above Rs. 5,000.',
+      type: 'fixed' as const,
+      value: 500,
+      maxDiscountAmount: 500,
+      minSubtotal: 5000,
+      applicableTo: 'services' as const,
+      perUserLimit: 2,
+      totalMaxUses: 250,
+      usedCount: 1,
+      active: true,
+    },
+    {
+      tenantId,
+      branchId,
+      code: 'WELCOME20',
+      title: 'First Visit 20% Welcome Offer',
+      description: 'Valid on first appointment across all studio services.',
+      type: 'percentage' as const,
+      value: 20,
+      maxDiscountAmount: 1200,
+      minSubtotal: 900,
+      applicableTo: 'services' as const,
+      firstVisitOnly: true,
+      perUserLimit: 1,
+      totalMaxUses: 300,
+      usedCount: 0,
+      active: true,
+    },
+  ];
+  await SalonCoupon.insertMany(couponsToSeed);
+
+  const giftCardMethods = ['upi', 'card', 'cash', 'upi'] as const;
+  const giftCardsToSeed: any[] = [];
+  for (let i = 0; i < Math.min(targetCount, 20); i++) {
+    const cli = insertedClients[i % insertedClients.length];
+    const st = insertedStaff[i % insertedStaff.length];
+    const initialAmt = [2500, 5000, 10000, 3000][i % 4];
+    const usedAmt = i % 3 === 0 ? 1000 : 0;
+    giftCardsToSeed.push({
+      tenantId,
+      branchId,
+      code: `SLN-GC-${String(202600 + i + 1)}`,
+      initialBalance: initialAmt,
+      remainingBalance: Math.max(0, initialAmt - usedAmt),
+      expiresAt: slotTime(180 + (i % 6) * 30, 23, 59),
+      status: usedAmt >= initialAmt ? ('redeemed' as const) : ('active' as const),
+      purchaserName: cli.name,
+      purchaserPhone: cli.phone,
+      recipientName: i % 2 === 0 ? cli.name : `Guest of ${cli.name.split(' ')[0]}`,
+      recipientPhone: cli.phone,
+      issuedBy: st.name,
+      paymentMethod: giftCardMethods[i % giftCardMethods.length],
+      notes: 'Studio Gift Voucher',
+    });
+  }
+  await SalonGiftCard.insertMany(giftCardsToSeed);
+
+  await SalonCashShift.create({
+    tenantId,
+    branchId,
+    openedAt: slotTime(-1, 9, 30),
+    closedAt: slotTime(-1, 21, 15),
+    status: 'closed',
+    openingCash: 5000,
+    cashSales: 4850,
+    giftCardCashSales: 2500,
+    pettyCashExpenses: 1200,
+    cashRefunds: 0,
+    expectedCash: 11150,
+    countedNotes: { 500: 18, 200: 6, 100: 7, 50: 4, 20: 2, 10: 1, coins: 0 },
+    actualCash: 11150,
+    variance: 0,
+    openedBy: insertedStaff[0]?.name || 'Floor Manager',
+    closedBy: insertedStaff[0]?.name || 'Floor Manager',
+    notes: 'Reconciled evening drawer shift (Z-Report)',
+  });
+
+  // 15. Secondary catalog branches (Kochi & Bangalore) isolated baseline data (only for generic demo branch layout)
+  if (!preserveBranches) {
+    await seedSecondaryCatalogBranchRecords(tenantId, 'branch_sal_kochi', size);
+    await seedSecondaryCatalogBranchRecords(tenantId, 'branch_sal_bangalore', size);
+  }
 
   return {
     size,

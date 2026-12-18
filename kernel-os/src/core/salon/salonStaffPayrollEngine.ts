@@ -5,6 +5,8 @@ import SalonAppointment from '../../models/salon/SalonAppointment';
 import SalonInvoice from '../../models/salon/SalonInvoice';
 import SalonService from '../../models/salon/SalonService';
 import SalonProduct from '../../models/salon/SalonProduct';
+import SalonPackageTemplate from '../../models/salon/SalonPackage';
+import Tenant from '../tenant/Tenant';
 import SalonPayroll, {
   ISalonPayroll,
   ISalonPayrollAttributedItem,
@@ -14,17 +16,22 @@ import SalonExpense from '../../models/salon/SalonExpense';
 import {
   buildSalonFilter,
   generateSalonCode,
+  getIstDateKey,
+  getIstMonthKey,
   getTenantQueryValue,
   isDemoTenantId,
   normalizeSalonBranchId,
   parseHHMMToMinutes,
+  resolveMongoTenantId,
 } from './salonHelpers';
+import { makeIstDate } from '../analytics/timeScopeBuckets';
 import {
   extractTaxBreakdown,
   getResolvedInventorySettings,
   round2,
 } from './salonInventoryAccounting';
 import { invalidateSalonReportCache } from './salonReportService';
+import { resolveEffectiveSalonPolicy } from './salonPolicy';
 
 const INDIAN_FATHERS_OR_SPOUSE = [
   'Farhan Khan',
@@ -432,7 +439,8 @@ export function evaluateClockInPunctuality(
 ): 'Present' | 'Late' {
   const shiftStartMins = parseHHMMToMinutes(shiftStartHHMM);
   if (shiftStartMins === null) return 'Present';
-  const checkInMins = checkInDate.getHours() * 60 + checkInDate.getMinutes();
+  const istDate = new Date(checkInDate.getTime() + 330 * 60000);
+  const checkInMins = istDate.getUTCHours() * 60 + istDate.getUTCMinutes();
   return checkInMins > shiftStartMins + graceMins ? 'Late' : 'Present';
 }
 
@@ -564,6 +572,184 @@ export function recalculateSinglePayrollTotals(doc: {
   return { grossEarnings, tdsAmount, totalDeductions, netPayable };
 }
 
+export interface LineItemCommissionInput {
+  lineItem: any;
+  invoice: any;
+  staff: {
+    commissionRate?: number | null;
+    productCommissionRate?: number | null;
+    commissionRules?: ISalonStaffCommissionRule[];
+  };
+  matchedProduct?: {
+    _id?: any;
+    category?: string;
+    commissionRate?: number | null;
+    gstRate?: number;
+    taxInclusive?: boolean;
+  } | null;
+  matchedService?: {
+    _id?: any;
+    category?: string;
+    costPrice?: number;
+    productLoadCost?: number;
+  } | null;
+  inventorySettings: {
+    defaultGstRate?: number;
+    commissionBasis?: 'net_ex_gst' | 'net_after_discount' | 'gross_selling';
+    deductBackbarFromServiceCommission?: boolean;
+    retailCommissionRate?: number | null;
+  };
+}
+
+export interface LineItemCommissionResult {
+  itemType: 'product' | 'package' | 'service';
+  qty: number;
+  afterDisc: number;
+  effRate: number;
+  commission: number;
+}
+
+/**
+ * Canonical per-line-item commission calculator shared across official payroll
+ * reconciliation and dashboard stylist leaderboard telemetry (BUG-80).
+ */
+export function computeLineItemCommission(input: LineItemCommissionInput): LineItemCommissionResult {
+  const { lineItem: li, invoice: inv, staff: st, matchedProduct: matchedProd, matchedService: matchedSvc, inventorySettings } = input;
+  const qty = Math.max(1, Number(li.quantity || 1));
+  const liTotal = Number(li.totalPrice || 0);
+  const invSub = Math.max(0, Number(inv?.subtotal || 0));
+  const invDisc = Math.max(0, Number(inv?.discountAmount || 0));
+  const invTaxRate = Math.max(0, Number(inv?.taxPercentage ?? inventorySettings.defaultGstRate ?? 18));
+  const discShare = invSub > 0 && invDisc > 0 ? round2((liTotal / invSub) * invDisc) : 0;
+  const afterDisc = Math.max(0, round2(liTotal - discShare));
+
+  if (li.itemType === 'product') {
+    const staffOrPolicyFallback =
+      (st as any).productCommissionRate !== undefined && (st as any).productCommissionRate !== null
+        ? Number((st as any).productCommissionRate)
+        : inventorySettings.retailCommissionRate !== undefined && inventorySettings.retailCommissionRate !== null
+        ? Number(inventorySettings.retailCommissionRate)
+        : null;
+    const effRate =
+      typeof li.commissionRate === 'number' && Number.isFinite(li.commissionRate)
+        ? Math.min(100, Math.max(0, li.commissionRate))
+        : resolveProductRetailCommissionRate(matchedProd, staffOrPolicyFallback);
+    const skuGst = Number(li.gstRate ?? matchedProd?.gstRate ?? invTaxRate);
+    const skuIncl = li.taxInclusive !== undefined ? Boolean(li.taxInclusive) : matchedProd?.taxInclusive !== false;
+    const netExTax = extractTaxBreakdown(afterDisc, skuGst, skuIncl).netExTax;
+    const commBase =
+      inventorySettings.commissionBasis === 'gross_selling'
+        ? liTotal
+        : inventorySettings.commissionBasis === 'net_after_discount'
+        ? afterDisc
+        : netExTax;
+    return {
+      itemType: 'product',
+      qty,
+      afterDisc,
+      effRate,
+      commission: Math.round((commBase * effRate) / 100),
+    };
+  }
+
+  if (li.itemType === 'package') {
+    const resolvedCategory = li.category || 'Packages & Passes';
+    const effRate = resolveStaffServiceCommissionRate(st as any, {
+      itemId: li.itemId ? String(li.itemId) : undefined,
+      itemName: li.name,
+      category: resolvedCategory,
+    });
+    const pkgGst = Number(li.gstRate ?? invTaxRate);
+    const pkgIncl = Boolean(li.taxInclusive);
+    const netExTax =
+      li.netTaxableAmount !== undefined && Number.isFinite(Number(li.netTaxableAmount))
+        ? Number(li.netTaxableAmount)
+        : extractTaxBreakdown(afterDisc, pkgGst, pkgIncl).netExTax;
+    const commBase =
+      inventorySettings.commissionBasis === 'gross_selling'
+        ? liTotal
+        : inventorySettings.commissionBasis === 'net_after_discount'
+        ? afterDisc
+        : netExTax;
+    return {
+      itemType: 'package',
+      qty,
+      afterDisc,
+      effRate,
+      commission: Math.round((commBase * effRate) / 100),
+    };
+  }
+
+  const resolvedCategory =
+    li.category && li.category !== 'General' ? li.category : matchedSvc?.category || li.category || '';
+  const effRate = resolveStaffServiceCommissionRate(st as any, {
+    itemId: li.itemId ? String(li.itemId) : matchedSvc?._id ? String(matchedSvc._id) : undefined,
+    itemName: li.name,
+    category: resolvedCategory,
+  });
+  const svcGst = Number(li.gstRate ?? invTaxRate);
+  const svcIncl = Boolean(li.taxInclusive);
+  const netExTax =
+    li.netTaxableAmount !== undefined && Number.isFinite(Number(li.netTaxableAmount))
+      ? Number(li.netTaxableAmount)
+      : extractTaxBreakdown(afterDisc, svcGst, svcIncl).netExTax;
+  let commBase =
+    inventorySettings.commissionBasis === 'gross_selling'
+      ? liTotal
+      : inventorySettings.commissionBasis === 'net_after_discount'
+      ? afterDisc
+      : netExTax;
+  if (inventorySettings.deductBackbarFromServiceCommission) {
+    const explicitLineLoad = li.cogsAmount !== undefined && Number(li.cogsAmount) > 0 ? Number(li.cogsAmount) : 0;
+    const unitLoad = Number(
+      li.unitCostSnapshot || matchedSvc?.productLoadCost || matchedSvc?.costPrice || 0
+    );
+    const backbarDeduction = explicitLineLoad > 0 ? round2(explicitLineLoad) : round2(unitLoad * qty);
+    commBase = Math.max(0, round2(commBase - backbarDeduction));
+  }
+  return {
+    itemType: 'service',
+    qty,
+    afterDisc,
+    effRate,
+    commission: Math.round((commBase * effRate) / 100),
+  };
+}
+
+export function computeCompletedAppointmentCommission(params: {
+  appointment: any;
+  staff: { commissionRate?: number | null; commissionRules?: ISalonStaffCommissionRule[] };
+  matchedService?: { _id?: any; category?: string; price?: number } | null;
+  matchedPackage?: { price?: number; sessionsCount?: number } | null;
+  packageRedemptionRule?: 'zero' | 'prorated' | 'full_menu';
+}): { price: number; effRate: number; commission: number; isPkgRedemption: boolean } {
+  const { appointment: a, staff: st, matchedService: matchedSvc, matchedPackage: matchedPkg, packageRedemptionRule = 'prorated' } = params;
+  const isPkgRedemption = String(a?.notes || '').includes('Package Redemption:');
+  const effRate = resolveStaffServiceCommissionRate(st as any, {
+    itemId: a?.serviceId ? String(a.serviceId) : matchedSvc?._id ? String(matchedSvc._id) : undefined,
+    itemName: a?.serviceName,
+    category: a?.serviceCategory || matchedSvc?.category || '',
+  });
+  let price = Number(a?.price || 0);
+  if (isPkgRedemption) {
+    if (packageRedemptionRule === 'zero') {
+      price = 0;
+    } else if (packageRedemptionRule === 'full_menu') {
+      price = Number(a?.price || matchedSvc?.price || 0);
+    } else if (matchedPkg && Number(matchedPkg.price) > 0 && Number(matchedPkg.sessionsCount) > 0) {
+      price = round2(Number(matchedPkg.price) / Number(matchedPkg.sessionsCount));
+    } else {
+      price = Number(a?.price || matchedSvc?.price || 0);
+    }
+  }
+  return {
+    price,
+    effRate,
+    commission: Math.round((price * effRate) / 100),
+    isPkgRedemption,
+  };
+}
+
 /**
  * Reconciles monthly SalonPayroll records against live SalonStaff, SalonAttendance,
  * SalonInvoice (Services + Retail Products), and completed SalonAppointment data.
@@ -575,22 +761,23 @@ export async function reconcileSalonPayrollForMonth(params: {
   month: string;
   search?: string;
   staffId?: string;
+  packageRedemptionCommissionRule?: 'zero' | 'prorated' | 'full_menu';
 }) {
   const { tenantId, branchId, month, search = '', staffId = '' } = params;
   const effectiveBranch = normalizeSalonBranchId(branchId || 'main');
   const [yearStr, monStr] = /^\d{4}-\d{2}$/.test(month)
     ? month.split('-')
-    : new Date().toISOString().slice(0, 7).split('-');
+    : getIstMonthKey().split('-');
   const year = Number(yearStr);
   const monIdx = Number(monStr) - 1;
-  const daysInMonth = new Date(year, monIdx + 1, 0).getDate();
+  const daysInMonth = new Date(Date.UTC(year, monIdx + 1, 0)).getUTCDate();
   const workingDaysInMonth = Math.max(22, daysInMonth - 4);
   const dateRange = {
-    $gte: new Date(year, monIdx, 1, 0, 0, 0, 0),
-    $lte: new Date(year, monIdx + 1, 0, 23, 59, 59, 999),
+    $gte: makeIstDate(year, monIdx, 1, 0, 0, 0, 0),
+    $lte: makeIstDate(year, monIdx, daysInMonth, 23, 59, 59, 999),
   };
 
-  const [staffFilter, attFilter, apptFilter, invFilter, svcFilter, prodFilter] = await Promise.all([
+  const [staffFilter, attFilter, apptFilter, invFilter, svcFilter, prodFilter, pkgFilter] = await Promise.all([
     buildSalonFilter(tenantId, { branchId: effectiveBranch, extra: { isActive: true } }),
     buildSalonFilter(tenantId, { branchId: effectiveBranch, extra: { date: { $regex: `^${yearStr}-${monStr}` } } }),
     buildSalonFilter(tenantId, {
@@ -609,29 +796,77 @@ export async function reconcileSalonPayrollForMonth(params: {
     }),
     buildSalonFilter(tenantId, { branchId: effectiveBranch, extra: { isActive: true } }),
     buildSalonFilter(tenantId, { branchId: effectiveBranch, extra: { isActive: true } }),
+    buildSalonFilter(tenantId, { branchId: effectiveBranch }),
   ]);
 
   const staffDocs = await SalonStaff.find(staffFilter).sort({ name: 1 });
+  const refundedInvFilter = await buildSalonFilter(tenantId, {
+    branchId: effectiveBranch,
+    extra: {
+      status: 'refunded',
+      appointmentId: { $exists: true, $nin: [null, ''] },
+    },
+  });
 
-  const [attendanceDocs, appointments, invoices, serviceCatalogDocs, productCatalogDocs, existingPayrolls, inventorySettings] =
+  const [attendanceDocs, appointments, invoices, refundedInvoices, serviceCatalogDocs, productCatalogDocs, packageCatalogDocs, existingPayrolls, inventorySettings, effectivePolicy] =
     await Promise.all([
       SalonAttendance.find(attFilter).lean(),
       SalonAppointment.find(apptFilter).lean(),
       SalonInvoice.find(invFilter).lean(),
-      SalonService.find(svcFilter).select('_id name category costPrice productLoadCost').lean(),
+      SalonInvoice.find(refundedInvFilter).select('appointmentId').lean(),
+      SalonService.find(svcFilter).select('_id name category price costPrice productLoadCost').lean(),
       SalonProduct.find(prodFilter).select('_id name category commissionRate gstRate taxInclusive').lean(),
+      SalonPackageTemplate.find(pkgFilter).select('_id name price originalValue sessionsCount').lean(),
       SalonPayroll.find(
         await buildSalonFilter(tenantId, { branchId: effectiveBranch, extra: { month: `${yearStr}-${monStr}` } })
       ),
       getResolvedInventorySettings(tenantId, effectiveBranch),
+      resolveEffectiveSalonPolicy(tenantId, effectiveBranch),
     ]);
 
-  const serviceById = new Map<string, { _id: any; name: string; category: string; costPrice?: number; productLoadCost?: number }>();
-  const serviceByName = new Map<string, { _id: any; name: string; category: string; costPrice?: number; productLoadCost?: number }>();
+  const refundedAppointmentIds = new Set<string>(
+    (refundedInvoices || []).map((ri: any) => String(ri.appointmentId || '')).filter(Boolean)
+  );
+  const policyBasis = effectivePolicy?.commissionBasis;
+  const effectivePayrollCommissionBasis: 'net_ex_gst' | 'net_after_discount' | 'gross_selling' =
+    policyBasis === 'gross'
+      ? 'gross_selling'
+      : policyBasis === 'net_of_backbar' || policyBasis === 'net_ex_gst'
+      ? 'net_ex_gst'
+      : inventorySettings.commissionBasis;
+  const effectivePayrollInventorySettings = {
+    ...inventorySettings,
+    commissionBasis: effectivePayrollCommissionBasis,
+    deductBackbarFromServiceCommission:
+      Boolean(inventorySettings.deductBackbarFromServiceCommission) || policyBasis === 'net_of_backbar',
+    retailCommissionRate: effectivePolicy?.retailCommissionRate ?? null,
+  };
+
+  const serviceById = new Map<string, { _id: any; name: string; category: string; price?: number; costPrice?: number; productLoadCost?: number }>();
+  const serviceByName = new Map<string, { _id: any; name: string; category: string; price?: number; costPrice?: number; productLoadCost?: number }>();
   serviceCatalogDocs.forEach((sv: any) => {
     serviceById.set(String(sv._id), sv);
     if (sv.name) serviceByName.set(String(sv.name).trim().toLowerCase(), sv);
   });
+
+  const pkgById = new Map<string, { _id: any; name: string; price: number; sessionsCount: number }>();
+  const pkgByName = new Map<string, { _id: any; name: string; price: number; sessionsCount: number }>();
+  packageCatalogDocs.forEach((pk: any) => {
+    pkgById.set(String(pk._id), pk);
+    if (pk.name) pkgByName.set(String(pk.name).trim().toLowerCase(), pk);
+  });
+
+  const rawRule =
+    params.packageRedemptionCommissionRule ||
+    effectivePolicy?.packageRedemptionCommissionRule ||
+    (inventorySettings as any)?.packageRedemptionCommissionRule;
+  const packageRedemptionRule: 'zero' | 'prorated' | 'full_menu' =
+    rawRule === 'zero' || rawRule === 'full_menu' || rawRule === 'prorated' ? rawRule : 'prorated';
+  const sortedTieredSlabs = Array.isArray(effectivePolicy?.tieredSlabs)
+    ? [...effectivePolicy.tieredSlabs]
+        .filter((s) => s && Number.isFinite(Number(s.minRevenue)) && Number.isFinite(Number(s.rate)))
+        .sort((a, b) => Number(a.minRevenue) - Number(b.minRevenue))
+    : [];
 
   const productById = new Map<string, { _id: any; name: string; category: string; commissionRate?: number | null; gstRate?: number; taxInclusive?: boolean }>();
   const productByName = new Map<string, { _id: any; name: string; category: string; commissionRate?: number | null; gstRate?: number; taxInclusive?: boolean }>();
@@ -721,170 +956,167 @@ export async function reconcileSalonPayrollForMonth(params: {
 
     let serviceCount = 0;
     let serviceRevenue = 0;
+    let completedServiceRevenue = 0;
     let serviceCommissionEarned = 0;
     let productCount = 0;
     let productRevenue = 0;
     let productCommissionEarned = 0;
     const attributedItems: ISalonPayrollAttributedItem[] = [];
+    const performedServiceAttrIndices: number[] = [];
 
     const invoicedServiceDateKeys = new Set<string>();
     invoices.forEach((inv: any) => {
       const invDateIso = (inv.paidAt || inv.createdAt)
-        ? new Date(inv.paidAt || inv.createdAt).toISOString().slice(0, 10)
+        ? getIstDateKey(inv.paidAt || inv.createdAt)
         : normalizedMonth + '-01';
-      const invSub = Math.max(0, Number(inv.subtotal || 0));
-      const invDisc = Math.max(0, Number(inv.discountAmount || 0));
-      const invTaxRate = Math.max(0, Number(inv.taxPercentage ?? inventorySettings.defaultGstRate ?? 18));
 
       (inv.lineItems || []).forEach((li: any) => {
         const matchesLineStaff =
           String(li.staffId || '') === staffIdStr ||
           (li.staffName || '').trim().toLowerCase() === staffNameNorm;
         if (matchesLineStaff) {
-          const qty = Math.max(1, Number(li.quantity || 1));
-          const liTotal = Number(li.totalPrice || 0);
-          const discShare = invSub > 0 && invDisc > 0 ? round2((liTotal / invSub) * invDisc) : 0;
-          const afterDisc = Math.max(0, round2(liTotal - discShare));
-
-          if (li.itemType === 'product') {
-            const matchedProd =
-              (li.itemId ? productById.get(String(li.itemId)) : undefined) ||
-              (li.name ? productByName.get(String(li.name).trim().toLowerCase()) : undefined);
-            const effRate =
-              typeof li.commissionRate === 'number' && Number.isFinite(li.commissionRate)
-                ? Math.min(100, Math.max(0, li.commissionRate))
-                : resolveProductRetailCommissionRate(matchedProd, (st as any).productCommissionRate ?? null);
-
-            const skuGst = Number(li.gstRate ?? matchedProd?.gstRate ?? invTaxRate);
-            const skuIncl = li.taxInclusive !== undefined ? Boolean(li.taxInclusive) : matchedProd?.taxInclusive !== false;
-            const netExTax = extractTaxBreakdown(afterDisc, skuGst, skuIncl).netExTax;
-            const commBase =
-              inventorySettings.commissionBasis === 'gross_selling'
-                ? liTotal
-                : inventorySettings.commissionBasis === 'net_after_discount'
-                ? afterDisc
-                : netExTax;
-            const comm = Math.round((commBase * effRate) / 100);
-            productCount += qty;
-            productRevenue += afterDisc;
-            productCommissionEarned += comm;
+          const matchedProd =
+            li.itemType === 'product'
+              ? (li.itemId ? productById.get(String(li.itemId)) : undefined) ||
+                (li.name ? productByName.get(String(li.name).trim().toLowerCase()) : undefined)
+              : undefined;
+          const matchedSvc =
+            li.itemType !== 'product' && li.itemType !== 'package'
+              ? (li.itemId ? serviceById.get(String(li.itemId)) : undefined) ||
+                (li.name ? serviceByName.get(String(li.name).trim().toLowerCase()) : undefined)
+              : undefined;
+          const res = computeLineItemCommission({
+            lineItem: li,
+            invoice: inv,
+            staff: st as any,
+            matchedProduct: matchedProd,
+            matchedService: matchedSvc,
+            inventorySettings: effectivePayrollInventorySettings,
+          });
+          if (res.itemType === 'product') {
+            productCount += res.qty;
+            productRevenue += res.afterDisc;
+            productCommissionEarned += res.commission;
             attributedItems.push({
               invoiceId: inv.invoiceId || String(inv._id),
               date: invDateIso,
               itemType: 'product',
               itemName: li.name || 'Retail Product',
-              amount: afterDisc,
-              rate: effRate,
-              commission: comm,
+              amount: res.afterDisc,
+              rate: res.effRate,
+              commission: res.commission,
             });
-          } else if (li.itemType === 'package') {
-            // Prepaid package sales do not execute backbar recipes or inflate service treatment counts
-            const resolvedCategory = li.category || 'Packages & Passes';
-            const effRate = resolveStaffServiceCommissionRate(st as any, {
-              itemId: li.itemId ? String(li.itemId) : undefined,
-              itemName: li.name,
-              category: resolvedCategory,
-            });
-            const pkgGst = Number(li.gstRate ?? invTaxRate);
-            const pkgIncl = Boolean(li.taxInclusive);
-            const netExTax =
-              li.netTaxableAmount !== undefined && Number.isFinite(Number(li.netTaxableAmount))
-                ? Number(li.netTaxableAmount)
-                : extractTaxBreakdown(afterDisc, pkgGst, pkgIncl).netExTax;
-            const commBase =
-              inventorySettings.commissionBasis === 'gross_selling'
-                ? liTotal
-                : inventorySettings.commissionBasis === 'net_after_discount'
-                ? afterDisc
-                : netExTax;
-            const comm = Math.round((commBase * effRate) / 100);
-            serviceRevenue += afterDisc;
-            serviceCommissionEarned += comm;
+          } else if (res.itemType === 'package') {
+            serviceRevenue += res.afterDisc;
+            serviceCommissionEarned += res.commission;
             attributedItems.push({
               invoiceId: inv.invoiceId || String(inv._id),
               date: invDateIso,
               itemType: 'service',
               itemName: li.name || 'Prepaid Package',
-              amount: afterDisc,
-              rate: effRate,
-              commission: comm,
+              amount: res.afterDisc,
+              rate: res.effRate,
+              commission: res.commission,
             });
           } else {
-            const matchedSvc =
-              (li.itemId ? serviceById.get(String(li.itemId)) : undefined) ||
-              (li.name ? serviceByName.get(String(li.name).trim().toLowerCase()) : undefined);
-            const resolvedCategory =
-              li.category && li.category !== 'General' ? li.category : matchedSvc?.category || li.category || '';
-            const effRate = resolveStaffServiceCommissionRate(st as any, {
-              itemId: li.itemId ? String(li.itemId) : matchedSvc?._id ? String(matchedSvc._id) : undefined,
-              itemName: li.name,
-              category: resolvedCategory,
-            });
-            const svcGst = Number(li.gstRate ?? invTaxRate);
-            const svcIncl = Boolean(li.taxInclusive);
-            const netExTax =
-              li.netTaxableAmount !== undefined && Number.isFinite(Number(li.netTaxableAmount))
-                ? Number(li.netTaxableAmount)
-                : extractTaxBreakdown(afterDisc, svcGst, svcIncl).netExTax;
-            let commBase =
-              inventorySettings.commissionBasis === 'gross_selling'
-                ? liTotal
-                : inventorySettings.commissionBasis === 'net_after_discount'
-                ? afterDisc
-                : netExTax;
-            if (inventorySettings.deductBackbarFromServiceCommission) {
-              const svcLoad = Number(
-                li.cogsAmount || li.unitCostSnapshot || matchedSvc?.productLoadCost || matchedSvc?.costPrice || 0
-              );
-              commBase = Math.max(0, round2(commBase - svcLoad));
-            }
-            const comm = Math.round((commBase * effRate) / 100);
-            serviceCount += qty;
-            serviceRevenue += afterDisc;
-            serviceCommissionEarned += comm;
+            serviceCount += res.qty;
+            serviceRevenue += res.afterDisc;
+            completedServiceRevenue += res.afterDisc;
+            serviceCommissionEarned += res.commission;
             invoicedServiceDateKeys.add(`${invDateIso}::${(li.name || '').trim().toLowerCase()}`);
+            performedServiceAttrIndices.push(attributedItems.length);
             attributedItems.push({
               invoiceId: inv.invoiceId || String(inv._id),
               date: invDateIso,
               itemType: 'service',
               itemName: li.name || 'Salon Service',
-              amount: afterDisc,
-              rate: effRate,
-              commission: comm,
+              amount: res.afterDisc,
+              rate: res.effRate,
+              commission: res.commission,
             });
           }
         }
       });
     });
 
-    // Credit completed schedule visits that were not already invoiced
-    const matchingCompletedAppts = appointments.filter(
-      (a: any) =>
-        (String(a.stylistId || '') === staffIdStr ||
-          (a.stylistName || '').trim().toLowerCase() === staffNameNorm) &&
-        a.status === 'completed'
-    );
-    matchingCompletedAppts.forEach((a: any) => {
-      if (a.crmRecordedByInvoice === true || invoicedAppointmentIds.has(String(a._id))) return;
-      if (String(a.notes || '').includes('Package Redemption:')) return;
+    // Credit completed schedule visits that were not already invoiced or refunded
+    appointments.forEach((a: any) => {
+      if (a.status !== 'completed') return;
+      if (
+        a.crmRecordedByInvoice === true ||
+        invoicedAppointmentIds.has(String(a._id)) ||
+        refundedAppointmentIds.has(String(a._id))
+      ) {
+        return;
+      }
       const apptDateIso = a.scheduledTime
-        ? new Date(a.scheduledTime).toISOString().slice(0, 10)
+        ? getIstDateKey(a.scheduledTime)
         : normalizedMonth + '-01';
+
+      const pkgMatch = String(a.notes || '').match(/Package Redemption:\s*([^\n(]+)/i);
+      const pkgNameKey = pkgMatch ? pkgMatch[1].trim().toLowerCase() : '';
+      const matchedPkg =
+        (a.packageTemplateId ? pkgById.get(String(a.packageTemplateId)) : undefined) ||
+        (pkgNameKey ? pkgByName.get(pkgNameKey) : undefined);
+
+      const hasSubServices = Array.isArray(a.services) && a.services.length > 0;
+      if (hasSubServices) {
+        a.services.forEach((seg: any) => {
+          const segMatchesStaff =
+            String(seg.stylistId || '') === staffIdStr ||
+            (seg.stylistName || '').trim().toLowerCase() === staffNameNorm;
+          if (!segMatchesStaff) return;
+          const segKey = `${apptDateIso}::${(seg.serviceName || '').trim().toLowerCase()}`;
+          if (invoicedServiceDateKeys.has(segKey)) return;
+          const matchedSvc =
+            (seg.serviceId ? serviceById.get(String(seg.serviceId)) : undefined) ||
+            (seg.serviceName ? serviceByName.get(String(seg.serviceName).trim().toLowerCase()) : undefined);
+          const { price, effRate, commission: comm } = computeCompletedAppointmentCommission({
+            appointment: { ...a, ...seg, notes: a.notes },
+            staff: st as any,
+            matchedService: matchedSvc,
+            matchedPackage: matchedPkg,
+            packageRedemptionRule,
+          });
+          serviceCount += 1;
+          serviceRevenue += price;
+          completedServiceRevenue += price;
+          serviceCommissionEarned += comm;
+          performedServiceAttrIndices.push(attributedItems.length);
+          attributedItems.push({
+            invoiceId: 'APPT-' + String(a._id).slice(-5).toUpperCase(),
+            date: apptDateIso,
+            itemType: 'service',
+            itemName: seg.serviceName || 'Treatment Session',
+            amount: price,
+            rate: effRate,
+            commission: comm,
+          });
+        });
+        return;
+      }
+
+      const apptMatchesStaff =
+        String(a.stylistId || '') === staffIdStr ||
+        (a.stylistName || '').trim().toLowerCase() === staffNameNorm;
+      if (!apptMatchesStaff) return;
       const apptKey = `${apptDateIso}::${(a.serviceName || '').trim().toLowerCase()}`;
       if (invoicedServiceDateKeys.has(apptKey)) return;
       const matchedSvc =
         (a.serviceId ? serviceById.get(String(a.serviceId)) : undefined) ||
         (a.serviceName ? serviceByName.get(String(a.serviceName).trim().toLowerCase()) : undefined);
-      const effRate = resolveStaffServiceCommissionRate(st as any, {
-        itemId: a.serviceId ? String(a.serviceId) : matchedSvc?._id ? String(matchedSvc._id) : undefined,
-        itemName: a.serviceName,
-        category: a.serviceCategory || matchedSvc?.category || '',
+      const { price, effRate, commission: comm } = computeCompletedAppointmentCommission({
+        appointment: a,
+        staff: st as any,
+        matchedService: matchedSvc,
+        matchedPackage: matchedPkg,
+        packageRedemptionRule,
       });
-      const price = Number(a.price || 0);
-      const comm = Math.round((price * effRate) / 100);
       serviceCount += 1;
       serviceRevenue += price;
+      completedServiceRevenue += price;
       serviceCommissionEarned += comm;
+      performedServiceAttrIndices.push(attributedItems.length);
       attributedItems.push({
         invoiceId: 'APPT-' + String(a._id).slice(-5).toUpperCase(),
         date: apptDateIso,
@@ -895,6 +1127,39 @@ export async function reconcileSalonPayrollForMonth(params: {
         commission: comm,
       });
     });
+
+    // Apply workspace tiered commission slabs strictly on performed service revenue & scale performed rows proportionally
+    if (sortedTieredSlabs.length > 0 && completedServiceRevenue > 0) {
+      let matchedSlabRate: number | null = null;
+      for (const slab of sortedTieredSlabs) {
+        if (completedServiceRevenue >= Number(slab.minRevenue)) {
+          matchedSlabRate = Math.min(100, Math.max(0, Number(slab.rate)));
+        }
+      }
+      if (matchedSlabRate !== null) {
+        const basePerformedComm = performedServiceAttrIndices.reduce(
+          (sum, idx) => sum + Number(attributedItems[idx]?.commission || 0),
+          0
+        );
+        const tieredServiceCommission = Math.round((completedServiceRevenue * matchedSlabRate) / 100);
+        if (tieredServiceCommission > basePerformedComm) {
+          serviceCommissionEarned += tieredServiceCommission - basePerformedComm;
+          let allocated = 0;
+          performedServiceAttrIndices.forEach((idx, pos) => {
+            const item = attributedItems[idx];
+            if (!item) return;
+            item.rate = matchedSlabRate!;
+            if (pos === performedServiceAttrIndices.length - 1) {
+              item.commission = Math.max(0, tieredServiceCommission - allocated);
+            } else {
+              const part = Math.round((Number(item.amount || 0) * tieredServiceCommission) / completedServiceRevenue);
+              item.commission = part;
+              allocated += part;
+            }
+          });
+        }
+      }
+    }
 
     const serviceRate =
       serviceRevenue > 0
@@ -924,8 +1189,9 @@ export async function reconcileSalonPayrollForMonth(params: {
 
     // Statutory Employee & Employer PF (12% on capped ₹15,000 Basic) and ESIC (0.75% / 3.25% evaluated against gross earned wages <= ₹21,000)
     const epfBase = Math.min(salStruct.basicWage, 15000);
-    const epfEmployee = salStruct.epfEnabled ? Math.round(epfBase * 0.12) : 0;
-    const epfEmployer = salStruct.epfEnabled ? Math.round(epfBase * 0.12) : 0;
+    const policyEpf = effectivePolicy?.epfEnabled !== false && salStruct.epfEnabled;
+    const epfEmployee = policyEpf ? Math.round(epfBase * 0.12) : 0;
+    const epfEmployer = policyEpf ? Math.round(epfBase * 0.12) : 0;
     const grossEarnedWages = Math.max(
       0,
       Math.round(
@@ -937,9 +1203,10 @@ export async function reconcileSalonPayrollForMonth(params: {
           lopDeduction
       )
     );
-    const esicEligible = salStruct.esicEnabled && grossEarnedWages > 0 && grossEarnedWages <= 21000;
+    const esicEligible = effectivePolicy?.esicEnabled !== false && salStruct.esicEnabled && grossEarnedWages > 0 && grossEarnedWages <= 21000;
     const esicEmployee = esicEligible ? Math.round(grossEarnedWages * 0.0075) : 0;
     const esicEmployer = esicEligible ? Math.round(grossEarnedWages * 0.0325) : 0;
+    const effectivePt = effectivePolicy?.ptEnabled === false ? 0 : salStruct.professionalTax;
 
     const tdsRate =
       existing && existing.notes?.includes('[tds_override]') && existing.tdsRate !== undefined
@@ -951,7 +1218,7 @@ export async function reconcileSalonPayrollForMonth(params: {
       bonus,
       serviceCommissionEarned,
       productCommissionEarned,
-      professionalTax: salStruct.professionalTax,
+      professionalTax: effectivePt,
       epfEmployee,
       esicEmployee,
       tdsRate,
@@ -995,8 +1262,9 @@ export async function reconcileSalonPayrollForMonth(params: {
       productRevenue,
       productCommissionRate: productRate,
       productCommissionEarned,
-      attributedItems: attributedItems.slice(0, 40),
-      professionalTax: salStruct.professionalTax,
+      attributedItems,
+      attributedItemsTotalCount: attributedItems.length,
+      professionalTax: effectivePt,
       epfEmployee,
       epfEmployer,
       esicEmployee,
@@ -1079,7 +1347,7 @@ export async function getAllMonthsSalonPayroll(params: {
 }) {
   const { tenantId, branchId, search = '', staffId = '' } = params;
   const effectiveBranch = normalizeSalonBranchId(branchId || 'main');
-  const currentMonth = new Date().toISOString().slice(0, 7);
+  const currentMonth = getIstMonthKey();
 
   // Ensure current month drafts are freshly reconciled before loading full history
   await reconcileSalonPayrollForMonth({ tenantId, branchId: effectiveBranch, month: currentMonth });

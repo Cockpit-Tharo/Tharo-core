@@ -489,7 +489,7 @@ export const SalonStaffDossierPanel: React.FC<SalonStaffDossierPanelProps> = ({
                 tabular
               />
               <SalonInspectorKvRow
-                label="Basic Wage (50%)"
+                label={`Basic Wage (${salBase > 0 ? Math.round((basicWage / salBase) * 100) : 0}%)`}
                 value={`₹${basicWage.toLocaleString('en-IN')}`}
                 tabular
               />

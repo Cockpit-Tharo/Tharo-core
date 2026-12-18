@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import mongoose from 'mongoose';
 import { Request, Response } from 'express';
 import ScheduledMessage, { IScheduledMessage } from './ScheduledMessage';
+import MetaTemplate from '../templates/MetaTemplate';
 import { sendWhatsAppSmartMessage } from '../messaging/smartInterceptor';
 import Customer from '../messaging/Customer';
 import Message from '../messaging/Message';
@@ -31,6 +32,9 @@ import SalonAppointment from '../../models/salon/SalonAppointment';
 import SalonClient from '../../models/salon/SalonClient';
 import SalonProduct from '../../models/salon/SalonProduct';
 import SalonInventoryBatch from '../../models/salon/SalonInventoryBatch';
+import SalonWaitlist from '../../models/salon/SalonWaitlist';
+import SalonInvoice from '../../models/salon/SalonInvoice';
+import SalonSettings from '../../models/salon/SalonSettings';
 import { getIstComponents } from '../analytics/timeScopeBuckets';
 import { syncSalonClientToCustomer } from '../salon/salonCustomerSyncService';
 import { systemLogService, SystemEventLog } from '../logging';
@@ -126,6 +130,52 @@ function getNextQuietHoursEnd(fromDate: Date, timeZone?: string): Date {
     return new Date(fromDate.getTime() + 60 * 60 * 1000);
   }
   return new Date(candidateMs);
+}
+
+function parseHHMMMinutes(hhmm?: string, fallbackHour = 21): number {
+  const m = String(hhmm || '').trim().match(/^(\d{1,2}):(\d{2})$/);
+  if (!m) return fallbackHour * 60;
+  const h = Math.max(0, Math.min(23, Number(m[1])));
+  const min = Math.max(0, Math.min(59, Number(m[2])));
+  return h * 60 + min;
+}
+
+function isWithinPolicyQuietHours(
+  date: Date,
+  qh?: { enabled?: boolean; start?: string; end?: string; timezone?: string } | null
+): { inQuietHours: boolean; timeZone: string; endMinutes: number } {
+  if (!qh?.enabled) {
+    return { inQuietHours: false, timeZone: qh?.timezone || DEFAULT_CAMPAIGN_TIMEZONE, endMinutes: 9 * 60 };
+  }
+  const parts = getZonedDateTimeParts(date, qh.timezone || DEFAULT_CAMPAIGN_TIMEZONE);
+  const currentMin = parts.hour * 60 + parts.minute;
+  const startMin = parseHHMMMinutes(qh.start, 21);
+  const endMin = parseHHMMMinutes(qh.end, 9);
+  const inQuiet =
+    startMin === endMin
+      ? false
+      : startMin > endMin
+      ? currentMin >= startMin || currentMin < endMin
+      : currentMin >= startMin && currentMin < endMin;
+  return { inQuietHours: inQuiet, timeZone: parts.timeZone, endMinutes: endMin };
+}
+
+function getNextPolicyQuietHoursEnd(fromDate: Date, endMinutes: number, timeZone?: string): Date {
+  const parts = getZonedDateTimeParts(fromDate, timeZone);
+  const currentMin = parts.hour * 60 + parts.minute;
+  const targetDay = currentMin >= endMinutes ? parts.day + 1 : parts.day;
+  const targetH = Math.floor(endMinutes / 60);
+  const targetM = endMinutes % 60;
+  const targetLocalAsUtcMs = Date.UTC(parts.year, parts.month - 1, targetDay, targetH, targetM, 0, 0);
+  let candidateMs = targetLocalAsUtcMs;
+  for (let pass = 0; pass < 2; pass++) {
+    const check = getZonedDateTimeParts(new Date(candidateMs), parts.timeZone);
+    const checkAsUtcMs = Date.UTC(check.year, check.month - 1, check.day, check.hour, check.minute, check.second, 0);
+    candidateMs = targetLocalAsUtcMs - (checkAsUtcMs - candidateMs);
+  }
+  return !Number.isFinite(candidateMs) || candidateMs <= fromDate.getTime()
+    ? new Date(fromDate.getTime() + 60 * 60 * 1000)
+    : new Date(candidateMs);
 }
 
 async function acquireChannelDispatchSlot(
@@ -275,7 +325,7 @@ export async function executeClaimedScheduledJob(
 
   // Subscription lapse protection: gracefully defer outbound/AI/workflow jobs instead of failing permanently
   const subTenant = await Tenant.findById(lockedJob.tenantId)
-    .select('name slug active billingStatus subscriptionStatus')
+    .select('name slug active billingStatus subscriptionStatus settings.salonPolicy')
     .lean();
   if (subTenant && !isWorkspaceBillingActive(subTenant as any)) {
     lockedJob.status = 'pending';
@@ -284,6 +334,20 @@ export async function executeClaimedScheduledJob(
     lockedJob.lastError = getSubscriptionLapseReason(subTenant as any);
     await lockedJob.save();
     return { outcome: 'deferred', error: lockedJob.lastError };
+  }
+
+  // Salon governance quiet hours: defer scheduled outbound messages when policy quiet hours are active
+  const policyQuiet = (subTenant as any)?.settings?.salonPolicy?.whatsappQuietHours;
+  if (policyQuiet?.enabled) {
+    const qCheck = isWithinPolicyQuietHours(now, policyQuiet);
+    if (qCheck.inQuietHours) {
+      const nextEnd = getNextPolicyQuietHoursEnd(now, qCheck.endMinutes, qCheck.timeZone);
+      lockedJob.status = 'pending';
+      lockedJob.lockedAt = undefined;
+      lockedJob.scheduledAt = nextEnd;
+      await lockedJob.save();
+      return { outcome: 'deferred', error: 'DEFERRED_QUIET_HOURS' };
+    }
   }
 
   if (lockedJob.jobType === 'ai_auto_reply') {
@@ -1194,6 +1258,9 @@ export interface SalonSweepSummary {
   lowStockAlerts: number;
   expiringBatchesAlerts: number;
   birthdaysTriggered: number;
+  waitlistOffersExpired: number;
+  paymentRecoveriesQueued: number;
+  rebookingNudgesQueued: number;
   dailyDigestLogged: boolean;
 }
 
@@ -1224,6 +1291,9 @@ export async function runSalonSweeps(tenantId?: string): Promise<SalonSweepSumma
     lowStockAlerts: 0,
     expiringBatchesAlerts: 0,
     birthdaysTriggered: 0,
+    waitlistOffersExpired: 0,
+    paymentRecoveriesQueued: 0,
+    rebookingNudgesQueued: 0,
     dailyDigestLogged: false,
   };
 
@@ -1234,11 +1304,24 @@ export async function runSalonSweeps(tenantId?: string): Promise<SalonSweepSumma
     reminderSentAt: { $exists: false },
     scheduledTime: { $gt: now, $lte: in24h },
   }).limit(100);
+  const reminderPolicyCache = new Map<string, any>();
 
   for (const appt of upcomingAppts) {
     try {
       if (mongoose.Types.ObjectId.isValid(appt.tenantId)) {
         const tenantObjId = new mongoose.Types.ObjectId(appt.tenantId);
+        const tidKey = String(appt.tenantId);
+        if (!reminderPolicyCache.has(tidKey)) {
+          const tPolicyDoc: any = await Tenant.findById(tenantObjId).select('settings.salonPolicy').lean().catch(() => null);
+          reminderPolicyCache.set(tidKey, tPolicyDoc?.settings?.salonPolicy || {});
+        }
+        const tPolicy = reminderPolicyCache.get(tidKey) || {};
+        const msUntilAppt = new Date(appt.scheduledTime).getTime() - now.getTime();
+        const mappedReminderTemplate =
+          msUntilAppt > 4 * 60 * 60 * 1000
+            ? String(tPolicy?.notificationTemplateMap?.reminder24h || tPolicy?.notificationTemplateMap?.reminder2h || 'salon_appointment_reminder_2h').trim()
+            : String(tPolicy?.notificationTemplateMap?.reminder2h || 'salon_appointment_reminder_2h').trim();
+
         let cust = null;
         if (appt.clientPhone) {
           cust = await Customer.findOne({ tenantId: tenantObjId, phone: appt.clientPhone });
@@ -1258,7 +1341,7 @@ export async function runSalonSweeps(tenantId?: string): Promise<SalonSweepSumma
             scheduledAt: now,
             status: 'pending',
             payload: {
-              templateName: 'salon_appointment_reminder_2h',
+              templateName: mappedReminderTemplate || 'salon_appointment_reminder_2h',
               templateLanguage: 'en',
               customText: `Hello ${appt.clientName}, reminder: your ${appt.serviceName} appointment with ${appt.stylistName} is scheduled at ${timeLabel}. Reply YES to confirm.`,
               components: [appt.clientName, appt.serviceName, appt.stylistName, timeLabel],
@@ -1393,6 +1476,8 @@ export async function runSalonSweeps(tenantId?: string): Promise<SalonSweepSumma
     .limit(200)
     .lean();
 
+  const bdayTenantPolicyCache = new Map<string, any>();
+
   for (const client of bdayClients as any[]) {
     const tid = String(client.tenantId || '');
     if (!mongoose.Types.ObjectId.isValid(tid)) continue;
@@ -1404,11 +1489,38 @@ export async function runSalonSweeps(tenantId?: string): Promise<SalonSweepSumma
       const cust = await syncSalonClientToCustomer(client, { branchId: client.branchId || 'main', skipBroadcast: true });
       if (!cust || cust.optOut) continue;
 
+      if (!bdayTenantPolicyCache.has(tid)) {
+        const tDoc: any = await Tenant.findById(tid).select('settings.salonPolicy').lean().catch(() => null);
+        bdayTenantPolicyCache.set(tid, tDoc?.settings?.salonPolicy || {});
+      }
+      const salonPolicy = bdayTenantPolicyCache.get(tid) || {};
+      const mappedBdayTpl = typeof salonPolicy?.notificationTemplateMap?.birthday === 'string'
+        ? salonPolicy.notificationTemplateMap.birthday.trim()
+        : '';
+      const tplCandidates = Array.from(new Set([mappedBdayTpl, 'salon_birthday_wish'].filter(Boolean)));
+      const tidObj = new mongoose.Types.ObjectId(tid);
+
+      const approvedBdayTemplates = await MetaTemplate.find({
+        tenantId: tidObj,
+        name: { $in: tplCandidates },
+        status: 'APPROVED',
+      })
+        .select('name language')
+        .lean();
+      const resolvedBdayTpl =
+        (mappedBdayTpl ? approvedBdayTemplates.find((t: any) => t.name === mappedBdayTpl) : undefined) ||
+        approvedBdayTemplates.find((t: any) => t.name === 'salon_birthday_wish') ||
+        approvedBdayTemplates[0] ||
+        null;
+
       const existingBdayMsg = await ScheduledMessage.findOne({
-        tenantId: new mongoose.Types.ObjectId(tid),
+        tenantId: tidObj,
         customerId: cust._id,
-        'payload.templateName': 'salon_birthday_wish',
         createdAt: { $gte: startOfDay },
+        $or: [
+          { 'payload.templateName': { $in: tplCandidates } },
+          { 'payload.customEventKey': 'salon_client_birthday' },
+        ],
       }).lean();
       if (existingBdayMsg) continue;
 
@@ -1420,8 +1532,25 @@ export async function runSalonSweeps(tenantId?: string): Promise<SalonSweepSumma
         branchId: client.branchId || 'main',
       }).catch(() => {});
 
+      const in24hWindow = Boolean(
+        cust.lastMessageReceivedAt && now.getTime() - new Date(cust.lastMessageReceivedAt).getTime() < 24 * 3600 * 1000
+      );
+      if (!resolvedBdayTpl && !in24hWindow) {
+        const targetTplLabel = mappedBdayTpl || 'salon_birthday_wish';
+        console.warn(
+          `[Salon Sweep] Skipped birthday wish for ${client.name} (${cust.phone}) in tenant ${tid}: no APPROVED template (${targetTplLabel}) and 24h customer window closed.`
+        );
+        systemLogService.logInfo(
+          'SALON',
+          'SALON_BIRTHDAY_WISH_SKIPPED',
+          `Skipped birthday wish for ${client.name}: no APPROVED template (${targetTplLabel}) and outside 24h window.`,
+          { tenantId: tid, vertical: 'salon' }
+        );
+        continue;
+      }
+
       await ScheduledMessage.create({
-        tenantId: new mongoose.Types.ObjectId(tid),
+        tenantId: tidObj,
         customerId: cust._id,
         recipientPhone: cust.phone,
         jobType: 'drip_nurture',
@@ -1429,16 +1558,159 @@ export async function runSalonSweeps(tenantId?: string): Promise<SalonSweepSumma
         scheduledAt: now,
         status: 'pending',
         payload: {
-          templateName: 'salon_birthday_wish',
-          templateLanguage: 'en',
+          ...(resolvedBdayTpl
+            ? {
+                templateName: resolvedBdayTpl.name,
+                templateLanguage: resolvedBdayTpl.language || 'en',
+                components: [client.name],
+              }
+            : {}),
+          customEventKey: 'salon_client_birthday',
           customText: `Happy Birthday ${client.name}! Wishing you a wonderful year ahead. Enjoy a complimentary birthday treat on your next visit with us.`,
-          components: [client.name],
         },
       });
       summary.birthdaysTriggered += 1;
     } catch (bErr: any) {
       console.warn('[Salon Sweep] Birthday sweep error:', bErr.message);
     }
+  }
+
+  // 5. Waitlist Hold Expiry
+  try {
+    const expiredRes = await SalonWaitlist.updateMany(
+      {
+        ...tenantFilter,
+        status: 'Notified',
+        offerExpiresAt: { $lte: now },
+      },
+      { $set: { status: 'Cancelled' } }
+    );
+    summary.waitlistOffersExpired = Number((expiredRes as any)?.modifiedCount || 0);
+  } catch (wlErr: any) {
+    console.warn('[Salon Sweep] Waitlist expiry error:', wlErr.message);
+  }
+
+  // 6. T+4h Pending Online Invoice Payment Recovery
+  try {
+    const fourHoursAgo = new Date(now.getTime() - 4 * 60 * 60 * 1000);
+    const twentyFourHoursAgo = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+    const pendingInvs = await SalonInvoice.find({
+      ...tenantFilter,
+      status: 'pending',
+      paymentLinkUrl: { $exists: true, $ne: '' },
+      createdAt: { $lte: fourHoursAgo, $gte: twentyFourHoursAgo },
+    })
+      .limit(100)
+      .lean();
+
+    for (const inv of pendingInvs as any[]) {
+      const tid = String(inv.tenantId || '');
+      if (!mongoose.Types.ObjectId.isValid(tid) || !inv.clientPhone) continue;
+      const tidObj = new mongoose.Types.ObjectId(tid);
+      const cust = await Customer.findOne({ tenantId: tidObj, phone: inv.clientPhone });
+      if (!cust || cust.optOut) continue;
+
+      const invIdStr = String(inv._id);
+      const alreadyQueued = await ScheduledMessage.findOne({
+        tenantId: tidObj,
+        'payload.recoveryInvoiceId': invIdStr,
+      })
+        .select('_id')
+        .lean();
+      if (alreadyQueued) continue;
+
+      if (!bdayTenantPolicyCache.has(tid)) {
+        const tDoc: any = await Tenant.findById(tid).select('settings.salonPolicy').lean().catch(() => null);
+        bdayTenantPolicyCache.set(tid, tDoc?.settings?.salonPolicy || {});
+      }
+      const policy = bdayTenantPolicyCache.get(tid) || {};
+      const recoveryTplName = String(policy?.notificationTemplateMap?.paymentRecovery || 'salon_payment_recovery').trim();
+
+      await ScheduledMessage.create({
+        tenantId: tidObj,
+        customerId: cust._id,
+        recipientPhone: cust.phone,
+        jobType: 'drip_nurture',
+        priority: 3,
+        scheduledAt: now,
+        status: 'pending',
+        payload: {
+          templateName: recoveryTplName,
+          templateLanguage: 'en',
+          components: [inv.clientName || cust.name || 'Guest', `INR ${inv.totalAmount}`, inv.paymentLinkUrl],
+          customText: `Hi ${inv.clientName || 'there'}, your bill of ₹${inv.totalAmount} (${inv.invoiceId}) is pending. Complete payment securely here: ${inv.paymentLinkUrl}`,
+          recoveryInvoiceId: invIdStr,
+        },
+      });
+      summary.paymentRecoveriesQueued += 1;
+    }
+  } catch (recErr: any) {
+    console.warn('[Salon Sweep] Payment recovery sweep error:', recErr.message);
+  }
+
+  // 7. T+2h Post-Visit Review & Rebooking Nudge
+  try {
+    const twoHoursAgo = new Date(now.getTime() - 2 * 60 * 60 * 1000);
+    const twentyFourHoursAgo = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+    const completedAppts = await SalonAppointment.find({
+      ...tenantFilter,
+      status: 'completed',
+      completedAt: { $lte: twoHoursAgo, $gte: twentyFourHoursAgo },
+    })
+      .limit(100)
+      .lean();
+
+    for (const appt of completedAppts as any[]) {
+      const tid = String(appt.tenantId || '');
+      if (!mongoose.Types.ObjectId.isValid(tid) || !appt.clientPhone) continue;
+      const tidObj = new mongoose.Types.ObjectId(tid);
+      const cust = await Customer.findOne({ tenantId: tidObj, phone: appt.clientPhone });
+      if (!cust || cust.optOut) continue;
+
+      const apptIdStr = String(appt._id);
+      const alreadyQueued = await ScheduledMessage.findOne({
+        tenantId: tidObj,
+        'payload.rebookingAppointmentId': apptIdStr,
+      })
+        .select('_id')
+        .lean();
+      if (alreadyQueued) continue;
+
+      if (!bdayTenantPolicyCache.has(tid)) {
+        const tDoc: any = await Tenant.findById(tid).select('settings.salonPolicy').lean().catch(() => null);
+        bdayTenantPolicyCache.set(tid, tDoc?.settings?.salonPolicy || {});
+      }
+      const policy = bdayTenantPolicyCache.get(tid) || {};
+      const rebookTplName = String(policy?.notificationTemplateMap?.rebooking || 'salon_rebooking_nudge').trim();
+      const sSettings: any = await SalonSettings.findOne({
+        tenantId: tid,
+        branchId: appt.branchId || 'main',
+      })
+        .select('googleProfile.reviewUrl')
+        .lean()
+        .catch(() => null);
+      const reviewUrl = String(sSettings?.googleProfile?.reviewUrl || '').trim();
+
+      await ScheduledMessage.create({
+        tenantId: tidObj,
+        customerId: cust._id,
+        recipientPhone: cust.phone,
+        jobType: 'drip_nurture',
+        priority: 4,
+        scheduledAt: now,
+        status: 'pending',
+        payload: {
+          templateName: rebookTplName,
+          templateLanguage: 'en',
+          components: [appt.clientName || cust.name || 'Guest', appt.serviceName || 'your visit', reviewUrl || ''],
+          customText: `Thank you for visiting us, ${appt.clientName || 'Guest'}!${reviewUrl ? ` Share your feedback here: ${reviewUrl}` : ''} Reply anytime to book your next session.`,
+          rebookingAppointmentId: apptIdStr,
+        },
+      });
+      summary.rebookingNudgesQueued += 1;
+    }
+  } catch (rbErr: any) {
+    console.warn('[Salon Sweep] Post-visit rebooking sweep error:', rbErr.message);
   }
 
   return summary;

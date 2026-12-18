@@ -808,7 +808,7 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
                 </div>
               </div>
 
-              {selectedBranchId && (
+              {selectedBranchId && activeVertical !== 'salon' && (
                 <div className="px-2.5 py-1 flex items-center justify-between text-[11px] text-slate-500 dark:text-zinc-400">
                   <button
                     type="button"
@@ -831,6 +831,11 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
                   >
                     {isLoadingDemo ? 'Seeding...' : 'Seed Demo'}
                   </button>
+                </div>
+              )}
+              {selectedBranchId && activeVertical === 'salon' && (
+                <div className="px-2.5 py-1 flex items-center justify-between text-[11px] text-slate-500 dark:text-zinc-400">
+                  <span>{authUserProfile?.role || 'Salon Workspace'}</span>
                 </div>
               )}
             </div>

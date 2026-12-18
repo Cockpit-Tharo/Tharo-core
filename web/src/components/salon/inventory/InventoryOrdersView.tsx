@@ -132,7 +132,7 @@ export const InventoryOrdersView: React.FC<InventoryOrdersViewProps> = ({
               </p>
             </div>
             <div className="flex items-center justify-center gap-2 pt-1">
-              {totalOrdersCount > 0 && (
+              {totalOrdersCount > 0 ? (
                 <button
                   type="button"
                   onClick={onResetFilters}
@@ -140,15 +140,16 @@ export const InventoryOrdersView: React.FC<InventoryOrdersViewProps> = ({
                 >
                   Reset Filters
                 </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => onCreateOrder()}
+                  className="h-8 px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Create First Purchase Order</span>
+                </button>
               )}
-              <button
-                type="button"
-                onClick={() => onCreateOrder()}
-                className="h-8 px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Create Purchase Order</span>
-              </button>
             </div>
           </div>
         ) : (
@@ -410,7 +411,7 @@ export const InventoryOrdersView: React.FC<InventoryOrdersViewProps> = ({
             </p>
           </div>
           <div className="flex items-center justify-center gap-2 pt-1">
-            {totalSuppliersCount > 0 && (
+            {totalSuppliersCount > 0 ? (
               <button
                 type="button"
                 onClick={onResetFilters}
@@ -418,15 +419,16 @@ export const InventoryOrdersView: React.FC<InventoryOrdersViewProps> = ({
               >
                 Reset Filters
               </button>
+            ) : (
+              <button
+                type="button"
+                onClick={onCreateSupplier}
+                className="h-8 px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Add First Supplier</span>
+              </button>
             )}
-            <button
-              type="button"
-              onClick={onCreateSupplier}
-              className="h-8 px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>{totalSuppliersCount > 0 ? 'Add Supplier' : 'Add First Supplier'}</span>
-            </button>
           </div>
         </div>
       ) : (

@@ -15,6 +15,368 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+## Release: v3.12.0-dev (17 December 2026)
+
+### Launch Salon Auth Scoping, Unified Empty States & Multi-Branch WhatsApp Toggle Pages (`kernel-os/` & `web/`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 17 December 2026
+* **Feature / Modification**:
+  1. **Launch Salon Workspaces & Scoped Empty States (`seedLaunchSalons.ts`, `page.tsx`, `BranchContext.tsx`, `api.ts`, `UtilitySidePanels.tsx`, `SalonEmptyState.tsx`):**
+     * Provisioned `Central Salon Thane` (`himanklalani@gmail.com`, `large` dataset across 3 branches) and `Santosh Salon` (`rathodronak006@gmail.com`, `medium` dataset on 1 branch), while keeping Salon OS empty when signed out in dev mode with `/login` quick-switchers and unified single-CTA `<SalonEmptyState />` views across all 19 Salon modules.
+     * Restored 100% of `tharo-demo` auto-bootstrap, `/api/dev/demo-token`, `Demo & Test Data` controls, and persona switching for all non-Salon OS verticals (`dental`, `developer_os`, `broker_os`, `real_estate`, `wedding_os`).
+  2. **Multi-Branch WhatsApp Segmented Toggle Pages (`ChatsView.tsx`, `Tenant.ts`, `channelRouter.ts`, `customerRouter.ts`, `salonCustomerSyncService.ts`):**
+     * Added `branchId` support on `IWhatsAppChannel` and `buildChannelPhoneFilterClause` on `GET /api/customers` so each branch's WhatsApp conversations stay strictly isolated.
+     * Replaced the `"All Lines"` dropdown in `ChatsView.tsx` with a Tahoe `SalonSegmentedControl` branch/line toggle bar (`Maitri Garden`, `Hansnagar`, `Charai`) for Super Admins and multi-number workspaces, with automatic outbound line fallback and cross-branch SSE isolation.
+  3. **Settings Control Centre Navigation Cleanup (`UserProfileModal.tsx`):**
+     * Removed the redundant `"All Settings"` button from the desktop Settings sidebar and defaulted desktop Settings to open directly into the first section (`Salon Locations & Branches`), renaming the mobile back pill to `Sections`.
+* **Why Added / Business Necessity**: Prepare Salon OS for launch testing with realistic multi-branch data, clean first-run empty states, and strict per-branch WhatsApp inbox separation without disrupting other OS verticals.
+* **Decision Rationale & Architecture**: Scoped empty-state and auth-gating strictly to `activeVertical === 'salon'` while binding WhatsApp channels to `branchId` and enforcing single-channel selection in `ChatsView`.
+
+---
+
+## Release: v3.12.0-dev (17 December 2026)
+
+### Launch Salon Auth Scoping, Unified Empty States & Multi-Branch WhatsApp Toggle Pages (`kernel-os/` & `web/`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 17 December 2026
+* **Feature / Modification**:
+  1. **Launch Salon Workspaces & Scoped Empty States (`seedLaunchSalons.ts`, `page.tsx`, `BranchContext.tsx`, `api.ts`, `UtilitySidePanels.tsx`, `SalonEmptyState.tsx`):**
+     * Provisioned `Central Salon Thane` (`himanklalani@gmail.com`, `large` dataset across 3 branches) and `Santosh Salon` (`rathodronak006@gmail.com`, `medium` dataset on 1 branch), while keeping Salon OS empty when signed out in dev mode with `/login` quick-switchers and unified single-CTA `<SalonEmptyState />` views across all 19 Salon modules.
+     * Restored 100% of `tharo-demo` auto-bootstrap, `/api/dev/demo-token`, `Demo & Test Data` controls, and persona switching for all non-Salon OS verticals (`dental`, `developer_os`, `broker_os`, `real_estate`, `wedding_os`).
+  2. **Multi-Branch WhatsApp Segmented Toggle Pages (`ChatsView.tsx`, `Tenant.ts`, `channelRouter.ts`, `customerRouter.ts`, `salonCustomerSyncService.ts`):**
+     * Added `branchId` support on `IWhatsAppChannel` and `buildChannelPhoneFilterClause` on `GET /api/customers` so each branch's WhatsApp conversations stay strictly isolated.
+     * Replaced the `"All Lines"` dropdown in `ChatsView.tsx` with a Tahoe `SalonSegmentedControl` branch/line toggle bar (`Maitri Garden`, `Hansnagar`, `Charai`) for Super Admins and multi-number workspaces, with automatic outbound line fallback and cross-branch SSE isolation.
+  3. **Settings Control Centre Navigation Cleanup (`UserProfileModal.tsx`):**
+     * Removed the redundant `"All Settings"` button from the desktop Settings sidebar and defaulted desktop Settings to open directly into the first section (`Salon Locations & Branches`), renaming the mobile back pill to `Sections`.
+* **Why Added / Business Necessity**: Prepare Salon OS for launch testing with realistic multi-branch data, clean first-run empty states, and strict per-branch WhatsApp inbox separation without disrupting other OS verticals.
+* **Decision Rationale & Architecture**: Scoped empty-state and auth-gating strictly to `activeVertical === 'salon'` while binding WhatsApp channels to `branchId` and enforcing single-channel selection in `ChatsView`.
+
+---
+
+## Release: v3.12.0-dev (16 December 2026)
+
+### AI Provider & Keys Settings Horizontal Overflow Fix (`web/`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 17 December 2026
+* **Feature / Modification**:
+  1. **Control Centre `AI Execution Mode` Card Layout (`AiAgentsSettingsSection.tsx`):**
+     * Stacked the `AI Execution Mode` heading and `SalonSegmentedControl` (`Pipo Default AI (Credits)` | `Own AI Key (BYOK · 0 Credits)`) vertically (`flex-col gap-3`) with `min-w-0` card/root constraints and `max-w-full overflow-x-auto scrollbar-none` fallback so the segmented control never overflows the ~`560px` Control Centre pane.
+  2. **Verification:** Passed `cd web && npx eslint src/components/profile/AiAgentsSettingsSection.tsx && npx tsc --noEmit` (exit code `0`).
+* **Why Added / Business Necessity**: Eliminates horizontal scrolling and clipped segmented-control text in the Settings Control Centre's AI Provider & Keys view.
+* **Decision Rationale & Architecture**: Keeps the full descriptive segment labels intact while respecting the Control Centre's fixed ~`560px` right-pane width.
+
+### Wave 7+8 (Pass 4 Round 3) — Salon Launch-Blocker Regression Suite & Full Backend Verification (`kernel-os/`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 16 December 2026
+* **Feature / Modification**:
+  1. **Wave 7/8 End-to-End Salon Regression Suite ([testWave7SalonLaunchBlockers.ts](kernel-os/src/scripts/testWave7SalonLaunchBlockers.ts), `kernel-os/package.json`):**
+     * Registered and verified end-to-end coverage across all 7 Salon launch-blocker groups in `npm test`:
+       * `BUG-98`: `/api/auth/2fa/enroll` `403 REAUTH_REQUIRED` guard when already enabled (`currentPassword` / `currentTotpCode` re-auth) + `/api/auth/login` `401 TOTP_REQUIRED` (`requires2FA: true`) challenge and `200` with valid TOTP.
+       * `BUG-100` & `BUG-78`: Persistence of `SalonService` (`gstRate`, `taxInclusive`, `hsnSac`), `SalonClient` (`anniversaryDate`, `referralSource` + `clearFields`/`null`/`""` `$unset` & `Customer` sync), and `SalonGiftCard` (`issuedBy`, `paymentMethod`).
+       * `BUG-101`: Cash + Gift Card split invoice net-cash attribution (`totalAmount - giftCardAmount`) across `GET /cash-shifts` `liveSummary` and `POST /cash-shifts/close`, cash vs complimentary Gift Card issuance (`0` fake `SalonInvoice` rows), and `pettyCashExpenses`.
+       * `BUG-102` & `BUG-05/40/80/81/82`: `0` commission on refunded visits while keeping `SalonAppointment.status === 'completed'`, multi-service package prorating, `qty=2` backbar deduction, IST `+05:30` punctuality, and `completedServiceRevenue`-scoped tiered slabs with proportional `attributedItems` sum parity.
+       * `BUG-103`: Atomic two-phase preflight on `POST /api/salon/inventory/transfers` (`409` when item #2 lacks stock, leaving item #1 batches and `stockLevel` untouched).
+       * `BUG-99`, `BUG-83`, `BUG-105`, `BUG-106`, `BUG-108`, `BUG-110`: Live `pointsEarnPer100Inr`, `commissionBasis`, `selfBookMinLeadMinutes` (`MIN_LEAD_TIME`), `unimplementedSalonPolicyKeys` metadata (with Salon `GET /clients` phones kept unmasked), `'default'` public consent form `400 TENANT_SLUG_REQUIRED`, authenticated local vault/receipt reads (`path.basename` safe), Pipo vertical spoof clamp + `410` unsigned `/confirm-staged`, Google Sheets non-200 `502 { ok: false }`, and multi-service chemical consent (`409 CHEMICAL_CONSENT_REQUIRED`).
+  2. **Verification:** Passed `cd kernel-os && npx tsc --noEmit && npm run build` and the full 33-script `npm test` suite (exit code 0, including `testWave7SalonLaunchBlockers.ts` and clean MongoMemoryServer/Redis teardown).
+* **Why Added / Business Necessity**: Guarantees automated regression protection across every financial, cash-shift, payroll, atomic stock-transfer, TOTP re-auth, consent, and runtime policy launch blocker before `salon.tharo.tech` go-live.
+* **Decision Rationale & Architecture**: Runs isolated per-suite `MongoMemoryServer` + Express integration checks inside `npm test` with explicit Redis/Mongoose teardown so CI and local pre-push checks exit cleanly without side effects.
+
+### Pass 4 Round 2 — Dependent Salon Frontend Wiring: 2FA TOTP Login/Re-Auth, Clearable Client Fields, Gift Card Payment Method, Cash Shift `liveSummary` & Settings `Coming Soon` Tags (`web/`)
+* **Author / Contributor**: Ronak Rathod
+* **Date**: 16 December 2026
+* **Feature / Modification**:
+  1. **2FA TOTP Login Challenge & Re-Auth UI (`login/page.tsx`, `TotpTwoFactorPanel.tsx` — `BUG-98` FE):**
+     * Handled `401 TOTP_REQUIRED` (`requires2FA`) in `login/page.tsx` by keeping `email`/`password` intact (`readOnly`), revealing a 6-digit `totpCode` input using existing login input classes, submitting `{ email, password, totpCode }`, and adding a `"Back / Change account"` link.
+     * Added `"Rotate Secret"` re-authentication (`currentTotpCode` or `currentPassword`) in `TotpTwoFactorPanel.tsx` before calling `POST /api/auth/2fa/enroll` when `twoFactorEnabled === true`.
+  2. **Clearable Client Fields, Gift Card Payment Method & Cash Shift `liveSummary` (`SalonClientsView.tsx`, `SalonGiftCardsSection.tsx`, `SalonLoyaltyView.tsx`, `SalonCashShiftDrawerContent.tsx`, `salon.ts` — `BUG-100`, `BUG-78`, `BUG-101` FE):**
+     * Sent `clearFields` + explicit `null` values in `PUT /api/salon/clients/:id` when previously populated optional fields are cleared to `""` (keeping Salon phone numbers visible).
+     * Added `Payment Method` (`UPI | Cash | Card | Complimentary`) selector in `SalonGiftCardIssueForm` and forwarded `paymentMethod` to `POST /api/salon/gift-cards`.
+     * Consumed authoritative `liveSummary` from `GET /api/salon/cash-shifts` in `SalonCashShiftDrawerContent.tsx` to display `Cash Invoice Sales (Net)`, `Gift Card Cash Sales (+)`, `Petty Cash Expenses (-)`, `Cash Refunds (-)`, `Expected Cash`, and `Expected Variance`.
+  3. **Honest `"Coming Soon"` Tags in Settings (`salonSettingsShared.tsx`, `UserProfileModal.tsx`, `SalonPosAntiTheftPanel.tsx`, `SalonBookingSafetyPanel.tsx`, `SalonLoyaltyInventoryPanels.tsx`, `SalonPipoGovernancePanel.tsx`, `SalonWhiteLabelSecurityPanel.tsx` — `BUG-99` FE):**
+     * Consumed `unimplementedSalonPolicyKeys` from `GET /api/tenants/:slug/settings` (falling back to the exact 17 `UNIMPLEMENTED_SALON_POLICY_KEYS`) and rendered inline `ComingSoonBadge` + `disabled` strictly on those 17 deferred controls without altering card grids or spacing.
+  4. **Verification:** Passed `cd web && npx next typegen && npx tsc --noEmit`, targeted `npx eslint` on all edited files (0 errors), and `npm run build`.
+* **Why Added / Business Necessity**: Completes Round 2 frontend-to-backend parity for 2FA login/rotation, client field clearing, Gift Card cash-drawer accounting, and truthful Settings governance indicators.
+* **Decision Rationale & Architecture**: Reused existing Tahoe form/pill/badge primitives to preserve 100% visual parity across all viewports.
+
+### Pass 4 Round 2 — Salon Payroll/Transfer Precision, Runtime `SalonPolicy` Enforcement, Local Media Fallbacks & Security Hardening (`kernel-os/`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 16 December 2026
+* **Feature / Modification**:
+  1. **Refunded Visit Commission Guard & Payroll Math Parity (`salonStaffPayrollEngine.ts`, `salonRouter.ts` — `BUG-102`, `BUG-05/40/80/81/82`):**
+     * Excluded `refunded` invoice appointment IDs from completed-appointment commission fallback in `reconcileSalonPayrollForMonth` and `GET /api/salon/widgets-telemetry`.
+     * Fixed IST `+05:30` punctuality in `evaluateClockInPunctuality`, multi-qty backbar cost deduction in `computeLineItemCommission`, `matchedPackage` lookup on multi-service `a.services[]` carts, and `completedServiceRevenue`-only tiered slab evaluation with proportional `attributedItems` scaling.
+  2. **Two-Phase Atomic Preflight & Rollback for Stock Transfers (`salonInventoryRoutes.ts` — `BUG-103`):**
+     * Aggregated duplicate SKUs and validated stock + active non-expired FEFO batches for all items before any DB writes (`409 INSUFFICIENT_STOCK`), with compensating source/destination rollback on mid-transfer failures.
+  3. **Runtime `SalonPolicy` Enforcement (`salonInvoiceSettlement.ts`, `salonStaffPayrollEngine.ts`, `salonInventoryAccounting.ts`, `salonRouter.ts`, `customerRouter.ts` — `BUG-99`):**
+     * Wired `pointsEarnPer100Inr`, upward `tierThresholds` auto-upgrade, `POST /api/salon/loyalty/redeem` (`pointsBurnValueInr` & `maxPointsRedeemPct`), `commissionBasis` & `retailCommissionRate`, POS `taxInclusiveDefault`/`roundOffCash`/`autoSendWhatsappReceipt`, public booking `selfBookMinLeadMinutes`/`selfBookMaxDaysAhead`/`allowMultiServiceCart`, `valuationMethod`/`expiryAlertDays`, and `restrictCsvExportToAdmins` (keeping Salon client phone numbers unmasked).
+  4. **Local R2 Fallbacks, Pipo Security, Sheets Test & Multi-Service Consent (`salonRouter.ts`, `server.ts`, `pipoRouter.ts`, `ecosystemConnectorsRouter.ts` — `BUG-105`, `BUG-106`, `BUG-108`, `BUG-110`):**
+     * Mounted authenticated local fallback endpoints (`GET /api/salon/clients/vault-files/:fileName`, `GET /api/salon/expenses/receipt-files/:fileName`, and non-prod `GET /api/media/local-unavailable`).
+     * Locked Pipo vertical to DB `tenant.vertical`, rejected unsigned `/api/pipo/confirm-staged` (`410`), returned `502` on Google Sheets webhook ping failure, and enforced `requireConsentForChemical` across all `services[]` segments.
+  5. **Verification:** Passed `cd kernel-os && npx tsc --noEmit && npm run build`.
+* **Why Added / Business Necessity**: Closes all remaining Pass 4 P0/P1 backend math, policy-enforcement, atomic transfer, and security gaps ahead of Round 3 full-suite verification.
+* **Decision Rationale & Architecture**: Used two-phase preflight + compensating rollback for multi-SKU transfers (Mongo standalone/Atlas M0 safe without requiring multi-doc transactions) and `getEffectiveSalonPolicy` as the single runtime source of truth.
+
+### Pass 4 Round 1 — Independent Salon Frontend Fixes (`web/`)
+* **Author / Contributor**: Ronak Rathod
+* **Date**: 16 December 2026
+* **Feature / Modification**:
+  1. **Invoice IGST Display, Mark Paid Net Split & POS Net Payable (`SalonInvoicesView.tsx`, `SalonPOSView.tsx`, `SalonTaxInvoiceDocument.tsx` — `BUG-104` FE):**
+     * Updated `gstTotal` displays in `SalonInvoicesView.tsx` and `SalonPOSView.tsx` to sum `cgstAmount + sgstAmount + igstAmount` and label interstate `IGST` cleanly instead of printing `"Exempt"`.
+     * Updated `handleUpdateStatus`, `markPaidSplitResetKey`, and the 4-way Mark Paid panel in `SalonInvoicesView.tsx` to validate split totals and wallet tender against `netDue = Math.max(0, Number(totalAmount || 0) - Number(giftCardAmount || 0))`.
+     * Added separate `Gift Card` and `Net Payable`/`Net Settled` breakdown rows in `SalonInvoicesView.tsx`, `SalonPOSView.tsx`, and `SalonTaxInvoiceDocument.tsx` (thermal 80mm, A4 print, and JSX view), and displayed `netPayableAfterGiftCard` on the POS Checkout button and mobile sticky bar.
+  2. **Propagate Catalog GST Flags on Manual Line Addition (`SalonPOSView.tsx`, `SalonInvoicesView.tsx` — `BUG-113` FE):**
+     * Updated `handleAddToCart` (`SalonPOSView.tsx`) and `fetchCatalogContext` + `handleAddItem` (`SalonInvoicesView.tsx`) so `service` and `package` items carry `gstRate`, `taxInclusive`, and `hsnSac`/`sacCode` onto cart and New POS Bill lines instead of falling back to 18% exclusive.
+  3. **Broadcast `unbilled_pos_recovery` Preset & Deposit Link Guard (`BroadcastView.tsx`, `InteractiveComposerModal.tsx` — `BUG-107`, `BUG-109`):**
+     * Tracked `activeSalonPreset` in `BroadcastView.tsx` (set on `applyDomainPreset`, cleared on manual filter edits, retargeting, and draft resets), forwarded `preset` in `domainContext` and `segmentFilters` on preview/create payloads, and replaced the `'dental'` vertical fallback with `activeVertical || tenant?.vertical || 'salon'`.
+     * Removed the dead `/book/:slug?deposit=1` fallback in `InteractiveComposerModal.tsx` (`handleSendSalonDepositLink`), showing an inline error (`"No pending invoice found for this client. Create a pending invoice in POS first."`) when no pending/draft/partial invoice exists.
+  4. **iOS Barcode Manual Input, Dental Copy Cleanup & Public Form Slug (`SalonBarcodeScanner.tsx`, `UserProfileModal.tsx`, `SalonPublicFormPage.tsx` — `BUG-111`, `BUG-90`, `BUG-83`):**
+     * Kept `SalonBarcodeScanner.tsx` open when `BarcodeDetector` is unsupported (iOS Safari / Firefox), skipping camera startup and focusing the inline manual barcode input with an `Apply Code` button.
+     * Replaced the `default` Dental starter knowledge base fallback in `UserProfileModal.tsx` (`getStarterKnowledgeBase`) with Salon Studio copy.
+     * Ensured `SalonPublicFormPage.tsx` resolves `tenantSlug` from route/query params and GET hydration and forwards `tenant` + `tenantSlug` on `POST /api/salon/public/forms/:id/submit`.
+  5. **Verification:** Passed `cd web && npx next typegen && npx tsc --noEmit`, targeted `npx eslint` on all 8 modified files (0 errors), and `npm run build`.
+* **Why Added / Business Necessity**: Eliminates interstate IGST mislabeling, Gift Card overpayment validation bugs, wrong default GST rates on manual POS/invoice lines, un-scoped `unbilled_pos_recovery` broadcasts, dead deposit links, and iOS Safari barcode scanner dead-ends without altering any Tahoe Liquid Glass UI.
+* **Decision Rationale & Architecture**: Made strictly surgical logic/wiring edits reusing existing UI primitives and classes to preserve desktop/tablet/mobile visual parity.
+
+### Pass 4 Round 1 — Salon UI-Blocking Backend Contracts: 2FA Re-Auth, Schema Persistence, Client Clearables, Gift Card Cash Shift & Policy Metadata (`kernel-os/`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 16 December 2026
+* **Feature / Modification**:
+  1. **TOTP 2FA Re-Auth & Login Contract (`authRouter.ts` — `BUG-98` BE):**
+     * Guarded `POST /api/auth/2fa/enroll` so active 2FA users must confirm `currentPassword` or a live 6-digit `currentTotpCode` (`403 REAUTH_REQUIRED`) before rotating secrets; verified `POST /api/auth/login` accepts `totpCode || code` and returns `401 TOTP_REQUIRED` (`requires2FA: true`).
+  2. **Model Schema Parity & Optional Field Clearing (`SalonService.ts`, `SalonClient.ts`, `SalonGiftCard.ts`, `salonRouter.ts`, `salonCustomerSyncService.ts` — `BUG-100`, `BUG-78` BE):**
+     * Added `gstRate`, `taxInclusive`, and `hsnSac` to `SalonService` + `POST`/`PUT /api/salon/services`.
+     * Added `anniversaryDate` and `referralSource` to `SalonClient` + `POST`/`PUT /api/salon/clients`, with `$unset` support via `clearFields[]` or `null`/`""` and synchronized clearing in `syncSalonClientToCustomer`.
+     * Added `issuedBy` and `paymentMethod` (`cash | upi | card | complimentary`) to `SalonGiftCard` + `POST`/`GET /api/salon/gift-cards` and `/lookup` without creating duplicate `SalonInvoice` documents.
+  3. **Cash Shift Z-Report Net Gift-Card Math & `liveSummary` (`SalonCashShift.ts`, `salonRouter.ts` — `BUG-101` BE):**
+     * Added `giftCardCashSales` to `SalonCashShift` and extracted `computeLiveCashShiftSummary` subtracting `giftCardAmount` from `cash` invoices/refunds, adding `cash` Gift Card sales, subtracting `pettyCashExpenses`, and returning `liveSummary` in `GET /api/salon/cash-shifts` + persisting on `POST /cash-shifts/close`.
+  4. **Unified `SalonPolicy` Resolver & Deferred Metadata (`salonPolicy.ts`, `server.ts` — `BUG-99`):**
+     * Exported `getEffectiveSalonPolicy` and `UNIMPLEMENTED_SALON_POLICY_KEYS`, surfacing `unimplementedSalonPolicyKeys` in `GET /api/tenants/:slug/settings`.
+  5. **Public `'default'` Form Tenant Resolution (`salonRouter.ts` — `BUG-83` BE):**
+     * Required explicit `tenantSlug` (`400 TENANT_SLUG_REQUIRED`) when submitting `'default'` public consent forms instead of falling back to `'tharo-demo'`.
+  6. **Verification:** Passed `cd kernel-os && npx tsc --noEmit && npm run build`.
+* **Why Added / Business Necessity**: Unblocks Round 2 frontend wiring (`web/`) for TOTP login, clearable client profiles, accurate GST service persistence, Gift Card cash-drawer reconciliation, and honest Settings governance tags.
+* **Decision Rationale & Architecture**: Avoided creating duplicate `SalonInvoice` records for Gift Card sales (preventing double-counted revenue/GST) by feeding `giftCardCashSales` directly into `SalonCashShift`.
+
+## Release: v3.11.0-dev (15 December 2026)
+
+### Pass 3 Wave 6 — Full-Suite Backend & Frontend Regression Verification + Conflict/Import Fixes (`kernel-os/`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 16 December 2026
+* **Feature / Modification**:
+  1. **Circular Import Guard (`realtimeEventHub.ts`):** Wrapped `requireAuth` lazily inside `POST /api/events/ticket` (`(req, res, next) => requireAuth(req, res, next)`) so importing `authMiddleware` before `realtimeEventHub` finishes loading no longer throws `Route.post() requires a callback function`.
+  2. **Appointment Double-Booking Precedence (`salonRouter.ts`):** Reordered `CLIENT_DOUBLE_BOOKING` checks ahead of `CHAIR_CONFLICT` inside `POST` and `PUT /api/salon/appointments` so same-client overlapping bookings consistently return `CLIENT_DOUBLE_BOOKING` even when stylists share a default chair.
+  3. **Verification:** Passed `web/` (`npx next typegen`, `npx tsc --noEmit`, `npm run build`), `kernel-os/` (`npx tsc --noEmit`, `npm run build`), all 32 `npm test` backend test suites (27 earlier + remaining 5 Salon suites post-fix), and `stressTestWeddingBackend.ts`.
+* **Why Added / Business Necessity**: Ensures zero module-load crashes or appointment conflict-code regressions across the full platform test suite prior to Wave 6 release cutover.
+* **Decision Rationale & Architecture**: Used a thin arrow-function middleware wrapper in `realtimeEventHub.ts` instead of refactoring cross-module exports, and enforced client-level overlap checks before station-level checks.
+
+### Pass 3 Wave 6 (C5.2-B) — Inter-Branch FEFO Transfers, Barcode Scan, Client Photo Vault, Inline Wallet, Gift Cards & Header Polish (`web/`)
+* **Author / Contributor**: Ronak Rathod
+* **Date**: 16 December 2026
+* **Feature / Modification**:
+  1. **Inter-Branch FEFO Transfers & Mobile Barcode Scan (`SalonBarcodeScanner.tsx`, `InventoryDrawers.tsx`, `InventoryAuditView.tsx`, `SalonInventoryView.tsx`, `inventoryHelpers.ts`):**
+     * Added `StockTransferDrawer` inside `SalonSplitInspector` (`surface="slate"`) wired to `POST /api/salon/inventory/transfers` with source/destination branch selectors, dynamic `x-branch-id` source catalog loading, multi-SKU quantity rows, and explicit FEFO confirmation.
+     * Added `SalonBarcodeScanButton` (`BarcodeDetector` + `getUserMedia` camera scan with inline manual/USB fallback) on GRN line barcode inputs (`PurchaseOrderInspectorDrawer`) and Physical Audit count sheets (`InventoryAuditView.tsx` `+1` count).
+  2. **Client 360 Photo Vault & Inline Wallet (`SalonClientsView.tsx`):**
+     * Added `"Gallery & Formulas"` tab in Client 360 wired to `GET`/`POST /api/salon/clients/:id/gallery` with multipart upload, category filters (`before`/`after`/`reference`/`other`), `sanitizeHref`-guarded signed R2 previews, and lightbox preview.
+     * Added inline `"Top-Up / Deduct"` wallet adjustment wrapped in `RoleGuard` (`SUPER_ADMIN`, `TENANT_ADMIN`, `OWNER`, `MANAGER`) wired to `POST /api/salon/clients/:id/wallet-adjust`.
+  3. **Gift Cards UI & POS Redemption (`SalonGiftCardsSection.tsx`, `SalonLoyaltyView.tsx`, `SalonPOSView.tsx`, `types/salon.ts`):**
+     * Added `Gift Cards` tab (`Table`/`Grid`/`Atlas`), Issue Gift Card drawer (`POST /api/salon/gift-cards`), QR inspector (`SalonQrSvg`), and `RoleGuard`-gated Void (`PATCH /api/salon/gift-cards/:id/void`).
+     * Added `Gift Card Tender` code lookup (`GET /api/salon/gift-cards/lookup`), redeemable amount clamping, remaining-balance split/wallet/UPI QR math, and `giftCardCode`/`giftCardAmount` forwarding into `POST /api/salon/invoices`.
+  4. **Responsive Tightness Polish (`ChatsView.tsx`, `Header.tsx`):**
+     * Kept `<400px` active chat header sub-row single-line (`flex-nowrap overflow-x-auto`), compacted mobile badges (`Reveal`, `CTWA`, `CX Risk`), and folded `Automate`/`Connectors` labels below `lg` when inline search expands at `768px` portrait.
+  5. **Verification:** Passed `npx next typegen`, `npx tsc --noEmit`, targeted `npx eslint` (0 errors across all modified/created files), and `npm run build` in `web/`.
+* **Why Added / Business Necessity**: Completes the Salon OS Wave 6 scale & retention frontend across multi-branch inventory transfers, mobile barcode stocktake, client before/after photo documentation, inline wallet adjustments, and end-to-end gift card issuance & POS redemption.
+* **Decision Rationale & Architecture**: Used native `BarcodeDetector` with graceful manual input fallback for iOS/unsupported browsers, `RoleGuard` on financial/admin mutations, and `SalonSplitInspector` (`surface="slate"`) for operational drawers.
+
+### Pass 3 Wave 5 (C5.1-B) — Multi-Service Booking Cart, Z-Report Cash Shifts, Waitlist Hold Expiry & Recovery Presets (`web/`)
+* **Author / Contributor**: Ronak Rathod
+* **Date**: 16 December 2026
+* **Feature / Modification**:
+  1. **Multi-Service & Multi-Stylist Booking Cart -> POS Hydration (`types/salon.ts`, `SalonScheduleView.tsx`, `SalonHubView.tsx`, `SalonPOSView.tsx`, `SalonScheduleCompletionPosPanel.tsx`):**
+     * Upgraded `bookingForm` with dynamic `cartLines[]` to add/remove multiple services, assign individual stylists and chairs per service, validate sequential slot/duty/holiday rules, and submit `services[]` to `POST /api/salon/appointments` while keeping legacy single-service appointments backward-compatible.
+     * Added `"POS"` (`onOpenAppointmentInPOS`) navigation via `sessionStorage['tharo_salon_pos_prefill_appointment']`, hydrating all service segments with individual stylist attribution, `gstRate`, `taxInclusive`, `hsnSac`, and `durationMinutes` into `SalonPOSView` and `SalonScheduleCompletionPosPanel`.
+  2. **Cash Register Shift Close / Z-Report Drawer (`SalonInvoicesView.tsx`, `SalonCashShiftDrawerContent.tsx`):**
+     * Added `"Close Register (Z-Report)"` trigger and `SalonSplitInspector` (`surface="slate"`) drawer wired to `GET /api/salon/cash-shifts`, `POST /api/salon/cash-shifts/open`, and `POST /api/salon/cash-shifts/close`, with denomination inputs (`₹500`, `₹200`, `₹100`, `₹50`, `₹20`, `₹10`, `coins`), live expected vs. actual cash variance (`estimatedShiftBreakdown`), and toast feedback.
+  3. **Waitlist CRM Autocomplete & Hold Expiry (`SalonWaitlistView.tsx`):**
+     * Added CRM client autocomplete when adding to Waitlist, `notifyHoldMinutes` chips/input (`15/30/60/120` + custom) sent to `POST /api/salon/waitlist/:id/notify`, and `Offer Hold Expiry` badge display.
+  4. **Broadcast Recovery Presets & Chat Deposit Link (`BroadcastView.tsx`, `verticalWhatsAppPresets.ts`, `InteractiveComposerModal.tsx`, `ChatsView.tsx`):**
+     * Added `pending_payment_t4h`, `post_visit_review_t2h`, and `unbilled_pos_recovery` presets in `PROFILES.salon.broadcastPresets` + `applyDomainPreset`, and surfaced `Opted-out Excluded` (`optedOutCount ?? optOutExcluded`) in audience preview.
+     * Added 1-click `"Send Appointment Deposit Link"` action in `InteractiveComposerModal` for Salon workspaces resolving pending invoice payment links or `/pay/salon/:id` / `/book/:slug?deposit=1` fallback.
+  5. **Verification:** Passed `npx next typegen`, `npx tsc --noEmit`, `npm run build`, and `npx eslint` on 11 of 12 modified/created files (`SalonHubView.tsx` had 2 pre-existing `no-explicit-any` errors on untouched lines).
+* **Why Added / Business Necessity**: Enables front-desk multi-service/multi-stylist bookings with seamless POS checkout, end-of-day cash drawer reconciliation, expiring waitlist slot offers, and automated WhatsApp recovery & deposit collection.
+* **Decision Rationale & Architecture**: Reused `SalonAppointmentServiceItem[]` across Schedule and POS hydration and `SalonSplitInspector` (`surface="slate"`) for Z-Report reconciliation to preserve Tahoe Liquid Glass consistency.
+
+### Pass 3 Wave 5 (C5.2-A) — FEFO Inter-Branch Transfers, Private R2 Photo Vault, Gift Cards, Wallet Adjust & Full Backup (`kernel-os/`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 16 December 2026
+* **Feature / Modification**:
+  1. **Inter-Branch FEFO Stock Transfers (`salonInventoryAccounting.ts`, `salonInventoryRoutes.ts`, `SalonStockMovement.ts`):**
+     * Added `POST /api/salon/inventory/transfers` (`requireRole('TENANT_ADMIN', 'MANAGER', 'SUPER_ADMIN')`) depleting source batches via `FEFO` (`consumedBatches[]` slices), cloning/matching destination branch `SalonProduct`, creating destination `SalonInventoryBatch` slices preserving landed cost, supplier, and expiry, recording paired `transfer_out` / `transfer_in` movements, syncing both rollups via `syncProductRollupFromBatches`, and invalidating Salon reports cache.
+  2. **Before/After Photo Vault (`SalonClient.ts`, `salonRouter.ts`):**
+     * Added `mediaVault` sub-schema (`{ key, caption, category, takenAt, uploadedBy }`) on `SalonClient` and implemented `POST /api/salon/clients/:id/gallery` (multipart via `uploadDirectBufferToR2WithKey` or private tenant-scoped R2 key only—rejecting raw public URLs) + `GET /api/salon/clients/:id/gallery` (resolving 15-minute presigned R2 URLs via `getPresignedR2ReadUrl`).
+  3. **Gift Cards & POS Settlement / Refund Reversal (`SalonGiftCard.ts`, `SalonInvoice.ts`, `salonRouter.ts`, `salonInvoiceSettlement.ts`):**
+     * Created `SalonGiftCard` (`tenantQueryPlugin`, unique `{ tenantId, code }`, expiry & balance tracking) and added `/api/salon/gift-cards*` (`GET`, `/lookup`, `POST`, `/:id/redeem`, `/:id/void`).
+     * Integrated atomic `giftCardCode` + `giftCardAmount` deduction into `POST /api/salon/invoices` and idempotent `settleSalonInvoiceSideEffects`, adjusting remaining wallet/split tender math and restoring gift card balance/status upon invoice refund.
+  4. **Inline Client Wallet Adjust & Complete Tenant Export (`salonRouter.ts`, `tenantExportService.ts`):**
+     * Added manager-gated `POST /api/salon/clients/:id/wallet-adjust` (`credit` / `debit` with overdraft check and `syncSalonClientToCustomer`), and registered `CustomerUnmaskAudit`, `SalonCashShift`, and `SalonGiftCard` in `exportTenantDataArchive`.
+  5. **Verification:** Added and passed `src/scripts/testPhaseC5ScaleRetention.ts` alongside `npx tsc --noEmit` and `npm run build` in `kernel-os/`.
+* **Why Added / Business Necessity**: Enables multi-branch FEFO stock rebalancing, privacy-safe client photo documentation, prepaid gift card sales/redemptions, inline wallet adjustments, and complete compliance exports across Salon OS workspaces.
+* **Decision Rationale & Architecture**: Reused atomic `findOneAndUpdate` claims (`SalonGiftCard`, `SalonInventoryBatch`) and private R2 key persistence with on-demand presigned URLs to eliminate overspending, expiry drift, and unauthenticated media leaks.
+
+### Pass 3 Wave 4 (C3-B) — 11-Card Salon Governance Suite, Live TOTP 2FA QR, Coupons, Package Split Pay & BUG-97 Frontend (`web/`)
+* **Author / Contributor**: Ronak Rathod
+* **Date**: 16 December 2026
+* **Feature / Modification**:
+  1. **11-Card Settings Governance Suite & Deep Search (`settingsCatalog.ts`, `UserProfileModal.tsx`, `UtilitySidePanels.tsx`, `MobileProfileView.tsx`, `CommandSearchModal.tsx`):**
+     * Expanded `SettingsSectionId` and `buildSettingsCatalog` from 9 to 11 Bento cards (`grid-cols-1 sm:grid-cols-2 lg:grid-cols-3`, `min-h-[135px] p-4 rounded-2xl`) by adding `payroll_commissions` and `loyalty_inventory`, plus 8 deep-search anchors covering all 7 Salon governance modules.
+     * Added `SalonPolicy` & `DEFAULT_SALON_POLICY` to `web/src/types/salon.ts` and wired hierarchical `salonPolicy` load/save inside `useTenantOperationalSettings`.
+  2. **Modular Salon Governance Panels & Live TOTP 2FA (`web/src/components/profile/salon/*`):**
+     * Created `salonSettingsShared.tsx`, `SalonPosAntiTheftPanel.tsx`, `SalonCommissionPayrollPanel.tsx`, `SalonBookingSafetyPanel.tsx`, `SalonLoyaltyInventoryPanels.tsx`, `SalonUpperBarQuietHoursPanel.tsx`, `SalonPipoGovernancePanel.tsx`, `SalonWhiteLabelSecurityPanel.tsx`, and `TotpTwoFactorPanel.tsx` using Tahoe `bg-white/95`, `SalonSelect`, `SalonTimePicker`, `text-base sm:text-sm` inputs, `"Save Changes"`, and `SalonNoticeToast` feedback.
+     * Wired `TotpTwoFactorPanel.tsx` to `POST /api/auth/2fa/enroll` (SVG QR matrix via `generateQrMatrix(otpauthUrl)` + copyable Base32 key), `/2fa/verify`, and `/2fa/disable`.
+  3. **Coupons, Package Multi-Service Whitelist + Split Pay & BUG-97 Expenses (`SalonCouponsSection.tsx`, `SalonLoyaltyView.tsx`, `SalonExpensesView.tsx`):**
+     * Added `"First-Visit Only"` toggle (`firstVisitOnly`) and `"Day-of-Week (Happy Hour)"` weekday selector (`validDaysOfWeek`) in `SalonCouponsSection.tsx` and `SalonLoyaltyView.tsx`.
+     * Added `includedServices[]` multi-service whitelist selector on Package Templates and 4-way Split Pay (`Cash`, `UPI`, `Card`, `Wallet`) with GST parity inside `SellPackageModal`.
+     * Added `"Recurring Monthly Expense"` toggle (`isRecurring`/`recurrenceRule`) and direct R2 receipt upload (`POST /api/salon/expenses/receipt-upload`) in `SalonExpensesView.tsx`.
+  4. **Verification:** Passed `npx next typegen`, `npx tsc --noEmit`, targeted `npx eslint --quiet` across all modified files/directories, and `npm run build` inside `web/`.
+* **Why Added / Business Necessity**: Surfaces all 7 C3-A Salon governance groups, TOTP 2FA enrollment, Happy Hour / First-Visit coupons, package eligibility & split pay, and recurring expense receipts in the live UI.
+* **Decision Rationale & Architecture**: Modularized Salon governance panels under `web/src/components/profile/salon/` using `useSyncedDraft` (zero `useEffect` cascading renders) to keep `UserProfileModal.tsx` maintainable.
+
+### Pass 3 Wave 4 (C5.1-A) — Multi-Service Cart Appointments, Cash Shift Z-Report & Recovery Sweeps (`kernel-os/`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 16 December 2026
+* **Feature / Modification**:
+  1. **Multi-Service & Multi-Stylist Cart Appointments (`SalonAppointment.ts`, `salonRouter.ts`, `salonStaffPayrollEngine.ts`):**
+     * Added additive `services[]` line items on `SalonAppointment` (`serviceId`, `serviceName`, `category`, `stylistId`, `stylistName`, `chairNumber`, `durationMinutes`, `bufferMinutes`, `price`, `gstRate`, `taxInclusive`, `startTime`, `endTime`).
+     * Computed sequential start/end windows on `POST`/`PUT /api/salon/appointments`, validated stylist, client, and chair (`CHAIR_CONFLICT`) availability across every segment, populated top-level summary fields for legacy/demo compatibility, and updated `reconcileSalonPayrollForMonth` to attribute each stylist's own `services[]` lines (with single-service fallback).
+  2. **Cash Register Shift Close / Z-Report (`SalonCashShift.ts`, `salonRouter.ts`):**
+     * Created `SalonCashShift` (registered with `tenantQueryPlugin`) and added `POST /api/salon/cash-shifts/open`, `POST /api/salon/cash-shifts/close` (server-verified `cashSales`, `pettyCashExpenses`, `cashRefunds`, `expectedCash`, denomination `actualCash`, `variance`, and EOD WhatsApp summary), and `GET /api/salon/cash-shifts`.
+  3. **Waitlist Hold Expiry, T+4h/T+2h Recovery Sweeps & Broadcast Preset (`SalonWaitlist.ts`, `salonRouter.ts`, `dispatchEngine.ts`, `broadcastService.ts`, `campaignRouter.ts`):**
+     * Added `holdMinutes` and `offerExpiresAt` on `SalonWaitlist` (`POST /waitlist/:id/notify`) with automatic expiry in `runSalonSweeps`.
+     * Wired `runSalonSweeps` for T+4h pending online invoice payment recovery (`notificationTemplateMap.paymentRecovery`) and T+2h post-visit review & rebooking nudges (`notificationTemplateMap.rebooking` + `SalonSettings.googleProfile.reviewUrl`).
+     * Added `"Unbilled POS Recovery"` (`preset: 'unbilled_pos_recovery'`) segment query in `broadcastService.ts` and returned `optedOutCount` on `POST /api/campaigns/preview-audience`.
+  4. **Inline Searchable `SalonSelect` Entity Pickers (`web/`):**
+     * Added optional `searchable` and `searchPlaceholder` inline combobox filtering (`role="combobox"`, zero outer focus-ring bleed, keyboard navigation, and `<X />` clear chip) in `SalonSelect.tsx` and enabled it across entity pickers (Clients, Packages, Services, Stylists, Suppliers, Products, and Templates) in `SalonLoyaltyView.tsx`, `SalonPOSView.tsx`, `SalonInvoicesView.tsx`, `SalonScheduleView.tsx`, `SalonWaitlistView.tsx`, `SalonClientsView.tsx`, `DispatchWhatsAppModal.tsx`, `FillFormModal.tsx`, `InventoryDrawers.tsx`, and `SalonPublicBookingPage.tsx`.
+  5. **Verification:** Added and passed `testPhaseC5FloorCash.ts` (registered in `package.json`), plus `npx tsc --noEmit && npm run build` across both `kernel-os/` and `web/`.
+* **Why Added / Business Necessity**: Enables multi-stylist/multi-service booking carts, auditable daily cash drawer Z-reports, automated waitlist hold expiry, and T+4h/T+2h revenue recovery without breaking single-service demo data.
+* **Decision Rationale & Architecture**: Used additive `services[]` arrays with legacy top-level summaries and server-verified cash shift aggregations so Wave 5 (`C5.1-B`) UI consumes live endpoints directly.
+
+### Pass 3 Wave 3 (C4) — Salon OS Frontend Polish: Service Tax/Recipe Wiring, Tablet POS/Inspector & Loyalty Drawer Parity (`web/`)
+* **Author / Contributor**: Ronak Rathod
+* **Date**: 16 December 2026
+* **Feature / Modification**:
+  1. **Service GST, HSN/SAC, Online Self-Book & Recipe Wiring (`SalonServicesView.tsx`, `SalonHubView.tsx`, `salon.ts`, `inventoryHelpers.ts`, `SalonStaffDossierPanel.tsx`, BUG-93):**
+     * Added `onlineBookable` and `consumables` types to `SalonService` in `web/src/types/salon.ts`.
+     * Added `gstRate` (`0 | 5 | 12 | 18 | 28`), `taxInclusive` switch, `hsnSac`, `onlineBookable` switch, and mapped service recipe summary with `onNavigateToInventory` link into `serviceFormBlocks`, persisted all fields in `handleSaveService`, and rendered `Online Self-Book`, `GST & HSN/SAC`, and `Service Recipe` rows in the Service Detail drawer.
+     * Updated `computeCartTaxBreakdown` in `inventoryHelpers.ts` to respect `Boolean(item.taxInclusive)` across all cart item types (services, packages, and products).
+     * Replaced the hardcoded `"Basic Wage (50%)"` label in `SalonStaffDossierPanel.tsx` with dynamic computation (`Math.round((basicWage / salBase) * 100)%`).
+  2. **Tablet POS & Split Inspector Harmony (`SalonPOSView.tsx`, `SalonSplitInspector.tsx`, BUG-95):**
+     * Tightened split-grid spacing (`lg:gap-3 xl:gap-4`), responsive catalog `Cart` column width (`w-[100px] @[700px]:w-[116px]`), and `flex-wrap @[420px]:flex-nowrap` with `basis-[160px]` on cart item rows so `820px–1023px` tablet viewports wrap cleanly without clipping.
+     * Adjusted `SALON_INSPECTOR_SIZE_MAP` max-widths (`max-w-[32vw]`, `max-w-[34vw]`, `max-w-[36vw]`) alongside `< 1024px` sheet mode (`lg:hidden`).
+  3. **Loyalty Drawer Surface Standardization (`SalonLoyaltyView.tsx`, BUG-96b):**
+     * Standardized `SalonSplitInspector` onto `surface="slate"` across Loyalty View and Add/Edit drawers (paired with recessed `bg-white/82` inputs).
+  4. **Verification:** Passed `npx next typegen`, `npx tsc --noEmit`, `npx eslint src/components/salon/services src/components/salon/inventory src/components/salon/staff src/components/salon/pos src/components/salon/shared src/components/salon/loyalty --quiet`, and `npm run build` inside `web/` with `0` errors.
+* **Why Added / Business Necessity**: Aligns frontend service tax/recipe configuration, cart tax math, and staff wage display with backend POS/payroll calculations, prevents tablet-width POS clipping, and enforces consistent Tahoe `slate` drawer surfaces.
+* **Decision Rationale & Architecture**: Scoped strictly to `web/` on `fix/wave3-c4-polish-frontend` while preserving existing Tahoe Liquid Glass aesthetics and desktop layouts.
+
+### Pass 3 Wave 3 (C3-A) — 7-Group Salon Governance, Real TOTP 2FA, Bulk Unmask Alert & BUG-97 Backend (`kernel-os/`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 15 December 2026
+* **Feature / Modification**:
+  1. **7-Group Salon Governance Schema & Hierarchical API (`salonPolicy.ts`, `Tenant.ts`, `SalonSettings.ts`, `server.ts`, `salonRouter.ts`):**
+     * Created centralized `ISalonPolicy` / `DEFAULT_SALON_POLICY` / `sanitizeSalonPolicyPatch` / `resolveEffectiveSalonPolicy` across all 7 operational groups (POS & Anti-Theft, Commission & Payroll, Booking & Safety, CRM/Loyalty & Anti-Leak, Inventory & Supply, Upper Bar & Pipo, White-Label & Security) with additive backwards-compatible defaults.
+     * Wired `Tenant.settings.salonPolicy` workspace defaults and `SalonSettings.salonPolicy` secondary-branch overrides cleanly into `GET`/`PUT /api/tenants/:slug/settings` and `GET`/`PUT /api/salon/schedule/settings`.
+  2. **`CustomerUnmaskAudit` & Real TOTP 2FA (`CustomerUnmaskAudit.ts`, `User.ts`, `authRouter.ts`, `customerRouter.ts`, `salonRouter.ts`):**
+     * Created `CustomerUnmaskAudit` (with `tenantQueryPlugin`) and `recordCustomerPhoneUnmask` wired into `POST /api/customers/:id/unmask` and `POST /api/salon/clients/:id/unmask`, emitting `security:bulk_unmask_alert` via `emitTenantEvent` once hourly unmasks cross `bulkUnmaskAlertThreshold`.
+     * Added `User.totpSecretEnc` (`select: false`) and `twoFactorEnabled` (`default: false`) alongside `POST /api/auth/2fa/enroll`, `/2fa/verify`, `/2fa/disable` (backed by AES-256-GCM encryption + RFC 6238 `totpService`) and enforced 2FA verification on `POST /api/auth/login` when enabled.
+  3. **Runtime Policy Enforcement, Quick Wins, BUG-97 BE & Pipo Mid-DAG Rollback (`salonRouter.ts`, `SalonCoupon.ts`, `SalonPackage.ts`, `SalonExpense.ts`, `salonStaffPayrollEngine.ts`, `dispatchEngine.ts`, `smartInterceptor.ts`, `orchestrator.ts`):**
+     * Enforced `roleMaxDiscountPct` caps, automatic `tierAutoDiscounts` (when no coupon/manual discount is applied), `requireVoidRefundReason`, and `requireConsentForChemical` in `salonRouter.ts`.
+     * Added 4-way `splitDetails` support in `POST /api/salon/packages/sell`, `firstVisitOnly` + `validDaysOfWeek` (Happy Hour IST weekday) rules on `SalonCoupon` CRUD/validation, `tieredSlabs` + EPF/ESIC/PT toggles in `reconcileSalonPayrollForMonth`, and `whatsappQuietHours` + `notificationTemplateMap` resolution across `dispatchEngine.ts` and `smartInterceptor.ts`.
+     * Added `SalonPackageTemplate.includedServices` eligibility validation on `POST /api/salon/packages/redeem`, recurring expense flags (`isRecurring`, `recurrenceRule`), `POST /api/salon/expenses/receipt-upload` (R2 with dev fallback) + `purpose=expense_receipt` in `/api/media/upload`, and automatic reverse compensating rollback in `confirmBrokerStagedAction` (`orchestrator.ts`) on mid-DAG step failures.
+  4. **Verification:** Added and passed `testPhaseC3SettingsAndTOTP.ts` (registered in `package.json`), re-verified `testSalonFinancialMath.ts`, `testSalonSyncAndSettings.ts`, `testPhaseA4PipoBarsBackend.ts`, and `npx tsc --noEmit && npm run build` with `0` edits inside `web/`.
+* **Why Added / Business Necessity**: Enables per-workspace and per-branch Salon governance guardrails, cryptographically verified TOTP 2FA, bulk-unmask anti-leak detection, package service scoping, recurring expenses + R2 receipts, quiet hours, and atomic multi-step Pipo failure recovery without altering refined Salon frontend views.
+* **Decision Rationale & Architecture**: Centralized policy schema defaults and sanitization inside `salonPolicy.ts` with backwards-compatible defaults so existing `tharo-demo` and Wave 1/2 billing, refund, and booking tests preserve 100% behavioral parity while Wave 4 (`C3-B`) UI consumes live typed contracts directly from `develop`.
+
+### Pass 3 Wave 2 (C2-A) — Salon OS P1 Core Parity, IST Analytics, Bot Filtering & Domain Hygiene (`kernel-os/`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 15 December 2026
+* **Feature / Modification**:
+  1. **Walk-in Client Optional DOB, Leaderboard-Payroll Commission Parity & IST Helpers (`salonRouter.ts`, `salonStaffPayrollEngine.ts`, `salonHelpers.ts`, BUG-78/80/82):**
+     * Made `dateOfBirth` optional on `POST /api/salon/clients` (validating `yyyy-mm-dd` only when provided) and normalized `'all'` `branchId` to `'main'`.
+     * Extracted shared `computeLineItemCommission(...)` and `computeCompletedAppointmentCommission(...)` helpers from `salonStaffPayrollEngine.ts` and wired them into `GET /api/salon/widgets-telemetry` so dashboard stylist leaderboard commissions match official payroll 1:1.
+     * Added `getIstDayBounds(yyyyMmDd)` alongside `getIstDateKey`/`getIstMonthKey` in `salonHelpers.ts` and replaced remaining server-local/UTC `.setHours`, `T00:00:00`, `T23:59:59`, and `.toISOString().slice(...)` calls across `salonRouter.ts`.
+  2. **Shared Form Allergy Flagging, Pipo CRM Sync & Dynamic Birthday Templates (`salonRouter.ts`, `salonWhatsappTools.ts`, `dispatchEngine.ts`, `Tenant.ts`, BUG-83/84/85):**
+     * Expanded form template lookup on `POST /api/salon/forms/submit` and public submit fallback to include `'default'` shared templates and flagged descriptive non-negative answers on `isAllergyTrigger` fields.
+     * Passed `ctx.branchId` into `salonWhatsappTools.ts`, stamped `'Salon Client'` tag and `customFields.vertical = 'salon'`, and synced via `syncCustomerToSalonClient`.
+     * Added `Tenant.settings.salonPolicy` schema persistence and updated `runSalonSweeps` birthday dispatch to resolve `notificationTemplateMap.birthday` / `'salon_birthday_wish'` `APPROVED` templates and skip safely with an ops log outside the 24h window when unapproved.
+  3. **2FA Default, Canonical `roleId`, Domain Hygiene, ShortLink Bot Guard, IST ART/FRT & `onlineBookable` (`Tenant.ts`, `SalonStaff.ts`, `SalonService.ts`, `Customer.ts`, `customerRouter.ts`, `rolesRouter.ts`, `adminRouter.ts`, `r2StorageService.ts`, `errorTaxonomy.ts`, `analyticsRouter.ts`, `server.ts`, BUG-87/89/90/91/92/93):**
+     * Defaulted `settings.twoFactorEnabled` to `false`, added `SalonStaff.roleId` + canonical `roleId` lookup in `rolesRouter.ts` so role renames keep permissions, purged hardcoded `'dental'`/patient defaults across `adminRouter.ts`, `rolesRouter.ts`, `r2StorageService.ts`, and `errorTaxonomy.ts`.
+     * Validated `ShortLink` target safety before DB writes in `GET /r/:shortCode` and excluded `HEAD` requests plus link-preview/crawler bots from `clickCount`/`buttonClickCount` increments; tracked `Customer.resolvedAt` for `analyticsRouter.ts` ART alongside IST `todayStart`.
+     * Added `onlineBookable` (`default: true`) on `SalonService`, persisted it in `POST`/`PUT /api/salon/services`, and respected `onlineBookable: { $ne: false }` on `GET /api/salon/public/info`.
+  4. **Verification:** Extended `testSalonSyncAndSettings.ts` and `testPhaseA4PipoBarsBackend.ts`; `cd kernel-os && npx tsc --noEmit && npm run build && npx ts-node src/scripts/testSalonSyncAndSettings.ts && npx ts-node src/scripts/testPhaseA4PipoBarsBackend.ts` all passed (`0` edits in `web/`).
+* **Why Added / Business Necessity**: Eliminates Pass 3 Wave 2 payroll/dashboard commission mismatches, UTC midnight skews, walk-in form friction, unapproved birthday dispatch failures, link-preview click inflation, and Dental default leakage.
+* **Decision Rationale & Architecture**: Kept changes strictly inside `kernel-os/` and shared `salonStaffPayrollEngine.ts` + `salonHelpers.ts` calculation primitives so Wave 3 governance & frontend views consume single-source-of-truth APIs.
+
+## Release: v3.9.2-dev (16 December 2026)
+
+### Salon OS Wave 2 C2 — Walk-in Client Fields, Vertical/Invite Persistence, Truthful 2FA Status & Legacy Overlay Polish (`web/`)
+* **Author / Contributor**: Ronak Rathod
+* **Date**: 16 December 2026
+* **Feature / Modification**:
+  1. **Walk-in Client Creation & CRM Profile Fields (`SalonClientsView.tsx`, `types/salon.ts`, BUG-78 FE):**
+     * Removed `required` and mandatory validation on `Date of Birth` so walk-in clients can be created without DOB, and guarded `calculateAgeFromDob(dob?: string | null)`.
+     * Added optional `anniversaryDate` (`SalonDatePicker`) and `referralSource` (`SalonSelect`) to `SalonClient`, the client form, payload, and Client 360 Overview card.
+  2. **Vertical Initialization & Persistent Salon Staff Invites (`BranchContext.tsx`, BUG-86):**
+     * Removed hardcoded `'dental'` / `'branch_calicut'` initial defaults; resolved SSR-safe defaults with post-mount URL `?vertical=`, `resolveVerticalFromHostname` (`verticalHostConfig`), and `localStorage['tharo_active_vertical']` hydration.
+     * Wired `inviteStaff` on `'salon'` workspaces to persist invited staff via `POST /api/salon/staff` and refresh staff alongside `/api/team/invites`.
+  3. **Truthful 2FA Status in Security Settings (`UserProfileModal.tsx`, BUG-87 FE):**
+     * Changed initial `twoFactorEnabled` state default from `true` to `false` and updated the Security 2FA badge to reflect `data.settings.twoFactorEnabled` (`'Enrolled (Server Policy)'` vs `'Not Enrolled'`).
+  4. **Legacy Overlays Responsive/iOS Zoom, Tahoe Controls & Safe Links (`CalendarView.tsx`, `SimulatorView.tsx`, `SystemLogsModal.tsx`, BUG-94):**
+     * Replaced hardcoded `"Dr. Arjun Sharma"` / `"Clinical Suite 1"` resources and `"Patient"` / `"Doctor Safe"` copy in `CalendarView.tsx` with active branch `staff`, `unitsCount`, and `terminology` from `BranchContext`.
+     * Upgraded `text-xs` `<input>` / `<textarea>` fields across all 3 views to `text-base sm:text-sm` (`>=16px` mobile), replaced raw `rounded-full` action buttons with `rounded-xl`, and replaced native `<input type="date">` in `CalendarView.tsx` with `SalonDatePicker`.
+     * Applied `sanitizeHref()` to `selectedLog.clientResolution.actionCta.url` in `SystemLogsModal.tsx` and adapted `"Resolution Checklist for Practice Staff"` to vertical-aware copy (`lockedVertical`).
+  5. **Verification:** `npx next typegen && npx tsc --noEmit`, `eslint` on `SystemLogsModal.tsx` & `UserProfileModal.tsx`, and `npm run build` (`Next.js 16.4.6 Turbopack`) all passed with 0 errors.
+* **Why Added / Business Necessity**: Removes walk-in CRM friction, eliminates Dental-default/local-only invite bugs in Salon workspaces, aligns Security 2FA state with server reality, and brings legacy overlays up to iOS/mobile and URL safety standards.
+* **Decision Rationale & Architecture**: Kept `kernel-os/` untouched, preserved SSR hydration determinism in `BranchContext`, and reused `SalonDatePicker`, `SalonSelect`, and `sanitizeHref()`.
+
+## Release: v3.10.0-dev (15 December 2026)
+
+### Pass 3 Wave 1 (C1-A) — Salon OS P0 Backend Security, Split/Refund Settlement & Payroll Precision (`kernel-os/`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 15 December 2026
+* **Feature / Modification**:
+  1. **Split Tender Validation & Refund Unlock/Sync (`salonRouter.ts`, `salonInvoiceSettlement.ts`, `salonHelpers.ts`):**
+     * Validated non-negative 4-way `splitDetails` (`cash`, `upi`, `card`, `wallet` within ₹1 of `totalAmount` and wallet balance sufficiency) on `PATCH /api/salon/invoices/:id/status` before `settleSalonInvoiceSideEffects`.
+     * Reset linked `SalonAppointment` (`crmRecordedByInvoice: false, completionProcessed: false`), synced `revClient` back to `Customer`, and switched payroll reconciliation month/date keys across settlement, refund, and `GET /payroll` to IST (`getIstDateKey`, `getIstMonthKey`, `makeIstDate`).
+  2. **Package Redemption Commissions & Uncapped Payslip Items (`salonStaffPayrollEngine.ts`, `SalonPayroll.ts`, `SalonInventorySettings.ts`):**
+     * Replaced blanket `'Package Redemption:'` skip with configurable `packageRedemptionCommissionRule` (`'prorated' | 'full_menu' | 'zero'`, defaulting to `'prorated'` via linked package `price / sessionsCount` with menu-price fallback) and removed the `.slice(0, 40)` cap on `attributedItems` while storing `attributedItemsTotalCount`.
+  3. **Snippets, Templates, Model Plugins & Branch Isolation (`server.ts`, `WorkspaceRole.ts`, `CallRecord.ts`, `cogsRollupService.ts`, `agentRouter.ts`, `authRouter.ts`, `SalonStaff.ts`, `salonRouter.ts`):**
+     * Blocked non-admin overwrites of global/peer snippets on `POST /snippets` (`SNIPPET_OVERWRITE_FORBIDDEN`) without clobbering `createdBy`, and validated `mediaUrl` on `POST`/`PUT` snippets via `assertSafeOutboundUrlSyntax`.
+     * Blocked foreign `wabaId` injection on `POST /templates` (`403 WABA_ACCESS_DENIED`), surfaced Meta template delete failures explicitly (`502 META_TEMPLATE_DELETE_FAILED`), defaulted `POST /templates/sync` vertical cleanly to tenant/salon across all active channel WABAs, and preserved `'all'` branch scope in `GET /tenants/:slug/settings`.
+     * Registered `tenantQueryPlugin` on `WorkspaceRole` and `CallRecord` (with `{ controlPlaneBypass: true }` on `cogsRollupService.ts` global rollup), gated `'tharo-demo'` query expansion strictly behind `isDemoTenantId(...)` in `agentRouter.ts`/`authRouter.ts`, and closed branch-isolation gaps across `PATCH /staff/status`, `POST /invoices`, `POST /packages/sell`, `/public/info`, `/public/book`, and `Membership.subEntityId` fallback.
+  4. **Verification:** Extended `testSalonSecurityHardening.ts` and `testSalonFinancialMath.ts`; verified `cd kernel-os && npx tsc --noEmit && npm run build && npx ts-node src/scripts/testSalonSecurityHardening.ts && npx ts-node src/scripts/testSalonFinancialMath.ts && npx ts-node src/scripts/testP5BVendorAndCogsRollup.ts` all passed (`0` edits in `web/`).
+* **Why Added / Business Necessity**: Eliminates all Pass 3 Wave 1 P0 blockers around split payment tampering, locked refunded appointments, unpaid package-redemption commissions, truncated payslip breakdowns, snippet/WABA privilege escalation, and cross-branch leaks.
+* **Decision Rationale & Architecture**: Kept changes strictly inside `kernel-os/` (preserving `web/` ownership boundaries and `tharo-demo` compatibility) and centralized IST/branch-resolution helpers for reuse across Wave 2 and Wave 3.
+
+## Release: v3.9.1-dev (15 December 2026)
+
+### Salon OS Wave 1 C1 — Invoices 4-Way Split & Dynamic GST, Payslip Attribution Pagination, AI Settings RBAC & Persona Fallbacks (`web/`)
+* **Author / Contributor**: Ronak Rathod
+* **Date**: 15 December 2026
+* **Feature / Modification**:
+  1. **Invoices Mark-Paid & New POS Bill 4-Way Split + Dynamic GST (`SalonInvoicesView.tsx`, BUG-76 & BUG-79 FE):**
+     * Expanded `markPaidMethod` to support `'split'` with 4-way split inputs (`cash`, `upi`, `card`, `wallet`), client wallet balance validation, and `Math.abs(sum - totalAmount) <= 1` tolerance checks forwarded as `splitDetails` to `PATCH /api/salon/invoices/:id/status`.
+     * Upgraded the `New POS Bill` drawer from 2-way (`billSplitCash` + `billSplitOnline`) to full 4-way split (`cash`, `upi`, `card`, `wallet`) and added `₹` / `%` manual discount controls matching `SalonPOSView.tsx`.
+     * Replaced hardcoded `CGST (9%)` / `SGST (9%)` labels with dynamic `billTax`-derived labels (`Tax-wise Split` for mixed item GST slabs, `IGST (${billTaxRate}%)` for interstate GSTINs, or `CGST (${billTaxRate/2}%)` / `SGST (${billTaxRate/2}%)`).
+  2. **Uncapped Payslip Attribution Pagination (`SalonPayrollView.tsx`, `types/salon.ts`, BUG-81 FE):**
+     * Added optional `attributedItemsTotalCount` on `SalonPayrollRecord` and paginated `attributedLines` in the Payslip inspector at `25` rows/page with Previous / Next controls and `Page X of Y` indicators.
+  3. **Session-Verified AI Settings RBAC (`AiAgentsSettingsSection.tsx`, BUG-89 FE):**
+     * Removed `localStorage['tharo_user_role']` trust and wired `getVerifiedUserRole()` / `fetchVerifiedUserRole()` (listening to `tharo:role_verified` and `tharo:auth_changed`), defaulting unverified states to least-privilege `VIEWER`.
+  4. **Non-Dental Placeholder & Persona Fallbacks (`UserProfileModal.tsx`, `UtilitySidePanels.tsx`, BUG-90 FE):**
+     * Replaced `"Dr. Sharma"` in Custom Habits placeholder (`UserProfileModal.tsx:5470`) with vertical-aware `terminology.staffLabel` copy and wired `authUserProfile` cleanly into `UserProfileModal` and `UtilitySidePanels` profile headers.
+  5. **Verification:** `npx next typegen && npx tsc --noEmit`, targeted `eslint` on modified files, and `npm run build` (`Next.js 16.4.6 Turbopack`) all passed with 0 errors.
+* **Why Added / Business Necessity**: Closes Wave 1 frontend security, billing split parity, payroll truncation, and Dental-persona leakage defects identified in the Pass 3 audit without altering Tahoe Liquid Glass layouts.
+* **Decision Rationale & Architecture**: Reused `SalonPOSView` split/discount patterns and `RoleGuard`'s server-verified session role store while keeping `kernel-os/` untouched.
+
 ## Release: v3.9.0-dev (14 December 2026)
 
 ### Salon OS Phase A5 — Meta Pagination Backoff, Workflow Loop/Slot Guards, Snippet Ownership & Prod Checklist (`kernel-os/`)

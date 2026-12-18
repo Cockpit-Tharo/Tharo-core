@@ -92,7 +92,7 @@ export function translateErrorToResolution(
       clientResolution: {
         friendlyTitle: 'WhatsApp Billing Card Declined',
         plainExplanation: 'Meta was unable to process the per-conversation fee on your credit card. Messaging is safely paused to prevent account penalties. Incoming chats are still saved safely in your inbox.',
-        operationalImpact: 'Outbound appointment reminders and marketing broadcasts are paused. Inbound patient chats remain active.',
+        operationalImpact: 'Outbound appointment reminders and marketing broadcasts are paused. Inbound customer chats remain active.',
         incidentReferenceCode: incidentRef,
         actionSteps: [
           'Open Meta Business Suite Billing & Payments settings.',
@@ -115,13 +115,13 @@ export function translateErrorToResolution(
       technical,
       clientResolution: {
         friendlyTitle: '24-Hour Reply Window Closed',
-        plainExplanation: 'WhatsApp requires pre-approved templates when responding to a patient after 24 hours since their last message. Regular free-form text messages cannot be sent right now.',
-        operationalImpact: 'Free-form chat is temporarily restricted for this single conversation until the patient responds.',
+        plainExplanation: 'WhatsApp requires pre-approved templates when responding to a customer after 24 hours since their last message. Regular free-form text messages cannot be sent right now.',
+        operationalImpact: 'Free-form chat is temporarily restricted for this single conversation until the customer responds.',
         incidentReferenceCode: incidentRef,
         actionSteps: [
           'Choose an approved WhatsApp Utility or Follow-Up Template.',
           'Review the template placeholders and click Send.',
-          'Free-form typing will unlock automatically once the patient sends a reply.'
+          'Free-form typing will unlock automatically once the customer sends a reply.'
         ],
         actionCta: {
           label: 'Choose Approved Template',

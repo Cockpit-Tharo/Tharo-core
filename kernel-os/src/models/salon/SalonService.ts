@@ -20,7 +20,11 @@ export interface ISalonService extends Document {
   costPrice?: number;
   productLoadCost?: number;
   commissionRate: number; // e.g. 15 for 15%
+  gstRate?: number;
+  taxInclusive?: boolean;
+  hsnSac?: string;
   consumables?: ISalonServiceConsumable[];
+  onlineBookable?: boolean;
   isActive: boolean;
   bufferTimeMinutes?: number;
   createdAt: Date;
@@ -39,6 +43,9 @@ const SalonServiceSchema = new Schema<ISalonService>(
     costPrice: { type: Number, default: 0 },
     productLoadCost: { type: Number, default: 0, min: 0 },
     commissionRate: { type: Number, default: 0, min: 0, max: 100 },
+    gstRate: { type: Number, default: 18, min: 0, max: 100 },
+    taxInclusive: { type: Boolean, default: false },
+    hsnSac: { type: String, trim: true, default: '' },
     consumables: {
       type: [
         {
@@ -51,6 +58,7 @@ const SalonServiceSchema = new Schema<ISalonService>(
       ],
       default: [],
     },
+    onlineBookable: { type: Boolean, default: true },
     isActive: { type: Boolean, default: true, index: true },
     bufferTimeMinutes: { type: Number, default: 5 }
   },

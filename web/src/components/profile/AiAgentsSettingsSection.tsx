@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Tenant } from '@/types';
-import { apiClient, getStoredTenantId } from '@/lib/api';
+import { apiClient, fetchVerifiedUserRole, getStoredTenantId, getVerifiedUserRole } from '@/lib/api';
 import { useBranch } from '@/context/BranchContext';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
@@ -281,26 +281,32 @@ export const AiAgentsSettingsSection: React.FC<AiAgentsSettingsSectionProps> = (
     return params.toString();
   }, [effectiveTenantId, tenantSlug]);
 
-  const [storedRole, setStoredRole] = useState<string>('');
+  const [verifiedRole, setVerifiedRole] = useState<string>(() => getVerifiedUserRole());
   useEffect(() => {
     let active = true;
-    queueMicrotask(() => {
-      if (active && typeof window !== 'undefined') {
-        setStoredRole(window.localStorage.getItem('tharo_user_role') || '');
-      }
+    const syncRole = () => {
+      if (active) setVerifiedRole(getVerifiedUserRole());
+    };
+    syncRole();
+    void fetchVerifiedUserRole().then((resolved) => {
+      if (active) setVerifiedRole(resolved);
     });
+    window.addEventListener('tharo:role_verified', syncRole);
+    window.addEventListener('tharo:auth_changed', syncRole);
     return () => {
       active = false;
+      window.removeEventListener('tharo:role_verified', syncRole);
+      window.removeEventListener('tharo:auth_changed', syncRole);
     };
   }, []);
 
   const canConfigureKeys = useMemo(() => {
-    const resolved = String(userRole || storedRole || '').trim();
+    const resolved = String(userRole || verifiedRole || 'VIEWER').trim();
     if (isSuperAdmin) return true;
     if (!resolved) return false;
     if (/^(agent|viewer|staff|receptionist)$/i.test(resolved)) return false;
-    return /^(super_admin|tenant_admin|admin|owner)$/i.test(resolved) || /admin|super|owner/i.test(resolved);
-  }, [userRole, storedRole, isSuperAdmin]);
+    return /^(super_admin|tenant_admin|admin|owner)$/i.test(resolved);
+  }, [userRole, verifiedRole, isSuperAdmin]);
 
   const canViewUsage = canConfigureKeys;
 
@@ -834,11 +840,11 @@ export const AiAgentsSettingsSection: React.FC<AiAgentsSettingsSectionProps> = (
     : 'Pipo Default AI (Built-in Credits)';
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 min-w-0 w-full">
       {/* Studio Top Bar: Active Engine Summary + 3-Tab Segmented Switch */}
       <div
         data-settings-anchor="byok-playground-usage"
-        className="p-4 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
+        className="p-4 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 min-w-0"
       >
         <div className="min-w-0">
           <div className="flex items-center gap-2 flex-wrap">
@@ -898,12 +904,12 @@ export const AiAgentsSettingsSection: React.FC<AiAgentsSettingsSectionProps> = (
           {/* Mode Selector Card */}
           <div
             data-settings-anchor="byok-provider-config"
-            className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-4"
+            className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-4 min-w-0"
           >
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-              <div>
+            <div className="flex flex-col gap-3 min-w-0">
+              <div className="min-w-0">
                 <h5 className="font-semibold text-sm text-slate-900 dark:text-white flex items-center gap-1.5">
-                  <Cpu className="w-4 h-4 text-[#0f766e] dark:text-teal-400" />
+                  <Cpu className="w-4 h-4 text-[#0f766e] dark:text-teal-400 shrink-0" />
                   <span>AI Execution Mode</span>
                 </h5>
                 <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
@@ -911,22 +917,24 @@ export const AiAgentsSettingsSection: React.FC<AiAgentsSettingsSectionProps> = (
                 </p>
               </div>
 
-              <SalonSegmentedControl
-                layoutId="ai-keys-mode-switch"
-                ariaLabel="AI Execution Mode"
-                compact={false}
-                equalWidth={false}
-                value={keyMode}
-                onChange={(val) => {
-                  setKeyMode(val);
-                  setTestResult(null);
-                  setConfigNotice(null);
-                }}
-                options={[
-                  { value: 'default_pipo', label: 'Pipo Default AI (Credits)' },
-                  { value: 'byok', label: 'Own AI Key (BYOK · 0 Credits)' },
-                ]}
-              />
+              <div className="max-w-full overflow-x-auto scrollbar-none">
+                <SalonSegmentedControl
+                  layoutId="ai-keys-mode-switch"
+                  ariaLabel="AI Execution Mode"
+                  compact={false}
+                  equalWidth={false}
+                  value={keyMode}
+                  onChange={(val) => {
+                    setKeyMode(val);
+                    setTestResult(null);
+                    setConfigNotice(null);
+                  }}
+                  options={[
+                    { value: 'default_pipo', label: 'Pipo Default AI (Credits)' },
+                    { value: 'byok', label: 'Own AI Key (BYOK · 0 Credits)' },
+                  ]}
+                />
+              </div>
             </div>
 
             {/* Info Banner */}

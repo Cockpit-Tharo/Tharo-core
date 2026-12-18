@@ -36,6 +36,7 @@ import {
   SALON_STANDARD_GRID_BREAKPOINTS,
   SALON_STANDARD_GRID_COLS_CLASS,
   SalonAdaptiveFilterDrawer,
+  SalonEmptyState,
   SalonFilterDisclosureSection,
   SalonFilterSortSection,
   SalonFiltersToggleButton,
@@ -79,7 +80,9 @@ import {
   Wallet,
   IndianRupee,
   Landmark,
+  Upload,
 } from 'lucide-react';
+import { TahoeSwitch } from '@/components/shared/TahoeSwitch';
 import { Tenant } from '@/types';
 import { SalonExpense, SalonExpenseCategory, SalonExpenseStats } from '@/types/salon';
 import { apiClient } from '@/lib/api';
@@ -257,6 +260,8 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
     }
   };
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
+  const [isUploadingReceipt, setIsUploadingReceipt] = useState<boolean>(false);
+  const receiptFileInputRef = useRef<HTMLInputElement>(null);
   const [formError, setFormError] = useState<string>('');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
@@ -269,6 +274,8 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
     paidTo: string;
     invoiceRefNumber: string;
     receiptUrl: string;
+    isRecurring: boolean;
+    recurrenceRule: string;
     expenseDate: string;
     status: 'paid' | 'pending' | 'cancelled';
     notes: string;
@@ -280,6 +287,8 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
     paidTo: '',
     invoiceRefNumber: '',
     receiptUrl: '',
+    isRecurring: false,
+    recurrenceRule: 'monthly',
     expenseDate: getTodayLocalIso(),
     status: 'paid',
     notes: ''
@@ -485,6 +494,8 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
       paidTo: '',
       invoiceRefNumber: '',
       receiptUrl: '',
+      isRecurring: false,
+      recurrenceRule: 'monthly',
       expenseDate: getTodayLocalIso(),
       status: 'paid',
       notes: ''
@@ -504,11 +515,41 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
       paidTo: expense.paidTo || '',
       invoiceRefNumber: expense.invoiceRefNumber || '',
       receiptUrl: expense.receiptUrl || '',
+      isRecurring: Boolean(expense.isRecurring),
+      recurrenceRule: expense.recurrenceRule || 'monthly',
       expenseDate: parseSafeLocalIsoDate(expense.expenseDate),
       status: expense.status,
       notes: expense.notes || ''
     });
     setIsModalOpen(true);
+  };
+
+  const handleUploadReceiptFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setFormError('');
+    setIsUploadingReceipt(true);
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      const res = await apiClient<{ success?: boolean; receiptUrl?: string; error?: string }>(
+        '/api/salon/expenses/receipt-upload',
+        {
+          method: 'POST',
+          body: fd,
+        }
+      );
+      if (!res?.receiptUrl) {
+        throw new Error(res?.error || 'Upload did not return a receipt URL.');
+      }
+      setFormData((prev) => ({ ...prev, receiptUrl: res.receiptUrl || '' }));
+      showToast('Receipt uploaded cleanly.');
+    } catch (err: unknown) {
+      setFormError(err instanceof Error ? err.message : 'Failed to upload receipt file.');
+    } finally {
+      setIsUploadingReceipt(false);
+    }
   };
 
   // Form Submit
@@ -534,6 +575,8 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
         paidTo: formData.paidTo.trim(),
         invoiceRefNumber: formData.invoiceRefNumber.trim(),
         receiptUrl: formData.receiptUrl.trim() || undefined,
+        isRecurring: formData.isRecurring,
+        recurrenceRule: formData.isRecurring ? (formData.recurrenceRule || 'monthly') : '',
         expenseDate: formData.expenseDate || getTodayLocalIso(),
         status: formData.status,
         notes: formData.notes.trim(),
@@ -1116,7 +1159,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                   ]),
                 }}
               />
-              {!(isModalOpen && !editingExpense) && (
+              {!(isModalOpen && !editingExpense) && expenses.length > 0 && (
                 <SalonToolbarPrimaryButton
                   icon={<Plus className="w-3.5 h-3.5" />}
                   label="Log Expense"
@@ -1147,13 +1190,20 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
             <span className="text-xs salon-active-shimmer">Loading operational expenses ledger...</span>
           </div>
         ) : filteredExpenses.length === 0 ? (
-          <div className="p-12 text-center text-slate-400 flex flex-col items-center justify-center gap-2">
-            <Receipt className="w-8 h-8 text-slate-300 dark:text-slate-600" />
-            <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">No matching salon expenses found</p>
-            <p className="text-[11px] text-slate-400 max-w-xs">
-              Try adjusting your search criteria or log a new operational cost using the button above.
-            </p>
-          </div>
+          <SalonEmptyState
+            variant="inline"
+            icon={<Receipt className="w-5 h-5" />}
+            title={expenses.length === 0 ? 'No expenses recorded yet' : 'No matching expenses found'}
+            hint={
+              expenses.length === 0
+                ? 'Log rent, utilities, supplies, and petty cash payouts to keep branch profit and cash register balances accurate'
+                : 'Adjust your search query, category, or date window to view matching expenses'
+            }
+            actionLabel={expenses.length === 0 ? 'Record First Expense' : undefined}
+            onAction={expenses.length === 0 ? () => handleOpenAddModal() : undefined}
+            secondaryLabel={expenses.length > 0 ? 'Clear Filters' : undefined}
+            onSecondaryAction={expenses.length > 0 ? handleResetExpenseFilters : undefined}
+          />
         ) : viewMode === 'atlas' ? (
           <div className="pb-2">
             <SalonSemanticAtlas
@@ -1790,6 +1840,12 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                     })()}
                   />
                   <SalonInspectorKvRow label="Logged On" value={loggedAtStr} tabular />
+                  {exp.isRecurring && (
+                    <SalonInspectorKvRow
+                      label="Recurrence"
+                      value={`Recurring (${exp.recurrenceRule || 'monthly'})`}
+                    />
+                  )}
                   <SalonInspectorKvRow label="Audit Notes" value={exp.notes?.trim() || null} />
                 </SalonInspectorOverviewCard>
               </div>
@@ -1997,19 +2053,78 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                   ),
                 },
                 {
+                  id: 'expense-recurring',
+                  content: (
+                    <div className="p-2.5 rounded-xl bg-white/75 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/10 flex flex-wrap items-center justify-between gap-2.5">
+                      <div className="min-w-0">
+                        <div className="text-[11.5px] font-semibold text-slate-800 dark:text-zinc-100">
+                          Recurring Monthly Expense
+                        </div>
+                        <div className="text-[10.5px] text-slate-500 dark:text-zinc-400">
+                          Flag rent, retainers, or utilities as repeating overhead
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        {formData.isRecurring && (
+                          <SalonSelect
+                            aria-label="Recurrence Frequency"
+                            value={formData.recurrenceRule}
+                            onChange={e => setFormData({ ...formData, recurrenceRule: e.target.value })}
+                            className="min-h-[34px] px-2.5 py-1 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 dark:bg-white/[0.06] text-xs font-semibold text-slate-900 dark:text-white cursor-pointer"
+                          >
+                            <option value="monthly">Monthly</option>
+                            <option value="quarterly">Quarterly</option>
+                            <option value="yearly">Yearly</option>
+                          </SalonSelect>
+                        )}
+                        <TahoeSwitch
+                          checked={formData.isRecurring}
+                          onChange={(next) =>
+                            setFormData({
+                              ...formData,
+                              isRecurring: next,
+                              recurrenceRule: next ? (formData.recurrenceRule || 'monthly') : '',
+                            })
+                          }
+                          label="Toggle recurring monthly expense"
+                          size="mini"
+                        />
+                      </div>
+                    </div>
+                  ),
+                },
+                {
                   id: 'expense-receipt-url',
                   content: (
                     <div>
                       <label className="block text-[11.5px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                        Receipt / Bill Link (Optional)
+                        Receipt / Bill Link or File Upload (Optional)
                       </label>
-                      <input
-                        type="url"
-                        value={formData.receiptUrl}
-                        onChange={e => setFormData({ ...formData, receiptUrl: e.target.value })}
-                        placeholder="https://..."
-                        className="w-full min-h-[44px] md:min-h-[34px] min-w-0 px-3 py-1.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] text-base md:text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
-                      />
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="url"
+                          value={formData.receiptUrl}
+                          onChange={e => setFormData({ ...formData, receiptUrl: e.target.value })}
+                          placeholder="https://... or upload PDF/image"
+                          className="flex-1 min-h-[44px] md:min-h-[34px] min-w-0 px-3 py-1.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] text-base md:text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
+                        />
+                        <input
+                          ref={receiptFileInputRef}
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp,application/pdf"
+                          onChange={handleUploadReceiptFile}
+                          className="hidden"
+                        />
+                        <button
+                          type="button"
+                          disabled={isUploadingReceipt}
+                          onClick={() => receiptFileInputRef.current?.click()}
+                          className="tahoe-touch-target min-h-[44px] md:min-h-[34px] px-3 rounded-xl bg-slate-900/8 hover:bg-slate-900/14 dark:bg-white/10 dark:hover:bg-white/16 text-slate-800 dark:text-zinc-100 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0 disabled:opacity-50"
+                        >
+                          <Upload className="w-3.5 h-3.5 shrink-0" />
+                          <span>{isUploadingReceipt ? 'Uploading' : 'Upload File'}</span>
+                        </button>
+                      </div>
                     </div>
                   ),
                 },

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
-import { useSearchParams } from 'next/navigation';
+import { useParams, useSearchParams } from 'next/navigation';
 import {
   ArrowLeft,
   ArrowRight,
@@ -70,10 +70,17 @@ interface SubmissionPayload {
 
 export const SalonPublicFormPage: React.FC = () => {
   useMobileKeyboardViewport();
+  const params = useParams<{ slug?: string; tenant?: string }>();
   const searchParams = useSearchParams();
   const idParam = searchParams.get('id') || '';
   const templateParam = searchParams.get('template') || '';
-  const tenantSlug = searchParams.get('tenant') || '';
+  const tenantSlug =
+    searchParams.get('tenant') ||
+    searchParams.get('tenantSlug') ||
+    (typeof params?.slug === 'string' ? params.slug : '') ||
+    (typeof params?.tenant === 'string' ? params.tenant : '') ||
+    '';
+  const [resolvedTenantSlug, setResolvedTenantSlug] = useState<string>('');
   const tokenParam = searchParams.get('token') || '';
   const targetId = idParam || templateParam;
 
@@ -141,6 +148,9 @@ export const SalonPublicFormPage: React.FC = () => {
         }
 
         setSalonName(data.salonName || 'Tharo Salon & Spa');
+        if (typeof data.tenantSlug === 'string' && data.tenantSlug.trim()) {
+          setResolvedTenantSlug(data.tenantSlug.trim());
+        }
         setMode(data.mode || 'template');
         setTemplate(data.template || null);
 
@@ -247,8 +257,9 @@ export const SalonPublicFormPage: React.FC = () => {
     setErrorMsg(null);
 
     try {
+      const effectiveTenantSlug = tenantSlug || resolvedTenantSlug;
       const qsParams = new URLSearchParams();
-      if (tenantSlug) qsParams.set('tenant', tenantSlug);
+      if (effectiveTenantSlug) qsParams.set('tenant', effectiveTenantSlug);
       if (tokenParam) qsParams.set('token', tokenParam);
       const qsStr = qsParams.toString();
       const res = await fetch(`/api/salon/public/forms/${encodeURIComponent(targetId)}/submit${qsStr ? `?${qsStr}` : ''}`, {
@@ -256,7 +267,7 @@ export const SalonPublicFormPage: React.FC = () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           ...(tokenParam ? { token: tokenParam } : {}),
-          ...(tenantSlug ? { tenant: tenantSlug, tenantSlug } : {}),
+          ...(effectiveTenantSlug ? { tenant: effectiveTenantSlug, tenantSlug: effectiveTenantSlug } : {}),
           clientName: clientName.trim(),
           clientPhone: clientPhone.trim(),
           clientEmail: clientEmail.trim() || undefined,

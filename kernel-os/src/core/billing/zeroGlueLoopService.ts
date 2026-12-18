@@ -16,7 +16,7 @@ export interface ZeroGluePaymentConfirmedInput {
   customerId?: string;
   amountInr: number;
   paymentRef: string;
-  provider: 'cashfree' | 'razorpay' | 'stripe' | 'upi';
+  provider: 'cashfree' | 'razorpay' | 'phonepe' | 'payu' | 'stripe' | 'upi';
   bookingId?: string;
   invoiceId?: string;
   invoiceNumber?: string;

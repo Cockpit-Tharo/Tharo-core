@@ -4,7 +4,8 @@ import SalonClient from '../../models/salon/SalonClient';
 import SalonAppointment from '../../models/salon/SalonAppointment';
 import SalonProduct from '../../models/salon/SalonProduct';
 import SalonPackageTemplate from '../../models/salon/SalonPackage';
-import { getTenantQueryValue, normalizeIndianPhone } from './salonHelpers';
+import SalonGiftCard from '../../models/salon/SalonGiftCard';
+import { getIstMonthKey, getTenantQueryValue, normalizeIndianPhone } from './salonHelpers';
 import {
   deductAppointmentBackbarConsumables,
   deductServiceRecipeConsumables,
@@ -15,6 +16,7 @@ import { reconcileSalonPayrollForMonth } from './salonStaffPayrollEngine';
 import { invalidateSalonReportCache } from './salonReportService';
 import { syncSalonClientToCustomer, findCustomerByPhoneOrIdForSalon } from './salonCustomerSyncService';
 import { triggerWorkflowsForEvent } from '../automation/workflowEngine';
+import { getEffectiveSalonPolicy } from './salonPolicy';
 import { resolveMongoTenantId } from './salonHelpers';
 
 const escapeRegex = (val: string) => val.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -42,6 +44,45 @@ export async function settleSalonInvoiceSideEffects(params: {
   const normalizedPhone = normalizeIndianPhone(String(invoice.clientPhone || '')) || String(invoice.clientPhone || '').trim();
   const enrolledPackages: any[] = [];
   let dirtyInvoice = false;
+
+  // 0. Idempotently settle Gift Card balance if attached and not yet redeemed for this invoice
+  const gcAmt = Math.max(0, round2(Number(invoice.giftCardAmount || 0)));
+  if (invoice.giftCardCode && gcAmt > 0) {
+    const gcNow = new Date();
+    const gcCodeUpper = String(invoice.giftCardCode).trim().toUpperCase();
+    const gcClaimed = await SalonGiftCard.findOneAndUpdate(
+      {
+        tenantId: tenantScope,
+        code: gcCodeUpper,
+        status: 'active',
+        remainingBalance: { $gte: gcAmt },
+        'redemptions.invoiceId': { $ne: invoiceId },
+        $or: [{ expiresAt: { $exists: false } }, { expiresAt: null }, { expiresAt: { $gt: gcNow } }],
+      },
+      {
+        $inc: { remainingBalance: -gcAmt },
+        $push: {
+          redemptions: {
+            invoiceId,
+            amount: gcAmt,
+            redeemedAt: gcNow,
+            clientId: invoice.clientId ? String(invoice.clientId) : undefined,
+            clientPhone: normalizedPhone,
+          },
+        },
+      },
+      { new: true }
+    );
+    if (gcClaimed) {
+      const nextRem = round2(Math.max(0, Number(gcClaimed.remainingBalance || 0)));
+      gcClaimed.remainingBalance = nextRem;
+      if (nextRem <= 0) {
+        gcClaimed.remainingBalance = 0;
+        gcClaimed.status = 'redeemed';
+      }
+      await gcClaimed.save().catch(() => {});
+    }
+  }
 
   // 1. Atomically claim inventory deduction & deplete FEFO/FIFO/WAC batches
   const settings = await getResolvedInventorySettings(tenantId, effectiveBranch);
@@ -164,8 +205,10 @@ export async function settleSalonInvoiceSideEffects(params: {
   if (crmClaimed) {
     invoice.crmSettled = true;
     try {
+      const effectivePolicy = await getEffectiveSalonPolicy(tenantId, effectiveBranch);
+      const pointsPer100 = Math.max(0, Number(effectivePolicy.pointsEarnPer100Inr ?? 1));
       const totalInvoiceAmt = Number(invoice.totalAmount || 0);
-      const earnedPoints = Math.floor(totalInvoiceAmt / 100);
+      const earnedPoints = Math.floor((totalInvoiceAmt / 100) * pointsPer100);
       const hasPackages = lineItems.some((li: any) => li.itemType === 'package');
 
       const clientQuery =
@@ -202,7 +245,7 @@ export async function settleSalonInvoiceSideEffects(params: {
         const apptAlreadyCounted = Boolean(linkedApptBefore?.crmRecordedByAppointment);
         if (apptAlreadyCounted) {
           const prevApptPrice = Number(linkedApptBefore?.price || 0);
-          const prevApptPts = Math.floor(prevApptPrice / 100);
+          const prevApptPts = Math.floor((prevApptPrice / 100) * pointsPer100);
           const spentDelta = round2(totalInvoiceAmt - prevApptPrice);
           const ptsDelta = earnedPoints - prevApptPts;
           client.totalSpent = Math.max(0, round2((client.totalSpent || 0) + spentDelta));
@@ -215,6 +258,22 @@ export async function settleSalonInvoiceSideEffects(params: {
         client.lastVisit = new Date();
         if (walletDeduction > 0) {
           client.walletBalance = Math.max(0, round2((client.walletBalance || 0) - walletDeduction));
+        }
+
+        // Auto-upgrade membership tier strictly upward using policy thresholds
+        const tierOrder: Record<string, number> = { None: 0, Silver: 1, Gold: 2, Platinum: 3 };
+        const t = effectivePolicy.tierThresholds || { silver: 5000, gold: 15000, platinum: 35000 };
+        const curSpent = Number(client.totalSpent || 0);
+        const earnedTier =
+          curSpent >= Number(t.platinum)
+            ? 'Platinum'
+            : curSpent >= Number(t.gold)
+            ? 'Gold'
+            : curSpent >= Number(t.silver)
+            ? 'Silver'
+            : 'None';
+        if ((tierOrder[earnedTier] || 0) > (tierOrder[String(client.membershipTier || 'None')] || 0)) {
+          client.membershipTier = earnedTier as any;
         }
 
         const apptSvcLower = String(linkedApptBefore?.serviceName || '').trim().toLowerCase();
@@ -347,7 +406,7 @@ export async function settleSalonInvoiceSideEffects(params: {
   // 4. Reconcile payroll for settlement month & invalidate reports cache
   try {
     const settleDate = invoice.paidAt || invoice.createdAt || new Date();
-    const targetMonth = new Date(settleDate).toISOString().slice(0, 7);
+    const targetMonth = getIstMonthKey(settleDate);
     await reconcileSalonPayrollForMonth({ tenantId, branchId: effectiveBranch, month: targetMonth });
   } catch (payErr) {
     console.warn('[SalonSettlement] Auto payroll reconciliation warning:', payErr);

@@ -708,6 +708,8 @@ export default function SalonPublicBookingPage({ salonSlug = 'tharo-salon' }: Sa
                 Select Service *
               </label>
               <SalonSelect
+                searchable
+                searchPlaceholder="Select service — type name"
                 value={selectedServiceId}
                 onChange={e => setSelectedServiceId(e.target.value)}
                 required
@@ -730,6 +732,8 @@ export default function SalonPublicBookingPage({ salonSlug = 'tharo-salon' }: Sa
                   Select Stylist *
                 </label>
                 <SalonSelect
+                  searchable
+                  searchPlaceholder="Select stylist — type name"
                   value={selectedStylist}
                   onChange={e => setSelectedStylist(e.target.value)}
                   required

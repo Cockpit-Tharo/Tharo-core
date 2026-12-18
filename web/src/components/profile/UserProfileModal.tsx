@@ -21,6 +21,16 @@ import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
 import { TahoeSwitch } from '@/components/shared/TahoeSwitch';
 import { useMobileSheetLock } from '@/hooks/useMobileSheetLock';
 import SupportAccessAuditPanel from './SupportAccessAuditPanel';
+import { SalonPolicy, DEFAULT_SALON_POLICY } from '@/types/salon';
+import { SalonPosAntiTheftPanel } from './salon/SalonPosAntiTheftPanel';
+import { DEFAULT_UNIMPLEMENTED_SALON_POLICY_KEYS } from './salon/salonSettingsShared';
+import { SalonCommissionPayrollPanel } from './salon/SalonCommissionPayrollPanel';
+import { SalonBookingSafetyPanel } from './salon/SalonBookingSafetyPanel';
+import { SalonLoyaltyAntiLeakPanel, SalonInventorySupplyPanel } from './salon/SalonLoyaltyInventoryPanels';
+import { SalonUpperBarQuietHoursPanel } from './salon/SalonUpperBarQuietHoursPanel';
+import { SalonPipoGovernancePanel } from './salon/SalonPipoGovernancePanel';
+import { SalonWhiteLabelSecurityPanel } from './salon/SalonWhiteLabelSecurityPanel';
+import { TotpTwoFactorPanel } from './salon/TotpTwoFactorPanel';
 import {
   SETTINGS_GROUPS,
   SettingsSectionId,
@@ -31,6 +41,7 @@ import { SectionRolesPermissions } from './RolesPermissionsSection';
 import { WeddingTeamAccessSettingsSection } from '@/components/weds/planner/WeddingTeamAccessSettingsSection';
 import { TeamRoutingChannelsCard } from './TeamRoutingChannelsCard';
 import { AiAgentsSettingsSection } from './AiAgentsSettingsSection';
+import { SupportContactSection } from './SupportContactSection';
 import {
   X,
   User,
@@ -90,7 +101,12 @@ import {
   CreditCard,
   Brain,
   BookOpen,
-  Play
+  Play,
+  Percent,
+  Package,
+  Headphones,
+  Unlock,
+  Landmark
 } from 'lucide-react';
 
 export type { SettingsSectionId };
@@ -304,6 +320,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     currentBranch,
     selectedBranchId,
     selectedPersona,
+    authUserProfile,
     presenceStatus,
     setPresenceStatus,
     activeVertical,
@@ -312,7 +329,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     isSuperAdmin
   } = useBranch();
 
-  const [activeSection, setActiveSection] = useState<SettingsSectionId | null>(initialSection);
+  const [activeSection, setActiveSection] = useState<SettingsSectionId | null>(initialSection || 'clinic');
   const [settingsQuery, setSettingsQuery] = useState('');
   const [highlightedAnchor, setHighlightedAnchor] = useState<string | null>(initialAnchorId);
   const [presenceMenuOpen, setPresenceMenuOpen] = useState(false);
@@ -359,7 +376,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     let active = true;
     queueMicrotask(() => {
       if (!active) return;
-      setActiveSection(initialSection || null);
+      const fallbackSection: SettingsSectionId | null =
+        typeof window !== 'undefined' && window.innerWidth < 768
+          ? null
+          : settingsCatalog[0]?.id || 'clinic';
+      setActiveSection(initialSection || fallbackSection);
       setHighlightedAnchor(initialAnchorId || null);
       if (initialSearchFocus) {
         setSettingsQuery('');
@@ -473,6 +494,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       operating_hours: {
         icon: <Clock className="w-4 h-4 text-amber-600 dark:text-amber-400" />,
         iconBg: 'bg-amber-50 dark:bg-amber-950/60 border-amber-200 dark:border-amber-800'
+      },
+      payroll_commissions: {
+        icon: <Percent className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />,
+        iconBg: 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-800'
+      },
+      loyalty_inventory: {
+        icon: <Package className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
+        iconBg: 'bg-teal-50 dark:bg-teal-950/60 border-teal-200 dark:border-teal-800'
+      },
+      help_support: {
+        icon: <Headphones className="w-4 h-4 text-[#0f766e] dark:text-teal-400" />,
+        iconBg: 'bg-teal-50 dark:bg-teal-950/60 border-teal-200 dark:border-teal-800'
       }
     }),
     []
@@ -560,8 +593,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       : 'online'
     : presenceStatus;
   const currentPresence = presenceLabels[normalizedPresenceStatus] || presenceLabels.online;
-  const adminName = selectedPersona.name;
-  const dynamicInitials = selectedPersona.avatarInitials || computeInitials(adminName);
+  const adminName =
+    authUserProfile?.name?.trim() ||
+    (activeVertical !== 'dental' && selectedPersona.id === 'super_admin'
+      ? 'Workspace Account'
+      : selectedPersona.name);
+  const adminRole = authUserProfile?.role?.trim() || selectedPersona.role;
+  const dynamicInitials =
+    (authUserProfile?.name?.trim() ? computeInitials(authUserProfile.name) : '') ||
+    selectedPersona.avatarInitials ||
+    computeInitials(adminName);
   const effectiveUserRole = verifiedRole || (isSuperAdmin ? 'SUPER_ADMIN' : 'VIEWER');
 
   return (
@@ -595,7 +636,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   {activeSection ? navCards.find((c) => c.id === activeSection)?.title || 'Settings' : 'Settings'}
                 </h2>
                 <span className="text-[11px] font-medium text-indigo-600 dark:text-indigo-400">
-                  {selectedPersona.role}
+                  {adminRole}
                 </span>
               </div>
 
@@ -722,19 +763,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <nav className="flex-1 overflow-y-auto p-2.5 space-y-3 [scrollbar-width:thin]">
               {!normalizedQuery ? (
                 <>
-                  <button
-                    type="button"
-                    onClick={() => handleSelectSection(null)}
-                    className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-left text-xs font-semibold transition-colors cursor-pointer ${
-                      activeSection === null
-                        ? 'bg-white dark:bg-white/[0.12] text-[#0f766e] dark:text-teal-300 shadow-2xs border border-slate-200/80 dark:border-white/[0.10]'
-                        : 'text-slate-700 dark:text-zinc-300 hover:bg-slate-900/5 dark:hover:bg-white/[0.06]'
-                    }`}
-                  >
-                    <Settings className="w-4 h-4 shrink-0" />
-                    <span>All Settings</span>
-                  </button>
-
                   {SETTINGS_GROUPS.map((grp) => {
                     const items = settingsCatalog.filter((m) => m.groupId === grp.id);
                     return (
@@ -922,7 +950,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           <div className="text-[11.5px] font-semibold text-slate-500 dark:text-zinc-400">
                             {grp.label}
                           </div>
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
                             {groupMods.map((mod) => {
                               const visual = sectionIcons[mod.id];
                               return (
@@ -930,7 +958,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                   key={mod.id}
                                   type="button"
                                   onClick={() => handleSelectSection(mod.id)}
-                                  className="group p-4 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] hover:border-slate-300 dark:hover:border-white/20 text-left transition-colors duration-150 cursor-pointer flex items-start gap-3"
+                                  className="group min-h-[135px] p-4 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] hover:border-slate-300 dark:hover:border-white/20 text-left transition-colors duration-150 cursor-pointer flex items-start gap-3"
                                 >
                                   <div className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 mt-0.5 ${visual.iconBg}`}>
                                     {visual.icon}
@@ -983,7 +1011,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     className="md:hidden flex items-center gap-1.5 min-h-[44px] px-3 rounded-xl bg-slate-900/6 dark:bg-white/[0.07] hover:bg-slate-900/10 dark:hover:bg-white/[0.12] text-slate-700 dark:text-zinc-200 font-semibold text-xs transition cursor-pointer"
                   >
                     <ArrowLeft className="w-3.5 h-3.5" />
-                    <span>All Settings</span>
+                    <span>Sections</span>
                   </button>
 
                   <div className="min-w-0">
@@ -1021,6 +1049,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 )}
                 {activeSection === 'payments_gst' && <SectionPaymentsGst tenant={tenant} />}
                 {activeSection === 'operating_hours' && <SectionOperatingHours tenant={tenant} />}
+                {activeSection === 'payroll_commissions' && (
+                  <SectionSalonPayrollCommissions tenant={tenant} />
+                )}
+                {activeSection === 'loyalty_inventory' && (
+                  <SectionSalonLoyaltyInventory tenant={tenant} />
+                )}
+                {activeSection === 'help_support' && <SupportContactSection />}
               </div>
             )}
           </div>
@@ -2540,7 +2575,7 @@ function SectionClinicOrganisation({ tenant }: { tenant: Tenant | null }) {
 // WhatsApp API identifiers, 24h smart cost interceptor, API registry, webhooks
 // ─────────────────────────────────────────────────────────────────────────────
 function SectionIntegrations({ tenant }: { tenant: Tenant | null }) {
-  const { activeDemoSize } = useBranch();
+  const { activeDemoSize, activeVertical } = useBranch();
   const [userRole, setUserRole] = useState<string>(() => getVerifiedUserRole());
   useEffect(() => {
     let active = true;
@@ -2578,6 +2613,8 @@ function SectionIntegrations({ tenant }: { tenant: Tenant | null }) {
     saving: savingSla,
     feedback: slaFeedback,
     saveSection: saveSlaSection,
+    loading: loadingSla,
+    saveSalonPolicyPatch,
   } = useTenantOperationalSettings(tenant);
 
   // Developer API Keys state
@@ -3346,6 +3383,16 @@ function SectionIntegrations({ tenant }: { tenant: Tenant | null }) {
           saving={savingSla}
         />
       </div>
+
+      {activeVertical === 'salon' && (
+        <SalonUpperBarQuietHoursPanel
+          policy={settingsData.settings.salonPolicy || DEFAULT_SALON_POLICY}
+          unimplementedKeys={settingsData.unimplementedSalonPolicyKeys}
+          loading={loadingSla}
+          saving={savingSla}
+          onSavePolicyPatch={saveSalonPolicyPatch}
+        />
+      )}
     </div>
   );
 }
@@ -4167,8 +4214,8 @@ interface SecurityPolicyState {
 }
 
 function SectionSecurityPrivacy({ tenant }: { tenant: Tenant | null }) {
-  const { activeDemoSize } = useBranch();
-  const { data, setData, loading, saving, feedback, saveSection } = useTenantOperationalSettings(tenant);
+  const { activeDemoSize, activeVertical } = useBranch();
+  const { data, setData, loading, saving, feedback, saveSection, saveSalonPolicyPatch } = useTenantOperationalSettings(tenant);
   const [unmaskLogs, setUnmaskLogs] = useState<UnmaskAuditLogRecord[]>([]);
   const [unmaskTotal, setUnmaskTotal] = useState(0);
   const [loadingUnmaskLogs, setLoadingUnmaskLogs] = useState(false);
@@ -4337,28 +4384,26 @@ function SectionSecurityPrivacy({ tenant }: { tenant: Tenant | null }) {
         </div>
       )}
 
-      {/* Two-Factor Authentication Card (hidden interactive toggle until TOTP enrollment endpoint exists) */}
-      <div
-        data-settings-anchor="security-2fa"
-        className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-2"
-      >
-        <div className="flex items-center justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2">
-              <Shield className="w-4 h-4 text-[#0f766e] dark:text-teal-400" />
-              <h4 className="font-semibold text-sm text-slate-900 dark:text-white">
-                Multi-Factor Authentication (2FA)
-              </h4>
-            </div>
-            <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
-              Authenticator App (TOTP) enrollment is not yet enabled on this server. Session revocation, JWT expiry, and IP allowlisting remain active below.
-            </p>
-          </div>
-          <span className="shrink-0 text-[10.5px] font-semibold px-2.5 py-1 rounded-full bg-slate-100 text-slate-600 dark:bg-white/[0.07] dark:text-zinc-300">
-            Not Enrolled
-          </span>
-        </div>
-      </div>
+      {/* Live TOTP Authenticator 2FA Enrollment / Verification / Disable */}
+      <TotpTwoFactorPanel
+        initialEnabled={Boolean(data.settings.twoFactorEnabled)}
+        onTwoFactorChange={(nextEnabled) =>
+          setData((prev) => ({
+            ...prev,
+            settings: { ...prev.settings, twoFactorEnabled: nextEnabled },
+          }))
+        }
+      />
+
+      {activeVertical === 'salon' && (
+        <SalonWhiteLabelSecurityPanel
+          policy={data.settings.salonPolicy || DEFAULT_SALON_POLICY}
+          unimplementedKeys={data.unimplementedSalonPolicyKeys}
+          loading={loading}
+          saving={saving}
+          onSavePolicyPatch={saveSalonPolicyPatch}
+        />
+      )}
 
       {/* Assisted Support Access */}
       <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-3">
@@ -4704,6 +4749,7 @@ interface TenantOperationalSettingsPayload {
     afterHoursMessage: string;
     twoFactorEnabled: boolean;
     supportAccessAllowed: boolean;
+    salonPolicy?: SalonPolicy;
     weeklyOffDays: number[];
     holidays: SalonHoliday[];
     defaultSlotDurationMinutes: number;
@@ -4767,6 +4813,7 @@ interface TenantOperationalSettingsPayload {
     receiptFooterText: string;
     reviewUrl?: string;
   };
+  unimplementedSalonPolicyKeys?: string[];
 }
 
 function useTenantOperationalSettings(tenant: Tenant | null) {
@@ -4786,8 +4833,9 @@ function useTenantOperationalSettings(tenant: Tenant | null) {
       humanTakeoverMuteMinutes: 45,
       afterHoursAutoReplyEnabled: false,
       afterHoursMessage: '',
-      twoFactorEnabled: true,
+      twoFactorEnabled: false,
       supportAccessAllowed: false,
+      salonPolicy: DEFAULT_SALON_POLICY,
       weeklyOffDays: [0],
       holidays: [],
       defaultSlotDurationMinutes: 30,
@@ -4828,7 +4876,8 @@ function useTenantOperationalSettings(tenant: Tenant | null) {
       invoicePrefix: 'TH-INV',
       defaultTaxRate: 18,
       receiptFooterText: ''
-    }
+    },
+    unimplementedSalonPolicyKeys: [...DEFAULT_UNIMPLEMENTED_SALON_POLICY_KEYS],
   });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -4845,20 +4894,55 @@ function useTenantOperationalSettings(tenant: Tenant | null) {
         );
         if (!mounted || !res) return;
         setFeedback((prev) => (prev?.text.includes('Could not load saved settings') ? null : prev));
-        setData((prev) => ({
-          settings: { ...prev.settings, ...(res.settings || {}), businessHours: { ...prev.settings.businessHours, ...(res.settings?.businessHours || {}) } },
-          aiConfig: { ...prev.aiConfig, ...(res.aiConfig || {}), customApiKey: '' },
-          paymentGateways: {
-            upiDirect: { ...prev.paymentGateways.upiDirect, ...(res.paymentGateways?.upiDirect || {}) },
-            razorpay: {
-              ...prev.paymentGateways.razorpay,
-              ...(res.paymentGateways?.razorpay || {}),
-              keySecret: '',
-              webhookSecret: ''
-            }
-          },
-          invoicing: { ...prev.invoicing, ...(res.invoicing || {}) }
-        }));
+        setData((prev) => {
+          const incomingPolicy = res.settings?.salonPolicy;
+          const mergedPolicy: SalonPolicy = {
+            ...DEFAULT_SALON_POLICY,
+            ...(incomingPolicy || {}),
+            roleMaxDiscountPct: {
+              ...DEFAULT_SALON_POLICY.roleMaxDiscountPct,
+              ...(incomingPolicy?.roleMaxDiscountPct || {}),
+            },
+            tierThresholds: {
+              ...DEFAULT_SALON_POLICY.tierThresholds,
+              ...(incomingPolicy?.tierThresholds || {}),
+            },
+            tierAutoDiscounts: {
+              ...DEFAULT_SALON_POLICY.tierAutoDiscounts,
+              ...(incomingPolicy?.tierAutoDiscounts || {}),
+            },
+            whatsappQuietHours: {
+              ...DEFAULT_SALON_POLICY.whatsappQuietHours,
+              ...(incomingPolicy?.whatsappQuietHours || {}),
+            },
+            notificationTemplateMap: {
+              ...DEFAULT_SALON_POLICY.notificationTemplateMap,
+              ...(incomingPolicy?.notificationTemplateMap || {}),
+            },
+          };
+          return {
+            settings: {
+              ...prev.settings,
+              ...(res.settings || {}),
+              salonPolicy: mergedPolicy,
+              businessHours: { ...prev.settings.businessHours, ...(res.settings?.businessHours || {}) }
+            },
+            aiConfig: { ...prev.aiConfig, ...(res.aiConfig || {}), customApiKey: '' },
+            paymentGateways: {
+              upiDirect: { ...prev.paymentGateways.upiDirect, ...(res.paymentGateways?.upiDirect || {}) },
+              razorpay: {
+                ...prev.paymentGateways.razorpay,
+                ...(res.paymentGateways?.razorpay || {}),
+                keySecret: '',
+                webhookSecret: ''
+              }
+            },
+            invoicing: { ...prev.invoicing, ...(res.invoicing || {}) },
+            unimplementedSalonPolicyKeys: Array.isArray(res.unimplementedSalonPolicyKeys)
+              ? res.unimplementedSalonPolicyKeys
+              : prev.unimplementedSalonPolicyKeys,
+          };
+        });
       } catch (err: unknown) {
         if (!mounted) return;
         const msg = err instanceof Error ? err.message : '';
@@ -4899,7 +4983,48 @@ function useTenantOperationalSettings(tenant: Tenant | null) {
     }
   };
 
-  return { data, setData, loading, saving, feedback, saveSection };
+  const saveSalonPolicyPatch = async (
+    patch: Partial<SalonPolicy>,
+    successMessage: string
+  ): Promise<boolean> => {
+    const ok = await saveSection({ settings: { salonPolicy: patch } }, successMessage);
+    if (ok) {
+      setData((prev) => {
+        const cur = prev.settings.salonPolicy || DEFAULT_SALON_POLICY;
+        const nextPolicy: SalonPolicy = {
+          ...cur,
+          ...patch,
+          roleMaxDiscountPct: {
+            ...cur.roleMaxDiscountPct,
+            ...(patch.roleMaxDiscountPct || {}),
+          },
+          tierThresholds: {
+            ...cur.tierThresholds,
+            ...(patch.tierThresholds || {}),
+          },
+          tierAutoDiscounts: {
+            ...cur.tierAutoDiscounts,
+            ...(patch.tierAutoDiscounts || {}),
+          },
+          whatsappQuietHours: {
+            ...cur.whatsappQuietHours,
+            ...(patch.whatsappQuietHours || {}),
+          },
+          notificationTemplateMap: {
+            ...cur.notificationTemplateMap,
+            ...(patch.notificationTemplateMap || {}),
+          },
+        };
+        return {
+          ...prev,
+          settings: { ...prev.settings, salonPolicy: nextPolicy },
+        };
+      });
+    }
+    return ok;
+  };
+
+  return { data, setData, loading, saving, feedback, saveSection, saveSalonPolicyPatch };
 }
 
 const SETTINGS_FIELD_CLASS =
@@ -4908,13 +5033,15 @@ const SETTINGS_FIELD_CLASS =
 function SettingsSwitch({
   checked,
   onChange,
-  label
+  label,
+  disabled = false,
 }: {
   checked: boolean;
   onChange: (next: boolean) => void;
   label: string;
+  disabled?: boolean;
 }) {
-  return <TahoeSwitch checked={checked} onChange={onChange} label={label} size="regular" />;
+  return <TahoeSwitch checked={checked} onChange={onChange} label={label} size="regular" disabled={disabled} />;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -4933,23 +5060,23 @@ const AI_HABIT_OPTIONS: Array<{ id: string; label: string; hint: string }> = [
 
 function getStarterKnowledgeBase(vertical?: string): string {
   const v = String(vertical || '').toLowerCase();
-  if (v === 'salon') {
-    return `SALON STUDIO KNOWLEDGE BASE:
-- Opening Hours: 10:00 AM - 8:30 PM (Open Tuesday - Sunday, Closed Monday unless festive week).
-- Signature Treatments: Haircut & Blowdry starting ₹999 · Keratin Smoothing starting ₹4,500 · Global Color & Balayage starting ₹5,200 · Bridal Trial ₹3,500.
-- Parking & Arrival: Complimentary valet parking available at front gate. Please arrive 10 mins early for color consultations.
-- Rescheduling Policy: Free rescheduling up to 4 hours prior to slot time.`;
-  }
   if (v === 'real_estate' || v === 'developer_os' || v === 'broker_os') {
     return `PROJECT & BROKERAGE KNOWLEDGE BASE:
 - Site Visits: Daily guided walkthroughs from 10:00 AM to 6:30 PM with prior appointment.
 - Documents Required for EOI / Allotment: PAN Card, Aadhaar, and booking cheque/RTGS details.
 - Guardrails: Share only RERA-approved carpet area, floor plans, and official payment schedule slabs.`;
   }
-  return `CLINIC KNOWLEDGE BASE:
+  if (v === 'dental' || v === 'clinic') {
+    return `CLINIC KNOWLEDGE BASE:
 - Consultation Timings: Mon-Sat 9:30 AM - 8:00 PM.
-- Services & Consultation: Routine Dental Checkup & X-Ray ₹500 · Ultrasonic Scaling & Polishing ₹1,500 · Root Canal starting ₹4,500 · Clear Aligner Scan (Complimentary with consult).
+- Services & Consultation: Comprehensive Consultation & Assessment ₹500 · Preventive Care & Hygiene ₹1,500 · Restorative Procedures starting ₹4,500.
 - Parking & Insurance: Basement visitor parking available. Cashless reimbursement invoices provided for all treatments.`;
+  }
+  return `SALON STUDIO KNOWLEDGE BASE:
+- Opening Hours: 10:00 AM - 8:30 PM (Open Tuesday - Sunday, Closed Monday unless festive week).
+- Signature Treatments: Haircut & Blowdry starting ₹999 · Keratin Smoothing starting ₹4,500 · Global Color & Balayage starting ₹5,200 · Bridal Trial ₹3,500.
+- Parking & Arrival: Complimentary valet parking available at front gate. Please arrive 10 mins early for color consultations.
+- Rescheduling Policy: Free rescheduling up to 4 hours prior to slot time.`;
 }
 
 function SectionAIReceptionist({
@@ -4960,7 +5087,7 @@ function SectionAIReceptionist({
   onOpenAiKeys?: () => void;
 }) {
   const { terminology, activeVertical } = useBranch();
-  const { data, setData, loading, saving, feedback, saveSection } = useTenantOperationalSettings(tenant);
+  const { data, setData, loading, saving, feedback, saveSection, saveSalonPolicyPatch } = useTenantOperationalSettings(tenant);
 
   // Extra Business Knowledge Draft
   const [extraTitle, setExtraTitle] = useState('');
@@ -5077,7 +5204,8 @@ function SectionAIReceptionist({
   };
 
   return (
-    <form onSubmit={handleSave} className="space-y-4">
+    <div className="space-y-4">
+      <form onSubmit={handleSave} className="space-y-4">
       {onOpenAiKeys && (
         <div className="p-3.5 sm:p-4 rounded-2xl bg-slate-50/95 dark:bg-white/[0.04] border border-slate-200/85 dark:border-white/[0.10] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div className="min-w-0">
@@ -5467,7 +5595,7 @@ function SectionAIReceptionist({
                   aiConfig: { ...prev.aiConfig, customHabitsText: e.target.value }
                 }))
               }
-              placeholder="e.g. Always mention free valet parking. Never confirm walk-ins on Mondays without checking Dr. Sharma."
+              placeholder={`e.g. Always mention complimentary valet parking. Never confirm walk-ins on Mondays without checking the lead ${terminology.staffLabel.toLowerCase()}.`}
               className={SETTINGS_FIELD_CLASS}
             />
           </div>
@@ -5755,6 +5883,17 @@ function SectionAIReceptionist({
         </button>
       </div>
     </form>
+
+    {activeVertical === 'salon' && (
+      <SalonPipoGovernancePanel
+        policy={data.settings.salonPolicy || DEFAULT_SALON_POLICY}
+        unimplementedKeys={data.unimplementedSalonPolicyKeys}
+        loading={loading}
+        saving={saving}
+        onSavePolicyPatch={saveSalonPolicyPatch}
+      />
+    )}
+    </div>
   );
 }
 
@@ -5763,7 +5902,7 @@ function SectionAIReceptionist({
 // ─────────────────────────────────────────────────────────────────────────────
 function SectionPaymentsGst({ tenant }: { tenant: Tenant | null }) {
   const { terminology, activeVertical } = useBranch();
-  const { data, setData, loading, saving, feedback, saveSection } = useTenantOperationalSettings(tenant);
+  const { data, setData, loading, saving, feedback, saveSection, saveSalonPolicyPatch } = useTenantOperationalSettings(tenant);
   const [salonReviewUrl, setSalonReviewUrl] = useState<string | null>(null);
   const [reviewUrlDraft, setReviewUrlDraft] = useState<string | null>(null);
   const effectiveReviewUrl = reviewUrlDraft ?? salonReviewUrl ?? data.invoicing.reviewUrl ?? '';
@@ -5777,12 +5916,82 @@ function SectionPaymentsGst({ tenant }: { tenant: Tenant | null }) {
     hasSecretKey: false,
     hasWebhookSecret: false,
   });
+  const [phonepe, setPhonepe] = useState({
+    enabled: false,
+    environment: 'sandbox' as 'sandbox' | 'production',
+    merchantId: '',
+    saltKey: '',
+    saltIndex: '1',
+    hasSaltKey: false,
+  });
+  const [payu, setPayu] = useState({
+    enabled: false,
+    environment: 'sandbox' as 'sandbox' | 'production',
+    merchantKey: '',
+    merchantSalt: '',
+    hasMerchantSalt: false,
+  });
+  const [stripe, setStripe] = useState({
+    enabled: false,
+    publishableKey: '',
+    secretKey: '',
+    webhookSecret: '',
+    hasSecretKey: false,
+    hasWebhookSecret: false,
+  });
+  const [bankDetails, setBankDetails] = useState({
+    enabled: false,
+    configured: false,
+    accountHolderName: '',
+    bankName: '',
+    accountNumber: '',
+    accountNumberMasked: '',
+    hasAccountNumber: false,
+    ifscCode: '',
+    accountType: 'current' as 'current' | 'savings',
+    branchName: '',
+    settlementNote: '',
+  });
+  const [showAccountNumber, setShowAccountNumber] = useState(false);
+  const [vaultLock, setVaultLock] = useState({
+    locked: false,
+    isEffectivelyLocked: false,
+    isTemporarilyUnlocked: false,
+    unlockedUntil: null as string | null,
+    lockedAt: null as string | null,
+    lockedByEmail: null as string | null,
+  });
+  const [showUnlockPrompt, setShowUnlockPrompt] = useState(false);
+  const [unlockPassword, setUnlockPassword] = useState('');
+  const [unlockTotpCode, setUnlockTotpCode] = useState('');
+  const [vaultBusy, setVaultBusy] = useState(false);
   const [cashfreeNotice, setCashfreeNotice] = useState<string | null>(null);
 
-  useEffect(() => {
-    let mounted = true;
-    apiClient<{
+  const isVaultLocked = vaultLock.isEffectivelyLocked;
+
+  const refreshGatewayVaultConfig = useCallback(() => {
+    return apiClient<{
       success?: boolean;
+      vaultLock?: {
+        locked?: boolean;
+        isEffectivelyLocked?: boolean;
+        isTemporarilyUnlocked?: boolean;
+        unlockedUntil?: string | null;
+        lockedAt?: string | null;
+        lockedByEmail?: string | null;
+      };
+      bankDetails?: {
+        enabled?: boolean;
+        configured?: boolean;
+        accountHolderName?: string;
+        bankName?: string;
+        accountNumberMasked?: string;
+        hasAccountNumber?: boolean;
+        ifscCode?: string;
+        accountType?: 'current' | 'savings';
+        branchName?: string;
+        settlementNote?: string;
+      };
       gateways?: {
         cashfree?: {
           enabled?: boolean;
@@ -5792,11 +6001,30 @@ function SectionPaymentsGst({ tenant }: { tenant: Tenant | null }) {
           hasWebhookSecret?: boolean;
           whatsappPayConfigName?: string;
         };
+        phonepe?: {
+          enabled?: boolean;
+          environment?: 'sandbox' | 'production';
+          merchantId?: string;
+          saltIndex?: string;
+          hasSaltKey?: boolean;
+        };
+        payu?: {
+          enabled?: boolean;
+          environment?: 'sandbox' | 'production';
+          merchantKey?: string;
+          hasMerchantSalt?: boolean;
+        };
+        stripe?: {
+          enabled?: boolean;
+          publishableKey?: string;
+          hasSecretKey?: boolean;
+          hasWebhookSecret?: boolean;
+        };
       };
-    }>('/api/payments/gateways/config')
-      .then((res) => {
-        const cf = res?.gateways?.cashfree;
-        if (!mounted || !cf) return;
+    }>('/api/payments/gateways/config').then((res) => {
+      if (!res) return;
+      const cf = res.gateways?.cashfree;
+      if (cf) {
         setCashfree((prev) => ({
           ...prev,
           enabled: Boolean(cf.enabled),
@@ -5806,8 +6034,72 @@ function SectionPaymentsGst({ tenant }: { tenant: Tenant | null }) {
           hasWebhookSecret: Boolean(cf.hasWebhookSecret),
           whatsappPayConfigName: cf.whatsappPayConfigName || '',
         }));
-      })
-      .catch(() => {});
+      }
+      const pp = res.gateways?.phonepe;
+      if (pp) {
+        setPhonepe((prev) => ({
+          ...prev,
+          enabled: Boolean(pp.enabled),
+          environment: pp.environment === 'production' ? 'production' : 'sandbox',
+          merchantId: pp.merchantId || '',
+          saltIndex: pp.saltIndex || '1',
+          hasSaltKey: Boolean(pp.hasSaltKey),
+        }));
+      }
+      const pu = res.gateways?.payu;
+      if (pu) {
+        setPayu((prev) => ({
+          ...prev,
+          enabled: Boolean(pu.enabled),
+          environment: pu.environment === 'production' ? 'production' : 'sandbox',
+          merchantKey: pu.merchantKey || '',
+          hasMerchantSalt: Boolean(pu.hasMerchantSalt),
+        }));
+      }
+      const st = res.gateways?.stripe;
+      if (st) {
+        setStripe((prev) => ({
+          ...prev,
+          enabled: Boolean(st.enabled),
+          publishableKey: st.publishableKey || '',
+          hasSecretKey: Boolean(st.hasSecretKey),
+          hasWebhookSecret: Boolean(st.hasWebhookSecret),
+        }));
+      }
+      if (res.bankDetails) {
+        const bd = res.bankDetails;
+        setBankDetails((prev) => ({
+          ...prev,
+          enabled: Boolean(bd.enabled),
+          configured: Boolean(bd.configured),
+          accountHolderName: bd.accountHolderName || '',
+          bankName: bd.bankName || '',
+          accountNumber: '',
+          accountNumberMasked: bd.accountNumberMasked || '',
+          hasAccountNumber: Boolean(bd.hasAccountNumber),
+          ifscCode: bd.ifscCode || '',
+          accountType: bd.accountType === 'savings' ? 'savings' : 'current',
+          branchName: bd.branchName || '',
+          settlementNote: bd.settlementNote || '',
+        }));
+      }
+      if (res.vaultLock) {
+        const vl = res.vaultLock;
+        setVaultLock({
+          locked: Boolean(vl.locked),
+          isEffectivelyLocked: Boolean(vl.isEffectivelyLocked),
+          isTemporarilyUnlocked: Boolean(vl.isTemporarilyUnlocked),
+          unlockedUntil: vl.unlockedUntil || null,
+          lockedAt: vl.lockedAt || null,
+          lockedByEmail: vl.lockedByEmail || null,
+        });
+      }
+    });
+  }, []);
+
+  useEffect(() => {
+    let mounted = true;
+    refreshGatewayVaultConfig().catch(() => {});
     if (activeVertical === 'salon') {
       apiClient<{ reviewUrl?: string }>('/api/salon/schedule/settings')
         .then((res) => {
@@ -5820,7 +6112,70 @@ function SectionPaymentsGst({ tenant }: { tenant: Tenant | null }) {
     return () => {
       mounted = false;
     };
-  }, [tenant?.slug, tenant?.id, activeVertical]);
+  }, [tenant?.slug, tenant?.id, activeVertical, refreshGatewayVaultConfig]);
+
+  const handleLockVault = async () => {
+    setVaultBusy(true);
+    setCashfreeNotice(null);
+    try {
+      const res = await apiClient<{ vaultLock?: typeof vaultLock }>('/api/payments/gateways/vault/lock', {
+        method: 'POST',
+      });
+      if (res?.vaultLock) {
+        setVaultLock({
+          locked: Boolean(res.vaultLock.locked),
+          isEffectivelyLocked: Boolean(res.vaultLock.isEffectivelyLocked),
+          isTemporarilyUnlocked: Boolean(res.vaultLock.isTemporarilyUnlocked),
+          unlockedUntil: res.vaultLock.unlockedUntil || null,
+          lockedAt: res.vaultLock.lockedAt || null,
+          lockedByEmail: res.vaultLock.lockedByEmail || null,
+        });
+      }
+      setShowUnlockPrompt(false);
+      setUnlockPassword('');
+      setUnlockTotpCode('');
+    } catch (err: unknown) {
+      setCashfreeNotice(err instanceof Error ? err.message : 'Unable to lock payment & banking credentials.');
+    } finally {
+      setVaultBusy(false);
+    }
+  };
+
+  const handleUnlockVault = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    if (!unlockPassword.trim() && !unlockTotpCode.trim()) {
+      setCashfreeNotice('Enter your password or 6-digit authenticator code to unlock.');
+      return;
+    }
+    setVaultBusy(true);
+    setCashfreeNotice(null);
+    try {
+      const res = await apiClient<{ vaultLock?: typeof vaultLock }>('/api/payments/gateways/vault/unlock', {
+        method: 'POST',
+        body: JSON.stringify({
+          currentPassword: unlockPassword,
+          totpCode: unlockTotpCode,
+        }),
+      });
+      if (res?.vaultLock) {
+        setVaultLock({
+          locked: Boolean(res.vaultLock.locked),
+          isEffectivelyLocked: Boolean(res.vaultLock.isEffectivelyLocked),
+          isTemporarilyUnlocked: Boolean(res.vaultLock.isTemporarilyUnlocked),
+          unlockedUntil: res.vaultLock.unlockedUntil || null,
+          lockedAt: res.vaultLock.lockedAt || null,
+          lockedByEmail: res.vaultLock.lockedByEmail || null,
+        });
+      }
+      setShowUnlockPrompt(false);
+      setUnlockPassword('');
+      setUnlockTotpCode('');
+    } catch (err: unknown) {
+      setCashfreeNotice(err instanceof Error ? err.message : 'Could not verify credentials to unlock.');
+    } finally {
+      setVaultBusy(false);
+    }
+  };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -5828,21 +6183,27 @@ function SectionPaymentsGst({ tenant }: { tenant: Tenant | null }) {
     const trimmedReviewUrl = effectiveReviewUrl.trim();
     await saveSection(
       {
-        paymentGateways: {
-          upiDirect: data.paymentGateways.upiDirect,
-          razorpay: {
-            enabled: data.paymentGateways.razorpay.enabled,
-            keyId: data.paymentGateways.razorpay.keyId,
-            ...(data.paymentGateways.razorpay.keySecret ? { keySecret: data.paymentGateways.razorpay.keySecret } : {}),
-            ...(data.paymentGateways.razorpay.webhookSecret ? { webhookSecret: data.paymentGateways.razorpay.webhookSecret } : {})
-          }
-        },
+        ...(!isVaultLocked
+          ? {
+              paymentGateways: {
+                upiDirect: data.paymentGateways.upiDirect,
+                razorpay: {
+                  enabled: data.paymentGateways.razorpay.enabled,
+                  keyId: data.paymentGateways.razorpay.keyId,
+                  ...(data.paymentGateways.razorpay.keySecret ? { keySecret: data.paymentGateways.razorpay.keySecret } : {}),
+                  ...(data.paymentGateways.razorpay.webhookSecret ? { webhookSecret: data.paymentGateways.razorpay.webhookSecret } : {})
+                }
+              },
+            }
+          : {}),
         invoicing: {
           ...data.invoicing,
           reviewUrl: trimmedReviewUrl
         }
       },
-      'Payments, UPI & GST invoicing settings saved'
+      isVaultLocked
+        ? 'GST invoicing & receipt settings saved (locked credentials unchanged)'
+        : 'Payments, banking & GST invoicing settings saved'
     );
 
     if (activeVertical === 'salon') {
@@ -5859,35 +6220,234 @@ function SectionPaymentsGst({ tenant }: { tenant: Tenant | null }) {
       }
     }
 
-    try {
-      await apiClient('/api/payments/gateways/config', {
-        method: 'PUT',
-        body: JSON.stringify({
-          gateway: 'cashfree',
-          config: {
-            enabled: cashfree.enabled,
-            environment: cashfree.environment,
-            appId: cashfree.appId,
-            ...(cashfree.secretKey ? { secretKey: cashfree.secretKey } : {}),
-            ...(cashfree.webhookSecret ? { webhookSecret: cashfree.webhookSecret } : {}),
-            whatsappPayConfigName: cashfree.whatsappPayConfigName,
-          },
-        }),
-      });
-      setCashfree((prev) => ({
-        ...prev,
-        secretKey: '',
-        webhookSecret: '',
-        hasSecretKey: prev.hasSecretKey || Boolean(prev.secretKey),
-        hasWebhookSecret: prev.hasWebhookSecret || Boolean(prev.webhookSecret),
-      }));
-    } catch (err: unknown) {
-      setCashfreeNotice(err instanceof Error ? err.message : 'Could not update Cashfree gateway config.');
+    if (!isVaultLocked) {
+      try {
+        await apiClient('/api/payments/gateways/config', {
+          method: 'PUT',
+          body: JSON.stringify({
+            gateway: 'cashfree',
+            config: {
+              enabled: cashfree.enabled,
+              environment: cashfree.environment,
+              appId: cashfree.appId,
+              ...(cashfree.secretKey ? { secretKey: cashfree.secretKey } : {}),
+              ...(cashfree.webhookSecret ? { webhookSecret: cashfree.webhookSecret } : {}),
+              whatsappPayConfigName: cashfree.whatsappPayConfigName,
+            },
+          }),
+        });
+        await apiClient('/api/payments/gateways/config', {
+          method: 'PUT',
+          body: JSON.stringify({
+            gateway: 'phonepe',
+            config: {
+              enabled: phonepe.enabled,
+              environment: phonepe.environment,
+              merchantId: phonepe.merchantId,
+              saltIndex: phonepe.saltIndex || '1',
+              ...(phonepe.saltKey ? { saltKey: phonepe.saltKey } : {}),
+            },
+          }),
+        });
+        await apiClient('/api/payments/gateways/config', {
+          method: 'PUT',
+          body: JSON.stringify({
+            gateway: 'payu',
+            config: {
+              enabled: payu.enabled,
+              environment: payu.environment,
+              merchantKey: payu.merchantKey,
+              ...(payu.merchantSalt ? { merchantSalt: payu.merchantSalt } : {}),
+            },
+          }),
+        });
+        await apiClient('/api/payments/gateways/config', {
+          method: 'PUT',
+          body: JSON.stringify({
+            gateway: 'stripe',
+            config: {
+              enabled: stripe.enabled,
+              publishableKey: stripe.publishableKey,
+              ...(stripe.secretKey ? { secretKey: stripe.secretKey } : {}),
+              ...(stripe.webhookSecret ? { webhookSecret: stripe.webhookSecret } : {}),
+            },
+          }),
+        });
+        await apiClient('/api/payments/gateways/config', {
+          method: 'PUT',
+          body: JSON.stringify({
+            gateway: 'bankDetails',
+            config: {
+              enabled: bankDetails.enabled,
+              accountHolderName: bankDetails.accountHolderName,
+              bankName: bankDetails.bankName,
+              ...(bankDetails.accountNumber ? { accountNumber: bankDetails.accountNumber } : {}),
+              ifscCode: bankDetails.ifscCode,
+              accountType: bankDetails.accountType,
+              branchName: bankDetails.branchName,
+              settlementNote: bankDetails.settlementNote,
+            },
+          }),
+        });
+        await refreshGatewayVaultConfig();
+      } catch (err: unknown) {
+        setCashfreeNotice(err instanceof Error ? err.message : 'Could not update payment gateway or bank config.');
+      }
     }
   };
 
   return (
-    <form onSubmit={handleSave} className="space-y-4">
+    <div className="space-y-4">
+      {/* Payment & Banking Credentials Vault Lock Control */}
+      <div
+        data-settings-anchor="payments-vault-lock"
+        className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-3"
+      >
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              {isVaultLocked ? (
+                <Lock className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+              ) : (
+                <Unlock className="w-4 h-4 text-[#0f766e] dark:text-teal-400 shrink-0" />
+              )}
+              <h4 className="font-semibold text-sm text-slate-900 dark:text-white">
+                Payment &amp; Banking Credentials Vault
+              </h4>
+              <span
+                className={`text-[11px] font-semibold px-2 py-0.5 rounded-lg border ${
+                  isVaultLocked
+                    ? 'bg-amber-500/12 border-amber-500/25 text-amber-800 dark:text-amber-300'
+                    : vaultLock.isTemporarilyUnlocked
+                      ? 'bg-emerald-500/12 border-emerald-500/25 text-[#0f766e] dark:text-teal-300'
+                      : 'bg-slate-100 dark:bg-white/[0.07] border-slate-200/80 dark:border-white/[0.10] text-slate-700 dark:text-zinc-300'
+                }`}
+              >
+                {isVaultLocked
+                  ? 'Locked'
+                  : vaultLock.isTemporarilyUnlocked
+                    ? 'Unlocked (15m Window)'
+                    : 'Unlocked (Editable)'}
+              </span>
+            </div>
+            <p className="text-xs text-slate-500 dark:text-zinc-400 mt-1 leading-relaxed">
+              {isVaultLocked
+                ? 'UPI VPA, Cashfree, Razorpay, PhonePe PG, PayU, Stripe, and Bank Settlement details are read-only until unlocked. (Tharo platform plans & credit top-ups always run on Cashfree.)'
+                : 'Connect whichever gateway your business prefers for customer POS & online links (Cashfree, Razorpay, PhonePe PG, PayU, Stripe, or UPI Direct), then lock the vault to prevent unauthorized edits.'}
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {isVaultLocked ? (
+              <button
+                type="button"
+                disabled={vaultBusy}
+                onClick={() => setShowUnlockPrompt((prev) => !prev)}
+                className="h-8 px-3.5 rounded-xl bg-[#0f766e] hover:bg-[#0d655e] dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
+              >
+                <Unlock className="w-3.5 h-3.5" />
+                <span>{showUnlockPrompt ? 'Hide Unlock' : 'Unlock to Edit'}</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={vaultBusy}
+                onClick={() => void handleLockVault()}
+                className="h-8 px-3.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-zinc-200 text-white dark:text-slate-950 text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
+              >
+                <Lock className="w-3.5 h-3.5" />
+                <span>{vaultBusy ? 'Locking' : 'Lock Credentials'}</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Readiness Chips */}
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 text-[11px]">
+          {[
+            { label: 'UPI Direct', ready: Boolean(data.paymentGateways.upiDirect.vpa) },
+            { label: 'Cashfree', ready: Boolean(cashfree.appId || cashfree.hasSecretKey) },
+            { label: 'Razorpay', ready: Boolean(data.paymentGateways.razorpay.keyId || data.paymentGateways.razorpay.keySecretMasked) },
+            { label: 'PhonePe PG', ready: Boolean(phonepe.merchantId || phonepe.hasSaltKey) },
+            { label: 'PayU India', ready: Boolean(payu.merchantKey || payu.hasMerchantSalt) },
+            { label: 'Bank Account', ready: Boolean(bankDetails.configured || (bankDetails.bankName && bankDetails.ifscCode)) },
+          ].map((item) => (
+            <div
+              key={item.label}
+              className="px-2.5 py-2 rounded-xl bg-slate-50/90 dark:bg-white/[0.04] border border-slate-200/75 dark:border-white/[0.08] flex items-center justify-between gap-1.5"
+            >
+              <span className="font-semibold text-slate-700 dark:text-zinc-200 truncate">{item.label}</span>
+              <span
+                className={`font-semibold shrink-0 ${
+                  item.ready ? 'text-[#0f766e] dark:text-teal-300' : 'text-slate-400 dark:text-zinc-500'
+                }`}
+              >
+                {item.ready ? 'Ready' : 'Add Later'}
+              </span>
+            </div>
+          ))}
+        </div>
+
+        {/* Inline Re-Auth Prompt to Unlock Vault */}
+        {isVaultLocked && showUnlockPrompt && (
+          <div className="p-3.5 rounded-xl bg-slate-50/95 dark:bg-white/[0.04] border border-slate-200/85 dark:border-white/[0.12] space-y-2.5">
+            <div className="text-xs font-semibold text-slate-800 dark:text-zinc-100">
+              Verify Super Admin / Owner Identity to Unlock (15 min)
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+              <div>
+                <label className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300 block mb-1">
+                  Account Password
+                </label>
+                <input
+                  type="password"
+                  value={unlockPassword}
+                  onChange={(e) => setUnlockPassword(e.target.value)}
+                  placeholder="Enter login password"
+                  className={SETTINGS_FIELD_CLASS}
+                />
+              </div>
+              <div>
+                <label className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300 block mb-1">
+                  Or 6-Digit 2FA Code (if enabled)
+                </label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={8}
+                  value={unlockTotpCode}
+                  onChange={(e) => setUnlockTotpCode(e.target.value)}
+                  placeholder="123456"
+                  className={`${SETTINGS_FIELD_CLASS} tabular-nums`}
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowUnlockPrompt(false);
+                  setUnlockPassword('');
+                  setUnlockTotpCode('');
+                }}
+                className="h-8 px-3 rounded-xl border border-slate-200/80 dark:border-white/[0.12] text-xs font-semibold text-slate-600 dark:text-zinc-300 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={vaultBusy}
+                onClick={() => void handleUnlockVault()}
+                className="h-8 px-3.5 rounded-xl bg-[#0f766e] hover:bg-[#0d655e] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+              >
+                {vaultBusy ? 'Verifying' : 'Confirm & Unlock'}
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      <form onSubmit={handleSave} className="space-y-4">
       {cashfreeNotice && (
         <div className="p-3 rounded-xl text-xs font-semibold bg-rose-500/12 text-rose-700 dark:text-rose-300 border border-rose-500/20">
           {cashfreeNotice}
@@ -5919,6 +6479,7 @@ function SectionPaymentsGst({ tenant }: { tenant: Tenant | null }) {
             </p>
           </div>
           <SettingsSwitch
+            disabled={loading || isVaultLocked}
             checked={data.paymentGateways.upiDirect.enabled}
             onChange={(val) =>
               setData((prev) => ({
@@ -5937,7 +6498,7 @@ function SectionPaymentsGst({ tenant }: { tenant: Tenant | null }) {
             </label>
             <input
               type="text"
-              disabled={loading}
+              disabled={loading || isVaultLocked}
               value={data.paymentGateways.upiDirect.vpa}
               onChange={(e) =>
                 setData((prev) => ({
@@ -5946,7 +6507,7 @@ function SectionPaymentsGst({ tenant }: { tenant: Tenant | null }) {
                 }))
               }
               placeholder="business@okaxis"
-              className={SETTINGS_FIELD_CLASS}
+              className={`${SETTINGS_FIELD_CLASS} disabled:opacity-60`}
             />
           </div>
 
@@ -5956,7 +6517,7 @@ function SectionPaymentsGst({ tenant }: { tenant: Tenant | null }) {
             </label>
             <input
               type="text"
-              disabled={loading}
+              disabled={loading || isVaultLocked}
               value={data.paymentGateways.upiDirect.payeeName}
               onChange={(e) =>
                 setData((prev) => ({
@@ -5965,7 +6526,7 @@ function SectionPaymentsGst({ tenant }: { tenant: Tenant | null }) {
                 }))
               }
               placeholder={`${terminology.orgLabel} or Legal Business Name`}
-              className={SETTINGS_FIELD_CLASS}
+              className={`${SETTINGS_FIELD_CLASS} disabled:opacity-60`}
             />
           </div>
         </div>
@@ -5977,14 +6538,20 @@ function SectionPaymentsGst({ tenant }: { tenant: Tenant | null }) {
       >
         <div className="flex items-center justify-between gap-4">
           <div>
-            <h4 className="font-semibold text-sm text-slate-900 dark:text-white">
-              Cashfree Payment Gateway
-            </h4>
+            <div className="flex items-center gap-2 flex-wrap">
+              <h4 className="font-semibold text-sm text-slate-900 dark:text-white">
+                Cashfree Payment Gateway
+              </h4>
+              <span className="text-[10.5px] font-semibold px-2 py-0.5 rounded-lg bg-[#0f766e]/10 border border-[#0f766e]/20 text-[#0f766e] dark:bg-teal-500/15 dark:border-teal-500/25 dark:text-teal-300">
+                Primary India Gateway
+              </span>
+            </div>
             <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
-              Connect Cashfree v6 credentials for payment links, WhatsApp Pay, and instant UPI reconciliation
+              Recommended primary gateway for POS payment links, WhatsApp Pay, and instant UPI settlement (API v6)
             </p>
           </div>
           <SettingsSwitch
+            disabled={loading || isVaultLocked}
             checked={cashfree.enabled}
             onChange={(val) => setCashfree((prev) => ({ ...prev, enabled: val }))}
             label="Toggle Cashfree"
@@ -5998,7 +6565,7 @@ function SectionPaymentsGst({ tenant }: { tenant: Tenant | null }) {
             </label>
             <SalonSelect
               aria-label="Cashfree Environment"
-              disabled={loading}
+              disabled={loading || isVaultLocked}
               value={cashfree.environment}
               onValueChange={(val) =>
                 setCashfree((prev) => ({
@@ -6019,11 +6586,11 @@ function SectionPaymentsGst({ tenant }: { tenant: Tenant | null }) {
             </label>
             <input
               type="text"
-              disabled={loading}
+              disabled={loading || isVaultLocked}
               value={cashfree.appId}
               onChange={(e) => setCashfree((prev) => ({ ...prev, appId: e.target.value }))}
               placeholder="CF App ID"
-              className={SETTINGS_FIELD_CLASS}
+              className={`${SETTINGS_FIELD_CLASS} disabled:opacity-60`}
             />
           </div>
 
@@ -6033,11 +6600,11 @@ function SectionPaymentsGst({ tenant }: { tenant: Tenant | null }) {
             </label>
             <input
               type="password"
-              disabled={loading}
+              disabled={loading || isVaultLocked}
               value={cashfree.secretKey}
               onChange={(e) => setCashfree((prev) => ({ ...prev, secretKey: e.target.value }))}
               placeholder={cashfree.hasSecretKey ? 'Configured (Leave blank to keep)' : 'cfsk_...'}
-              className={SETTINGS_FIELD_CLASS}
+              className={`${SETTINGS_FIELD_CLASS} disabled:opacity-60`}
             />
           </div>
 
@@ -6047,11 +6614,25 @@ function SectionPaymentsGst({ tenant }: { tenant: Tenant | null }) {
             </label>
             <input
               type="password"
-              disabled={loading}
+              disabled={loading || isVaultLocked}
               value={cashfree.webhookSecret}
               onChange={(e) => setCashfree((prev) => ({ ...prev, webhookSecret: e.target.value }))}
               placeholder={cashfree.hasWebhookSecret ? 'Configured (Leave blank to keep)' : 'Optional if separate from Secret Key'}
-              className={SETTINGS_FIELD_CLASS}
+              className={`${SETTINGS_FIELD_CLASS} disabled:opacity-60`}
+            />
+          </div>
+
+          <div className="sm:col-span-2">
+            <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
+              WhatsApp Pay Config Name <span className="font-normal text-slate-400">(Optional)</span>
+            </label>
+            <input
+              type="text"
+              disabled={loading || isVaultLocked}
+              value={cashfree.whatsappPayConfigName}
+              onChange={(e) => setCashfree((prev) => ({ ...prev, whatsappPayConfigName: e.target.value }))}
+              placeholder="e.g. salon-whatsapp-pay-prod"
+              className={`${SETTINGS_FIELD_CLASS} disabled:opacity-60`}
             />
           </div>
         </div>
@@ -6063,14 +6644,20 @@ function SectionPaymentsGst({ tenant }: { tenant: Tenant | null }) {
       >
         <div className="flex items-center justify-between gap-4">
           <div>
-            <h4 className="font-semibold text-sm text-slate-900 dark:text-white">
-              Razorpay Payment Links
-            </h4>
+            <div className="flex items-center gap-2 flex-wrap">
+              <h4 className="font-semibold text-sm text-slate-900 dark:text-white">
+                Razorpay Payment Links
+              </h4>
+              <span className="text-[10.5px] font-semibold px-2 py-0.5 rounded-lg bg-slate-100 dark:bg-white/[0.07] border border-slate-200/80 dark:border-white/[0.10] text-slate-600 dark:text-zinc-300">
+                Optional Connector
+              </span>
+            </div>
             <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
-              Connect live or test Razorpay keys for automated checkout reconciliation
+              Optional merchant connector for workspaces preferring their own Razorpay account for POS links &amp; checkout
             </p>
           </div>
           <SettingsSwitch
+            disabled={loading || isVaultLocked}
             checked={data.paymentGateways.razorpay.enabled}
             onChange={(val) =>
               setData((prev) => ({
@@ -6089,7 +6676,7 @@ function SectionPaymentsGst({ tenant }: { tenant: Tenant | null }) {
             </label>
             <input
               type="text"
-              disabled={loading}
+              disabled={loading || isVaultLocked}
               value={data.paymentGateways.razorpay.keyId}
               onChange={(e) =>
                 setData((prev) => ({
@@ -6098,7 +6685,7 @@ function SectionPaymentsGst({ tenant }: { tenant: Tenant | null }) {
                 }))
               }
               placeholder="rzp_live_..."
-              className={SETTINGS_FIELD_CLASS}
+              className={`${SETTINGS_FIELD_CLASS} disabled:opacity-60`}
             />
           </div>
 
@@ -6108,7 +6695,7 @@ function SectionPaymentsGst({ tenant }: { tenant: Tenant | null }) {
             </label>
             <input
               type="password"
-              disabled={loading}
+              disabled={loading || isVaultLocked}
               value={data.paymentGateways.razorpay.keySecret || ''}
               onChange={(e) =>
                 setData((prev) => ({
@@ -6117,7 +6704,7 @@ function SectionPaymentsGst({ tenant }: { tenant: Tenant | null }) {
                 }))
               }
               placeholder={data.paymentGateways.razorpay.keySecretMasked || 'Leave blank to keep existing'}
-              className={SETTINGS_FIELD_CLASS}
+              className={`${SETTINGS_FIELD_CLASS} disabled:opacity-60`}
             />
           </div>
 
@@ -6127,7 +6714,7 @@ function SectionPaymentsGst({ tenant }: { tenant: Tenant | null }) {
             </label>
             <input
               type="password"
-              disabled={loading}
+              disabled={loading || isVaultLocked}
               value={data.paymentGateways.razorpay.webhookSecret || ''}
               onChange={(e) =>
                 setData((prev) => ({
@@ -6136,7 +6723,386 @@ function SectionPaymentsGst({ tenant }: { tenant: Tenant | null }) {
                 }))
               }
               placeholder={data.paymentGateways.razorpay.webhookSecretMasked || 'Leave blank to keep existing'}
+              className={`${SETTINGS_FIELD_CLASS} disabled:opacity-60`}
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* PhonePe Business PG */}
+      <div
+        data-settings-anchor="payments-phonepe"
+        className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-4"
+      >
+        <div className="flex items-center justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <h4 className="font-semibold text-sm text-slate-900 dark:text-white">
+                PhonePe Business PG
+              </h4>
+              <span className="text-[10.5px] font-semibold px-2 py-0.5 rounded-lg bg-slate-100 dark:bg-white/[0.07] border border-slate-200/80 dark:border-white/[0.10] text-slate-600 dark:text-zinc-300">
+                Optional Connector
+              </span>
+            </div>
+            <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+              Connect PhonePe Standard Checkout keys (Merchant ID &amp; Salt) for UPI and card links
+            </p>
+          </div>
+          <SettingsSwitch
+            disabled={loading || isVaultLocked}
+            checked={phonepe.enabled}
+            onChange={(val) => setPhonepe((prev) => ({ ...prev, enabled: val }))}
+            label="Toggle PhonePe PG"
+          />
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+          <div>
+            <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
+              Environment
+            </label>
+            <SalonSelect
+              aria-label="PhonePe Environment"
+              disabled={loading || isVaultLocked}
+              value={phonepe.environment}
+              onValueChange={(val) =>
+                setPhonepe((prev) => ({
+                  ...prev,
+                  environment: val === 'production' ? 'production' : 'sandbox',
+                }))
+              }
               className={SETTINGS_FIELD_CLASS}
+            >
+              <option value="sandbox">UAT / Sandbox</option>
+              <option value="production">Production (Live)</option>
+            </SalonSelect>
+          </div>
+
+          <div>
+            <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
+              Merchant ID
+            </label>
+            <input
+              type="text"
+              disabled={loading || isVaultLocked}
+              value={phonepe.merchantId}
+              onChange={(e) => setPhonepe((prev) => ({ ...prev, merchantId: e.target.value }))}
+              placeholder="e.g. M22XXXXXXXX"
+              className={`${SETTINGS_FIELD_CLASS} disabled:opacity-60`}
+            />
+          </div>
+
+          <div>
+            <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
+              Salt Key
+            </label>
+            <input
+              type="password"
+              disabled={loading || isVaultLocked}
+              value={phonepe.saltKey}
+              onChange={(e) => setPhonepe((prev) => ({ ...prev, saltKey: e.target.value }))}
+              placeholder={phonepe.hasSaltKey ? 'Configured (Leave blank to keep)' : 'Enter PhonePe Salt Key'}
+              className={`${SETTINGS_FIELD_CLASS} disabled:opacity-60`}
+            />
+          </div>
+
+          <div>
+            <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
+              Salt Index
+            </label>
+            <input
+              type="text"
+              disabled={loading || isVaultLocked}
+              value={phonepe.saltIndex}
+              onChange={(e) => setPhonepe((prev) => ({ ...prev, saltIndex: e.target.value }))}
+              placeholder="1"
+              className={`${SETTINGS_FIELD_CLASS} tabular-nums disabled:opacity-60`}
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* PayU India */}
+      <div
+        data-settings-anchor="payments-payu"
+        className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-4"
+      >
+        <div className="flex items-center justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <h4 className="font-semibold text-sm text-slate-900 dark:text-white">
+                PayU India
+              </h4>
+              <span className="text-[10.5px] font-semibold px-2 py-0.5 rounded-lg bg-slate-100 dark:bg-white/[0.07] border border-slate-200/80 dark:border-white/[0.10] text-slate-600 dark:text-zinc-300">
+                Optional Connector
+              </span>
+            </div>
+            <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+              Connect your PayU Merchant Key &amp; Salt for cards, netbanking, EMI, and UPI links
+            </p>
+          </div>
+          <SettingsSwitch
+            disabled={loading || isVaultLocked}
+            checked={payu.enabled}
+            onChange={(val) => setPayu((prev) => ({ ...prev, enabled: val }))}
+            label="Toggle PayU India"
+          />
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+          <div>
+            <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
+              Environment
+            </label>
+            <SalonSelect
+              aria-label="PayU Environment"
+              disabled={loading || isVaultLocked}
+              value={payu.environment}
+              onValueChange={(val) =>
+                setPayu((prev) => ({
+                  ...prev,
+                  environment: val === 'production' ? 'production' : 'sandbox',
+                }))
+              }
+              className={SETTINGS_FIELD_CLASS}
+            >
+              <option value="sandbox">Test / Sandbox</option>
+              <option value="production">Production (Live)</option>
+            </SalonSelect>
+          </div>
+
+          <div>
+            <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
+              Merchant Key
+            </label>
+            <input
+              type="text"
+              disabled={loading || isVaultLocked}
+              value={payu.merchantKey}
+              onChange={(e) => setPayu((prev) => ({ ...prev, merchantKey: e.target.value }))}
+              placeholder="PayU Merchant Key"
+              className={`${SETTINGS_FIELD_CLASS} disabled:opacity-60`}
+            />
+          </div>
+
+          <div>
+            <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
+              Merchant Salt
+            </label>
+            <input
+              type="password"
+              disabled={loading || isVaultLocked}
+              value={payu.merchantSalt}
+              onChange={(e) => setPayu((prev) => ({ ...prev, merchantSalt: e.target.value }))}
+              placeholder={payu.hasMerchantSalt ? 'Configured (Leave blank to keep)' : 'Enter PayU Salt'}
+              className={`${SETTINGS_FIELD_CLASS} disabled:opacity-60`}
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* Stripe (International Cards & Apple Pay) */}
+      <div
+        data-settings-anchor="payments-stripe"
+        className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-4"
+      >
+        <div className="flex items-center justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <h4 className="font-semibold text-sm text-slate-900 dark:text-white">
+                Stripe (International Cards &amp; Apple Pay)
+              </h4>
+              <span className="text-[10.5px] font-semibold px-2 py-0.5 rounded-lg bg-slate-100 dark:bg-white/[0.07] border border-slate-200/80 dark:border-white/[0.10] text-slate-600 dark:text-zinc-300">
+                Optional Connector
+              </span>
+            </div>
+            <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+              Accept international cards in INR, USD, AED, or EUR for NRI &amp; destination clients
+            </p>
+          </div>
+          <SettingsSwitch
+            disabled={loading || isVaultLocked}
+            checked={stripe.enabled}
+            onChange={(val) => setStripe((prev) => ({ ...prev, enabled: val }))}
+            label="Toggle Stripe"
+          />
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+          <div>
+            <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
+              Publishable Key
+            </label>
+            <input
+              type="text"
+              disabled={loading || isVaultLocked}
+              value={stripe.publishableKey}
+              onChange={(e) => setStripe((prev) => ({ ...prev, publishableKey: e.target.value }))}
+              placeholder="pk_live_..."
+              className={`${SETTINGS_FIELD_CLASS} disabled:opacity-60`}
+            />
+          </div>
+
+          <div>
+            <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
+              Secret Key
+            </label>
+            <input
+              type="password"
+              disabled={loading || isVaultLocked}
+              value={stripe.secretKey}
+              onChange={(e) => setStripe((prev) => ({ ...prev, secretKey: e.target.value }))}
+              placeholder={stripe.hasSecretKey ? 'Configured (Leave blank to keep)' : 'sk_live_...'}
+              className={`${SETTINGS_FIELD_CLASS} disabled:opacity-60`}
+            />
+          </div>
+
+          <div>
+            <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
+              Webhook Secret
+            </label>
+            <input
+              type="password"
+              disabled={loading || isVaultLocked}
+              value={stripe.webhookSecret}
+              onChange={(e) => setStripe((prev) => ({ ...prev, webhookSecret: e.target.value }))}
+              placeholder={stripe.hasWebhookSecret ? 'Configured (Leave blank to keep)' : 'whsec_...'}
+              className={`${SETTINGS_FIELD_CLASS} disabled:opacity-60`}
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* Banking & Settlement Account Details */}
+      <div
+        data-settings-anchor="payments-bank-settlement"
+        className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-4"
+      >
+        <div className="flex items-center justify-between gap-4">
+          <div>
+            <h4 className="font-semibold text-sm text-slate-900 dark:text-white flex items-center gap-1.5">
+              <Landmark className="w-4 h-4 text-[#0f766e] dark:text-teal-400 shrink-0" />
+              <span>Banking &amp; Settlement Account Details</span>
+            </h4>
+            <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+              Encrypted business bank details for Razorpay/Cashfree settlements and payout records
+            </p>
+          </div>
+          <SettingsSwitch
+            disabled={loading || isVaultLocked}
+            checked={bankDetails.enabled}
+            onChange={(val) => setBankDetails((prev) => ({ ...prev, enabled: val }))}
+            label="Toggle Bank Details"
+          />
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+          <div>
+            <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
+              Account Holder / Legal Entity Name
+            </label>
+            <input
+              type="text"
+              disabled={loading || isVaultLocked}
+              value={bankDetails.accountHolderName}
+              onChange={(e) => setBankDetails((prev) => ({ ...prev, accountHolderName: e.target.value }))}
+              placeholder={`e.g. ${tenant?.name || 'Central Salon Thane Pvt Ltd'}`}
+              className={`${SETTINGS_FIELD_CLASS} disabled:opacity-60`}
+            />
+          </div>
+
+          <div>
+            <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
+              Bank Name
+            </label>
+            <input
+              type="text"
+              disabled={loading || isVaultLocked}
+              value={bankDetails.bankName}
+              onChange={(e) => setBankDetails((prev) => ({ ...prev, bankName: e.target.value }))}
+              placeholder="e.g. HDFC Bank, ICICI Bank, SBI"
+              className={`${SETTINGS_FIELD_CLASS} disabled:opacity-60`}
+            />
+          </div>
+
+          <div>
+            <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
+              Account Number
+            </label>
+            <div className="relative">
+              <input
+                type={showAccountNumber ? 'text' : 'password'}
+                inputMode="numeric"
+                disabled={loading || isVaultLocked}
+                value={bankDetails.accountNumber}
+                onChange={(e) => setBankDetails((prev) => ({ ...prev, accountNumber: e.target.value }))}
+                placeholder={
+                  bankDetails.hasAccountNumber
+                    ? `Saved (${bankDetails.accountNumberMasked || '••••'}) — enter to replace`
+                    : 'Enter 9 to 18 digit account number'
+                }
+                className={`${SETTINGS_FIELD_CLASS} pr-9 tabular-nums disabled:opacity-60`}
+              />
+              <button
+                type="button"
+                disabled={isVaultLocked}
+                onClick={() => setShowAccountNumber((p) => !p)}
+                aria-label={showAccountNumber ? 'Hide account number' : 'Show account number'}
+                data-tahoe-tooltip={showAccountNumber ? 'Hide account number' : 'Show account number'}
+                className="w-7 h-7 rounded-lg inline-flex items-center justify-center absolute right-1.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200 cursor-pointer disabled:opacity-40"
+              >
+                {showAccountNumber ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+              </button>
+            </div>
+          </div>
+
+          <div>
+            <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
+              IFSC Code
+            </label>
+            <input
+              type="text"
+              disabled={loading || isVaultLocked}
+              value={bankDetails.ifscCode}
+              onChange={(e) => setBankDetails((prev) => ({ ...prev, ifscCode: e.target.value.toUpperCase() }))}
+              placeholder="e.g. HDFC0001234"
+              maxLength={11}
+              className={`${SETTINGS_FIELD_CLASS} uppercase font-mono tabular-nums disabled:opacity-60`}
+            />
+          </div>
+
+          <div>
+            <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
+              Account Type
+            </label>
+            <SalonSelect
+              aria-label="Bank Account Type"
+              disabled={loading || isVaultLocked}
+              value={bankDetails.accountType}
+              onValueChange={(val) =>
+                setBankDetails((prev) => ({
+                  ...prev,
+                  accountType: val === 'savings' ? 'savings' : 'current',
+                }))
+              }
+              className={SETTINGS_FIELD_CLASS}
+            >
+              <option value="current">Current Account (Business)</option>
+              <option value="savings">Savings Account</option>
+            </SalonSelect>
+          </div>
+
+          <div>
+            <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
+              Bank Branch &amp; Settlement Note <span className="font-normal text-slate-400">(Optional)</span>
+            </label>
+            <input
+              type="text"
+              disabled={loading || isVaultLocked}
+              value={bankDetails.branchName}
+              onChange={(e) => setBankDetails((prev) => ({ ...prev, branchName: e.target.value }))}
+              placeholder="e.g. Thane West Pokhran Road Branch"
+              className={`${SETTINGS_FIELD_CLASS} disabled:opacity-60`}
             />
           </div>
         </div>
@@ -6303,6 +7269,17 @@ function SectionPaymentsGst({ tenant }: { tenant: Tenant | null }) {
         </button>
       </div>
     </form>
+
+    {activeVertical === 'salon' && (
+      <SalonPosAntiTheftPanel
+        policy={data.settings.salonPolicy || DEFAULT_SALON_POLICY}
+        unimplementedKeys={data.unimplementedSalonPolicyKeys}
+        loading={loading}
+        saving={saving}
+        onSavePolicyPatch={saveSalonPolicyPatch}
+      />
+    )}
+    </div>
   );
 }
 
@@ -6310,8 +7287,8 @@ function SectionPaymentsGst({ tenant }: { tenant: Tenant | null }) {
 // 9. SECTION: OPERATING HOURS, HOLIDAYS & SLOT CAPACITY
 // ─────────────────────────────────────────────────────────────────────────────
 function SectionOperatingHours({ tenant }: { tenant: Tenant | null }) {
-  const { currentBranch, terminology } = useBranch();
-  const { data, setData, loading, saving, feedback, saveSection } = useTenantOperationalSettings(tenant);
+  const { currentBranch, terminology, activeVertical } = useBranch();
+  const { data, setData, loading, saving, feedback, saveSection, saveSalonPolicyPatch } = useTenantOperationalSettings(tenant);
   const [newHolidayDate, setNewHolidayDate] = useState('');
   const [newHolidayName, setNewHolidayName] = useState('');
   const [newHolidayFullDay, setNewHolidayFullDay] = useState(true);
@@ -6407,7 +7384,8 @@ function SectionOperatingHours({ tenant }: { tenant: Tenant | null }) {
   };
 
   return (
-    <form onSubmit={handleSave} className="space-y-4">
+    <div className="space-y-4">
+      <form onSubmit={handleSave} className="space-y-4">
       {feedback && (
         <div
           className={`p-3 rounded-xl text-xs font-semibold ${
@@ -6714,5 +7692,87 @@ function SectionOperatingHours({ tenant }: { tenant: Tenant | null }) {
         </button>
       </div>
     </form>
+
+    {activeVertical === 'salon' && (
+      <SalonBookingSafetyPanel
+        policy={data.settings.salonPolicy || DEFAULT_SALON_POLICY}
+        unimplementedKeys={data.unimplementedSalonPolicyKeys}
+        loading={loading}
+        saving={saving}
+        onSavePolicyPatch={saveSalonPolicyPatch}
+      />
+    )}
+    </div>
+  );
+}
+
+function SectionSalonPayrollCommissions({ tenant }: { tenant: Tenant | null }) {
+  const { activeVertical } = useBranch();
+  const { data, loading, saving, feedback, saveSalonPolicyPatch } = useTenantOperationalSettings(tenant);
+  return (
+    <div className="space-y-4">
+      {feedback && (
+        <div
+          className={`p-3 rounded-xl text-xs font-semibold ${
+            feedback.type === 'success'
+              ? 'bg-emerald-500/12 text-emerald-800 dark:text-emerald-300 border border-emerald-500/20'
+              : 'bg-rose-500/12 text-rose-700 dark:text-rose-300 border border-rose-500/20'
+          }`}
+        >
+          {feedback.text}
+        </div>
+      )}
+      {activeVertical !== 'salon' && (
+        <div className="p-4 rounded-2xl bg-slate-50/90 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/[0.09] text-xs text-slate-600 dark:text-zinc-300">
+          Commission basis, tiered revenue slabs, and statutory EPF/ESIC/PT policies govern Salon OS payroll cycles and apply whenever Salon OS is active.
+        </div>
+      )}
+      <SalonCommissionPayrollPanel
+        policy={data.settings.salonPolicy || DEFAULT_SALON_POLICY}
+        unimplementedKeys={data.unimplementedSalonPolicyKeys}
+        loading={loading}
+        saving={saving}
+        onSavePolicyPatch={saveSalonPolicyPatch}
+      />
+    </div>
+  );
+}
+
+function SectionSalonLoyaltyInventory({ tenant }: { tenant: Tenant | null }) {
+  const { activeVertical } = useBranch();
+  const { data, loading, saving, feedback, saveSalonPolicyPatch } = useTenantOperationalSettings(tenant);
+  return (
+    <div className="space-y-4">
+      {feedback && (
+        <div
+          className={`p-3 rounded-xl text-xs font-semibold ${
+            feedback.type === 'success'
+              ? 'bg-emerald-500/12 text-emerald-800 dark:text-emerald-300 border border-emerald-500/20'
+              : 'bg-rose-500/12 text-rose-700 dark:text-rose-300 border border-rose-500/20'
+          }`}
+        >
+          {feedback.text}
+        </div>
+      )}
+      {activeVertical !== 'salon' && (
+        <div className="p-4 rounded-2xl bg-slate-50/90 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/[0.09] text-xs text-slate-600 dark:text-zinc-300">
+          Loyalty point economics, non-admin phone masking, and inventory valuation/backbar rules govern Salon OS workflows.
+        </div>
+      )}
+      <SalonLoyaltyAntiLeakPanel
+        policy={data.settings.salonPolicy || DEFAULT_SALON_POLICY}
+        unimplementedKeys={data.unimplementedSalonPolicyKeys}
+        loading={loading}
+        saving={saving}
+        onSavePolicyPatch={saveSalonPolicyPatch}
+      />
+      <SalonInventorySupplyPanel
+        policy={data.settings.salonPolicy || DEFAULT_SALON_POLICY}
+        unimplementedKeys={data.unimplementedSalonPolicyKeys}
+        loading={loading}
+        saving={saving}
+        onSavePolicyPatch={saveSalonPolicyPatch}
+      />
+    </div>
   );
 }

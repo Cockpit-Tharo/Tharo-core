@@ -20,11 +20,13 @@ export interface ISalonStaffCommissionRule {
 export interface ISalonStaff extends Document {
   tenantId: string;
   branchId?: string;
+  userId?: string;
   employeeCode?: string;
   name: string;
   phone: string;
   email?: string;
   role: string;
+  roleId?: string;
   chairNumber: string;
   specialties: string[];
   commissionRate?: number | null;
@@ -137,11 +139,13 @@ const SalonStaffSchema = new Schema<ISalonStaff>(
   {
     tenantId: { type: String, required: true, index: true },
     branchId: { type: String, trim: true, default: 'main', index: true },
+    userId: { type: String, trim: true, index: true },
     employeeCode: { type: String, trim: true },
     name: { type: String, required: true, trim: true },
     phone: { type: String, required: true, trim: true },
     email: { type: String, trim: true, lowercase: true },
     role: { type: String, required: true, trim: true, default: 'Stylist' },
+    roleId: { type: String, trim: true, index: true },
     chairNumber: { type: String, required: true, trim: true, default: 'Station 1' },
     specialties: [{ type: String, trim: true }],
     commissionRate: { type: Number, default: null, min: 0, max: 100 },

@@ -1,4 +1,5 @@
 import mongoose, { Schema, Document } from 'mongoose';
+import { tenantQueryPlugin } from '../core/auth/tenantQueryPlugin';
 
 export type WorkspaceRoleVertical = 'dental' | 'salon' | 'developer_os' | 'broker_os';
 
@@ -47,6 +48,7 @@ const WorkspaceRoleSchema = new Schema<IWorkspaceRole>(
 );
 
 WorkspaceRoleSchema.index({ tenantId: 1, vertical: 1, roleId: 1 }, { unique: true });
+WorkspaceRoleSchema.plugin(tenantQueryPlugin);
 
 export default mongoose.models.WorkspaceRole ||
   mongoose.model<IWorkspaceRole>('WorkspaceRole', WorkspaceRoleSchema);

@@ -75,7 +75,7 @@ export async function runDailyCogsRollup(targetDateKey?: string): Promise<DailyR
           recordedCost: { $sum: { $ifNull: ['$cost', 0] } },
         },
       },
-    ]),
+    ]).option({ controlPlaneBypass: true } as any),
     WalletTransaction.aggregate([
       {
         $match: {

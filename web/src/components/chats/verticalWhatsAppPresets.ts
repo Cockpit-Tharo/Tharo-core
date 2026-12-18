@@ -159,6 +159,27 @@ const PROFILES: Record<string, VerticalWhatsAppProfile> = {
     },
     broadcastPresets: [
       {
+        id: 'pending_payment_t4h',
+        label: 'T+4h Pending Payment Recovery',
+        title: 'Pending Payment Recovery (T+4h)',
+        tags: ['pending-payment'],
+        category: 'UTILITY',
+      },
+      {
+        id: 'post_visit_review_t2h',
+        label: 'T+2h Post-Visit Review & Rebooking',
+        title: 'Post-Visit Review & Rebooking (T+2h)',
+        tags: ['post-visit'],
+        category: 'UTILITY',
+      },
+      {
+        id: 'unbilled_pos_recovery',
+        label: 'Unbilled POS Recovery',
+        title: 'Unbilled Completed Visits POS Recovery',
+        tags: ['Unbilled POS Recovery'],
+        category: 'UTILITY',
+      },
+      {
         id: 'vip_spa',
         label: 'VIP Membership Renewal',
         title: 'VIP Salon Membership Credit Reminder',

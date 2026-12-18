@@ -9,7 +9,7 @@ import React, {
   useCallback,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, ChevronDown } from 'lucide-react';
+import { Check, ChevronDown, X } from 'lucide-react';
 import { TAHOE_GLASS_MENU_SURFACE } from '@/components/shared/ToolbarCompactContext';
 
 export interface SalonSelectOption {
@@ -30,6 +30,8 @@ export interface SalonSelectProps {
   menuZIndex?: number;
   onOpenChange?: (open: boolean) => void;
   hoverHighlightTone?: 'default' | 'mint';
+  searchable?: boolean;
+  searchPlaceholder?: string;
   disabled?: boolean;
   required?: boolean;
   title?: string;
@@ -129,6 +131,8 @@ export const SalonSelect: React.FC<SalonSelectProps> = ({
   menuZIndex,
   onOpenChange,
   hoverHighlightTone,
+  searchable = false,
+  searchPlaceholder,
   disabled = false,
   required = false,
   title,
@@ -144,6 +148,8 @@ export const SalonSelect: React.FC<SalonSelectProps> = ({
   const [isDark, setIsDark] = useState(false);
   const [autoMintScope, setAutoMintScope] = useState(false);
   const [highlightedIdx, setHighlightedIdx] = useState<number>(-1);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [isInputFocused, setIsInputFocused] = useState(false);
   const [menuPosition, setMenuPosition] = useState<{
     top?: number;
     bottom?: number;
@@ -154,8 +160,11 @@ export const SalonSelect: React.FC<SalonSelectProps> = ({
     openUp: boolean;
   } | null>(null);
 
-  const triggerRef = useRef<HTMLButtonElement>(null);
+  const triggerDivRef = useRef<HTMLDivElement>(null);
+  const triggerBtnRef = useRef<HTMLButtonElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  const listboxId = React.useId();
   const typeaheadRef = useRef<{ query: string; timer?: ReturnType<typeof setTimeout> }>({
     query: '',
   });
@@ -172,6 +181,21 @@ export const SalonSelect: React.FC<SalonSelectProps> = ({
 
   const selectedOption = selectedIndex >= 0 ? options[selectedIndex] : undefined;
 
+  const filteredOptions = useMemo(() => {
+    if (!searchable || !searchQuery.trim()) return options;
+    const tokens = searchQuery.trim().toLowerCase().split(/\s+/);
+    return options.filter((o) => {
+      if (o.value === '') return false;
+      const haystack = o.label.toLowerCase();
+      return tokens.every((t) => haystack.includes(t));
+    });
+  }, [options, searchable, searchQuery]);
+
+  const getTriggerEl = useCallback(
+    (): HTMLElement | null => (searchable ? triggerDivRef.current : triggerBtnRef.current),
+    [searchable]
+  );
+
   const computeAlignedLeft = useCallback((rect: DOMRect, menuWidth: number) => {
     const margin = 12;
     const vw = window.visualViewport?.width || window.innerWidth;
@@ -186,7 +210,7 @@ export const SalonSelect: React.FC<SalonSelectProps> = ({
   }, []);
 
   const updateMenuPosition = useCallback(() => {
-    const btn = triggerRef.current;
+    const btn = getTriggerEl();
     if (!btn || typeof window === 'undefined') return;
     const rect = btn.getBoundingClientRect();
     const vvH = window.visualViewport?.height || window.innerHeight;
@@ -227,7 +251,7 @@ export const SalonSelect: React.FC<SalonSelectProps> = ({
       maxHeight,
       openUp,
     });
-  }, [options, computeAlignedLeft]);
+  }, [options, computeAlignedLeft, getTriggerEl]);
 
   useLayoutEffect(() => {
     if (!isOpen) return;
@@ -235,8 +259,9 @@ export const SalonSelect: React.FC<SalonSelectProps> = ({
   }, [isOpen, updateMenuPosition]);
 
   useLayoutEffect(() => {
-    if (!isOpen || !menuPosition || !menuRef.current || !triggerRef.current) return;
-    const triggerRect = triggerRef.current.getBoundingClientRect();
+    const triggerEl = getTriggerEl();
+    if (!isOpen || !menuPosition || !menuRef.current || !triggerEl) return;
+    const triggerRect = triggerEl.getBoundingClientRect();
     const menuRect = menuRef.current.getBoundingClientRect();
     const nextLeft = computeAlignedLeft(triggerRect, menuRect.width);
     const vvH = window.visualViewport?.height || window.innerHeight;
@@ -264,7 +289,7 @@ export const SalonSelect: React.FC<SalonSelectProps> = ({
           : prev
       );
     }
-  }, [isOpen, menuPosition, computeAlignedLeft]);
+  }, [isOpen, menuPosition, computeAlignedLeft, getTriggerEl]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -272,12 +297,13 @@ export const SalonSelect: React.FC<SalonSelectProps> = ({
     const handlePointerDown = (e: MouseEvent | PointerEvent | TouchEvent) => {
       const target = e.target as Node | null;
       if (
-        triggerRef.current?.contains(target) ||
+        getTriggerEl()?.contains(target) ||
         menuRef.current?.contains(target)
       ) {
         return;
       }
       setIsOpen(false);
+      setSearchQuery('');
     };
 
     const handleScroll = (e: Event) => {
@@ -306,7 +332,7 @@ export const SalonSelect: React.FC<SalonSelectProps> = ({
       window.visualViewport?.removeEventListener('resize', handleResize);
       window.visualViewport?.removeEventListener('scroll', handleResize);
     };
-  }, [isOpen, updateMenuPosition]);
+  }, [isOpen, updateMenuPosition, getTriggerEl]);
 
   useEffect(() => {
     if (!isOpen || !menuRef.current) return;
@@ -332,8 +358,8 @@ export const SalonSelect: React.FC<SalonSelectProps> = ({
       }
       onChange?.({ target: { value: opt.value } });
       onValueChange?.(opt.value);
+      setSearchQuery('');
       setIsOpen(false);
-      triggerRef.current?.focus();
     },
     [controlled, onChange, onValueChange]
   );
@@ -344,12 +370,13 @@ export const SalonSelect: React.FC<SalonSelectProps> = ({
   const openMenu = useCallback(
     (fromKeyboard = false) => {
       if (disabled || options.length === 0) return;
+      const triggerEl = getTriggerEl();
       const darkDetected = Boolean(
-        triggerRef.current?.closest('.dark') ||
+        triggerEl?.closest('.dark') ||
         (typeof document !== 'undefined' && document.documentElement.classList.contains('dark'))
       );
       const inMintScope = Boolean(
-        triggerRef.current?.closest(
+        triggerEl?.closest(
           '#salon-os-workspace, [aria-label="Workspace Settings"], [aria-label="Personal Profile"], [data-salon-mint-selects="true"]'
         ) ||
           (typeof window !== 'undefined' &&
@@ -372,32 +399,33 @@ export const SalonSelect: React.FC<SalonSelectProps> = ({
       );
       setIsOpen(true);
     },
-    [disabled, options.length, selectedIndex, hoverHighlightTone]
+    [disabled, options.length, selectedIndex, hoverHighlightTone, getTriggerEl]
   );
 
   const moveHighlight = useCallback(
     (delta: number) => {
-      if (options.length === 0) return;
-      const startIdx = highlightedIdx >= 0 ? highlightedIdx : selectedIndex >= 0 ? selectedIndex : -1;
+      const list = filteredOptions;
+      if (list.length === 0) return;
+      const startIdx = highlightedIdx >= 0 ? highlightedIdx : -1;
       let next = startIdx;
-      for (let i = 0; i < options.length; i++) {
-        next = (next + delta + options.length) % options.length;
-        if (!options[next].disabled) {
+      for (let i = 0; i < list.length; i++) {
+        next = (next + delta + list.length) % list.length;
+        if (!list[next].disabled) {
           setHighlightedIdx(next);
           return;
         }
       }
     },
-    [options, highlightedIdx, selectedIndex]
+    [filteredOptions, highlightedIdx]
   );
 
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>) => {
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
     if (disabled) return;
 
     if (!isOpen) {
       if (
         e.key === 'Enter' ||
-        e.key === ' ' ||
+        (!searchable && e.key === ' ') ||
         e.key === 'ArrowDown' ||
         e.key === 'ArrowUp'
       ) {
@@ -410,7 +438,8 @@ export const SalonSelect: React.FC<SalonSelectProps> = ({
     switch (e.key) {
       case 'Escape':
       case 'Tab':
-        e.preventDefault();
+        if (e.key === 'Escape') e.preventDefault();
+        setSearchQuery('');
         setIsOpen(false);
         break;
       case 'ArrowDown':
@@ -422,15 +451,17 @@ export const SalonSelect: React.FC<SalonSelectProps> = ({
         moveHighlight(-1);
         break;
       case 'Home': {
+        if (searchable) return;
         e.preventDefault();
-        const firstIdx = options.findIndex((o) => !o.disabled);
+        const firstIdx = filteredOptions.findIndex((o) => !o.disabled);
         if (firstIdx >= 0) setHighlightedIdx(firstIdx);
         break;
       }
       case 'End': {
+        if (searchable) return;
         e.preventDefault();
-        for (let i = options.length - 1; i >= 0; i--) {
-          if (!options[i].disabled) {
+        for (let i = filteredOptions.length - 1; i >= 0; i--) {
+          if (!filteredOptions[i].disabled) {
             setHighlightedIdx(i);
             break;
           }
@@ -439,19 +470,23 @@ export const SalonSelect: React.FC<SalonSelectProps> = ({
       }
       case 'Enter':
       case ' ':
+        if (searchable && e.key === ' ') return;
         e.preventDefault();
-        if (highlightedIdx >= 0 && options[highlightedIdx]) {
-          commitSelection(options[highlightedIdx]);
+        if (highlightedIdx >= 0 && filteredOptions[highlightedIdx]) {
+          commitSelection(filteredOptions[highlightedIdx]);
+        } else if (searchable && e.key === 'Enter' && filteredOptions.length > 0) {
+          const firstEnabled = filteredOptions.find((o) => !o.disabled && o.value !== '');
+          if (firstEnabled) commitSelection(firstEnabled);
         }
         break;
       default:
-        if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (!searchable && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
           if (typeaheadRef.current.timer) {
             clearTimeout(typeaheadRef.current.timer);
           }
           typeaheadRef.current.query += e.key.toLowerCase();
           const q = typeaheadRef.current.query;
-          const matchIdx = options.findIndex(
+          const matchIdx = filteredOptions.findIndex(
             (o) => !o.disabled && o.label.toLowerCase().startsWith(q)
           );
           if (matchIdx >= 0) setHighlightedIdx(matchIdx);
@@ -472,7 +507,7 @@ export const SalonSelect: React.FC<SalonSelectProps> = ({
     let lastGroup: string | undefined;
     let groupSeen = 0;
 
-    options.forEach((opt, index) => {
+    filteredOptions.forEach((opt, index) => {
       if (opt.group && opt.group !== lastGroup) {
         entries.push({
           kind: 'group',
@@ -494,11 +529,95 @@ export const SalonSelect: React.FC<SalonSelectProps> = ({
     });
 
     return entries;
-  }, [options]);
+  }, [filteredOptions]);
 
-  const triggerButton = (
+  const emptyPlaceholder = useMemo(() => {
+    const emptyOpt = options.find((o) => o.value === '');
+    return searchPlaceholder || emptyOpt?.label || 'Type to search';
+  }, [options, searchPlaceholder]);
+
+  const triggerButton = searchable ? (
+    <div
+      ref={triggerDivRef}
+      id={id}
+      data-salon-select="true"
+      title={title || selectedOption?.label}
+      onClick={() => {
+        if (disabled) return;
+        if (!isOpen) openMenu(false);
+        requestAnimationFrame(() => searchInputRef.current?.focus());
+      }}
+      className={normalizeTriggerClass(className, isOpen)}
+    >
+      {isOpen || isInputFocused || !activeValue ? (
+        <input
+          ref={searchInputRef}
+          type="text"
+          role="combobox"
+          aria-autocomplete="list"
+          aria-controls={listboxId}
+          name={name}
+          disabled={disabled}
+          aria-label={ariaLabel || emptyPlaceholder}
+          aria-labelledby={ariaLabelledBy}
+          aria-expanded={isOpen}
+          value={searchQuery}
+          placeholder={
+            activeValue && selectedOption
+              ? selectedOption.label
+              : emptyPlaceholder
+          }
+          onFocus={() => {
+            setIsInputFocused(true);
+            if (!isOpen && !disabled) openMenu(false);
+          }}
+          onBlur={() => setIsInputFocused(false)}
+          onChange={(e) => {
+            setSearchQuery(e.target.value);
+            setHighlightedIdx(0);
+            if (!isOpen && !disabled) openMenu(false);
+          }}
+          onKeyDown={handleKeyDown}
+          className="flex-1 min-w-0 bg-transparent border-0 p-0 text-inherit font-inherit placeholder:font-normal placeholder:text-slate-400 dark:placeholder:text-zinc-500 !outline-none !ring-0 !shadow-none focus:!outline-none focus-visible:!outline-none focus:!ring-0 focus:!shadow-none"
+        />
+      ) : (
+        <span className="flex-1 min-w-0 text-left whitespace-normal break-words leading-snug">
+          {selectedOption?.label ?? ''}
+        </span>
+      )}
+      {searchQuery && (
+        <button
+          type="button"
+          aria-label="Clear search"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={(e) => {
+            e.stopPropagation();
+            setSearchQuery('');
+            searchInputRef.current?.focus();
+          }}
+          className="w-4 h-4 rounded-full bg-slate-300/75 hover:bg-slate-400/90 dark:bg-white/16 dark:hover:bg-white/28 text-slate-700 dark:text-zinc-100 flex items-center justify-center shrink-0 transition cursor-pointer"
+        >
+          <X className="w-2.5 h-2.5 stroke-[2.5]" />
+        </button>
+      )}
+      <ChevronDown
+        onClick={(e) => {
+          e.stopPropagation();
+          if (disabled) return;
+          if (isOpen) {
+            setSearchQuery('');
+            setIsOpen(false);
+          } else {
+            openMenu(false);
+            requestAnimationFrame(() => searchInputRef.current?.focus());
+          }
+        }}
+        className={`w-3.5 h-3.5 shrink-0 opacity-65 transition-transform duration-150 ${isOpen ? 'rotate-180' : ''}`}
+      />
+    </div>
+  ) : (
     <button
-      ref={triggerRef}
+      ref={triggerBtnRef}
       id={id}
       name={name}
       type="button"
@@ -531,6 +650,7 @@ export const SalonSelect: React.FC<SalonSelectProps> = ({
       <div className={isDark ? 'dark' : ''}>
         <div
           ref={menuRef}
+          id={listboxId}
           role="listbox"
           data-tahoe-popover-child="true"
           aria-label={ariaLabel || title || 'Options'}
@@ -550,7 +670,11 @@ export const SalonSelect: React.FC<SalonSelectProps> = ({
           onMouseLeave={() => setHighlightedIdx(-1)}
           className={`z-[220] rounded-2xl p-1.5 overflow-y-auto overscroll-contain ${TAHOE_GLASS_MENU_SURFACE} select-none space-y-0.5 animate-in fade-in zoom-in-95 duration-100 ${menuClassName}`}
         >
-          {renderedEntries.map((entry) => {
+          {renderedEntries.length === 0 ? (
+            <div className="px-2.5 py-2 text-xs text-slate-400 dark:text-zinc-500">
+              No matching options
+            </div>
+          ) : renderedEntries.map((entry) => {
             if (entry.kind === 'group') {
               return (
                 <div
@@ -581,7 +705,12 @@ export const SalonSelect: React.FC<SalonSelectProps> = ({
                 onMouseEnter={() => {
                   if (!option.disabled) setHighlightedIdx(index);
                 }}
-                onClick={() => commitSelection(option)}
+                onClick={() => {
+                  commitSelection(option);
+                  if (!searchable) {
+                    triggerBtnRef.current?.focus();
+                  }
+                }}
                 className={`w-full [@media(pointer:coarse)]:min-h-[44px] flex items-start justify-between gap-3 px-2.5 py-2 rounded-xl text-xs leading-snug text-left transition-colors select-none ${
                   option.disabled
                     ? 'opacity-40 cursor-not-allowed text-slate-400 dark:text-zinc-500'

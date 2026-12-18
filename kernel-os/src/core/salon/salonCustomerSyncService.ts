@@ -231,6 +231,8 @@ export async function syncSalonClientToCustomer(
     }
     if (normalizedEmail) {
       customer.email = normalizedEmail;
+    } else if (client.email === undefined || client.email === null || client.email === '') {
+      customer.email = undefined;
     }
     if (options.syncTagsReplace) {
       customer.tags = clientTags;
@@ -242,13 +244,47 @@ export async function syncSalonClientToCustomer(
   const cf = ensureCustomerCustomFieldsMap(customer);
   cf.set('vertical', 'salon');
   if (clientIdStr) cf.set('salonClientId', clientIdStr);
-  if (client.branchId || options.branchId) {
-    cf.set('branchId', normalizeSalonBranchId(String(client.branchId || options.branchId)));
+  const resolvedBranchId = client.branchId || options.branchId
+    ? normalizeSalonBranchId(String(client.branchId || options.branchId))
+    : '';
+  if (resolvedBranchId) {
+    cf.set('branchId', resolvedBranchId);
+  }
+  if (!customer.lastChannelPhoneNumberId && resolvedBranchId) {
+    try {
+      const tenantDoc = await Tenant.findById(mongoTenantId).select('channels').lean();
+      const chList = Array.isArray((tenantDoc as any)?.channels) ? (tenantDoc as any).channels : [];
+      const matchedCh =
+        chList.find((ch: any) => ch.branchId && String(ch.branchId) === resolvedBranchId) ||
+        (resolvedBranchId === 'main'
+          ? chList.find((ch: any) => Boolean(ch.isDefault)) || chList[0]
+          : undefined);
+      if (matchedCh?.phoneNumberId) {
+        customer.lastChannelPhoneNumberId = String(matchedCh.phoneNumberId);
+        if (!customer.channelLabel && matchedCh.label) {
+          customer.channelLabel = String(matchedCh.label);
+        }
+      }
+    } catch {
+      // Non-fatal channel tag lookup
+    }
   }
   if (client.segment) cf.set('segment', String(client.segment));
   if (client.membershipTier) cf.set('membershipTier', String(client.membershipTier));
   if (client.preferredStylist) cf.set('preferredStylist', String(client.preferredStylist));
+  else cf.delete('preferredStylist');
   if (client.colorFormulaNotes) cf.set('colorFormula', String(client.colorFormulaNotes));
+  else cf.delete('colorFormula');
+  if (client.dateOfBirth) cf.set('dateOfBirth', String(client.dateOfBirth));
+  else cf.delete('dateOfBirth');
+  if (client.anniversaryDate) cf.set('anniversaryDate', String(client.anniversaryDate));
+  else cf.delete('anniversaryDate');
+  if (client.referralSource) cf.set('referralSource', String(client.referralSource));
+  else cf.delete('referralSource');
+  if (client.patchTestAlert) cf.set('patchTestAlert', String(client.patchTestAlert));
+  else cf.delete('patchTestAlert');
+  if (client.generalNotes) cf.set('generalNotes', String(client.generalNotes));
+  else cf.delete('generalNotes');
   cf.set('loyaltyPoints', Number(client.loyaltyPoints || 0));
   cf.set('walletBalance', Number(client.walletBalance || 0));
   cf.set('totalVisits', Number(client.totalVisits || 0));

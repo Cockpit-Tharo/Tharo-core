@@ -18,6 +18,7 @@ import {
   SALON_STANDARD_GRID_BREAKPOINTS,
   SALON_STANDARD_GRID_COLS_CLASS,
   SalonAdaptiveFilterDrawer,
+  SalonEmptyState,
   SalonFilterDisclosureSection,
   SalonFilterSortSection,
   SalonFiltersToggleButton,
@@ -1542,7 +1543,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                       : undefined
                   }
                 />
-                {!(panelMode === 'form' && !editingStaff) && (
+                {!(panelMode === 'form' && !editingStaff) && staffList.length > 0 && (
                   <SalonToolbarPrimaryButton
                     icon={<Plus className="w-3.5 h-3.5" />}
                     label="Add Stylist"
@@ -1568,12 +1569,19 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                     <span className="salon-active-shimmer">Loading staff roster</span>
                   </div>
                 ) : filteredStaff.length === 0 ? (
-                  <div className="p-12 text-center bg-white dark:bg-[#14161c]/95 rounded-2xl border border-slate-200/80 dark:border-white/[0.09]">
-                    <Users className="w-8 h-8 mx-auto text-slate-300 dark:text-slate-600 mb-2" />
-                    <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                      No staff match the active filters
-                    </p>
-                  </div>
+                  <SalonEmptyState
+                    icon={<Users className="w-5 h-5" />}
+                    title={staffList.length === 0 ? 'No staff members added yet' : 'No matching staff found'}
+                    hint={
+                      staffList.length === 0
+                        ? 'Add your first stylist, therapist, or reception lead with station assignment, commission rules, and shift hours'
+                        : 'Adjust your search query, branch role, or duty status filter to view matching team members'
+                    }
+                    actionLabel={staffList.length === 0 ? 'Add First Staff Member' : undefined}
+                    onAction={staffList.length === 0 ? () => handleOpenAdd() : undefined}
+                    secondaryLabel={staffList.length > 0 ? 'Clear Filters' : undefined}
+                    onSecondaryAction={staffList.length > 0 ? handleResetStaffFilters : undefined}
+                  />
                 ) : rosterViewMode === 'atlas' ? (
                   <div className="salon-grid-shadow-canvas lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2 @container">
                     <SalonSemanticAtlas
@@ -2069,10 +2077,21 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
             {activeTab === 'attendance' && (
               <div className="@container space-y-3 lg:space-y-0 lg:flex-1 lg:min-h-0 lg:flex lg:flex-col lg:overflow-y-clip lg:overflow-x-visible">
                 {filteredAttendance.length === 0 ? (
-                  <div className="lg:hidden px-4 py-10 text-center text-xs text-slate-400 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09]">
-                    No attendance records match the selected date or filters
-                  </div>
+                  <SalonEmptyState
+                    icon={<Users className="w-5 h-5" />}
+                    title={staffList.length === 0 ? 'No staff added for attendance yet' : 'No attendance records for this view'}
+                    hint={
+                      staffList.length === 0
+                        ? 'Add your first salon staff member to track daily check-ins, late marks, overtime, and leave'
+                        : 'No clock-ins match the selected date or active filters'
+                    }
+                    actionLabel={staffList.length === 0 ? 'Add First Staff Member' : undefined}
+                    onAction={staffList.length === 0 ? () => handleOpenAdd() : undefined}
+                    secondaryLabel={staffList.length > 0 ? 'Clear Filters' : undefined}
+                    onSecondaryAction={staffList.length > 0 ? handleResetStaffFilters : undefined}
+                  />
                 ) : (
+                  <>
                   <div className={`${SALON_MOBILE_CARD_GRID_CLASS} salon-grid-shadow-canvas pb-2`}>
                     {paginatedAttendance.map((rec) => {
                       const isOff =
@@ -2197,7 +2216,6 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                       );
                     })}
                   </div>
-                )}
                 <div className="hidden lg:flex h-fit max-h-full lg:min-h-0 flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
                   <div className="overflow-x-auto flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
                     <table className="w-full text-left text-xs border-collapse">
@@ -2410,6 +2428,8 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                     </table>
                   </div>
                 </div>
+                  </>
+                )}
               </div>
             )}
             </div>

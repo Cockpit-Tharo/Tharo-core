@@ -408,15 +408,42 @@ export async function resolveSalonWorkflowTemplate(params: {
   const catalogEntry = SALON_WORKFLOW_KEY_TO_TEMPLATE[params.workflowKey];
   if (!catalogEntry) return {};
 
+  const WORKFLOW_TO_POLICY_MAP_KEY: Record<string, string> = {
+    salon_booking_confirmation: 'bookingConfirm',
+    salon_reminder_24h: 'reminder24h',
+    salon_reminder_2h: 'reminder2h',
+    salon_invoice_receipt: 'receipt',
+    salon_birthday_wish: 'birthday',
+    salon_rebooking_nudge: 'rebooking',
+    salon_waitlist_slot_open: 'waitlistSlot',
+    salon_payment_recovery: 'paymentRecovery',
+  };
+
   let tpl: any = null;
   if (params.tenantId && mongoose.Types.ObjectId.isValid(params.tenantId)) {
-    tpl = await MetaTemplate.findOne({
-      tenantId: params.tenantId,
-      name: catalogEntry.name,
-      status: 'APPROVED',
-    })
-      .select('name language workflowKey interactiveOptions')
-      .lean();
+    const tDoc: any = await Tenant.findById(params.tenantId).select('settings.salonPolicy').lean().catch(() => null);
+    const mapKey = WORKFLOW_TO_POLICY_MAP_KEY[params.workflowKey];
+    const customMappedName = mapKey
+      ? String(tDoc?.settings?.salonPolicy?.notificationTemplateMap?.[mapKey] || '').trim()
+      : '';
+    if (customMappedName && customMappedName !== catalogEntry.name) {
+      tpl = await MetaTemplate.findOne({
+        tenantId: params.tenantId,
+        name: customMappedName,
+        status: 'APPROVED',
+      })
+        .select('name language workflowKey interactiveOptions')
+        .lean();
+    }
+    if (!tpl) {
+      tpl = await MetaTemplate.findOne({
+        tenantId: params.tenantId,
+        name: catalogEntry.name,
+        status: 'APPROVED',
+      })
+        .select('name language workflowKey interactiveOptions')
+        .lean();
+    }
   }
 
   const quickOpts = (

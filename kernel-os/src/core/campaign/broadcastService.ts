@@ -1425,6 +1425,27 @@ export async function buildAudienceQuery(
     }
   }
 
+  if (
+    (filters as any)?.preset === 'unbilled_pos_recovery' ||
+    (Array.isArray(filters?.tags) && filters.tags.includes('Unbilled POS Recovery')) ||
+    (domainContext as any)?.preset === 'unbilled_pos_recovery'
+  ) {
+    const { default: SalonAppointment } = await import('../../models/salon/SalonAppointment');
+    const unbilledAppts = await SalonAppointment.find({
+      tenantId: String(tenantId),
+      status: 'completed',
+      crmRecordedByInvoice: { $ne: true },
+    })
+      .select('clientPhone')
+      .limit(2000)
+      .lean();
+    const unbilledPhones = Array.from(
+      new Set(unbilledAppts.map((a: any) => String(a.clientPhone || '').trim()).filter(Boolean))
+    );
+    if (unbilledPhones.length === 0) return null;
+    andClauses.push({ phone: { $in: unbilledPhones } });
+  }
+
   if (filters?.customerIds && filters.customerIds.length > 0) {
     const validIds = filters.customerIds
       .filter(id => mongoose.Types.ObjectId.isValid(id))
@@ -1518,6 +1539,19 @@ export async function resolveAudience(
     });
   }
   return out;
+}
+
+export async function countOptedOutForSegment(
+  tenantId: string,
+  filters: IBroadcastCampaign['segmentFilters'],
+  broadcastGroupIdOverride?: string,
+  domainContext?: ICreateCampaignOptions['domainContext'],
+  caller?: BroadcastGroupCaller
+): Promise<number> {
+  const query = await buildAudienceQuery(tenantId, filters, broadcastGroupIdOverride, domainContext, caller);
+  if (!query) return 0;
+  const optedOutQuery = { ...query, optOut: true };
+  return Customer.countDocuments(optedOutQuery);
 }
 
 function assertWithinDailyTierCapacity(

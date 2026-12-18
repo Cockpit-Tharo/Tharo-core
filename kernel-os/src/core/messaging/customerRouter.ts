@@ -19,6 +19,7 @@ import { generateAndStorePdfDocument } from '../../connectors/documents/pdfConne
 import { sendWhatsAppSmartMessage, sendTypingIndicator } from './smartInterceptor';
 import SavedInboxView from './SavedInboxView';
 import UnmaskAuditLog from '../logging/UnmaskAuditLog';
+import { recordCustomerPhoneUnmask } from '../logging/CustomerUnmaskAudit';
 import { checkWhatsAppNumberExists } from './numberVerifier';
 import { triggerWorkflowsForEvent } from '../automation/workflowEngine';
 import RealEstateLead from '../../models/real_estate/RealEstateLead';
@@ -28,6 +29,7 @@ import {
   mergeSalonClientsForCustomerMerge,
   isSalonCustomerSyncTenant,
 } from '../salon/salonCustomerSyncService';
+import { getEffectiveSalonPolicy } from '../salon/salonPolicy';
 import {
   buildCustomerOperationalAnalyticsMap,
   formatInrCurrency,
@@ -464,6 +466,61 @@ function parseFilterDate(raw: unknown, endOfDay = false): Date | null {
   return parsed;
 }
 
+function buildChannelPhoneFilterClause(
+  channelsList: any[],
+  requestedChannelKey: string
+): Record<string, any> | null {
+  const cleanKey = requestedChannelKey.trim();
+  if (!cleanKey || cleanKey === 'all') return null;
+  const matchedChannel = channelsList.find(
+    (ch: any) => ch.phoneNumberId === cleanKey || ch.channelId === cleanKey
+  );
+  if (!matchedChannel) {
+    return { lastChannelPhoneNumberId: cleanKey };
+  }
+
+  const channelOr: any[] = [];
+  if (matchedChannel.phoneNumberId) {
+    channelOr.push({ lastChannelPhoneNumberId: matchedChannel.phoneNumberId });
+  }
+  if (matchedChannel.channelId && matchedChannel.channelId !== matchedChannel.phoneNumberId) {
+    channelOr.push({ lastChannelPhoneNumberId: matchedChannel.channelId });
+  }
+  const unsetPhoneFilter = {
+    $or: [
+      { lastChannelPhoneNumberId: { $exists: false } },
+      { lastChannelPhoneNumberId: null },
+      { lastChannelPhoneNumberId: '' },
+    ],
+  };
+  if (matchedChannel.branchId) {
+    channelOr.push({
+      $and: [unsetPhoneFilter, { 'customFields.branchId': matchedChannel.branchId }],
+    });
+  }
+  if (matchedChannel.isDefault) {
+    const otherBranchIds = channelsList
+      .filter((ch: any) => ch.branchId && ch.channelId !== matchedChannel.channelId)
+      .map((ch: any) => String(ch.branchId));
+    channelOr.push({
+      $and: [
+        unsetPhoneFilter,
+        {
+          $or: [
+            { 'customFields.branchId': { $exists: false } },
+            { 'customFields.branchId': null },
+            { 'customFields.branchId': '' },
+            ...(otherBranchIds.length > 0
+              ? [{ 'customFields.branchId': { $nin: otherBranchIds } }]
+              : []),
+          ],
+        },
+      ],
+    });
+  }
+  return channelOr.length > 0 ? { $or: channelOr } : { lastChannelPhoneNumberId: cleanKey };
+}
+
 async function resolveVisibilityContext(req: Request, tenantId: string) {
   const [tenant, dbUser, membership] = await Promise.all([
     Tenant.findById(tenantId).select('channels settings').lean(),
@@ -611,13 +668,12 @@ router.get('/', async (req: Request, res: Response) => {
         query.collaborators = new mongoose.Types.ObjectId(targetCollab);
       }
     }
-    if (
+    const requestedChannelKey =
       typeof req.query.channelPhoneNumberId === 'string' &&
       req.query.channelPhoneNumberId.trim() &&
       req.query.channelPhoneNumberId !== 'all'
-    ) {
-      query.lastChannelPhoneNumberId = req.query.channelPhoneNumberId.trim();
-    }
+        ? req.query.channelPhoneNumberId.trim()
+        : '';
     if (req.query.slaBreached === 'true') {
       query.slaBreached = true;
     }
@@ -655,6 +711,13 @@ router.get('/', async (req: Request, res: Response) => {
     await applyVerticalCustomerFilter(req, query);
     await applyAgentQueueScope(req, query, req.query.chatQueue);
     const visCtx = await resolveVisibilityContext(req, tenantId);
+    const channelScopeClause = buildChannelPhoneFilterClause(
+      Array.isArray(visCtx.tenant?.channels) ? visCtx.tenant!.channels : [],
+      requestedChannelKey
+    );
+    if (channelScopeClause) {
+      query.$and = [...(Array.isArray(query.$and) ? query.$and : []), channelScopeClause];
+    }
     const visFilter = buildVisibilityFilterForUser({
       user: visCtx.user,
       tenant: visCtx.tenant,
@@ -2122,7 +2185,14 @@ router.put('/:id', async (req: Request, res: Response) => {
       customer.email = data.email || undefined;
     }
     if (data.tags !== undefined) customer.tags = data.tags;
-    if (data.chatStatus !== undefined) customer.chatStatus = data.chatStatus;
+    if (data.chatStatus !== undefined) {
+      customer.chatStatus = data.chatStatus;
+      if (data.chatStatus === 'resolved' && prevStatus !== 'resolved') {
+        customer.resolvedAt = new Date();
+      } else if (data.chatStatus !== 'resolved' && prevStatus === 'resolved') {
+        customer.resolvedAt = undefined;
+      }
+    }
     if (data.leadStage !== undefined) customer.leadStage = data.leadStage;
     if (data.chatQueue !== undefined) customer.chatQueue = data.chatQueue;
     if (data.optOut !== undefined) customer.optOut = data.optOut;
@@ -2828,6 +2898,12 @@ router.post('/:id/export-chats', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'AGE
     const isAdmin = req.user?.role === 'TENANT_ADMIN' || req.user?.role === 'SUPER_ADMIN';
     if ((isAdmin && visCtx.user?.canExportCsv === false) || (!isAdmin && visCtx.user?.canExportCsv !== true)) {
       return res.status(403).json({ error: 'Access denied: CSV export permission is disabled for your account.' });
+    }
+    if (!isAdmin && (visCtx.tenant as any)?.vertical === 'salon') {
+      const policy = await getEffectiveSalonPolicy(tenantId);
+      if (policy.restrictCsvExportToAdmins) {
+        return res.status(403).json({ error: 'Access denied: CSV export is restricted to administrators by Salon Policy.' });
+      }
     }
     if (!canUserViewCustomer({ user: visCtx.user, tenant: visCtx.tenant, customer, podUserIds: visCtx.podUserIds })) {
       return res.status(403).json({ error: 'Access denied: conversation is outside your visibility scope.' });
@@ -3625,6 +3701,12 @@ router.get('/export/csv', async (req: Request, res: Response) => {
     if ((isAdmin && visCtx.user?.canExportCsv === false) || (!isAdmin && visCtx.user?.canExportCsv !== true)) {
       return res.status(403).json({ error: 'Access denied: CSV export permission is disabled for your account.' });
     }
+    if (!isAdmin && (visCtx.tenant as any)?.vertical === 'salon') {
+      const policy = await getEffectiveSalonPolicy(tenantId);
+      if (policy.restrictCsvExportToAdmins) {
+        return res.status(403).json({ error: 'Access denied: CSV export is restricted to administrators by Salon Policy.' });
+      }
+    }
     const visFilter = buildVisibilityFilterForUser({
       user: visCtx.user,
       tenant: visCtx.tenant,
@@ -3935,6 +4017,12 @@ router.get('/:id/export', async (req: Request, res: Response) => {
     const isAdmin = req.user?.role === 'TENANT_ADMIN' || req.user?.role === 'SUPER_ADMIN';
     if ((isAdmin && visCtx.user?.canExportCsv === false) || (!isAdmin && visCtx.user?.canExportCsv !== true)) {
       return res.status(403).json({ error: 'Access denied: CSV/dossier export permission is disabled for your account.' });
+    }
+    if (!isAdmin && (visCtx.tenant as any)?.vertical === 'salon') {
+      const policy = await getEffectiveSalonPolicy(tenantId);
+      if (policy.restrictCsvExportToAdmins) {
+        return res.status(403).json({ error: 'Access denied: CSV/dossier export is restricted to administrators by Salon Policy.' });
+      }
     }
     if (!canUserViewCustomer({ user: visCtx.user, tenant: visCtx.tenant, customer: rawCustomer, podUserIds: visCtx.podUserIds })) {
       return res.status(403).json({ error: 'Access denied: conversation is outside your visibility scope.' });
@@ -4523,6 +4611,23 @@ router.post('/:id/unmask', async (req: Request, res: Response) => {
       ip,
     });
 
+    let bulkAlertResult = { recentCount: 1, alertTriggered: false };
+    try {
+      const custRes = await recordCustomerPhoneUnmask({
+        tenantId,
+        actorUserId: req.user.userId,
+        actorName: userName,
+        actorRole: req.user.role || 'AGENT',
+        targetType: 'customer',
+        targetId: customer._id.toString(),
+        targetName: customer.name || '',
+        maskedPhone: '',
+        reason: reason || fieldType,
+        ipAddress: ip,
+      });
+      bulkAlertResult = { recentCount: custRes.recentCount, alertTriggered: custRes.alertTriggered };
+    } catch {}
+
     const unmaskedCustomFields = normalizeCustomFields(customer.customFields);
 
     return res.status(200).json({
@@ -5000,9 +5105,15 @@ router.put('/:id/status', async (req: Request, res: Response) => {
       return res.status(403).json({ error: 'Access denied: conversation is outside your visibility scope.' });
     }
 
+    const statusUpdate: Record<string, any> =
+      chatStatus === 'resolved'
+        ? { $set: { chatStatus, ...(existingCustomer.chatStatus !== 'resolved' ? { resolvedAt: new Date() } : {}) } }
+        : existingCustomer.chatStatus === 'resolved'
+        ? { $set: { chatStatus }, $unset: { resolvedAt: 1 } }
+        : { $set: { chatStatus } };
     const customer = await Customer.findOneAndUpdate(
       { _id: req.params.id, tenantId, isDeleted: { $ne: true } },
-      { $set: { chatStatus } },
+      statusUpdate,
       { new: true }
     );
     if (!customer) return res.status(404).json({ error: 'Customer not found.' });

@@ -10,6 +10,7 @@ import SalonInventorySettings, {
 import SalonProduct, { ISalonProduct } from '../../models/salon/SalonProduct';
 import SalonService from '../../models/salon/SalonService';
 import { getTenantQueryValue } from './salonHelpers';
+import { getEffectiveSalonPolicy } from './salonPolicy';
 
 export function round2(value: number): number {
   const num = Number(value);
@@ -34,6 +35,7 @@ export interface ResolvedInventorySettings {
   defaultHsnCode: string;
   commissionBasis: SalonCommissionBasis;
   deductBackbarFromServiceCommission: boolean;
+  expiryAlertDays?: number;
   defaultLeadTimeDays: number;
   defaultSafetyStockDays: number;
   deadStockThresholdDays: number;
@@ -60,6 +62,7 @@ export const DEFAULT_INVENTORY_SETTINGS: ResolvedInventorySettings = {
   defaultHsnCode: '3305',
   commissionBasis: 'net_ex_gst',
   deductBackbarFromServiceCommission: false,
+  expiryAlertDays: 60,
   defaultLeadTimeDays: 7,
   defaultSafetyStockDays: 5,
   deadStockThresholdDays: 60,
@@ -121,15 +124,24 @@ export async function getResolvedInventorySettings(
   tenantId: string,
   branchId: string
 ): Promise<ResolvedInventorySettings> {
-  const existing = await SalonInventorySettings.findOne({ tenantId, branchId }).lean();
-  if (existing) {
-    return normalizeSettingsDoc(existing as unknown as Partial<ISalonInventorySettings>);
+  const [existing, fallbackTenant, policy] = await Promise.all([
+    SalonInventorySettings.findOne({ tenantId, branchId }).lean(),
+    SalonInventorySettings.findOne({ tenantId }).lean(),
+    getEffectiveSalonPolicy(tenantId, branchId),
+  ]);
+  const doc = existing || fallbackTenant;
+  const resolved = doc
+    ? normalizeSettingsDoc(doc as unknown as Partial<ISalonInventorySettings>)
+    : { ...DEFAULT_INVENTORY_SETTINGS };
+
+  const rawPolicyVal = String(policy?.valuationMethod || '').toLowerCase();
+  if (rawPolicyVal === 'fifo' || rawPolicyVal === 'wac' || rawPolicyVal === 'fefo') {
+    if (!doc || !(doc as any).valuationMethod || rawPolicyVal !== 'fefo') {
+      resolved.valuationMethod = rawPolicyVal;
+    }
   }
-  const fallbackTenant = await SalonInventorySettings.findOne({ tenantId }).lean();
-  if (fallbackTenant) {
-    return normalizeSettingsDoc(fallbackTenant as unknown as Partial<ISalonInventorySettings>);
-  }
-  return { ...DEFAULT_INVENTORY_SETTINGS };
+  resolved.expiryAlertDays = Number(policy?.expiryAlertDays || 60);
+  return resolved;
 }
 
 /**
@@ -629,6 +641,19 @@ export async function syncProductRollupFromBatches(
   return product;
 }
 
+export interface ConsumedBatchSlice {
+  batchNumber: string;
+  landedCostPerPiece: number;
+  supplierId?: string;
+  supplierName?: string;
+  expiryDate?: Date;
+  piecesTaken: number;
+  contentTaken: number;
+  netContentPerPiece: number;
+  contentUnit: SalonContentUnit;
+  gstRate: number;
+}
+
 export interface DepleteResult {
   actualPiecesDeducted: number;
   actualContentDeducted: number;
@@ -637,6 +662,7 @@ export interface DepleteResult {
   batchLabelSummary: string;
   previousStock: number;
   newStock: number;
+  consumedBatches?: ConsumedBatchSlice[];
 }
 
 /**
@@ -724,6 +750,18 @@ export async function depleteProductBatches(params: {
   let actualPiecesDeducted = 0;
   let totalCostImpact = 0;
   const touchedBatchLabels: string[] = [];
+  const consumedBatches: Array<{
+    batchNumber: string;
+    landedCostPerPiece: number;
+    supplierId?: string;
+    supplierName?: string;
+    expiryDate?: Date;
+    piecesTaken: number;
+    contentTaken: number;
+    netContentPerPiece: number;
+    contentUnit: SalonContentUnit;
+    gstRate: number;
+  }> = [];
 
   for (const batch of batches) {
     if (remainingContentNeeded <= 0.0001) break;
@@ -766,6 +804,18 @@ export async function depleteProductBatches(params: {
     if (batch.batchNumber && !touchedBatchLabels.includes(batch.batchNumber)) {
       touchedBatchLabels.push(batch.batchNumber);
     }
+    consumedBatches.push({
+      batchNumber: String(batch.batchNumber || ''),
+      landedCostPerPiece: Number(batch.landedCostPerPiece || wacCostBaseline || 0),
+      supplierId: batch.supplierId ? String(batch.supplierId) : undefined,
+      supplierName: batch.supplierName ? String(batch.supplierName) : undefined,
+      expiryDate: batch.expiryDate ? new Date(batch.expiryDate) : undefined,
+      piecesTaken: takePieces,
+      contentTaken: takeContent,
+      netContentPerPiece: batchContentPerPiece,
+      contentUnit,
+      gstRate: Number(batch.gstRate ?? product.gstRate ?? 18),
+    });
   }
 
   if (method === 'wac' && totalCostImpact > 0) {
@@ -806,6 +856,7 @@ export async function depleteProductBatches(params: {
     totalCostImpact,
     weightedUnitCost,
     batchLabelSummary: touchedBatchLabels.join(', '),
+    consumedBatches,
     previousStock: prevStock,
     newStock,
   };

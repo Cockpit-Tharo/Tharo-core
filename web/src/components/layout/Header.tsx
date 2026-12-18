@@ -485,7 +485,9 @@ export const Header: React.FC<HeaderProps> = ({
                           if (!isWeddingOverviewLocked) onTabChange(tab.id);
                         }}
                         data-testid={`top-tab-${tab.id}`}
-                        className={`relative w-8 h-8 sm:w-auto sm:h-auto sm:px-2.5 lg:px-3 sm:py-1 rounded-full text-[12px] font-medium whitespace-nowrap flex items-center justify-center transition-colors duration-150 ${
+                        className={`relative w-8 h-8 sm:w-auto sm:h-auto ${
+                          showExpandedSearchInput ? 'sm:px-2 lg:px-3' : 'sm:px-2.5 lg:px-3'
+                        } sm:py-1 rounded-full text-[12px] font-medium whitespace-nowrap flex items-center justify-center transition-colors duration-150 ${
                           isWeddingOverviewLocked
                             ? 'opacity-40 cursor-not-allowed text-slate-400 dark:text-zinc-500'
                             : isActive
@@ -541,13 +543,20 @@ export const Header: React.FC<HeaderProps> = ({
                 disabled={automateLocked}
                 aria-disabled={automateLocked || undefined}
                 data-tahoe-tooltip={
-                  automateLocked ? 'Select a wedding from All Weddings to unlock' : undefined
+                  automateLocked
+                    ? 'Select a wedding from All Weddings to unlock'
+                    : showExpandedSearchInput
+                    ? 'Automate'
+                    : undefined
                 }
+                aria-label="Automate"
                 onClick={() => {
                   if (!automateLocked) onTabChange('automation');
                 }}
                 data-testid="top-tab-automation"
-                className={`h-7.5 px-2.5 rounded-full text-[12.5px] font-medium flex items-center gap-1.5 whitespace-nowrap transition-colors duration-150 shrink-0 ${
+                className={`h-7.5 ${
+                  showExpandedSearchInput ? 'px-2 lg:px-2.5' : 'px-2.5'
+                } rounded-full text-[12.5px] font-medium flex items-center gap-1.5 whitespace-nowrap transition-colors duration-150 shrink-0 ${
                   automateLocked
                     ? 'opacity-40 cursor-not-allowed text-slate-400 dark:text-zinc-500'
                     : activeTab === 'automation'
@@ -560,7 +569,7 @@ export const Header: React.FC<HeaderProps> = ({
                 }`}
               >
                 <Workflow className="w-3.5 h-3.5 shrink-0" />
-                <span>Automate</span>
+                <span className={showExpandedSearchInput ? 'hidden lg:inline' : 'inline'}>Automate</span>
               </button>
             );
           })()}
@@ -568,8 +577,12 @@ export const Header: React.FC<HeaderProps> = ({
           <button
             type="button"
             onClick={() => onTabChange('connectors')}
+            data-tahoe-tooltip={showExpandedSearchInput ? 'Connectors' : undefined}
+            aria-label="Connectors"
             data-testid="top-tab-connectors"
-            className={`h-7.5 px-2.5 rounded-full text-[12.5px] font-medium flex items-center gap-1.5 whitespace-nowrap transition-colors duration-150 cursor-pointer shrink-0 ${
+            className={`h-7.5 ${
+              showExpandedSearchInput ? 'px-2 lg:px-2.5' : 'px-2.5'
+            } rounded-full text-[12.5px] font-medium flex items-center gap-1.5 whitespace-nowrap transition-colors duration-150 cursor-pointer shrink-0 ${
               activeTab === 'connectors'
                 ? isDarkMode
                   ? 'bg-white/14 text-white font-semibold'
@@ -580,7 +593,7 @@ export const Header: React.FC<HeaderProps> = ({
             }`}
           >
             <Plug className="w-3.5 h-3.5 shrink-0" />
-            <span>Connectors</span>
+            <span className={showExpandedSearchInput ? 'hidden lg:inline' : 'inline'}>Connectors</span>
           </button>
         </div>
       </div>
@@ -810,7 +823,7 @@ export const Header: React.FC<HeaderProps> = ({
           {showExpandedSearchInput ? (
             <div
               data-testid="topbar-search-expanded"
-              className={`h-8 w-[150px] md:w-[190px] xl:w-[270px] px-2.5 rounded-full flex items-center gap-1.5 transition-all duration-200 border ${
+              className={`h-8 w-[132px] md:w-[144px] lg:w-[190px] xl:w-[270px] px-2.5 rounded-full flex items-center gap-1.5 transition-all duration-200 border ${
                 isDarkMode
                   ? 'bg-white/8 border-white/14 text-zinc-100 focus-within:bg-white/12 focus-within:border-white/25'
                   : 'bg-slate-900/5 border-slate-200/90 text-slate-900 focus-within:bg-white focus-within:border-slate-300'

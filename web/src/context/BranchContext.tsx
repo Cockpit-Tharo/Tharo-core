@@ -5,6 +5,7 @@ import { DentalBranch, DentalStaff, DentalRole } from '@/types/dental';
 import { apiClient } from '@/lib/api';
 import { IndustryVerticalId, VerticalTerminology, VerticalConfig } from '@/config/verticals/types';
 import { getVerticalConfig } from '@/config/verticals';
+import { normalizeFrontendVertical, resolveVerticalFromHostname } from '@/lib/verticalHostConfig';
 
 export type PresenceStatus = 'online' | 'inclinic' | 'away' | 'offline';
 export type DemoPlanTier = 'BASIC' | 'PRO' | 'ULTRA';
@@ -379,6 +380,10 @@ function getStoredRolesForVertical(verticalId: IndustryVerticalId): DentalRole[]
   return getDefaultRolesForVertical(verticalId, isStoredNoDataTier(verticalId) ? 'no_data' : undefined);
 }
 
+function resolveInitialDefaultVertical(controlledVertical?: IndustryVerticalId): IndustryVerticalId {
+  return controlledVertical || 'salon';
+}
+
 const BranchContext = createContext<BranchContextType | undefined>(undefined);
 
 export const BranchProvider: React.FC<BranchProviderProps> = ({
@@ -386,22 +391,19 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
   activeVertical: controlledVertical,
   onVerticalChange
 }) => {
-  // Deterministic default initial state prevents SSR / client hydration mismatches
-  const [internalVertical, setInternalVertical] = useState<IndustryVerticalId>('dental');
+  const [internalVertical, setInternalVertical] = useState<IndustryVerticalId>(() =>
+    resolveInitialDefaultVertical(controlledVertical)
+  );
 
   const activeVertical = controlledVertical || internalVertical;
   const activeVerticalRef = React.useRef<IndustryVerticalId>(activeVertical);
   const verticalConfig = getVerticalConfig(activeVertical);
   const terminology = verticalConfig.terminology;
 
-  // Pure deterministic default states for initial render
-  const [branches, setBranches] = useState<DentalBranch[]>(() => getDefaultBranchesForVertical('dental'));
-  const [staff, setStaff] = useState<DentalStaff[]>(() => getDefaultStaffForVertical('dental'));
-  const [roles, setRoles] = useState<DentalRole[]>(() => getDefaultRolesForVertical('dental'));
-  const [selectedBranchId, setSelectedBranchId] = useState<string>(() => {
-    const primary = getDefaultBranchesForVertical('dental').find((b) => b.isPrimary);
-    return primary?.id || primary?.branchId || 'branch_calicut';
-  });
+  const [branches, setBranches] = useState<DentalBranch[]>([]);
+  const [staff, setStaff] = useState<DentalStaff[]>([]);
+  const [roles, setRoles] = useState<DentalRole[]>([]);
+  const [selectedBranchId, setSelectedBranchId] = useState<string>('');
 
   const [demoPlan, setDemoPlanState] = useState<DemoPlanTier>('PRO');
   const [isMultiBranch, setIsMultiBranch] = useState<boolean>(true);
@@ -577,11 +579,16 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
     try {
       let currentActive = activeVertical;
 
-      // 1. Check URL ?vertical= first, then localStorage so mount doesn't briefly hydrate dental before switching
+      // 1. Check URL ?vertical= and hostname first, then localStorage
       if (!controlledVertical) {
-        const urlVert = new URLSearchParams(window.location.search).get('vertical') as IndustryVerticalId | null;
-        const storedVert = localStorage.getItem('tharo_active_vertical') as IndustryVerticalId | null;
-        const resolvedVert = urlVert || storedVert;
+        const urlVert = normalizeFrontendVertical(
+          new URLSearchParams(window.location.search).get('vertical')
+        ) as IndustryVerticalId | null;
+        const hostVert = resolveVerticalFromHostname(window.location.hostname) as IndustryVerticalId | null;
+        const storedVert = normalizeFrontendVertical(
+          localStorage.getItem('tharo_active_vertical')
+        ) as IndustryVerticalId | null;
+        const resolvedVert = urlVert || hostVert || storedVert;
         if (resolvedVert && ['dental', 'salon', 'developer_os', 'broker_os', 'real_estate', 'wedding_os'].includes(resolvedVert)) {
           currentActive = resolvedVert;
           activeVerticalRef.current = resolvedVert;
@@ -589,26 +596,35 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
         }
       }
 
-      // 2. Hydrate custom branches/staff/roles for current active vertical
-      const nextBranches = getStoredBranchesForVertical(currentActive);
-      const nextStaff = getStoredStaffForVertical(currentActive);
-      const nextRoles = getStoredRolesForVertical(currentActive);
-      setBranches(nextBranches);
-      setStaff(nextStaff);
-      setRoles(nextRoles);
+      // 2. Hydrate custom branches/staff/roles (Salon starts empty when unauthenticated; other OSes keep demo defaults)
+      const hasToken = Boolean(localStorage.getItem('tharo_jwt_token'));
+      const isUnauthSalon = currentActive === 'salon' && !hasToken;
+      if (!isUnauthSalon) {
+        const nextBranches = getStoredBranchesForVertical(currentActive);
+        const nextStaff = getStoredStaffForVertical(currentActive);
+        const nextRoles = getStoredRolesForVertical(currentActive);
+        setBranches(nextBranches);
+        setStaff(nextStaff);
+        setRoles(nextRoles);
 
-      const storedBranch = localStorage.getItem('tharo_active_branch_id');
-      if (storedBranch && nextBranches.some(b => b.id === storedBranch || b.branchId === storedBranch)) {
-        setSelectedBranchId(storedBranch);
-      } else {
-        const primary = nextBranches.find((b) => b.isPrimary) || nextBranches[0];
-        if (primary) {
-          const nextPrimaryId = primary.id || primary.branchId || '';
-          setSelectedBranchId(nextPrimaryId);
-          if (nextPrimaryId) {
-            localStorage.setItem('tharo_active_branch_id', nextPrimaryId);
+        const storedBranch = localStorage.getItem('tharo_active_branch_id');
+        if (storedBranch && nextBranches.some(b => b.id === storedBranch || b.branchId === storedBranch)) {
+          setSelectedBranchId(storedBranch);
+        } else {
+          const primary = nextBranches.find((b) => b.isPrimary) || nextBranches[0];
+          if (primary) {
+            const nextPrimaryId = primary.id || primary.branchId || '';
+            setSelectedBranchId(nextPrimaryId);
+            if (nextPrimaryId) {
+              localStorage.setItem('tharo_active_branch_id', nextPrimaryId);
+            }
           }
         }
+      } else {
+        setBranches([]);
+        setStaff([]);
+        setRoles([]);
+        setSelectedBranchId('');
       }
 
       const storedStatus = localStorage.getItem('tharo_presence_status') as PresenceStatus | null;
@@ -680,33 +696,36 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
       // Safe fallback
     }
 
-    // Reconcile per-OS dataset tier from backend tenant record
-    void (async () => {
-      try {
-        const res = await apiClient('/api/dev/demo-seed-state');
-        if (res?.success && res?.demoSeedState && typeof res.demoSeedState === 'object') {
-          const normalized: Partial<Record<IndustryVerticalId, DemoDatasetSize>> = {};
-          for (const [k, v] of Object.entries(res.demoSeedState as Record<string, unknown>)) {
-            normalized[k as IndustryVerticalId] =
-              v === 'large' ? 'large' : v === 'no_data' ? 'no_data' : 'medium';
-          }
-          setDemoSizeByOs((prev) => {
-            const next = { ...prev, ...normalized };
-            try {
-              localStorage.setItem('tharo_demo_size_by_os', JSON.stringify(next));
-            } catch {}
-            return next;
-          });
-          for (const [k, v] of Object.entries(normalized)) {
-            if (v === 'no_data') {
-              applyBranchesAndStaffForSize(k as IndustryVerticalId, 'no_data');
+    // Reconcile per-OS dataset tier from backend tenant record for non-Salon demo OSes
+    if (activeVerticalRef.current !== 'salon') {
+      void (async () => {
+        try {
+          const res = await apiClient('/api/dev/demo-seed-state');
+          if (res?.success && res?.demoSeedState && typeof res.demoSeedState === 'object') {
+            const normalized: Partial<Record<IndustryVerticalId, DemoDatasetSize>> = {};
+            for (const [k, v] of Object.entries(res.demoSeedState as Record<string, unknown>)) {
+              if (k === 'salon') continue;
+              normalized[k as IndustryVerticalId] =
+                v === 'large' ? 'large' : v === 'no_data' ? 'no_data' : 'medium';
+            }
+            setDemoSizeByOs((prev) => {
+              const next = { ...prev, ...normalized };
+              try {
+                localStorage.setItem('tharo_demo_size_by_os', JSON.stringify(next));
+              } catch {}
+              return next;
+            });
+            for (const [k, v] of Object.entries(normalized)) {
+              if (v === 'no_data') {
+                applyBranchesAndStaffForSize(k as IndustryVerticalId, 'no_data');
+              }
             }
           }
+        } catch {
+          // Optional when offline or unauthenticated
         }
-      } catch {
-        // Optional when offline or unauthenticated
-      }
-    })();
+      })();
+    }
   }, []);
 
   const setLanguage = useCallback((lang: AppLanguage) => {
@@ -929,6 +948,16 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
 
   useEffect(() => {
     activeVerticalRef.current = activeVertical;
+    const hasToken = typeof window !== 'undefined' && Boolean(localStorage.getItem('tharo_jwt_token'));
+    if (activeVertical === 'salon' && !hasToken) {
+      queueMicrotask(() => {
+        setBranches([]);
+        setStaff([]);
+        setRoles([]);
+        setSelectedBranchId('');
+      });
+      return;
+    }
     // Ensure cross-vertical branch lists never leak across OS boundaries (e.g. dental branches staying loaded under wedding_os)
     if (activeVertical !== 'dental') {
       const hasDentalBranch = branches.some(
@@ -963,6 +992,8 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
   useEffect(() => {
     let active = true;
     const syncAuthOperator = async () => {
+      const hasToken = typeof window !== 'undefined' && Boolean(localStorage.getItem('tharo_jwt_token'));
+      if (!hasToken) return;
       try {
         const res = await apiClient<{
           user?: {
@@ -1005,11 +1036,26 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
 
     syncAuthOperator();
     const onAuthChanged = () => {
+      const hasToken = typeof window !== 'undefined' && Boolean(localStorage.getItem('tharo_jwt_token'));
+      if (!hasToken) {
+        if (activeVerticalRef.current === 'salon') {
+          setBranches([]);
+          setStaff([]);
+          setRoles([]);
+          setSelectedBranchId('');
+        }
+        setAuthUserRole(null);
+        setAuthUserProfile(null);
+        return;
+      }
       try {
         const storedRole = localStorage.getItem('tharo_user_role');
         if (storedRole) setAuthUserRole(storedRole);
       } catch {}
       void syncAuthOperator();
+      void refreshBranches();
+      void refreshStaff();
+      void refreshRoles();
     };
     window.addEventListener('tharo:auth_changed', onAuthChanged);
     window.addEventListener('storage', onAuthChanged);
@@ -1590,6 +1636,43 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
           }
         } catch {
           // Non-fatal: real Membership Invite is already created on /api/team/invites
+        }
+      } else if (activeVertical === 'salon') {
+        try {
+          const salonRes = await apiClient<{ success?: boolean; staff?: Record<string, unknown> }>('/api/salon/staff', {
+            method: 'POST',
+            body: JSON.stringify({
+              name: data?.name,
+              email: data?.email,
+              phone: data?.mobile || data?.phone || '',
+              role: data?.roleName || mapRoleToTeamInviteRole(data?.roleId, data?.roleName),
+              branchId: data?.branchId && data.branchId !== 'all' ? data.branchId : undefined,
+              isActive: true,
+            }),
+          });
+          if (salonRes?.staff) {
+            const rawStaff = salonRes.staff;
+            const resolvedStaffId = String(rawStaff._id || rawStaff.id || teamRes?.invite?.id || `stf_${Date.now()}`);
+            createdStaff = {
+              id: resolvedStaffId,
+              staffId: resolvedStaffId,
+              name: String(rawStaff.name || data?.name || ''),
+              email: String(rawStaff.email || data?.email || ''),
+              mobile: String(rawStaff.phone || data?.mobile || ''),
+              roleId: data?.roleId || 'role_super_admin',
+              roleName: String(rawStaff.role || data?.roleName || teamRes?.invite?.role || 'Member'),
+              branchId: String(rawStaff.branchId || data?.branchId || 'all'),
+              branchName: data?.branchName || 'All Branches',
+              accountStatus: 'Pending Invitation',
+              invitationStatus: 'Pending',
+              inviteToken: teamRes?.inviteUrl || '',
+              accountAccess: true,
+              additionalPrivileges: data?.additionalPrivileges || [],
+            };
+            await refreshStaff();
+          }
+        } catch {
+          // Non-fatal: Membership Invite is already persisted on /api/team/invites
         }
       }
 

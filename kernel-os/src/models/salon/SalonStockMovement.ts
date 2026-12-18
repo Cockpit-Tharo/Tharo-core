@@ -11,7 +11,9 @@ export type SalonStockMovementType =
   | 'wastage'
   | 'audit_adjustment'
   | 'manual_add'
-  | 'manual_deduct';
+  | 'manual_deduct'
+  | 'transfer_out'
+  | 'transfer_in';
 
 export interface ISalonStockMovementRecord extends Document {
   tenantId: string;
@@ -67,6 +69,8 @@ const SalonStockMovementRecordSchema = new Schema<ISalonStockMovementRecord>(
         'audit_adjustment',
         'manual_add',
         'manual_deduct',
+        'transfer_out',
+        'transfer_in',
       ],
       required: true,
       index: true,

@@ -25,6 +25,8 @@ export interface ISalonCoupon extends Document {
   applicableTo: CouponApplicableScope;
   validFrom?: string;
   validUntil?: string;
+  firstVisitOnly?: boolean;
+  validDaysOfWeek?: number[];
   perUserLimit: number;
   totalMaxUses: number;
   usedCount: number;
@@ -64,6 +66,8 @@ const SalonCouponSchema = new Schema<ISalonCoupon>(
     },
     validFrom: { type: String, trim: true, default: '' },
     validUntil: { type: String, trim: true, default: '' },
+    firstVisitOnly: { type: Boolean, default: false },
+    validDaysOfWeek: { type: [Number], default: [] },
     perUserLimit: { type: Number, default: 1, min: 0 },
     totalMaxUses: { type: Number, default: 0, min: 0 },
     usedCount: { type: Number, default: 0, min: 0 },

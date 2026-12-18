@@ -1,9 +1,11 @@
 'use client';
 
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { RoleGuard } from '@/components/auth/RoleGuard';
+import { apiClient } from '@/lib/api';
 import {
   ArrowLeft,
+  ArrowLeftRight,
   Check,
   CheckCircle2,
   Download,
@@ -42,6 +44,7 @@ import { SalonPagedForm, SalonPagedFormBlock } from '../shared/SalonPagedForm';
 import { SalonSegmentedControl } from '../shared/SalonSegmentedControl';
 import { SalonSelect } from '../shared/SalonSelect';
 import { SalonDatePicker } from '../shared/SalonDatePicker';
+import { SalonBarcodeScanButton } from '../shared/SalonBarcodeScanner';
 import {
   SalonInspectorKvRow,
   SalonInspectorOverviewCard,
@@ -2477,6 +2480,8 @@ export const PurchaseOrderFormDrawer: React.FC<PurchaseOrderFormDrawerProps> = (
             </label>
             {suppliers.length > 0 ? (
               <SalonSelect
+                searchable
+                searchPlaceholder="Custom supplier name — type supplier"
                 value={supplierId}
                 onValueChange={(id) => {
                   setSupplierId(id);
@@ -2856,6 +2861,8 @@ export const PurchaseOrderInspectorDrawer: React.FC<PurchaseOrderInspectorDrawer
 
   const [grnLines, setGrnLines] = useState(buildGrnLines);
   const [expandedGrnLines, setExpandedGrnLines] = useState<Record<number, boolean>>({});
+  const grnBarcodeRefs = useRef<Record<number, HTMLInputElement | null>>({});
+  const [grnBarcodeFallbackHint, setGrnBarcodeFallbackHint] = useState<Record<number, string>>({});
 
   const currentOrderSyncKey = `${order._id}-${order.status}-${order.items.map((i) => `${i.receivedQty}:${i.damagedQty}:${i.orderedQty}`).join(',')}-${initialReceiveMode ? '1' : '0'}`;
   const [prevOrderSyncKey, setPrevOrderSyncKey] = useState(currentOrderSyncKey);
@@ -3092,16 +3099,46 @@ export const PurchaseOrderInspectorDrawer: React.FC<PurchaseOrderInspectorDrawer
                     </div>
                     <div className="min-w-0">
                       <label className="text-[11px] text-slate-500 dark:text-zinc-400 block mb-0.5">Barcode (optional)</label>
-                      <input
-                        value={line.barcode}
-                        onChange={(e) =>
-                          setGrnLines((prev) =>
-                            prev.map((item, i) => (i === idx ? { ...item, barcode: e.target.value } : item))
-                          )
-                        }
-                        placeholder="Scan or type EAN"
-                        className={`${INPUT_CLS} lg:!min-h-[30px] lg:!px-2 font-mono placeholder:normal-case placeholder:font-sans`}
-                      />
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          ref={(el) => {
+                            grnBarcodeRefs.current[idx] = el;
+                          }}
+                          value={line.barcode}
+                          onChange={(e) => {
+                            const v = e.target.value;
+                            setGrnLines((prev) =>
+                              prev.map((item, i) => (i === idx ? { ...item, barcode: v } : item))
+                            );
+                          }}
+                          placeholder="Scan or type EAN"
+                          className={`${INPUT_CLS} flex-1 min-w-0 lg:!min-h-[30px] lg:!px-2 font-mono placeholder:normal-case placeholder:font-sans`}
+                        />
+                        <SalonBarcodeScanButton
+                          compact
+                          title="Scan barcode into GRN line"
+                          onScan={(code) => {
+                            setGrnBarcodeFallbackHint((prev) => {
+                              if (!prev[idx]) return prev;
+                              const next = { ...prev };
+                              delete next[idx];
+                              return next;
+                            });
+                            setGrnLines((prev) =>
+                              prev.map((item, i) => (i === idx ? { ...item, barcode: code } : item))
+                            );
+                          }}
+                          onFallbackManual={(reason) => {
+                            setGrnBarcodeFallbackHint((prev) => ({ ...prev, [idx]: reason }));
+                            grnBarcodeRefs.current[idx]?.focus();
+                          }}
+                        />
+                      </div>
+                      {grnBarcodeFallbackHint[idx] && (
+                        <p className="mt-1 text-[10.5px] text-amber-700 dark:text-amber-300 leading-snug">
+                          {grnBarcodeFallbackHint[idx]}
+                        </p>
+                      )}
                     </div>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -3856,6 +3893,8 @@ export const UsageLogDrawer: React.FC<UsageLogDrawerProps> = ({
             <label className={LABEL_CLS}>Product *</label>
             <SalonSelect
               required
+              searchable
+              searchPlaceholder="Select in-stock product — type SKU or name"
               data-field-label="Product"
               value={productId}
               onValueChange={handleProductChange}
@@ -3908,6 +3947,8 @@ export const UsageLogDrawer: React.FC<UsageLogDrawerProps> = ({
             <div className="min-w-0">
               <label className={LABEL_CLS}>Stylist / Staff</label>
               <SalonSelect
+                searchable
+                searchPlaceholder="Unassigned — type staff name"
                 value={staffId}
                 onValueChange={setStaffId}
                 className={INPUT_CLS}
@@ -4124,7 +4165,7 @@ export const ServiceRecipeDrawer: React.FC<ServiceRecipeDrawerProps> = ({
       content: (
         <div>
           <label className={LABEL_CLS}>Add Consumable SKU</label>
-          <SalonSelect value={pickerId} onValueChange={handleAdd} className={INPUT_CLS}>
+          <SalonSelect searchable searchPlaceholder="Choose a product — type name" value={pickerId} onValueChange={handleAdd} className={INPUT_CLS}>
             <option value="">Choose a product</option>
             {availableProducts.map((p) => (
               <option key={p._id} value={p._id}>
@@ -5813,5 +5854,488 @@ export const AuditEntryInspectorDrawer: React.FC<AuditEntryInspectorDrawerProps>
         </button>
       </div>
     </div>
+  );
+};
+
+/* ──────────────────────────────────────────────────────────────────────────
+ * 13. INTER-BRANCH FEFO STOCK TRANSFER DRAWER (surface="slate")
+ * ────────────────────────────────────────────────────────────────────────── */
+export interface StockTransferPayload {
+  fromBranchId: string;
+  toBranchId: string;
+  items: Array<{ productId: string; quantity: number }>;
+  notes?: string;
+}
+
+export interface StockTransferBranchOption {
+  id: string;
+  name: string;
+  city?: string;
+}
+
+interface StockTransferDrawerProps {
+  products: SalonProduct[];
+  branches: StockTransferBranchOption[];
+  currentBranchId: string;
+  initialProduct?: SalonProduct | null;
+  isSubmitting: boolean;
+  onClose: () => void;
+  onSubmit: (payload: StockTransferPayload) => Promise<void>;
+}
+
+interface TransferRow {
+  rowKey: string;
+  productId: string;
+  quantity: string;
+}
+
+export const StockTransferDrawer: React.FC<StockTransferDrawerProps> = ({
+  products: currentBranchProducts,
+  branches,
+  currentBranchId,
+  initialProduct = null,
+  isSubmitting,
+  onClose,
+  onSubmit,
+}) => {
+  const validBranches = useMemo(
+    () => branches.filter((b) => Boolean(b.id) && b.id !== 'all'),
+    [branches]
+  );
+
+  const initialSourceBranch = useMemo(() => {
+    if (currentBranchId && currentBranchId !== 'all' && validBranches.some((b) => b.id === currentBranchId)) {
+      return currentBranchId;
+    }
+    return validBranches[0]?.id || currentBranchId || 'main';
+  }, [currentBranchId, validBranches]);
+
+  const [fromBranchId, setFromBranchId] = useState<string>(initialSourceBranch);
+  const [toBranchId, setToBranchId] = useState<string>(() => {
+    const dest = validBranches.find((b) => b.id !== initialSourceBranch);
+    return dest?.id || '';
+  });
+  const [branchCatalogState, setBranchCatalogState] = useState<{
+    branchId: string;
+    products: SalonProduct[];
+    status: 'loading' | 'ready';
+  } | null>(null);
+
+  const targetBranch = fromBranchId || 'main';
+  const usesCurrentBranchCatalog =
+    targetBranch === currentBranchId || (!currentBranchId && targetBranch === 'main');
+
+  useEffect(() => {
+    if (usesCurrentBranchCatalog) return;
+    let active = true;
+    const kickOffTimer = window.setTimeout(() => {
+      if (!active) return;
+      setBranchCatalogState({ branchId: targetBranch, products: [], status: 'loading' });
+      apiClient<{ success: boolean; products?: SalonProduct[] }>('/api/salon/products', {
+        headers: { 'x-branch-id': targetBranch },
+      })
+        .then((res) => {
+          if (!active) return;
+          setBranchCatalogState({
+            branchId: targetBranch,
+            products: Array.isArray(res?.products) ? res.products : [],
+            status: 'ready',
+          });
+        })
+        .catch(() => {
+          if (!active) return;
+          setBranchCatalogState({ branchId: targetBranch, products: [], status: 'ready' });
+        });
+    }, 0);
+    return () => {
+      active = false;
+      window.clearTimeout(kickOffTimer);
+    };
+  }, [targetBranch, usesCurrentBranchCatalog]);
+
+  const sourceCatalog = usesCurrentBranchCatalog
+    ? currentBranchProducts
+    : branchCatalogState?.branchId === targetBranch
+    ? branchCatalogState.products
+    : [];
+  const loadingSourceCatalog =
+    !usesCurrentBranchCatalog &&
+    (branchCatalogState?.branchId !== targetBranch || branchCatalogState.status === 'loading');
+
+  const stockedSourceProducts = useMemo(
+    () => sourceCatalog.filter((p) => Number(p.stockLevel || 0) > 0),
+    [sourceCatalog]
+  );
+
+  const [rows, setRows] = useState<TransferRow[]>(() => {
+    const seeded =
+      initialProduct && Number(initialProduct.stockLevel || 0) > 0
+        ? initialProduct
+        : currentBranchProducts.find((p) => Number(p.stockLevel || 0) > 0);
+    return [
+      {
+        rowKey: 'trf_row_1',
+        productId: seeded?._id || '',
+        quantity: '1',
+      },
+    ];
+  });
+  const [notes, setNotes] = useState('');
+  const [fefoConfirmed, setFefoConfirmed] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const nextRowCounterRef = useRef(2);
+
+  const destBranches = useMemo(
+    () => validBranches.filter((b) => b.id !== fromBranchId),
+    [validBranches, fromBranchId]
+  );
+
+  const handleSourceBranchChange = (nextFrom: string) => {
+    setFromBranchId(nextFrom);
+    setFormError(null);
+    setFefoConfirmed(false);
+    if (toBranchId === nextFrom) {
+      const alt = validBranches.find((b) => b.id !== nextFrom);
+      setToBranchId(alt?.id || '');
+    }
+  };
+
+  const handleAddRow = () => {
+    const usedIds = new Set(rows.map((r) => r.productId).filter(Boolean));
+    const nextCandidate = stockedSourceProducts.find((p) => !usedIds.has(p._id)) || stockedSourceProducts[0];
+    nextRowCounterRef.current += 1;
+    setRows((prev) => [
+      ...prev,
+      {
+        rowKey: `trf_row_${nextRowCounterRef.current}`,
+        productId: nextCandidate?._id || '',
+        quantity: '1',
+      },
+    ]);
+    setFefoConfirmed(false);
+  };
+
+  const handleRemoveRow = (rowKey: string) => {
+    setRows((prev) => (prev.length > 1 ? prev.filter((r) => r.rowKey !== rowKey) : prev));
+    setFefoConfirmed(false);
+  };
+
+  const parsedItems = useMemo(() => {
+    const list: Array<{ product: SalonProduct; quantity: number }> = [];
+    for (const row of rows) {
+      const prod = sourceCatalog.find((p) => p._id === row.productId);
+      const qty = Math.floor(Number(row.quantity || 0));
+      if (prod && qty > 0) {
+        list.push({ product: prod, quantity: qty });
+      }
+    }
+    return list;
+  }, [rows, sourceCatalog]);
+
+  const totalUnits = useMemo(
+    () => parsedItems.reduce((sum, item) => sum + item.quantity, 0),
+    [parsedItems]
+  );
+
+  const estimatedTransferValue = useMemo(
+    () =>
+      round2(
+        parsedItems.reduce(
+          (sum, item) => sum + item.quantity * Number(item.product.costPrice || 0),
+          0
+        )
+      ),
+    [parsedItems]
+  );
+
+  const srcBranchLabel =
+    validBranches.find((b) => b.id === fromBranchId)?.name || fromBranchId || 'Source';
+  const destBranchLabel =
+    validBranches.find((b) => b.id === toBranchId)?.name || toBranchId || 'Destination';
+
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!fromBranchId || !toBranchId || fromBranchId === toBranchId) {
+      setFormError('Select two distinct branches before initiating a transfer.');
+      return;
+    }
+    if (rows.length === 0) {
+      setFormError('Add at least one SKU row to transfer.');
+      return;
+    }
+    const aggregatedQtyByProduct = new Map<string, number>();
+    for (const row of rows) {
+      if (!row.productId) {
+        setFormError('Select a product SKU on every row.');
+        return;
+      }
+      const qty = Math.floor(Number(row.quantity || 0));
+      if (!Number.isFinite(qty) || qty <= 0) {
+        setFormError('Transfer quantity must be at least 1 unit per SKU.');
+        return;
+      }
+      const prod = sourceCatalog.find((p) => p._id === row.productId);
+      if (!prod) {
+        setFormError('Selected product was not found in the source branch catalog.');
+        return;
+      }
+      const combinedQty = (aggregatedQtyByProduct.get(prod._id) || 0) + qty;
+      if (combinedQty > Number(prod.stockLevel || 0)) {
+        setFormError(
+          `Requested ${combinedQty} of "${prod.name}" exceeds ${srcBranchLabel} stock (${prod.stockLevel}).`
+        );
+        return;
+      }
+      aggregatedQtyByProduct.set(prod._id, combinedQty);
+    }
+    if (!fefoConfirmed) {
+      setFormError('Confirm the FEFO batch deduction checkbox below before transferring stock.');
+      return;
+    }
+
+    setFormError(null);
+    await onSubmit({
+      fromBranchId,
+      toBranchId,
+      items: Array.from(aggregatedQtyByProduct.entries()).map(([productId, quantity]) => ({
+        productId,
+        quantity,
+      })),
+      notes: notes.trim() || undefined,
+    });
+  };
+
+  return (
+    <form
+      onSubmit={handleSubmit}
+      className="flex flex-col flex-1 h-full min-h-0 max-h-full overflow-hidden"
+    >
+      <DrawerHeader
+        title="Transfer Stock"
+        subtitle="Inter-branch FEFO batch transfer"
+        badge={
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-teal-600/12 text-teal-800 dark:text-teal-300 text-[10.5px] font-semibold">
+            <ArrowLeftRight className="w-3 h-3" />
+            <span>FEFO</span>
+          </span>
+        }
+        onClose={onClose}
+      />
+
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none px-4 pb-3 space-y-3">
+        {formError && <div className={AMBER_BANNER_CLS}>{formError}</div>}
+
+        {validBranches.length < 2 && (
+          <div className={AMBER_BANNER_CLS}>
+            Add a second salon location under Settings &rarr; Branches to transfer stock between branches.
+          </div>
+        )}
+
+        <div className={`${CARD_CLS} space-y-2.5`}>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div className="min-w-0">
+              <label className={LABEL_CLS} htmlFor="trf-from-branch">
+                Source Branch
+              </label>
+              <SalonSelect
+                id="trf-from-branch"
+                value={fromBranchId}
+                onValueChange={handleSourceBranchChange}
+                className={INPUT_CLS}
+              >
+                {validBranches.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                    {b.city ? ` (${b.city})` : ''}
+                  </option>
+                ))}
+              </SalonSelect>
+            </div>
+            <div className="min-w-0">
+              <label className={LABEL_CLS} htmlFor="trf-to-branch">
+                Destination Branch
+              </label>
+              <SalonSelect
+                id="trf-to-branch"
+                value={toBranchId}
+                onValueChange={(v) => {
+                  setToBranchId(v);
+                  setFormError(null);
+                  setFefoConfirmed(false);
+                }}
+                className={INPUT_CLS}
+              >
+                <option value="">Select destination</option>
+                {destBranches.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                    {b.city ? ` (${b.city})` : ''}
+                  </option>
+                ))}
+              </SalonSelect>
+            </div>
+          </div>
+        </div>
+
+        <div className={`${CARD_CLS} space-y-2.5`}>
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h4 className="text-xs font-semibold text-slate-900 dark:text-white">
+                SKUs &amp; Quantities
+              </h4>
+              <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                {loadingSourceCatalog
+                  ? 'Loading source branch stock...'
+                  : `${stockedSourceProducts.length} in-stock SKUs in ${srcBranchLabel}`}
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={stockedSourceProducts.length === 0}
+              onClick={handleAddRow}
+              className="tahoe-touch-target min-h-[34px] px-2.5 rounded-lg bg-white/90 dark:bg-white/[0.08] hover:bg-white dark:hover:bg-white/[0.12] border border-slate-200/85 dark:border-white/10 text-slate-800 dark:text-zinc-100 text-[11px] font-semibold inline-flex items-center gap-1 disabled:opacity-45 cursor-pointer shrink-0"
+            >
+              <Plus className="w-3 h-3" />
+              <span>Add SKU</span>
+            </button>
+          </div>
+
+          <div className="space-y-2">
+            {rows.map((row, idx) => {
+              const selectedProd = sourceCatalog.find((p) => p._id === row.productId);
+              const maxQty = Math.max(0, Number(selectedProd?.stockLevel || 0));
+              return (
+                <div
+                  key={row.rowKey}
+                  className="p-2.5 rounded-xl bg-white/75 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/10 space-y-2"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300 tabular-nums">
+                      Line #{idx + 1}
+                    </span>
+                    {rows.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveRow(row.rowKey)}
+                        aria-label={`Remove line ${idx + 1}`}
+                        className="w-7 h-7 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-500/10 inline-flex items-center justify-center cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
+                    <div className="sm:col-span-8 min-w-0">
+                      <label className="block text-[11px] text-slate-500 dark:text-zinc-400 mb-0.5">
+                        Product SKU
+                      </label>
+                      <SalonSelect
+                        value={row.productId}
+                        searchable
+                        searchPlaceholder="Search SKU or product"
+                        onValueChange={(val) => {
+                          setFormError(null);
+                          setRows((prev) =>
+                            prev.map((r) => (r.rowKey === row.rowKey ? { ...r, productId: val } : r))
+                          );
+                        }}
+                        className={INPUT_CLS}
+                      >
+                        <option value="">
+                          {loadingSourceCatalog ? 'Loading catalog...' : 'Choose stocked product'}
+                        </option>
+                        {stockedSourceProducts.map((p) => (
+                          <option key={p._id} value={p._id}>
+                            {p.name} ({p.sku}) · {p.stockLevel} {p.unitOfMeasure || 'pcs'} avail
+                          </option>
+                        ))}
+                      </SalonSelect>
+                    </div>
+                    <div className="sm:col-span-4 min-w-0">
+                      <label className="block text-[11px] text-slate-500 dark:text-zinc-400 mb-0.5 tabular-nums">
+                        Qty {selectedProd ? `(Max ${maxQty})` : ''}
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={maxQty > 0 ? maxQty : undefined}
+                        step="1"
+                        value={row.quantity}
+                        onChange={(e) => {
+                          setFormError(null);
+                          const val = e.target.value;
+                          setRows((prev) =>
+                            prev.map((r) => (r.rowKey === row.rowKey ? { ...r, quantity: val } : r))
+                          );
+                        }}
+                        className={`${INPUT_CLS} tabular-nums`}
+                      />
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="min-w-0">
+          <label className={LABEL_CLS} htmlFor="trf-notes">
+            Transfer Manifest Note (Optional)
+          </label>
+          <textarea
+            id="trf-notes"
+            rows={2}
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            placeholder="Courier bag #, runner name, or urgent chair restock reference"
+            className={TEXTAREA_CLS}
+          />
+        </div>
+
+        <div className={`${CARD_CLS} space-y-2`}>
+          <div className="flex items-center justify-between text-xs tabular-nums">
+            <span className="text-slate-600 dark:text-zinc-300 font-medium">
+              FEFO Transfer Summary
+            </span>
+            <span className="font-bold text-slate-900 dark:text-white">
+              {totalUnits} units · Est. {formatInr(estimatedTransferValue)} cost
+            </span>
+          </div>
+          <label className="flex items-start gap-2.5 cursor-pointer pt-1">
+            <input
+              type="checkbox"
+              checked={fefoConfirmed}
+              onChange={(e) => {
+                setFefoConfirmed(e.target.checked);
+                if (e.target.checked) setFormError(null);
+              }}
+              className="mt-0.5 w-4 h-4 rounded border-slate-300 text-teal-700 focus:ring-teal-600 cursor-pointer shrink-0"
+            />
+            <span className="text-[11.5px] text-slate-700 dark:text-zinc-300 leading-snug">
+              Confirm FEFO batch transfer from <strong>{srcBranchLabel}</strong> to{' '}
+              <strong>{destBranchLabel}</strong> — earliest-expiry active lots deduct first while preserving landed cost, supplier, and expiry dates.
+            </span>
+          </label>
+        </div>
+      </div>
+
+      <div className="shrink-0 px-4 py-3 flex items-center justify-end gap-2 !bg-transparent !border-t-0">
+        <button
+          type="button"
+          onClick={onClose}
+          className="tahoe-touch-target min-h-[44px] lg:min-h-[34px] px-3.5 rounded-xl bg-white/85 dark:bg-white/[0.08] hover:bg-white dark:hover:bg-white/[0.12] border border-slate-200/85 dark:border-white/10 text-slate-700 dark:text-zinc-200 text-xs font-semibold transition cursor-pointer"
+        >
+          Cancel
+        </button>
+        <button
+          type="submit"
+          disabled={isSubmitting || validBranches.length < 2 || !fefoConfirmed}
+          className="tahoe-touch-target flex-1 min-h-[44px] lg:min-h-[34px] px-4 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 shadow-2xs transition disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
+        >
+          <ArrowLeftRight className="w-3.5 h-3.5 shrink-0" />
+          <span>{isSubmitting ? 'Transferring...' : 'Confirm & Transfer Stock'}</span>
+        </button>
+      </div>
+    </form>
   );
 };

@@ -376,7 +376,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
   onOpenCalendar,
   isDarkMode,
 }) => {
-  const { activeVertical } = useBranch();
+  const { activeVertical, currentBranch, selectedBranchId } = useBranch();
   const verticalProfile = getVerticalWhatsAppProfile(activeVertical || tenant?.vertical);
   const isSalonChatWallpaper = verticalProfile.vertical === 'salon';
   const isSalonInbox = verticalProfile.vertical === 'salon';
@@ -412,7 +412,14 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
   const [availableLabels, setAvailableLabels] = useState<{ name: string; count?: number }[]>([]);
   const [ownershipFilter, setOwnershipFilter] = useState<'all' | 'me' | 'unassigned'>('all');
   const [selectedAgentFilter, setSelectedAgentFilter] = useState<string>('all');
-  const [selectedChannelPhoneId, setSelectedChannelPhoneId] = useState<string>('all');
+  const [selectedChannelPhoneId, setSelectedChannelPhoneId] = useState<string>(() => {
+    const chs = tenant?.channels || [];
+    if (chs.length > 1) {
+      const def = chs.find((c) => c.isDefault) || chs[0];
+      return def?.phoneNumberId || def?.channelId || 'all';
+    }
+    return 'all';
+  });
   const [replyChannelId, setReplyChannelId] = useState<string>('auto');
   const [teamAgents, setTeamAgents] = useState<TeamAgentOption[]>([]);
   const [currentAgent, setCurrentAgent] = useState<TeamAgentOption | null>(null);
@@ -434,7 +441,9 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
     typeof window !== 'undefined' ? String(localStorage.getItem('tharo_user_id') || '') : '';
   const effectiveRoleUpper = currentAgent?.role || storedRoleUpper;
   const isAdminInboxUser =
-    effectiveRoleUpper === 'SUPER_ADMIN' || effectiveRoleUpper === 'TENANT_ADMIN';
+    effectiveRoleUpper === 'SUPER_ADMIN' ||
+    effectiveRoleUpper === 'TENANT_ADMIN' ||
+    currentAgent?.membershipRole === 'owner';
   const meAgentId = String(currentAgent?.id || currentAgent?._id || storedUserId || '');
 
   const visibleTenantChannels = (() => {
@@ -478,6 +487,48 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
   const leadAssignmentEnabled = Boolean(tenant?.settings?.leadAssignmentEnabled);
   const multiNumberEnabled =
     Boolean(tenant?.settings?.multiNumberEnabled) || (tenant?.channels?.length || 0) > 1;
+  const hasBranchChannelSwitcher = visibleTenantChannels.length > 1;
+  const activeBranchIdForMatch = String(
+    currentBranch?.branchId || currentBranch?.id || selectedBranchId || ''
+  );
+  const activeBranchChannel = hasBranchChannelSwitcher
+    ? visibleTenantChannels.find(
+        (ch) => (ch.phoneNumberId || ch.channelId) === selectedChannelPhoneId
+      ) ||
+      visibleTenantChannels.find(
+        (ch) => ch.branchId && activeBranchIdForMatch && ch.branchId === activeBranchIdForMatch
+      ) ||
+      visibleTenantChannels.find((ch) => ch.isDefault) ||
+      visibleTenantChannels[0]
+    : visibleTenantChannels[0] || null;
+  const activeChannelKey = hasBranchChannelSwitcher
+    ? activeBranchChannel?.phoneNumberId || activeBranchChannel?.channelId || 'all'
+    : 'all';
+
+  const resolveOutboundChannelId = (cust?: Customer | null): string | undefined => {
+    if (multiNumberEnabled && replyChannelId !== 'auto') return replyChannelId;
+    if (
+      cust &&
+      !cust.lastChannelPhoneNumberId &&
+      hasBranchChannelSwitcher &&
+      activeBranchChannel?.channelId
+    ) {
+      return activeBranchChannel.channelId;
+    }
+    return undefined;
+  };
+
+  useEffect(() => {
+    if (hasBranchChannelSwitcher && selectedChannelPhoneId !== activeChannelKey) {
+      queueMicrotask(() => {
+        setSelectedChannelPhoneId(activeChannelKey);
+      });
+    } else if (!hasBranchChannelSwitcher && selectedChannelPhoneId !== 'all') {
+      queueMicrotask(() => {
+        setSelectedChannelPhoneId('all');
+      });
+    }
+  }, [hasBranchChannelSwitcher, activeChannelKey, selectedChannelPhoneId]);
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [searchMessagesEnabled, setSearchMessagesEnabled] = useState(true);
@@ -2063,6 +2114,8 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
           const chosenChannel =
             multiNumberEnabled && replyChannelId !== 'auto'
               ? tenant.channels?.find((ch) => ch.channelId === replyChannelId)
+              : !activeCustomer.lastChannelPhoneNumberId && hasBranchChannelSwitcher
+              ? activeBranchChannel || undefined
               : undefined;
           const channelPhoneNumberId =
             chosenChannel?.phoneNumberId || activeCustomer.lastChannelPhoneNumberId || undefined;
@@ -2091,6 +2144,18 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
         // Safe fallback
       }
     }
+  };
+
+  const handleSelectBranchChannel = (nextChannelKey: string) => {
+    if (!nextChannelKey || nextChannelKey === activeChannelKey) return;
+    setSelectedChannelPhoneId(nextChannelKey);
+    setReplyChannelId('auto');
+    setIsContactSelectionMode(false);
+    setSelectedCustomerIds([]);
+    setActiveGroup(null);
+    hasInitialAutoSelectRef.current = false;
+    didUserCloseChatRef.current = false;
+    onSelectCustomer(null);
   };
 
   // Debounce search input
@@ -2160,7 +2225,9 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
       } else if (leadAssignmentEnabled && ownershipFilter !== 'all') {
         url += `&assignedTo=${encodeURIComponent(ownershipFilter)}`;
       }
-      if (multiNumberEnabled && selectedChannelPhoneId !== 'all') {
+      if (activeChannelKey !== 'all') {
+        url += `&channelPhoneNumberId=${encodeURIComponent(activeChannelKey)}`;
+      } else if (multiNumberEnabled && selectedChannelPhoneId !== 'all') {
         url += `&channelPhoneNumberId=${encodeURIComponent(selectedChannelPhoneId)}`;
       }
 
@@ -2680,7 +2747,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
       window.removeEventListener('tharo:vertical_changed', handleVerticalSync);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tenant, effectiveQueue, selectedSourceChannel, selectedLabel, debouncedSearch, searchMessagesEnabled, ownershipFilter, selectedAgentFilter, selectedChannelPhoneId]);
+  }, [tenant, effectiveQueue, selectedSourceChannel, selectedLabel, debouncedSearch, searchMessagesEnabled, ownershipFilter, selectedAgentFilter, activeChannelKey]);
 
   // Live SSE synchronization with role-based visibility scoping
   useEffect(() => {
@@ -2804,6 +2871,15 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
         const payloadCust = data?.customer;
         const custId = String(payloadCust?.id || payloadCust?._id || incomingMsg?.customerId || '');
         if (!custId || !canSeeRealtimeCustomer(payloadCust)) return;
+        if (
+          hasBranchChannelSwitcher &&
+          activeBranchChannel &&
+          payloadCust?.lastChannelPhoneNumberId &&
+          payloadCust.lastChannelPhoneNumberId !== activeBranchChannel.phoneNumberId &&
+          payloadCust.lastChannelPhoneNumberId !== activeBranchChannel.channelId
+        ) {
+          return;
+        }
 
         if (activeCustomerIdRef.current === custId && incomingMsg?._id) {
           setMessages((prev) =>
@@ -3551,7 +3627,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
         body: JSON.stringify({
           scheduledAt: isoTarget,
           customText: textToSchedule,
-          channelId: multiNumberEnabled && replyChannelId !== 'auto' ? replyChannelId : undefined,
+          channelId: resolveOutboundChannelId(activeCustomer),
         }),
       });
       setInputText('');
@@ -3630,8 +3706,8 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
         tenantId: tenant.id,
         customerId: activeCustomer._id,
         to: activeCustomer.phone,
-        ...(multiNumberEnabled && replyChannelId !== 'auto'
-          ? { channelId: replyChannelId }
+        ...(resolveOutboundChannelId(activeCustomer)
+          ? { channelId: resolveOutboundChannelId(activeCustomer) }
           : {}),
         ...(content ? { customText: content } : {}),
         ...(attachment
@@ -3803,7 +3879,9 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
         tenantId: tenant.id,
         customerId: activeCustomer._id,
         to: activeCustomer.phone,
-        ...(multiNumberEnabled && replyChannelId !== 'auto' ? { channelId: replyChannelId } : {}),
+        ...(resolveOutboundChannelId(activeCustomer)
+          ? { channelId: resolveOutboundChannelId(activeCustomer) }
+          : {}),
         ...payload,
       }),
     });
@@ -4249,8 +4327,9 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
         formData.append('tenantId', tenant.id);
         formData.append('customerId', activeCustomer._id);
         formData.append('durationSeconds', String(elapsedSeconds));
-        if (multiNumberEnabled && replyChannelId !== 'auto') {
-          formData.append('channelId', replyChannelId);
+        const outboundVoiceChannelId = resolveOutboundChannelId(activeCustomer);
+        if (outboundVoiceChannelId) {
+          formData.append('channelId', outboundVoiceChannelId);
         }
         if (currentReply?._id) {
           formData.append('replyToMessageId', currentReply._id);
@@ -4337,6 +4416,41 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
         }`}
       />
 
+      {/* Inner Content Container: Optional Multi-Branch Toggle Strip + Split Inbox Columns */}
+      <div className="relative z-10 flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden">
+        {hasBranchChannelSwitcher && (
+          <div
+            className={`shrink-0 px-3 pt-2.5 pb-2 border-b border-slate-200/60 dark:border-white/10 flex items-center justify-between gap-2.5 bg-white/55 dark:bg-[#14151a]/55 backdrop-blur-md ${
+              activeCustomer || activeGroup ? 'hidden md:flex' : 'flex'
+            }`}
+          >
+            <div className="flex items-center gap-2 min-w-0 flex-1 overflow-x-auto scrollbar-none">
+              <SalonSegmentedControl
+                layoutId="chats-branch-channel-tabs"
+                ariaLabel="WhatsApp branch inbox switcher"
+                compact={false}
+                equalWidth={false}
+                className="shrink-0"
+                buttonClassName="px-3 text-[12px] whitespace-nowrap"
+                value={activeChannelKey}
+                onChange={handleSelectBranchChannel}
+                options={visibleTenantChannels.map((ch) => ({
+                  value: ch.phoneNumberId || ch.channelId,
+                  label: ch.label || ch.displayPhoneNumber,
+                  title: `${ch.label}${ch.displayPhoneNumber ? ` (${ch.displayPhoneNumber})` : ''}`,
+                }))}
+              />
+            </div>
+            {activeBranchChannel?.displayPhoneNumber && (
+              <div className="hidden sm:flex items-center gap-1.5 shrink-0 text-[11.5px] font-medium text-slate-600 dark:text-zinc-300 tabular-nums">
+                <Smartphone className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400 shrink-0" />
+                <span>{activeBranchChannel.displayPhoneNumber}</span>
+              </div>
+            )}
+          </div>
+        )}
+
+        <div className="flex-1 flex min-w-0 min-h-0 overflow-hidden">
       {/* ── COLUMN 1: LIQUID GLASS QUEUES & CONVERSATION SIDEBAR ── */}
       <div
         className={`relative z-10 w-full md:w-[296px] xl:w-[348px] flex flex-col h-full shrink-0 ${
@@ -4875,7 +4989,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                     value={bulkTagInput}
                     onChange={(e) => setBulkTagInput(e.target.value)}
                     placeholder="Tag name (e.g. vip-lead)"
-                    className="w-full h-8 px-2.5 rounded-xl bg-white dark:bg-white/5 border border-slate-200 dark:border-white/10 text-xs"
+                    className="w-full h-10 sm:h-8 px-2.5 rounded-xl bg-white dark:bg-white/5 border border-slate-200 dark:border-white/10 text-base sm:text-xs"
                   />
                   <button
                     type="submit"
@@ -4954,7 +5068,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
               />
 
               {effectiveQueue !== 'groups' &&
-                (!isSalonInbox || hasNonWhatsappChannels || leadAssignmentEnabled || multiNumberEnabled) && (
+                (!isSalonInbox || hasNonWhatsappChannels || leadAssignmentEnabled) && (
                 <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
                   {(!isSalonInbox || hasNonWhatsappChannels) && (
                     <div className="min-w-[116px]">
@@ -5027,24 +5141,6 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                             </option>
                           );
                         })}
-                      </SalonSelect>
-                    </div>
-                  )}
-
-                  {multiNumberEnabled && visibleTenantChannels.length > (isAdminInboxUser ? 0 : 1) && (
-                    <div className="flex-1 min-w-[120px]">
-                      <SalonSelect
-                        aria-label="Filter chats by WhatsApp number"
-                        value={selectedChannelPhoneId}
-                        onValueChange={(val) => setSelectedChannelPhoneId(val)}
-                        className="w-full min-h-[32px] h-8 px-2.5 rounded-xl text-[11px] font-semibold bg-white/80 dark:bg-white/[0.06] border border-slate-200/75 dark:border-white/10 text-slate-700 dark:text-zinc-200"
-                      >
-                        {isAdminInboxUser && <option value="all">All Lines</option>}
-                        {visibleTenantChannels.map((ch) => (
-                          <option key={ch.channelId} value={ch.phoneNumberId || ch.channelId}>
-                            {ch.label} ({ch.connectionMode === 'coex' || ch.connectionMode === 'coexistence' ? 'CoEx' : 'Cloud'})
-                          </option>
-                        ))}
                       </SalonSelect>
                     </div>
                   )}
@@ -5321,7 +5417,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                               {resolveAssigneeObject(c.assignedTo, teamAgents)?.initials}
                             </span>
                           )}
-                          {multiNumberEnabled && c.channelLabel && (
+                          {!hasBranchChannelSwitcher && multiNumberEnabled && c.channelLabel && (
                             <span className="hidden sm:inline-flex h-5 px-1.5 rounded-md bg-teal-500/10 text-teal-700 dark:text-teal-300 text-[10.5px] font-semibold items-center shrink-0">
                               {c.channelLabel}
                             </span>
@@ -5437,12 +5533,12 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                 title={`View ${verticalProfile.contactNoun.toLowerCase()} details`}
               >
                 <div className="w-9 h-9 rounded-full bg-[#008069] text-white flex items-center justify-center font-semibold text-xs shrink-0 shadow-xs">
-                  {(activeCustomer.name || activeCustomer.phone || 'C').charAt(0).toUpperCase()}
+                  {(activeCustomer.name || unmaskedCustomers[activeCustomer._id]?.phone || activeCustomer.phone || 'C').charAt(0).toUpperCase()}
                 </div>
-                <div className="min-w-0">
-                  <div className="text-xs md:text-sm font-semibold text-slate-950 dark:text-white flex items-center gap-2 truncate">
-                    <span className="truncate">{activeCustomer.name || unmaskedCustomers[activeCustomer._id]?.phone || activeCustomer.phone}</span>
-                    <span className="text-[11px] font-normal text-slate-500 dark:text-slate-400 tabular-nums hidden sm:inline">
+                <div className="flex-1 min-w-0">
+                  <div className="text-xs md:text-sm font-semibold text-slate-950 dark:text-white flex items-center gap-1.5 sm:gap-2 min-w-0">
+                    <span className="truncate min-w-0">{activeCustomer.name || unmaskedCustomers[activeCustomer._id]?.phone || activeCustomer.phone}</span>
+                    <span className="text-[11px] font-normal text-slate-500 dark:text-slate-400 tabular-nums hidden sm:inline shrink-0">
                       {unmaskedCustomers[activeCustomer._id]?.phone ?? activeCustomer.phone}
                     </span>
                     {!unmaskedCustomers[activeCustomer._id]?.phone &&
@@ -5458,24 +5554,26 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                               anchorEl: e.currentTarget,
                             });
                           }}
-                          className="px-1.5 py-0.5 rounded-md bg-amber-500/15 hover:bg-amber-500/25 text-amber-800 dark:text-amber-200 text-[10px] font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                          className="px-1.5 py-0.5 rounded-md bg-amber-500/15 hover:bg-amber-500/25 text-amber-800 dark:text-amber-200 text-[10px] font-semibold inline-flex items-center gap-1 shrink-0 whitespace-nowrap cursor-pointer"
                         >
-                          <Eye className="w-2.5 h-2.5" />
-                          <span>Reveal (Logged)</span>
+                          <Eye className="w-2.5 h-2.5 shrink-0" />
+                          <span className="hidden sm:inline">Reveal (Logged)</span>
+                          <span className="sm:hidden">Reveal</span>
                         </button>
                       )}
                   </div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400 font-medium flex items-center gap-1.5 min-w-0 overflow-hidden">
-                    <span className="sm:hidden truncate min-w-0 tabular-nums">{windowStatus.shortText}</span>
+                  <div className="text-[10.5px] sm:text-[11px] text-slate-500 dark:text-slate-400 font-medium flex items-center gap-1 sm:gap-1.5 min-w-0 flex-nowrap overflow-x-auto scrollbar-none">
+                    <span className="sm:hidden whitespace-nowrap shrink-0 tabular-nums">{windowStatus.shortText}</span>
                     <span className="hidden sm:inline truncate min-w-0 tabular-nums">{windowStatus.text}</span>
                     {ctwaFreeHoursLeft > 0 && (
-                      <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 text-[10.5px] font-semibold tabular-nums">
-                        CTWA 72h Free · {ctwaFreeHoursLeft}h
+                      <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 text-[10px] sm:text-[10.5px] font-semibold tabular-nums whitespace-nowrap shrink-0">
+                        <span className="hidden sm:inline">CTWA 72h Free · {ctwaFreeHoursLeft}h</span>
+                        <span className="sm:hidden">CTWA · {ctwaFreeHoursLeft}h</span>
                       </span>
                     )}
                     {activeViewers.length > 0 && (
-                      <span className="px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-800 dark:text-amber-300 text-[10.5px] font-semibold inline-flex items-center gap-1">
-                        <Eye className="w-3 h-3" />
+                      <span className="px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-800 dark:text-amber-300 text-[10px] sm:text-[10.5px] font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0">
+                        <Eye className="w-3 h-3 shrink-0" />
                         <span>
                           {activeViewers[0].userName}{' '}
                           {activeViewers[0].state === 'typing' ? 'is typing...' : 'is viewing'}
@@ -5483,12 +5581,12 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                       </span>
                     )}
                     {multiNumberEnabled && activeCustomer.channelLabel && (
-                      <span className="px-1.5 py-0.5 rounded-md bg-teal-500/10 text-teal-700 dark:text-teal-300 text-[10.5px] font-semibold">
+                      <span className="hidden sm:inline-flex px-1.5 py-0.5 rounded-md bg-teal-500/10 text-teal-700 dark:text-teal-300 text-[10.5px] font-semibold whitespace-nowrap shrink-0">
                         Line: {activeCustomer.channelLabel}
                       </span>
                     )}
                     {activeCustomer.sourceChannel && activeCustomer.sourceChannel !== 'whatsapp' && (
-                      <span className="px-1.5 py-0.5 rounded-md bg-slate-200/80 dark:bg-white/10 text-slate-700 dark:text-zinc-200 text-[10.5px] font-semibold">
+                      <span className="hidden sm:inline-flex px-1.5 py-0.5 rounded-md bg-slate-200/80 dark:bg-white/10 text-slate-700 dark:text-zinc-200 text-[10.5px] font-semibold whitespace-nowrap shrink-0">
                         Source: {activeCustomer.sourceChannel}
                       </span>
                     )}
@@ -5500,15 +5598,16 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                           handleResolveCxRisk();
                         }}
                         data-tahoe-tooltip={`${activeCustomer.cxRisk.reason || 'CX Risk Flagged'} — Click to resolve`}
-                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-rose-500/12 text-rose-700 dark:text-rose-300 text-[10.5px] font-semibold cursor-pointer hover:bg-rose-500/20"
+                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-rose-500/12 text-rose-700 dark:text-rose-300 text-[10px] sm:text-[10.5px] font-semibold cursor-pointer hover:bg-rose-500/20 whitespace-nowrap shrink-0"
                       >
-                        <AlertTriangle className="w-3 h-3" />
-                        <span>CX Risk · Resolve</span>
+                        <AlertTriangle className="w-3 h-3 shrink-0" />
+                        <span className="hidden sm:inline">CX Risk · Resolve</span>
+                        <span className="sm:hidden">CX Risk</span>
                       </button>
                     )}
                     {activeCustomer.optOut && (
-                      <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-rose-600 dark:text-rose-400">
-                        <Ban className="w-3 h-3" />
+                      <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-rose-600 dark:text-rose-400 whitespace-nowrap shrink-0">
+                        <Ban className="w-3 h-3 shrink-0" />
                         <span>Blocked</span>
                       </span>
                     )}
@@ -7910,7 +8009,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                                 className="w-full min-h-[28px] h-7 px-2.5 rounded-xl text-[11px] font-semibold bg-white/88 dark:bg-[#14151a]/88 border border-slate-200/80 dark:border-white/10 text-slate-700 dark:text-zinc-200"
                               >
                                 <option value="auto">
-                                  Auto ({activeCustomer.channelLabel || 'Default Line'})
+                                  Auto ({activeCustomer.channelLabel || activeBranchChannel?.label || 'Default Line'})
                                 </option>
                                 {visibleTenantChannels.map((ch) => (
                                   <option key={ch.channelId} value={ch.channelId}>
@@ -8958,6 +9057,8 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
           </div>
         </>
       )}
+        </div>
+      </div>
 
       {/* Create WhatsApp Group Modal */}
       {isCreateGroupOpen && (
@@ -9015,6 +9116,9 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
         onSend={handleDispatchInteractive}
         businessName={tenant?.name || 'Tharo Business'}
         isDarkMode={isDark}
+        activeVertical={activeVertical}
+        tenantSlug={tenant?.slug}
+        customer={activeCustomer}
       />
 
       {/* Media Lightbox */}

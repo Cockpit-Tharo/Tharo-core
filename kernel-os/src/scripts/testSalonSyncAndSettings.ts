@@ -23,11 +23,14 @@ import SalonStaff from '../models/salon/SalonStaff';
 import SalonAppointment from '../models/salon/SalonAppointment';
 import SalonInvoice from '../models/salon/SalonInvoice';
 import SalonSettings from '../models/salon/SalonSettings';
+import WorkspaceRole from '../models/WorkspaceRole';
 import { SalonFormTemplate } from '../models/salon/SalonDigitalForm';
 import { hashPassword, signAccessToken } from '../core/auth/authService';
 import { buildTimeScopeWindow, makeIstDate } from '../core/analytics/timeScopeBuckets';
 import { buildSalonGreetingBenchmarks } from '../core/salon/salonGreetingBenchmarks';
-import { checkSalonDateClosure } from '../core/salon/salonHelpers';
+import { checkSalonDateClosure, getIstDateKey, getIstDayBounds, getIstMonthKey } from '../core/salon/salonHelpers';
+import { reconcileSalonPayrollForMonth } from '../core/salon/salonStaffPayrollEngine';
+import { translateErrorToResolution } from '../core/logging/errorTaxonomy';
 import { settleSalonInvoiceSideEffects } from '../core/salon/salonInvoiceSettlement';
 import { disconnectRedis } from '../core/resilience/redisClient';
 
@@ -534,6 +537,199 @@ async function run() {
     assert.equal(gRep.interceptedCount, '0', 'No fabricated 5% intercepted ratio');
     assert.equal(gRep.invitesSent, '0', 'No fabricated invite count');
     assert.deepEqual(gRep.starDistribution, [], 'No fabricated star distribution');
+
+    // 7. Wave 2 Parity & Hardening (BUG-78, BUG-80, BUG-82, BUG-83, BUG-87/89/90, BUG-93)
+    console.log('7. Testing Wave 2 fixes (BUG-78/80/82/83/87/89/90/93)...');
+    // BUG-78 BE: Optional DOB + 'all' -> 'main' branch normalization
+    const walkinNoDobRes = await httpJson(baseUrl, 'POST', '/api/salon/clients?branchId=all', {
+      headers: adminHeaders,
+      body: { name: 'Walkin Guest NoDob', phone: '+919820009091' },
+    });
+    assert.equal(walkinNoDobRes.status, 201, 'Allows walk-in client without DOB');
+    assert.equal(walkinNoDobRes.data.client.branchId, 'main', 'Normalizes branchId=all to main on client create');
+    assert.equal(walkinNoDobRes.data.client.dateOfBirth, undefined);
+
+    const badDobRes = await httpJson(baseUrl, 'POST', '/api/salon/clients', {
+      headers: adminHeaders,
+      body: { name: 'Bad Dob', phone: '+919820009092', dateOfBirth: '15-12-2000' },
+    });
+    assert.equal(badDobRes.status, 400, 'Rejects malformed DOB when supplied');
+
+    // BUG-82: Canonical IST day bounds & month keys
+    const dec15Bounds = getIstDayBounds('2026-12-15');
+    assert.equal(dec15Bounds.start.toISOString(), '2026-12-14T18:30:00.000Z');
+    assert.equal(dec15Bounds.end.toISOString(), '2026-12-15T18:29:59.999Z');
+
+    // BUG-80: Dashboard stylist leaderboard matches official Payroll commission math 1:1
+    const commStylist = await SalonStaff.create({
+      tenantId: tid,
+      branchId: 'main',
+      name: 'Parity Stylist',
+      phone: '+919820009093',
+      email: 'parity@velvet.test',
+      role: 'Colorist',
+      chairNumber: 'Chair 5',
+      commissionRate: 20,
+      status: 'available',
+      isActive: true,
+    });
+    const commSvc = await SalonService.create({
+      tenantId: tid,
+      branchId: 'main',
+      name: 'Global Gloss Exclusive',
+      category: 'Color',
+      durationMinutes: 60,
+      price: 1000,
+      isActive: true,
+      onlineBookable: true,
+    });
+    await SalonInvoice.create({
+      tenantId: tid,
+      branchId: 'main',
+      invoiceId: 'INV-PARITY-80',
+      clientName: 'Parity Client',
+      clientPhone: '+919820009094',
+      lineItems: [
+        {
+          itemId: commSvc._id.toString(),
+          itemType: 'service',
+          name: commSvc.name,
+          category: commSvc.category,
+          quantity: 1,
+          unitPrice: 1000,
+          totalPrice: 1000,
+          taxInclusive: true,
+          gstRate: 18,
+          staffId: commStylist._id.toString(),
+          staffName: commStylist.name,
+        },
+      ],
+      subtotal: 1000,
+      discountAmount: 100,
+      taxPercentage: 18,
+      totalAmount: 900,
+      paymentMethod: 'upi',
+      status: 'paid',
+      paidAt: new Date(),
+    });
+    const curMonthIst = getIstMonthKey();
+    const [payrollParity, telParityRes] = await Promise.all([
+      reconcileSalonPayrollForMonth({ tenantId: tid, branchId: 'main', month: curMonthIst }),
+      httpJson(baseUrl, 'GET', '/api/salon/widgets-telemetry?timeScope=month', { headers: adminHeaders }),
+    ]);
+    assert.equal(telParityRes.status, 200);
+    const officialSlip = payrollParity.records.find((r) => r.staffId === commStylist._id.toString())!;
+    const leaderboardRow = telParityRes.data.telemetry.salon_stylist_leaderboard.stylists.find(
+      (s: any) => s.id === commStylist._id.toString()
+    );
+    assert(leaderboardRow, 'Stylist present on dashboard leaderboard');
+    assert.equal(
+      leaderboardRow.commissionEarned,
+      officialSlip.serviceCommissionEarned + officialSlip.productCommissionEarned,
+      'Dashboard commissionEarned must match official payroll 1:1'
+    );
+
+    // BUG-83: Default form template lookup & descriptive allergy flagging
+    const defaultTpl = await SalonFormTemplate.create({
+      tenantId: 'default',
+      branchId: 'main',
+      title: 'Shared Global Patch Test',
+      category: 'Skin & Spa',
+      fields: [{ id: 'f_allergy_txt', label: 'Any chemical allergies?', type: 'textarea', isAllergyTrigger: true }],
+    });
+    const flaggedSubRes = await httpJson(baseUrl, 'POST', '/api/salon/forms/submit', {
+      headers: adminHeaders,
+      body: {
+        templateId: defaultTpl._id.toString(),
+        clientName: 'Allergy Client',
+        clientPhone: '+919820009095',
+        signatureData: 'data:image/png;base64,SIG1',
+        answers: { f_allergy_txt: 'Mild PPD rash last year' },
+      },
+    });
+    assert.equal(flaggedSubRes.status, 201);
+    assert.equal(flaggedSubRes.data.submission.status, 'flagged');
+    assert.equal(flaggedSubRes.data.submission.hasAllergies, true);
+
+    const clearSubRes = await httpJson(baseUrl, 'POST', '/api/salon/forms/submit', {
+      headers: adminHeaders,
+      body: {
+        templateId: defaultTpl._id.toString(),
+        clientName: 'Clear Client',
+        clientPhone: '+919820009096',
+        signatureData: 'data:image/png;base64,SIG2',
+        answers: { f_allergy_txt: 'None' },
+      },
+    });
+    assert.equal(clearSubRes.status, 201);
+    assert.equal(clearSubRes.data.submission.status, 'signed');
+    assert.equal(clearSubRes.data.submission.hasAllergies, false);
+
+    // BUG-87, BUG-89 BE, BUG-90 BE
+    const settingsRes = await httpJson(baseUrl, 'GET', `/api/tenants/${tenant.slug}/settings`, { headers: adminHeaders });
+    assert.equal(settingsRes.status, 200);
+    assert.equal(settingsRes.data.settings.twoFactorEnabled, false, 'twoFactorEnabled must default to false until enrolled');
+
+    const taxErr = translateErrorToResolution({ message: '24 hour window closed', code: 131045 });
+    assert(!taxErr.clientResolution.plainExplanation.toLowerCase().includes('patient'));
+    assert(taxErr.clientResolution.plainExplanation.toLowerCase().includes('customer'));
+
+    const renamedRoleDoc = await WorkspaceRole.create({
+      tenantId: tid,
+      vertical: 'salon',
+      roleId: 'role_salon_auditor',
+      name: 'Renamed Auditor Lead',
+      permissions: { 'Audit & System Logs': { View: true } },
+      isActive: true,
+    });
+    const roleIdUser = await User.create({
+      name: 'RoleId Staff',
+      email: 'roleid.staff@velvet.test',
+      passwordHash: await hashPassword('Pass#12345'),
+      tenantId: tenant._id,
+      role: 'AGENT',
+      isActive: true,
+    });
+    await SalonStaff.create({
+      tenantId: tid,
+      branchId: 'main',
+      name: 'RoleId Staff',
+      phone: '+919820009097',
+      email: 'roleid.staff@velvet.test',
+      role: 'Old Disconnected Name',
+      roleId: renamedRoleDoc.roleId,
+      chairNumber: 'Chair 6',
+      status: 'available',
+      isActive: true,
+    });
+    const roleIdToken = signAccessToken({
+      userId: roleIdUser._id.toString(),
+      tenantId: tid,
+      role: 'AGENT',
+      email: roleIdUser.email,
+    });
+    const auditAccessRes = await httpJson(baseUrl, 'GET', '/api/roles/audit-access?vertical=salon', {
+      headers: { Authorization: `Bearer ${roleIdToken}` },
+    });
+    assert.equal(auditAccessRes.status, 200);
+    assert.equal(auditAccessRes.data.canView, true, 'Canonical SalonStaff.roleId preserves permissions across renames');
+
+    // BUG-93: onlineBookable persisted & honored by GET /public/info
+    const hiddenSvcRes = await httpJson(baseUrl, 'POST', '/api/salon/services', {
+      headers: adminHeaders,
+      body: { name: 'Internal Training Cut', category: 'Hair', price: 500, onlineBookable: false },
+    });
+    assert.equal(hiddenSvcRes.status, 201);
+    assert.equal(hiddenSvcRes.data.service.onlineBookable, false);
+    const pubServicesBefore = await httpJson(baseUrl, 'GET', `/api/salon/public/info?slug=${tenant.slug}&date=${getIstDateKey()}`);
+    assert.equal(pubServicesBefore.status, 200);
+    assert(!pubServicesBefore.data.services.some((s: any) => s._id === hiddenSvcRes.data.service._id));
+    const showSvcRes = await httpJson(baseUrl, 'PUT', `/api/salon/services/${hiddenSvcRes.data.service._id}`, {
+      headers: adminHeaders,
+      body: { onlineBookable: true },
+    });
+    assert.equal(showSvcRes.status, 200);
+    assert.equal(showSvcRes.data.service.onlineBookable, true);
 
     console.log('✅ All Phase A3 Salon Sync, Schedule, Branches & Settings assertions passed!');
   } finally {

@@ -22,6 +22,14 @@ import {
 } from './v2';
 import { PipoV2Vertical } from './v2/types';
 import { normalizeSalonBranchId } from '../salon/salonHelpers';
+
+function normalizePipoV2Vertical(raw?: string | null): PipoV2Vertical {
+  const v = String(raw || '').trim().toLowerCase();
+  if (v === 'broker_os' || v === 'channel_partner' || v === 'broker' || v === 'real_estate' || v === 'developer') {
+    return 'broker_os';
+  }
+  return 'salon';
+}
 import {
   CALLING_TOPUP_PACKS,
   CreditExhaustedError,
@@ -208,7 +216,7 @@ router.post('/command', upload.single('audio'), async (req: Request, res: Respon
     if (!tenant) return;
 
     const tenantId = tenant._id.toString();
-    const vertical = String(req.body?.vertical || req.headers['x-vertical'] || req.headers['x-active-vertical'] || tenant.vertical || 'clinic').toLowerCase();
+    const vertical = String((tenant as any).vertical || 'salon').trim().toLowerCase();
     const branchId = String(req.body?.branchId || req.headers['x-branch-id'] || 'main').trim() || 'main';
     const effectiveBranchId = vertical === 'salon' ? normalizeSalonBranchId(branchId) : branchId;
     const isSuperAdmin = resolveIsSuperAdminForQuota(req);
@@ -500,64 +508,27 @@ router.post('/confirm-staged', async (req: Request, res: Response): Promise<void
     const tenant = await resolveAuthorizedTenant(req, res);
     if (!tenant) return;
 
-    const { templateName, phone, customerName, targetSegment } = req.body || {};
-    const cleanTpl = String(templateName || '').trim();
-    if (!cleanTpl) {
-      res.status(400).json({ success: false, errorCode: 'TEMPLATE_REQUIRED', message: 'templateName is required.' });
-      return;
-    }
-
-    const approvedTpl = await MetaTemplate.findOne({
-      tenantId: tenant._id,
-      name: cleanTpl,
-      status: 'APPROVED'
-    }).lean();
-
-    if (!approvedTpl) {
-      res.status(400).json({
+    const { stagedActionId, enabledStepIds, inlineOverrides } = req.body || {};
+    if (!stagedActionId || typeof stagedActionId !== 'string') {
+      res.status(410).json({
         success: false,
-        errorCode: 'TEMPLATE_NOT_APPROVED',
-        message: `Template "${cleanTpl}" is not currently APPROVED by Meta for this tenant.`
+        errorCode: 'DEPRECATED_USE_SIGNED_STAGED_ACTION',
+        message: 'Unsigned /confirm-staged execution is disabled. Supply a server-signed stagedActionId via /api/pipo/confirm-action.',
       });
       return;
     }
 
-    if (phone) {
-      let customer = await Customer.findOne({ tenantId: tenant._id, phone: String(phone).trim() });
-      if (!customer) {
-        customer = await Customer.create({
-          tenantId: tenant._id,
-          phone: String(phone).trim(),
-          name: customerName || String(phone).trim(),
-          chatStatus: 'open'
-        });
-      }
-      const dispatch = await sendWhatsAppSmartMessage({
-        tenantId: tenant._id.toString(),
-        customerId: customer._id.toString(),
-        templateName: approvedTpl.name,
-        templateLanguage: approvedTpl.language || 'en'
-      });
-      res.json({ success: true, message: `Approved template "${approvedTpl.name}" dispatched.`, dispatch });
-      return;
-    }
-
-    // Target segment count check (stays safe, dispatches up to capped batch synchronously or acknowledges campaign)
-    const recipients = await Customer.find({
-      tenantId: tenant._id,
-      optOut: { $ne: true },
-      ...(targetSegment && targetSegment !== 'all_active' ? { tags: targetSegment } : {})
-    })
-      .select('_id phone name')
-      .limit(25)
-      .lean();
-
-    res.json({
-      success: true,
-      message: `Approved template "${approvedTpl.name}" confirmed for ${recipients.length} eligible recipient(s).`,
-      templateName: approvedTpl.name,
-      eligibleCount: recipients.length
+    const tenantVertical = normalizePipoV2Vertical((tenant as any).vertical);
+    ensurePipoV2Initialized(tenantVertical);
+    const result = await confirmPipoStagedAction({
+      stagedActionId: stagedActionId.trim(),
+      tenantId: tenant._id.toString(),
+      userId: String((req as any).user?.userId || 'local-user'),
+      rawJwtRole: (req as any).user?.role,
+      enabledStepIds: Array.isArray(enabledStepIds) ? enabledStepIds.map(String) : undefined,
+      inlineOverrides: inlineOverrides && typeof inlineOverrides === 'object' ? inlineOverrides : undefined,
     });
+    res.status(result.statusCode || (result.success ? 200 : 400)).json(result);
   } catch (err: any) {
     res.status(500).json({ error: err.message });
   }
@@ -571,7 +542,8 @@ router.post('/confirm-action', async (req: Request, res: Response): Promise<void
   try {
     const tenant = await resolveAuthorizedTenant(req, res);
     if (!tenant) return;
-    ensurePipoV2Initialized('all');
+    const tenantVertical = normalizePipoV2Vertical((tenant as any).vertical);
+    ensurePipoV2Initialized(tenantVertical);
 
     const { stagedActionId, enabledStepIds, inlineOverrides } = req.body || {};
     if (!stagedActionId || typeof stagedActionId !== 'string') {

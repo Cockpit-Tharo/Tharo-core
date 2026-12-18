@@ -28,6 +28,7 @@ import {
   SALON_STANDARD_GRID_BREAKPOINTS,
   SALON_STANDARD_GRID_COLS_CLASS,
   SalonAdaptiveFilterDrawer,
+  SalonEmptyState,
   SalonFilterDisclosureSection,
   SalonFilterSortSection,
   SalonFiltersToggleButton,
@@ -185,6 +186,9 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
   const [isDeletingEntry, setIsDeletingEntry] = useState(false);
   const [bookingEntryId, setBookingEntryId] = useState<string | null>(null);
   const [customNotifyMsg, setCustomNotifyMsg] = useState('');
+  const [notifyHoldMinutes, setNotifyHoldMinutes] = useState<number>(30);
+  const [clientSuggestOpen, setClientSuggestOpen] = useState(false);
+  const [selectedClientId, setSelectedClientId] = useState<string>('');
   const [copiedBookingLink, setCopiedBookingLink] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
@@ -357,6 +361,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
       }
       setIsAddModalOpen(false);
       setEditingEntry(null);
+      setSelectedClientId('');
       setIsNotifyModalOpen(false);
       setSelectedEntry(null);
       setFormError('');
@@ -444,10 +449,16 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
     const matchedStylist = stylistCatalog.find(
       s => s.name.toLowerCase() === (formData.stylistName || '').toLowerCase()
     );
+    const matchedClient =
+      clientCatalog.find((c) => selectedClientId && c._id === selectedClientId) ||
+      clientCatalog.find(
+        (c) => (c.phone || '').replace(/\D/g, '').slice(-10) === tenDigitCore.slice(-10)
+      );
     const payload = {
       ...formData,
       clientName: cleanName,
       clientPhone: cleanPhone,
+      ...(matchedClient?._id ? { clientId: matchedClient._id } : {}),
       ...(matchedSvc?._id ? { serviceId: matchedSvc._id } : {}),
       ...(matchedStylist?._id ? { stylistId: matchedStylist._id } : {}),
     };
@@ -469,6 +480,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
       }
       setIsAddModalOpen(false);
       setEditingEntry(null);
+      setSelectedClientId('');
       setFormData({
         clientName: '',
         clientPhone: '+91 ',
@@ -607,6 +619,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
     setNotifyError('');
     setCopiedBookingLink(false);
     setSelectedEntry(entry);
+    setNotifyHoldMinutes(entry.holdMinutes || 30);
     const bookingUrl = getWaitlistBookingUrl(entry);
     const hasSpecificStylist =
       entry.stylistName && !entry.stylistName.toLowerCase().includes('any');
@@ -629,6 +642,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
         method: 'POST',
         body: JSON.stringify({
           message: customNotifyMsg,
+          holdMinutes: Math.max(5, Math.min(1440, Math.round(Number(notifyHoldMinutes) || 30))),
           origin: typeof window !== 'undefined' ? window.location.origin : undefined,
           salonSlug: tenant?.slug,
         })
@@ -1246,7 +1260,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                   ]),
                 }}
               />
-              {!(isAddModalOpen && !editingEntry) && (
+              {!(isAddModalOpen && !editingEntry) && stats.total > 0 && (
                 <SalonToolbarPrimaryButton
                   icon={<UserPlus className="w-3.5 h-3.5" />}
                   label="Add to Waitlist"
@@ -1274,40 +1288,21 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
         }`}
       >
         {sortedWaitlist.length === 0 ? (
-          <div className="p-8 rounded-2xl salon-tahoe-table-shell text-center space-y-3">
-            <div className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-white/[0.06] text-slate-500 dark:text-zinc-400 mx-auto flex items-center justify-center">
-              <Clock className="w-5 h-5" />
-            </div>
-            <div className="space-y-1">
-              <div className="text-sm font-semibold text-slate-900 dark:text-white">
-                {stats.total === 0 ? 'No clients on standby yet' : 'No matching standby entries'}
-              </div>
-              <p className="text-xs text-slate-500 dark:text-zinc-400">
-                {stats.total === 0
-                  ? 'Click \u201CAdd to Waitlist\u201D to queue a client for slot openings.'
-                  : 'Try adjusting your search keywords or queue status filter.'}
-              </p>
-            </div>
-            <div className="pt-1">
-              {stats.total === 0 ? (
-                <button
-                  type="button"
-                  onClick={handleOpenAddEntry}
-                  className="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold transition cursor-pointer"
-                >
-                  Add to Waitlist
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={handleResetWaitlistFilters}
-                  className="px-4 py-2 rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-white/[0.04] hover:bg-slate-50 dark:hover:bg-white/10 text-xs font-medium text-slate-700 dark:text-zinc-200 transition cursor-pointer"
-                >
-                  Clear Filters
-                </button>
-              )}
-            </div>
-          </div>
+          <SalonEmptyState
+            icon={<Clock className="w-5 h-5" />}
+            title={loading ? 'Loading waitlist queue' : stats.total === 0 ? 'No clients on waitlist yet' : 'No matching waitlist entries'}
+            hint={
+              loading
+                ? 'Syncing standby slot requests'
+                : stats.total === 0
+                  ? 'Queue your first walk-in or requested client so the desk can notify them when a chair opens'
+                  : 'Adjust your search keywords or queue status filter to view matching entries'
+            }
+            actionLabel={!loading && stats.total === 0 ? 'Add First Client to Waitlist' : undefined}
+            onAction={!loading && stats.total === 0 ? () => handleOpenAddEntry() : undefined}
+            secondaryLabel={!loading && stats.total > 0 ? 'Clear Filters' : undefined}
+            onSecondaryAction={!loading && stats.total > 0 ? handleResetWaitlistFilters : undefined}
+          />
         ) : viewMode === 'atlas' ? (
           <SalonSemanticAtlas
             layoutId="salon-waitlist-atlas"
@@ -1952,6 +1947,32 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                       }
                       tabular
                     />
+                    {liveViewingEntry.offerExpiresAt && (
+                      <SalonInspectorKvRow
+                        label="Offer Hold Expiry"
+                        value={(() => {
+                          const expMs = new Date(liveViewingEntry.offerExpiresAt).getTime();
+                          const isExpired = !Number.isNaN(expMs) && expMs < Date.now();
+                          const labelTime = new Date(liveViewingEntry.offerExpiresAt).toLocaleTimeString('en-IN', {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          });
+                          return (
+                            <span
+                              className={`inline-flex items-center px-2 py-0.5 rounded-md text-[10.5px] font-semibold border tabular-nums ${
+                                isExpired
+                                  ? 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800/50'
+                                  : 'bg-teal-50 text-teal-800 border-teal-200 dark:bg-teal-950/40 dark:text-teal-300 dark:border-teal-800/50'
+                              }`}
+                            >
+                              {isExpired
+                                ? `Expired (${labelTime})`
+                                : `${liveViewingEntry.holdMinutes || 30}m Hold · Until ${labelTime}`}
+                            </span>
+                          );
+                        })()}
+                      />
+                    )}
                     <SalonInspectorKvRow
                       label="Queue Notes"
                       value={liveViewingEntry.notes?.trim() || null}
@@ -2143,38 +2164,91 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
             blocks={[
               {
                 id: 'wl-client-identity',
-                content: (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <div className="min-w-0">
-                      <label className="block text-xs font-medium text-slate-700 dark:text-zinc-300 mb-1">
-                        Client Full Name *
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        placeholder="e.g. Meera Kapoor"
-                        value={formData.clientName}
-                        onChange={e => setFormData({ ...formData, clientName: e.target.value })}
-                        className="w-full min-w-0 min-h-[44px] md:min-h-[34px] px-3 py-1.5 rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:border-slate-400 text-base md:text-xs"
-                      />
-                    </div>
+                content: (() => {
+                  const q = formData.clientName.trim().toLowerCase();
+                  const qDigits = formData.clientPhone.replace(/\D/g, '');
+                  const suggestedClients =
+                    !editingEntry && clientSuggestOpen && clientCatalog.length > 0
+                      ? clientCatalog
+                          .filter((c) => {
+                            if (!q && qDigits.length <= 2) return true;
+                            const nameMatch = q ? c.name.toLowerCase().includes(q) : false;
+                            const phoneMatch =
+                              qDigits.length > 2
+                                ? (c.phone || '').replace(/\D/g, '').includes(qDigits)
+                                : false;
+                            return nameMatch || phoneMatch;
+                          })
+                          .slice(0, 6)
+                      : [];
 
-                    <div className="min-w-0">
-                      <label className="block text-xs font-medium text-slate-700 dark:text-zinc-300 mb-1">
-                        WhatsApp Phone *
-                      </label>
-                      <input
-                        type="tel"
-                        required
-                        data-salon-phone="true"
-                        placeholder="+91 98765 43210"
-                        value={formData.clientPhone}
-                        onChange={e => setFormData({ ...formData, clientPhone: e.target.value })}
-                        className="w-full min-w-0 min-h-[44px] md:min-h-[34px] px-3 py-1.5 rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white tabular-nums focus:outline-none focus:border-slate-400 text-base md:text-xs"
-                      />
+                  return (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div className="min-w-0 relative">
+                        <label className="block text-xs font-medium text-slate-700 dark:text-zinc-300 mb-1">
+                          Client Full Name *
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          placeholder="Search or enter name"
+                          value={formData.clientName}
+                          onFocus={() => setClientSuggestOpen(true)}
+                          onBlur={() => window.setTimeout(() => setClientSuggestOpen(false), 160)}
+                          onChange={e => {
+                            setSelectedClientId('');
+                            setClientSuggestOpen(true);
+                            setFormData({ ...formData, clientName: e.target.value });
+                          }}
+                          className="w-full min-w-0 min-h-[44px] md:min-h-[34px] px-3 py-1.5 rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:border-slate-400 text-base md:text-xs"
+                        />
+                        {suggestedClients.length > 0 && (
+                          <div className="absolute z-40 left-0 right-0 mt-1 rounded-xl bg-white/95 dark:bg-[#1a1c24]/98 border border-slate-200/90 dark:border-white/15 shadow-lg max-h-44 overflow-y-auto py-1">
+                            {suggestedClients.map((c) => (
+                              <button
+                                key={c._id}
+                                type="button"
+                                onMouseDown={(e) => {
+                                  e.preventDefault();
+                                  setSelectedClientId(c._id);
+                                  setFormData((prev) => ({
+                                    ...prev,
+                                    clientName: c.name,
+                                    clientPhone: c.phone || prev.clientPhone,
+                                  }));
+                                  setClientSuggestOpen(false);
+                                }}
+                                className="w-full px-3 py-1.5 text-left hover:bg-teal-50/80 dark:hover:bg-teal-950/40 flex items-center justify-between gap-2 text-xs cursor-pointer"
+                              >
+                                <span className="font-semibold text-slate-900 dark:text-white truncate">
+                                  {c.name}
+                                </span>
+                                <span className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums shrink-0">
+                                  {c.phone}
+                                </span>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="min-w-0">
+                        <label className="block text-xs font-medium text-slate-700 dark:text-zinc-300 mb-1">
+                          WhatsApp Phone *
+                        </label>
+                        <input
+                          type="tel"
+                          required
+                          data-salon-phone="true"
+                          placeholder="+91 98765 43210"
+                          value={formData.clientPhone}
+                          onChange={e => setFormData({ ...formData, clientPhone: e.target.value })}
+                          className="w-full min-w-0 min-h-[44px] md:min-h-[34px] px-3 py-1.5 rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white tabular-nums focus:outline-none focus:border-slate-400 text-base md:text-xs"
+                        />
+                      </div>
                     </div>
-                  </div>
-                ),
+                  );
+                })(),
               },
               {
                 id: 'wl-date-slot',
@@ -2220,6 +2294,8 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                         Desired Service
                       </label>
                       <SalonSelect
+                        searchable
+                        searchPlaceholder="Select treatment — type name"
                         value={formData.serviceName}
                         onChange={e => setFormData({ ...formData, serviceName: e.target.value })}
                         className="w-full min-w-0 min-h-[44px] md:min-h-[34px] px-3 py-1.5 rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:border-slate-400 text-base md:text-xs cursor-pointer"
@@ -2242,6 +2318,8 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                         Requested Stylist
                       </label>
                       <SalonSelect
+                        searchable
+                        searchPlaceholder="Any Senior Stylist — type name"
                         value={formData.stylistName}
                         onChange={e => setFormData({ ...formData, stylistName: e.target.value })}
                         className="w-full min-w-0 min-h-[44px] md:min-h-[34px] px-3 py-1.5 rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:border-slate-400 text-base md:text-xs cursor-pointer"
@@ -2376,6 +2454,48 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                         )}
                         <span>{copiedBookingLink ? 'Copied' : 'Copy Link'}</span>
                       </button>
+                    </div>
+                  </div>
+                ),
+              },
+              {
+                id: 'wl-notify-hold-expiry',
+                content: (
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="text-xs font-medium text-slate-700 dark:text-zinc-300">
+                        Slot Offer Hold Expiry (Minutes)
+                      </label>
+                      <span className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 tabular-nums">
+                        {notifyHoldMinutes}m hold window
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {[15, 30, 60, 120].map((mins) => (
+                        <button
+                          key={mins}
+                          type="button"
+                          onClick={() => setNotifyHoldMinutes(mins)}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition cursor-pointer tabular-nums ${
+                            notifyHoldMinutes === mins
+                              ? 'bg-[#0f766e] text-white border-[#0f766e] dark:bg-teal-600 dark:border-teal-500'
+                              : 'bg-white/82 dark:bg-white/[0.06] text-slate-700 dark:text-zinc-200 border-slate-200/85 dark:border-white/10'
+                          }`}
+                        >
+                          {mins}m
+                        </button>
+                      ))}
+                      <input
+                        type="number"
+                        min={5}
+                        max={1440}
+                        value={notifyHoldMinutes}
+                        onChange={(e) =>
+                          setNotifyHoldMinutes(Math.max(5, Math.min(1440, Math.round(Number(e.target.value) || 30))))
+                        }
+                        aria-label="Custom hold minutes"
+                        className="w-20 min-h-[30px] px-2 py-1 rounded-lg bg-white/82 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-xs tabular-nums text-slate-900 dark:text-white"
+                      />
                     </div>
                   </div>
                 ),

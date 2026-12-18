@@ -4,6 +4,10 @@ import { requireAuth, requireRole } from '../../core/auth/authMiddleware';
 import { enforceTenantScope, rejectViewerMutations } from '../../core/auth/enforceTenantScope';
 import { paymentLinkLimiter } from '../../core/resilience/rateLimiter';
 import Tenant, { invalidateTenantCache } from '../../core/tenant/Tenant';
+import User from '../../core/auth/User';
+import { verifyPassword } from '../../core/auth/authService';
+import { verifyTotpCode } from '../../core/hq/totpService';
+import { systemLogService } from '../../core/logging/systemLogService';
 import { encryptSecret, decryptSecret } from '../../core/security/secretCrypto';
 import { enqueueWebhookInbox, processWebhookInboxById } from '../../core/webhook/webhookDurabilityService';
 import { onPaymentConfirmed } from '../../core/billing/zeroGlueLoopService';
@@ -20,6 +24,17 @@ import {
   verifyStripeSignature,
   processStripeWebhook
 } from './stripeConnector';
+import {
+  getPhonePeCredentials,
+  createPhonePePaymentLink,
+  verifyPhonePeWebhookSignature,
+  decodePhonePeWebhookPayload,
+} from './phonepeConnector';
+import {
+  getPayuCredentials,
+  createPayuPaymentLink,
+  verifyPayuWebhookHash,
+} from './payuConnector';
 import { generateUPIPaymentLink } from './upiConnector';
 import {
   getEligiblePaymentMethods,
@@ -32,107 +47,284 @@ import {
 
 const router = Router();
 const UPI_VPA_REGEX = /^[\w.-]{2,256}@[a-zA-Z]{2,64}$/;
+const IFSC_REGEX = /^[A-Z]{4}0[A-Z0-9]{6}$/;
+
+export function getPaymentVaultStatus(tenant: any) {
+  const vl = tenant?.paymentGateways?.vaultLock || {};
+  const lockedFlag = Boolean(vl.locked);
+  const unlockedUntilMs = vl.unlockedUntil ? new Date(vl.unlockedUntil).getTime() : 0;
+  const isTemporarilyUnlocked = Number.isFinite(unlockedUntilMs) && unlockedUntilMs > Date.now();
+  const isEffectivelyLocked = lockedFlag && !isTemporarilyUnlocked;
+  return {
+    locked: lockedFlag,
+    isEffectivelyLocked,
+    isTemporarilyUnlocked,
+    unlockedUntil: isTemporarilyUnlocked ? new Date(unlockedUntilMs).toISOString() : null,
+    lockedAt: vl.lockedAt ? new Date(vl.lockedAt).toISOString() : null,
+    lockedByEmail: vl.lockedByEmail || null,
+    lastUnlockedByEmail: vl.lastUnlockedByEmail || null,
+  };
+}
+
+function buildGatewaysPayload(tenant: any) {
+  const cfConfig = tenant?.paymentGateways?.cashfree;
+  const rzpConfig = tenant?.paymentGateways?.razorpay;
+  const ppConfig = tenant?.paymentGateways?.phonepe;
+  const payuConfig = tenant?.paymentGateways?.payu;
+  const stripeConfig = tenant?.paymentGateways?.stripe;
+  const upiConfig = tenant?.paymentGateways?.upiDirect;
+  const bankConfig = tenant?.paymentGateways?.bankDetails;
+
+  const cfConfigured = Boolean(cfConfig?.appId || process.env.CASHFREE_APP_ID);
+  const cfEnabled = typeof cfConfig?.enabled === 'boolean' ? cfConfig.enabled : cfConfigured;
+  const cfAppId = cfConfig?.appId || '';
+
+  const rzpConfigured = Boolean(rzpConfig?.keyId || process.env.RAZORPAY_KEY_ID);
+  const rzpEnabled = typeof rzpConfig?.enabled === 'boolean' ? rzpConfig.enabled : rzpConfigured;
+
+  const ppConfigured = Boolean(ppConfig?.merchantId || process.env.PHONEPE_MERCHANT_ID);
+  const ppEnabled = typeof ppConfig?.enabled === 'boolean' ? ppConfig.enabled : ppConfigured;
+
+  const payuConfigured = Boolean(payuConfig?.merchantKey || process.env.PAYU_MERCHANT_KEY);
+  const payuEnabled = typeof payuConfig?.enabled === 'boolean' ? payuConfig.enabled : payuConfigured;
+
+  const stripeConfigured = Boolean(stripeConfig?.secretKey || process.env.STRIPE_SECRET_KEY);
+  const stripeEnabled = typeof stripeConfig?.enabled === 'boolean' ? stripeConfig.enabled : stripeConfigured;
+
+  const upiConfigured = Boolean(upiConfig?.vpa);
+  const upiEnabled = typeof upiConfig?.enabled === 'boolean' ? upiConfig.enabled : true;
+
+  const hasAccountNumber = Boolean(bankConfig?.accountNumberEnc);
+  const last4 = String(bankConfig?.accountNumberLast4 || '').slice(-4);
+  const bankConfigured = Boolean(
+    bankConfig?.accountHolderName && bankConfig?.bankName && hasAccountNumber && bankConfig?.ifscCode
+  );
+  const bankEnabled = typeof bankConfig?.enabled === 'boolean' ? bankConfig.enabled : bankConfigured;
+
+  return {
+    success: true,
+    vaultLock: getPaymentVaultStatus(tenant),
+    bankDetails: {
+      enabled: bankEnabled,
+      configured: bankConfigured,
+      accountHolderName: bankConfig?.accountHolderName || '',
+      bankName: bankConfig?.bankName || '',
+      accountNumberMasked: hasAccountNumber ? `•••• ${last4 || '••••'}` : '',
+      accountNumberLast4: last4,
+      hasAccountNumber,
+      ifscCode: bankConfig?.ifscCode || '',
+      accountType: bankConfig?.accountType === 'savings' ? 'savings' : 'current',
+      branchName: bankConfig?.branchName || '',
+      settlementNote: bankConfig?.settlementNote || '',
+    },
+    gateways: {
+      cashfree: {
+        enabled: cfEnabled,
+        configured: cfConfigured,
+        displayName: 'Cashfree Payments (India Primary · v6 2026-01-01)',
+        supportedCurrencies: ['INR'],
+        environment: cfConfig?.environment || (process.env.CASHFREE_ENV === 'production' ? 'production' : 'sandbox'),
+        appId: cfAppId,
+        appIdMasked: cfAppId
+          ? `${cfAppId.slice(0, 8)}••••`
+          : process.env.CASHFREE_APP_ID
+          ? 'Configured (Env)'
+          : '',
+        hasSecretKey: Boolean(cfConfig?.secretKey || process.env.CASHFREE_SECRET_KEY),
+        hasWebhookSecret: Boolean(cfConfig?.webhookSecret || process.env.CASHFREE_WEBHOOK_SECRET || cfConfig?.secretKey || process.env.CASHFREE_SECRET_KEY),
+        whatsappPayConfigName: cfConfig?.whatsappPayConfigName || ''
+      },
+      razorpay: {
+        enabled: rzpEnabled,
+        configured: rzpConfigured,
+        displayName: 'Razorpay (UPI, GPay, PhonePe, Cards)',
+        supportedCurrencies: ['INR'],
+        keyId: rzpConfig?.keyId || '',
+        keyIdMasked: rzpConfig?.keyId
+          ? `${rzpConfig.keyId.slice(0, 10)}••••`
+          : process.env.RAZORPAY_KEY_ID
+          ? 'Configured (Env)'
+          : '',
+        hasSecretKey: Boolean(rzpConfig?.keySecret || process.env.RAZORPAY_KEY_SECRET),
+        hasKeySecret: Boolean(rzpConfig?.keySecret || process.env.RAZORPAY_KEY_SECRET),
+        hasWebhookSecret: Boolean(rzpConfig?.webhookSecret || process.env.RAZORPAY_WEBHOOK_SECRET)
+      },
+      phonepe: {
+        enabled: ppEnabled,
+        configured: ppConfigured,
+        displayName: 'PhonePe Business PG (UPI & Checkout)',
+        supportedCurrencies: ['INR'],
+        environment: ppConfig?.environment || (process.env.PHONEPE_ENV === 'production' ? 'production' : 'sandbox'),
+        merchantId: ppConfig?.merchantId || '',
+        saltIndex: ppConfig?.saltIndex || '1',
+        hasSaltKey: Boolean(ppConfig?.saltKey || process.env.PHONEPE_SALT_KEY),
+      },
+      payu: {
+        enabled: payuEnabled,
+        configured: payuConfigured,
+        displayName: 'PayU India (Cards, NetBanking, UPI)',
+        supportedCurrencies: ['INR'],
+        environment: payuConfig?.environment || (process.env.PAYU_ENV === 'production' ? 'production' : 'sandbox'),
+        merchantKey: payuConfig?.merchantKey || '',
+        hasMerchantSalt: Boolean(payuConfig?.merchantSalt || process.env.PAYU_MERCHANT_SALT),
+      },
+      stripe: {
+        enabled: stripeEnabled,
+        configured: stripeConfigured,
+        displayName: 'Stripe (Global Credit/Debit Cards, Apple Pay)',
+        supportedCurrencies: ['USD', 'INR', 'EUR', 'GBP', 'AED', 'SGD'],
+        publishableKey: stripeConfig?.publishableKey || '',
+        publishableKeyMasked: stripeConfig?.publishableKey
+          ? `${stripeConfig.publishableKey.slice(0, 8)}••••`
+          : process.env.STRIPE_PUBLISHABLE_KEY
+          ? 'Configured (Env)'
+          : '',
+        hasSecretKey: Boolean(stripeConfig?.secretKey || process.env.STRIPE_SECRET_KEY),
+        hasWebhookSecret: Boolean(stripeConfig?.webhookSecret || process.env.STRIPE_WEBHOOK_SECRET)
+      },
+      upiDirect: {
+        enabled: upiEnabled,
+        configured: upiConfigured,
+        displayName: 'Direct NPCI UPI (Zero Transaction Fee)',
+        supportedCurrencies: ['INR'],
+        vpa: upiConfig?.vpa || '',
+        payeeName: upiConfig?.payeeName || tenant?.name || ''
+      }
+    }
+  };
+}
 
 /**
- * GET /api/payments/gateways
- * Returns the status of configured payment gateways for the active tenant
+ * GET /api/payments/gateways & /api/payments/gateways/config
+ * Returns configured payment gateways, masked banking details, and vault lock state.
  */
-router.get('/gateways', requireAuth, enforceTenantScope, async (req: Request, res: Response) => {
+async function handleGetGateways(req: Request, res: Response) {
   try {
     const tenantId = req.user!.tenantId;
     const tenant = tenantId ? await Tenant.findById(tenantId).lean() : null;
-
-    const cfConfig = tenant?.paymentGateways?.cashfree;
-    const rzpConfig = tenant?.paymentGateways?.razorpay;
-    const stripeConfig = tenant?.paymentGateways?.stripe;
-    const upiConfig = tenant?.paymentGateways?.upiDirect;
-
-    const cfConfigured = Boolean(cfConfig?.appId || process.env.CASHFREE_APP_ID);
-    const cfEnabled = typeof cfConfig?.enabled === 'boolean' ? cfConfig.enabled : cfConfigured;
-    const cfAppId = cfConfig?.appId || '';
-
-    const rzpConfigured = Boolean(
-      rzpConfig?.keyId || process.env.RAZORPAY_KEY_ID
-    );
-    const rzpEnabled =
-      typeof rzpConfig?.enabled === 'boolean' ? rzpConfig.enabled : rzpConfigured;
-
-    const stripeConfigured = Boolean(
-      stripeConfig?.secretKey || process.env.STRIPE_SECRET_KEY
-    );
-    const stripeEnabled =
-      typeof stripeConfig?.enabled === 'boolean' ? stripeConfig.enabled : stripeConfigured;
-
-    const upiConfigured = Boolean(upiConfig?.vpa);
-    const upiEnabled =
-      typeof upiConfig?.enabled === 'boolean' ? upiConfig.enabled : true;
-
-    return res.json({
-      success: true,
-      gateways: {
-        cashfree: {
-          enabled: cfEnabled,
-          configured: cfConfigured,
-          displayName: 'Cashfree Payments (India Primary · v6 2026-01-01)',
-          supportedCurrencies: ['INR'],
-          environment: cfConfig?.environment || (process.env.CASHFREE_ENV === 'production' ? 'production' : 'sandbox'),
-          appId: cfAppId,
-          appIdMasked: cfAppId
-            ? `${cfAppId.slice(0, 8)}••••`
-            : process.env.CASHFREE_APP_ID
-            ? 'Configured (Env)'
-            : '',
-          hasSecretKey: Boolean(cfConfig?.secretKey || process.env.CASHFREE_SECRET_KEY),
-          hasWebhookSecret: Boolean(cfConfig?.webhookSecret || process.env.CASHFREE_WEBHOOK_SECRET || cfConfig?.secretKey || process.env.CASHFREE_SECRET_KEY),
-          whatsappPayConfigName: cfConfig?.whatsappPayConfigName || ''
-        },
-        razorpay: {
-          enabled: rzpEnabled,
-          configured: rzpConfigured,
-          displayName: 'Razorpay (UPI, GPay, PhonePe, Cards)',
-          supportedCurrencies: ['INR'],
-          keyId: rzpConfig?.keyId || '',
-          keyIdMasked: rzpConfig?.keyId
-            ? `${rzpConfig.keyId.slice(0, 10)}••••`
-            : process.env.RAZORPAY_KEY_ID
-            ? 'Configured (Env)'
-            : '',
-          hasSecretKey: Boolean(rzpConfig?.keySecret || process.env.RAZORPAY_KEY_SECRET),
-          hasKeySecret: Boolean(rzpConfig?.keySecret || process.env.RAZORPAY_KEY_SECRET),
-          hasWebhookSecret: Boolean(rzpConfig?.webhookSecret || process.env.RAZORPAY_WEBHOOK_SECRET)
-        },
-        stripe: {
-          enabled: stripeEnabled,
-          configured: stripeConfigured,
-          displayName: 'Stripe (Global Credit/Debit Cards, Apple Pay)',
-          supportedCurrencies: ['USD', 'INR', 'EUR', 'GBP', 'AED', 'SGD'],
-          publishableKey: stripeConfig?.publishableKey || '',
-          publishableKeyMasked: stripeConfig?.publishableKey
-            ? `${stripeConfig.publishableKey.slice(0, 8)}••••`
-            : process.env.STRIPE_PUBLISHABLE_KEY
-            ? 'Configured (Env)'
-            : '',
-          hasSecretKey: Boolean(stripeConfig?.secretKey || process.env.STRIPE_SECRET_KEY),
-          hasWebhookSecret: Boolean(stripeConfig?.webhookSecret || process.env.STRIPE_WEBHOOK_SECRET)
-        },
-        upiDirect: {
-          enabled: upiEnabled,
-          configured: upiConfigured,
-          displayName: 'Direct NPCI UPI (Zero Transaction Fee)',
-          supportedCurrencies: ['INR'],
-          vpa: upiConfig?.vpa || '',
-          payeeName: upiConfig?.payeeName || tenant?.name || ''
-        }
-      }
-    });
+    return res.json(buildGatewaysPayload(tenant));
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }
-});
+}
+
+router.get('/gateways', requireAuth, enforceTenantScope, handleGetGateways);
+router.get('/gateways/config', requireAuth, enforceTenantScope, handleGetGateways);
+
+/**
+ * POST /api/payments/gateways/vault/lock
+ * Locks sensitive Payment Gateway & Bank Settlement credentials from editing.
+ */
+router.post(
+  '/gateways/vault/lock',
+  requireAuth,
+  enforceTenantScope,
+  requireRole('TENANT_ADMIN', 'SUPER_ADMIN'),
+  async (req: Request, res: Response) => {
+    try {
+      const tenant = await Tenant.findById(req.user!.tenantId);
+      if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
+      if (!tenant.paymentGateways) tenant.paymentGateways = {};
+
+      tenant.paymentGateways.vaultLock = {
+        locked: true,
+        lockedAt: new Date(),
+        lockedByEmail: req.user!.email,
+        unlockedUntil: null,
+        lastUnlockedByEmail: tenant.paymentGateways.vaultLock?.lastUnlockedByEmail,
+      };
+      await tenant.save();
+      await invalidateTenantCache(tenant).catch(() => {});
+
+      systemLogService.logMajorEvent({
+        level: 'SECURITY',
+        category: 'BILLING',
+        action: 'PAYMENT_VAULT_LOCKED',
+        summary: `Admin ${req.user!.email} locked payment & banking credentials vault`,
+        tenantId: tenant._id.toString(),
+        tenantSlug: tenant.slug,
+        source: 'paymentsRouter',
+      });
+
+      return res.status(200).json({ success: true, vaultLock: getPaymentVaultStatus(tenant) });
+    } catch (err: any) {
+      return res.status(500).json({ error: err?.message || 'Failed to lock credentials vault.' });
+    }
+  }
+);
+
+/**
+ * POST /api/payments/gateways/vault/unlock
+ * Unlocks sensitive Payment Gateway & Bank credentials for 15 minutes after password or TOTP verification.
+ */
+router.post(
+  '/gateways/vault/unlock',
+  requireAuth,
+  enforceTenantScope,
+  requireRole('TENANT_ADMIN', 'SUPER_ADMIN'),
+  async (req: Request, res: Response) => {
+    try {
+      const tenant = await Tenant.findById(req.user!.tenantId);
+      if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
+
+      const user = await User.findById(req.user!.userId).select('+passwordHash +totpSecretEnc');
+      if (!user) return res.status(404).json({ error: 'Authenticated user not found.' });
+
+      const currentPassword = typeof req.body?.currentPassword === 'string' ? req.body.currentPassword : '';
+      const totpCode = String(req.body?.totpCode || '').replace(/\s+/g, '').trim();
+
+      let verified = false;
+      if (currentPassword && user.passwordHash) {
+        verified = await verifyPassword(currentPassword, user.passwordHash);
+      }
+      if (!verified && totpCode && user.twoFactorEnabled && user.totpSecretEnc) {
+        const decrypted = decryptSecret(user.totpSecretEnc);
+        if (decrypted) {
+          verified = verifyTotpCode(decrypted, totpCode);
+        }
+      }
+
+      if (!verified) {
+        return res.status(403).json({
+          error: user.twoFactorEnabled
+            ? 'Enter your account password or valid 6-digit authenticator code to unlock payment & bank credentials.'
+            : 'Enter your account password to unlock payment & bank credentials.',
+          code: 'VAULT_REAUTH_REQUIRED',
+        });
+      }
+
+      if (!tenant.paymentGateways) tenant.paymentGateways = {};
+      const unlockedUntil = new Date(Date.now() + 15 * 60 * 1000);
+      tenant.paymentGateways.vaultLock = {
+        locked: Boolean(tenant.paymentGateways.vaultLock?.locked ?? true),
+        lockedAt: tenant.paymentGateways.vaultLock?.lockedAt || new Date(),
+        lockedByEmail: tenant.paymentGateways.vaultLock?.lockedByEmail || req.user!.email,
+        unlockedUntil,
+        lastUnlockedByEmail: req.user!.email,
+      };
+      await tenant.save();
+      await invalidateTenantCache(tenant).catch(() => {});
+
+      systemLogService.logMajorEvent({
+        level: 'SECURITY',
+        category: 'BILLING',
+        action: 'PAYMENT_VAULT_UNLOCKED',
+        summary: `Admin ${req.user!.email} temporarily unlocked payment & banking vault (15 min)`,
+        tenantId: tenant._id.toString(),
+        tenantSlug: tenant.slug,
+        source: 'paymentsRouter',
+      });
+
+      return res.status(200).json({ success: true, vaultLock: getPaymentVaultStatus(tenant) });
+    } catch (err: any) {
+      return res.status(500).json({ error: err?.message || 'Failed to unlock credentials vault.' });
+    }
+  }
+);
 
 /**
  * PUT /api/payments/gateways/config
- * Saves merchant API credentials for Razorpay, Stripe, or Direct UPI
+ * Saves merchant API credentials for Cashfree, Razorpay, Stripe, Direct UPI, or Bank Details
  */
 router.put(
   '/gateways/config',
@@ -150,12 +342,21 @@ router.put(
       if (!gateway || !config || typeof config !== 'object') {
         return res.status(400).json({ error: 'gateway and config are required.' });
       }
-      if (!['cashfree', 'razorpay', 'stripe', 'upiDirect'].includes(String(gateway))) {
+      if (!['cashfree', 'razorpay', 'phonepe', 'payu', 'stripe', 'upiDirect', 'bankDetails'].includes(String(gateway))) {
         return res.status(400).json({ error: `Unsupported gateway "${gateway}".` });
       }
 
       const tenant = await Tenant.findById(tenantId);
       if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
+
+      const vaultStatus = getPaymentVaultStatus(tenant);
+      if (vaultStatus.isEffectivelyLocked) {
+        return res.status(423).json({
+          error: 'Payment & banking credentials are locked. Unlock the vault to make changes.',
+          code: 'VAULT_LOCKED',
+          vaultLock: vaultStatus,
+        });
+      }
 
       if (!tenant.paymentGateways) {
         tenant.paymentGateways = {};
@@ -207,6 +408,33 @@ router.put(
           keySecret: nextKeySecret,
           webhookSecret: nextWebhookSecret
         };
+      } else if (gateway === 'phonepe') {
+        const prev = tenant.paymentGateways.phonepe || { enabled: false };
+        const incomingSalt = typeof config.saltKey === 'string' ? config.saltKey.trim() : '';
+        const nextSaltKey =
+          incomingSalt && !incomingSalt.startsWith('••')
+            ? encryptSecret(incomingSalt)
+            : prev.saltKey;
+        tenant.paymentGateways.phonepe = {
+          enabled: config.enabled !== false,
+          environment: config.environment === 'production' ? 'production' : 'sandbox',
+          merchantId: config.merchantId !== undefined ? String(config.merchantId).trim() : prev.merchantId,
+          saltKey: nextSaltKey,
+          saltIndex: config.saltIndex !== undefined ? String(config.saltIndex).trim() || '1' : prev.saltIndex || '1',
+        };
+      } else if (gateway === 'payu') {
+        const prev = tenant.paymentGateways.payu || { enabled: false };
+        const incomingSalt = typeof config.merchantSalt === 'string' ? config.merchantSalt.trim() : '';
+        const nextMerchantSalt =
+          incomingSalt && !incomingSalt.startsWith('••')
+            ? encryptSecret(incomingSalt)
+            : prev.merchantSalt;
+        tenant.paymentGateways.payu = {
+          enabled: config.enabled !== false,
+          environment: config.environment === 'production' ? 'production' : 'sandbox',
+          merchantKey: config.merchantKey !== undefined ? String(config.merchantKey).trim() : prev.merchantKey,
+          merchantSalt: nextMerchantSalt,
+        };
       } else if (gateway === 'stripe') {
         const prev = tenant.paymentGateways.stripe || { enabled: false };
         const incomingSecretKey = typeof config.secretKey === 'string' ? config.secretKey.trim() : '';
@@ -247,6 +475,50 @@ router.put(
         };
         syncedUpiVpa = nextVpa;
         syncedUpiPayeeName = nextPayeeName;
+      } else if (gateway === 'bankDetails') {
+        const prev = tenant.paymentGateways.bankDetails || { enabled: false };
+        const nextEnabled = config.enabled !== false;
+        const holder = config.accountHolderName !== undefined ? String(config.accountHolderName).trim() : prev.accountHolderName || '';
+        const bankName = config.bankName !== undefined ? String(config.bankName).trim() : prev.bankName || '';
+        const branchName = config.branchName !== undefined ? String(config.branchName).trim() : prev.branchName || '';
+        const settlementNote = config.settlementNote !== undefined ? String(config.settlementNote).trim().slice(0, 300) : prev.settlementNote || '';
+        const accountType = config.accountType === 'savings' ? 'savings' : config.accountType === 'current' ? 'current' : prev.accountType || 'current';
+        const ifscCode = config.ifscCode !== undefined ? String(config.ifscCode).trim().toUpperCase() : prev.ifscCode || '';
+        const rawAccountNumber = typeof config.accountNumber === 'string' ? config.accountNumber.replace(/\s+/g, '').trim() : '';
+
+        if (ifscCode && !IFSC_REGEX.test(ifscCode)) {
+          return res.status(400).json({
+            error: 'Invalid IFSC code format. Expected 11 characters (e.g. HDFC0001234).',
+          });
+        }
+
+        const isMaskedPlaceholder = rawAccountNumber.startsWith('••');
+        if (rawAccountNumber && !isMaskedPlaceholder && !/^\d{6,20}$/.test(rawAccountNumber)) {
+          return res.status(400).json({
+            error: 'Bank account number must be 6 to 20 digits.',
+          });
+        }
+
+        const nextAccountEnc =
+          rawAccountNumber && !isMaskedPlaceholder
+            ? encryptSecret(rawAccountNumber)
+            : prev.accountNumberEnc;
+        const nextLast4 =
+          rawAccountNumber && !isMaskedPlaceholder
+            ? rawAccountNumber.slice(-4)
+            : prev.accountNumberLast4;
+
+        tenant.paymentGateways.bankDetails = {
+          enabled: nextEnabled,
+          accountHolderName: holder,
+          bankName,
+          accountNumberEnc: nextAccountEnc,
+          accountNumberLast4: nextLast4,
+          ifscCode,
+          accountType,
+          branchName,
+          settlementNote,
+        };
       }
 
       await tenant.save();
@@ -964,5 +1236,129 @@ router.post('/cashfree/webhook', async (req: Request, res: Response) => {
     }
   }
 });
+
+// ═════════════════════════════════════════════════════════════════════════════
+// PHONEPE BUSINESS PG & PAYU INDIA CONNECTORS (SELF-SERVE MERCHANT CHECKOUT)
+// ═════════════════════════════════════════════════════════════════════════════
+
+router.post('/phonepe/create-link', requireAuth, enforceTenantScope, requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT'), paymentLinkLimiter, async (req: Request, res: Response) => {
+  try {
+    const tenantId = req.user!.tenantId;
+    if (!tenantId) return res.status(400).json({ error: 'Tenant context required.' });
+    const { amount, description, customerId, customerName, customerPhone, invoiceId, bookingId, redirectUrl, notifyViaWhatsApp } = req.body || {};
+    if (!amount || Number(amount) <= 0) {
+      return res.status(400).json({ error: 'Valid positive amount is required.' });
+    }
+    const result = await createPhonePePaymentLink({
+      tenantId,
+      customerId,
+      amount: Number(amount),
+      description,
+      customerName,
+      customerPhone,
+      invoiceId,
+      bookingId,
+      redirectUrl,
+      notifyViaWhatsApp: notifyViaWhatsApp !== false,
+    });
+    return res.status(201).json({ success: true, payment: result });
+  } catch (err: any) {
+    return res.status(400).json({ error: err?.message || 'PhonePe link creation failed.' });
+  }
+});
+
+async function handlePhonePeWebhook(req: Request, res: Response) {
+  try {
+    const tenantId = String(req.params.tenantId || req.query.tenantId || '').trim();
+    if (!tenantId || !mongoose.Types.ObjectId.isValid(tenantId)) {
+      return res.status(401).json({ error: 'Valid tenant webhook scope required.' });
+    }
+    const base64Response = String(req.body?.response || '').trim();
+    const xVerify = String(req.headers['x-verify'] || '').trim();
+    if (!base64Response || !xVerify) {
+      return res.status(400).json({ error: 'Missing PhonePe response or X-VERIFY header.' });
+    }
+    const creds = await getPhonePeCredentials(tenantId);
+    if (!creds.saltKey || !verifyPhonePeWebhookSignature(xVerify, base64Response, creds.saltKey, creds.saltIndex)) {
+      return res.status(401).json({ error: 'Invalid PhonePe X-VERIFY signature.' });
+    }
+    const decoded = decodePhonePeWebhookPayload(base64Response);
+    if (decoded.success && decoded.amountInr > 0) {
+      void onPaymentConfirmed({
+        tenantId,
+        amountInr: decoded.amountInr,
+        paymentRef: decoded.transactionId || decoded.merchantTransactionId,
+        provider: 'phonepe',
+      }).catch(() => {});
+    }
+    return res.status(200).json({ ok: true, ...decoded });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'PhonePe webhook processing failed.' });
+  }
+}
+
+router.post('/phonepe/webhook', handlePhonePeWebhook);
+router.post('/phonepe/webhook/:tenantId', handlePhonePeWebhook);
+
+router.post('/payu/create-link', requireAuth, enforceTenantScope, requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT'), paymentLinkLimiter, async (req: Request, res: Response) => {
+  try {
+    const tenantId = req.user!.tenantId;
+    if (!tenantId) return res.status(400).json({ error: 'Tenant context required.' });
+    const { amount, description, customerId, customerName, customerPhone, customerEmail, invoiceId, bookingId, successUrl, failureUrl, notifyViaWhatsApp } = req.body || {};
+    if (!amount || Number(amount) <= 0) {
+      return res.status(400).json({ error: 'Valid positive amount is required.' });
+    }
+    const result = await createPayuPaymentLink({
+      tenantId,
+      customerId,
+      amount: Number(amount),
+      description,
+      customerName,
+      customerPhone,
+      customerEmail,
+      invoiceId,
+      bookingId,
+      successUrl,
+      failureUrl,
+      notifyViaWhatsApp: notifyViaWhatsApp !== false,
+    });
+    return res.status(201).json({ success: true, payment: result });
+  } catch (err: any) {
+    return res.status(400).json({ error: err?.message || 'PayU checkout generation failed.' });
+  }
+});
+
+async function handlePayuWebhook(req: Request, res: Response) {
+  try {
+    const payload = req.body && typeof req.body === 'object' ? req.body : {};
+    const tenantId = String(req.params.tenantId || req.query.tenantId || payload.udf1 || '').trim();
+    if (!tenantId || !mongoose.Types.ObjectId.isValid(tenantId)) {
+      return res.status(401).json({ error: 'Valid tenant webhook scope required.' });
+    }
+    const creds = await getPayuCredentials(tenantId);
+    if (!creds.merchantSalt || !verifyPayuWebhookHash(payload, creds.merchantSalt)) {
+      return res.status(401).json({ error: 'Invalid PayU SHA-512 signature hash.' });
+    }
+    const isSuccess = String(payload.status || '').toLowerCase() === 'success';
+    const amountInr = Number(payload.amount || 0);
+    if (isSuccess && amountInr > 0) {
+      void onPaymentConfirmed({
+        tenantId,
+        customerId: payload.udf4 ? String(payload.udf4) : undefined,
+        amountInr,
+        paymentRef: String(payload.mihpayid || payload.txnid || `payu_${Date.now()}`),
+        provider: 'payu',
+        invoiceId: payload.udf2 ? String(payload.udf2) : undefined,
+        bookingId: payload.udf3 ? String(payload.udf3) : undefined,
+      }).catch(() => {});
+    }
+    return res.status(200).json({ success: true, status: payload.status, txnid: payload.txnid });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'PayU webhook processing failed.' });
+  }
+}
+
+router.post('/payu/webhook', handlePayuWebhook);
+router.post('/payu/webhook/:tenantId', handlePayuWebhook);
 
 export default router;

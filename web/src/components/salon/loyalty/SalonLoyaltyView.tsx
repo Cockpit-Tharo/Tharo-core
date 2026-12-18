@@ -20,6 +20,7 @@ import {
   SALON_STANDARD_GRID_BREAKPOINTS,
   SALON_STANDARD_GRID_COLS_CLASS,
   SalonAdaptiveFilterDrawer,
+  SalonEmptyState,
   SalonFilterDisclosureSection,
   SalonFilterSortSection,
   SalonFiltersToggleButton,
@@ -80,6 +81,8 @@ import {
   SalonCouponStats,
   SalonCouponScope,
   SalonCouponLifecycleStatus,
+  SalonGiftCard,
+  SalonGiftCardStatus,
 } from '@/types/salon';
 import { apiClient } from '@/lib/api';
 import { SalonSplitInspector } from '../shared/SalonSplitInspector';
@@ -99,6 +102,14 @@ import {
   CouponFormState,
   INITIAL_COUPON_FORM,
 } from './SalonCouponsSection';
+import {
+  SalonGiftCardsContent,
+  SalonGiftCardIssueForm,
+  SalonGiftCardInspectorDrawer,
+  GiftCardFormState,
+  INITIAL_GIFT_CARD_FORM,
+  resolveEffectiveGiftCardStatus,
+} from './SalonGiftCardsSection';
 
 interface SalonLoyaltyViewProps {
   tenant: Tenant | null;
@@ -108,7 +119,7 @@ interface SalonLoyaltyViewProps {
   showKpiWidgets?: boolean;
 }
 
-type LoyaltyTab = 'members' | 'templates' | 'active_packages' | 'coupons';
+type LoyaltyTab = 'members' | 'templates' | 'active_packages' | 'coupons' | 'gift_cards';
 
 const LOYALTY_LEFT_RAIL_STORAGE_KEY = 'salon_loyalty_left_rail_open';
 
@@ -119,7 +130,13 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
   const [activeTab, setActiveTab] = useState<LoyaltyTab>(() => {
     try {
       const target = window.sessionStorage.getItem('tharo_salon_loyalty_target_tab');
-      if (target === 'members' || target === 'templates' || target === 'active_packages' || target === 'coupons') {
+      if (
+        target === 'members' ||
+        target === 'templates' ||
+        target === 'active_packages' ||
+        target === 'coupons' ||
+        target === 'gift_cards'
+      ) {
         window.sessionStorage.removeItem('tharo_salon_loyalty_target_tab');
         return target;
       }
@@ -200,6 +217,10 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
   const [templatesViewMode, setTemplatesViewMode] = useState<SalonViewMode>('table');
   const [passesViewMode, setPassesViewMode] = useState<SalonViewMode>('table');
   const [couponsViewMode, setCouponsViewMode] = useState<SalonViewMode>('table');
+  const [giftCards, setGiftCards] = useState<SalonGiftCard[]>([]);
+  const [selectedGiftCardStatus, setSelectedGiftCardStatus] = useState<'all' | SalonGiftCardStatus>('all');
+  const [giftCardsPage, setGiftCardsPage] = useState<number>(1);
+  const [giftCardsViewMode, setGiftCardsViewMode] = useState<SalonViewMode>('table');
   const [memberSort, setMemberSort] = useState<SalonSortState<'name' | 'tier' | 'points' | 'wallet' | 'spent'>>({
     field: 'points',
     direction: 'desc',
@@ -213,12 +234,16 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
   const [couponSort, setCouponSort] = useState<
     SalonSortState<'code' | 'discount' | 'validity' | 'usage' | 'status'>
   >({ field: 'code', direction: 'asc' });
+  const [giftCardSort, setGiftCardSort] = useState<
+    SalonSortState<'code' | 'balance' | 'expiry' | 'status'>
+  >({ field: 'code', direction: 'asc' });
   const [openFilterSections, setOpenFilterSections] = useState({
     tier: true,
     templateCategory: true,
     passStatus: true,
     couponStatus: true,
     couponScope: true,
+    giftCardStatus: true,
     sort: true,
   });
 
@@ -235,6 +260,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
     setTemplatesPage(1);
     setPassesPage(1);
     setCouponsPage(1);
+    setGiftCardsPage(1);
   };
 
   const handleTierChange = (nextTier: string) => {
@@ -389,6 +415,62 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
     });
   }, [coupons, couponSort]);
 
+  const sortedGiftCards = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const statusRank: Record<string, number> = { active: 0, expired: 1, redeemed: 2, void: 3 };
+    const dir = giftCardSort.direction === 'asc' ? 1 : -1;
+    const filtered = giftCards.filter((c) => {
+      const eff = resolveEffectiveGiftCardStatus(c, nowRefMs);
+      if (selectedGiftCardStatus !== 'all' && eff !== selectedGiftCardStatus) return false;
+      if (q) {
+        const hay = `${c.code} ${c.recipientName || ''} ${c.purchaserName || ''} ${c.recipientPhone || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+    return filtered.sort((a, b) => {
+      if (giftCardSort.field === 'balance') {
+        return ((a.remainingBalance || 0) - (b.remainingBalance || 0)) * dir;
+      }
+      if (giftCardSort.field === 'expiry') {
+        const aMs = a.expiresAt ? new Date(a.expiresAt).getTime() : Number.MAX_SAFE_INTEGER;
+        const bMs = b.expiresAt ? new Date(b.expiresAt).getTime() : Number.MAX_SAFE_INTEGER;
+        return (aMs - bMs) * dir;
+      }
+      if (giftCardSort.field === 'status') {
+        const aR = statusRank[resolveEffectiveGiftCardStatus(a, nowRefMs)] ?? 4;
+        const bR = statusRank[resolveEffectiveGiftCardStatus(b, nowRefMs)] ?? 4;
+        return (aR - bR) * dir || (a.code || '').localeCompare(b.code || '');
+      }
+      return (a.code || '').localeCompare(b.code || '') * dir;
+    });
+  }, [giftCards, selectedGiftCardStatus, searchQuery, giftCardSort, nowRefMs]);
+
+  const giftCardStats = useMemo(() => {
+    let active = 0;
+    let redeemed = 0;
+    let expired = 0;
+    let voidCount = 0;
+    let liability = 0;
+    for (const c of giftCards) {
+      const eff = resolveEffectiveGiftCardStatus(c, nowRefMs);
+      if (eff === 'active') {
+        active += 1;
+        liability += Math.max(0, Number(c.remainingBalance || 0));
+      } else if (eff === 'redeemed') redeemed += 1;
+      else if (eff === 'expired') expired += 1;
+      else voidCount += 1;
+    }
+    return {
+      total: giftCards.length,
+      active,
+      redeemed,
+      expired,
+      voidCount,
+      liability: Math.round(liability),
+    };
+  }, [giftCards, nowRefMs]);
+
   // Modals
   const [isAdjustPointsModalOpen, setIsAdjustPointsModalOpen] = useState(false);
   const [selectedClient, setSelectedClient] = useState<SalonClient | null>(null);
@@ -403,6 +485,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
   const [editingTemplate, setEditingTemplate] = useState<SalonPackageTemplate | null>(null);
   const [viewingTemplate, setViewingTemplate] = useState<SalonPackageTemplate | null>(null);
   const [serviceOptions, setServiceOptions] = useState<SalonService[]>([]);
+  const [pkgDefaultGstRate, setPkgDefaultGstRate] = useState<number>(18);
   const [templateForm, setTemplateForm] = useState({
     name: '',
     category: 'Hair Therapy',
@@ -412,14 +495,22 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
     price: 3500,
     originalValue: 4500,
     badgeText: 'Popular Pass',
-    serviceName: ''
+    serviceName: '',
+    includedServices: [] as string[],
   });
 
   const [isSellPackageModalOpen, setIsSellPackageModalOpen] = useState(false);
   const [sellForm, setSellForm] = useState({
     clientId: '',
     templateId: '',
-    paymentMethod: 'UPI' as 'UPI' | 'Cash' | 'Card' | 'Wallet' | 'Complimentary',
+    paymentMethod: 'UPI' as 'UPI' | 'Cash' | 'Card' | 'Wallet' | 'Split' | 'Complimentary',
+  });
+  const [sellApplyGst, setSellApplyGst] = useState(true);
+  const [sellSplit, setSellSplit] = useState({
+    cash: '0',
+    upi: '0',
+    card: '0',
+    wallet: '0',
   });
   const [sellCouponInput, setSellCouponInput] = useState('');
   const [appliedSellCoupon, setAppliedSellCoupon] = useState<{
@@ -435,6 +526,10 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
   const [editingCoupon, setEditingCoupon] = useState<SalonCoupon | null>(null);
   const [couponForm, setCouponForm] = useState<CouponFormState>(INITIAL_COUPON_FORM);
 
+  const [isIssueGiftCardOpen, setIsIssueGiftCardOpen] = useState(false);
+  const [viewingGiftCard, setViewingGiftCard] = useState<SalonGiftCard | null>(null);
+  const [giftCardForm, setGiftCardForm] = useState<GiftCardFormState>(INITIAL_GIFT_CARD_FORM);
+
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ message: string; tone: 'info' | 'success' | 'error' } | null>(null);
@@ -444,7 +539,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
     [allClientsForEnroll, members]
   );
   const [confirmAction, setConfirmAction] = useState<{
-    kind: 'redeem' | 'delete-template' | 'delete-coupon';
+    kind: 'redeem' | 'delete-template' | 'delete-coupon' | 'void-gift-card';
     clientId?: string;
     packageId?: string;
     clientName?: string;
@@ -452,6 +547,8 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
     templateName?: string;
     couponId?: string;
     couponCode?: string;
+    giftCardId?: string;
+    giftCardCode?: string;
     anchorEl?: HTMLElement | null;
   } | null>(null);
   const [isConfirmPending, setIsConfirmPending] = useState(false);
@@ -531,7 +628,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
       if (cScope !== 'all_scopes') couponQuery.set('scope', cScope);
       if (searchVal) couponQuery.set('search', searchVal);
 
-      const [sumRes, memRes, allMemRes, templRes, activeRes, svcRes, couponRes] = await Promise.allSettled([
+      const [sumRes, memRes, allMemRes, templRes, activeRes, svcRes, couponRes, invSettingsRes, giftCardRes] = await Promise.allSettled([
         apiClient<{ success: boolean; summary: SalonLoyaltySummary }>('/api/salon/loyalty/summary'),
         apiClient<{ success: boolean; members: SalonClient[] }>(
           `/api/salon/loyalty/members?tier=${tierVal}&search=${encodeURIComponent(searchVal)}`
@@ -543,6 +640,8 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
         apiClient<{ success: boolean; coupons: SalonCoupon[]; stats?: SalonCouponStats }>(
           `/api/salon/coupons${couponQuery.toString() ? `?${couponQuery.toString()}` : ''}`
         ),
+        apiClient<{ settings?: { defaultGstRate?: number } }>('/api/salon/inventory/settings'),
+        apiClient<{ success: boolean; giftCards?: SalonGiftCard[] }>('/api/salon/gift-cards'),
       ]);
 
       if (sumRes.status === 'fulfilled' && sumRes.value?.summary) setSummary(sumRes.value.summary);
@@ -567,6 +666,13 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
       if (couponRes.status === 'fulfilled' && couponRes.value?.coupons) {
         setCoupons(couponRes.value.coupons);
         if (couponRes.value.stats) setCouponStats(couponRes.value.stats);
+      }
+      if (invSettingsRes.status === 'fulfilled' && invSettingsRes.value?.settings?.defaultGstRate !== undefined) {
+        const rate = Number(invSettingsRes.value.settings.defaultGstRate);
+        if (Number.isFinite(rate) && rate >= 0) setPkgDefaultGstRate(rate);
+      }
+      if (giftCardRes.status === 'fulfilled' && Array.isArray(giftCardRes.value?.giftCards)) {
+        setGiftCards(giftCardRes.value.giftCards);
       }
     } catch (err) {
       console.warn('Could not load loyalty data:', err);
@@ -696,6 +802,15 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
     const safeOriginal = Math.max(safePrice, Number(templateForm.originalValue) || safePrice);
     try {
       setSubmitting(true);
+      const normalizedIncluded = Array.from(
+        new Set(
+          [
+            ...(Array.isArray(templateForm.includedServices) ? templateForm.includedServices : []),
+          ]
+            .map((s) => s.trim())
+            .filter(Boolean)
+        )
+      );
       const bodyPayload = {
         ...templateForm,
         name: templateForm.name.trim(),
@@ -704,7 +819,8 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
         validityDays: safeValidity,
         originalValue: safeOriginal,
         savingsAmount: Math.max(0, safeOriginal - safePrice),
-        servicesIncluded: [{ serviceName: templateForm.serviceName || serviceOptions[0]?.name || 'Treatment Session', quantity: safeSessions }]
+        includedServices: normalizedIncluded,
+        servicesIncluded: [{ serviceName: templateForm.serviceName || normalizedIncluded[0] || serviceOptions[0]?.name || 'Treatment Session', quantity: safeSessions }]
       };
       if (editingTemplate) {
         await apiClient(`/api/salon/packages/templates/${editingTemplate._id}`, {
@@ -731,7 +847,8 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
         price: 3500,
         originalValue: 4500,
         badgeText: 'Popular Pass',
-        serviceName: serviceOptions[0]?.name || ''
+        serviceName: serviceOptions[0]?.name || '',
+        includedServices: [],
       });
       window.dispatchEvent(new CustomEvent('salon-data-updated'));
     } catch (err: unknown) {
@@ -802,6 +919,20 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
           setEditingCoupon(null);
         }
         showNotice(`Deleted coupon${confirmAction.couponCode ? ` ${confirmAction.couponCode}` : ''}`, 'info');
+      } else if (confirmAction.kind === 'void-gift-card' && confirmAction.giftCardId) {
+        const res = await apiClient<{ success: boolean; giftCard?: SalonGiftCard }>(
+          `/api/salon/gift-cards/${confirmAction.giftCardId}/void`,
+          { method: 'PATCH', body: JSON.stringify({}) }
+        );
+        if (res?.giftCard) {
+          setGiftCards((prev) =>
+            prev.map((c) => (c._id === res.giftCard!._id ? res.giftCard! : c))
+          );
+          if (viewingGiftCard?._id === res.giftCard._id) {
+            setViewingGiftCard(res.giftCard);
+          }
+        }
+        showNotice(`Voided gift card${confirmAction.giftCardCode ? ` ${confirmAction.giftCardCode}` : ''}`, 'info');
       }
       setConfirmAction(null);
       window.dispatchEvent(new CustomEvent('salon-data-updated'));
@@ -968,6 +1099,8 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
       applicableTo: coupon.applicableTo || 'all',
       validFrom: coupon.validFrom || '',
       validUntil: coupon.validUntil || '',
+      firstVisitOnly: Boolean(coupon.firstVisitOnly),
+      validDaysOfWeek: Array.isArray(coupon.validDaysOfWeek) ? coupon.validDaysOfWeek : [],
       perUserLimit: coupon.perUserLimit ?? 1,
       totalMaxUses: coupon.totalMaxUses ?? 0,
       active: coupon.active !== false,
@@ -1031,12 +1164,49 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
       setFormError('Select both a client and a package template.');
       return;
     }
+
+    const chosenTmpl = templates.find((t) => t._id === sellForm.templateId);
+    const chosenClient = (allClientsForEnroll.length > 0 ? allClientsForEnroll : members).find(
+      (m) => m._id === sellForm.clientId
+    );
+    const baseFee = chosenTmpl?.price || 0;
+    const discountAmt = appliedSellCoupon ? Math.min(baseFee, appliedSellCoupon.discountAmount) : 0;
+    const taxableBeforeGst = Math.max(0, Math.round((baseFee - discountAmt) * 100) / 100);
+    const gstPct = sellApplyGst ? pkgDefaultGstRate : 0;
+    const gstAmt = Math.round(taxableBeforeGst * gstPct) / 100;
+    const netPayable = Math.round((taxableBeforeGst + gstAmt) * 100) / 100;
+
+    let splitDetailsPayload: { cash: number; upi: number; card: number; wallet: number } | undefined;
+    if (sellForm.paymentMethod === 'Split' && netPayable > 0) {
+      const cashVal = Math.max(0, Math.round((Number(sellSplit.cash) || 0) * 100) / 100);
+      const upiVal = Math.max(0, Math.round((Number(sellSplit.upi) || 0) * 100) / 100);
+      const cardVal = Math.max(0, Math.round((Number(sellSplit.card) || 0) * 100) / 100);
+      const walletVal = Math.max(0, Math.round((Number(sellSplit.wallet) || 0) * 100) / 100);
+      const splitSum = Math.round((cashVal + upiVal + cardVal + walletVal) * 100) / 100;
+      if (Math.abs(splitSum - netPayable) > 1) {
+        setFormError(
+          `Split tenders (₹${splitSum.toLocaleString('en-IN')}) must equal net payable ₹${netPayable.toLocaleString('en-IN')}.`
+        );
+        return;
+      }
+      if (walletVal > 0 && (chosenClient?.walletBalance || 0) < walletVal) {
+        setFormError(
+          `Wallet tender (₹${walletVal.toLocaleString('en-IN')}) exceeds client's ₹${(chosenClient?.walletBalance || 0).toLocaleString('en-IN')} balance.`
+        );
+        return;
+      }
+      splitDetailsPayload = { cash: cashVal, upi: upiVal, card: cardVal, wallet: walletVal };
+    }
+
     try {
       setSubmitting(true);
       const res = await apiClient<{ success: boolean; invoice?: { invoiceId?: string; invoiceNumber?: string } }>('/api/salon/packages/sell', {
         method: 'POST',
         body: JSON.stringify({
           ...sellForm,
+          applyGst: sellApplyGst,
+          taxPercentage: gstPct,
+          ...(splitDetailsPayload ? { splitDetails: splitDetailsPayload } : {}),
           ...(appliedSellCoupon ? { couponCode: appliedSellCoupon.code } : {}),
         })
       });
@@ -1046,12 +1216,85 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
       setIsSellPackageModalOpen(false);
       setFormError(null);
       setSellForm({ clientId: '', templateId: '', paymentMethod: 'UPI' });
+      setSellSplit({ cash: '0', upi: '0', card: '0', wallet: '0' });
+      setSellApplyGst(true);
       setAppliedSellCoupon(null);
       setSellCouponInput('');
       setSellCouponError(null);
       window.dispatchEvent(new CustomEvent('salon-data-updated'));
     } catch (err: unknown) {
       setFormError(err instanceof Error ? err.message : 'Could not assign package');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleToggleIssueGiftCard = () => {
+    const next = !isIssueGiftCardOpen;
+    closeAllLoyaltyInspectors();
+    if (next) {
+      setGiftCardForm(INITIAL_GIFT_CARD_FORM);
+    }
+    setIsIssueGiftCardOpen(next);
+  };
+
+  const handleInspectGiftCard = (card: SalonGiftCard) => {
+    if (viewingGiftCard?._id === card._id && !isIssueGiftCardOpen) {
+      setViewingGiftCard(null);
+      return;
+    }
+    closeAllLoyaltyInspectors();
+    setViewingGiftCard(card);
+  };
+
+  const handleVoidGiftCard = (card: SalonGiftCard, anchorEl?: HTMLElement | null) => {
+    setConfirmAction({
+      kind: 'void-gift-card',
+      giftCardId: card._id,
+      giftCardCode: card.code,
+      anchorEl: anchorEl ?? null,
+    });
+  };
+
+  const handleIssueGiftCard = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setFormError(null);
+    const bal = Math.round(Number(giftCardForm.initialBalance || 0) * 100) / 100;
+    if (!Number.isFinite(bal) || bal <= 0) {
+      setFormError('Gift card balance must be greater than ₹0.');
+      return;
+    }
+    try {
+      setSubmitting(true);
+      const res = await apiClient<{ success: boolean; giftCard?: SalonGiftCard; error?: string }>(
+        '/api/salon/gift-cards',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            ...(giftCardForm.code.trim() ? { code: giftCardForm.code.trim().toUpperCase() } : {}),
+            initialBalance: bal,
+            paymentMethod: giftCardForm.paymentMethod || 'upi',
+            ...(giftCardForm.expiresAt
+              ? { expiresAt: giftCardForm.expiresAt }
+              : { validityDays: Math.max(1, Number(giftCardForm.validityDays || 365)) }),
+            ...(giftCardForm.purchaserName.trim() ? { purchaserName: giftCardForm.purchaserName.trim() } : {}),
+            ...(giftCardForm.recipientName.trim() ? { recipientName: giftCardForm.recipientName.trim() } : {}),
+            ...(giftCardForm.recipientPhone.trim() ? { recipientPhone: giftCardForm.recipientPhone.trim() } : {}),
+            ...(giftCardForm.notes.trim() ? { notes: giftCardForm.notes.trim() } : {}),
+          }),
+        }
+      );
+      if (!res?.success || !res.giftCard) {
+        throw new Error(res?.error || 'Failed to issue gift card');
+      }
+      setGiftCards((prev) => [res.giftCard!, ...prev]);
+      setIsIssueGiftCardOpen(false);
+      setViewingGiftCard(res.giftCard);
+      setGiftCardForm(INITIAL_GIFT_CARD_FORM);
+      showNotice(`Issued gift card ${res.giftCard.code} (₹${bal.toLocaleString('en-IN')})`, 'success');
+      window.dispatchEvent(new CustomEvent('salon-data-updated'));
+    } catch (err: unknown) {
+      setFormError(err instanceof Error ? err.message : 'Unable to issue gift card');
     } finally {
       setSubmitting(false);
     }
@@ -1067,6 +1310,8 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
     setIsSellPackageModalOpen(false);
     setIsCouponModalOpen(false);
     setEditingCoupon(null);
+    setIsIssueGiftCardOpen(false);
+    setViewingGiftCard(null);
     setAppliedSellCoupon(null);
     setSellCouponInput('');
     setSellCouponError(null);
@@ -1139,7 +1384,8 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
         price: 3500,
         originalValue: 4500,
         badgeText: 'Popular Pass',
-        serviceName: serviceOptions[0]?.name || ''
+        serviceName: serviceOptions[0]?.name || '',
+        includedServices: [],
       });
     }
     setIsCreateTemplateModalOpen(next);
@@ -1157,7 +1403,8 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
       price: tmpl.price,
       originalValue: (tmpl.price || 0) + (tmpl.savingsAmount || 0),
       badgeText: tmpl.badgeText || 'Popular Pass',
-      serviceName: tmpl.servicesIncluded?.[0]?.serviceName || serviceOptions[0]?.name || ''
+      serviceName: tmpl.servicesIncluded?.[0]?.serviceName || serviceOptions[0]?.name || '',
+      includedServices: Array.isArray(tmpl.includedServices) ? tmpl.includedServices : [],
     });
     setIsCreateTemplateModalOpen(true);
   };
@@ -1233,6 +1480,10 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
     ? 'loyalty-sell-package'
     : isCouponModalOpen
     ? `loyalty-coupon-${editingCoupon?._id || 'new'}`
+    : isIssueGiftCardOpen
+    ? 'loyalty-gift-card-issue'
+    : viewingGiftCard
+    ? `loyalty-gift-card-detail-${viewingGiftCard._id}`
     : null;
 
   const isLoyaltyInspectorOpen = Boolean(loyaltyPanelKey);
@@ -1245,12 +1496,15 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
       ? templatesViewMode
       : activeTab === 'coupons'
       ? couponsViewMode
+      : activeTab === 'gift_cards'
+      ? giftCardsViewMode
       : passesViewMode;
   const setActiveLoyaltyViewMode = useCallback(
     (nextMode: SalonViewMode) => {
       if (activeTab === 'members') setMembersViewMode(nextMode);
       else if (activeTab === 'templates') setTemplatesViewMode(nextMode);
       else if (activeTab === 'coupons') setCouponsViewMode(nextMode);
+      else if (activeTab === 'gift_cards') setGiftCardsViewMode(nextMode);
       else setPassesViewMode(nextMode);
     },
     [activeTab]
@@ -1276,6 +1530,9 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
       ? (selectedCouponStatus !== 'all' ? 1 : 0) +
         (selectedCouponScope !== 'all_scopes' ? 1 : 0) +
         (couponSort.field !== 'code' || couponSort.direction !== 'asc' ? 1 : 0)
+      : activeTab === 'gift_cards'
+      ? (selectedGiftCardStatus !== 'all' ? 1 : 0) +
+        (giftCardSort.field !== 'code' || giftCardSort.direction !== 'asc' ? 1 : 0)
       : 0;
   const filterController = useSalonFilterController(
     LOYALTY_LEFT_RAIL_STORAGE_KEY,
@@ -1311,6 +1568,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
       ? confirmAction.packageId
       : null;
   const activeCouponId = isCouponModalOpen && editingCoupon ? editingCoupon._id : null;
+  const activeGiftCardId = viewingGiftCard ? viewingGiftCard._id : null;
   const activeLoyaltySelectedKey =
     activeTab === 'members'
       ? activeMemberId
@@ -1323,6 +1581,10 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
       : activeTab === 'coupons'
       ? activeCouponId
         ? `coupon-${activeCouponId}`
+        : null
+      : activeTab === 'gift_cards'
+      ? activeGiftCardId
+        ? `giftcard-${activeGiftCardId}`
         : null
       : activePassId
       ? `pass-${activePassId}`
@@ -1390,6 +1652,11 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
     [sortedCoupons, couponsPage, dynamicPageSize]
   );
 
+  const { pagedItems: paginatedGiftCards, safePage: safeGiftCardsPage } = useMemo(
+    () => paginateSalonItems(sortedGiftCards, giftCardsPage, dynamicPageSize),
+    [sortedGiftCards, giftCardsPage, dynamicPageSize]
+  );
+
   const handleCloseLoyaltyDrawer = () => {
     if (filterController.mode === 'docked') {
       filterController.toggleFilters();
@@ -1404,10 +1671,12 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
     handlePassStatusChange('all');
     setSelectedCouponStatus('all');
     setSelectedCouponScope('all_scopes');
+    setSelectedGiftCardStatus('all');
     setMemberSort({ field: 'points', direction: 'desc' });
     setTemplateSort({ field: 'name', direction: 'asc' });
     setPassSort({ field: 'expiry', direction: 'asc' });
     setCouponSort({ field: 'code', direction: 'asc' });
+    setGiftCardSort({ field: 'code', direction: 'asc' });
     handleSearchChange('');
   };
 
@@ -1663,6 +1932,45 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                 handleResetPageOnFilter();
               }}
               isActive={selectedCouponStatus === 'expired'}
+            />
+          </>
+        ) : activeTab === 'gift_cards' ? (
+          <>
+            <SalonKpiCard
+              label="Issued Gift Cards"
+              value={giftCardStats.total}
+              tone="teal"
+              badge={`${giftCardStats.active} active`}
+              subtext={`${giftCardStats.redeemed} redeemed · ${giftCardStats.expired} expired`}
+              onClick={() => setSelectedGiftCardStatus('all')}
+              isActive={selectedGiftCardStatus === 'all'}
+            />
+            <SalonKpiCard
+              label="Active Voucher Balance"
+              value={`₹${giftCardStats.liability.toLocaleString('en-IN')}`}
+              tone="purple"
+              badge="Outstanding"
+              subtext="Redeemable at POS checkout"
+              onClick={() => setSelectedGiftCardStatus('active')}
+              isActive={selectedGiftCardStatus === 'active'}
+            />
+            <SalonKpiCard
+              label="Redeemed Cards"
+              value={giftCardStats.redeemed}
+              tone="pink"
+              badge="Settled"
+              subtext="Zero remaining balance"
+              onClick={() => setSelectedGiftCardStatus('redeemed')}
+              isActive={selectedGiftCardStatus === 'redeemed'}
+            />
+            <SalonKpiCard
+              label="Voided & Expired"
+              value={giftCardStats.voidCount + giftCardStats.expired}
+              tone="amber"
+              badge={`${giftCardStats.voidCount} voided`}
+              subtext={`${giftCardStats.expired} past validity`}
+              onClick={() => setSelectedGiftCardStatus('expired')}
+              isActive={selectedGiftCardStatus === 'expired'}
             />
           </>
         ) : (
@@ -2166,6 +2474,70 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                         />
                       </>
                     )}
+                    {activeTab === 'gift_cards' && (
+                      <>
+                        <SalonFilterDisclosureSection
+                          title="Card Status"
+                          summary={!openFilterSections.giftCardStatus && selectedGiftCardStatus !== 'all' ? selectedGiftCardStatus : undefined}
+                          isOpen={openFilterSections.giftCardStatus}
+                          onToggle={() => setOpenFilterSections(prev => ({ ...prev, giftCardStatus: !prev.giftCardStatus }))}
+                        >
+                          <div className="space-y-0.5">
+                            {[
+                              { value: 'all' as const, label: 'All Cards', count: giftCardStats.total },
+                              { value: 'active' as const, label: 'Active', count: giftCardStats.active },
+                              { value: 'redeemed' as const, label: 'Redeemed', count: giftCardStats.redeemed },
+                              { value: 'expired' as const, label: 'Expired', count: giftCardStats.expired },
+                              { value: 'void' as const, label: 'Voided', count: giftCardStats.voidCount },
+                            ].map((item) => {
+                              const active = selectedGiftCardStatus === item.value;
+                              return (
+                                <button
+                                  key={item.value}
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedGiftCardStatus(item.value);
+                                    handleResetPageOnFilter();
+                                  }}
+                                  className={`tahoe-touch-target relative w-full min-h-[38px] sm:min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
+                                    active
+                                      ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
+                                      : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
+                                  }`}
+                                >
+                                  <span className="truncate">{item.label}</span>
+                                  <span className="text-[11px] tabular-nums opacity-70">{item.count}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </SalonFilterDisclosureSection>
+
+                        <SalonFilterSortSection
+                          isOpen={openFilterSections.sort}
+                          onToggle={() => setOpenFilterSections(prev => ({ ...prev, sort: !prev.sort }))}
+                          activeValue={giftCardSort.field}
+                          activeDirection={giftCardSort.direction}
+                          defaultValue="code"
+                          onSelect={(field) => {
+                            setGiftCardsPage(1);
+                            setGiftCardSort((prev) =>
+                              toggleSalonSortState(
+                                prev,
+                                field,
+                                field === 'balance' ? 'desc' : 'asc'
+                              )
+                            );
+                          }}
+                          options={[
+                            { value: 'code', label: 'Card Code' },
+                            { value: 'balance', label: 'Remaining Balance' },
+                            { value: 'expiry', label: 'Expiry Date' },
+                            { value: 'status', label: 'Status' },
+                          ]}
+                        />
+                      </>
+                    )}
                   </div>
                 </div>
           </SalonAdaptiveFilterDrawer>
@@ -2196,6 +2568,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                     { value: 'templates', label: 'Templates' },
                     { value: 'active_packages', label: 'Active Passes' },
                     { value: 'coupons', label: 'Coupons' },
+                    { value: 'gift_cards', label: 'Gift Cards' },
                   ]}
                 />
 
@@ -2210,6 +2583,8 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                         ? 'Search templates'
                         : activeTab === 'coupons'
                         ? 'Search coupon code'
+                        : activeTab === 'gift_cards'
+                        ? 'Search card code, recipient'
                         : 'Search passes, client'
                     }
                     enableSlashShortcut={false}
@@ -2228,6 +2603,8 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                       ? filteredTemplates.length
                       : activeTab === 'coupons'
                       ? sortedCoupons.length
+                      : activeTab === 'gift_cards'
+                      ? sortedGiftCards.length
                       : filteredActivePackages.length
                   }
                   currentPage={
@@ -2237,6 +2614,8 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                       ? safeTemplatesPage
                       : activeTab === 'coupons'
                       ? safeCouponsPage
+                      : activeTab === 'gift_cards'
+                      ? safeGiftCardsPage
                       : safePassesPage
                   }
                   pageSize={dynamicPageSize}
@@ -2244,6 +2623,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                     if (activeTab === 'members') setCurrentPage(next);
                     else if (activeTab === 'templates') setTemplatesPage(next);
                     else if (activeTab === 'coupons') setCouponsPage(next);
+                    else if (activeTab === 'gift_cards') setGiftCardsPage(next);
                     else setPassesPage(next);
                   }}
                   onOpenAtlas={() => setActiveLoyaltyViewMode('atlas')}
@@ -2282,7 +2662,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                   }}
                 />
                 {activeTab === 'coupons' ? (
-                  !(isCouponModalOpen && !editingCoupon) && (
+                  !(isCouponModalOpen && !editingCoupon) && coupons.length > 0 && (
                     <SalonToolbarPrimaryButton
                       icon={<Plus className="w-3.5 h-3.5" />}
                       label="New Coupon"
@@ -2292,8 +2672,22 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                       isActive={isCouponModalOpen}
                     />
                   )
+                ) : activeTab === 'gift_cards' ? (
+                  !isIssueGiftCardOpen && giftCards.length > 0 && (
+                    <SalonToolbarPrimaryButton
+                      icon={<Plus className="w-3.5 h-3.5" />}
+                      label="Issue Gift Card"
+                      mobileLabel="Issue"
+                      compact={filterController.isToolbarCompact || isLoyaltyInspectorOpen}
+                      onClick={handleToggleIssueGiftCard}
+                      isActive={isIssueGiftCardOpen}
+                    />
+                  )
                 ) : (
-                  !(isCreateTemplateModalOpen && !editingTemplate) && (
+                  !(isCreateTemplateModalOpen && !editingTemplate) &&
+                  ((activeTab === 'templates' && templates.length > 0) ||
+                    (activeTab === 'active_packages' && activePackages.length > 0) ||
+                    (activeTab === 'members' && clientDirectory.length > 0)) && (
                     <SalonToolbarPrimaryButton
                       icon={<Plus className="w-3.5 h-3.5" />}
                       label="New Package"
@@ -2311,8 +2705,31 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
       {activeTab === 'members' && (
         <div className="space-y-3 lg:space-y-0 lg:flex-1 lg:min-h-0 lg:flex lg:flex-col lg:overflow-y-clip lg:overflow-x-visible">
           {/* Members Table / Grid */}
-          <div className={`${sortedMembers.length > 0 ? 'lg:flex-1 lg:min-h-0' : 'h-fit max-h-full lg:min-h-0 salon-tahoe-table-shell overflow-hidden'} flex flex-col rounded-2xl`}>
-            {membersViewMode === 'atlas' && sortedMembers.length > 0 ? (
+          <div className={`${sortedMembers.length > 0 ? 'lg:flex-1 lg:min-h-0' : 'h-fit max-h-full lg:min-h-0 overflow-hidden'} flex flex-col rounded-2xl`}>
+            {sortedMembers.length === 0 ? (
+              <SalonEmptyState
+                icon={<Award className="w-5 h-5" />}
+                title={clientDirectory.length === 0 ? 'No loyalty members yet' : 'No matching loyalty members'}
+                hint={
+                  clientDirectory.length === 0
+                    ? 'Client profiles, loyalty points, membership tiers, and prepaid wallets appear here once you add or bill your first client'
+                    : 'Adjust your search keywords or membership tier filter to view matching clients'
+                }
+                actionLabel={
+                  clientDirectory.length === 0 && templates.length === 0 ? 'Create First Package' : undefined
+                }
+                onAction={
+                  clientDirectory.length === 0 && templates.length === 0
+                    ? () => {
+                        setActiveTab('templates');
+                        handleToggleCreateTemplate();
+                      }
+                    : undefined
+                }
+                secondaryLabel={clientDirectory.length > 0 ? 'Clear Filters' : undefined}
+                onSecondaryAction={clientDirectory.length > 0 ? handleResetLoyaltyFilters : undefined}
+              />
+            ) : membersViewMode === 'atlas' && sortedMembers.length > 0 ? (
               <div ref={loyaltyCanvasRef} data-salon-scroll-canvas="true" className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2 salon-grid-shadow-canvas @container">
                 <SalonSemanticAtlas
                   layoutId="salon-loyalty-members-atlas"
@@ -2675,7 +3092,21 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
 
       {/* ── TAB 2: PACKAGE TEMPLATES ── */}
       {activeTab === 'templates' && (
-        templatesViewMode === 'atlas' ? (
+        filteredTemplates.length === 0 ? (
+          <SalonEmptyState
+            icon={<Gift className="w-5 h-5" />}
+            title={templates.length === 0 ? 'No package templates created yet' : 'No matching package templates'}
+            hint={
+              templates.length === 0
+                ? 'Bundle treatments into multi-session prepaid packages with automatic savings and validity tracking'
+                : 'Adjust your search keywords or package category filter to view matching passes'
+            }
+            actionLabel={templates.length === 0 ? 'Create First Package' : undefined}
+            onAction={templates.length === 0 ? () => handleToggleCreateTemplate() : undefined}
+            secondaryLabel={templates.length > 0 ? 'Clear Filters' : undefined}
+            onSecondaryAction={templates.length > 0 ? handleResetLoyaltyFilters : undefined}
+          />
+        ) : templatesViewMode === 'atlas' ? (
           <div ref={loyaltyCanvasRef} data-salon-scroll-canvas="true" className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2 salon-grid-shadow-canvas @container">
             <SalonSemanticAtlas
               layoutId="salon-loyalty-templates-atlas"
@@ -2997,8 +3428,41 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
       {/* ── TAB 3: ACTIVE CLIENT PACKAGES & PASSES ── */}
       {activeTab === 'active_packages' && (
         <div className="space-y-3 lg:space-y-0 lg:flex-1 lg:min-h-0 lg:flex lg:flex-col lg:overflow-y-clip lg:overflow-x-visible">
-        <div className={`${filteredActivePackages.length > 0 ? 'lg:flex-1 lg:min-h-0' : 'h-fit max-h-full lg:min-h-0 salon-tahoe-table-shell overflow-hidden'} flex flex-col rounded-2xl`}>
-          {passesViewMode === 'atlas' && filteredActivePackages.length > 0 ? (
+        <div className={`${filteredActivePackages.length > 0 ? 'lg:flex-1 lg:min-h-0' : 'h-fit max-h-full lg:min-h-0 overflow-hidden'} flex flex-col rounded-2xl`}>
+          {filteredActivePackages.length === 0 ? (
+            <SalonEmptyState
+              icon={<Layers className="w-5 h-5" />}
+              title={activePackages.length === 0 ? 'No active client passes yet' : 'No matching package enrollments'}
+              hint={
+                activePackages.length === 0
+                  ? templates.length === 0
+                    ? 'Create a package template first so you can enroll clients in multi-session passes'
+                    : 'Enroll a client in any package template to track session balance, redemptions, and expiry'
+                  : 'Adjust your search keywords or pass status filter to view matching enrollments'
+              }
+              actionLabel={
+                activePackages.length === 0
+                  ? templates.length === 0
+                    ? 'Create First Package'
+                    : 'Enroll First Client Pass'
+                  : undefined
+              }
+              onAction={
+                activePackages.length === 0
+                  ? () => {
+                      if (templates.length === 0) {
+                        setActiveTab('templates');
+                        handleToggleCreateTemplate();
+                      } else {
+                        handleOpenSellPackageForTemplate(templates[0]._id);
+                      }
+                    }
+                  : undefined
+              }
+              secondaryLabel={activePackages.length > 0 ? 'Clear Filters' : undefined}
+              onSecondaryAction={activePackages.length > 0 ? handleResetLoyaltyFilters : undefined}
+            />
+          ) : passesViewMode === 'atlas' && filteredActivePackages.length > 0 ? (
             <div ref={loyaltyCanvasRef} data-salon-scroll-canvas="true" className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2 salon-grid-shadow-canvas @container">
               <SalonSemanticAtlas
                 layoutId="salon-loyalty-passes-atlas"
@@ -3377,6 +3841,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
       {activeTab === 'coupons' && (
         <SalonCouponsContent
           coupons={sortedCoupons}
+          totalCouponsCount={coupons.length}
           paginatedCoupons={paginatedCoupons}
           viewMode={couponsViewMode}
           dynamicPageSize={dynamicPageSize}
@@ -3404,6 +3869,41 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
             setSelectedCouponScope(scope);
             handleResetPageOnFilter();
           }}
+          onCreateCoupon={() => handleToggleCreateCoupon()}
+          onResetFilters={handleResetLoyaltyFilters}
+        />
+      )}
+
+      {/* ── TAB 5: DIGITAL & PHYSICAL GIFT CARDS ── */}
+      {activeTab === 'gift_cards' && (
+        <SalonGiftCardsContent
+          giftCards={sortedGiftCards}
+          totalGiftCardsCount={giftCards.length}
+          paginatedGiftCards={paginatedGiftCards}
+          viewMode={giftCardsViewMode}
+          dynamicPageSize={dynamicPageSize}
+          highlightedId={highlightedLoyaltyId}
+          selectedGiftCardId={activeGiftCardId}
+          nowRefMs={nowRefMs}
+          canvasRef={loyaltyCanvasRef}
+          giftCardSort={giftCardSort}
+          onSortGiftCard={(field) => {
+            setGiftCardsPage(1);
+            setGiftCardSort((prev) =>
+              toggleSalonSortState(prev, field, field === 'balance' ? 'desc' : 'asc')
+            );
+          }}
+          onPageChange={setGiftCardsPage}
+          onViewModeChange={setGiftCardsViewMode}
+          onPulse={triggerLoyaltyPulse}
+          onInspectCard={handleInspectGiftCard}
+          onVoidCard={handleVoidGiftCard}
+          onFilterByStatus={(st) => {
+            setSelectedGiftCardStatus(st);
+            handleResetPageOnFilter();
+          }}
+          onIssueGiftCard={() => handleToggleIssueGiftCard()}
+          onResetFilters={handleResetLoyaltyFilters}
         />
       )}
       </div>
@@ -3412,10 +3912,12 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
         isOpen={isLoyaltyInspectorOpen}
         panelKey={loyaltyPanelKey}
         onClose={closeAllLoyaltyInspectors}
-        surface={loyaltyPanelKey?.startsWith('loyalty-template-detail-') ? 'slate' : 'glass'}
+        surface="slate"
         size={
           isCreateTemplateModalOpen ||
           isCouponModalOpen ||
+          isIssueGiftCardOpen ||
+          Boolean(viewingGiftCard) ||
           isSellPackageModalOpen ||
           Boolean(liveViewingTemplate)
             ? 'standard'
@@ -3491,6 +3993,12 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                   label="Primary Service"
                   value={includedServicesText}
                 />
+                {Array.isArray(tmpl.includedServices) && tmpl.includedServices.length > 0 && (
+                  <SalonInspectorKvRow
+                    label="Eligible Services"
+                    value={tmpl.includedServices.join(', ')}
+                  />
+                )}
                 <SalonInspectorKvRow
                   label="Description"
                   value={tmpl.description?.trim() || null}
@@ -3868,26 +4376,76 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
               {
                 id: 'tpl-service',
                 content: (
-                  <div className="min-w-0">
-                    <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
-                      Primary Service
-                    </label>
-                    <SalonSelect
-                      value={templateForm.serviceName}
-                      onChange={e => setTemplateForm({ ...templateForm, serviceName: e.target.value })}
-                      className="w-full min-w-0 px-3 py-2 rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 min-h-[42px] lg:min-h-0 text-base lg:text-xs text-slate-900 dark:text-white cursor-pointer"
-                    >
-                      <option value="">Select treatment</option>
-                      {templateForm.serviceName &&
-                        !serviceOptions.some(s => s.name === templateForm.serviceName) && (
-                          <option value={templateForm.serviceName}>{templateForm.serviceName}</option>
+                  <div className="space-y-2.5 min-w-0">
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                        Primary Service
+                      </label>
+                      <SalonSelect
+                        searchable
+                        searchPlaceholder="Select treatment — type name"
+                        value={templateForm.serviceName}
+                        onChange={e => setTemplateForm({ ...templateForm, serviceName: e.target.value })}
+                        className="w-full min-w-0 px-3 py-2 rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 min-h-[42px] lg:min-h-0 text-base lg:text-xs text-slate-900 dark:text-white cursor-pointer"
+                      >
+                        <option value="">Select treatment</option>
+                        {templateForm.serviceName &&
+                          !serviceOptions.some(s => s.name === templateForm.serviceName) && (
+                            <option value={templateForm.serviceName}>{templateForm.serviceName}</option>
+                          )}
+                        {serviceOptions.map(s => (
+                          <option key={s._id} value={s.name}>
+                            {s.name} · ₹{s.price}
+                          </option>
+                        ))}
+                      </SalonSelect>
+                    </div>
+
+                    <div>
+                      <div className="flex items-center justify-between gap-2 mb-1">
+                        <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300">
+                          Eligible Redeem Services (Whitelist)
+                        </label>
+                        <span className="text-[10.5px] font-medium text-slate-500 dark:text-zinc-400">
+                          {templateForm.includedServices.length === 0
+                            ? 'All services'
+                            : `${templateForm.includedServices.length} selected`}
+                        </span>
+                      </div>
+                      <div className="max-h-24 overflow-y-auto scrollbar-none p-2 rounded-xl bg-white/75 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/10 flex flex-wrap gap-1.5">
+                        {serviceOptions.length === 0 ? (
+                          <span className="text-[11px] text-slate-400">No catalog services loaded</span>
+                        ) : (
+                          serviceOptions.map((s) => {
+                            const selected = templateForm.includedServices.includes(s.name);
+                            return (
+                              <button
+                                key={`inc-${s._id}`}
+                                type="button"
+                                onClick={() =>
+                                  setTemplateForm((prev) => {
+                                    const exists = prev.includedServices.includes(s.name);
+                                    return {
+                                      ...prev,
+                                      includedServices: exists
+                                        ? prev.includedServices.filter((n) => n !== s.name)
+                                        : [...prev.includedServices, s.name],
+                                    };
+                                  })
+                                }
+                                className={`px-2 py-1 rounded-lg text-[11px] font-semibold border transition cursor-pointer ${
+                                  selected
+                                    ? 'bg-[#0f766e] text-white border-[#0f766e] dark:bg-teal-600 dark:border-teal-500'
+                                    : 'bg-white/90 dark:bg-white/[0.06] text-slate-700 dark:text-zinc-200 border-slate-200/85 dark:border-white/10 hover:bg-slate-50 dark:hover:bg-white/[0.1]'
+                                }`}
+                              >
+                                {s.name}
+                              </button>
+                            );
+                          })
                         )}
-                      {serviceOptions.map(s => (
-                        <option key={s._id} value={s.name}>
-                          {s.name} · ₹{s.price}
-                        </option>
-                      ))}
-                    </SalonSelect>
+                      </div>
+                    </div>
                   </div>
                 ),
               },
@@ -3966,6 +4524,8 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                     </label>
                     <SalonSelect
                       required
+                      searchable
+                      searchPlaceholder="Choose Client — type name or phone"
                       value={sellForm.clientId}
                       onChange={e => {
                         setSellForm({ ...sellForm, clientId: e.target.value });
@@ -3993,6 +4553,8 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                     </label>
                     <SalonSelect
                       required
+                      searchable
+                      searchPlaceholder="Choose Package Definition — type name"
                       value={sellForm.templateId}
                       onChange={e => {
                         setSellForm({ ...sellForm, templateId: e.target.value });
@@ -4017,7 +4579,10 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                   const chosenTmpl = templates.find(t => t._id === sellForm.templateId);
                   const baseFee = chosenTmpl?.price || 0;
                   const discountAmt = appliedSellCoupon ? Math.min(baseFee, appliedSellCoupon.discountAmount) : 0;
-                  const netFee = Math.max(0, Math.round((baseFee - discountAmt) * 100) / 100);
+                  const taxableBeforeGst = Math.max(0, Math.round((baseFee - discountAmt) * 100) / 100);
+                  const gstPct = sellForm.paymentMethod === 'Complimentary' ? 0 : (sellApplyGst ? pkgDefaultGstRate : 0);
+                  const gstAmt = Math.round(taxableBeforeGst * gstPct) / 100;
+                  const netFee = Math.round((taxableBeforeGst + gstAmt) * 100) / 100;
                   return (
                     <div className="space-y-2 min-w-0">
                       <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300">
@@ -4064,13 +4629,30 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                         </div>
                       )}
                       {chosenTmpl && (
-                        <div className="p-2.5 rounded-xl bg-white/70 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/10 flex items-center justify-between text-xs">
-                          <span className="text-slate-500 dark:text-slate-400">Net Payable</span>
-                          <span className="font-extrabold text-slate-900 dark:text-white tabular-nums">
-                            {sellForm.paymentMethod === 'Complimentary'
-                              ? '₹0 (Complimentary)'
-                              : `₹${netFee.toLocaleString('en-IN')}`}
-                          </span>
+                        <div className="p-2.5 rounded-xl bg-white/70 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/10 space-y-1 text-xs">
+                          <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+                            <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                              <input
+                                type="checkbox"
+                                checked={sellApplyGst}
+                                disabled={sellForm.paymentMethod === 'Complimentary'}
+                                onChange={(e) => setSellApplyGst(e.target.checked)}
+                                className="rounded accent-teal-600"
+                              />
+                              <span>Include GST ({pkgDefaultGstRate}%)</span>
+                            </label>
+                            <span className="tabular-nums">
+                              {gstPct > 0 ? `+₹${gstAmt.toLocaleString('en-IN')}` : '₹0'}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between">
+                            <span className="text-slate-500 dark:text-slate-400">Net Payable</span>
+                            <span className="font-extrabold text-slate-900 dark:text-white tabular-nums">
+                              {sellForm.paymentMethod === 'Complimentary'
+                                ? '₹0 (Complimentary)'
+                                : `₹${netFee.toLocaleString('en-IN')}`}
+                            </span>
+                          </div>
                         </div>
                       )}
                     </div>
@@ -4079,29 +4661,137 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
               },
               {
                 id: 'sell-payment-mode',
-                content: (
-                  <div className="min-w-0">
-                    <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
-                      Payment Mode (Generates Invoice &amp; Points)
-                    </label>
-                    <SalonSelect
-                      value={sellForm.paymentMethod}
-                      onChange={e =>
-                        setSellForm({
-                          ...sellForm,
-                          paymentMethod: e.target.value as 'UPI' | 'Cash' | 'Card' | 'Wallet' | 'Complimentary',
-                        })
-                      }
-                      className="w-full min-w-0 px-3 py-2 rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 min-h-[42px] lg:min-h-0 text-base lg:text-xs text-slate-900 dark:text-white cursor-pointer font-semibold"
-                    >
-                      <option value="UPI">UPI / QR Payment</option>
-                      <option value="Card">Debit / Credit Card</option>
-                      <option value="Cash">Cash Counter</option>
-                      <option value="Wallet">Deduct from Client Wallet</option>
-                      <option value="Complimentary">Complimentary Gift (₹0 Invoice)</option>
-                    </SalonSelect>
-                  </div>
-                ),
+                content: (() => {
+                  const chosenTmpl = templates.find(t => t._id === sellForm.templateId);
+                  const chosenClient = (allClientsForEnroll.length > 0 ? allClientsForEnroll : members).find(
+                    m => m._id === sellForm.clientId
+                  );
+                  const baseFee = chosenTmpl?.price || 0;
+                  const discountAmt = appliedSellCoupon ? Math.min(baseFee, appliedSellCoupon.discountAmount) : 0;
+                  const taxableBeforeGst = Math.max(0, Math.round((baseFee - discountAmt) * 100) / 100);
+                  const gstPct = sellForm.paymentMethod === 'Complimentary' ? 0 : (sellApplyGst ? pkgDefaultGstRate : 0);
+                  const netFee = Math.round((taxableBeforeGst + Math.round(taxableBeforeGst * gstPct) / 100) * 100) / 100;
+                  const splitTotal = Math.round(
+                    ((Number(sellSplit.cash) || 0) +
+                      (Number(sellSplit.upi) || 0) +
+                      (Number(sellSplit.card) || 0) +
+                      (Number(sellSplit.wallet) || 0)) *
+                      100
+                  ) / 100;
+                  const remaining = Math.round((netFee - splitTotal) * 100) / 100;
+
+                  return (
+                    <div className="space-y-2.5 min-w-0">
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                          Payment Mode (Generates Invoice &amp; Points)
+                        </label>
+                        <SalonSelect
+                          value={sellForm.paymentMethod}
+                          onChange={e => {
+                            const nextMode = e.target.value as 'UPI' | 'Cash' | 'Card' | 'Wallet' | 'Split' | 'Complimentary';
+                            setSellForm({
+                              ...sellForm,
+                              paymentMethod: nextMode,
+                            });
+                            if (nextMode === 'Split' && netFee > 0) {
+                              setSellSplit({
+                                cash: '0',
+                                upi: String(netFee),
+                                card: '0',
+                                wallet: '0',
+                              });
+                            }
+                          }}
+                          className="w-full min-w-0 px-3 py-2 rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 min-h-[42px] lg:min-h-0 text-base lg:text-xs text-slate-900 dark:text-white cursor-pointer font-semibold"
+                        >
+                          <option value="UPI">UPI / QR Payment</option>
+                          <option value="Card">Debit / Credit Card</option>
+                          <option value="Cash">Cash Counter</option>
+                          <option value="Wallet">Deduct from Client Wallet</option>
+                          <option value="Split">Split Payment (Cash + UPI + Card + Wallet)</option>
+                          <option value="Complimentary">Complimentary Gift (₹0 Invoice)</option>
+                        </SalonSelect>
+                      </div>
+
+                      {sellForm.paymentMethod === 'Split' && (
+                        <div className="p-2.5 rounded-xl bg-white/75 dark:bg-white/[0.04] border border-slate-200/85 dark:border-white/10 space-y-2">
+                          <div className="flex items-center justify-between text-[11px] font-semibold">
+                            <span className="text-slate-700 dark:text-zinc-200">4-Way Split Breakdown</span>
+                            <span
+                              className={`tabular-nums ${
+                                Math.abs(remaining) <= 1
+                                  ? 'text-emerald-700 dark:text-emerald-300'
+                                  : 'text-amber-700 dark:text-amber-300'
+                              }`}
+                            >
+                              {Math.abs(remaining) <= 1
+                                ? 'Balanced'
+                                : remaining > 0
+                                ? `₹${remaining.toLocaleString('en-IN')} left`
+                                : `Over by ₹${Math.abs(remaining).toLocaleString('en-IN')}`}
+                            </span>
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-2">
+                            <div>
+                              <label className="block text-[10.5px] font-semibold text-slate-600 dark:text-zinc-400 mb-0.5">
+                                Cash (₹)
+                              </label>
+                              <input
+                                type="number"
+                                min={0}
+                                step="any"
+                                value={sellSplit.cash}
+                                onChange={(e) => setSellSplit((prev) => ({ ...prev, cash: e.target.value }))}
+                                className="w-full min-h-[38px] sm:min-h-[30px] px-2.5 py-1 rounded-xl bg-white/82 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-base sm:text-xs tabular-nums text-slate-900 dark:text-white"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[10.5px] font-semibold text-slate-600 dark:text-zinc-400 mb-0.5">
+                                UPI (₹)
+                              </label>
+                              <input
+                                type="number"
+                                min={0}
+                                step="any"
+                                value={sellSplit.upi}
+                                onChange={(e) => setSellSplit((prev) => ({ ...prev, upi: e.target.value }))}
+                                className="w-full min-h-[38px] sm:min-h-[30px] px-2.5 py-1 rounded-xl bg-white/82 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-base sm:text-xs tabular-nums text-slate-900 dark:text-white"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[10.5px] font-semibold text-slate-600 dark:text-zinc-400 mb-0.5">
+                                Card (₹)
+                              </label>
+                              <input
+                                type="number"
+                                min={0}
+                                step="any"
+                                value={sellSplit.card}
+                                onChange={(e) => setSellSplit((prev) => ({ ...prev, card: e.target.value }))}
+                                className="w-full min-h-[38px] sm:min-h-[30px] px-2.5 py-1 rounded-xl bg-white/82 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-base sm:text-xs tabular-nums text-slate-900 dark:text-white"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[10.5px] font-semibold text-slate-600 dark:text-zinc-400 mb-0.5">
+                                Wallet (Bal: ₹{Math.round(chosenClient?.walletBalance || 0).toLocaleString('en-IN')})
+                              </label>
+                              <input
+                                type="number"
+                                min={0}
+                                step="any"
+                                value={sellSplit.wallet}
+                                onChange={(e) => setSellSplit((prev) => ({ ...prev, wallet: e.target.value }))}
+                                className="w-full min-h-[38px] sm:min-h-[30px] px-2.5 py-1 rounded-xl bg-white/82 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-base sm:text-xs tabular-nums text-slate-900 dark:text-white"
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })(),
               },
             ] satisfies SalonPagedFormBlock[]}
           />
@@ -4120,6 +4810,28 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
           onClose={closeAllLoyaltyInspectors}
         />
       )}
+
+      {/* ── Modal: Issue New Gift Card ── */}
+      {isIssueGiftCardOpen && (
+        <SalonGiftCardIssueForm
+          form={giftCardForm}
+          setForm={setGiftCardForm}
+          submitting={submitting}
+          formError={formError}
+          onSubmit={handleIssueGiftCard}
+          onClose={closeAllLoyaltyInspectors}
+        />
+      )}
+
+      {/* ── Inspector: View Gift Card + QR + Void ── */}
+      {viewingGiftCard && !isIssueGiftCardOpen && (
+        <SalonGiftCardInspectorDrawer
+          card={viewingGiftCard}
+          nowRefMs={nowRefMs}
+          onClose={closeAllLoyaltyInspectors}
+          onVoidCard={handleVoidGiftCard}
+        />
+      )}
       </SalonSplitInspector>
 
       <SalonConfirmDialog
@@ -4129,6 +4841,8 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
             ? 'Redeem Package Session'
             : confirmAction?.kind === 'delete-coupon'
             ? 'Delete Promo Coupon'
+            : confirmAction?.kind === 'void-gift-card'
+            ? 'Void Gift Card'
             : 'Delete Package Template'
         }
         description={
@@ -4136,6 +4850,8 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
             ? `Redeem 1 treatment session from ${confirmAction.clientName || 'this client'}'s pass?`
             : confirmAction?.kind === 'delete-coupon'
             ? `Delete promo coupon ${confirmAction.couponCode || ''}? Earlier invoices keep their recorded discount.`
+            : confirmAction?.kind === 'void-gift-card'
+            ? `Void gift card ${confirmAction.giftCardCode || ''}? Unused balance can no longer be redeemed at POS.`
             : `Delete package template${confirmAction?.templateName ? ` "${confirmAction.templateName}"` : ''}? Active client passes issued earlier remain valid.`
         }
         confirmLabel={
@@ -4143,6 +4859,8 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
             ? 'Redeem Session'
             : confirmAction?.kind === 'delete-coupon'
             ? 'Delete Coupon'
+            : confirmAction?.kind === 'void-gift-card'
+            ? 'Void Card'
             : 'Delete Template'
         }
         tone={confirmAction?.kind === 'redeem' ? 'primary' : 'danger'}

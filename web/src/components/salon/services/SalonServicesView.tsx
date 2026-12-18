@@ -38,6 +38,7 @@ import {
   SALON_STANDARD_GRID_BREAKPOINTS,
   SALON_STANDARD_GRID_COLS_CLASS,
   SalonAdaptiveFilterDrawer,
+  SalonEmptyState,
   SalonFilterDisclosureSection,
   SalonFilterSortSection,
   SalonFiltersToggleButton,
@@ -150,6 +151,7 @@ interface SalonServicesViewProps {
   showKpiWidgets?: boolean;
   onNavigateToSchedule?: () => void;
   onNavigateToChats?: (phone?: string) => void;
+  onNavigateToInventory?: () => void;
   onBack?: () => void;
 }
 
@@ -330,6 +332,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
   showKpiWidgets = true,
   onNavigateToSchedule,
   onNavigateToChats,
+  onNavigateToInventory,
   onBack
 }) => {
   void isDarkMode;
@@ -423,6 +426,10 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
     costPrice: '0',
     commissionRate: '0',
     bufferTimeMinutes: '5',
+    gstRate: '18',
+    taxInclusive: false,
+    hsnSac: '999721',
+    onlineBookable: true,
     isActive: true
   });
 
@@ -581,6 +588,10 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
         costPrice: '0',
         commissionRate: '0',
         bufferTimeMinutes: '5',
+        gstRate: '18',
+        taxInclusive: false,
+        hsnSac: '999721',
+        onlineBookable: true,
         isActive: true,
       });
     },
@@ -624,6 +635,10 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
       costPrice: String(srv.costPrice ?? 0),
       commissionRate: String(srv.commissionRate ?? 0),
       bufferTimeMinutes: String(srv.bufferTimeMinutes ?? 5),
+      gstRate: String(srv.gstRate ?? 18),
+      taxInclusive: Boolean(srv.taxInclusive),
+      hsnSac: srv.hsnSac || srv.sacCode || '999721',
+      onlineBookable: srv.onlineBookable !== false,
       isActive: srv.isActive !== false
     });
     setIsModalOpen(true);
@@ -789,6 +804,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
     const parsedCost = formData.costPrice.trim() === '' ? 0 : Number(formData.costPrice);
     const parsedCommission = formData.commissionRate.trim() === '' ? 0 : Number(formData.commissionRate);
     const parsedBuffer = formData.bufferTimeMinutes.trim() === '' ? 0 : Number(formData.bufferTimeMinutes);
+    const parsedGstRate = Number(formData.gstRate);
 
     if (!Number.isFinite(parsedDuration) || parsedDuration < 5) {
       setServiceFormError('Duration must be at least 5 minutes.');
@@ -820,6 +836,10 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
       costPrice: parsedCost,
       commissionRate: parsedCommission,
       bufferTimeMinutes: Math.round(parsedBuffer),
+      gstRate: Number.isFinite(parsedGstRate) ? parsedGstRate : 18,
+      taxInclusive: Boolean(formData.taxInclusive),
+      hsnSac: formData.hsnSac.trim() || '999721',
+      onlineBookable: Boolean(formData.onlineBookable),
       isActive: formData.isActive,
     };
 
@@ -1563,6 +1583,62 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
         ),
       },
       {
+        id: 'srv-tax-hsn',
+        content: (
+          <div className="space-y-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div className="min-w-0">
+                <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 lg:truncate">
+                  GST Rate (%)
+                </label>
+                <SalonSelect
+                  aria-label="GST Rate (%)"
+                  value={formData.gstRate}
+                  onChange={e => {
+                    setServiceFormError(null);
+                    setFormData(prev => ({ ...prev, gstRate: e.target.value }));
+                  }}
+                  className="w-full min-h-[44px] md:min-h-[34px] px-3 py-1.5 rounded-xl text-base md:text-xs bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white cursor-pointer tabular-nums"
+                >
+                  <option value="0">0% (Exempt)</option>
+                  <option value="5">5%</option>
+                  <option value="12">12%</option>
+                  <option value="18">18% (Standard Salon)</option>
+                  <option value="28">28%</option>
+                </SalonSelect>
+              </div>
+              <div className="min-w-0">
+                <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 lg:truncate">
+                  HSN / SAC Code
+                </label>
+                <input
+                  type="text"
+                  placeholder="999721"
+                  value={formData.hsnSac}
+                  onChange={e => {
+                    setServiceFormError(null);
+                    setFormData(prev => ({ ...prev, hsnSac: e.target.value }));
+                  }}
+                  className="w-full min-h-[44px] md:min-h-[34px] px-3 py-1.5 rounded-xl text-base md:text-xs bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white tabular-nums"
+                />
+              </div>
+            </div>
+            <div className="px-3 py-2 rounded-xl bg-white/80 dark:bg-white/[0.05] border border-slate-200/85 dark:border-white/10">
+              <TahoeSwitchRow
+                checked={formData.taxInclusive}
+                onChange={(next) => {
+                  setServiceFormError(null);
+                  setFormData(prev => ({ ...prev, taxInclusive: next }));
+                }}
+                title="Price Includes GST"
+                description="Back-calculate tax from menu price at checkout"
+                size="mini"
+              />
+            </div>
+          </div>
+        ),
+      },
+      {
         id: 'srv-notes',
         content: (
           <div>
@@ -1585,22 +1661,68 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
       {
         id: 'srv-active-status',
         content: (
-          <div className="px-3 py-2 rounded-xl bg-white/80 dark:bg-white/[0.05] border border-slate-200/85 dark:border-white/10">
-            <TahoeSwitchRow
-              checked={formData.isActive}
-              onChange={(next) => {
-                setServiceFormError(null);
-                setFormData(prev => ({ ...prev, isActive: next }));
-              }}
-              title="Active on Service Menu"
-              description="Available for floor & online booking"
-              size="mini"
-            />
+          <div className="space-y-2">
+            <div className="px-3 py-2 rounded-xl bg-white/80 dark:bg-white/[0.05] border border-slate-200/85 dark:border-white/10">
+              <TahoeSwitchRow
+                checked={formData.isActive}
+                onChange={(next) => {
+                  setServiceFormError(null);
+                  setFormData(prev => ({ ...prev, isActive: next }));
+                }}
+                title="Active on Service Menu"
+                description="Available for floor & desk billing"
+                size="mini"
+              />
+            </div>
+            <div className="px-3 py-2 rounded-xl bg-white/80 dark:bg-white/[0.05] border border-slate-200/85 dark:border-white/10">
+              <TahoeSwitchRow
+                checked={formData.onlineBookable}
+                onChange={(next) => {
+                  setServiceFormError(null);
+                  setFormData(prev => ({ ...prev, onlineBookable: next }));
+                }}
+                title="Online Self-Booking"
+                description="Show on public booking link & WhatsApp booking"
+                size="mini"
+              />
+            </div>
+          </div>
+        ),
+      },
+      {
+        id: 'srv-recipe-summary',
+        content: (
+          <div className="px-3 py-2 rounded-xl bg-white/80 dark:bg-white/[0.05] border border-slate-200/85 dark:border-white/10 flex items-center justify-between gap-2 text-xs">
+            <div className="min-w-0">
+              <div className="font-semibold text-slate-800 dark:text-zinc-200">
+                Service Recipe &amp; Consumables
+              </div>
+              <div className="text-[11px] text-slate-500 dark:text-zinc-400 whitespace-normal break-words">
+                {editingService?.consumables && editingService.consumables.length > 0
+                  ? `${editingService.consumables.length} linked (${editingService.consumables
+                      .slice(0, 2)
+                      .map((c) => `${c.productName} ${c.qtyPerService}${c.unit}`)
+                      .join(', ')})`
+                  : 'Configured via Inventory Service Recipes'}
+              </div>
+            </div>
+            {onNavigateToInventory && (
+              <button
+                type="button"
+                onClick={() => {
+                  setIsModalOpen(false);
+                  onNavigateToInventory();
+                }}
+                className="shrink-0 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-slate-700 dark:text-zinc-200 text-[11px] font-semibold transition cursor-pointer"
+              >
+                Recipes
+              </button>
+            )}
           </div>
         ),
       },
     ],
-    [formData, allCategories]
+    [formData, allCategories, editingService, onNavigateToInventory]
   );
   const serviceKpiStats = useMemo(() => {
     const count = services.length;
@@ -2120,7 +2242,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                   ]),
                 }}
               />
-              {!(isModalOpen && !editingService) && (
+              {!(isModalOpen && !editingService) && services.length > 0 && (
                 <SalonToolbarPrimaryButton
                   icon={<Plus className="w-3.5 h-3.5" />}
                   label="Add Service"
@@ -2148,23 +2270,21 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
             }`}
           >
             {filteredServices.length === 0 ? (
-              <div className="flex flex-col items-center justify-center p-12 text-center bg-white dark:bg-[#14161c]/95 rounded-2xl border border-slate-200/80 dark:border-white/[0.09] shadow-2xs">
-                <Scissors className="w-8 h-8 text-slate-400 mb-2" />
-                <h3 className="text-sm font-bold text-slate-700 dark:text-slate-300">
-                  No services found
-                </h3>
-                <p className="text-xs text-slate-400 mt-1 max-w-xs">
-                  No services matched &ldquo;{searchQuery}&rdquo; in category &ldquo;{selectedCategory}&rdquo;.
-                </p>
-                <button
-                  type="button"
-                  onClick={handleOpenAdd}
-                  className="mt-3 px-3.5 py-1.5 rounded-xl bg-teal-600 text-white font-bold text-xs flex items-center gap-1 shadow-2xs transition cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Create Service</span>
-                </button>
-              </div>
+              <SalonEmptyState
+                icon={<Scissors className="w-5 h-5" />}
+                title={isLoading ? 'Loading service menu' : services.length === 0 ? 'No services in your menu yet' : 'No matching services found'}
+                hint={
+                  isLoading
+                    ? 'Syncing treatment catalog and pricing'
+                    : services.length === 0
+                      ? 'Add your first salon service with duration, GST rate, and stylist commission to enable bookings and POS billing'
+                      : 'Adjust your search keywords or category filter to view matching treatments'
+                }
+                actionLabel={!isLoading && services.length === 0 ? 'Add First Service' : undefined}
+                onAction={!isLoading && services.length === 0 ? () => handleOpenAdd() : undefined}
+                secondaryLabel={!isLoading && services.length > 0 ? 'Clear Filters' : undefined}
+                onSecondaryAction={!isLoading && services.length > 0 ? handleResetServiceFilters : undefined}
+              />
             ) : viewMode === 'atlas' ? (
               <SalonSemanticAtlas
                 layoutId="salon-services-atlas"
@@ -2623,6 +2743,25 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                 <SalonInspectorKvRow
                   label="Booking Status"
                   value={isActiveSrv ? 'Active on Service Menu' : 'Paused from Booking'}
+                />
+                <SalonInspectorKvRow
+                  label="Online Self-Book"
+                  value={srv.onlineBookable !== false ? 'Bookable Online' : 'In-Salon Only'}
+                />
+                <SalonInspectorKvRow
+                  label="GST & HSN/SAC"
+                  value={`${srv.gstRate ?? 18}% (${srv.taxInclusive ? 'Inclusive' : 'Exclusive'}) · ${srv.hsnSac || srv.sacCode || '999721'}`}
+                  tabular
+                />
+                <SalonInspectorKvRow
+                  label="Service Recipe"
+                  value={
+                    srv.consumables && srv.consumables.length > 0
+                      ? srv.consumables
+                          .map((c) => `${c.productName} (${c.qtyPerService} ${c.unit})`)
+                          .join(', ')
+                      : 'None mapped'
+                  }
                 />
                 <SalonInspectorKvRow
                   label="Description"

@@ -1,6 +1,22 @@
 import mongoose, { Schema, Document } from 'mongoose';
 import { tenantQueryPlugin } from '../../core/auth/tenantQueryPlugin';
 
+export interface ISalonAppointmentServiceItem {
+  serviceId?: string;
+  serviceName: string;
+  category?: string;
+  stylistId?: string;
+  stylistName: string;
+  chairNumber?: string;
+  durationMinutes: number;
+  bufferMinutes?: number;
+  price: number;
+  gstRate?: number;
+  taxInclusive?: boolean;
+  startTime?: Date;
+  endTime?: Date;
+}
+
 export interface ISalonAppointment extends Document {
   tenantId: string;
   branchId?: string;
@@ -17,6 +33,7 @@ export interface ISalonAppointment extends Document {
   endTime?: Date;
   durationMinutes: number;
   price: number;
+  services?: ISalonAppointmentServiceItem[];
   status: 'pending' | 'booked' | 'confirmed' | 'checked_in' | 'in_chair' | 'completed' | 'cancelled' | 'no_show';
   completionProcessed?: boolean;
   crmRecordedByAppointment?: boolean;
@@ -62,6 +79,27 @@ const SalonAppointmentSchema = new Schema<ISalonAppointment>(
     endTime: { type: Date },
     durationMinutes: { type: Number, required: true, default: 45 },
     price: { type: Number, required: true, default: 0 },
+    services: {
+      type: [
+        {
+          serviceId: { type: String, trim: true },
+          serviceName: { type: String, required: true, trim: true },
+          category: { type: String, trim: true },
+          stylistId: { type: String, trim: true },
+          stylistName: { type: String, required: true, trim: true },
+          chairNumber: { type: String, trim: true },
+          durationMinutes: { type: Number, required: true, default: 30 },
+          bufferMinutes: { type: Number, default: 0 },
+          price: { type: Number, required: true, default: 0 },
+          gstRate: { type: Number },
+          taxInclusive: { type: Boolean },
+          startTime: { type: Date },
+          endTime: { type: Date },
+          _id: false,
+        },
+      ],
+      default: [],
+    },
     status: {
       type: String,
       enum: ['pending', 'booked', 'confirmed', 'checked_in', 'in_chair', 'completed', 'cancelled', 'no_show'],

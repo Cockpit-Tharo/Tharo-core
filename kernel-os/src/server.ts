@@ -61,6 +61,7 @@ import metaLegalRouter from './core/meta/metaLegalRouter';
 import { requireAuth, requireRole, requireActiveBilling } from './core/auth/authMiddleware';
 import { encryptSecret, resolveChannelAccessToken } from './core/security/secretCrypto';
 import { assertSafeOutboundUrlSyntax } from './core/security/safeHttpClient';
+import { mergeSalonPolicyHierarchy, sanitizeSalonPolicyPatch, UNIMPLEMENTED_SALON_POLICY_KEYS } from './core/salon/salonPolicy';
 import { tenantApiLimiter, leakyBucketPacer, authRefreshLimiter, publicEndpointLimiter } from './core/resilience/rateLimiter';
 
 // Feature Routers
@@ -81,6 +82,7 @@ import { developerPortalRouter, publicV1Router } from './core/dev/developerApiRo
 import { testPipoAiBrain } from './core/ai/aiReplyEngine';
 import aiAgentsRouter, { applyAiConfigUpdates, sanitizeAiConfigResponse } from './core/ai/aiAgentsRouter';
 import { telephonyRouter, metaAdsRouter, paymentsRouter } from './connectors';
+import { getPaymentVaultStatus } from './connectors/payments/paymentsRouter';
 import workflowRouter, { customEventsRouter } from './core/automation/workflowRouter';
 import { triggerWorkflowsForEvent } from './core/automation/workflowEngine';
 import pipoRouter from './core/pipo/pipoRouter';
@@ -95,12 +97,13 @@ import ecosystemConnectorsRouter from './connectors/ecosystem/ecosystemConnector
 import weddingRouter, { weddingInternalRouter } from './wedding/routes';
 import hqRouter from './core/hq/hqRouter';
 import supportAccessRouter from './core/hq/supportAccessRouter';
+import supportTicketRouter from './core/hq/supportTicketRouter';
 import { initWeddingConnection, closeWeddingConnection, getWeddingConnection } from './wedding/db/weddingConnection';
 import { ensureSystemPresetsSeeded } from './wedding/services/demoWeddingSeeder';
 import { backfillExistingWeddingAgenciesToCore } from './wedding/services/coreBridgeService';
 
 // Tenant, Adapters & Wallet
-import Tenant, { invalidateTenantCache } from './core/tenant/Tenant';
+import Tenant, { invalidateTenantCache, DemoOsVertical } from './core/tenant/Tenant';
 import Snippet from './core/messaging/Snippet';
 import Customer from './core/messaging/Customer';
 import Message from './core/messaging/Message';
@@ -278,6 +281,7 @@ app.get('/r/:tenantId/:customerId', publicEndpointLimiter, handleReviewRedirectP
 
 // ── 9. SUPER-ADMIN & TENANT PROVISIONING ROUTES ───────────────────────────────
 app.use('/api/admin/support', supportAccessRouter);
+app.use('/api/support', tenantApiLimiter, supportTicketRouter);
 app.use('/api/admin', adminRouter);
 app.use('/api/roles', rolesRouter);
 
@@ -577,13 +581,25 @@ app.post(
           ? req.query.channelId
           : undefined;
 
-      const result = await uploadWhatsAppMedia({
-        tenantId: targetTenantId,
-        channelId,
-        buffer: uploadedFile.buffer,
-        mimeType: uploadedFile.mimetype || 'application/octet-stream',
-        fileName: uploadedFile.originalname,
-      });
+      const result =
+        String(req.body?.purpose || '') === 'expense_receipt'
+          ? {
+              mediaUrl: await uploadDirectBufferToR2(
+                targetTenantId,
+                uploadedFile.originalname || `receipt-${Date.now()}`,
+                uploadedFile.buffer,
+                uploadedFile.mimetype || 'application/octet-stream',
+                { r2Subdir: 'salon-receipts', localSubdir: 'salon-receipts', localUrlPrefix: '/api/salon/expenses/receipt-files' }
+              ),
+              storageMode: 'r2_receipt',
+            }
+          : await uploadWhatsAppMedia({
+              tenantId: targetTenantId,
+              channelId,
+              buffer: uploadedFile.buffer,
+              mimeType: uploadedFile.mimetype || 'application/octet-stream',
+              fileName: uploadedFile.originalname,
+            });
 
       return res.status(200).json({
         success: true,
@@ -728,6 +744,37 @@ app.get(
   } catch (err: any) {
     return res.status(500).json({ error: err.message || 'Failed to read voice note.' });
   }
+});
+
+// BUG-105: Non-production fallback handler for private R2 presigned read URLs when R2 credentials are unset
+app.get('/api/media/local-unavailable', requireAuth, (req, res) => {
+  if (process.env.NODE_ENV === 'production') {
+    return res.status(404).json({ error: 'Not found in production.' });
+  }
+  const rawKey = String(req.query?.key || '').trim();
+  if (!rawKey || rawKey.includes('..')) {
+    return res.status(400).json({ error: 'Valid key query parameter is required.' });
+  }
+  const safeBase = path.basename(rawKey);
+  const subdirs = ['salon-client-vault', 'salon-receipts', 'whatsapp-media'];
+  for (const dir of subdirs) {
+    const dirPath = path.resolve(process.cwd(), 'uploads', dir);
+    if (!fs.existsSync(dirPath)) continue;
+    const exactCandidate = path.resolve(dirPath, safeBase);
+    if (exactCandidate.startsWith(dirPath + path.sep) && fs.existsSync(exactCandidate) && fs.statSync(exactCandidate).isFile()) {
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      return res.sendFile(exactCandidate);
+    }
+    const suffixMatch = fs.readdirSync(dirPath).find((f) => f.endsWith(safeBase) || f === safeBase);
+    if (suffixMatch) {
+      const resolved = path.resolve(dirPath, suffixMatch);
+      if (resolved.startsWith(dirPath + path.sep) && fs.statSync(resolved).isFile()) {
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        return res.sendFile(resolved);
+      }
+    }
+  }
+  return res.status(404).json({ error: 'Local media file not found.', key: rawKey });
 });
 
 app.post(
@@ -909,6 +956,7 @@ app.get('/api/tenants/:slug/metadata', requireAuth, async (req, res) => {
           wabaId: c.wabaId || undefined,
           phoneNumberId: c.phoneNumberId,
           label: c.label,
+          branchId: c.branchId || undefined,
           displayPhoneNumber: c.displayPhoneNumber,
           qualityRating: c.qualityRating,
           messagingLimitTier: c.messagingLimitTier,
@@ -1081,9 +1129,19 @@ app.post('/api/tenants/:slug/templates', requireAuth, requireRole('TENANT_ADMIN'
     const matchingChannel = requestedWabaId
       ? (tenant.channels || []).find((c: any) => c.wabaId === requestedWabaId)
       : undefined;
+    if (
+      requestedWabaId &&
+      !matchingChannel &&
+      !(requestedWabaId === 'waba_mock_001' && process.env.NODE_ENV !== 'production')
+    ) {
+      return res.status(403).json({
+        error: 'Access denied: Requested WABA does not belong to this workspace.',
+        code: 'WABA_ACCESS_DENIED',
+      });
+    }
     const wabaId =
       matchingChannel?.wabaId ||
-      (requestedWabaId && !(tenant.channels || []).some((c: any) => Boolean(c?.wabaId)) ? requestedWabaId : '') ||
+      (requestedWabaId === 'waba_mock_001' && process.env.NODE_ENV !== 'production' ? requestedWabaId : '') ||
       (tenant.channels || []).find((c: any) => c.status === 'active' && c.wabaId)?.wabaId ||
       tenant.channels?.[0]?.wabaId ||
       'waba_mock_001';
@@ -1657,6 +1715,7 @@ app.delete('/api/tenants/:slug/templates/:id', requireAuth, requireRole('TENANT_
       tenant.channels?.find((c) => c.wabaId === tpl.wabaId && isLiveChannel(c)) ||
       tenant.channels?.find((c) => isLiveChannel(c));
 
+    let metaDeleteWarning: string | null = null;
     if (liveChannel) {
       try {
         const hsmParam =
@@ -1671,10 +1730,23 @@ app.delete('/api/tenants/:slug/templates/:id', requireAuth, requireRole('TENANT_
           }
         );
       } catch (metaDelErr: any) {
-        console.warn(
-          `[Template Delete] Best-effort Meta Graph API deletion warning for "${tpl.name}":`,
-          metaDelErr?.response?.data?.error?.message || metaDelErr.message
-        );
+        const metaErrData = metaDelErr?.response?.data?.error;
+        const metaMsg = metaErrData?.error_user_msg || metaErrData?.message || metaDelErr?.message || 'Meta template deletion failed.';
+        const isNotFoundOnMeta =
+          metaDelErr?.response?.status === 404 ||
+          Number(metaErrData?.error_subcode) === 2388001 ||
+          String(metaMsg).toLowerCase().includes('does not exist') ||
+          String(metaMsg).toLowerCase().includes('not found');
+        if (!isNotFoundOnMeta) {
+          console.error(`[Template Delete] Meta Graph API deletion failed for "${tpl.name}":`, metaMsg);
+          return res.status(502).json({
+            error: `Failed to delete template on Meta: ${metaMsg}`,
+            code: 'META_TEMPLATE_DELETE_FAILED',
+            metaError: metaErrData || { message: metaMsg },
+          });
+        }
+        metaDeleteWarning = metaMsg;
+        console.warn(`[Template Delete] Meta template "${tpl.name}" already absent:`, metaMsg);
       }
     }
 
@@ -1691,7 +1763,10 @@ app.delete('/api/tenants/:slug/templates/:id', requireAuth, requireRole('TENANT_
       });
     }
 
-    return res.status(200).json({ message: 'Template removed successfully.' });
+    return res.status(200).json({
+      message: 'Template removed successfully.',
+      ...(metaDeleteWarning ? { warning: metaDeleteWarning } : {}),
+    });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }
@@ -1709,13 +1784,30 @@ app.post('/api/tenants/:slug/templates/sync', requireAuth, requireRole('TENANT_A
       });
     }
 
+    const normalizeSyncVertical = (val?: unknown): DemoOsVertical | null => {
+      const s = typeof val === 'string' ? val.trim().toLowerCase() : '';
+      if (s === 'dental' || s === 'clinic') return 'dental';
+      if (s === 'salon') return 'salon';
+      if (s === 'developer_os' || s === 'real_estate') return 'developer_os';
+      if (s === 'broker_os') return 'broker_os';
+      return null;
+    };
     const rawVert = (req.body?.vertical || req.query.vertical || req.headers['x-active-vertical']) as string | undefined;
-    const vertical =
-      rawVert && ['dental', 'salon', 'developer_os', 'broker_os'].includes(rawVert.trim().toLowerCase())
-        ? (rawVert.trim().toLowerCase() as 'dental' | 'salon' | 'developer_os' | 'broker_os')
-        : 'dental';
+    const vertical: DemoOsVertical =
+      normalizeSyncVertical(rawVert) || normalizeSyncVertical(tenant.vertical) || 'salon';
 
-    await seedDefaultTemplatesIfEmpty(tenant._id.toString(), 'waba_mock_001', vertical);
+    const syncWabaIds = Array.from(
+      new Set(
+        (tenant.channels || [])
+          .filter((c: any) => c.status !== 'disconnected' && c.wabaId)
+          .map((c: any) => String(c.wabaId).trim())
+          .filter(Boolean)
+      )
+    );
+    const targetWabas = syncWabaIds.length > 0 ? syncWabaIds : ['waba_mock_001'];
+    for (const targetWabaId of targetWabas) {
+      await seedDefaultTemplatesIfEmpty(tenant._id.toString(), targetWabaId, vertical);
+    }
     if (vertical === 'salon') {
       await ensureAndSubmitSalonFixedTemplates(tenant._id.toString(), {
         trigger: 'templates_sync',
@@ -1978,10 +2070,12 @@ app.get('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
     }
 
     const reqBranchId = typeof req.query.branchId === 'string' && req.query.branchId.trim() ? req.query.branchId.trim() : 'main';
-    const normalizedSalonBranch = normalizeSalonBranchId(reqBranchId === 'all' ? 'main' : reqBranchId);
+    const normalizedReqBranch = normalizeSalonBranchId(reqBranchId);
+    const isAllBranchScope = normalizedReqBranch === 'all';
+    const normalizedSalonBranch = isAllBranchScope ? 'main' : normalizedReqBranch;
     const activeVert = String(req.headers['x-active-vertical'] || tenant.vertical || '').toLowerCase();
     const tenantIdStr = tenant._id.toString();
-    const isSpecificBranch = reqBranchId !== 'all' && !isPrimarySalonBranchId(normalizedSalonBranch);
+    const isSpecificBranch = !isAllBranchScope && !isPrimarySalonBranchId(normalizedSalonBranch);
 
     let salonFallback: any = null;
     let dentalBranch: any = null;
@@ -1996,7 +2090,7 @@ app.get('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
         branchId: { $in: Array.from(new Set(branchCandidates)) }
       }).lean();
 
-      if (reqBranchId !== 'all') {
+      if (!isAllBranchScope) {
         const { default: DentalBranch } = await import('./models/dental/DentalBranch');
         dentalBranch = await DentalBranch.findOne({
           tenantId: tenantIdStr,
@@ -2079,9 +2173,13 @@ app.get('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
         humanTakeoverMuteMinutes: tenant.settings?.humanTakeoverMuteMinutes ?? 45,
         afterHoursAutoReplyEnabled: Boolean(tenant.settings?.afterHoursAutoReplyEnabled),
         afterHoursMessage: tenant.settings?.afterHoursMessage || '',
-        twoFactorEnabled: tenant.settings?.twoFactorEnabled ?? true,
+        twoFactorEnabled: Boolean(tenant.settings?.twoFactorEnabled),
         supportAccessAllowed: Boolean(tenant.settings?.supportAccessAllowed),
         campaignRequireApproval: Boolean(tenant.settings?.campaignRequireApproval),
+        salonPolicy: mergeSalonPolicyHierarchy(
+          (tenant.settings as any)?.salonPolicy || null,
+          !isAllBranchScope ? (salonFallback?.salonPolicy || null) : null
+        ),
         weeklyOffDays: effectiveWeeklyOffDays,
         holidays: effectiveHolidays,
         defaultSlotDurationMinutes:
@@ -2134,7 +2232,8 @@ app.get('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
         invoicePrefix: tenant.invoicing?.invoicePrefix || 'TH-INV',
         defaultTaxRate: tenant.invoicing?.defaultTaxRate ?? 18,
         receiptFooterText: tenant.invoicing?.receiptFooterText || ''
-      }
+      },
+      unimplementedSalonPolicyKeys: [...UNIMPLEMENTED_SALON_POLICY_KEYS],
     });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
@@ -2153,7 +2252,13 @@ app.put('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
       return res.status(403).json({ error: 'Access denied.' });
     }
 
-    const { settings, aiConfig, paymentGateways, invoicing, widgetConfig, branchId, googleProfile: bodyGoogleProfile, reviewUrl: bodyReviewUrl, ecosystemConnectors: bodyEcosystem } = req.body || {};
+    const { settings, aiConfig, paymentGateways, invoicing, widgetConfig, branchId, googleProfile: bodyGoogleProfile, reviewUrl: bodyReviewUrl, ecosystemConnectors: bodyEcosystem, salonPolicy: bodySalonPolicy } = req.body || {};
+    const incomingSalonPolicy =
+      settings?.salonPolicy && typeof settings.salonPolicy === 'object'
+        ? settings.salonPolicy
+        : bodySalonPolicy && typeof bodySalonPolicy === 'object'
+          ? bodySalonPolicy
+          : undefined;
 
     const isAdminOrSuper = req.user!.role === 'SUPER_ADMIN' || req.user!.role === 'TENANT_ADMIN';
     if (!isAdminOrSuper) {
@@ -2164,6 +2269,7 @@ app.put('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
         !paymentGateways &&
         !invoicing &&
         !widgetConfig &&
+        !bodySalonPolicy &&
         settingsKeys.length > 0 &&
         settingsKeys.every((k) => k === 'quickReplyPresets');
       if (!isQuickReplyPresetOnly) {
@@ -2298,6 +2404,13 @@ app.put('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
       if (settings.campaignRequireApproval !== undefined) {
         tenant.settings.campaignRequireApproval = Boolean(settings.campaignRequireApproval);
       }
+      if (updateGlobalBranchDefaults && incomingSalonPolicy) {
+        (tenant.settings as any).salonPolicy = sanitizeSalonPolicyPatch(
+          incomingSalonPolicy,
+          ((tenant.settings as any).salonPolicy || {}) as any
+        );
+        tenant.markModified('settings');
+      }
       if (updateGlobalBranchDefaults) {
         if (normalizedWeeklyOffs !== undefined) {
           tenant.settings.weeklyOffDays = normalizedWeeklyOffs;
@@ -2327,6 +2440,30 @@ app.put('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
 
     if (paymentGateways && typeof paymentGateways === 'object') {
       if (!tenant.paymentGateways) tenant.paymentGateways = {};
+      const vaultStatus = getPaymentVaultStatus(tenant);
+      const upiChanged = Boolean(
+        paymentGateways.upiDirect &&
+        (
+          (paymentGateways.upiDirect.enabled !== undefined && Boolean(paymentGateways.upiDirect.enabled) !== Boolean(tenant.paymentGateways.upiDirect?.enabled ?? true)) ||
+          (updateGlobalBranchDefaults && paymentGateways.upiDirect.vpa !== undefined && String(paymentGateways.upiDirect.vpa).trim() !== String(tenant.paymentGateways.upiDirect?.vpa || '')) ||
+          (updateGlobalBranchDefaults && paymentGateways.upiDirect.payeeName !== undefined && String(paymentGateways.upiDirect.payeeName).trim() !== String(tenant.paymentGateways.upiDirect?.payeeName || ''))
+        )
+      );
+      const rzpChanged = Boolean(
+        paymentGateways.razorpay &&
+        (
+          (paymentGateways.razorpay.enabled !== undefined && Boolean(paymentGateways.razorpay.enabled) !== Boolean(tenant.paymentGateways.razorpay?.enabled)) ||
+          (paymentGateways.razorpay.keyId !== undefined && String(paymentGateways.razorpay.keyId).trim() !== String(tenant.paymentGateways.razorpay?.keyId || '')) ||
+          (paymentGateways.razorpay.keySecret && !String(paymentGateways.razorpay.keySecret).startsWith('••')) ||
+          (paymentGateways.razorpay.webhookSecret && !String(paymentGateways.razorpay.webhookSecret).startsWith('••'))
+        )
+      );
+      if (vaultStatus.isEffectivelyLocked && (upiChanged || rzpChanged)) {
+        return res.status(423).json({
+          error: 'Payment & banking credentials are locked. Unlock the vault to modify UPI or Razorpay keys.',
+          code: 'VAULT_LOCKED',
+        });
+      }
       if (paymentGateways.upiDirect) {
         tenant.paymentGateways.upiDirect = {
           enabled: paymentGateways.upiDirect.enabled ?? tenant.paymentGateways.upiDirect?.enabled ?? true,
@@ -2446,7 +2583,8 @@ app.put('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
         settings?.businessHours !== undefined ||
         settings?.defaultSlotDurationMinutes !== undefined ||
         settings?.defaultCapacityCount !== undefined ||
-        hasGoogleReviewUpdate
+        hasGoogleReviewUpdate ||
+        Boolean(incomingSalonPolicy && !isPrimaryBranch)
       ) {
         const effectiveSalonBranch = !branchId || branchId === 'all' ? 'main' : normalizedReqBranch;
         const targetIds = tenant.slug === 'tharo-demo' ? [tenantIdStr, 'tharo-demo'] : [tenantIdStr];
@@ -2483,6 +2621,13 @@ app.put('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
           }
           if (settings?.defaultCapacityCount !== undefined) {
             salonSettingsDoc.defaultCapacityCount = Math.max(1, Math.min(50, Number(settings.defaultCapacityCount) || 3));
+          }
+          if (incomingSalonPolicy && !isPrimaryBranch) {
+            salonSettingsDoc.salonPolicy = sanitizeSalonPolicyPatch(
+              incomingSalonPolicy,
+              (salonSettingsDoc as any).salonPolicy || {}
+            );
+            salonSettingsDoc.markModified('salonPolicy');
           }
           if (hasGoogleReviewUpdate) {
             salonSettingsDoc.googleProfile = {
@@ -2546,10 +2691,28 @@ app.put('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
       // Non-blocking vertical sync
     }
 
+    const mergedSalonPolicy = mergeSalonPolicyHierarchy(
+      (tenant.settings as any)?.salonPolicy || null,
+      !isPrimaryBranch && branchId && branchId !== 'all'
+        ? await (async () => {
+            try {
+              const { default: SalonSettingsModel } = await import('./models/salon/SalonSettings');
+              const bDoc: any = await SalonSettingsModel.findOne({ tenantId: tenant._id.toString(), branchId: normalizedReqBranch }).select('salonPolicy').lean();
+              return bDoc?.salonPolicy || null;
+            } catch {
+              return null;
+            }
+          })()
+        : null
+    );
+
     return res.status(200).json({
       success: true,
       message: 'Workspace settings saved.',
-      settings: tenant.settings,
+      settings: {
+        ...(tenant.settings || {}),
+        salonPolicy: mergedSalonPolicy,
+      },
       aiConfig: sanitizeAiConfigResponse(tenant.aiConfig),
       invoicing: tenant.invoicing,
       widgetConfig: tenant.widgetConfig
@@ -2832,13 +2995,32 @@ app.post('/api/tenants/:slug/snippets', requireAuth, async (req, res) => {
         : undefined;
 
     const cleanMediaUrl = typeof mediaUrl === 'string' && mediaUrl.trim() ? mediaUrl.trim() : undefined;
+    if (cleanMediaUrl) {
+      try {
+        assertSafeOutboundUrlSyntax(cleanMediaUrl, { allowHttp: process.env.NODE_ENV !== 'production' });
+      } catch (urlErr: any) {
+        return res.status(400).json({ error: urlErr?.message || 'Unsafe or invalid mediaUrl.' });
+      }
+    }
+
+    const callerRole = String(req.user!.role || '').toUpperCase();
+    const isWorkspaceAdmin = callerRole === 'SUPER_ADMIN' || callerRole === 'TENANT_ADMIN' || callerRole === 'MANAGER';
+    const existing = await Snippet.findOne({ tenantId: tenant._id, code: cleanCode }).lean();
+    if (existing) {
+      const isCreator = Boolean(existing.createdBy) && String(existing.createdBy) === String(req.user!.userId);
+      if (!isWorkspaceAdmin && !isCreator) {
+        return res.status(403).json({
+          error: 'Access denied: Cannot overwrite global or peer snippets.',
+          code: 'SNIPPET_OVERWRITE_FORBIDDEN',
+        });
+      }
+    }
 
     const setFields: Record<string, any> = {
       title: String(title).trim(),
       content: String(content).trim(),
       category: String(category || 'General').trim() || 'General',
       scope: resolvedScope,
-      ...(callerObjId ? { createdBy: callerObjId } : {}),
     };
     const unsetFields: Record<string, 1> = {};
 
@@ -2860,22 +3042,18 @@ app.post('/api/tenants/:slug/snippets', requireAuth, async (req, res) => {
       unsetFields.mediaType = 1;
     }
 
-    const upsertFilter: Record<string, any> = {
-      tenantId: tenant._id,
-      code: cleanCode,
-      scope: resolvedScope,
-    };
-    if (resolvedScope !== 'everyone' && callerObjId) {
-      upsertFilter.createdBy = callerObjId;
-    }
+    const upsertFilter: Record<string, any> = existing
+      ? { _id: existing._id, tenantId: tenant._id }
+      : { tenantId: tenant._id, code: cleanCode };
 
     const snippet = await Snippet.findOneAndUpdate(
       upsertFilter,
       {
         $set: setFields,
+        ...(callerObjId && !existing ? { $setOnInsert: { createdBy: callerObjId } } : {}),
         ...(Object.keys(unsetFields).length > 0 ? { $unset: unsetFields } : {}),
       },
-      { upsert: true, new: true }
+      { upsert: !existing, new: true }
     );
 
     return res.status(201).json({ message: 'Snippet saved.', snippet });
@@ -2963,6 +3141,11 @@ app.put('/api/tenants/:slug/snippets/:id', requireAuth, async (req, res) => {
     if (mediaUrl !== undefined) {
       const trimmedUrl = typeof mediaUrl === 'string' ? mediaUrl.trim() : '';
       if (trimmedUrl) {
+        try {
+          assertSafeOutboundUrlSyntax(trimmedUrl, { allowHttp: process.env.NODE_ENV !== 'production' });
+        } catch (urlErr: any) {
+          return res.status(400).json({ error: urlErr?.message || 'Unsafe or invalid mediaUrl.' });
+        }
         setFields.mediaUrl = trimmedUrl;
       } else {
         unsetFields.mediaUrl = 1;
@@ -3618,12 +3801,10 @@ app.get('/r/:shortCode', publicEndpointLimiter, async (req, res) => {
   try {
     const code = String(req.params.shortCode || '').trim();
     if (!code) return res.status(404).json({ error: 'Short link not found.' });
-    const now = new Date();
-    const link: any = await ShortLink.findOneAndUpdate(
-      { shortCode: code },
-      { $inc: { clickCount: 1 }, $push: { clickedAtList: now }, $set: { lastClickedAt: now } },
-      { new: true }
-    ).setOptions({ controlPlaneBypass: true } as any);
+
+    const link: any = await ShortLink.findOne({ shortCode: code })
+      .setOptions({ controlPlaneBypass: true } as any)
+      .lean();
     let isSafeTarget = false;
     if (link && isSafeExternalWebhookUrl(link.targetUrl)) {
       try {
@@ -3637,25 +3818,40 @@ app.get('/r/:shortCode', publicEndpointLimiter, async (req, res) => {
       return res.status(404).json({ error: 'Short link not found or unsafe target.' });
     }
 
-    if (link.campaignId) {
-      const campUpdate: Record<string, any> = { $inc: { buttonClickCount: 1 } };
-      if (link.customerId) {
-        campUpdate.$addToSet = { buttonClickedCustomerIds: link.customerId.toString() };
+    const ua = String(req.headers['user-agent'] || '');
+    const isBotOrPreview =
+      req.method === 'HEAD' ||
+      /WhatsApp\/|facebookexternalhit|Slackbot|Twitterbot|Discordbot|\bbot\b|\bcrawler\b/i.test(ua);
+
+    if (!isBotOrPreview) {
+      const now = new Date();
+      await ShortLink.updateOne(
+        { _id: link._id },
+        { $inc: { clickCount: 1 }, $push: { clickedAtList: now }, $set: { lastClickedAt: now } }
+      )
+        .setOptions({ controlPlaneBypass: true } as any)
+        .catch(() => {});
+
+      if (link.campaignId) {
+        const campUpdate: Record<string, any> = { $inc: { buttonClickCount: 1 } };
+        if (link.customerId) {
+          campUpdate.$addToSet = { buttonClickedCustomerIds: link.customerId.toString() };
+        }
+        await BroadcastCampaign.updateOne(
+          { _id: link.campaignId, ...(link.tenantId ? { tenantId: link.tenantId } : {}) },
+          campUpdate,
+          ...(link.tenantId ? [] : [{ controlPlaneBypass: true } as any])
+        ).catch(() => {});
+        await ScheduledMessage.updateMany(
+          {
+            ...(link.tenantId ? { tenantId: link.tenantId } : {}),
+            campaignId: link.campaignId,
+            ...(link.customerId ? { customerId: link.customerId } : {}),
+          },
+          { $set: { clickedAt: now, clickedButtonText: `ShortLink:${code}` } },
+          ...(link.tenantId ? [] : [{ controlPlaneBypass: true } as any])
+        ).catch(() => {});
       }
-      await BroadcastCampaign.updateOne(
-        { _id: link.campaignId, ...(link.tenantId ? { tenantId: link.tenantId } : {}) },
-        campUpdate,
-        ...(link.tenantId ? [] : [{ controlPlaneBypass: true } as any])
-      ).catch(() => {});
-      await ScheduledMessage.updateMany(
-        {
-          ...(link.tenantId ? { tenantId: link.tenantId } : {}),
-          campaignId: link.campaignId,
-          ...(link.customerId ? { customerId: link.customerId } : {}),
-        },
-        { $set: { clickedAt: now, clickedButtonText: `ShortLink:${code}` } },
-        ...(link.tenantId ? [] : [{ controlPlaneBypass: true } as any])
-      ).catch(() => {});
     }
 
     return res.redirect(302, link.targetUrl);
@@ -3704,6 +3900,7 @@ async function bootstrap() {
       readPreference: 'secondaryPreferred'
     };
 
+    let usedMemoryDb = false;
     try {
       if (isPlaceholderUri) {
         throw new Error('Placeholder MongoDB URI in development');
@@ -3725,6 +3922,7 @@ async function bootstrap() {
         const mongod = await MongoMemoryServer.create({ instance: { launchTimeout: 60000 } });
         mongoUri = mongod.getUri();
         await mongoose.connect(mongoUri, mongooseConnectionOptions);
+        usedMemoryDb = true;
         console.log(` [Database] Embedded in-memory MongoDB online: ${mongoUri}`);
       } else {
         throw connectErr;
@@ -3756,7 +3954,7 @@ async function bootstrap() {
     initRedis();
     startBullMqWorkers(processSingleScheduledMessageById, processInboundWebhookInboxById);
 
-    // Auto-attach Meta Sandbox Test channel strictly to `tharo-demo` workspace (never arbitrary tenants)
+    // Auto-attach Meta Sandbox Test channel strictly to `tharo-demo` workspace for non-Salon demo OSes
     const testWabaId = process.env.META_TEST_WABA_ID;
     const testPhoneId = process.env.META_TEST_PHONE_NUMBER_ID;
     const testToken = process.env.META_TEST_ACCESS_TOKEN;
@@ -3801,6 +3999,23 @@ async function bootstrap() {
       await targetTenant.save();
       await invalidateTenantCache(targetTenant);
       console.log(` [Meta Sandbox] Attached ${testDisplay} (${testPhoneId}) to tenant "${targetTenant.slug}".`);
+    }
+
+    // Seed Central Salon Thane (large) & Santosh Salon (medium) automatically on embedded dev DB (or explicit opt-in)
+    if (
+      usedMemoryDb ||
+      process.env.SEED_LAUNCH_SALONS_ON_BOOT === 'true'
+    ) {
+      try {
+        const { seedLaunchSalonWorkspaces } = await import('./scripts/seedLaunchSalons');
+        await seedLaunchSalonWorkspaces({
+          forceReseed: false,
+          cleanLegacyDemo: true,
+          silent: false,
+        });
+      } catch (seedBootErr: any) {
+        console.warn('[Launch Salons Boot Seed Warning]', seedBootErr?.message || seedBootErr);
+      }
     }
 
     // Ensure configured SUPER_ADMIN exists in non-production (e.g. embedded MongoMemoryServer)

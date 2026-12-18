@@ -12,6 +12,7 @@ import { TahoeSwitch } from '@/components/shared/TahoeSwitch';
 import { useAdaptiveWorkspaceLayout } from '@/hooks/useAdaptiveWorkspaceLayout';
 import {
   SALON_MOBILE_CARD_GRID_CLASS,
+  SalonEmptyState,
   SalonListPagination,
   SalonSortState,
   SalonSortableHeader,
@@ -76,15 +77,19 @@ import {
   SalonValidationPopover,
   validateSalonFormContainer,
 } from '../shared/SalonValidationPopover';
-import { Tenant } from '@/types';
+import {
+  Tenant,
+} from '@/types';
 import { apiClient } from '@/lib/api';
 import {
   SalonAppointment,
+  SalonAppointmentServiceItem,
   SalonService,
   SalonProduct,
   SalonPackageTemplate,
   SalonCartItem,
   SalonClient,
+  SalonGiftCard,
   SalonStaff,
   SalonInvoice
 } from '@/types/salon';
@@ -208,12 +213,17 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
   });
   const [upiUriCopied, setUpiUriCopied] = useState(false);
 
-  // Payment Method
+  // Payment Method & Gift Card Tender
   const [paymentMethod, setPaymentMethod] = useState<'upi' | 'cash' | 'card' | 'wallet' | 'split'>('upi');
   const [splitCashAmount, setSplitCashAmount] = useState<number>(0);
   const [splitOnlineAmount, setSplitOnlineAmount] = useState<number>(0);
   const [splitCardAmount, setSplitCardAmount] = useState<number>(0);
   const [splitWalletAmount, setSplitWalletAmount] = useState<number>(0);
+  const [giftCardInput, setGiftCardInput] = useState<string>('');
+  const [appliedGiftCard, setAppliedGiftCard] = useState<SalonGiftCard | null>(null);
+  const [giftCardApplyAmount, setGiftCardApplyAmount] = useState<number>(0);
+  const [isLookingUpGiftCard, setIsLookingUpGiftCard] = useState<boolean>(false);
+  const [giftCardLookupError, setGiftCardLookupError] = useState<string | null>(null);
 
   // UI Flow & Modals
   const [mobilePosTab, setMobilePosTab] = useState<'catalog' | 'cart'>('catalog');
@@ -251,6 +261,17 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
   >(() => {});
 
   // Fetch Services, Products, Packages, Clients, Staff & Today's Live Floor Queue
+  const handleSelectQueueAppointmentRef = useRef<
+    ((
+      appt: SalonAppointment,
+      catalogOverrides?: {
+        servicesList?: SalonService[];
+        staffRecords?: SalonStaff[];
+        clientsRecords?: SalonClient[];
+      }
+    ) => void) | null
+  >(null);
+
   const loadPOSData = async () => {
     setIsLoading(true);
     try {
@@ -358,6 +379,20 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
       if (apptData?.success && Array.isArray(apptData.appointments)) {
         setTodayAppointments(apptData.appointments);
       }
+      try {
+        const prefillRaw = sessionStorage.getItem('tharo_salon_pos_prefill_appointment');
+        if (prefillRaw) {
+          sessionStorage.removeItem('tharo_salon_pos_prefill_appointment');
+          const parsedAppt = JSON.parse(prefillRaw) as SalonAppointment;
+          if (parsedAppt && parsedAppt._id) {
+            handleSelectQueueAppointmentRef.current?.(parsedAppt, {
+              servicesList: srvData?.services || services,
+              staffRecords: stData?.staff || staffList,
+              clientsRecords: cliData?.clients || clients,
+            });
+          }
+        }
+      } catch {}
       setQueueNowMs(Date.now());
     } catch (err) {
       console.error('Failed to load POS data:', err);
@@ -601,15 +636,26 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
     return { inChair, previous, next };
   }, [todayAppointments, queueNowMs]);
 
-  const handleSelectQueueAppointment = (appt: SalonAppointment) => {
+  const handleSelectQueueAppointment = (
+    appt: SalonAppointment,
+    catalogOverrides?: {
+      servicesList?: SalonService[];
+      staffRecords?: SalonStaff[];
+      clientsRecords?: SalonClient[];
+    }
+  ) => {
+    const activeServices = catalogOverrides?.servicesList || services;
+    const activeStaff = catalogOverrides?.staffRecords || staffList;
+    const activeClients = catalogOverrides?.clientsRecords || clients;
+
     setLinkedAppointment(appt);
     const cleanApptPhone = (appt.clientPhone || '').replace(/\D/g, '').slice(-10);
     const matchedClient =
-      clients.find((c) => appt.clientId && c._id === appt.clientId) ||
-      clients.find(
+      activeClients.find((c) => appt.clientId && c._id === appt.clientId) ||
+      activeClients.find(
         (c) => cleanApptPhone.length >= 7 && (c.phone || '').replace(/\D/g, '').slice(-10) === cleanApptPhone
       ) ||
-      clients.find((c) => c.name.trim().toLowerCase() === (appt.clientName || '').trim().toLowerCase()) ||
+      activeClients.find((c) => c.name.trim().toLowerCase() === (appt.clientName || '').trim().toLowerCase()) ||
       null;
 
     if (matchedClient) {
@@ -622,42 +668,67 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
       setWalkInPhone(appt.clientPhone || '+91 98000 00000');
     }
 
-    const matchedSrv =
-      services.find((s) => appt.serviceId && s._id === appt.serviceId) ||
-      services.find((s) => s.name.trim().toLowerCase() === (appt.serviceName || '').trim().toLowerCase()) ||
-      null;
-    const matchedStaff =
-      staffList.find((s) => appt.stylistId && s._id === appt.stylistId) ||
-      staffList.find((s) => s.name.trim().toLowerCase() === (appt.stylistName || '').trim().toLowerCase()) ||
-      staffList[0];
+    const segments: SalonAppointmentServiceItem[] =
+      Array.isArray(appt.services) && appt.services.length > 0
+        ? appt.services
+        : [
+            {
+              serviceId: appt.serviceId,
+              serviceName: appt.serviceName,
+              category: appt.serviceCategory,
+              stylistId: appt.stylistId,
+              stylistName: appt.stylistName,
+              price: appt.price,
+              durationMinutes: appt.durationMinutes,
+            },
+          ];
 
-    const serviceRate = resolveStaffServiceCommissionRate(matchedStaff, {
-      itemId: matchedSrv?._id || appt.serviceId,
-      itemName: matchedSrv?.name || appt.serviceName,
-      category: matchedSrv?.category || appt.serviceCategory || 'General',
-    });
+    const hydratedItems: SalonCartItem[] = segments.map((seg, idx) => {
+      const matchedSrv =
+        activeServices.find((s) => seg.serviceId && s._id === seg.serviceId) ||
+        activeServices.find((s) => s.name.trim().toLowerCase() === (seg.serviceName || '').trim().toLowerCase()) ||
+        null;
+      const matchedStaff =
+        activeStaff.find((s) => seg.stylistId && s._id === seg.stylistId) ||
+        activeStaff.find((s) => s.name.trim().toLowerCase() === (seg.stylistName || '').trim().toLowerCase()) ||
+        activeStaff[0];
 
-    const unitPrice = Number(appt.price || matchedSrv?.price || 0);
-    setCartItems([
-      {
-        id: `appt_${appt._id}`,
-        itemId: matchedSrv?._id || appt.serviceId || appt._id,
+      const legCat = seg.category || matchedSrv?.category || appt.serviceCategory || 'General';
+      const serviceRate = resolveStaffServiceCommissionRate(matchedStaff, {
+        itemId: matchedSrv?._id || seg.serviceId,
+        itemName: matchedSrv?.name || seg.serviceName,
+        category: legCat,
+      });
+      const unitPrice = Number(seg.price ?? matchedSrv?.price ?? appt.price ?? 0);
+      return {
+        id: `appt_${appt._id}_${idx}`,
+        itemId: matchedSrv?._id || seg.serviceId || appt._id,
         itemType: 'service',
-        name: appt.serviceName || matchedSrv?.name || 'Salon Service',
-        category: matchedSrv?.category || appt.serviceCategory || 'Hair',
+        name: seg.serviceName || matchedSrv?.name || 'Salon Service',
+        category: legCat,
         quantity: 1,
         unitPrice,
         totalPrice: unitPrice,
-        staffId: matchedStaff?._id || appt.stylistId,
-        staffName: matchedStaff?.name || appt.stylistName || 'Unassigned',
+        staffId: matchedStaff?._id || seg.stylistId,
+        staffName: matchedStaff?.name || seg.stylistName || 'Unassigned',
         commissionRate: serviceRate,
-        gstRate: matchedSrv?.gstRate,
-        taxInclusive: matchedSrv?.taxInclusive,
+        gstRate: seg.gstRate ?? matchedSrv?.gstRate,
+        taxInclusive: seg.taxInclusive ?? matchedSrv?.taxInclusive,
         hsnSac: matchedSrv?.hsnSac || matchedSrv?.sacCode,
-      },
-    ]);
-    showNotification(`Loaded ${appt.clientName} (${appt.serviceName}) into Billing Cart`);
+      };
+    });
+
+    setCartItems(hydratedItems);
+    showNotification(
+      hydratedItems.length > 1
+        ? `Loaded ${appt.clientName} (${hydratedItems.length} services) into Billing Cart`
+        : `Loaded ${appt.clientName} (${appt.serviceName}) into Billing Cart`
+    );
   };
+
+  useEffect(() => {
+    handleSelectQueueAppointmentRef.current = handleSelectQueueAppointment;
+  });
 
   // Cart Operations
   const handleAddToCart = (
@@ -708,6 +779,12 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
 
       const pkgItem = itemType === 'package' ? (item as SalonPackageTemplate) : null;
       const prodItem = itemType === 'product' ? (item as SalonProduct) : null;
+      const nonProdTaxMeta = item as SalonService & {
+        gstRate?: number;
+        taxInclusive?: boolean;
+        hsnSac?: string;
+        sacCode?: string;
+      };
       const effectiveUnitPrice = prodItem
         ? Number(prodItem.sellingPrice || prodItem.price || 0)
         : item.price;
@@ -727,13 +804,22 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
         staffId: defaultStylistId,
         staffName: defaultStylist,
         commissionRate: resolvedCommissionRate,
-        hsnSac: prodItem ? prodItem.hsnCode || '3305' : '999721',
+        hsnSac: prodItem
+          ? prodItem.hsnCode || '3305'
+          : nonProdTaxMeta.hsnSac || nonProdTaxMeta.sacCode || '999721',
         ...(prodItem
           ? {
               gstRate: Number(prodItem.gstRate ?? 18),
               taxInclusive: prodItem.taxInclusive !== false,
             }
-          : {}),
+          : {
+              ...(nonProdTaxMeta.gstRate !== undefined
+                ? { gstRate: Number(nonProdTaxMeta.gstRate) }
+                : {}),
+              ...(nonProdTaxMeta.taxInclusive !== undefined
+                ? { taxInclusive: Boolean(nonProdTaxMeta.taxInclusive) }
+                : {}),
+            }),
         ...(pkgItem
           ? {
               sessionsCount: pkgItem.sessionsCount,
@@ -855,7 +941,19 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
   );
   const { taxableAmount, taxPercentage, cgstAmount, sgstAmount, totalAmount } = posTax;
 
-  const splitResetKey = `${paymentMethod}|${totalAmount}`;
+  const effectiveGiftCardAmount = useMemo(() => {
+    if (!appliedGiftCard || totalAmount <= 0) return 0;
+    const cap = Math.min(Number(appliedGiftCard.remainingBalance || 0), totalAmount);
+    const requested = giftCardApplyAmount > 0 ? giftCardApplyAmount : cap;
+    return Math.max(0, Math.round(Math.min(cap, requested) * 100) / 100);
+  }, [appliedGiftCard, giftCardApplyAmount, totalAmount]);
+
+  const netPayableAfterGiftCard = useMemo(
+    () => Math.max(0, Math.round((totalAmount - effectiveGiftCardAmount) * 100) / 100),
+    [totalAmount, effectiveGiftCardAmount]
+  );
+
+  const splitResetKey = `${paymentMethod}|${netPayableAfterGiftCard}`;
   const lastSplitSyncKeyRef = useRef<string>('');
   useEffect(() => {
     if (paymentMethod !== 'split') {
@@ -865,14 +963,16 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
     if (lastSplitSyncKeyRef.current === splitResetKey) return;
     lastSplitSyncKeyRef.current = splitResetKey;
     const timer = setTimeout(() => {
-      const half = Math.round((totalAmount / 2) * 100) / 100;
+      const half = Math.round((netPayableAfterGiftCard / 2) * 100) / 100;
       setSplitCashAmount(half);
-      setSplitOnlineAmount(Math.max(0, Math.round((totalAmount - half) * 100) / 100));
+      setSplitOnlineAmount(
+        Math.max(0, Math.round((netPayableAfterGiftCard - half) * 100) / 100)
+      );
       setSplitCardAmount(0);
       setSplitWalletAmount(0);
     }, 0);
     return () => clearTimeout(timer);
-  }, [paymentMethod, totalAmount, splitResetKey]);
+  }, [paymentMethod, netPayableAfterGiftCard, splitResetKey]);
 
   // Re-validate applied coupon whenever cart items, subtotal, or selected client changes
   const lastValidatedCouponSigRef = useRef<string>('');
@@ -943,6 +1043,51 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
       clearTimeout(timer);
     };
   }, [appliedCoupon, subtotal, cartItemTypesSig, cartItems, selectedClientIdForCoupon, selectedClientPhone]);
+
+  const handleLookupGiftCard = async () => {
+    const cleanCode = giftCardInput.trim().toUpperCase();
+    if (!cleanCode) {
+      setGiftCardLookupError('Enter a gift card code to look up');
+      return;
+    }
+    setIsLookingUpGiftCard(true);
+    setGiftCardLookupError(null);
+    try {
+      const res = await apiClient<{
+        success: boolean;
+        giftCard?: SalonGiftCard;
+        error?: string;
+      }>(`/api/salon/gift-cards/lookup?code=${encodeURIComponent(cleanCode)}`);
+      if (!res?.success || !res.giftCard) {
+        throw new Error(res?.error || `Gift card "${cleanCode}" not found`);
+      }
+      const card = res.giftCard;
+      const avail = Math.round(Number(card.remainingBalance || 0) * 100) / 100;
+      if (card.effectiveStatus && card.effectiveStatus !== 'active') {
+        throw new Error(`Gift card "${card.code}" is ${card.effectiveStatus}`);
+      }
+      if (avail <= 0) {
+        throw new Error(`Gift card "${card.code}" has zero remaining balance`);
+      }
+      setAppliedGiftCard(card);
+      const suggested =
+        totalAmount > 0 ? Math.round(Math.min(avail, totalAmount) * 100) / 100 : avail;
+      setGiftCardApplyAmount(suggested);
+      setGiftCardInput('');
+      setGiftCardLookupError(null);
+      showNotification(
+        `Applied Gift Card ${card.code} (₹${avail.toLocaleString('en-IN')} available)`
+      );
+    } catch (err: unknown) {
+      setAppliedGiftCard(null);
+      setGiftCardApplyAmount(0);
+      setGiftCardLookupError(
+        err instanceof Error ? err.message : 'Unable to look up gift card'
+      );
+    } finally {
+      setIsLookingUpGiftCard(false);
+    }
+  };
 
   // Apply Coupon against backend SalonCoupon governance rules
   const handleApplyCoupon = async (e: React.FormEvent<HTMLFormElement>) => {
@@ -1098,9 +1243,14 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
       return;
     }
 
-    if (!isOnlinePending && (paymentMethod === 'wallet' || (paymentMethod === 'split' && splitWalletAmount > 0))) {
+    if (
+      !isOnlinePending &&
+      netPayableAfterGiftCard > 0 &&
+      (paymentMethod === 'wallet' || (paymentMethod === 'split' && splitWalletAmount > 0))
+    ) {
       const availableWallet = Number(selectedClient?.walletBalance ?? 0);
-      const requestedWallet = paymentMethod === 'wallet' ? totalAmount : splitWalletAmount;
+      const requestedWallet =
+        paymentMethod === 'wallet' ? netPayableAfterGiftCard : splitWalletAmount;
       if (isWalkIn || !selectedClient) {
         showNotification('Select a saved client profile to pay from Wallet balance');
         return;
@@ -1115,9 +1265,9 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
 
     if (!isOnlinePending && paymentMethod === 'split') {
       const splitSum = Math.round((splitCashAmount + splitOnlineAmount + splitCardAmount + splitWalletAmount) * 100) / 100;
-      if (Math.abs(splitSum - totalAmount) > 1) {
+      if (Math.abs(splitSum - netPayableAfterGiftCard) > 1) {
         showNotification(
-          `Split tender total (₹${splitSum.toLocaleString('en-IN')}) must match bill total (₹${totalAmount.toLocaleString('en-IN')})`
+          `Split tender total (₹${splitSum.toLocaleString('en-IN')}) must match remaining balance (₹${netPayableAfterGiftCard.toLocaleString('en-IN')})`
         );
         return;
       }
@@ -1148,6 +1298,12 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
         cgstAmount,
         sgstAmount,
         totalAmount,
+        ...(appliedGiftCard && effectiveGiftCardAmount > 0
+          ? {
+              giftCardCode: appliedGiftCard.code,
+              giftCardAmount: effectiveGiftCardAmount,
+            }
+          : {}),
         paymentMethod: isOnlinePending ? 'online_link' : paymentMethod,
         splitDetails:
           !isOnlinePending && paymentMethod === 'split'
@@ -1190,6 +1346,10 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
         setCartItems([]);
         setAppliedCoupon(null);
         setAppliedCouponMeta(null);
+        setAppliedGiftCard(null);
+        setGiftCardInput('');
+        setGiftCardApplyAmount(0);
+        setGiftCardLookupError(null);
         setCustomDiscountValue(0);
         setClientGstin('');
         showNotification(
@@ -1304,11 +1464,11 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
     return generateUpiUri({
       pa: activeUpiVpa,
       pn: activeUpiPayeeName,
-      am: totalAmount > 0 ? totalAmount : undefined,
+      am: netPayableAfterGiftCard > 0 ? netPayableAfterGiftCard : undefined,
       tn: 'Salon Checkout',
       cu: 'INR',
     });
-  }, [activeUpiVpa, activeUpiPayeeName, totalAmount]);
+  }, [activeUpiVpa, activeUpiPayeeName, netPayableAfterGiftCard]);
 
   const handleOpenUpiQr = () => {
     setIsReceiptModalOpen(false);
@@ -1642,7 +1802,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
       {/* 2-Panel POS Layout: Left 62% Catalog, Right 38% Cart / Billing */}
       <div
         data-salon-fold-split="true"
-        className="grid grid-cols-1 lg:grid-cols-12 lg:grid-rows-[minmax(0,1fr)] gap-4 items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible overscroll-contain scrollbar-none"
+        className="grid grid-cols-1 lg:grid-cols-12 lg:grid-rows-[minmax(0,1fr)] gap-3 xl:gap-4 items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible overscroll-contain scrollbar-none"
       >
         {/* ── LEFT PANEL: CATALOG SELECTOR (7 Cols) ────────────────────────────────── */}
         <div className={`${mobilePosTab === 'catalog' ? 'flex flex-col' : 'hidden'} lg:flex lg:flex-col [@media(horizontal-viewport-segments:2)]:flex [@media(horizontal-viewport-segments:2)]:flex-col [@media(horizontal-viewport-segments:2)]:col-span-1 lg:h-full lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible lg:col-span-7 gap-3 @container min-w-0`}>
@@ -1763,6 +1923,34 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
             <div className="p-12 text-center text-xs text-slate-400">
               <span className="salon-active-shimmer">Loading salon catalog...</span>
             </div>
+          ) : paginatedCatalogItems.length === 0 ? (
+            <SalonEmptyState
+              icon={<ShoppingBag className="w-5 h-5" />}
+              title={
+                services.length === 0 && retailProducts.length === 0 && packages.length === 0
+                  ? 'No services or retail items in catalog yet'
+                  : 'No matching POS catalog items'
+              }
+              hint={
+                services.length === 0 && retailProducts.length === 0 && packages.length === 0
+                  ? 'Add services in Service Menu, retail products in Inventory, or passes in Loyalty & Packages to start billing clients'
+                  : 'Adjust your search query or switch between Services, Retail, and Packages to view catalog items'
+              }
+              secondaryLabel={
+                services.length > 0 || retailProducts.length > 0 || packages.length > 0
+                  ? 'Reset Catalog Filters'
+                  : undefined
+              }
+              onSecondaryAction={
+                services.length > 0 || retailProducts.length > 0 || packages.length > 0
+                  ? () => {
+                      setCatalogTab('all');
+                      setSearchQuery('');
+                      setCatalogPage(1);
+                    }
+                  : undefined
+              }
+            />
           ) : catalogViewMode === 'atlas' ? (
             <div ref={posCanvasRef} data-salon-scroll-canvas="true" className="salon-grid-shadow-canvas lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2 @container">
               <SalonSemanticAtlas
@@ -1905,7 +2093,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                           }}
                         />
                       </th>
-                      <th className="py-2.5 pl-2 pr-3 @[700px]:px-3.5 text-center align-middle whitespace-nowrap w-[116px]">Cart</th>
+                      <th className="py-2.5 pl-2 pr-3 @[700px]:px-3.5 text-center align-middle whitespace-nowrap w-[100px] @[700px]:w-[116px]">Cart</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-white/[0.06]">
@@ -2527,6 +2715,8 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
               {!isWalkIn ? (
                 <div className="space-y-1.5">
                   <SalonSelect
+                    searchable
+                    searchPlaceholder="Select registered client — type name or phone"
                     value={selectedClient?._id || ''}
                     onChange={e => {
                       const c = clients.find(item => item._id === e.target.value);
@@ -2536,7 +2726,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                     }}
                     className="w-full px-3 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-[#181920] border border-slate-200 dark:border-white/[0.09] text-slate-900 dark:text-white cursor-pointer focus:outline-none focus:ring-1 focus:ring-slate-400"
                   >
-                    <option value="">Select registered client...</option>
+                    <option value="">Select registered client</option>
                     {clients.map(c => (
                       <option key={c._id} value={c._id}>
                         {c.name} ({c.phone}) — {c.segment}
@@ -2608,9 +2798,9 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                 cartItems.map(item => (
                   <div
                     key={item.id}
-                    className="p-2.5 rounded-xl bg-slate-50/70 dark:bg-[#181920]/70 border border-slate-200/60 dark:border-white/[0.09] flex flex-wrap sm:flex-nowrap items-start justify-between gap-2"
+                    className="p-2.5 rounded-xl bg-slate-50/70 dark:bg-[#181920]/70 border border-slate-200/60 dark:border-white/[0.09] flex flex-wrap @[420px]:flex-nowrap items-start justify-between gap-2"
                   >
-                    <div className="min-w-0 flex-1 basis-[180px]">
+                    <div className="min-w-0 flex-1 basis-[160px]">
                       <div className="flex items-center gap-1.5">
                         {item.itemType === 'package' ? (
                           <Gift className="w-3 h-3 text-amber-600 shrink-0" />
@@ -2826,6 +3016,101 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                   ₹{totalAmount.toLocaleString('en-IN')}
                 </span>
               </div>
+
+              {effectiveGiftCardAmount > 0 && (
+                <>
+                  <div className="flex items-center justify-between text-xs font-semibold text-teal-700 dark:text-teal-300">
+                    <span>Gift Card ({appliedGiftCard?.code})</span>
+                    <span className="tabular-nums">−₹{effectiveGiftCardAmount.toLocaleString('en-IN')}</span>
+                  </div>
+                  <div className="flex items-center justify-between text-xs font-bold text-slate-900 dark:text-white">
+                    <span>Remaining Balance Due</span>
+                    <span className="tabular-nums">₹{netPayableAfterGiftCard.toLocaleString('en-IN')}</span>
+                  </div>
+                </>
+              )}
+            </div>
+
+            {/* Gift Card Code Lookup & Redemption Tender */}
+            <div className="space-y-1.5 pt-2 border-t border-slate-100 dark:border-white/[0.08]">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="font-semibold text-slate-500">Gift Card Tender (Optional)</span>
+                {appliedGiftCard && (
+                  <span className="font-semibold text-teal-700 dark:text-teal-300 tabular-nums">
+                    Bal: ₹{Math.round(appliedGiftCard.remainingBalance || 0).toLocaleString('en-IN')}
+                  </span>
+                )}
+              </div>
+              {appliedGiftCard ? (
+                <div className="p-2 rounded-xl bg-teal-50/75 dark:bg-teal-950/40 border border-teal-200/70 dark:border-teal-800/60 space-y-1.5 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono font-bold text-teal-900 dark:text-teal-200 truncate">
+                      {appliedGiftCard.code}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAppliedGiftCard(null);
+                        setGiftCardApplyAmount(0);
+                        setGiftCardLookupError(null);
+                      }}
+                      className="text-[11px] font-semibold text-rose-600 hover:underline cursor-pointer shrink-0"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-[11px] text-slate-600 dark:text-slate-300 shrink-0">
+                      Redeem Amount (₹)
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={Math.min(Number(appliedGiftCard.remainingBalance || 0), totalAmount)}
+                      step="0.01"
+                      value={effectiveGiftCardAmount || ''}
+                      onChange={(e) => {
+                        const raw = Math.max(0, Number(e.target.value) || 0);
+                        const cap = Math.min(Number(appliedGiftCard.remainingBalance || 0), totalAmount);
+                        setGiftCardApplyAmount(Math.min(cap, raw));
+                      }}
+                      className="w-24 min-h-[34px] sm:min-h-[28px] px-2 rounded-lg bg-white dark:bg-[#0e0f14] border border-teal-300/80 dark:border-teal-700/60 text-base sm:text-xs font-bold tabular-nums text-right text-slate-900 dark:text-white focus:outline-none"
+                    />
+                  </div>
+                </div>
+              ) : (
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    placeholder="Gift card code (SLN-GC-...)"
+                    value={giftCardInput}
+                    onChange={(e) => {
+                      setGiftCardInput(e.target.value.toUpperCase());
+                      if (giftCardLookupError) setGiftCardLookupError(null);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        void handleLookupGiftCard();
+                      }
+                    }}
+                    className="flex-1 min-w-0 px-3 py-2 sm:py-1.5 rounded-xl text-base sm:text-xs font-mono uppercase placeholder:normal-case placeholder:font-sans bg-slate-50 dark:bg-[#181920] border border-slate-200 dark:border-white/[0.09] focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    disabled={isLookingUpGiftCard || !giftCardInput.trim()}
+                    onClick={() => void handleLookupGiftCard()}
+                    className="tahoe-touch-target shrink-0 px-3 py-2 sm:py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-[#22242c] dark:hover:bg-white/[0.12] text-xs font-semibold text-slate-700 dark:text-slate-200 transition disabled:opacity-45 cursor-pointer"
+                  >
+                    {isLookingUpGiftCard ? 'Checking' : 'Lookup'}
+                  </button>
+                </div>
+              )}
+              {giftCardLookupError && (
+                <p className="text-[11px] font-medium text-amber-800 dark:text-amber-300">
+                  {giftCardLookupError}
+                </p>
+              )}
             </div>
 
             {/* Payment Method Selector */}
@@ -2895,13 +3180,13 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                     <input
                       type="number"
                       min={0}
-                      max={totalAmount}
+                      max={netPayableAfterGiftCard}
                       value={splitCashAmount}
                       onChange={e => {
-                        const val = Math.min(totalAmount, Math.max(0, Number(e.target.value) || 0));
+                        const val = Math.min(netPayableAfterGiftCard, Math.max(0, Number(e.target.value) || 0));
                         setSplitCashAmount(val);
                         setSplitOnlineAmount(
-                          Math.max(0, Math.round((totalAmount - val - splitCardAmount - splitWalletAmount) * 100) / 100)
+                          Math.max(0, Math.round((netPayableAfterGiftCard - val - splitCardAmount - splitWalletAmount) * 100) / 100)
                         );
                       }}
                       className="w-full min-w-0 h-9 sm:h-8 px-2.5 rounded-lg bg-white dark:bg-[#0e0f14] border border-slate-200 dark:border-white/[0.12] text-base sm:text-xs tabular-nums focus:outline-none"
@@ -2914,13 +3199,13 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                     <input
                       type="number"
                       min={0}
-                      max={totalAmount}
+                      max={netPayableAfterGiftCard}
                       value={splitOnlineAmount}
                       onChange={e => {
-                        const val = Math.min(totalAmount, Math.max(0, Number(e.target.value) || 0));
+                        const val = Math.min(netPayableAfterGiftCard, Math.max(0, Number(e.target.value) || 0));
                         setSplitOnlineAmount(val);
                         setSplitCashAmount(
-                          Math.max(0, Math.round((totalAmount - val - splitCardAmount - splitWalletAmount) * 100) / 100)
+                          Math.max(0, Math.round((netPayableAfterGiftCard - val - splitCardAmount - splitWalletAmount) * 100) / 100)
                         );
                       }}
                       className="w-full min-w-0 h-9 sm:h-8 px-2.5 rounded-lg bg-white dark:bg-[#0e0f14] border border-slate-200 dark:border-white/[0.12] text-base sm:text-xs tabular-nums focus:outline-none"
@@ -2933,13 +3218,13 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                     <input
                       type="number"
                       min={0}
-                      max={totalAmount}
+                      max={netPayableAfterGiftCard}
                       value={splitCardAmount}
                       onChange={e => {
-                        const val = Math.min(totalAmount, Math.max(0, Number(e.target.value) || 0));
+                        const val = Math.min(netPayableAfterGiftCard, Math.max(0, Number(e.target.value) || 0));
                         setSplitCardAmount(val);
                         setSplitOnlineAmount(
-                          Math.max(0, Math.round((totalAmount - splitCashAmount - val - splitWalletAmount) * 100) / 100)
+                          Math.max(0, Math.round((netPayableAfterGiftCard - splitCashAmount - val - splitWalletAmount) * 100) / 100)
                         );
                       }}
                       className="w-full min-w-0 h-9 sm:h-8 px-2.5 rounded-lg bg-white dark:bg-[#0e0f14] border border-slate-200 dark:border-white/[0.12] text-base sm:text-xs tabular-nums focus:outline-none"
@@ -2952,18 +3237,18 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                     <input
                       type="number"
                       min={0}
-                      max={!isWalkIn && selectedClient ? Math.min(totalAmount, Number(selectedClient.walletBalance ?? 0)) : totalAmount}
+                      max={!isWalkIn && selectedClient ? Math.min(netPayableAfterGiftCard, Number(selectedClient.walletBalance ?? 0)) : netPayableAfterGiftCard}
                       value={splitWalletAmount}
                       onChange={e => {
                         const raw = Math.max(0, Number(e.target.value) || 0);
-                        const avail = !isWalkIn && selectedClient ? Number(selectedClient.walletBalance ?? 0) : totalAmount;
-                        const val = Math.min(totalAmount, avail, raw);
+                        const avail = !isWalkIn && selectedClient ? Number(selectedClient.walletBalance ?? 0) : netPayableAfterGiftCard;
+                        const val = Math.min(netPayableAfterGiftCard, avail, raw);
                         if (!isWalkIn && selectedClient && raw > avail) {
                           showNotification(`Wallet balance is ₹${avail.toLocaleString('en-IN')}`);
                         }
                         setSplitWalletAmount(val);
                         setSplitOnlineAmount(
-                          Math.max(0, Math.round((totalAmount - splitCashAmount - splitCardAmount - val) * 100) / 100)
+                          Math.max(0, Math.round((netPayableAfterGiftCard - splitCashAmount - splitCardAmount - val) * 100) / 100)
                         );
                       }}
                       className="w-full min-w-0 h-9 sm:h-8 px-2.5 rounded-lg bg-white dark:bg-[#0e0f14] border border-slate-200 dark:border-white/[0.12] text-base sm:text-xs tabular-nums focus:outline-none"
@@ -2985,7 +3270,11 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                 <span>
                   {isCheckingOut
                     ? 'Processing Checkout'
-                    : `Complete Checkout • ₹${totalAmount.toLocaleString('en-IN')}`}
+                    : effectiveGiftCardAmount > 0 && netPayableAfterGiftCard === 0
+                    ? `Complete Checkout • Net Payable ₹0 (Gift Card)`
+                    : effectiveGiftCardAmount > 0
+                    ? `Complete Checkout • Net Payable ₹${netPayableAfterGiftCard.toLocaleString('en-IN')}`
+                    : `Complete Checkout • ₹${netPayableAfterGiftCard.toLocaleString('en-IN')}`}
                 </span>
               </button>
 
@@ -3027,7 +3316,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
               </div>
             </div>
             <div className="flex items-center gap-2 tabular-nums shrink-0">
-              <span className="text-sm font-black">₹{totalAmount.toLocaleString('en-IN')}</span>
+              <span className="text-sm font-black">₹{netPayableAfterGiftCard.toLocaleString('en-IN')}</span>
               <ArrowRight className="w-4 h-4" />
             </div>
           </button>
@@ -3052,7 +3341,13 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
           clientPhone: completedInvoice.clientPhone,
           fallbackTier: completedInvoice.membershipTier,
         });
-        const gstTotal = (completedInvoice.cgstAmount || 0) + (completedInvoice.sgstAmount || 0);
+        const receiptCgst = Number(completedInvoice.cgstAmount || 0);
+        const receiptSgst = Number(completedInvoice.sgstAmount || 0);
+        const receiptIgst = Number(completedInvoice.igstAmount || 0);
+        const gstTotal = receiptCgst + receiptSgst + receiptIgst;
+        const isIgstReceipt = receiptIgst > 0 && receiptCgst === 0 && receiptSgst === 0;
+        const receiptGiftCardAmount = Math.max(0, Number(completedInvoice.giftCardAmount || 0));
+        const receiptNetPayable = Math.max(0, Number(completedInvoice.totalAmount || 0) - receiptGiftCardAmount);
         const receiptPageSlice = paginateSalonItems(
           completedInvoice.lineItems || [],
           receiptItemsPage,
@@ -3219,16 +3514,38 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                     tabular
                   />
                   <SalonInspectorKvRow
-                    label={`GST (${completedInvoice.taxPercentage ?? (gstTotal > 0 ? 18 : 0)}%)`}
+                    label={`${isIgstReceipt ? 'IGST' : 'GST'} (${completedInvoice.taxPercentage ?? (gstTotal > 0 ? 18 : 0)}%)`}
                     value={gstTotal > 0 ? `₹${gstTotal.toFixed(2)}` : 'Exempt'}
                     tabular
                   />
+                  {receiptIgst > 0 && !isIgstReceipt && (
+                    <SalonInspectorKvRow
+                      label="IGST"
+                      value={`₹${receiptIgst.toFixed(2)}`}
+                      tabular
+                    />
+                  )}
                   <SalonInspectorKvRow
                     label="Grand Total"
                     value={`₹${Math.round(completedInvoice.totalAmount || 0).toLocaleString('en-IN')}`}
                     emphasis
                     tabular
                   />
+                  {receiptGiftCardAmount > 0 && (
+                    <>
+                      <SalonInspectorKvRow
+                        label="Gift Card"
+                        value={`-₹${Math.round(receiptGiftCardAmount).toLocaleString('en-IN')}`}
+                        tabular
+                      />
+                      <SalonInspectorKvRow
+                        label={completedInvoice.status === 'pending' ? 'Net Payable' : 'Net Paid'}
+                        value={`₹${Math.round(receiptNetPayable).toLocaleString('en-IN')}`}
+                        emphasis
+                        tabular
+                      />
+                    </>
+                  )}
                   <SalonInspectorKvRow
                     label="WhatsApp Receipt"
                     value={completedInvoice.whatsappReceiptSent ? 'Sent' : 'Not sent'}
@@ -3431,7 +3748,9 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                     ariaLabel={`UPI Payment QR for ${activeUpiVpa}`}
                   />
                   <span className="text-xs tabular-nums font-bold text-teal-700 mt-2">
-                    {totalAmount > 0 ? `Amount: ₹${totalAmount.toLocaleString('en-IN')}` : 'Open Amount (enter in UPI app)'}
+                    {netPayableAfterGiftCard > 0
+                      ? `Amount: ₹${netPayableAfterGiftCard.toLocaleString('en-IN')}`
+                      : 'Open Amount (enter in UPI app)'}
                   </span>
                   <span className="text-[11.5px] text-slate-500 mt-0.5 truncate max-w-[210px]">
                     {activeUpiVpa}

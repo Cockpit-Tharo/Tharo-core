@@ -566,6 +566,9 @@ export const salonScheduleWaitlistTools: BrokerToolDefinition[] = [
       };
     },
     execute: async (args, ctx) => {
+      if (!args.appointmentId || !/^[0-9a-fA-F]{24}$/.test(String(args.appointmentId))) {
+        return { success: false, summary: 'Appointment ID missing or invalid.' };
+      }
       const existing = await SalonAppointment.findOne(
         await buildSalonFilter(ctx.tenantId, { extra: { _id: args.appointmentId } })
       );

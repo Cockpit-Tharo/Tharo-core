@@ -143,12 +143,28 @@ router.post('/google-sheets/test', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), a
     }
     if (gs.webhookUrl) {
       await assertSafeWebhookDns(gs.webhookUrl);
-      await safeAxiosRequest(gs.webhookUrl, {
-        method: 'POST',
-        data: { action: 'ping', sheetName: gs.sheetName || 'Leads', tenantId: tenant._id.toString() },
-        timeout: 6000,
-        allowHttp: process.env.NODE_ENV !== 'production',
-      }).catch(() => {});
+      try {
+        const pingRes = await safeAxiosRequest(gs.webhookUrl, {
+          method: 'POST',
+          data: { action: 'ping', sheetName: gs.sheetName || 'Leads', tenantId: tenant._id.toString() },
+          timeout: 6000,
+          allowHttp: process.env.NODE_ENV !== 'production',
+        });
+        const statusNum = Number((pingRes as any)?.status || 200);
+        if (statusNum < 200 || statusNum >= 300) {
+          return res.status(502).json({
+            ok: false,
+            success: false,
+            error: `Google Sheets webhook returned HTTP ${statusNum}.`,
+          });
+        }
+      } catch (pingErr: any) {
+        return res.status(502).json({
+          ok: false,
+          success: false,
+          error: pingErr?.message || 'Google Sheets webhook connectivity check failed.',
+        });
+      }
     }
     return res.status(200).json({
       ok: true,

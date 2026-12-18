@@ -13,6 +13,7 @@ import {
   resumeCampaign,
   getCampaignAudit,
   resolveAudience,
+  countOptedOutForSegment,
   previewCsvAudience,
   normalizeCampaignVertical,
   getCampaignRetargetSegments,
@@ -257,14 +258,24 @@ router.post('/preview-audience', async (req: Request, res: Response) => {
       audienceSize = csvPreview.recipients.length;
       optOutExcluded = csvPreview.optOutCount;
     } else {
-      const audience = await resolveAudience(
-        parse.data.tenantId,
-        effectiveSegmentFilters,
-        parse.data.broadcastGroupId,
-        parse.data.domainContext,
-        callerScope
-      );
+      const [audience, optedOutCount] = await Promise.all([
+        resolveAudience(
+          parse.data.tenantId,
+          effectiveSegmentFilters,
+          parse.data.broadcastGroupId,
+          parse.data.domainContext,
+          callerScope
+        ),
+        countOptedOutForSegment(
+          parse.data.tenantId,
+          effectiveSegmentFilters,
+          parse.data.broadcastGroupId,
+          parse.data.domainContext,
+          callerScope
+        ),
+      ]);
       audienceSize = audience.length;
+      optOutExcluded = optedOutCount;
     }
 
     const costEstimate = await estimateCampaignCost(parse.data.tenantId, audienceSize, {
@@ -276,6 +287,7 @@ router.post('/preview-audience', async (req: Request, res: Response) => {
     return res.status(200).json({
       audienceSize,
       optOutExcluded,
+      optedOutCount: optOutExcluded,
       templateCategory: costEstimate.templateCategory,
       unitRateINR: costEstimate.unitRateINR,
       estimatedCostINR: costEstimate.estimatedCostINR,

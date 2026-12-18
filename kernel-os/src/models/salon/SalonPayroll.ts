@@ -56,6 +56,7 @@ export interface ISalonPayroll extends Document {
   productCommissionRate: number;
   productCommissionEarned: number;
   attributedItems: ISalonPayrollAttributedItem[];
+  attributedItemsTotalCount?: number;
   professionalTax: number;
   epfEmployee: number;
   epfEmployer: number;
@@ -138,6 +139,7 @@ const SalonPayrollSchema = new Schema<ISalonPayroll>(
     productCommissionRate: { type: Number, default: 0 },
     productCommissionEarned: { type: Number, default: 0 },
     attributedItems: { type: [SalonPayrollAttributedItemSchema], default: [] },
+    attributedItemsTotalCount: { type: Number },
     professionalTax: { type: Number, default: 0 },
     epfEmployee: { type: Number, default: 0 },
     epfEmployer: { type: Number, default: 0 },

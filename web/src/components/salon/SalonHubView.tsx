@@ -1896,6 +1896,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
               showKpiWidgets={showKpiWidgets}
               onNavigateToSchedule={() => onSubTabChange?.('schedule')}
               onNavigateToChats={onNavigateToChats}
+              onNavigateToInventory={() => onSubTabChange?.('inventory')}
             />
           )}
 
@@ -1928,6 +1929,12 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
               prefillClient={schedulePrefillClient}
               onConsumePrefillClient={() => setSchedulePrefillClient(null)}
               onNavigateToChats={onNavigateToChats}
+              onOpenAppointmentInPOS={(appt) => {
+                try {
+                  sessionStorage.setItem('tharo_salon_pos_prefill_appointment', JSON.stringify(appt));
+                } catch {}
+                onSubTabChange?.('pos');
+              }}
             />
           )}
 

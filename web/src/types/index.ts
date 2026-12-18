@@ -5,6 +5,7 @@ export interface Channel {
   wabaId?: string;
   phoneNumberId?: string;
   label: string;
+  branchId?: string;
   displayPhoneNumber: string;
   qualityRating?: 'GREEN' | 'YELLOW' | 'RED';
   messagingLimitTier?: string;

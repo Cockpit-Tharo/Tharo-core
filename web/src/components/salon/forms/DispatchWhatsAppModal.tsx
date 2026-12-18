@@ -271,6 +271,8 @@ export const DispatchWhatsAppModal: React.FC<DispatchWhatsAppModalProps> = ({
                   </label>
                   <SalonSelect
                     required
+                    searchable
+                    searchPlaceholder="Consultation Template — type name"
                     aria-label="Consultation Template"
                     value={activeTemplate?._id || ''}
                     onChange={(e) => {
@@ -344,6 +346,8 @@ export const DispatchWhatsAppModal: React.FC<DispatchWhatsAppModalProps> = ({
                     Attending Stylist / Station
                   </label>
                   <SalonSelect
+                    searchable
+                    searchPlaceholder="Floor Stylist — type name"
                     aria-label="Attending Stylist / Station"
                     value={stylistName}
                     onChange={(e) => setStylistName(e.target.value)}

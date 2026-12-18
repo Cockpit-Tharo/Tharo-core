@@ -1,5 +1,6 @@
 import mongoose, { Schema, Document } from 'mongoose';
 import { invalidateAuthStatusCache, clearTenantAuthStatusCache } from '../auth/authStatusCache';
+import type { ISalonPolicy } from '../salon/salonPolicy';
 
 export type WhatsAppConnectionMode = 'cloud_api' | 'coex' | 'cloud_api_only' | 'coexistence';
 export type TenantVertical =
@@ -55,6 +56,7 @@ export function mapBillingStatusToSubscriptionStatus(billStatus?: string | null)
 export interface IWhatsAppChannel {
   channelId: string;          // e.g., 'andheri_branch' | 'sales_desk'
   label: string;              // 'Andheri Clinic' | 'Primary Sales Line'
+  branchId?: string;          // Optional physical branch ID (e.g., 'main', 'branch_hansnagar')
   wabaId: string;             // Meta WhatsApp Business Account ID
   phoneNumberId: string;      // Specific Meta Phone Number ID (Indexed for Webhook routing)
   displayPhoneNumber: string; // E.164 formatted string (+919004402797)
@@ -214,6 +216,7 @@ export interface ITenant extends Document {
     twoFactorEnabled?: boolean;
     supportAccessAllowed?: boolean;
     campaignRequireApproval?: boolean;
+    salonPolicy?: Partial<ISalonPolicy>;
     businessHours: {
       start: string; // "09:00"
       end: string;   // "20:00"
@@ -288,6 +291,19 @@ export interface ITenant extends Document {
       keySecret?: string;
       webhookSecret?: string;
     };
+    phonepe?: {
+      enabled: boolean;
+      environment?: 'sandbox' | 'production';
+      merchantId?: string;
+      saltKey?: string;
+      saltIndex?: string;
+    };
+    payu?: {
+      enabled: boolean;
+      environment?: 'sandbox' | 'production';
+      merchantKey?: string;
+      merchantSalt?: string;
+    };
     stripe?: {
       enabled: boolean;
       publishableKey?: string;
@@ -298,6 +314,24 @@ export interface ITenant extends Document {
       enabled: boolean;
       vpa?: string;
       payeeName?: string;
+    };
+    bankDetails?: {
+      enabled: boolean;
+      accountHolderName?: string;
+      bankName?: string;
+      accountNumberEnc?: string;
+      accountNumberLast4?: string;
+      ifscCode?: string;
+      accountType?: 'current' | 'savings';
+      branchName?: string;
+      settlementNote?: string;
+    };
+    vaultLock?: {
+      locked: boolean;
+      lockedAt?: Date;
+      lockedByEmail?: string;
+      unlockedUntil?: Date | null;
+      lastUnlockedByEmail?: string;
     };
   };
 
@@ -481,6 +515,7 @@ export interface ITenant extends Document {
 const WhatsAppChannelSchema = new Schema<IWhatsAppChannel>({
   channelId: { type: String, required: true },
   label: { type: String, required: true },
+  branchId: { type: String, trim: true },
   wabaId: { type: String, required: true },
   phoneNumberId: { type: String, required: true, index: true },
   displayPhoneNumber: { type: String, required: true },
@@ -641,9 +676,10 @@ const TenantSchema = new Schema<ITenant>({
     ],
     defaultSlotDurationMinutes: { type: Number, default: 30 },
     defaultCapacityCount: { type: Number, default: 3 },
-    twoFactorEnabled: { type: Boolean, default: true },
+    twoFactorEnabled: { type: Boolean, default: false },
     supportAccessAllowed: { type: Boolean, default: false },
     campaignRequireApproval: { type: Boolean, default: false },
+    salonPolicy: { type: Schema.Types.Mixed, default: {} },
     businessHours: {
       start: { type: String, default: '09:00' },
       end: { type: String, default: '20:00' },
@@ -724,6 +760,19 @@ const TenantSchema = new Schema<ITenant>({
       keySecret: { type: String, trim: true },
       webhookSecret: { type: String, trim: true }
     },
+    phonepe: {
+      enabled: { type: Boolean, default: false },
+      environment: { type: String, enum: ['sandbox', 'production'], default: 'sandbox' },
+      merchantId: { type: String, trim: true },
+      saltKey: { type: String, trim: true },
+      saltIndex: { type: String, trim: true, default: '1' }
+    },
+    payu: {
+      enabled: { type: Boolean, default: false },
+      environment: { type: String, enum: ['sandbox', 'production'], default: 'sandbox' },
+      merchantKey: { type: String, trim: true },
+      merchantSalt: { type: String, trim: true }
+    },
     stripe: {
       enabled: { type: Boolean, default: false },
       publishableKey: { type: String, trim: true },
@@ -734,6 +783,24 @@ const TenantSchema = new Schema<ITenant>({
       enabled: { type: Boolean, default: true },
       vpa: { type: String, trim: true },
       payeeName: { type: String, trim: true }
+    },
+    bankDetails: {
+      enabled: { type: Boolean, default: false },
+      accountHolderName: { type: String, trim: true },
+      bankName: { type: String, trim: true },
+      accountNumberEnc: { type: String, trim: true },
+      accountNumberLast4: { type: String, trim: true },
+      ifscCode: { type: String, trim: true, uppercase: true },
+      accountType: { type: String, enum: ['current', 'savings'], default: 'current' },
+      branchName: { type: String, trim: true },
+      settlementNote: { type: String, trim: true }
+    },
+    vaultLock: {
+      locked: { type: Boolean, default: false },
+      lockedAt: { type: Date },
+      lockedByEmail: { type: String, trim: true, lowercase: true },
+      unlockedUntil: { type: Date, default: null },
+      lastUnlockedByEmail: { type: String, trim: true, lowercase: true }
     }
   },
   ecosystemConnectors: {
@@ -1033,9 +1100,18 @@ export function sanitizeTenantForCache(rawTenant: any): any {
       clone.paymentGateways.razorpay.keySecret = '';
       clone.paymentGateways.razorpay.webhookSecret = '';
     }
+    if (clone.paymentGateways.phonepe) {
+      clone.paymentGateways.phonepe.saltKey = '';
+    }
+    if (clone.paymentGateways.payu) {
+      clone.paymentGateways.payu.merchantSalt = '';
+    }
     if (clone.paymentGateways.stripe) {
       clone.paymentGateways.stripe.secretKey = '';
       clone.paymentGateways.stripe.webhookSecret = '';
+    }
+    if (clone.paymentGateways.bankDetails) {
+      clone.paymentGateways.bankDetails.accountNumberEnc = '';
     }
   }
 

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import {
   User,
   Wallet,
@@ -22,10 +23,14 @@ import {
   Key,
   Globe,
   Layers,
-  X
+  X,
+  Percent,
+  Package,
+  Headphones,
+  LogOut
 } from 'lucide-react';
 import { useBranch, PresenceStatus } from '@/context/BranchContext';
-import { apiClient } from '@/lib/api';
+import { apiClient, logoutAndRedirect } from '@/lib/api';
 import {
   SETTINGS_GROUPS,
   SettingsSectionId,
@@ -57,6 +62,7 @@ export const MobileProfileView: React.FC<MobileProfileViewProps> = ({
   onSelectVertical,
   canViewAuditLogs = false
 }) => {
+  const router = useRouter();
   const {
     selectedPersona,
     authUserProfile,
@@ -170,6 +176,10 @@ export const MobileProfileView: React.FC<MobileProfileViewProps> = ({
       icon: <Clock className="w-4 h-4 text-amber-600 dark:text-amber-400" />,
       bg: 'bg-amber-50 dark:bg-amber-950/50 border-amber-200/80 dark:border-amber-800/60'
     },
+    payroll_commissions: {
+      icon: <Percent className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />,
+      bg: 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200/80 dark:border-emerald-800/60'
+    },
     ai_receptionist: {
       icon: <Sparkles className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
       bg: 'bg-teal-50 dark:bg-teal-950/50 border-teal-200/80 dark:border-teal-800/60'
@@ -186,6 +196,10 @@ export const MobileProfileView: React.FC<MobileProfileViewProps> = ({
       icon: <CreditCard className="w-4 h-4 text-sky-600 dark:text-sky-400" />,
       bg: 'bg-sky-50 dark:bg-sky-950/50 border-sky-200/80 dark:border-sky-800/60'
     },
+    loyalty_inventory: {
+      icon: <Package className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
+      bg: 'bg-teal-50 dark:bg-teal-950/50 border-teal-200/80 dark:border-teal-800/60'
+    },
     billing: {
       icon: <Wallet className="w-4 h-4 text-amber-600 dark:text-amber-400" />,
       bg: 'bg-amber-50 dark:bg-amber-950/50 border-amber-200/80 dark:border-amber-800/60'
@@ -193,6 +207,10 @@ export const MobileProfileView: React.FC<MobileProfileViewProps> = ({
     security: {
       icon: <Lock className="w-4 h-4 text-rose-600 dark:text-rose-400" />,
       bg: 'bg-rose-50 dark:bg-rose-950/50 border-rose-200/80 dark:border-rose-800/60'
+    },
+    help_support: {
+      icon: <Headphones className="w-4 h-4 text-[#0f766e] dark:text-teal-400" />,
+      bg: 'bg-teal-50 dark:bg-teal-950/50 border-teal-200/80 dark:border-teal-800/60'
     }
   };
 
@@ -557,6 +575,38 @@ export const MobileProfileView: React.FC<MobileProfileViewProps> = ({
               </span>
               <ChevronRight className="w-4 h-4 text-slate-400" />
             </button>
+          )}
+
+          {activeVertical === 'salon' && (
+            <>
+              <button
+                type="button"
+                onClick={() => router.push('/login?switch=1')}
+                data-testid="mobile-switch-account-btn"
+                className="w-full min-h-[48px] px-3.5 rounded-2xl border border-slate-200/80 dark:border-white/[0.09] bg-white/95 dark:bg-[#14161c]/95 flex items-center justify-between gap-3 hover:bg-slate-50 dark:hover:bg-white/[0.04] cursor-pointer"
+              >
+                <span className="flex items-center gap-3 text-[13px] font-semibold text-slate-900 dark:text-white">
+                  <Key className="w-4 h-4 text-[#008069] dark:text-emerald-400 shrink-0" />
+                  <span>{authUserProfile?.email ? 'Switch Account / Login' : 'Sign In / Create Account'}</span>
+                </span>
+                <ChevronRight className="w-4 h-4 text-slate-400" />
+              </button>
+
+              {authUserProfile?.email && (
+                <button
+                  type="button"
+                  onClick={() => void logoutAndRedirect()}
+                  data-testid="mobile-sign-out-btn"
+                  className="w-full min-h-[48px] px-3.5 rounded-2xl border border-rose-200/80 dark:border-rose-900/50 bg-rose-50/70 dark:bg-rose-950/30 flex items-center justify-between gap-3 hover:bg-rose-100/70 dark:hover:bg-rose-950/50 cursor-pointer"
+                >
+                  <span className="flex items-center gap-3 text-[13px] font-semibold text-rose-700 dark:text-rose-300">
+                    <LogOut className="w-4 h-4 shrink-0" />
+                    <span>Sign Out (Empty Mode)</span>
+                  </span>
+                  <ChevronRight className="w-4 h-4 text-rose-400" />
+                </button>
+              )}
+            </>
           )}
         </section>
       </div>

@@ -238,11 +238,11 @@ export async function streamMediaToR2(
     const fileBuffer = chunks.length > 0 ? Buffer.concat(chunks) : Buffer.alloc(0);
     const fs = await import('node:fs/promises');
     const safeFileName = `${path.basename(String(mediaId)).replace(/[^a-zA-Z0-9._-]/g, '_')}.${ext}`;
-    const uploadsDir = path.join(process.cwd(), 'uploads', 'dental-media');
+    const uploadsDir = path.join(process.cwd(), 'uploads', 'whatsapp-media');
     await fs.mkdir(uploadsDir, { recursive: true });
     await fs.writeFile(path.join(uploadsDir, safeFileName), fileBuffer);
     console.warn('[Cloudflare R2] Credentials missing. Stored media locally at', safeFileName);
-    return { publicUrl: `/api/dental/media/files/${safeFileName}`, r2Key, fileBuffer };
+    return { publicUrl: `/api/media/local-files/${safeFileName}`, r2Key, fileBuffer };
   } catch (err: any) {
     console.error(`[Cloudflare R2 Error] Failed to stream media ${mediaId} to R2:`, err.message);
     return { publicUrl: '', fileBuffer: Buffer.alloc(0) };

@@ -1,8 +1,10 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
-import { Tenant, Customer, AvailableSlot } from '@/types';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { Tenant, Customer } from '@/types';
 import { apiClient } from '@/lib/api';
+import { useBranch } from '@/context/BranchContext';
+import { SalonDatePicker } from '@/components/salon/shared/SalonDatePicker';
 import {
   Calendar as CalendarIcon,
   Clock,
@@ -29,6 +31,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   activeCustomer,
   onRefreshWallet,
 }) => {
+  const { staff, currentBranch, selectedBranchId, activeVertical, terminology } = useBranch();
   const [selectedDate, setSelectedDate] = useState<string>(() => {
     const today = new Date();
     const y = today.getFullYear();
@@ -38,32 +41,61 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   });
   const [selectedResource, setSelectedResource] = useState<string>('staff_primary');
   const [slotDuration, setSlotDuration] = useState<number>(30);
-  const [slots, setSlots] = useState<any[]>([]);
+  const [slots, setSlots] = useState<Array<{ isAvailable?: boolean; formattedTime?: string; startTime?: string }>>([]);
   const [isLoading, setIsLoading] = useState(false);
 
   // Booking Modal State
-  const [bookingSlot, setBookingSlot] = useState<any | null>(null);
+  const [bookingSlot, setBookingSlot] = useState<{ isAvailable?: boolean; formattedTime?: string; startTime?: string } | null>(null);
   const [custName, setCustName] = useState(activeCustomer?.name || '');
   const [custPhone, setCustPhone] = useState(activeCustomer?.phone || '');
-  const [serviceName, setServiceName] = useState('Consultation & Examination');
+  const [serviceName, setServiceName] = useState(() =>
+    activeVertical === 'salon' ? 'Haircut & Consultation' : 'Consultation & Session'
+  );
   const [notes, setNotes] = useState('Booked via Tharo WhatsApp CRM');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [bookingSuccess, setBookingSuccess] = useState<string | null>(null);
   const [bookingError, setBookingError] = useState<string | null>(null);
 
-  const resources = [
-    { id: 'staff_primary', name: 'Dr. Arjun Sharma (Lead Clinician)' },
-    { id: 'staff_hygiene', name: 'Dr. Priya Mehta (Senior Specialist)' },
-    { id: 'operatory_1', name: 'Clinical Suite 1' },
-    { id: 'operatory_2', name: 'Clinical Suite 2' },
-  ];
+  const resources = useMemo(() => {
+    const branchStaff = staff
+      .filter(
+        (member) =>
+          member.accountStatus !== 'Suspended' &&
+          member.accountStatus !== 'Deactivated' &&
+          (selectedBranchId === 'all' ||
+            !member.branchId ||
+            member.branchId === 'all' ||
+            member.branchId === selectedBranchId)
+      )
+      .slice(0, 4)
+      .map((member) => ({
+        id: member.id || member.staffId,
+        name: member.roleName ? `${member.name} (${member.roleName})` : member.name,
+      }));
+    const stationCount = Math.min(2, Math.max(1, Number(currentBranch?.unitsCount || 2)));
+    const stationResources = Array.from({ length: stationCount }, (_, idx) => ({
+      id: `unit_${idx + 1}`,
+      name: `${terminology.unitLabel} ${idx + 1}`,
+    }));
+    if (branchStaff.length > 0) {
+      return [...branchStaff, ...stationResources];
+    }
+    return [
+      { id: 'staff_primary', name: `Lead ${terminology.staffLabel}` },
+      ...stationResources,
+    ];
+  }, [staff, selectedBranchId, currentBranch?.unitsCount, terminology.unitLabel, terminology.staffLabel]);
 
-  const fetchSlots = async () => {
+  const effectiveResource = resources.some((r) => r.id === selectedResource)
+    ? selectedResource
+    : resources[0]?.id || 'staff_primary';
+
+  const fetchSlots = useCallback(async () => {
     if (!tenant) return;
     setIsLoading(true);
     try {
       const res = await apiClient(
-        `/api/tenants/${tenant.slug}/slots?resourceId=${selectedResource}&date=${selectedDate}&slotDurationMinutes=${slotDuration}`
+        `/api/tenants/${tenant.slug}/slots?resourceId=${encodeURIComponent(effectiveResource)}&date=${encodeURIComponent(selectedDate)}&slotDurationMinutes=${slotDuration}`
       );
       setSlots(res.slots || []);
     } catch (err) {
@@ -71,11 +103,11 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [tenant, effectiveResource, selectedDate, slotDuration]);
 
   useEffect(() => {
-    fetchSlots();
-  }, [tenant, selectedDate, selectedResource, slotDuration]);
+    void fetchSlots();
+  }, [fetchSlots]);
 
   // Adjust date
   const handleShiftDate = (days: number) => {
@@ -102,15 +134,15 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     setBookingSuccess(null);
 
     try {
-      const currentResourceObj = resources.find((r) => r.id === selectedResource);
-      const res = await apiClient(`/api/tenants/${tenant.slug}/slots/reserve`, {
+      const currentResourceObj = resources.find((r) => r.id === effectiveResource);
+      await apiClient(`/api/tenants/${tenant.slug}/slots/reserve`, {
         method: 'POST',
         body: JSON.stringify({
           customerId: activeCustomer?._id,
           customerName: custName.trim(),
           customerPhone: custPhone.trim(),
-          resourceId: selectedResource,
-          resourceName: currentResourceObj?.name || 'Specialist',
+          resourceId: effectiveResource,
+          resourceName: currentResourceObj?.name || terminology.staffLabel,
           serviceName: serviceName.trim(),
           startTime: bookingSlot.startTime,
           durationMinutes: slotDuration,
@@ -124,8 +156,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         setBookingSlot(null);
         await fetchSlots();
       }, 1500);
-    } catch (err: any) {
-      setBookingError(err.message || 'Failed to book appointment slot.');
+    } catch (err: unknown) {
+      setBookingError(err instanceof Error ? err.message : 'Failed to book appointment slot.');
     } finally {
       setIsSubmitting(false);
     }
@@ -136,14 +168,14 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
       {/* ── 1. SUB-HEADER: MONOCHROME PILL & SEGMENTED HIERARCHY ── */}
       <div className="px-5 md:px-8 py-3.5 border-b border-slate-200/60 dark:border-slate-800/80 bg-white/70 dark:bg-[#0b141a]/70 backdrop-blur-md flex flex-col sm:flex-row sm:items-center justify-between gap-3 sticky top-0 z-20">
         {/* Clinician / Resource Selector Pill */}
-        <div className="flex items-center gap-1 p-1.5 rounded-[22px] bg-slate-100/80 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 w-full sm:w-fit max-w-full overflow-x-auto scrollbar-none">
+        <div className="flex items-center gap-1 p-1.5 rounded-2xl bg-slate-100/80 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 w-full sm:w-fit max-w-full overflow-x-auto scrollbar-none">
           {resources.map((res) => {
-            const isActive = selectedResource === res.id;
+            const isActive = effectiveResource === res.id;
             return (
               <button
                 key={res.id}
                 onClick={() => setSelectedResource(res.id)}
-                className={`px-4 py-2 text-xs sm:text-[13px] font-semibold rounded-[16px] transition-all duration-200 cursor-pointer whitespace-nowrap ${
+                className={`px-4 py-2 text-xs sm:text-[13px] font-semibold rounded-xl transition-all duration-200 cursor-pointer whitespace-nowrap ${
                   isActive
                     ? 'bg-[#111b21] dark:bg-white text-white dark:text-[#111b21] shadow-xs font-bold scale-[1.01]'
                     : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-white/80 dark:hover:bg-slate-700/60'
@@ -157,46 +189,50 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 
         {/* Date Controls & Status Capsules */}
         <div className="flex items-center gap-2 flex-wrap text-xs">
-          {/* Date Picker Capsule */}
-          <div className="flex items-center bg-white dark:bg-slate-800/90 rounded-full px-2 py-1 border border-slate-200/80 dark:border-slate-700/80 shadow-2xs">
+          {/* Date Picker Control */}
+          <div className="flex items-center gap-1 bg-white dark:bg-slate-800/90 rounded-xl px-1.5 py-1 border border-slate-200/80 dark:border-slate-700/80 shadow-2xs">
             <button
+              type="button"
               onClick={() => handleShiftDate(-1)}
-              className="p-1 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-full text-slate-500 transition cursor-pointer"
+              className="p-1.5 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-lg text-slate-500 transition cursor-pointer"
               title="Previous Day"
+              aria-label="Previous Day"
             >
               <ChevronLeft className="w-3.5 h-3.5" />
             </button>
-            <input
-              type="date"
+            <SalonDatePicker
+              aria-label="Select schedule date"
               value={selectedDate}
               onChange={(e) => setSelectedDate(e.target.value)}
-              className="px-2 py-0.5 text-xs bg-transparent border-0 font-semibold text-slate-800 dark:text-slate-200 focus:outline-none cursor-pointer"
+              className="px-2 py-0.5 text-base sm:text-sm bg-transparent border-0 font-semibold text-slate-800 dark:text-slate-200 focus:outline-none cursor-pointer tabular-nums"
             />
             <button
+              type="button"
               onClick={() => handleShiftDate(1)}
-              className="p-1 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-full text-slate-500 transition cursor-pointer"
+              className="p-1.5 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-lg text-slate-500 transition cursor-pointer"
               title="Next Day"
+              aria-label="Next Day"
             >
               <ChevronRight className="w-3.5 h-3.5" />
             </button>
           </div>
 
           <button
+            type="button"
             onClick={() => setSelectedDate(new Date().toISOString().split('T')[0])}
-            className="px-3 py-1.5 text-[11px] font-semibold text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-800/80 hover:bg-slate-50 dark:hover:bg-slate-700/60 rounded-full border border-slate-200/80 dark:border-slate-700/80 shadow-2xs transition cursor-pointer"
+            className="px-3 py-1.5 text-[11px] font-semibold text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-800/80 hover:bg-slate-50 dark:hover:bg-slate-700/60 rounded-xl border border-slate-200/80 dark:border-slate-700/80 shadow-2xs transition cursor-pointer"
           >
             Today
           </button>
 
           {/* Available Slots Indicator */}
-          <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 shadow-2xs text-[11px] font-semibold text-slate-700 dark:text-slate-300">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+          <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 shadow-2xs text-[11px] font-semibold text-slate-700 dark:text-slate-300 tabular-nums">
             <span>{slots.filter((s) => s.isAvailable).length} Available</span>
           </div>
 
           {activeCustomer && (
-            <div className="flex items-center gap-1 px-3 py-1.5 rounded-full bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200/80 dark:border-emerald-800/60 shadow-2xs text-[11px] font-semibold text-emerald-800 dark:text-emerald-300">
-              <span>Patient:</span>
+            <div className="flex items-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200/80 dark:border-emerald-800/60 shadow-2xs text-[11px] font-semibold text-emerald-800 dark:text-emerald-300">
+              <span>{terminology.customerLabel}:</span>
               <span className="font-bold">{activeCustomer.name || activeCustomer.phone}</span>
             </div>
           )}
@@ -227,7 +263,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         </div>
 
         <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
-          Viewing schedule for <span className="font-bold text-slate-800 dark:text-slate-200">{resources.find(r => r.id === selectedResource)?.name}</span>
+          Viewing schedule for <span className="font-bold text-slate-800 dark:text-slate-200">{resources.find(r => r.id === effectiveResource)?.name}</span>
         </div>
       </div>
 
@@ -254,7 +290,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               </div>
             </div>
 
-            <div className="text-xs font-mono font-semibold px-3 py-1 rounded-full bg-slate-100/80 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 border border-slate-200/50 dark:border-slate-700/50">
+            <div className="text-xs font-mono font-semibold px-3 py-1 rounded-xl bg-slate-100/80 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 border border-slate-200/50 dark:border-slate-700/50">
               {slotDuration}m increments
             </div>
           </div>
@@ -356,10 +392,10 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                 </div>
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                Dynamic concurrency locks prevent race conditions during simultaneous WhatsApp chat bookings. Built-in 10m buffers safeguard doctor turnaround time.
+                Dynamic concurrency locks prevent race conditions during simultaneous WhatsApp chat bookings. Built-in 10m buffers safeguard {terminology.staffLabel.toLowerCase()} turnaround time.
               </p>
               <div className="flex items-center gap-1.5 flex-wrap pt-1">
-                {['Concurrency Lock', 'Buffer Protection', 'Doctor Safe'].map((spec, sIdx) => (
+                {['Concurrency Lock', 'Buffer Protection', `${terminology.staffLabel} Safe`].map((spec, sIdx) => (
                   <span
                     key={sIdx}
                     className="px-2.5 py-0.5 rounded-lg bg-slate-100/80 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 text-[10.5px] font-semibold border border-slate-200/50 dark:border-slate-700/50"
@@ -385,12 +421,14 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                 </div>
                 <div>
                   <h2 className="text-sm font-bold text-slate-900 dark:text-white">Book Appointment</h2>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400">{resources.find(r => r.id === selectedResource)?.name}</p>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">{resources.find(r => r.id === effectiveResource)?.name}</p>
                 </div>
               </div>
               <button
+                type="button"
                 onClick={() => setBookingSlot(null)}
-                className="w-8 h-8 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+                aria-label="Close appointment modal"
+                className="w-8 h-8 rounded-xl flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -427,27 +465,27 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                  Customer / Patient Name
+                  {terminology.customerLabel} Name
                 </label>
                 <input
                   type="text"
                   value={custName}
                   onChange={(e) => setCustName(e.target.value)}
-                  className="w-full px-3.5 py-2 text-xs bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80 rounded-xl focus:outline-none focus:border-slate-400 dark:focus:border-slate-500 text-slate-900 dark:text-white transition"
-                  placeholder="e.g. Rahul Sharma"
+                  className="w-full px-3.5 py-2 text-base sm:text-sm bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80 rounded-xl focus:outline-none focus:border-slate-400 dark:focus:border-slate-500 text-slate-900 dark:text-white transition"
+                  placeholder="e.g. Priya Nair"
                   required
                 />
               </div>
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                  Customer WhatsApp Phone
+                  {terminology.customerLabel} WhatsApp Phone
                 </label>
                 <input
-                  type="text"
+                  type="tel"
                   value={custPhone}
                   onChange={(e) => setCustPhone(e.target.value)}
-                  className="w-full px-3.5 py-2 text-xs bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80 rounded-xl focus:outline-none focus:border-slate-400 dark:focus:border-slate-500 text-slate-900 dark:text-white transition"
+                  className="w-full px-3.5 py-2 text-base sm:text-sm bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80 rounded-xl focus:outline-none focus:border-slate-400 dark:focus:border-slate-500 text-slate-900 dark:text-white transition tabular-nums"
                   placeholder="+919876543210"
                   required
                 />
@@ -461,7 +499,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                   type="text"
                   value={serviceName}
                   onChange={(e) => setServiceName(e.target.value)}
-                  className="w-full px-3.5 py-2 text-xs bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80 rounded-xl focus:outline-none focus:border-slate-400 dark:focus:border-slate-500 text-slate-900 dark:text-white transition"
+                  className="w-full px-3.5 py-2 text-base sm:text-sm bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80 rounded-xl focus:outline-none focus:border-slate-400 dark:focus:border-slate-500 text-slate-900 dark:text-white transition"
                   required
                 />
               </div>
