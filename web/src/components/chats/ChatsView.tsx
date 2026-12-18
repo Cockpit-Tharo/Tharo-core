@@ -5034,7 +5034,11 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                 ariaLabel="Chat queues"
                 compact={false}
                 equalWidth={isSalonInbox}
-                className={isSalonInbox ? 'w-full' : 'w-full max-w-full overflow-x-auto scrollbar-none'}
+                className={
+                  isSalonInbox
+                    ? 'w-full [@media(pointer:coarse)]:!h-[40px]'
+                    : 'w-full max-w-full overflow-x-auto scrollbar-none'
+                }
                 buttonClassName={isSalonInbox ? 'px-1 text-[11px] whitespace-nowrap' : 'px-1.5 text-[10.5px]'}
                 value={effectiveQueue}
                 onChange={(val) => setSelectedQueue(val)}
