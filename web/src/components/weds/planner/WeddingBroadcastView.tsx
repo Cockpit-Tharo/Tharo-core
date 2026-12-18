@@ -685,19 +685,6 @@ export function WeddingBroadcastView({
                   ))}
                 </SalonFilterDisclosureSection>
 
-                <SalonFilterDisclosureSection
-                  title="Sender Profile"
-                  isOpen={senderSectionOpen}
-                  onToggle={() => setSenderSectionOpen((v) => !v)}
-                  summary={senderCfg.mode === 'platform_shared' ? 'Wedding Invite' : senderCfg.brandName}
-                >
-                  <div className="px-2.5 py-1.5 text-[11px] text-slate-600 dark:text-zinc-300 space-y-1">
-                    <p className="font-semibold text-slate-900 dark:text-white">
-                      {senderCfg.mode === 'platform_shared' ? 'Our Number · Wedding Invite' : senderCfg.brandName}
-                    </p>
-                    <p className="tabular-nums opacity-80">{senderCfg.phoneNumber}</p>
-                  </div>
-                </SalonFilterDisclosureSection>
               </div>
             </SalonAdaptiveFilterDrawer>
 
@@ -1327,18 +1314,6 @@ export function WeddingBroadcastView({
                       { value: 'later', label: 'Schedule Date & Time' },
                     ]}
                   />
-                  <div className="inline-flex items-center gap-1.5 text-xs">
-                    <span className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400">Rate Tier</span>
-                    <SalonSelect
-                      value={pricingCategory}
-                      onChange={(e) => setPricingCategory(e.target.value as any)}
-                      className="h-8 rounded-lg border border-slate-200/85 dark:border-white/10 bg-white/90 dark:bg-white/[0.06] px-2 text-xs text-slate-900 dark:text-white"
-                    >
-                      <option value="MARKETING">Marketing (₹0.8631 ex-GST)</option>
-                      <option value="UTILITY">Utility (₹0.1150 ex-GST)</option>
-                      <option value="AUTHENTICATION">Auth OTP (₹0.1150 ex-GST)</option>
-                    </SalonSelect>
-                  </div>
                 </div>
 
                 {scheduleMode === 'later' && (
@@ -1367,12 +1342,9 @@ export function WeddingBroadcastView({
                 )}
 
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-zinc-300 tabular-nums pt-1 border-t border-slate-200/60 dark:border-white/[0.06]">
-                  <span>
-                    Est. {estimatedRecipientCount} recipient(s) · Ex-GST ₹{costForecast.exGstTotal.toFixed(2)} + 18% GST ₹
-                    {costForecast.gstTotal.toFixed(2)}
-                  </span>
-                  <span className="font-semibold text-slate-900 dark:text-white">
-                    Total Est. ₹{costForecast.inclGstTotal.toFixed(2)}
+                  <span>Estimated audience: {estimatedRecipientCount} household(s)</span>
+                  <span className="font-semibold text-teal-700 dark:text-teal-300">
+                    Personalized links included
                   </span>
                 </div>
               </div>
@@ -1419,7 +1391,7 @@ export function WeddingBroadcastView({
             <aside className="rounded-2xl bg-[#eef1f6]/95 dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.08] p-4 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <h4 className="text-xs font-semibold text-slate-900 dark:text-white">
-                  Live WhatsApp Preview
+                  WhatsApp Preview
                 </h4>
                 <span className="text-[11px] font-medium text-teal-700 dark:text-teal-300">
                   {senderCfg.mode === 'platform_shared' ? 'Wedding Invite' : senderCfg.brandName}
@@ -1592,21 +1564,21 @@ export function WeddingBroadcastView({
             <button
               type="button"
               onClick={() => setViewMode('pipeline')}
-              data-tahoe-tooltip="Back to Broadcast Pipeline"
-              aria-label="Back to Broadcast Pipeline"
+              data-tahoe-tooltip="Back to Campaigns"
+              aria-label="Back to Campaigns"
               className="w-8 h-8 rounded-xl salon-tahoe-control-pill inline-flex items-center justify-center text-slate-700 dark:text-zinc-200 cursor-pointer shrink-0"
             >
               <ArrowLeft className="w-4 h-4" />
             </button>
           )}
           <div className="min-w-0">
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white leading-tight whitespace-normal break-words">
-              {viewMode === 'composer' ? 'Broadcast Studio' : 'Wedding Broadcasts'}
+            <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-slate-900 dark:text-white leading-tight whitespace-normal break-words">
+              {viewMode === 'composer' ? 'New Broadcast' : 'Wedding Broadcasts'}
             </h1>
             <p className="text-xs sm:text-[13px] font-medium text-slate-500 dark:text-zinc-400 mt-0.5 leading-snug whitespace-normal break-words">
               {viewMode === 'composer'
-                ? 'Target saved wedding segments with personalized guest links and instant dry-run verification'
-                : 'Schedule, preview, and audit WhatsApp invite & logistics campaigns for your wedding families'}
+                ? 'Choose wedding families or saved groups, preview personalized invite links, and schedule delivery'
+                : 'Schedule, preview, and review WhatsApp invite & hospitality campaigns for your wedding families'}
             </p>
           </div>
         </div>
@@ -1619,8 +1591,8 @@ export function WeddingBroadcastView({
             value={viewMode}
             onChange={(next) => setViewMode(next as 'pipeline' | 'composer')}
             options={[
-              { value: 'pipeline', label: 'Pipeline' },
-              { value: 'composer', label: 'Studio' },
+              { value: 'pipeline', label: 'Campaigns' },
+              { value: 'composer', label: 'New Broadcast' },
             ]}
           />
           <button

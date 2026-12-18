@@ -5613,11 +5613,131 @@ async function main() {
       assert.equal(pubInviteJson16v.customPaletteOverrides?.primary, '#7D1935');
 
       console.log('✓ 16v. Slice 3.2 Luxury Theme Studio (R2 Artwork, WCAG AA Guard, inviteCardMode & Public Invite) verified');
+
+      // 17v. Slice 4.1: Paper-Style IMAGE Templates, Per-Household Timeline Filter, TemplateName Chat Send & Unlinked Phone Link/Create
+      const badTplMimeRes17v = await fetch(`${baseUrl}/planner/templates/header-upload-url`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+        body: JSON.stringify({ fileName: 'bad.exe', mimeType: 'application/octet-stream' }),
+      });
+      assert.equal(badTplMimeRes17v.status, 400, 'Non-image template header upload must be rejected');
+
+      const tplUploadRes17v = await fetch(`${baseUrl}/planner/templates/header-upload-url`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+        body: JSON.stringify({ fileName: 'sangeet-card.webp', mimeType: 'image/webp', fileSizeBytes: 51200 }),
+      });
+      assert.equal(tplUploadRes17v.status, 200);
+      const tplUploadJson17v = (await tplUploadRes17v.json()) as any;
+      assert.ok(tplUploadJson17v.storageKey && tplUploadJson17v.uploadUrl);
+
+      const createPaperTplRes17v = await fetch(`${baseUrl}/planner/templates`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+        body: JSON.stringify({
+          title: 'Sangeet Paper Invite',
+          category: 'MARKETING',
+          language: 'en',
+          headerType: 'IMAGE',
+          headerMediaKey: tplUploadJson17v.storageKey,
+          attachPortalLink: true,
+          submitToMeta: true,
+          body: 'Namaste {{salutation}} {{household_name}}! Join us for Sangeet: {{portal_link}}',
+        }),
+      });
+      assert.equal(createPaperTplRes17v.status, 201);
+      const createdPaperTpl17v = ((await createPaperTplRes17v.json()) as any).template;
+      assert.equal(createdPaperTpl17v.headerType, 'IMAGE');
+      assert.equal(createdPaperTpl17v.status, 'PENDING_META', 'Submitted custom template must be PENDING_META, never fake APPROVED');
+      assert.equal(createdPaperTpl17v.attachPortalLink, true);
+      assert.ok(createdPaperTpl17v.headerMediaUrl, 'IMAGE template must return signed headerMediaUrl');
+
+      // Per-household scoped chat timeline + templateName passthrough
+      const tplChatSendRes17v = await fetch(
+        `${baseUrl}/planner/weddings/${String(freshWid14v)}/chats/send`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+          body: JSON.stringify({
+            householdId: String(hhNeedsRoom14v._id),
+            text: 'Sending your Sangeet invite template!',
+            templateName: 'tharo_wedding_invite_v1',
+          }),
+        }
+      );
+      assert.equal(tplChatSendRes17v.status, 200);
+      const tplChatSendJson17v = (await tplChatSendRes17v.json()) as any;
+      assert.equal(tplChatSendJson17v.job?.templateName, 'tharo_wedding_invite_v1', 'POST /chats/send must preserve explicit templateName');
+
+      const scopedTimelineRes17v = await fetch(
+        `${baseUrl}/planner/weddings/${String(freshWid14v)}/chats/timeline?householdId=${String(hhNeedsRoom14v._id)}`,
+        { headers: { Cookie: plannerCookie } }
+      );
+      assert.equal(scopedTimelineRes17v.status, 200);
+      const scopedTimelineJson17v = (await scopedTimelineRes17v.json()) as any;
+      assert.ok(
+        Array.isArray(scopedTimelineJson17v.outboundMessages) &&
+          scopedTimelineJson17v.outboundMessages.length >= 1 &&
+          scopedTimelineJson17v.outboundMessages.every(
+            (j: any) => String(j.householdId) === String(hhNeedsRoom14v._id)
+          ),
+        'GET /chats/timeline?householdId= must return strictly scoped household outboundMessages'
+      );
+
+      // 1-click Create New Household from unlisted WhatsApp phone + retroactive reply attachment
+      const unlistedPhone17v = '+919829099117';
+      await getInboundReplyModel().create({
+        agencyId,
+        weddingId: freshWid14v,
+        householdId: null,
+        fromPhoneE164: unlistedPhone17v,
+        senderProfileName: 'Ritu Bua Alternate',
+        wamid: `wamid_unlisted_17v_${Date.now()}`,
+        channelPhoneNumberId: 'phone_17v',
+        replyType: 'text',
+        textBody: 'Hi! Coming for Sangeet from my alternate number',
+        whatsappOpenLink: 'https://wa.me/919829099117',
+        isUnlinkedNumber: true,
+        needsWeddingTag: false,
+        reviewStatus: 'unreviewed',
+      });
+
+      const createFromChatRes17v = await fetch(
+        `${baseUrl}/planner/weddings/${String(freshWid14v)}/replies/link-household`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+          body: JSON.stringify({
+            mode: 'create',
+            fromPhoneE164: unlistedPhone17v,
+            householdName: 'Ritu Bua Family',
+            memberName: 'Ritu Bua',
+            side: 'groom',
+            guestOrigin: 'outstation',
+          }),
+        }
+      );
+      assert.equal(createFromChatRes17v.status, 201);
+      const createFromChatJson17v = (await createFromChatRes17v.json()) as any;
+      assert.ok(createFromChatJson17v.household?._id);
+      const linkedReplies17v = await getInboundReplyModel()
+        .find({ agencyId, fromPhoneE164: unlistedPhone17v })
+        .lean();
+      assert.ok(
+        linkedReplies17v.every(
+          (r: any) =>
+            String(r.householdId) === String(createFromChatJson17v.household._id) &&
+            r.isUnlinkedNumber === false
+        ),
+        'Creating household from unlisted chat must retroactively link inbound replies'
+      );
+
+      console.log('✓ 17v. Slice 4.1 Paper Templates (R2 IMAGE + PENDING_META), Scoped Chat Timeline, templateName & Unlinked Create/Link verified');
     } finally {
       httpServer.close();
     }
 
-    console.log('\nALL 13 PHASE 1.5 STRESS TEST SUITES + ENTRY 024 & ENTRY 025 + SLICE 1.1–3.2 SUITES PASSED SUCCESSFULLY (ZERO FAILURES).');
+    console.log('\nALL 13 PHASE 1.5 STRESS TEST SUITES + ENTRY 024 & ENTRY 025 + SLICE 1.1–4.1 SUITES PASSED SUCCESSFULLY (ZERO FAILURES).');
   } finally {
     await mongoose.disconnect();
     await mongod.stop();

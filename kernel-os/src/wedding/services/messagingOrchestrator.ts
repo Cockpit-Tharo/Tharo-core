@@ -7,8 +7,9 @@ import getMessageJobModel, { MessageJobAutoStage } from '../models/MessageJob';
 import getRoomModel from '../models/Room';
 import getWeddingAgencyModel from '../models/Agency';
 import getInboundReplyModel from '../models/InboundReply';
-import getWeddingTemplateModel from '../models/WeddingTemplate';
-import { resolveMessagingAdapter } from '../adapters';
+import getWeddingTemplateModel, { WeddingTemplateStatus } from '../models/WeddingTemplate';
+import getPendingMediaUploadModel from '../models/PendingMediaUpload';
+import { getStorageAdapter, resolveMessagingAdapter } from '../adapters';
 import { emitWeddingDomainEvent } from '../adapters/events/WeddingEventBus';
 import { renderTonePhrase, resolveWeddingToneCopy } from './toneResolverService';
 import { resolveEffectiveRsvpConfigForWedding } from '../data/rsvpSuggestionRegistry';
@@ -1186,34 +1187,47 @@ export async function queueCeremonyLiveAlert(input: {
 export async function getWeddingChatTimeline(input: {
   agencyId: string;
   weddingId: string;
+  householdId?: string;
 }) {
   const MessageJob = getMessageJobModel();
   const InboundReply = getInboundReplyModel();
   const Household = getHouseholdModel();
 
+  const scopedHouseholdId =
+    input.householdId && Types.ObjectId.isValid(input.householdId)
+      ? new Types.ObjectId(input.householdId)
+      : null;
+
   const [jobs, replies, householdDocs] = await Promise.all([
     MessageJob.find({
       weddingId: input.weddingId,
       agencyId: input.agencyId,
+      ...(scopedHouseholdId ? { householdId: scopedHouseholdId } : {}),
       $or: [
         { status: { $in: ['sent', 'simulated'] } },
         { triggerType: 'manual_custom', status: 'queued' },
       ],
     })
       .sort({ createdAt: -1 })
-      .limit(450)
+      .limit(scopedHouseholdId ? 200 : 450)
       .select(
         '_id householdId memberId recipientPhoneE164 recipientName triggerType autoStage ceremonyId templateCategory templateName resolvedBody scheduledFor status deliveryStatus lastError wamid sentAt isDemoSimulated createdAt'
       )
       .lean(),
     InboundReply.find({
       agencyId: input.agencyId,
-      $or: [{ weddingId: input.weddingId }, { householdId: null, weddingId: null }],
+      ...(scopedHouseholdId
+        ? { weddingId: input.weddingId, householdId: scopedHouseholdId }
+        : { $or: [{ weddingId: input.weddingId }, { householdId: null, weddingId: null }] }),
     })
       .sort({ receivedAt: -1 })
-      .limit(300)
+      .limit(scopedHouseholdId ? 150 : 300)
       .lean(),
-    Household.find({ weddingId: input.weddingId, agencyId: input.agencyId })
+    Household.find({
+      weddingId: input.weddingId,
+      agencyId: input.agencyId,
+      ...(scopedHouseholdId ? { _id: scopedHouseholdId } : {}),
+    })
       .select('_id primaryPhoneE164 chatDeskTag chatResolved internalChatNotes internalNotes')
       .lean(),
   ]);
@@ -1414,6 +1428,8 @@ export async function sendWeddingDirectChatMessage(input: {
   senderName?: string;
   isInternalNote?: boolean;
   scheduledFor?: Date;
+  templateName?: string;
+  templateVariables?: string[];
 }) {
   const wedding = await getWeddingModelDef()
     .findOne({ _id: input.weddingId, agencyId: input.agencyId })
@@ -1482,7 +1498,13 @@ export async function sendWeddingDirectChatMessage(input: {
   const adapter = resolveMessagingAdapter(Boolean(wedding.isDemo), Boolean(accessToken));
   await acquireWeddingMetaPace(phoneNumberId, 2500);
 
-  const templateVars = [wedding.title, renderedBody, portalLink || recipientName];
+  const requestedTemplateName = String(input.templateName || '').trim() || undefined;
+  const effectiveTemplateName = requestedTemplateName || 'tharo_wedding_custom_utility_v1';
+  const useTemplateDispatch = !is24h || Boolean(requestedTemplateName);
+  const templateVars =
+    Array.isArray(input.templateVariables) && input.templateVariables.length > 0
+      ? input.templateVariables.map((v) => String(v || ''))
+      : [wedding.title, renderedBody, portalLink || recipientName];
   const scheduledFuture =
     input.scheduledFor &&
     !Number.isNaN(input.scheduledFor.getTime()) &&
@@ -1498,8 +1520,8 @@ export async function sendWeddingDirectChatMessage(input: {
       idempotencyKey: `chat_sched:${String(wedding._id)}:${household ? String(household._id) : recipientPhoneE164}:${Date.now()}:${generateUrlToken(4)}`,
       triggerType: 'manual_custom',
       autoStage: 'custom_group',
-      templateCategory: is24h ? 'service_24h' : 'utility_template',
-      templateName: is24h ? undefined : 'tharo_wedding_custom_utility_v1',
+      templateCategory: useTemplateDispatch ? 'utility_template' : 'service_24h',
+      templateName: useTemplateDispatch ? effectiveTemplateName : undefined,
       resolvedBody: renderedBody,
       templateVariables: templateVars,
       portalLink: portalLink || undefined,
@@ -1531,7 +1553,7 @@ export async function sendWeddingDirectChatMessage(input: {
     };
   }
 
-  const sendResult = is24h
+  const sendResult = !useTemplateDispatch
     ? await adapter.sendFreeForm({
         phoneNumberId,
         accessToken,
@@ -1542,7 +1564,7 @@ export async function sendWeddingDirectChatMessage(input: {
         phoneNumberId,
         accessToken,
         toPhoneE164: recipientPhoneE164,
-        templateName: 'tharo_wedding_custom_utility_v1',
+        templateName: effectiveTemplateName,
         languageCode: 'en',
         bodyParams: templateVars,
       });
@@ -1556,8 +1578,8 @@ export async function sendWeddingDirectChatMessage(input: {
     idempotencyKey: `chat:${String(wedding._id)}:${household ? String(household._id) : recipientPhoneE164}:${Date.now()}:${generateUrlToken(4)}`,
     triggerType: 'manual_custom',
     autoStage: 'custom_group',
-    templateCategory: is24h ? 'service_24h' : 'utility_template',
-    templateName: is24h ? undefined : 'tharo_wedding_custom_utility_v1',
+    templateCategory: useTemplateDispatch ? 'utility_template' : 'service_24h',
+    templateName: useTemplateDispatch ? effectiveTemplateName : undefined,
     resolvedBody: renderedBody,
     templateVariables: templateVars,
     portalLink: portalLink || undefined,
@@ -1781,6 +1803,36 @@ const DEFAULT_WEDDING_SYSTEM_TEMPLATES = [
   },
 ];
 
+async function serializeWeddingTemplate(t: any) {
+  let headerMediaUrl = '';
+  if (t.headerType === 'IMAGE' && t.headerMediaKey) {
+    try {
+      headerMediaUrl = await getStorageAdapter().createPresignedDownloadUrl(String(t.headerMediaKey), 3600);
+    } catch {
+      headerMediaUrl = '';
+    }
+  }
+  return {
+    id: String(t._id),
+    name: t.name,
+    title: t.title,
+    category: t.category,
+    status: t.status || 'DRAFT',
+    language: t.language || 'en',
+    headerType: t.headerType || 'NONE',
+    headerText: t.headerText || '',
+    headerMediaKey: t.headerMediaKey || '',
+    headerMediaUrl,
+    attachPortalLink: t.attachPortalLink !== false,
+    metaTemplateId: t.metaTemplateId || '',
+    body: t.body,
+    footerText: t.footerText || '',
+    buttons: Array.isArray(t.buttons) ? t.buttons : [],
+    isCustom: !t.isSystemPreset,
+    createdAt: t.createdAt,
+  };
+}
+
 export async function listWeddingTemplates(agencyId: string) {
   const Model = getWeddingTemplateModel();
   let existing = await Model.find({ agencyId }).sort({ isSystemPreset: -1, createdAt: -1 }).lean();
@@ -1788,27 +1840,13 @@ export async function listWeddingTemplates(agencyId: string) {
     for (const tpl of DEFAULT_WEDDING_SYSTEM_TEMPLATES) {
       await Model.updateOne(
         { agencyId, name: tpl.name },
-        { $setOnInsert: { agencyId, ...tpl, isSystemPreset: true } },
+        { $setOnInsert: { agencyId, ...tpl, attachPortalLink: true, isSystemPreset: true } },
         { upsert: true }
       );
     }
     existing = await Model.find({ agencyId }).sort({ isSystemPreset: -1, createdAt: -1 }).lean();
   }
-  return existing.map((t: any) => ({
-    id: String(t._id),
-    name: t.name,
-    title: t.title,
-    category: t.category,
-    status: t.status,
-    language: t.language || 'en',
-    headerType: t.headerType || 'NONE',
-    headerText: t.headerText || '',
-    body: t.body,
-    footerText: t.footerText || '',
-    buttons: Array.isArray(t.buttons) ? t.buttons : [],
-    isCustom: !t.isSystemPreset,
-    createdAt: t.createdAt,
-  }));
+  return Promise.all(existing.map((t: any) => serializeWeddingTemplate(t)));
 }
 
 export async function upsertWeddingTemplate(input: {
@@ -1817,9 +1855,14 @@ export async function upsertWeddingTemplate(input: {
   name: string;
   title: string;
   category: 'UTILITY' | 'MARKETING' | 'AUTHENTICATION';
+  status?: WeddingTemplateStatus;
+  submitToMeta?: boolean;
   language?: string;
-  headerType?: 'NONE' | 'TEXT';
+  headerType?: 'NONE' | 'TEXT' | 'IMAGE';
   headerText?: string;
+  headerMediaKey?: string;
+  attachPortalLink?: boolean;
+  metaTemplateId?: string;
   body: string;
   footerText?: string;
   buttons?: Array<{ type: 'QUICK_REPLY' | 'URL' | 'PHONE_NUMBER'; text: string; url?: string; phoneNumber?: string }>;
@@ -1834,6 +1877,18 @@ export async function upsertWeddingTemplate(input: {
     input.category === 'MARKETING' || input.category === 'AUTHENTICATION'
       ? input.category
       : 'UTILITY';
+  const validHeaderType: 'NONE' | 'TEXT' | 'IMAGE' =
+    input.headerType === 'IMAGE'
+      ? 'IMAGE'
+      : input.headerType === 'TEXT'
+      ? 'TEXT'
+      : 'NONE';
+  const validStatus: WeddingTemplateStatus =
+    input.submitToMeta
+      ? 'PENDING_META'
+      : input.status && ['DRAFT', 'PENDING_META', 'APPROVED', 'REJECTED'].includes(input.status)
+      ? input.status
+      : 'DRAFT';
   const cleanButtons = Array.isArray(input.buttons)
     ? input.buttons.slice(0, 3).map((b) => ({
         type:
@@ -1849,6 +1904,8 @@ export async function upsertWeddingTemplate(input: {
       ? { _id: input.id, agencyId: input.agencyId, isSystemPreset: false }
       : { agencyId: input.agencyId, name: cleanName };
 
+  const headerMediaKey = validHeaderType === 'IMAGE' ? String(input.headerMediaKey || '').trim() : '';
+
   const doc = await Model.findOneAndUpdate(
     filter,
     {
@@ -1856,10 +1913,13 @@ export async function upsertWeddingTemplate(input: {
         ...(input.id ? { name: cleanName } : {}),
         title: String(input.title || cleanName).trim(),
         category: validCategory,
-        status: 'APPROVED',
+        status: validStatus,
         language: String(input.language || 'en').trim() || 'en',
-        headerType: input.headerType === 'TEXT' ? 'TEXT' : 'NONE',
-        headerText: input.headerType === 'TEXT' ? String(input.headerText || '').trim().slice(0, 60) : '',
+        headerType: validHeaderType,
+        headerText: validHeaderType === 'TEXT' ? String(input.headerText || '').trim().slice(0, 60) : '',
+        headerMediaKey,
+        attachPortalLink: input.attachPortalLink !== false,
+        ...(input.metaTemplateId ? { metaTemplateId: String(input.metaTemplateId).trim() } : {}),
         body: String(input.body || '').trim(),
         footerText: String(input.footerText || '').trim().slice(0, 60),
         buttons: cleanButtons,
@@ -1868,20 +1928,17 @@ export async function upsertWeddingTemplate(input: {
     },
     { upsert: true, new: true }
   ).lean();
-  return {
-    id: String(doc!._id),
-    name: doc!.name,
-    title: doc!.title,
-    category: doc!.category,
-    status: doc!.status,
-    language: doc!.language || 'en',
-    headerType: doc!.headerType || 'NONE',
-    headerText: doc!.headerText || '',
-    body: doc!.body,
-    footerText: doc!.footerText || '',
-    buttons: Array.isArray(doc!.buttons) ? doc!.buttons : [],
-    isCustom: !doc!.isSystemPreset,
-  };
+
+  if (headerMediaKey) {
+    await getPendingMediaUploadModel()
+      .updateOne(
+        { storageKey: headerMediaKey, agencyId: input.agencyId },
+        { $set: { status: 'attached', attachedAt: new Date() } }
+      )
+      .catch(() => null);
+  }
+
+  return serializeWeddingTemplate(doc!);
 }
 
 export async function deleteWeddingTemplate(agencyId: string, templateId: string) {

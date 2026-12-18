@@ -1629,17 +1629,6 @@ function HomeContent() {
           {activeTab === 'chats' && (
             activeVertical === 'wedding_os' ? (
               <div className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden relative">
-                {!weddingMobileChatOpen && (
-                  <div className="lg:hidden shrink-0 px-3 pt-2 pb-1 flex items-center justify-between border-b border-slate-200/70 dark:border-white/[0.06] bg-white/90 dark:bg-[#101014]">
-                    <button
-                      type="button"
-                      onClick={() => handleNavigateTab('wedding_os')}
-                      className="h-8 px-3 rounded-xl bg-teal-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <span>← Back to Wedding Cockpit</span>
-                    </button>
-                  </div>
-                )}
                 <WeddingWhatsAppChatsView
                   isDarkMode={isDarkMode}
                   controlledWeddingSlug={activeWeddingSlug}

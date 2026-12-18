@@ -2,7 +2,7 @@ import { Schema, Document, Types } from 'mongoose';
 import { getWeddingModel } from '../db/weddingConnection';
 
 export type WeddingTemplateCategory = 'UTILITY' | 'MARKETING' | 'AUTHENTICATION';
-export type WeddingTemplateStatus = 'APPROVED' | 'DRAFT';
+export type WeddingTemplateStatus = 'DRAFT' | 'PENDING_META' | 'APPROVED' | 'REJECTED';
 
 export interface IWeddingTemplateButton {
   type: 'QUICK_REPLY' | 'URL' | 'PHONE_NUMBER';
@@ -18,8 +18,11 @@ export interface IWeddingTemplate extends Document {
   category: WeddingTemplateCategory;
   status: WeddingTemplateStatus;
   language?: string;
-  headerType?: 'NONE' | 'TEXT';
+  headerType?: 'NONE' | 'TEXT' | 'IMAGE';
   headerText?: string;
+  headerMediaKey?: string;
+  attachPortalLink?: boolean;
+  metaTemplateId?: string;
   body: string;
   footerText?: string;
   buttons?: IWeddingTemplateButton[];
@@ -34,10 +37,17 @@ const WeddingTemplateSchema = new Schema<IWeddingTemplate>(
     name: { type: String, required: true, trim: true, lowercase: true },
     title: { type: String, required: true, trim: true },
     category: { type: String, enum: ['UTILITY', 'MARKETING', 'AUTHENTICATION'], default: 'UTILITY' },
-    status: { type: String, enum: ['APPROVED', 'DRAFT'], default: 'APPROVED' },
+    status: {
+      type: String,
+      enum: ['DRAFT', 'PENDING_META', 'APPROVED', 'REJECTED'],
+      default: 'DRAFT',
+    },
     language: { type: String, default: 'en', trim: true },
-    headerType: { type: String, enum: ['NONE', 'TEXT'], default: 'NONE' },
+    headerType: { type: String, enum: ['NONE', 'TEXT', 'IMAGE'], default: 'NONE' },
     headerText: { type: String, trim: true },
+    headerMediaKey: { type: String, trim: true, default: '' },
+    attachPortalLink: { type: Boolean, default: true },
+    metaTemplateId: { type: String, trim: true, default: '' },
     body: { type: String, required: true },
     footerText: { type: String, trim: true },
     buttons: {

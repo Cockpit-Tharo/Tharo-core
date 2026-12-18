@@ -46,10 +46,14 @@ export interface WeddingTemplateItem {
   name: string;
   title: string;
   category: 'UTILITY' | 'MARKETING' | 'AUTHENTICATION';
-  status: 'APPROVED' | 'DRAFT';
+  status: 'APPROVED' | 'PENDING_META' | 'DRAFT' | 'REJECTED';
   language: string;
-  headerType?: 'NONE' | 'TEXT';
+  headerType?: 'NONE' | 'TEXT' | 'IMAGE';
   headerText?: string;
+  headerMediaKey?: string;
+  headerMediaUrl?: string;
+  attachPortalLink?: boolean;
+  metaTemplateId?: string;
   body: string;
   footerText?: string;
   buttons?: WeddingTemplateButton[];

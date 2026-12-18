@@ -43,6 +43,7 @@ import getThemePresetModel from '../models/ThemePreset';
 import getCommunityTonePackModel from '../models/CommunityTonePack';
 import getWeddingGameModel from '../models/WeddingGame';
 import getMediaPostModel from '../models/MediaPost';
+import getInboundReplyModel from '../models/InboundReply';
 import getCrewPassModel from '../models/CrewPass';
 import getWeddingContactModel from '../models/WeddingContact';
 import {
@@ -2980,7 +2981,9 @@ router.delete('/weddings/:weddingId/households/:householdId', async (req: Reques
         { weddingId: wedding._id, householdId: hh._id, revokedAt: null },
         { $set: { revokedAt: new Date() } }
       ),
-      invalidateWeddingPhoneCache().catch(() => null),
+      ...(wedding.wabaOverride?.phoneNumberId
+        ? [invalidateWeddingPhoneCache(wedding.wabaOverride.phoneNumberId).catch(() => null)]
+        : []),
     ]);
 
     await emitWeddingDomainEvent({
@@ -3665,27 +3668,68 @@ router.get('/templates', async (req: Request, res: Response) => {
   }
 });
 
+router.post('/templates/header-upload-url', requireWeddingSuperAdmin, async (req: Request, res: Response) => {
+  try {
+    const mimeType = String(req.body?.mimeType || 'image/webp').trim().toLowerCase();
+    if (!['image/webp', 'image/png', 'image/jpeg', 'image/jpg'].includes(mimeType)) {
+      return res.status(400).json({ error: 'Only WEBP, PNG, or JPG header photos are supported.' });
+    }
+    const fileName = String(req.body?.fileName || 'template-header.webp').trim();
+    const fileSizeBytes =
+      req.body?.fileSizeBytes !== undefined ? Number(req.body.fileSizeBytes) : undefined;
+    const upload = await issuePresignedUploadUrl({
+      agencyId: req.weddingUser!.agencyId,
+      weddingId: req.weddingUser!.agencyId,
+      category: 'custom_invite',
+      fileName: `tpl-${fileName}`,
+      mimeType,
+      fileSizeBytes,
+    });
+    return res.json(upload);
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
 router.post('/templates', requireWeddingSuperAdmin, async (req: Request, res: Response) => {
   try {
     const rawCat = String(req.body?.category || 'UTILITY').toUpperCase();
     const category =
       rawCat === 'MARKETING' || rawCat === 'AUTHENTICATION' ? rawCat : 'UTILITY';
+    const rawHeaderType = String(req.body?.headerType || 'NONE').toUpperCase();
+    const headerType =
+      rawHeaderType === 'IMAGE' ? 'IMAGE' : rawHeaderType === 'TEXT' ? 'TEXT' : 'NONE';
+    let headerMediaKey = '';
+    if (headerType === 'IMAGE' && req.body?.headerMediaKey) {
+      headerMediaKey = assertValidWeddingStorageKey(String(req.body.headerMediaKey).trim(), {
+        agencyId: req.weddingUser!.agencyId,
+      });
+    }
+    const rawStatus = req.body?.status ? String(req.body.status).toUpperCase() : undefined;
+    const status =
+      rawStatus && ['DRAFT', 'PENDING_META', 'APPROVED', 'REJECTED'].includes(rawStatus)
+        ? (rawStatus as 'DRAFT' | 'PENDING_META' | 'APPROVED' | 'REJECTED')
+        : undefined;
     const template = await upsertWeddingTemplate({
       agencyId: req.weddingUser!.agencyId,
       id: req.body?.id ? String(req.body.id) : undefined,
       name: String(req.body?.name || req.body?.title || ''),
       title: String(req.body?.title || ''),
       category,
+      status,
+      submitToMeta: Boolean(req.body?.submitToMeta),
       language: req.body?.language ? String(req.body.language) : 'en',
-      headerType: req.body?.headerType === 'TEXT' ? 'TEXT' : 'NONE',
+      headerType,
       headerText: req.body?.headerText ? String(req.body.headerText) : '',
+      headerMediaKey,
+      attachPortalLink: req.body?.attachPortalLink !== false,
       body: String(req.body?.body || ''),
       footerText: req.body?.footerText ? String(req.body.footerText) : '',
       buttons: Array.isArray(req.body?.buttons) ? req.body.buttons : [],
     });
     return res.status(201).json({ template });
   } catch (err: any) {
-    return res.status(400).json({ error: err.message });
+    return res.status(err.status || 400).json({ error: err.message });
   }
 });
 
@@ -3731,6 +3775,7 @@ router.get('/weddings/:weddingId/chats/timeline', async (req: Request, res: Resp
     const out = await getWeddingChatTimeline({
       agencyId: req.weddingUser!.agencyId,
       weddingId: String(req.params.weddingId),
+      householdId: req.query?.householdId ? String(req.query.householdId) : undefined,
     });
     return res.json(out);
   } catch (err: any) {
@@ -3750,8 +3795,152 @@ router.post('/weddings/:weddingId/chats/send', async (req: Request, res: Respons
       senderName: req.weddingUser!.name || 'Planner Desk',
       isInternalNote: Boolean(req.body.isInternalNote),
       scheduledFor: req.body.scheduledFor ? new Date(req.body.scheduledFor) : undefined,
+      templateName: req.body.templateName ? String(req.body.templateName) : undefined,
+      templateVariables: Array.isArray(req.body.templateVariables)
+        ? req.body.templateVariables.map((v: any) => String(v || ''))
+        : undefined,
     });
     return res.json(out);
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+/**
+ * Link an unlisted WhatsApp sender phone directly to an existing Household OR create a new Household
+ * from WeddingFamilyDrawer, retroactively attaching all inbound replies & messages from that phone.
+ */
+router.post('/weddings/:weddingId/replies/link-household', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    const rawPhone = String(req.body?.fromPhoneE164 || '').trim();
+    const normalizedPhone = normalizeToE164(rawPhone, 'IN') || rawPhone;
+    if (!normalizedPhone) {
+      return res.status(400).json({ error: 'Phone number is required.' });
+    }
+    const mode = String(req.body?.mode || 'link').toLowerCase();
+    const Household = getHouseholdModel();
+    const InboundReply = getInboundReplyModel();
+    const MessageJob = getMessageJobModel();
+
+    let household: any = null;
+    if (mode === 'create') {
+      const householdName = String(req.body?.householdName || '').trim();
+      if (!householdName) {
+        return res.status(400).json({ error: 'Family / Household name is required.' });
+      }
+      const memberName = String(req.body?.memberName || householdName).trim();
+      const side = ['bride', 'groom', 'both', 'vip'].includes(String(req.body?.side))
+        ? String(req.body.side)
+        : 'both';
+      const guestOrigin = ['local', 'outstation', 'nri'].includes(String(req.body?.guestOrigin))
+        ? String(req.body.guestOrigin)
+        : wedding.weddingMode === 'local'
+        ? 'local'
+        : 'outstation';
+
+      household = await Household.findOne({
+        weddingId: wedding._id,
+        primaryPhoneE164: normalizedPhone,
+      });
+      if (!household) {
+        const defaultDiet = wedding.rsvpConfig?.dietaryOptions?.[0]?.label || 'Veg';
+        household = await Household.create({
+          agencyId: wedding.agencyId,
+          weddingId: wedding._id,
+          householdName,
+          salutation: String(req.body?.salutation || 'Dear').trim() || 'Dear',
+          side,
+          guestOrigin,
+          needsRoom: guestOrigin === 'local' ? 'not_needed' : 'unknown',
+          needsPickup: guestOrigin === 'local' ? 'no' : 'unknown',
+          primaryPhoneE164: normalizedPhone,
+          accessToken: generateUrlToken(16),
+          familyInviteCode: `FAM-${generateUrlToken(3).toUpperCase().slice(0, 4)}`,
+          rsvpStatus: 'pending',
+          lastInboundAt: new Date(),
+          members: [
+            {
+              fullName: memberName,
+              phoneE164: normalizedPhone,
+              ageGroup: 'adult',
+              rsvpStatus: 'pending',
+              dietaryTags: [defaultDiet],
+              accessibilityTags: [],
+              travelLegs: [],
+            },
+          ],
+        });
+      }
+    } else {
+      const targetId = String(req.body?.householdId || '').trim();
+      if (!targetId || !Types.ObjectId.isValid(targetId)) {
+        return res.status(400).json({ error: 'Select an existing household to link.' });
+      }
+      household = await Household.findOne({ _id: targetId, weddingId: wedding._id });
+      if (!household) {
+        return res.status(404).json({ error: 'Household not found in this wedding.' });
+      }
+      const alreadyHasPhone =
+        household.primaryPhoneE164 === normalizedPhone ||
+        (household.members || []).some((m: any) => m.phoneE164 === normalizedPhone);
+      if (!alreadyHasPhone && req.body?.addAsMember !== false) {
+        const defaultDiet = wedding.rsvpConfig?.dietaryOptions?.[0]?.label || 'Veg';
+        household.members.push({
+          fullName: String(req.body?.memberName || `Family Member (${normalizedPhone.slice(-4)})`).trim(),
+          phoneE164: normalizedPhone,
+          ageGroup: 'adult',
+          rsvpStatus: 'pending',
+          dietaryTags: [defaultDiet],
+          accessibilityTags: [],
+          travelLegs: [],
+        } as any);
+      }
+      household.lastInboundAt = new Date();
+      await household.save();
+    }
+
+    const last10 = normalizedPhone.replace(/\D/g, '').slice(-10);
+    const phoneMatch = last10
+      ? { $or: [{ fromPhoneE164: normalizedPhone }, { fromPhoneE164: { $regex: `${last10}$` } }] }
+      : { fromPhoneE164: normalizedPhone };
+
+    await Promise.all([
+      InboundReply.updateMany(
+        { agencyId: wedding.agencyId, ...phoneMatch },
+        {
+          $set: {
+            weddingId: wedding._id,
+            householdId: household._id,
+            isUnlinkedNumber: false,
+            needsWeddingTag: false,
+          },
+        }
+      ),
+      MessageJob.updateMany(
+        {
+          agencyId: wedding.agencyId,
+          weddingId: wedding._id,
+          householdId: { $exists: false },
+          recipientPhoneE164: normalizedPhone,
+        },
+        { $set: { householdId: household._id } }
+      ),
+    ]);
+
+    await emitWeddingDomainEvent({
+      agencyId: String(wedding.agencyId),
+      weddingId: String(wedding._id),
+      eventName: 'chat.message_updated',
+      audience: 'planner',
+      data: { householdId: String(household._id), linkedPhone: normalizedPhone },
+    }).catch(() => null);
+
+    return res.status(mode === 'create' ? 201 : 200).json({
+      linked: true,
+      mode,
+      household,
+    });
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message });
   }
@@ -4363,7 +4552,9 @@ router.post('/weddings/:weddingId/guest-requests/:requestId/review', async (req:
 
     approvedReq.createdHouseholdId = household._id as Types.ObjectId;
     await approvedReq.save();
-    await invalidateWeddingPhoneCache().catch(() => null);
+    if (wedding.wabaOverride?.phoneNumberId) {
+      await invalidateWeddingPhoneCache(wedding.wabaOverride.phoneNumberId).catch(() => null);
+    }
 
     await emitWeddingDomainEvent({
       agencyId: String(wedding.agencyId),

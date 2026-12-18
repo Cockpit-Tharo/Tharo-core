@@ -119,6 +119,7 @@ function highlightTemplateTokens(body: string): React.ReactNode {
   );
 }
 
+import { WeddingPaperTemplateEditor } from './WeddingPaperTemplateEditor';
 export { WeddingWhatsAppChatsView } from './WeddingWhatsAppChatsView';
 export { WeddingBroadcastView } from './WeddingBroadcastView';
 export {
@@ -145,7 +146,7 @@ export function WeddingTemplatesView({
   const { wedding, templates, wabaConfig: senderCfg, silentReload } = useActiveWeddingBundle();
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState<'ALL' | 'UTILITY' | 'MARKETING' | 'AUTHENTICATION'>('ALL');
-  const [statusFilter, setStatusFilter] = useState<'ALL' | 'APPROVED' | 'DRAFT'>('ALL');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'APPROVED' | 'PENDING_META' | 'DRAFT' | 'REJECTED'>('ALL');
   const [langFilter, setLangFilter] = useState<string>('ALL');
   const [sortBy, setSortBy] = useState<'featured' | 'title'>('featured');
   const [viewMode, setViewMode] = useState<'grid' | 'table'>('grid');
@@ -179,7 +180,7 @@ export function WeddingTemplatesView({
   const [newCodeName, setNewCodeName] = useState('');
   const [newCategory, setNewCategory] = useState<'UTILITY' | 'MARKETING' | 'AUTHENTICATION'>('UTILITY');
   const [newLanguage, setNewLanguage] = useState('en');
-  const [newHeaderType, setNewHeaderType] = useState<'NONE' | 'TEXT'>('NONE');
+  const [newHeaderType, setNewHeaderType] = useState<'NONE' | 'TEXT' | 'IMAGE'>('NONE');
   const [newHeaderText, setNewHeaderText] = useState('');
   const [newBody, setNewBody] = useState(
     'Namaste {{salutation}} {{household_name}}! Quick update for {{member_name}}: {{portal_link}}'
@@ -470,11 +471,11 @@ export function WeddingTemplatesView({
 
       {!embedded && (
         <header className="px-3 sm:px-6 pt-3 pb-2 bg-transparent shrink-0">
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white leading-tight">
+          <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-slate-900 dark:text-white leading-tight">
             Wedding WhatsApp Templates
           </h1>
           <p className="text-xs sm:text-[13px] font-medium text-slate-500 dark:text-zinc-400 mt-0.5 leading-snug whitespace-normal break-words">
-            Author, preview, and launch Meta-ready wedding invitations, Gate 1 alerts, and room reveals
+            Design paper-style invitations, reminders, and room reveals with live WhatsApp preview
           </p>
         </header>
       )}
@@ -502,14 +503,14 @@ export function WeddingTemplatesView({
             }
           />
           <SalonKpiCard
-            label="Category Mix"
+            label="Template Mix"
             value={`${utilityCount + authCount} / ${marketingCount}`}
-            subtext="Utility/Auth ₹0.1150 · Invite ₹0.8631 ex-GST"
+            subtext="Hospitality updates vs. Invites"
             tone="blue"
             bottomVisual={
               <MicroProportionalTrack
                 segments={[
-                  { label: 'Utility & Auth', pct: utilityCount + authCount || 1, tone: 'blue' },
+                  { label: 'Hospitality', pct: utilityCount + authCount || 1, tone: 'blue' },
                   { label: 'Invite', pct: marketingCount || 1, tone: 'purple' },
                 ]}
               />
@@ -780,7 +781,7 @@ export function WeddingTemplatesView({
                       Status
                     </th>
                     <th className="hidden @[980px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
-                      Vars &amp; Est. Fee
+                      Personalization
                     </th>
                     <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
                       Actions
@@ -835,7 +836,7 @@ export function WeddingTemplatesView({
                                 Category: {tpl.category === 'AUTHENTICATION' ? 'Auth OTP' : tpl.category === 'UTILITY' ? 'Utility' : 'Invite'} · Lang: {tpl.language.toUpperCase()}
                               </div>
                               <div className="@[980px]:hidden text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5">
-                                {vars.length} fields · Est. {estFee}
+                                {vars.length} fields{tpl.attachPortalLink !== false ? ' · Invite Link' : ''}
                               </div>
                             </div>
                           </div>
@@ -852,11 +853,11 @@ export function WeddingTemplatesView({
                         </td>
                         <td className="py-2.5 px-3 align-middle text-center">
                           <span className="text-xs font-semibold text-teal-700 dark:text-teal-300 capitalize">
-                            {tpl.status.toLowerCase()}
+                            {tpl.status.replace(/_/g, ' ').toLowerCase()}
                           </span>
                         </td>
                         <td className="hidden @[980px]:table-cell py-2.5 px-3 align-middle text-center tabular-nums text-slate-600 dark:text-zinc-300">
-                          {vars.length} vars · {estFee}
+                          {vars.length} fields{tpl.attachPortalLink !== false ? ' · Link' : ''}
                         </td>
                         <td className="py-2.5 px-3 align-middle text-center">
                           <div className="inline-flex items-center justify-center gap-1">
@@ -1013,9 +1014,11 @@ export function WeddingTemplatesView({
 
                       <div className="mt-auto pt-2.5 border-t border-slate-200/70 dark:border-white/[0.07] space-y-2">
                         <div className="flex items-center justify-between gap-2 text-[11px] tabular-nums text-slate-500 dark:text-zinc-400">
-                          <span className="whitespace-normal break-words">{vars.length} vars · {estFee}</span>
+                          <span className="whitespace-normal break-words">
+                            {vars.length} fields{tpl.attachPortalLink !== false ? ' · Invite Link' : ''}
+                          </span>
                           <span className="font-semibold text-slate-700 dark:text-zinc-300 capitalize shrink-0">
-                            {tpl.status.toLowerCase()}
+                            {tpl.status.replace(/_/g, ' ').toLowerCase()}
                           </span>
                         </div>
                         <div className="flex items-center gap-1.5">
@@ -1097,7 +1100,7 @@ export function WeddingTemplatesView({
           )}
         </div>
 
-        {/* Right Split Inspector: Preview Phone OR Create/Edit Template */}
+        {/* Right Split Inspector: Preview Phone OR 2-Pane Paper-Style Template Editor */}
         <SalonSplitInspector
           isOpen={inspectorOpen}
           panelKey={isCreateOpen ? `form-${editingTemplateId || 'create'}` : selectedTemplate?.id || null}
@@ -1107,288 +1110,29 @@ export function WeddingTemplatesView({
             setSelectedTemplate(null);
           }}
           surface="slate"
-          size="standard"
+          size={isCreateOpen ? 'wide' : 'standard'}
           workspaceId="wedding-os-workspace"
           ariaLabel="Template details and preview"
         >
           {isCreateOpen ? (
-            <form onSubmit={handleSaveCustomTemplate} className="p-4 flex flex-col gap-3 h-full overflow-y-auto scrollbar-none">
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
-                    {editingTemplateId ? 'Edit Wedding Template' : 'Create Wedding Template'}
-                  </h3>
-                  <p className="text-[11px] text-slate-500 dark:text-zinc-400">
-                    Supports family tokens like {'{{salutation}}'} &amp; {'{{portal_link}}'}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsCreateOpen(false);
-                    resetTemplateForm();
-                  }}
-                  aria-label="Close template form"
-                  className="w-7 h-7 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer"
-                >
-                  <X className="w-4 h-4 text-slate-600 dark:text-zinc-300" />
-                </button>
-              </div>
-
-              <label className="block space-y-1">
-                <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                  Template Title
-                </span>
-                <input
-                  type="text"
-                  required
-                  value={newTitle}
-                  onChange={(e) => setNewTitle(e.target.value)}
-                  placeholder="Mehendi Dress Code Reminder"
-                  className="w-full h-9 rounded-xl bg-white/82 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 px-3 text-xs text-slate-900 dark:text-white"
-                />
-              </label>
-
-              <div className="grid grid-cols-2 gap-2.5">
-                <label className="block space-y-1">
-                  <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                    Template ID
-                  </span>
-                  <input
-                    type="text"
-                    value={newCodeName}
-                    onChange={(e) => setNewCodeName(e.target.value)}
-                    placeholder="mehendi_dress_v1"
-                    className="w-full h-9 rounded-xl bg-white/82 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 px-3 text-xs font-mono text-slate-900 dark:text-white"
-                  />
-                </label>
-                <label className="block space-y-1">
-                  <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                    Language
-                  </span>
-                  <SalonSelect
-                    value={newLanguage}
-                    onChange={(e) => setNewLanguage(e.target.value)}
-                    className="w-full h-9 rounded-xl bg-white/82 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 px-2.5 text-xs"
-                  >
-                    <option value="en">English (en)</option>
-                    <option value="hi">Hindi (hi)</option>
-                    <option value="gu">Gujarati (gu)</option>
-                    <option value="pa">Punjabi (pa)</option>
-                    <option value="mr">Marathi (mr)</option>
-                  </SalonSelect>
-                </label>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2.5">
-                <label className="block space-y-1">
-                  <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                    Category
-                  </span>
-                  <SalonSelect
-                    value={newCategory}
-                    onChange={(e) => setNewCategory(e.target.value as any)}
-                    className="w-full h-9 rounded-xl bg-white/82 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 px-2.5 text-xs"
-                  >
-                    <option value="UTILITY">Hospitality Utility</option>
-                    <option value="MARKETING">Invite &amp; Memories</option>
-                    <option value="AUTHENTICATION">Auth &amp; OTP Check-In</option>
-                  </SalonSelect>
-                </label>
-                <label className="block space-y-1">
-                  <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                    Header Type
-                  </span>
-                  <SalonSelect
-                    value={newHeaderType}
-                    onChange={(e) => setNewHeaderType(e.target.value as 'NONE' | 'TEXT')}
-                    className="w-full h-9 rounded-xl bg-white/82 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 px-2.5 text-xs"
-                  >
-                    <option value="NONE">No Header</option>
-                    <option value="TEXT">Text Header</option>
-                  </SalonSelect>
-                </label>
-              </div>
-
-              {newHeaderType === 'TEXT' && (
-                <label className="block space-y-1">
-                  <div className="flex items-center justify-between text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                    <span>Header Text</span>
-                    <span className="tabular-nums opacity-75">{newHeaderText.length}/60</span>
-                  </div>
-                  <input
-                    type="text"
-                    maxLength={80}
-                    value={newHeaderText}
-                    onChange={(e) => setNewHeaderText(e.target.value)}
-                    placeholder="e.g. Royal Sangeet Schedule Update"
-                    className="w-full h-9 rounded-xl bg-white/82 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 px-3 text-xs text-slate-900 dark:text-white"
-                  />
-                </label>
-              )}
-
-              <label className="block space-y-1">
-                <div className="flex items-center justify-between text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                  <span>Message Copy</span>
-                  <span className="tabular-nums opacity-75">{newBody.length}/1024</span>
-                </div>
-                <textarea
-                  rows={4}
-                  required
-                  value={newBody}
-                  onChange={(e) => setNewBody(e.target.value)}
-                  className="w-full rounded-xl bg-white/82 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 p-3 text-xs text-slate-900 dark:text-white"
-                />
-              </label>
-
-              <label className="block space-y-1">
-                <div className="flex items-center justify-between text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                  <span>Optional Footer</span>
-                  <span className="tabular-nums opacity-75">{newFooterText.length}/60</span>
-                </div>
-                <input
-                  type="text"
-                  maxLength={80}
-                  value={newFooterText}
-                  onChange={(e) => setNewFooterText(e.target.value)}
-                  placeholder="e.g. Reply HELP for concierge desk"
-                  className="w-full h-9 rounded-xl bg-white/82 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 px-3 text-xs text-slate-900 dark:text-white"
-                />
-              </label>
-
-              {/* Interactive Buttons (max 3 per Meta WABA) */}
-              <div className="space-y-2 rounded-xl bg-white/82 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/10 p-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200">
-                    Interactive Buttons ({newButtons.length}/3)
-                  </span>
-                  {newButtons.length < 3 && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setNewButtons((prev) => [
-                          ...prev,
-                          { type: 'QUICK_REPLY', text: '' },
-                        ])
-                      }
-                      className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 hover:underline cursor-pointer"
-                    >
-                      + Add Button
-                    </button>
-                  )}
-                </div>
-                {newButtons.map((btn, idx) => (
-                  <div key={idx} className="space-y-1.5 pt-1.5 border-t border-slate-200/60 dark:border-white/[0.06]">
-                    <div className="flex items-center gap-1.5">
-                      <SalonSelect
-                        value={btn.type}
-                        onChange={(e) => {
-                          const nextType = e.target.value as WeddingTemplateButton['type'];
-                          setNewButtons((prev) =>
-                            prev.map((item, i) => (i === idx ? { ...item, type: nextType } : item))
-                          );
-                        }}
-                        className="w-28 h-8 rounded-lg bg-white/90 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2 text-[11px]"
-                      >
-                        <option value="QUICK_REPLY">Quick Reply</option>
-                        <option value="URL">Portal URL</option>
-                        <option value="PHONE_NUMBER">Call Desk</option>
-                      </SalonSelect>
-                      <input
-                        type="text"
-                        maxLength={25}
-                        value={btn.text}
-                        onChange={(e) =>
-                          setNewButtons((prev) =>
-                            prev.map((item, i) => (i === idx ? { ...item, text: e.target.value } : item))
-                          )
-                        }
-                        placeholder="Button label (max 25 chars)"
-                        className="flex-1 h-8 rounded-lg bg-white/90 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2 text-xs text-slate-900 dark:text-white"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setNewButtons((prev) => prev.filter((_, i) => i !== idx))}
-                        aria-label="Remove button"
-                        className="w-7 h-8 rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 inline-flex items-center justify-center cursor-pointer"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                    {btn.type === 'URL' && (
-                      <input
-                        type="url"
-                        value={btn.url || ''}
-                        onChange={(e) =>
-                          setNewButtons((prev) =>
-                            prev.map((item, i) => (i === idx ? { ...item, url: e.target.value } : item))
-                          )
-                        }
-                        placeholder="https://weds.tharo.tech/..."
-                        className="w-full h-8 rounded-lg bg-white/90 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2 text-[11px] font-mono text-slate-900 dark:text-white"
-                      />
-                    )}
-                    {btn.type === 'PHONE_NUMBER' && (
-                      <input
-                        type="tel"
-                        value={btn.phoneNumber || ''}
-                        onChange={(e) =>
-                          setNewButtons((prev) =>
-                            prev.map((item, i) => (i === idx ? { ...item, phoneNumber: e.target.value } : item))
-                          )
-                        }
-                        placeholder="+919876543210"
-                        className="w-full h-8 rounded-lg bg-white/90 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2 text-[11px] font-mono text-slate-900 dark:text-white"
-                      />
-                    )}
-                  </div>
-                ))}
-              </div>
-
-              {templateLintWarnings.length > 0 && (
-                <div className="rounded-xl border border-amber-300/80 dark:border-amber-500/30 bg-amber-50/90 dark:bg-amber-500/10 p-2.5 space-y-1">
-                  {templateLintWarnings.map((warn) => (
-                    <div key={warn} className="flex items-start gap-1.5 text-[11px] text-amber-800 dark:text-amber-200">
-                      <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-                      <span>{warn}</span>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              <div className="rounded-xl bg-white/82 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/10 px-3 py-2 text-[11px] text-slate-600 dark:text-zinc-300 tabular-nums">
-                {(() => {
-                  const rate = getWeddingMetaCategoryRate(newCategory);
-                  return (
-                    <span>
-                      Meta India Oct 2026 Rate ({rate.label}): ₹{rate.exGst.toFixed(4)} ex-GST + ₹
-                      {rate.gstAmount.toFixed(4)} (18% GST) ={' '}
-                      <strong className="text-slate-900 dark:text-white">₹{rate.inclGst.toFixed(4)}</strong>/msg
-                    </span>
-                  );
-                })()}
-              </div>
-
-              <div className="mt-auto pt-2 flex items-center justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsCreateOpen(false);
-                    resetTemplateForm();
-                  }}
-                  className="h-8 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={savingTpl}
-                  className="h-8 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
-                >
-                  {savingTpl ? 'Saving...' : editingTemplateId ? 'Update Template' : 'Save Template'}
-                </button>
-              </div>
-            </form>
+            <WeddingPaperTemplateEditor
+              initialTemplate={
+                editingTemplateId ? templates.find((t) => t.id === editingTemplateId) || null : null
+              }
+              weddingTitle={wedding?.title || 'Wedding Celebration'}
+              onSaved={async (saved, msg) => {
+                setIsCreateOpen(false);
+                setEditingTemplateId(null);
+                setSelectedTemplate(saved);
+                setTplNotice({ message: msg, tone: 'success' });
+                await silentReload();
+              }}
+              onClose={() => {
+                setIsCreateOpen(false);
+                setEditingTemplateId(null);
+                resetTemplateForm();
+              }}
+            />
           ) : (
             selectedTemplate && (
               <div className="p-4 flex flex-col gap-3.5 h-full overflow-y-auto scrollbar-none">
@@ -1571,7 +1315,7 @@ export function WeddingTemplatesView({
                     className="flex-1 h-9 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     <Send className="w-3.5 h-3.5" />
-                    <span>Open in Broadcast Studio</span>
+                    <span>Use in New Broadcast</span>
                   </button>
                 </div>
               </div>
