@@ -170,7 +170,10 @@ const MessageSchema = new Schema<IMessage>({
 // Compound indexes for rapid conversation history queries & atomic E11000 webhook dedup
 MessageSchema.index({ tenantId: 1, customerId: 1, createdAt: -1 });
 MessageSchema.index({ tenantId: 1, groupId: 1, createdAt: -1 });
-MessageSchema.index({ tenantId: 1, whatsappMessageId: 1 }, { unique: true, sparse: true });
+MessageSchema.index(
+  { tenantId: 1, whatsappMessageId: 1 },
+  { unique: true, partialFilterExpression: { whatsappMessageId: { $type: 'string' } } }
+);
 MessageSchema.index({ tenantId: 1, direction: 1, isDeleted: 1, isInternalNote: 1, createdAt: -1 });
 // 30-day TTL on soft-deleted messages for M0 storage protection
 MessageSchema.index({ deletedAt: 1 }, { expireAfterSeconds: 30 * 24 * 60 * 60 });

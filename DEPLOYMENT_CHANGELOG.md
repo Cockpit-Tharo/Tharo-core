@@ -15,6 +15,18 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+## Release: v3.12.1-dev (18 December 2026)
+
+### `Message` Compound Index Partial Filter Fix (`kernel-os/`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 18 December 2026
+* **Feature / Modification**:
+  * Replaced `{ unique: true, sparse: true }` with `{ unique: true, partialFilterExpression: { whatsappMessageId: { $type: 'string' } } }` on `{ tenantId: 1, whatsappMessageId: 1 }` in `kernel-os/src/core/messaging/Message.ts`.
+* **Why Added / Business Necessity**: In MongoDB, a compound `sparse: true` index still indexes documents whenever any key field (`tenantId`) is present, causing `E11000` collisions on `(tenantId, null)` when multiple CRM fallback messages or internal notes are saved without a `whatsappMessageId` (breaking `testSalonSecurityHardening.ts` in CI).
+* **Decision Rationale & Architecture**: Using `partialFilterExpression` scoped to `{ whatsappMessageId: { $type: 'string' } }` preserves atomic `E11000` webhook deduplication for real WhatsApp `wamid` strings while allowing unlimited internal notes and CRM-only messages per tenant.
+
+---
+
 ## Release: v3.12.0-dev (17 December 2026)
 
 ### Launch Salon Auth Scoping, Unified Empty States & Multi-Branch WhatsApp Toggle Pages (`kernel-os/` & `web/`)
@@ -31,6 +43,18 @@ All team members contributing to Tharo Core must append their entries adhering t
      * Removed the redundant `"All Settings"` button from the desktop Settings sidebar and defaulted desktop Settings to open directly into the first section (`Salon Locations & Branches`), renaming the mobile back pill to `Sections`.
 * **Why Added / Business Necessity**: Prepare Salon OS for launch testing with realistic multi-branch data, clean first-run empty states, and strict per-branch WhatsApp inbox separation without disrupting other OS verticals.
 * **Decision Rationale & Architecture**: Scoped empty-state and auth-gating strictly to `activeVertical === 'salon'` while binding WhatsApp channels to `branchId` and enforcing single-channel selection in `ChatsView`.
+
+---
+
+## Release: v3.12.1-dev (18 December 2026)
+
+### `Message` Compound Index Partial Filter Fix (`kernel-os/`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 18 December 2026
+* **Feature / Modification**:
+  * Replaced `{ unique: true, sparse: true }` with `{ unique: true, partialFilterExpression: { whatsappMessageId: { $type: 'string' } } }` on `{ tenantId: 1, whatsappMessageId: 1 }` in `kernel-os/src/core/messaging/Message.ts`.
+* **Why Added / Business Necessity**: In MongoDB, a compound `sparse: true` index still indexes documents whenever any key field (`tenantId`) is present, causing `E11000` collisions on `(tenantId, null)` when multiple CRM fallback messages or internal notes are saved without a `whatsappMessageId` (breaking `testSalonSecurityHardening.ts` in CI).
+* **Decision Rationale & Architecture**: Using `partialFilterExpression` scoped to `{ whatsappMessageId: { $type: 'string' } }` preserves atomic `E11000` webhook deduplication for real WhatsApp `wamid` strings while allowing unlimited internal notes and CRM-only messages per tenant.
 
 ---
 
