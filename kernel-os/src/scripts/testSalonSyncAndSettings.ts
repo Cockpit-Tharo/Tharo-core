@@ -319,7 +319,11 @@ async function run() {
     });
 
     const slotStart = new Date(Date.now() + 2 * 86400000);
-    slotStart.setHours(11, 0, 0, 0);
+    // Avoid Sunday (weeklyOffDays default [0] in IST) so public booking hits double-booking rather than closure
+    if (new Date(slotStart.getTime() + 330 * 60000).getUTCDay() === 0) {
+      slotStart.setUTCDate(slotStart.getUTCDate() + 1);
+    }
+    slotStart.setUTCHours(5, 30, 0, 0); // 11:00 AM IST
     const appt1Res = await httpJson(baseUrl, 'POST', '/api/salon/appointments', {
       headers: adminHeaders,
       body: {

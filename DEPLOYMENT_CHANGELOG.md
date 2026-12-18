@@ -17,11 +17,25 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ## Release: v3.12.1-dev (18 December 2026)
 
-### `Message` Compound Index Partial Filter Fix (`kernel-os/`)
+### `Message` & `Household` Compound Index Partial Filter + CI Date-Safety Fixes (`kernel-os/`)
 * **Author / Contributor**: Himank Lalani
 * **Date**: 18 December 2026
 * **Feature / Modification**:
-  * Replaced `{ unique: true, sparse: true }` with `{ unique: true, partialFilterExpression: { whatsappMessageId: { $type: 'string' } } }` on `{ tenantId: 1, whatsappMessageId: 1 }` in `kernel-os/src/core/messaging/Message.ts`.
+  1. Replaced `{ unique: true, sparse: true }` with `{ unique: true, partialFilterExpression: { <field>: { $type: 'string' } } }` on `{ tenantId: 1, whatsappMessageId: 1 }` in `kernel-os/src/core/messaging/Message.ts` and `{ weddingId: 1, momentsViewerCode: 1 }` in `kernel-os/src/wedding/models/Household.ts`.
+  2. Updated `testSalonSyncAndSettings.ts` (`slotStart`) to skip Sunday (`weeklyOffDays: [0]`) in IST and use `05:30 UTC` (`11:00 AM IST`), and updated `testSalonSecurityHardening.ts` to compute a dynamic non-Sunday future IST booking date instead of hardcoded `'2026-12-22'`.
+* **Why Added / Business Necessity**: In MongoDB, a compound `sparse: true` index still indexes documents whenever any key field (`tenantId`) is present, causing `E11000` collisions on `(tenantId, null)` when multiple CRM fallback messages or internal notes are saved without a `whatsappMessageId` (breaking `testSalonSecurityHardening.ts` in CI).
+* **Decision Rationale & Architecture**: Using `partialFilterExpression` scoped to `{ whatsappMessageId: { $type: 'string' } }` preserves atomic `E11000` webhook deduplication for real WhatsApp `wamid` strings while allowing unlimited internal notes and CRM-only messages per tenant.
+
+---
+
+## Release: v3.12.1-dev (18 December 2026)
+
+### `Message` & `Household` Compound Index Partial Filter + CI Date-Safety Fixes (`kernel-os/`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 18 December 2026
+* **Feature / Modification**:
+  1. Replaced `{ unique: true, sparse: true }` with `{ unique: true, partialFilterExpression: { <field>: { $type: 'string' } } }` on `{ tenantId: 1, whatsappMessageId: 1 }` in `kernel-os/src/core/messaging/Message.ts` and `{ weddingId: 1, momentsViewerCode: 1 }` in `kernel-os/src/wedding/models/Household.ts`.
+  2. Updated `testSalonSyncAndSettings.ts` (`slotStart`) to skip Sunday (`weeklyOffDays: [0]`) in IST and use `05:30 UTC` (`11:00 AM IST`), and updated `testSalonSecurityHardening.ts` to compute a dynamic non-Sunday future IST booking date instead of hardcoded `'2026-12-22'`.
 * **Why Added / Business Necessity**: In MongoDB, a compound `sparse: true` index still indexes documents whenever any key field (`tenantId`) is present, causing `E11000` collisions on `(tenantId, null)` when multiple CRM fallback messages or internal notes are saved without a `whatsappMessageId` (breaking `testSalonSecurityHardening.ts` in CI).
 * **Decision Rationale & Architecture**: Using `partialFilterExpression` scoped to `{ whatsappMessageId: { $type: 'string' } }` preserves atomic `E11000` webhook deduplication for real WhatsApp `wamid` strings while allowing unlimited internal notes and CRM-only messages per tenant.
 
@@ -48,11 +62,25 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ## Release: v3.12.1-dev (18 December 2026)
 
-### `Message` Compound Index Partial Filter Fix (`kernel-os/`)
+### `Message` & `Household` Compound Index Partial Filter + CI Date-Safety Fixes (`kernel-os/`)
 * **Author / Contributor**: Himank Lalani
 * **Date**: 18 December 2026
 * **Feature / Modification**:
-  * Replaced `{ unique: true, sparse: true }` with `{ unique: true, partialFilterExpression: { whatsappMessageId: { $type: 'string' } } }` on `{ tenantId: 1, whatsappMessageId: 1 }` in `kernel-os/src/core/messaging/Message.ts`.
+  1. Replaced `{ unique: true, sparse: true }` with `{ unique: true, partialFilterExpression: { <field>: { $type: 'string' } } }` on `{ tenantId: 1, whatsappMessageId: 1 }` in `kernel-os/src/core/messaging/Message.ts` and `{ weddingId: 1, momentsViewerCode: 1 }` in `kernel-os/src/wedding/models/Household.ts`.
+  2. Updated `testSalonSyncAndSettings.ts` (`slotStart`) to skip Sunday (`weeklyOffDays: [0]`) in IST and use `05:30 UTC` (`11:00 AM IST`), and updated `testSalonSecurityHardening.ts` to compute a dynamic non-Sunday future IST booking date instead of hardcoded `'2026-12-22'`.
+* **Why Added / Business Necessity**: In MongoDB, a compound `sparse: true` index still indexes documents whenever any key field (`tenantId`) is present, causing `E11000` collisions on `(tenantId, null)` when multiple CRM fallback messages or internal notes are saved without a `whatsappMessageId` (breaking `testSalonSecurityHardening.ts` in CI).
+* **Decision Rationale & Architecture**: Using `partialFilterExpression` scoped to `{ whatsappMessageId: { $type: 'string' } }` preserves atomic `E11000` webhook deduplication for real WhatsApp `wamid` strings while allowing unlimited internal notes and CRM-only messages per tenant.
+
+---
+
+## Release: v3.12.1-dev (18 December 2026)
+
+### `Message` & `Household` Compound Index Partial Filter + CI Date-Safety Fixes (`kernel-os/`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 18 December 2026
+* **Feature / Modification**:
+  1. Replaced `{ unique: true, sparse: true }` with `{ unique: true, partialFilterExpression: { <field>: { $type: 'string' } } }` on `{ tenantId: 1, whatsappMessageId: 1 }` in `kernel-os/src/core/messaging/Message.ts` and `{ weddingId: 1, momentsViewerCode: 1 }` in `kernel-os/src/wedding/models/Household.ts`.
+  2. Updated `testSalonSyncAndSettings.ts` (`slotStart`) to skip Sunday (`weeklyOffDays: [0]`) in IST and use `05:30 UTC` (`11:00 AM IST`), and updated `testSalonSecurityHardening.ts` to compute a dynamic non-Sunday future IST booking date instead of hardcoded `'2026-12-22'`.
 * **Why Added / Business Necessity**: In MongoDB, a compound `sparse: true` index still indexes documents whenever any key field (`tenantId`) is present, causing `E11000` collisions on `(tenantId, null)` when multiple CRM fallback messages or internal notes are saved without a `whatsappMessageId` (breaking `testSalonSecurityHardening.ts` in CI).
 * **Decision Rationale & Architecture**: Using `partialFilterExpression` scoped to `{ whatsappMessageId: { $type: 'string' } }` preserves atomic `E11000` webhook deduplication for real WhatsApp `wamid` strings while allowing unlimited internal notes and CRM-only messages per tenant.
 

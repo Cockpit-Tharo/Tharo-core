@@ -285,13 +285,17 @@ async function run() {
     assert.equal(pubInfo.data.stylists[0].salaryBase, undefined);
     assert.equal(pubInfo.data.stylists[0].bankDetails, undefined);
 
+    const pubBookDate = new Date(Date.now() + 3 * 86400000 + 330 * 60000);
+    if (pubBookDate.getUTCDay() === 0) pubBookDate.setUTCDate(pubBookDate.getUTCDate() + 1);
+    const pubBookDateStr = pubBookDate.toISOString().slice(0, 10);
+
     const pubBook = await httpJson(baseUrl, 'POST', '/api/salon/public/book', {
       body: {
         slug: 'glow-alpha',
         clientName: 'Priya Menon',
         clientPhone: '+919820008888',
         serviceId: svc._id.toString(),
-        date: '2026-12-22',
+        date: pubBookDateStr,
         timeSlot: '11:00',
       },
     });
