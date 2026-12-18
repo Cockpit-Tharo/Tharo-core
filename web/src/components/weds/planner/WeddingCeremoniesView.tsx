@@ -770,7 +770,7 @@ export function WeddingCeremoniesView({
           }
         />
         <SalonKpiCard
-          label="Gate 1 Private Events"
+          label="Private Events"
           value={privateCount}
           subtext="Visible only to invited families"
           tone="purple"
@@ -783,9 +783,9 @@ export function WeddingCeremoniesView({
           }
         />
         <SalonKpiCard
-          label="Solemn Rituals"
+          label="Quiet Rituals"
           value={solemnCount}
-          subtext="Auto-locks interactive games"
+          subtext="Games paused during ritual"
           tone="amber"
         />
         <SalonKpiCard
@@ -797,7 +797,7 @@ export function WeddingCeremoniesView({
                   .slice(0, 3)
                   .map(([k, v]) => `${k}: ${v}`)
                   .join(' · ')
-              : 'Synced dynamically from RSVP'
+              : 'Updated from guest RSVPs'
           }
           tone="blue"
           bottomVisual={

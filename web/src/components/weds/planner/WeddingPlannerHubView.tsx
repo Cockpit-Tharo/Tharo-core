@@ -99,55 +99,55 @@ const subscribeWidgetsStorage = (callback: () => void) => {
 const MODULE_META: Record<WeddingPlannerSubTab, { title: string; subtitle: string }> = {
   dashboard: {
     title: 'Event Planner Cockpit',
-    subtitle: 'Live wedding readiness, guest confirmations, room reveals, and ceremony command',
+    subtitle: 'Wedding readiness, guest confirmations, room reveals, and ceremony schedule',
   },
   weddings: {
     title: 'All Weddings',
-    subtitle: 'Create client weddings, manage agency credits, and launch pre-sale demos',
+    subtitle: 'Create client weddings, track celebration status, and preview demo workspaces',
   },
   contacts: {
-    title: 'Agency Contacts Phonebook',
-    subtitle: 'Import .vcf, Google CSV, or Excel contact lists, dedupe shared numbers, and promote families to any wedding',
+    title: 'Agency Contacts',
+    subtitle: 'Import phonebooks from Google, Apple, or Excel and add families to any wedding',
   },
   wedding_setup: {
     title: 'Details & Privacy',
-    subtitle: 'Configure invite tiers, dietary options, hotel check-in hours, helpdesk contacts, and privacy rules',
+    subtitle: 'Set invite tiers, family dietary presets, helpdesk contacts, and guest privacy rules',
   },
   team_hosts: {
     title: 'Team & Family Hosts',
-    subtitle: 'Assign Lead Planner, delegate Co-Planner control, and manage parent host portal invites',
+    subtitle: 'Assign planners, delegate lead control, and invite family hosts',
   },
   theme_design: {
     title: 'Theme & Invite Card',
-    subtitle: 'Customize cultural stationery themes, sacred crests, venue scenes, and host e-sign proof requests',
+    subtitle: 'Style your digital invitation card, cultural theme, crest artwork, and venue stamp',
   },
   setup_templates: {
     title: 'WhatsApp Templates',
-    subtitle: 'Author, preview, and test Meta-ready wedding invitations, Gate 1 alerts, and room reveals',
+    subtitle: 'Create and preview WhatsApp invitation, reminder, and room-reveal templates',
   },
   ceremonies: {
     title: 'Ceremonies & Timetable',
-    subtitle: 'Configure event venues, contingency plans, attire palettes, privacy gates, and catering plates',
+    subtitle: 'Manage wedding ceremonies, venues, dress codes, guest access, and meal counts',
   },
   households: {
     title: 'Households & CSV',
-    subtitle: 'Import guest lists, manage family invite codes, and oversee guest origin tiers',
+    subtitle: 'Manage family guest lists, RSVPs, invite links, and stay or pickup requests',
   },
   rooms: {
     title: 'Rooms & Keys',
-    subtitle: 'Organize hotel room inventory, assign families cleanly, and track room keys & guest visibility',
+    subtitle: 'Assign hotel rooms, manage guest room visibility, and track key handovers',
   },
   pickups: {
     title: 'Travel & Pickups',
-    subtitle: 'Batch airport and railway transfers and coordinate scheduled arrivals',
+    subtitle: 'Coordinate airport and station transfers, vehicles, and driver assignments',
   },
   retention: {
     title: 'Memories & Archive',
-    subtitle: 'Govern 10-day ID purge policies, host draft invites, memories mode, and ceremony ZIP exports',
+    subtitle: 'Manage guest photo albums, post-wedding archives, and automatic ID cleanup',
   },
   live_control: {
     title: 'Live Control',
-    subtitle: 'Coordinate active ceremony timings, cascade delays, contingency switches, and urgent alerts',
+    subtitle: 'Start or end ceremonies, post timing delays, switch to backup venues, and alert guests',
   },
 };
 
@@ -1180,16 +1180,6 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                             Event Planner Studio · {weddings.length} assigned wedding{weddings.length === 1 ? '' : 's'}
                           </p>
                         )}
-                        {activeWedding && (
-                          <span className="inline-flex items-center gap-1.5 text-[11.5px] font-medium text-slate-500 dark:text-zinc-400 whitespace-nowrap">
-                            <span
-                              className={`w-1.5 h-1.5 rounded-full ${
-                                sseConnected ? 'bg-emerald-500' : 'bg-slate-400'
-                              }`}
-                            />
-                            <span>{sseConnected ? 'Live' : 'Synced'}</span>
-                          </span>
-                        )}
                         {isAgencySuperAdmin && pendingEditRequestsCount > 0 && (
                           <button
                             type="button"
@@ -1222,7 +1212,9 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
             ) : (
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                  <h1 className="text-lg sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white leading-tight whitespace-normal break-words">
+                  <h1
+                    className={`${weddingDisplayFont.className} text-[19px] sm:text-[22px] font-semibold tracking-tight text-slate-900 dark:text-white leading-tight whitespace-normal break-words`}
+                  >
                     {moduleMeta.title}
                   </h1>
                   {activeWedding?.isDemo && (
@@ -1234,7 +1226,9 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                     </span>
                   )}
                 </div>
-                <p className="hidden sm:block text-xs sm:text-[13px] font-medium text-slate-500 dark:text-zinc-400 mt-0.5 whitespace-normal break-words">
+                <p
+                  className={`${weddingBodyFont.className} hidden sm:block text-xs sm:text-[13px] font-medium text-slate-500 dark:text-zinc-400 mt-0.5 whitespace-normal break-words`}
+                >
                   {moduleMeta.subtitle}
                 </p>
               </div>
@@ -1369,7 +1363,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                 if (activeWeddingId) loadActiveWeddingDetails(activeWeddingId);
               }}
               aria-label="Refresh wedding data"
-              data-tahoe-tooltip="Refresh live data"
+              data-tahoe-tooltip="Refresh"
               className="hidden sm:inline-flex h-8 w-8 rounded-xl salon-tahoe-control-pill text-slate-600 dark:text-zinc-300 items-center justify-center transition cursor-pointer shrink-0"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
@@ -1379,52 +1373,100 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
           </div>
 
           {currentSubTab !== 'dashboard' && (
-          <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none shrink-0 pb-0.5 sm:pb-0">
-            {/* Persistent Share Links Button + All Weddings-Only Preview & Exit Demo Actions */}
-            {activeWedding?.subdomainSlug && (
-              <div className="inline-flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0 pb-0.5 sm:pb-0">
+            {/* Calm Secondary Header Action: Preview & Share popover on All Weddings; neutral Share Links pill on other views (never competing with the page's primary + Add teal CTA) */}
+            {activeWedding?.subdomainSlug && currentSubTab === 'weddings' ? (
+              <>
                 <button
+                  ref={previewBtnRef}
                   type="button"
-                  onClick={() => setShareLinksOpen(true)}
-                  data-tahoe-tooltip="Share Guest, Host, Crew & Calendar links"
-                  className="h-8 px-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer shrink-0 whitespace-nowrap"
+                  onClick={() => setPreviewMenuOpen((v) => !v)}
+                  aria-expanded={previewMenuOpen}
+                  aria-haspopup="menu"
+                  className="h-8 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5 transition cursor-pointer shrink-0 whitespace-nowrap"
                 >
-                  <Link2 className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">Share Links</span>
+                  <Eye className="w-3.5 h-3.5 text-teal-700 dark:text-teal-300 shrink-0" />
+                  <span className="hidden sm:inline">Preview &amp; Share</span>
+                  <ChevronDown className={`w-3.5 h-3.5 opacity-70 transition-transform ${previewMenuOpen ? 'rotate-180' : ''}`} />
                 </button>
-                {currentSubTab === 'weddings' && (
-                  <>
+                <TahoeAnchoredPopover
+                  open={previewMenuOpen}
+                  onClose={() => setPreviewMenuOpen(false)}
+                  anchorEl={previewBtnRef.current}
+                  preferredPlacement="bottom-end"
+                  width={256}
+                  ariaLabel="Preview and share wedding links"
+                  role="menu"
+                >
+                  <div className="p-1.5 space-y-0.5">
                     <button
                       type="button"
-                      onClick={() => void openWeddingPreviewTab(activeWedding, host, 'guest')}
-                      data-tahoe-tooltip="Preview as Guest"
-                      className="h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5 transition cursor-pointer shrink-0 whitespace-nowrap"
+                      onClick={() => {
+                        setPreviewMenuOpen(false);
+                        void openWeddingPreviewTab(activeWedding, host, 'guest');
+                      }}
+                      className="w-full px-2.5 py-2 rounded-xl hover:bg-slate-900/[0.05] dark:hover:bg-white/[0.08] text-left text-xs font-medium text-slate-800 dark:text-zinc-100 flex items-center justify-between gap-2 cursor-pointer"
                     >
-                      <span>Preview Guest</span>
-                      <ExternalLink className="w-3 h-3 opacity-70" />
+                      <span className="inline-flex items-center gap-2">
+                        <Users className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                        <span>Preview as Guest</span>
+                      </span>
+                      <ExternalLink className="w-3 h-3 opacity-60" />
                     </button>
                     <button
                       type="button"
-                      onClick={() => void openWeddingPreviewTab(activeWedding, host, 'host')}
-                      data-tahoe-tooltip="Preview as Host"
-                      className="h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5 transition cursor-pointer shrink-0 whitespace-nowrap"
+                      onClick={() => {
+                        setPreviewMenuOpen(false);
+                        void openWeddingPreviewTab(activeWedding, host, 'host');
+                      }}
+                      className="w-full px-2.5 py-2 rounded-xl hover:bg-slate-900/[0.05] dark:hover:bg-white/[0.08] text-left text-xs font-medium text-slate-800 dark:text-zinc-100 flex items-center justify-between gap-2 cursor-pointer"
                     >
-                      <span>Preview Host</span>
-                      <ExternalLink className="w-3 h-3 opacity-70" />
+                      <span className="inline-flex items-center gap-2">
+                        <ShieldCheck className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+                        <span>Preview as Family Host</span>
+                      </span>
+                      <ExternalLink className="w-3 h-3 opacity-60" />
+                    </button>
+                    <div className="my-1 border-t border-slate-200/75 dark:border-white/[0.08]" />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPreviewMenuOpen(false);
+                        setShareLinksOpen(true);
+                      }}
+                      className="w-full px-2.5 py-2 rounded-xl hover:bg-slate-900/[0.05] dark:hover:bg-white/[0.08] text-left text-xs font-medium text-slate-800 dark:text-zinc-100 flex items-center justify-between gap-2 cursor-pointer"
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        <Link2 className="w-3.5 h-3.5 text-slate-600 dark:text-zinc-300" />
+                        <span>All Invite &amp; Portal Links</span>
+                      </span>
                     </button>
                     {activeWedding.isDemo && weddings.length > 0 && (
                       <button
                         type="button"
-                        onClick={() => selectWeddingContext(String(weddings[0]._id))}
-                        className="h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-teal-700 dark:text-teal-300 inline-flex items-center gap-1.5 transition cursor-pointer shrink-0 whitespace-nowrap"
+                        onClick={() => {
+                          setPreviewMenuOpen(false);
+                          selectWeddingContext(String(weddings[0]._id));
+                        }}
+                        className="w-full px-2.5 py-2 rounded-xl hover:bg-teal-50 dark:hover:bg-teal-950/40 text-left text-xs font-semibold text-teal-700 dark:text-teal-300 flex items-center gap-2 cursor-pointer"
                       >
-                        Exit Demo
+                        <span>Switch to Real Wedding</span>
                       </button>
                     )}
-                  </>
-                )}
-              </div>
-            )}
+                  </div>
+                </TahoeAnchoredPopover>
+              </>
+            ) : activeWedding?.subdomainSlug ? (
+              <button
+                type="button"
+                onClick={() => setShareLinksOpen(true)}
+                data-tahoe-tooltip="Share Guest, Host, Crew & Calendar links"
+                className="h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5 transition cursor-pointer shrink-0 whitespace-nowrap"
+              >
+                <Link2 className="w-3.5 h-3.5 text-teal-700 dark:text-teal-300 shrink-0" />
+                <span className="hidden sm:inline">Share Links</span>
+              </button>
+            ) : null}
 
             {/* Manual Refresh Trigger */}
             <button
@@ -1434,13 +1476,13 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                 if (activeWeddingId) loadActiveWeddingDetails(activeWeddingId);
               }}
               aria-label="Refresh wedding data"
-              data-tahoe-tooltip="Refresh live data"
+              data-tahoe-tooltip="Refresh"
               className="h-8 w-8 rounded-xl salon-tahoe-control-pill text-slate-600 dark:text-zinc-300 inline-flex items-center justify-center transition cursor-pointer shrink-0"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
             </button>
 
-            {/* Hide / Show KPI Widgets Toggle Pill (Matches Salon OS Header) */}
+            {/* Hide / Show KPI Widgets Toggle Pill — rendered ONLY on pages that have KPI widgets */}
             {(() => {
               const tabHasKpiWidgets = [
                 'weddings',
@@ -1453,52 +1495,37 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                 'pickups',
                 'retention',
               ].includes(currentSubTab);
-              const widgetTooltipLabel = !tabHasKpiWidgets
-                ? 'No summary widgets on this view'
-                : showKpiWidgets
-                  ? 'Hide Widgets'
-                  : 'Show Widgets';
+              if (!tabHasKpiWidgets) return null;
+              const widgetTooltipLabel = showKpiWidgets ? 'Hide Widgets' : 'Show Widgets';
               return (
                 <button
                   type="button"
-                  disabled={!tabHasKpiWidgets}
-                  aria-disabled={!tabHasKpiWidgets || undefined}
-                  onClick={() => {
-                    if (tabHasKpiWidgets) toggleKpiWidgets();
-                  }}
-                  aria-pressed={tabHasKpiWidgets ? showKpiWidgets : undefined}
+                  onClick={toggleKpiWidgets}
+                  aria-pressed={showKpiWidgets}
                   data-tahoe-tooltip={widgetTooltipLabel}
                   aria-label={widgetTooltipLabel}
-                  className={`h-8 px-2.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition shrink-0 ${
-                    !tabHasKpiWidgets
-                      ? 'border border-slate-200/75 dark:border-white/[0.06] bg-slate-100/75 dark:bg-white/[0.03] text-slate-400 dark:text-zinc-500 opacity-50 cursor-not-allowed'
-                      : showKpiWidgets
-                        ? 'salon-tahoe-control-pill text-slate-700 dark:text-zinc-200 cursor-pointer'
-                        : 'salon-tahoe-control-pill ring-1 ring-slate-900/12 dark:ring-white/20 text-slate-900 dark:text-white cursor-pointer'
+                  className={`h-8 px-2.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition shrink-0 cursor-pointer ${
+                    showKpiWidgets
+                      ? 'salon-tahoe-control-pill text-slate-700 dark:text-zinc-200'
+                      : 'salon-tahoe-control-pill ring-1 ring-slate-900/12 dark:ring-white/20 text-slate-900 dark:text-white'
                   }`}
                 >
                   <LayoutGrid
                     className={`w-3.5 h-3.5 shrink-0 ${
-                      !tabHasKpiWidgets
-                        ? 'text-slate-400 dark:text-zinc-500'
-                        : showKpiWidgets
-                          ? 'text-slate-600 dark:text-slate-300'
-                          : 'text-teal-600 dark:text-teal-400'
+                      showKpiWidgets
+                        ? 'text-slate-600 dark:text-slate-300'
+                        : 'text-teal-600 dark:text-teal-400'
                     }`}
                   />
                   {!layout.isPipoOpen && (
                     <span className="hidden md:inline whitespace-nowrap">
-                      {!tabHasKpiWidgets || showKpiWidgets ? 'Hide Widgets' : 'Show Widgets'}
+                      {showKpiWidgets ? 'Hide Widgets' : 'Show Widgets'}
                     </span>
                   )}
-                  {tabHasKpiWidgets && showKpiWidgets ? (
+                  {showKpiWidgets ? (
                     <ChevronUp className="w-3.5 h-3.5 shrink-0 opacity-75" />
                   ) : (
-                    <ChevronDown
-                      className={`w-3.5 h-3.5 shrink-0 ${
-                        tabHasKpiWidgets ? 'text-teal-600 dark:text-teal-400' : 'text-slate-400 dark:text-zinc-500'
-                      }`}
-                    />
+                    <ChevronDown className="w-3.5 h-3.5 shrink-0 text-teal-600 dark:text-teal-400" />
                   )}
                 </button>
               );

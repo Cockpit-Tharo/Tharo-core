@@ -1198,7 +1198,7 @@ export function WeddingPortfolioView({
         <SalonKpiCard
           label="Stationery Library"
           value="9 Themes"
-          subtext={demoWedding ? 'Dynamic plugins + custom overrides' : 'Ready to configure'}
+          subtext={demoWedding ? '9 cultural invite styles ready' : 'Ready to configure'}
           tone="purple"
           onClick={() => onNavigateSubTab('theme_design')}
         />

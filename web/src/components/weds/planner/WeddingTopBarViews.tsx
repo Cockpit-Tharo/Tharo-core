@@ -3294,13 +3294,13 @@ export function WeddingAutomationsView({
               tone="purple"
             />
             <SalonKpiCard
-              label="Gate Suppressions"
+              label="Protected Skips"
               value={
                 (runLogData?.gateDiagnostics?.gate1Skipped ?? 0) +
                 (runLogData?.gateDiagnostics?.gate2Skipped ?? 0) +
                 (runLogData?.gateDiagnostics?.gate3Suppressed ?? 0)
               }
-              subtext="Gate 1–3 protected skips"
+              subtext="Opted-out or uninvited families skipped"
               tone="amber"
             />
             <SalonKpiCard label="Retention Vault" value={`${idRetDays}d / ${galleryRetDays}d`} subtext="ID purge & photo archive" tone="blue" />

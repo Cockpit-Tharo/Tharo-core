@@ -210,26 +210,25 @@ export function WeddingLiveControlView({
         <SalonKpiCard
           label="Control Mode"
           value={String(liveOverride.mode || 'auto').toUpperCase()}
-          subtext={liveOverride.cascadeApplied ? 'Cascade active' : 'Time-driven schedule'}
+          subtext={liveOverride.cascadeApplied ? 'Cascade active' : 'Schedule-driven'}
           tone="teal"
-          badge="SSE Live"
         />
         <SalonKpiCard
           label="Active Delay"
           value={`+${liveOverride.delayMinutes || 0}m`}
-          subtext="Broadcasts live to guest timetables"
+          subtext="Synced to guest schedules"
           tone={liveOverride.delayMinutes > 0 ? 'amber' : 'neutral'}
         />
         <SalonKpiCard
-          label="Live Now"
+          label="In Progress"
           value={liveCount}
           subtext={`Out of ${ceremonies.length} ceremonies`}
           tone="blue"
         />
         <SalonKpiCard
-          label="Contingency Active"
+          label="Backup Venues"
           value={contingencyActiveCount}
-          subtext="Custom venue / schedule shifts"
+          subtext="Switched to alternate venue"
           tone={contingencyActiveCount > 0 ? 'coral' : 'neutral'}
         />
       </SalonKpiStrip>

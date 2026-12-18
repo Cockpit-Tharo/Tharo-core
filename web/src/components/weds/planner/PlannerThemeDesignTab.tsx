@@ -301,7 +301,7 @@ export function PlannerThemeDesignTab({
         <SalonKpiCard
           label="Library Themes"
           value={WEDDING_THEME_CATALOG.length + customDbThemes.length}
-          subtext="Zero-bloat dynamic split bundles"
+          subtext="Cultural invitation styles"
           tone="purple"
         />
         <SalonKpiCard
@@ -898,7 +898,7 @@ export function PlannerThemeDesignTab({
                   className="h-9 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center gap-2 disabled:opacity-60 cursor-pointer"
                 >
                   <Send className="w-3.5 h-3.5" />
-                  <span>{saving ? 'Publishing...' : 'Publish Theme Live'}</span>
+                  <span>{saving ? 'Publishing...' : 'Publish Theme'}</span>
                 </button>
               </div>
             </section>
@@ -908,7 +908,7 @@ export function PlannerThemeDesignTab({
           <aside className="rounded-2xl bg-[#eef1f6]/95 dark:bg-[#14161c]/95 border border-slate-200/85 dark:border-white/[0.08] p-4 space-y-3 xl:sticky xl:top-0 xl:max-h-[calc(100vh-116px)] xl:overflow-y-auto scrollbar-none">
             <div className="space-y-0.5">
               <h4 className="text-xs font-semibold text-slate-900 dark:text-white">
-                Live Guest Phone Preview
+                Guest Phone Preview
               </h4>
               <p className="text-[11px] text-slate-500 dark:text-zinc-400">
                 Switch ceremony phases to verify automatic color transitions

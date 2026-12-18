@@ -605,7 +605,7 @@ export function WeddingBroadcastView({
             <SalonKpiCard
               label="Dispatched Runs"
               value={campaignLogs.length}
-              subtext={wedding?.isDemo ? 'Demo sandbox safe' : 'Live Cloud API'}
+              subtext={wedding?.isDemo ? 'Demo sandbox safe' : 'WhatsApp Cloud API'}
               tone="amber"
               bottomVisual={
                 <MicroProportionalTrack
@@ -1641,15 +1641,6 @@ export function WeddingBroadcastView({
               <LayoutGrid className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">{showKpiWidgets ? 'Hide Widgets' : 'Show Widgets'}</span>
               {showKpiWidgets ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-            </button>
-          )}
-          {onNavigateWeddingSubTab && (
-            <button
-              type="button"
-              onClick={() => onNavigateWeddingSubTab('triage')}
-              className="h-8 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 cursor-pointer"
-            >
-              Reply Triage
             </button>
           )}
         </div>

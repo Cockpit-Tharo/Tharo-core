@@ -1750,7 +1750,7 @@ export function WeddingWhatsAppChatsView({
                     isDarkMode ? styles.specularPillDark : styles.specularPillLight
                   }`}
                 >
-                  {wedding?.title || 'Wedding Celebration'} · Live Guest Thread
+                  {wedding?.title || 'Wedding Celebration'} · Guest Thread
                 </span>
               </div>
 
@@ -2421,7 +2421,7 @@ export function WeddingWhatsAppChatsView({
                 Family Hospitality Dossier
               </h3>
               <p className="text-[11px] text-slate-500 dark:text-zinc-400 truncate">
-                {activeThread.isUnlinked ? 'Unlisted WhatsApp Number' : 'Live Wedding CRM Profile'}
+                {activeThread.isUnlinked ? 'Unlisted WhatsApp Number' : 'Family CRM Profile'}
               </p>
             </div>
             <button
