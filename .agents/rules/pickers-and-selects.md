@@ -1,62 +1,52 @@
 ---
 trigger: model_decision
-description: Custom portaled Liquid Glass select menus (SalonSelect.tsx), calendar date pickers (SalonDatePicker.tsx), 3-column 12-hour time pickers (SalonTimePicker.tsx), and Schedule-scoped Hourly Jump + QuarterHourIntervalPicker + DurationPresetPicker in SalonScheduleView and CalendarGridPrimitives.
+description: Custom portaled Liquid Glass select menus (Select w/ searchable, menuZIndex, mint/default hover), DatePicker (dd-mm-yyyy, holiday markers), 3-column 12-hour TimePicker (Enter confirm, conflict dimming), Schedule sub-hour controls, iOS Safari pointerdown & visualViewport placement, and 44px coarse touch targets.
 ---
 
 # Pickers and Selects
 
-> **Section:** Controls & Navigation
-> **Platforms / Scope:** All Tharo OS Verticals (Canonical Reference: Salon OS — macOS 26 Tahoe & Apple HIG Standard)
-> **Canonical Source Files:** `web/src/components/salon/shared/SalonSelect.tsx`, `web/src/components/salon/shared/SalonDatePicker.tsx`, `web/src/components/salon/shared/SalonTimePicker.tsx`, `web/src/components/shared/ToolbarCompactContext.tsx` (`TAHOE_GLASS_MENU_SURFACE`), `web/src/components/shared/calendar/CalendarGridPrimitives.tsx`
+> **Section:** Controls & Popovers
+> **Platforms / Scope:** Universal Tharo OS Core (`SalonSelect.tsx`, `SalonDatePicker.tsx`, `SalonTimePicker.tsx`, `CalendarGridPrimitives.tsx`, `ToolbarCompactContext.tsx`)
 
-Custom portaled macOS 26 Tahoe selects, calendar date pickers, 12-hour conflict-aware time pickers, and Schedule quick-jump/quarter-hour pickers replacing all native HTML pickers.
-
----
-
-## Best practices
-
-- **Zero Native HTML Pickers:** Never render native `<select>`, `<input type="date">`, or `<input type="time">`.
-- **Portaled `document.body` Menus (`TAHOE_GLASS_MENU_SURFACE`):**
-  ```ts
-  export const TAHOE_GLASS_MENU_SURFACE =
-    'scrollbar-none bg-white/75 dark:bg-[#1C1C22]/75 backdrop-blur-2xl backdrop-saturate-180 border border-slate-200/80 dark:border-white/15 shadow-[0_16px_40px_rgba(15,23,42,0.16),0_2px_8px_rgba(15,23,42,0.06)] dark:shadow-[0_20px_48px_rgba(0,0,0,0.62)]';
-  ```
-- **Multi-Line Wrapped Triggers & Auto-Widening Menus (`SalonSelect.tsx`):**
-  - `normalizeTriggerClass` automatically replaces rigid `h-7|8|9|10` height locks with `h-auto min-h-[36px] py-1.5`, converts `whitespace-nowrap` to `whitespace-normal`, and strips distracting focus colors in favor of subtle slate rings (`ring-1 ring-slate-400 dark:ring-slate-500`).
-  - Menu width scales dynamically (`width: 'max-content'`, `minWidth: max(rect.width, 190)`, `maxWidth: min(viewportMax, max(460, rect.width))`, `maxHeight: 340px`, clamped `12px` from viewport edges) with full keyboard navigation (`Enter`, `Space`, `ArrowUp/Down`, `Home`, `End`, `Escape`, `Tab`, and 500ms type-ahead prefix matching).
-  - Supports `hoverHighlightTone="mint"` (`bg-[#80ef80] text-slate-950`), applied across all **Salon OS** modules and System Settings dropdown choosers (auto-detected inside `#salon-os-workspace`, Settings sheets, public Salon pages, and active Salon sessions; explicit `hoverHighlightTone="default"` overrides when neutral is required).
+Custom portaled macOS 26 Tahoe select dropdowns, calendar date pickers, 12-hour conflict-aware time pickers, iOS Safari viewport/soft-keyboard positioning, `44px` coarse touch targets, and schedule quick-jump sub-hour pickers.
 
 ---
 
-## Exact component specifications
+## 1. Universal Picker Rules & iOS Safari Behavior
 
-### 1. `SalonSelect` (`SalonSelect.tsx`)
-
-- **Trigger Label:** `<span className="flex-1 min-w-0 text-left whitespace-normal break-words leading-snug">` (zero ellipsis clipping).
-- **Menu Layer:** `z-[220] rounded-2xl p-1.5 overflow-y-auto overscroll-contain` supporting `<optgroup label="...">` section headers and `disabled` options.
-- **Hidden Required Validation Support:** Wraps a sr-only/pointer-none hidden `<input required value={activeValue} />` when `required={true}` so `validateSalonFormContainer` works seamlessly with `SalonValidationPopover`.
-
-### 2. `SalonDatePicker` (`SalonDatePicker.tsx`)
-
-- **Format & Popover Bounds:** Displays `dd-mm-yyyy` (`tabular-nums`), emits `yyyy-mm-dd`. Portaled menu uses `z-[260]`, `width: min(282px, calc(100vw - 24px))`, `rounded-2xl p-3.5`.
-- **Views & Day States (`getDateStatus` / `disableClosedDates`):**
-  - Toggle header between Month Day Grid (`SUN MON TUE WED THU FRI SAT`, `w-8 h-8 rounded-full` cells) and `3x4` Short Month selector (`Jan`–`Dec`).
-  - States: Selected (`bg-[#0f766e] dark:bg-teal-500 text-white font-semibold`), Closed (`bg-slate-200/75 dark:bg-white/[0.08]`), Half-Day (`bg-amber-500/12 text-amber-800`), Today (`text-[#0f766e] ring-1 ring-[#0f766e]/35`).
-  - Footer Row: Quick `Today` jump button + `Clear` (or subtle formatted today date readout).
-
-### 3. `SalonTimePicker` (`SalonTimePicker.tsx`) & Schedule Quick Pickers
-
-- **`SalonTimePicker` (`width: 212px`, `z-[260]`):** Renders a **3-column 12-hour scroll picker** (`Hour` | `Minute` | `AM/PM`) with `default step={300}` (5-minute increments) and `isTimeDisabled` conflict dimming (`line-through opacity-55 cursor-not-allowed`), displaying `hh:mm AM/PM` (`tabular-nums`).
-- **Schedule Booking Drawer Quick Pickers (`SalonScheduleView.tsx` lines 2674–2778 & `CalendarGridPrimitives.tsx`):**
-  - **Hourly Jump Availability:** `grid-cols-4 md:grid-cols-5 gap-1.5` buttons across `OPERATING_HOURS` (`08:00–20:00`); busy hours strike through, partially open hours tint subtle teal and jump directly to `firstOpenInHour`!
-  - **`QuarterHourIntervalPicker`:** Allows instant `:00`, `:15`, `:30`, `:45` interval refinement inside the chosen hour.
-  - **`DurationPresetPicker`:** Quick duration preset pills + custom minute input.
+- **Zero Native Pickers:** Never use native `<select>`, `<input type="date">`, or `<input type="time">`.
+- **Portaled `TAHOE_GLASS_MENU_SURFACE` (`document.body`):** `scrollbar-none bg-white/75 dark:bg-[#1C1C22]/75 backdrop-blur-2xl backdrop-saturate-180 border border-slate-200/80 dark:border-white/15 shadow-[0_16px_40px_rgba(15,23,42,0.16)] dark:shadow-[0_20px_48px_rgba(0,0,0,0.62)]`.
+- **iOS Safari Dismissal & Visual Viewport Placement:**
+  - All pickers (`Select`, `DatePicker`, `TimePicker`) register capture **`pointerdown`** listeners on `document` for reliable outside-tap dismissal on iOS Safari touch devices.
+  - All 3 compute placement against **`window.visualViewport?.height`**, **`visualViewport?.width`**, and **`visualViewport?.offsetTop`** (re-evaluating on `visualViewport` `resize` & `scroll`) so menus automatically flip upward cleanly whenever the mobile soft keyboard rises!
+  - Coarse touch triggers enforce `min-h-[44px]` inside sheets/modals `< 1024px`.
 
 ---
 
-## Related guidelines
+## 2. Exact Component Specifications
 
-- [forms-and-validation.md](file:///Users/ronakrathod/Desktop/Tharo%20/Tharo-core/.agents/rules/forms-and-validation.md)
-- [calendar-and-schedule.md](file:///Users/ronakrathod/Desktop/Tharo%20/Tharo-core/.agents/rules/calendar-and-schedule.md)
-- [typography-and-copy.md](file:///Users/ronakrathod/Desktop/Tharo%20/Tharo-core/.agents/rules/typography-and-copy.md)
-- [liquid-glass-and-materials.md](file:///Users/ronakrathod/Desktop/Tharo%20/Tharo-core/.agents/rules/liquid-glass-and-materials.md)
+### 1. `Select` (`SalonSelect.tsx`, `z-[220]` or `menuZIndex`)
+- **Wrapped Trigger (`normalizeTriggerClass`):** Automatically converts `h-7|8|9|10` to `h-auto min-h-[36px] py-1.5` (`44px` in `<1024px` sheets) and `whitespace-nowrap` to `whitespace-normal`, rendering label inside `flex-1 min-w-0 text-left whitespace-normal break-words leading-snug`.
+- **Searchable Filtering & Portal Sizing:** Supports optional `searchable?: boolean` inline filter, `menuZIndex?: number` override, `<optgroup>`, and `disabled` options. Auto-sizes `minWidth = max(rect.width, 190)`, `maxWidth = min(vwMax, max(460, rect.width))`, `maxHeight: [120, 340]`.
+- **Validation Proxy & Keyboard:** Renders hidden `<input data-salon-proxy-input="true" required={required} value={value} />` for `ValidationPopover`. Full keyboard nav (`Enter`, `Space` when non-searchable, `ArrowUp/Down`, `Home/End`, `Escape`, `Tab`, `500ms` type-ahead). Supports `hoverHighlightTone: 'mint' | 'default'` (`bg-[#80ef80]` Mint hover auto-enabled inside scheduling/salon & settings sheets).
+
+### 2. `DatePicker` (`SalonDatePicker.tsx`, `z-[260]`)
+- **Formats & Bounds:** Displays `dd-mm-yyyy` (`tabular-nums`), emits `yyyy-mm-dd`. Width `min(282px, calc(100vw - 24px))`, `rounded-2xl p-3.5`.
+- **Day & Month Grid (`getDateStatus` / `disableClosedDates`):** Switches between 7-col Day grid (`w-8 h-8 rounded-full`) and `3×4` Month grid (`Jan`–`Dec`). Visual states: Selected (`bg-[#0f766e] dark:bg-teal-500 text-white`), Closed (`bg-slate-200/75 dark:bg-white/[0.08]`), Half-Day (`bg-amber-500/12`), Today (`ring-1 ring-[#0f766e]/35`). Footer provides `Today` jump + `Clear`.
+
+### 3. `TimePicker` (`SalonTimePicker.tsx`, `z-[260]`) & Schedule Quick Pickers
+- **`TimePicker` (`width: min(212px, vw - 24)`, `rounded-2xl`):** 3-column 12-hour scroll columns (`Hour | Minute | AM/PM`, default `step={300}` 5-min slots) with conflict dimming (`isTimeDisabled`: `line-through opacity-55 cursor-not-allowed`), displaying `hh:mm AM/PM` (`tabular-nums`). Pressing **`Enter`** confirms selection cleanly and closes the popover (`TimePicker.tsx:261`).
+- **Schedule Booking Quick Pickers (`CalendarGridPrimitives.tsx`):**
+  - **Hourly Jump Grid:** `grid-cols-4 md:grid-cols-5 gap-1.5` buttons across operating hours (strikethrough when full; subtle teal tint when partially open jumping straight to `firstOpenInHour`).
+  - **`QuarterHourIntervalPicker`:** `:00 | :15 | :30 | :45` fine selection inside selected hour.
+  - **`DurationPresetPicker`:** Quick preset chips + custom minute override.
+
+---
+
+## Related Guidelines
+
+- [forms-and-validation.md](./forms-and-validation.md)
+- [calendar-and-schedule.md](./calendar-and-schedule.md)
+- [typography-and-copy.md](./typography-and-copy.md)
+- [liquid-glass-and-materials.md](./liquid-glass-and-materials.md)
+- [accessibility-and-fallbacks.md](./accessibility-and-fallbacks.md)

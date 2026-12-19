@@ -59,22 +59,22 @@ tharo-core/
 │   ├── src/
 │   │   ├── app/                # App router pages and global layout
 │   │   ├── components/
-│   │   │   ├── auth/           # RoleGuard.tsx declarative permission gating
+│   │   │   ├── auth/           # RoleGuard.tsx server-verified permission gating
+│   │   │   ├── automation/     # 71-node visual workflow studio & mobile canvas
 │   │   │   ├── broadcast/      # Bulk campaign wizard and analytics
-│   │   │   ├── calendar/       # Universal slot scheduling and booking
-│   │   │   ├── chats/          # WhatsApp Web 3-column inbox and customer drawer
-│   │   │   ├── layout/         # FloatingNavRail domain hub, Header extensions, Command search
-│   │   │   ├── pipo/           # Pipo AI floating microphone and action toast
-│   │   │   ├── segments/       # Multi-criteria audience builder
-│   │   │   ├── simulator/      # Inbound webhook testing console
-│   │   │   ├── suggestions/    # Contextual next-step playbooks
+│   │   │   ├── chats/          # WhatsApp Web inbox, CustomerDrawer & 12 companion modals
+│   │   │   ├── contacts/       # ContactsView.tsx multi-criteria CRM, segments & CSV export
+│   │   │   ├── layout/         # UtilityRail, FloatingNavRail, Header, CommandSearchModal
+│   │   │   ├── pipo/           # PipoAIDrawer, PipoActionPreviewCard, Alt+V voice recorder
+│   │   │   ├── salon/          # 13 Salon modules, 4 Hero cards, 21 Bento widgets
+│   │   │   ├── suggestions/    # Contextual next-step playbooks & friction guide
 │   │   │   └── templates/      # Meta template manager & live phone preview
-│   │   ├── lib/                # Resilient API client with automatic tenant header & CSV streaming
+│   │   ├── lib/                # Resilient API client with automatic tenant header & refresh
 │   │   └── types/              # TypeScript contracts and models
 │   ├── next.config.ts          # API rewrite proxy to kernel backend
 │   └── package.json
 │
-├── docs/                       # Scalability, queue & UI architecture roadmap
+├── .agents/rules/              # Canonical 39-file Single Source of Truth (rules-index.md)
 ├── .github/                    # Pull request templates and CI configurations
 ├── DEPLOYMENT_CHANGELOG.md     # Mandatory deployment changelog (What, Who, Why, Decision)
 ├── .gitignore                  # Root git exclusion configuration
@@ -194,5 +194,6 @@ npm run dev
 ---
 
 ## Deep Architecture & Specifications
-For the full system specification, Pipo AI technical contracts, competitor OpEx breakdown, and vertical adapter schemas, refer to:
-👉 [**kernel-os/MASTER_SYSTEM_PROMPT.md**](./kernel-os/MASTER_SYSTEM_PROMPT.md)
+For the complete 39-file Single Source of Truth (SSoT) platform specification (UI geometry, Liquid Glass tokens, 4-viewport responsiveness, Drawers, Upper Bar, Pipo v2, Governance Settings, Telemetry, Backend/Math, Security, and Integrations), start at:
+* [**`.agents/rules/rules-index.md`**](./.agents/rules/rules-index.md)
+* [**`kernel-os/MASTER_SYSTEM_PROMPT.md`**](./kernel-os/MASTER_SYSTEM_PROMPT.md)

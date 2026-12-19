@@ -15,6 +15,20 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+## Release: v3.12.6-dev (19 December 2026)
+
+### Master Rules Consolidation, OS-Agnostic Abstraction & Single Source of Truth (`.agents/rules/`, `CLAUDE.md`, `context.md`, `README.md`, `kernel-os/MASTER_SYSTEM_PROMPT.md`)
+* **Author / Contributor**: Ronak Rathod
+* **Date**: 19 December 2026
+* **Feature / Modification**:
+  1. **39-File Single Source of Truth (`.agents/rules/`)**: Consolidated all UI/UX, Tahoe Liquid Glass, 4-viewport responsive, Upper Bar communication suite, Pipo AI v2, Settings governance, telemetry, backend/API, MongoDB/multi-tenancy, RBAC/security, financial/GST math, and Meta/payment integrations into 39 modular `.agents/rules/*.md` files (every file `< 24,000` bytes; `rules-index.md` as the sole `always_on` routing index and `ui-design-rules.md` slimmed to `model_decision`).
+  2. **OS-Agnostic Anti-Hallucination Standard**: Generalized all shared rules to use universal placeholders (`[Tenant/Workspace]`, `[Branch/Location]`, `[Staff/Agent]`, `[Client/Contact]`, `[Service/Item]`, `[Resource/Unit]`, `[Booking/Appointment]`, `[Transaction/Order]`, `[Consumable/Supply]`), isolating legacy identifiers and tech debt strictly inside `> **Current Code Note:**` blocks.
+  3. **Cleanup & Pointer Repointing**: Split `settings-profile-and-pipo-ai.md` into `settings-profile-and-governance.md` + `pipo-ai-drawer-and-system.md`, removed the redundant `docs/context/` folder (`00..09`), and repointed `CLAUDE.md`, `context.md`, `README.md`, and `kernel-os/MASTER_SYSTEM_PROMPT.md` to `.agents/rules/rules-index.md`.
+* **Why Added / Business Necessity**: Eliminates conflicting documentation sources of truth and prevents cross-vertical terminology leakage when replicating the Tharo OS foundation across `salon`, `dental`, `developer_os`, `broker_os`, and `wedding_os`.
+* **Decision Rationale & Architecture**: Organizing specifications into 39 focused `kebab-case.md` files under `.agents/rules/` with a single `always_on` index (`rules-index.md`) keeps agent context lean while guaranteeing 100% codebase parity.
+
+---
+
 ## Release: v3.12.5-dev (18 December 2026)
 
 ### Public `/status` Healthcheck Page & `/api/health` Proxy Alias (`kernel-os/` + `web/`)
@@ -56,6 +70,20 @@ All team members contributing to Tharo Core must append their entries adhering t
   5. **Verification**: Verified `kernel-os` (`tsc`, `build`, `testP01MetaLegalAndDeletion.ts`, `testP02CoexWebhooksAndSignup.ts`, `testMultiNumberInvitesAndCoexOnboarding.ts`) and `web` (`next typegen`, `tsc`, `build`, `eslint`).
 * **Why Added / Business Necessity**: Ensures Meta Cloud API onboarding, webhook bursts, Next.js `/api/*` rewrites, and 1-click **Connect via Meta v5** work reliably in production and during Meta Tech Provider App Review.
 * **Decision Rationale & Architecture**: Reusing `connectEmbeddedSignupChannelToTenant` eliminates admin/self-serve drift while keeping `uncomplic8` (`https://tharo.tech`) as the canonical legal & data-deletion hub.
+
+---
+
+## Release: v3.12.6-dev (19 December 2026)
+
+### Master Rules Consolidation, OS-Agnostic Abstraction & Single Source of Truth (`.agents/rules/`, `CLAUDE.md`, `context.md`, `README.md`, `kernel-os/MASTER_SYSTEM_PROMPT.md`)
+* **Author / Contributor**: Ronak Rathod
+* **Date**: 19 December 2026
+* **Feature / Modification**:
+  1. **39-File Single Source of Truth (`.agents/rules/`)**: Consolidated all UI/UX, Tahoe Liquid Glass, 4-viewport responsive, Upper Bar communication suite, Pipo AI v2, Settings governance, telemetry, backend/API, MongoDB/multi-tenancy, RBAC/security, financial/GST math, and Meta/payment integrations into 39 modular `.agents/rules/*.md` files (every file `< 24,000` bytes; `rules-index.md` as the sole `always_on` routing index and `ui-design-rules.md` slimmed to `model_decision`).
+  2. **OS-Agnostic Anti-Hallucination Standard**: Generalized all shared rules to use universal placeholders (`[Tenant/Workspace]`, `[Branch/Location]`, `[Staff/Agent]`, `[Client/Contact]`, `[Service/Item]`, `[Resource/Unit]`, `[Booking/Appointment]`, `[Transaction/Order]`, `[Consumable/Supply]`), isolating legacy identifiers and tech debt strictly inside `> **Current Code Note:**` blocks.
+  3. **Cleanup & Pointer Repointing**: Split `settings-profile-and-pipo-ai.md` into `settings-profile-and-governance.md` + `pipo-ai-drawer-and-system.md`, removed the redundant `docs/context/` folder (`00..09`), and repointed `CLAUDE.md`, `context.md`, `README.md`, and `kernel-os/MASTER_SYSTEM_PROMPT.md` to `.agents/rules/rules-index.md`.
+* **Why Added / Business Necessity**: Eliminates conflicting documentation sources of truth and prevents cross-vertical terminology leakage when replicating the Tharo OS foundation across `salon`, `dental`, `developer_os`, `broker_os`, and `wedding_os`.
+* **Decision Rationale & Architecture**: Organizing specifications into 39 focused `kebab-case.md` files under `.agents/rules/` with a single `always_on` index (`rules-index.md`) keeps agent context lean while guaranteeing 100% codebase parity.
 
 ---
 
@@ -118,6 +146,20 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+## Release: v3.12.6-dev (19 December 2026)
+
+### Master Rules Consolidation, OS-Agnostic Abstraction & Single Source of Truth (`.agents/rules/`, `CLAUDE.md`, `context.md`, `README.md`, `kernel-os/MASTER_SYSTEM_PROMPT.md`)
+* **Author / Contributor**: Ronak Rathod
+* **Date**: 19 December 2026
+* **Feature / Modification**:
+  1. **39-File Single Source of Truth (`.agents/rules/`)**: Consolidated all UI/UX, Tahoe Liquid Glass, 4-viewport responsive, Upper Bar communication suite, Pipo AI v2, Settings governance, telemetry, backend/API, MongoDB/multi-tenancy, RBAC/security, financial/GST math, and Meta/payment integrations into 39 modular `.agents/rules/*.md` files (every file `< 24,000` bytes; `rules-index.md` as the sole `always_on` routing index and `ui-design-rules.md` slimmed to `model_decision`).
+  2. **OS-Agnostic Anti-Hallucination Standard**: Generalized all shared rules to use universal placeholders (`[Tenant/Workspace]`, `[Branch/Location]`, `[Staff/Agent]`, `[Client/Contact]`, `[Service/Item]`, `[Resource/Unit]`, `[Booking/Appointment]`, `[Transaction/Order]`, `[Consumable/Supply]`), isolating legacy identifiers and tech debt strictly inside `> **Current Code Note:**` blocks.
+  3. **Cleanup & Pointer Repointing**: Split `settings-profile-and-pipo-ai.md` into `settings-profile-and-governance.md` + `pipo-ai-drawer-and-system.md`, removed the redundant `docs/context/` folder (`00..09`), and repointed `CLAUDE.md`, `context.md`, `README.md`, and `kernel-os/MASTER_SYSTEM_PROMPT.md` to `.agents/rules/rules-index.md`.
+* **Why Added / Business Necessity**: Eliminates conflicting documentation sources of truth and prevents cross-vertical terminology leakage when replicating the Tharo OS foundation across `salon`, `dental`, `developer_os`, `broker_os`, and `wedding_os`.
+* **Decision Rationale & Architecture**: Organizing specifications into 39 focused `kebab-case.md` files under `.agents/rules/` with a single `always_on` index (`rules-index.md`) keeps agent context lean while guaranteeing 100% codebase parity.
+
+---
+
 ## Release: v3.12.5-dev (18 December 2026)
 
 ### Public `/status` Healthcheck Page & `/api/health` Proxy Alias (`kernel-os/` + `web/`)
@@ -159,6 +201,20 @@ All team members contributing to Tharo Core must append their entries adhering t
   5. **Verification**: Verified `kernel-os` (`tsc`, `build`, `testP01MetaLegalAndDeletion.ts`, `testP02CoexWebhooksAndSignup.ts`, `testMultiNumberInvitesAndCoexOnboarding.ts`) and `web` (`next typegen`, `tsc`, `build`, `eslint`).
 * **Why Added / Business Necessity**: Ensures Meta Cloud API onboarding, webhook bursts, Next.js `/api/*` rewrites, and 1-click **Connect via Meta v5** work reliably in production and during Meta Tech Provider App Review.
 * **Decision Rationale & Architecture**: Reusing `connectEmbeddedSignupChannelToTenant` eliminates admin/self-serve drift while keeping `uncomplic8` (`https://tharo.tech`) as the canonical legal & data-deletion hub.
+
+---
+
+## Release: v3.12.6-dev (19 December 2026)
+
+### Master Rules Consolidation, OS-Agnostic Abstraction & Single Source of Truth (`.agents/rules/`, `CLAUDE.md`, `context.md`, `README.md`, `kernel-os/MASTER_SYSTEM_PROMPT.md`)
+* **Author / Contributor**: Ronak Rathod
+* **Date**: 19 December 2026
+* **Feature / Modification**:
+  1. **39-File Single Source of Truth (`.agents/rules/`)**: Consolidated all UI/UX, Tahoe Liquid Glass, 4-viewport responsive, Upper Bar communication suite, Pipo AI v2, Settings governance, telemetry, backend/API, MongoDB/multi-tenancy, RBAC/security, financial/GST math, and Meta/payment integrations into 39 modular `.agents/rules/*.md` files (every file `< 24,000` bytes; `rules-index.md` as the sole `always_on` routing index and `ui-design-rules.md` slimmed to `model_decision`).
+  2. **OS-Agnostic Anti-Hallucination Standard**: Generalized all shared rules to use universal placeholders (`[Tenant/Workspace]`, `[Branch/Location]`, `[Staff/Agent]`, `[Client/Contact]`, `[Service/Item]`, `[Resource/Unit]`, `[Booking/Appointment]`, `[Transaction/Order]`, `[Consumable/Supply]`), isolating legacy identifiers and tech debt strictly inside `> **Current Code Note:**` blocks.
+  3. **Cleanup & Pointer Repointing**: Split `settings-profile-and-pipo-ai.md` into `settings-profile-and-governance.md` + `pipo-ai-drawer-and-system.md`, removed the redundant `docs/context/` folder (`00..09`), and repointed `CLAUDE.md`, `context.md`, `README.md`, and `kernel-os/MASTER_SYSTEM_PROMPT.md` to `.agents/rules/rules-index.md`.
+* **Why Added / Business Necessity**: Eliminates conflicting documentation sources of truth and prevents cross-vertical terminology leakage when replicating the Tharo OS foundation across `salon`, `dental`, `developer_os`, `broker_os`, and `wedding_os`.
+* **Decision Rationale & Architecture**: Organizing specifications into 39 focused `kebab-case.md` files under `.agents/rules/` with a single `always_on` index (`rules-index.md`) keeps agent context lean while guaranteeing 100% codebase parity.
 
 ---
 
@@ -234,6 +290,20 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+## Release: v3.12.6-dev (19 December 2026)
+
+### Master Rules Consolidation, OS-Agnostic Abstraction & Single Source of Truth (`.agents/rules/`, `CLAUDE.md`, `context.md`, `README.md`, `kernel-os/MASTER_SYSTEM_PROMPT.md`)
+* **Author / Contributor**: Ronak Rathod
+* **Date**: 19 December 2026
+* **Feature / Modification**:
+  1. **39-File Single Source of Truth (`.agents/rules/`)**: Consolidated all UI/UX, Tahoe Liquid Glass, 4-viewport responsive, Upper Bar communication suite, Pipo AI v2, Settings governance, telemetry, backend/API, MongoDB/multi-tenancy, RBAC/security, financial/GST math, and Meta/payment integrations into 39 modular `.agents/rules/*.md` files (every file `< 24,000` bytes; `rules-index.md` as the sole `always_on` routing index and `ui-design-rules.md` slimmed to `model_decision`).
+  2. **OS-Agnostic Anti-Hallucination Standard**: Generalized all shared rules to use universal placeholders (`[Tenant/Workspace]`, `[Branch/Location]`, `[Staff/Agent]`, `[Client/Contact]`, `[Service/Item]`, `[Resource/Unit]`, `[Booking/Appointment]`, `[Transaction/Order]`, `[Consumable/Supply]`), isolating legacy identifiers and tech debt strictly inside `> **Current Code Note:**` blocks.
+  3. **Cleanup & Pointer Repointing**: Split `settings-profile-and-pipo-ai.md` into `settings-profile-and-governance.md` + `pipo-ai-drawer-and-system.md`, removed the redundant `docs/context/` folder (`00..09`), and repointed `CLAUDE.md`, `context.md`, `README.md`, and `kernel-os/MASTER_SYSTEM_PROMPT.md` to `.agents/rules/rules-index.md`.
+* **Why Added / Business Necessity**: Eliminates conflicting documentation sources of truth and prevents cross-vertical terminology leakage when replicating the Tharo OS foundation across `salon`, `dental`, `developer_os`, `broker_os`, and `wedding_os`.
+* **Decision Rationale & Architecture**: Organizing specifications into 39 focused `kebab-case.md` files under `.agents/rules/` with a single `always_on` index (`rules-index.md`) keeps agent context lean while guaranteeing 100% codebase parity.
+
+---
+
 ## Release: v3.12.5-dev (18 December 2026)
 
 ### Public `/status` Healthcheck Page & `/api/health` Proxy Alias (`kernel-os/` + `web/`)
@@ -275,6 +345,20 @@ All team members contributing to Tharo Core must append their entries adhering t
   5. **Verification**: Verified `kernel-os` (`tsc`, `build`, `testP01MetaLegalAndDeletion.ts`, `testP02CoexWebhooksAndSignup.ts`, `testMultiNumberInvitesAndCoexOnboarding.ts`) and `web` (`next typegen`, `tsc`, `build`, `eslint`).
 * **Why Added / Business Necessity**: Ensures Meta Cloud API onboarding, webhook bursts, Next.js `/api/*` rewrites, and 1-click **Connect via Meta v5** work reliably in production and during Meta Tech Provider App Review.
 * **Decision Rationale & Architecture**: Reusing `connectEmbeddedSignupChannelToTenant` eliminates admin/self-serve drift while keeping `uncomplic8` (`https://tharo.tech`) as the canonical legal & data-deletion hub.
+
+---
+
+## Release: v3.12.6-dev (19 December 2026)
+
+### Master Rules Consolidation, OS-Agnostic Abstraction & Single Source of Truth (`.agents/rules/`, `CLAUDE.md`, `context.md`, `README.md`, `kernel-os/MASTER_SYSTEM_PROMPT.md`)
+* **Author / Contributor**: Ronak Rathod
+* **Date**: 19 December 2026
+* **Feature / Modification**:
+  1. **39-File Single Source of Truth (`.agents/rules/`)**: Consolidated all UI/UX, Tahoe Liquid Glass, 4-viewport responsive, Upper Bar communication suite, Pipo AI v2, Settings governance, telemetry, backend/API, MongoDB/multi-tenancy, RBAC/security, financial/GST math, and Meta/payment integrations into 39 modular `.agents/rules/*.md` files (every file `< 24,000` bytes; `rules-index.md` as the sole `always_on` routing index and `ui-design-rules.md` slimmed to `model_decision`).
+  2. **OS-Agnostic Anti-Hallucination Standard**: Generalized all shared rules to use universal placeholders (`[Tenant/Workspace]`, `[Branch/Location]`, `[Staff/Agent]`, `[Client/Contact]`, `[Service/Item]`, `[Resource/Unit]`, `[Booking/Appointment]`, `[Transaction/Order]`, `[Consumable/Supply]`), isolating legacy identifiers and tech debt strictly inside `> **Current Code Note:**` blocks.
+  3. **Cleanup & Pointer Repointing**: Split `settings-profile-and-pipo-ai.md` into `settings-profile-and-governance.md` + `pipo-ai-drawer-and-system.md`, removed the redundant `docs/context/` folder (`00..09`), and repointed `CLAUDE.md`, `context.md`, `README.md`, and `kernel-os/MASTER_SYSTEM_PROMPT.md` to `.agents/rules/rules-index.md`.
+* **Why Added / Business Necessity**: Eliminates conflicting documentation sources of truth and prevents cross-vertical terminology leakage when replicating the Tharo OS foundation across `salon`, `dental`, `developer_os`, `broker_os`, and `wedding_os`.
+* **Decision Rationale & Architecture**: Organizing specifications into 39 focused `kebab-case.md` files under `.agents/rules/` with a single `always_on` index (`rules-index.md`) keeps agent context lean while guaranteeing 100% codebase parity.
 
 ---
 
@@ -337,6 +421,20 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+## Release: v3.12.6-dev (19 December 2026)
+
+### Master Rules Consolidation, OS-Agnostic Abstraction & Single Source of Truth (`.agents/rules/`, `CLAUDE.md`, `context.md`, `README.md`, `kernel-os/MASTER_SYSTEM_PROMPT.md`)
+* **Author / Contributor**: Ronak Rathod
+* **Date**: 19 December 2026
+* **Feature / Modification**:
+  1. **39-File Single Source of Truth (`.agents/rules/`)**: Consolidated all UI/UX, Tahoe Liquid Glass, 4-viewport responsive, Upper Bar communication suite, Pipo AI v2, Settings governance, telemetry, backend/API, MongoDB/multi-tenancy, RBAC/security, financial/GST math, and Meta/payment integrations into 39 modular `.agents/rules/*.md` files (every file `< 24,000` bytes; `rules-index.md` as the sole `always_on` routing index and `ui-design-rules.md` slimmed to `model_decision`).
+  2. **OS-Agnostic Anti-Hallucination Standard**: Generalized all shared rules to use universal placeholders (`[Tenant/Workspace]`, `[Branch/Location]`, `[Staff/Agent]`, `[Client/Contact]`, `[Service/Item]`, `[Resource/Unit]`, `[Booking/Appointment]`, `[Transaction/Order]`, `[Consumable/Supply]`), isolating legacy identifiers and tech debt strictly inside `> **Current Code Note:**` blocks.
+  3. **Cleanup & Pointer Repointing**: Split `settings-profile-and-pipo-ai.md` into `settings-profile-and-governance.md` + `pipo-ai-drawer-and-system.md`, removed the redundant `docs/context/` folder (`00..09`), and repointed `CLAUDE.md`, `context.md`, `README.md`, and `kernel-os/MASTER_SYSTEM_PROMPT.md` to `.agents/rules/rules-index.md`.
+* **Why Added / Business Necessity**: Eliminates conflicting documentation sources of truth and prevents cross-vertical terminology leakage when replicating the Tharo OS foundation across `salon`, `dental`, `developer_os`, `broker_os`, and `wedding_os`.
+* **Decision Rationale & Architecture**: Organizing specifications into 39 focused `kebab-case.md` files under `.agents/rules/` with a single `always_on` index (`rules-index.md`) keeps agent context lean while guaranteeing 100% codebase parity.
+
+---
+
 ## Release: v3.12.5-dev (18 December 2026)
 
 ### Public `/status` Healthcheck Page & `/api/health` Proxy Alias (`kernel-os/` + `web/`)
@@ -378,6 +476,20 @@ All team members contributing to Tharo Core must append their entries adhering t
   5. **Verification**: Verified `kernel-os` (`tsc`, `build`, `testP01MetaLegalAndDeletion.ts`, `testP02CoexWebhooksAndSignup.ts`, `testMultiNumberInvitesAndCoexOnboarding.ts`) and `web` (`next typegen`, `tsc`, `build`, `eslint`).
 * **Why Added / Business Necessity**: Ensures Meta Cloud API onboarding, webhook bursts, Next.js `/api/*` rewrites, and 1-click **Connect via Meta v5** work reliably in production and during Meta Tech Provider App Review.
 * **Decision Rationale & Architecture**: Reusing `connectEmbeddedSignupChannelToTenant` eliminates admin/self-serve drift while keeping `uncomplic8` (`https://tharo.tech`) as the canonical legal & data-deletion hub.
+
+---
+
+## Release: v3.12.6-dev (19 December 2026)
+
+### Master Rules Consolidation, OS-Agnostic Abstraction & Single Source of Truth (`.agents/rules/`, `CLAUDE.md`, `context.md`, `README.md`, `kernel-os/MASTER_SYSTEM_PROMPT.md`)
+* **Author / Contributor**: Ronak Rathod
+* **Date**: 19 December 2026
+* **Feature / Modification**:
+  1. **39-File Single Source of Truth (`.agents/rules/`)**: Consolidated all UI/UX, Tahoe Liquid Glass, 4-viewport responsive, Upper Bar communication suite, Pipo AI v2, Settings governance, telemetry, backend/API, MongoDB/multi-tenancy, RBAC/security, financial/GST math, and Meta/payment integrations into 39 modular `.agents/rules/*.md` files (every file `< 24,000` bytes; `rules-index.md` as the sole `always_on` routing index and `ui-design-rules.md` slimmed to `model_decision`).
+  2. **OS-Agnostic Anti-Hallucination Standard**: Generalized all shared rules to use universal placeholders (`[Tenant/Workspace]`, `[Branch/Location]`, `[Staff/Agent]`, `[Client/Contact]`, `[Service/Item]`, `[Resource/Unit]`, `[Booking/Appointment]`, `[Transaction/Order]`, `[Consumable/Supply]`), isolating legacy identifiers and tech debt strictly inside `> **Current Code Note:**` blocks.
+  3. **Cleanup & Pointer Repointing**: Split `settings-profile-and-pipo-ai.md` into `settings-profile-and-governance.md` + `pipo-ai-drawer-and-system.md`, removed the redundant `docs/context/` folder (`00..09`), and repointed `CLAUDE.md`, `context.md`, `README.md`, and `kernel-os/MASTER_SYSTEM_PROMPT.md` to `.agents/rules/rules-index.md`.
+* **Why Added / Business Necessity**: Eliminates conflicting documentation sources of truth and prevents cross-vertical terminology leakage when replicating the Tharo OS foundation across `salon`, `dental`, `developer_os`, `broker_os`, and `wedding_os`.
+* **Decision Rationale & Architecture**: Organizing specifications into 39 focused `kebab-case.md` files under `.agents/rules/` with a single `always_on` index (`rules-index.md`) keeps agent context lean while guaranteeing 100% codebase parity.
 
 ---
 
@@ -472,6 +584,20 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+## Release: v3.12.6-dev (19 December 2026)
+
+### Master Rules Consolidation, OS-Agnostic Abstraction & Single Source of Truth (`.agents/rules/`, `CLAUDE.md`, `context.md`, `README.md`, `kernel-os/MASTER_SYSTEM_PROMPT.md`)
+* **Author / Contributor**: Ronak Rathod
+* **Date**: 19 December 2026
+* **Feature / Modification**:
+  1. **39-File Single Source of Truth (`.agents/rules/`)**: Consolidated all UI/UX, Tahoe Liquid Glass, 4-viewport responsive, Upper Bar communication suite, Pipo AI v2, Settings governance, telemetry, backend/API, MongoDB/multi-tenancy, RBAC/security, financial/GST math, and Meta/payment integrations into 39 modular `.agents/rules/*.md` files (every file `< 24,000` bytes; `rules-index.md` as the sole `always_on` routing index and `ui-design-rules.md` slimmed to `model_decision`).
+  2. **OS-Agnostic Anti-Hallucination Standard**: Generalized all shared rules to use universal placeholders (`[Tenant/Workspace]`, `[Branch/Location]`, `[Staff/Agent]`, `[Client/Contact]`, `[Service/Item]`, `[Resource/Unit]`, `[Booking/Appointment]`, `[Transaction/Order]`, `[Consumable/Supply]`), isolating legacy identifiers and tech debt strictly inside `> **Current Code Note:**` blocks.
+  3. **Cleanup & Pointer Repointing**: Split `settings-profile-and-pipo-ai.md` into `settings-profile-and-governance.md` + `pipo-ai-drawer-and-system.md`, removed the redundant `docs/context/` folder (`00..09`), and repointed `CLAUDE.md`, `context.md`, `README.md`, and `kernel-os/MASTER_SYSTEM_PROMPT.md` to `.agents/rules/rules-index.md`.
+* **Why Added / Business Necessity**: Eliminates conflicting documentation sources of truth and prevents cross-vertical terminology leakage when replicating the Tharo OS foundation across `salon`, `dental`, `developer_os`, `broker_os`, and `wedding_os`.
+* **Decision Rationale & Architecture**: Organizing specifications into 39 focused `kebab-case.md` files under `.agents/rules/` with a single `always_on` index (`rules-index.md`) keeps agent context lean while guaranteeing 100% codebase parity.
+
+---
+
 ## Release: v3.12.5-dev (18 December 2026)
 
 ### Public `/status` Healthcheck Page & `/api/health` Proxy Alias (`kernel-os/` + `web/`)
@@ -513,6 +639,20 @@ All team members contributing to Tharo Core must append their entries adhering t
   5. **Verification**: Verified `kernel-os` (`tsc`, `build`, `testP01MetaLegalAndDeletion.ts`, `testP02CoexWebhooksAndSignup.ts`, `testMultiNumberInvitesAndCoexOnboarding.ts`) and `web` (`next typegen`, `tsc`, `build`, `eslint`).
 * **Why Added / Business Necessity**: Ensures Meta Cloud API onboarding, webhook bursts, Next.js `/api/*` rewrites, and 1-click **Connect via Meta v5** work reliably in production and during Meta Tech Provider App Review.
 * **Decision Rationale & Architecture**: Reusing `connectEmbeddedSignupChannelToTenant` eliminates admin/self-serve drift while keeping `uncomplic8` (`https://tharo.tech`) as the canonical legal & data-deletion hub.
+
+---
+
+## Release: v3.12.6-dev (19 December 2026)
+
+### Master Rules Consolidation, OS-Agnostic Abstraction & Single Source of Truth (`.agents/rules/`, `CLAUDE.md`, `context.md`, `README.md`, `kernel-os/MASTER_SYSTEM_PROMPT.md`)
+* **Author / Contributor**: Ronak Rathod
+* **Date**: 19 December 2026
+* **Feature / Modification**:
+  1. **39-File Single Source of Truth (`.agents/rules/`)**: Consolidated all UI/UX, Tahoe Liquid Glass, 4-viewport responsive, Upper Bar communication suite, Pipo AI v2, Settings governance, telemetry, backend/API, MongoDB/multi-tenancy, RBAC/security, financial/GST math, and Meta/payment integrations into 39 modular `.agents/rules/*.md` files (every file `< 24,000` bytes; `rules-index.md` as the sole `always_on` routing index and `ui-design-rules.md` slimmed to `model_decision`).
+  2. **OS-Agnostic Anti-Hallucination Standard**: Generalized all shared rules to use universal placeholders (`[Tenant/Workspace]`, `[Branch/Location]`, `[Staff/Agent]`, `[Client/Contact]`, `[Service/Item]`, `[Resource/Unit]`, `[Booking/Appointment]`, `[Transaction/Order]`, `[Consumable/Supply]`), isolating legacy identifiers and tech debt strictly inside `> **Current Code Note:**` blocks.
+  3. **Cleanup & Pointer Repointing**: Split `settings-profile-and-pipo-ai.md` into `settings-profile-and-governance.md` + `pipo-ai-drawer-and-system.md`, removed the redundant `docs/context/` folder (`00..09`), and repointed `CLAUDE.md`, `context.md`, `README.md`, and `kernel-os/MASTER_SYSTEM_PROMPT.md` to `.agents/rules/rules-index.md`.
+* **Why Added / Business Necessity**: Eliminates conflicting documentation sources of truth and prevents cross-vertical terminology leakage when replicating the Tharo OS foundation across `salon`, `dental`, `developer_os`, `broker_os`, and `wedding_os`.
+* **Decision Rationale & Architecture**: Organizing specifications into 39 focused `kebab-case.md` files under `.agents/rules/` with a single `always_on` index (`rules-index.md`) keeps agent context lean while guaranteeing 100% codebase parity.
 
 ---
 
@@ -575,6 +715,20 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+## Release: v3.12.6-dev (19 December 2026)
+
+### Master Rules Consolidation, OS-Agnostic Abstraction & Single Source of Truth (`.agents/rules/`, `CLAUDE.md`, `context.md`, `README.md`, `kernel-os/MASTER_SYSTEM_PROMPT.md`)
+* **Author / Contributor**: Ronak Rathod
+* **Date**: 19 December 2026
+* **Feature / Modification**:
+  1. **39-File Single Source of Truth (`.agents/rules/`)**: Consolidated all UI/UX, Tahoe Liquid Glass, 4-viewport responsive, Upper Bar communication suite, Pipo AI v2, Settings governance, telemetry, backend/API, MongoDB/multi-tenancy, RBAC/security, financial/GST math, and Meta/payment integrations into 39 modular `.agents/rules/*.md` files (every file `< 24,000` bytes; `rules-index.md` as the sole `always_on` routing index and `ui-design-rules.md` slimmed to `model_decision`).
+  2. **OS-Agnostic Anti-Hallucination Standard**: Generalized all shared rules to use universal placeholders (`[Tenant/Workspace]`, `[Branch/Location]`, `[Staff/Agent]`, `[Client/Contact]`, `[Service/Item]`, `[Resource/Unit]`, `[Booking/Appointment]`, `[Transaction/Order]`, `[Consumable/Supply]`), isolating legacy identifiers and tech debt strictly inside `> **Current Code Note:**` blocks.
+  3. **Cleanup & Pointer Repointing**: Split `settings-profile-and-pipo-ai.md` into `settings-profile-and-governance.md` + `pipo-ai-drawer-and-system.md`, removed the redundant `docs/context/` folder (`00..09`), and repointed `CLAUDE.md`, `context.md`, `README.md`, and `kernel-os/MASTER_SYSTEM_PROMPT.md` to `.agents/rules/rules-index.md`.
+* **Why Added / Business Necessity**: Eliminates conflicting documentation sources of truth and prevents cross-vertical terminology leakage when replicating the Tharo OS foundation across `salon`, `dental`, `developer_os`, `broker_os`, and `wedding_os`.
+* **Decision Rationale & Architecture**: Organizing specifications into 39 focused `kebab-case.md` files under `.agents/rules/` with a single `always_on` index (`rules-index.md`) keeps agent context lean while guaranteeing 100% codebase parity.
+
+---
+
 ## Release: v3.12.5-dev (18 December 2026)
 
 ### Public `/status` Healthcheck Page & `/api/health` Proxy Alias (`kernel-os/` + `web/`)
@@ -616,6 +770,20 @@ All team members contributing to Tharo Core must append their entries adhering t
   5. **Verification**: Verified `kernel-os` (`tsc`, `build`, `testP01MetaLegalAndDeletion.ts`, `testP02CoexWebhooksAndSignup.ts`, `testMultiNumberInvitesAndCoexOnboarding.ts`) and `web` (`next typegen`, `tsc`, `build`, `eslint`).
 * **Why Added / Business Necessity**: Ensures Meta Cloud API onboarding, webhook bursts, Next.js `/api/*` rewrites, and 1-click **Connect via Meta v5** work reliably in production and during Meta Tech Provider App Review.
 * **Decision Rationale & Architecture**: Reusing `connectEmbeddedSignupChannelToTenant` eliminates admin/self-serve drift while keeping `uncomplic8` (`https://tharo.tech`) as the canonical legal & data-deletion hub.
+
+---
+
+## Release: v3.12.6-dev (19 December 2026)
+
+### Master Rules Consolidation, OS-Agnostic Abstraction & Single Source of Truth (`.agents/rules/`, `CLAUDE.md`, `context.md`, `README.md`, `kernel-os/MASTER_SYSTEM_PROMPT.md`)
+* **Author / Contributor**: Ronak Rathod
+* **Date**: 19 December 2026
+* **Feature / Modification**:
+  1. **39-File Single Source of Truth (`.agents/rules/`)**: Consolidated all UI/UX, Tahoe Liquid Glass, 4-viewport responsive, Upper Bar communication suite, Pipo AI v2, Settings governance, telemetry, backend/API, MongoDB/multi-tenancy, RBAC/security, financial/GST math, and Meta/payment integrations into 39 modular `.agents/rules/*.md` files (every file `< 24,000` bytes; `rules-index.md` as the sole `always_on` routing index and `ui-design-rules.md` slimmed to `model_decision`).
+  2. **OS-Agnostic Anti-Hallucination Standard**: Generalized all shared rules to use universal placeholders (`[Tenant/Workspace]`, `[Branch/Location]`, `[Staff/Agent]`, `[Client/Contact]`, `[Service/Item]`, `[Resource/Unit]`, `[Booking/Appointment]`, `[Transaction/Order]`, `[Consumable/Supply]`), isolating legacy identifiers and tech debt strictly inside `> **Current Code Note:**` blocks.
+  3. **Cleanup & Pointer Repointing**: Split `settings-profile-and-pipo-ai.md` into `settings-profile-and-governance.md` + `pipo-ai-drawer-and-system.md`, removed the redundant `docs/context/` folder (`00..09`), and repointed `CLAUDE.md`, `context.md`, `README.md`, and `kernel-os/MASTER_SYSTEM_PROMPT.md` to `.agents/rules/rules-index.md`.
+* **Why Added / Business Necessity**: Eliminates conflicting documentation sources of truth and prevents cross-vertical terminology leakage when replicating the Tharo OS foundation across `salon`, `dental`, `developer_os`, `broker_os`, and `wedding_os`.
+* **Decision Rationale & Architecture**: Organizing specifications into 39 focused `kebab-case.md` files under `.agents/rules/` with a single `always_on` index (`rules-index.md`) keeps agent context lean while guaranteeing 100% codebase parity.
 
 ---
 
@@ -691,6 +859,20 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+## Release: v3.12.6-dev (19 December 2026)
+
+### Master Rules Consolidation, OS-Agnostic Abstraction & Single Source of Truth (`.agents/rules/`, `CLAUDE.md`, `context.md`, `README.md`, `kernel-os/MASTER_SYSTEM_PROMPT.md`)
+* **Author / Contributor**: Ronak Rathod
+* **Date**: 19 December 2026
+* **Feature / Modification**:
+  1. **39-File Single Source of Truth (`.agents/rules/`)**: Consolidated all UI/UX, Tahoe Liquid Glass, 4-viewport responsive, Upper Bar communication suite, Pipo AI v2, Settings governance, telemetry, backend/API, MongoDB/multi-tenancy, RBAC/security, financial/GST math, and Meta/payment integrations into 39 modular `.agents/rules/*.md` files (every file `< 24,000` bytes; `rules-index.md` as the sole `always_on` routing index and `ui-design-rules.md` slimmed to `model_decision`).
+  2. **OS-Agnostic Anti-Hallucination Standard**: Generalized all shared rules to use universal placeholders (`[Tenant/Workspace]`, `[Branch/Location]`, `[Staff/Agent]`, `[Client/Contact]`, `[Service/Item]`, `[Resource/Unit]`, `[Booking/Appointment]`, `[Transaction/Order]`, `[Consumable/Supply]`), isolating legacy identifiers and tech debt strictly inside `> **Current Code Note:**` blocks.
+  3. **Cleanup & Pointer Repointing**: Split `settings-profile-and-pipo-ai.md` into `settings-profile-and-governance.md` + `pipo-ai-drawer-and-system.md`, removed the redundant `docs/context/` folder (`00..09`), and repointed `CLAUDE.md`, `context.md`, `README.md`, and `kernel-os/MASTER_SYSTEM_PROMPT.md` to `.agents/rules/rules-index.md`.
+* **Why Added / Business Necessity**: Eliminates conflicting documentation sources of truth and prevents cross-vertical terminology leakage when replicating the Tharo OS foundation across `salon`, `dental`, `developer_os`, `broker_os`, and `wedding_os`.
+* **Decision Rationale & Architecture**: Organizing specifications into 39 focused `kebab-case.md` files under `.agents/rules/` with a single `always_on` index (`rules-index.md`) keeps agent context lean while guaranteeing 100% codebase parity.
+
+---
+
 ## Release: v3.12.5-dev (18 December 2026)
 
 ### Public `/status` Healthcheck Page & `/api/health` Proxy Alias (`kernel-os/` + `web/`)
@@ -732,6 +914,20 @@ All team members contributing to Tharo Core must append their entries adhering t
   5. **Verification**: Verified `kernel-os` (`tsc`, `build`, `testP01MetaLegalAndDeletion.ts`, `testP02CoexWebhooksAndSignup.ts`, `testMultiNumberInvitesAndCoexOnboarding.ts`) and `web` (`next typegen`, `tsc`, `build`, `eslint`).
 * **Why Added / Business Necessity**: Ensures Meta Cloud API onboarding, webhook bursts, Next.js `/api/*` rewrites, and 1-click **Connect via Meta v5** work reliably in production and during Meta Tech Provider App Review.
 * **Decision Rationale & Architecture**: Reusing `connectEmbeddedSignupChannelToTenant` eliminates admin/self-serve drift while keeping `uncomplic8` (`https://tharo.tech`) as the canonical legal & data-deletion hub.
+
+---
+
+## Release: v3.12.6-dev (19 December 2026)
+
+### Master Rules Consolidation, OS-Agnostic Abstraction & Single Source of Truth (`.agents/rules/`, `CLAUDE.md`, `context.md`, `README.md`, `kernel-os/MASTER_SYSTEM_PROMPT.md`)
+* **Author / Contributor**: Ronak Rathod
+* **Date**: 19 December 2026
+* **Feature / Modification**:
+  1. **39-File Single Source of Truth (`.agents/rules/`)**: Consolidated all UI/UX, Tahoe Liquid Glass, 4-viewport responsive, Upper Bar communication suite, Pipo AI v2, Settings governance, telemetry, backend/API, MongoDB/multi-tenancy, RBAC/security, financial/GST math, and Meta/payment integrations into 39 modular `.agents/rules/*.md` files (every file `< 24,000` bytes; `rules-index.md` as the sole `always_on` routing index and `ui-design-rules.md` slimmed to `model_decision`).
+  2. **OS-Agnostic Anti-Hallucination Standard**: Generalized all shared rules to use universal placeholders (`[Tenant/Workspace]`, `[Branch/Location]`, `[Staff/Agent]`, `[Client/Contact]`, `[Service/Item]`, `[Resource/Unit]`, `[Booking/Appointment]`, `[Transaction/Order]`, `[Consumable/Supply]`), isolating legacy identifiers and tech debt strictly inside `> **Current Code Note:**` blocks.
+  3. **Cleanup & Pointer Repointing**: Split `settings-profile-and-pipo-ai.md` into `settings-profile-and-governance.md` + `pipo-ai-drawer-and-system.md`, removed the redundant `docs/context/` folder (`00..09`), and repointed `CLAUDE.md`, `context.md`, `README.md`, and `kernel-os/MASTER_SYSTEM_PROMPT.md` to `.agents/rules/rules-index.md`.
+* **Why Added / Business Necessity**: Eliminates conflicting documentation sources of truth and prevents cross-vertical terminology leakage when replicating the Tharo OS foundation across `salon`, `dental`, `developer_os`, `broker_os`, and `wedding_os`.
+* **Decision Rationale & Architecture**: Organizing specifications into 39 focused `kebab-case.md` files under `.agents/rules/` with a single `always_on` index (`rules-index.md`) keeps agent context lean while guaranteeing 100% codebase parity.
 
 ---
 
@@ -794,6 +990,20 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+## Release: v3.12.6-dev (19 December 2026)
+
+### Master Rules Consolidation, OS-Agnostic Abstraction & Single Source of Truth (`.agents/rules/`, `CLAUDE.md`, `context.md`, `README.md`, `kernel-os/MASTER_SYSTEM_PROMPT.md`)
+* **Author / Contributor**: Ronak Rathod
+* **Date**: 19 December 2026
+* **Feature / Modification**:
+  1. **39-File Single Source of Truth (`.agents/rules/`)**: Consolidated all UI/UX, Tahoe Liquid Glass, 4-viewport responsive, Upper Bar communication suite, Pipo AI v2, Settings governance, telemetry, backend/API, MongoDB/multi-tenancy, RBAC/security, financial/GST math, and Meta/payment integrations into 39 modular `.agents/rules/*.md` files (every file `< 24,000` bytes; `rules-index.md` as the sole `always_on` routing index and `ui-design-rules.md` slimmed to `model_decision`).
+  2. **OS-Agnostic Anti-Hallucination Standard**: Generalized all shared rules to use universal placeholders (`[Tenant/Workspace]`, `[Branch/Location]`, `[Staff/Agent]`, `[Client/Contact]`, `[Service/Item]`, `[Resource/Unit]`, `[Booking/Appointment]`, `[Transaction/Order]`, `[Consumable/Supply]`), isolating legacy identifiers and tech debt strictly inside `> **Current Code Note:**` blocks.
+  3. **Cleanup & Pointer Repointing**: Split `settings-profile-and-pipo-ai.md` into `settings-profile-and-governance.md` + `pipo-ai-drawer-and-system.md`, removed the redundant `docs/context/` folder (`00..09`), and repointed `CLAUDE.md`, `context.md`, `README.md`, and `kernel-os/MASTER_SYSTEM_PROMPT.md` to `.agents/rules/rules-index.md`.
+* **Why Added / Business Necessity**: Eliminates conflicting documentation sources of truth and prevents cross-vertical terminology leakage when replicating the Tharo OS foundation across `salon`, `dental`, `developer_os`, `broker_os`, and `wedding_os`.
+* **Decision Rationale & Architecture**: Organizing specifications into 39 focused `kebab-case.md` files under `.agents/rules/` with a single `always_on` index (`rules-index.md`) keeps agent context lean while guaranteeing 100% codebase parity.
+
+---
+
 ## Release: v3.12.5-dev (18 December 2026)
 
 ### Public `/status` Healthcheck Page & `/api/health` Proxy Alias (`kernel-os/` + `web/`)
@@ -835,6 +1045,20 @@ All team members contributing to Tharo Core must append their entries adhering t
   5. **Verification**: Verified `kernel-os` (`tsc`, `build`, `testP01MetaLegalAndDeletion.ts`, `testP02CoexWebhooksAndSignup.ts`, `testMultiNumberInvitesAndCoexOnboarding.ts`) and `web` (`next typegen`, `tsc`, `build`, `eslint`).
 * **Why Added / Business Necessity**: Ensures Meta Cloud API onboarding, webhook bursts, Next.js `/api/*` rewrites, and 1-click **Connect via Meta v5** work reliably in production and during Meta Tech Provider App Review.
 * **Decision Rationale & Architecture**: Reusing `connectEmbeddedSignupChannelToTenant` eliminates admin/self-serve drift while keeping `uncomplic8` (`https://tharo.tech`) as the canonical legal & data-deletion hub.
+
+---
+
+## Release: v3.12.6-dev (19 December 2026)
+
+### Master Rules Consolidation, OS-Agnostic Abstraction & Single Source of Truth (`.agents/rules/`, `CLAUDE.md`, `context.md`, `README.md`, `kernel-os/MASTER_SYSTEM_PROMPT.md`)
+* **Author / Contributor**: Ronak Rathod
+* **Date**: 19 December 2026
+* **Feature / Modification**:
+  1. **39-File Single Source of Truth (`.agents/rules/`)**: Consolidated all UI/UX, Tahoe Liquid Glass, 4-viewport responsive, Upper Bar communication suite, Pipo AI v2, Settings governance, telemetry, backend/API, MongoDB/multi-tenancy, RBAC/security, financial/GST math, and Meta/payment integrations into 39 modular `.agents/rules/*.md` files (every file `< 24,000` bytes; `rules-index.md` as the sole `always_on` routing index and `ui-design-rules.md` slimmed to `model_decision`).
+  2. **OS-Agnostic Anti-Hallucination Standard**: Generalized all shared rules to use universal placeholders (`[Tenant/Workspace]`, `[Branch/Location]`, `[Staff/Agent]`, `[Client/Contact]`, `[Service/Item]`, `[Resource/Unit]`, `[Booking/Appointment]`, `[Transaction/Order]`, `[Consumable/Supply]`), isolating legacy identifiers and tech debt strictly inside `> **Current Code Note:**` blocks.
+  3. **Cleanup & Pointer Repointing**: Split `settings-profile-and-pipo-ai.md` into `settings-profile-and-governance.md` + `pipo-ai-drawer-and-system.md`, removed the redundant `docs/context/` folder (`00..09`), and repointed `CLAUDE.md`, `context.md`, `README.md`, and `kernel-os/MASTER_SYSTEM_PROMPT.md` to `.agents/rules/rules-index.md`.
+* **Why Added / Business Necessity**: Eliminates conflicting documentation sources of truth and prevents cross-vertical terminology leakage when replicating the Tharo OS foundation across `salon`, `dental`, `developer_os`, `broker_os`, and `wedding_os`.
+* **Decision Rationale & Architecture**: Organizing specifications into 39 focused `kebab-case.md` files under `.agents/rules/` with a single `always_on` index (`rules-index.md`) keeps agent context lean while guaranteeing 100% codebase parity.
 
 ---
 

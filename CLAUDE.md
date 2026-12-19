@@ -1,7 +1,7 @@
 # THARO OS — UNIVERSAL WHATSAPP CRM & VERTICAL KERNEL
 ## Master Technical Context & Engineering Reference for AI Agents (Claude AI / GPT / Copilot)
 
-This document serves as the single source of truth for AI agents (including Claude AI, Cursor, Anthropic Claude Code) working on the **Tharo OS** (`tharo.tech`) repository. Read this file completely before proposing any architectural changes, writing code, or running commands.
+This document serves as the quick-start engineering index for AI agents working on the **Tharo OS** (`tharo.tech`) repository. **For the complete 39-file Single Source of Truth (SSoT) platform, UI/UX, backend, security, and replication blueprint, start at [`.agents/rules/rules-index.md`](./.agents/rules/rules-index.md).** Read both before proposing architectural changes or writing code.
 
 ---
 
@@ -9,9 +9,12 @@ This document serves as the single source of truth for AI agents (including Clau
 
 * **What Tharo OS Is:** A high-performance, multi-tenant WhatsApp CRM and vertical operating system for high-touch service industries:
   1. **Healthcare / Dental Clinics** (`clinic.tharo.tech` / `dental`)
-  2. **Real Estate Brokerages & Developers** (`realty.tharo.tech` / `real_estate`)
-  3. **Salons, Spas & Wellness Centers** (`salon.tharo.tech` / `salon`)
-* **The Killer USP — Pipo AI:** An embedded, silent in-app voice copilot for staff. Staff taps a microphone in the web app, speaks naturally (Hindi, English, or Hinglish), and Pipo AI parses domain intent (<200ms) into structured JSON, populating CRM fields, booking calendar slots, and staging WhatsApp dispatches.
+  2. **Real Estate Developers** (`realty.tharo.tech` / `developer_os`)
+  3. **Real Estate Brokerages & Channel Partners** (`broker.tharo.tech` / `broker_os`)
+  4. **Salons, Spas & Wellness Centers** (`salon.tharo.tech` / `salon`)
+  5. **Event Planners & Destination Weddings** (`wedding.tharo.tech` / `wedding_os`)
+* **Active Single Source of Truth (`.agents/rules/`):** Modular 39-file OS-agnostic specification ([`.agents/rules/rules-index.md`](./.agents/rules/rules-index.md)) covering Design Tokens, 4-Zone Tahoe Shell, Drawers/Forms, Upper Bar Suite, Pipo v2, Governance Settings, Telemetry, Backend/DB, Security, Financial/GST Math, and Integrations.
+* **The Killer USP — Pipo AI (v2):** An embedded, silent in-app voice-to-action DAG copilot (Soniox + Groq Whisper STT, Gemini 3.1 Flash-Lite two-stage `temperature: 0.0` planner) with `T0/T1/T2` countdown staging (`8s/10s`), `T3` `MANUAL_ONLY` confirmation lock, LIFO mid-DAG rollback, and persistent 30-model per-step Undo.
 * **Strict Rule on Pipo AI:** Pipo is strictly **Voice-In -> Silent UI/DB Mutation**. It **DOES NOT TALK (Zero TTS / No ElevenLabs cost)** and **DOES NOT DIAL CUSTOMERS**. External phone calling is decoupled into a separate telephony engine.
 
 ---
@@ -28,41 +31,27 @@ tharo-core/
 │   │   │   ├── real-estate/        # RealEstateAdapter.ts (BHK, budget, site visit drips)
 │   │   │   ├── salon/              # SalonAdapter.ts (Stylist chairs, 30d grooming recall)
 │   │   │   └── index.ts            # Adapter Registry (adaptersRegistry, getAdapterForVertical)
-│   │   ├── connectors/             # Horizontal Cross-Domain Connectors
-│   │   │   ├── calendar/           # slotReservationEngine.ts (atomic 10-min temporary holds)
-│   │   │   ├── documents/          # pdfConnector.ts (pure PDF 1.4 binary generation to R2)
-│   │   │   ├── payments/           # razorpayConnector.ts, stripeConnector.ts, upiConnector.ts
-│   │   │   ├── meta-ads/           # leadAdsIngestor.ts (<5s speed-to-lead), capiConnector.ts
-│   │   │   ├── telephony/          # twilioService.ts, whatsAppCallingService.ts, callProcessor.ts
-│   │   │   └── reputation/         # reviewConnector.ts (Google 5-star filter proxy /r/:t/:c)
-│   │   ├── core/                   # Domain-Agnostic Operating Kernel
-│   │   │   ├── auth/               # JWT RBAC, authMiddleware.ts, agentRouter.ts
-│   │   │   ├── messaging/          # smartInterceptor.ts, customerRouter.ts, Customer.ts, Message.ts
-│   │   │   ├── queue/              # dispatchEngine.ts (1-min atomic ticker), ScheduledMessage.ts
-│   │   │   ├── webhook/            # webhookRouter.ts (HMAC-SHA256, deduplication, DLQ)
-│   │   │   ├── automation/         # Workflow.ts, workflowRouter.ts
-│   │   │   ├── media/              # r2StorageService.ts (Cloudflare R2 vault, $0 egress)
-│   │   │   ├── ai/                 # aiReplyEngine.ts (Groq Llama 3.3 70B & OpenAI auto-reply)
-│   │   │   ├── voice/              # whisperService.ts (Groq Whisper-large-v3 STT)
-│   │   │   ├── tenant/             # Tenant.ts (channels, wallet balance, entitlements)
-│   │   │   └── wallet/             # WalletTransaction.ts (immutable ledger)
-│   │   └── server.ts               # Express bootstrap, rate limiters, route mounting
-│   ├── MASTER_SYSTEM_PROMPT.md     # In-depth architectural specification
+│   ├── connectors/             # Payments (Cashfree, Razorpay, PayU, PhonePe, Stripe, UPI), Calendar slots, PDF, Meta Ads CAPI, Telephony, Reviews
+│   │   ├── core/               # Auth (JWT/2FA/RBAC), Messaging, BullMQ/Dispatch Queue, SSE Hub, Webhook DLQ, R2 Vault, Pipo v2, Salon/Dental/RE
+│   │   └── server.ts           # Express bootstrap, rate limiters, route mounting
+│   ├── MASTER_SYSTEM_PROMPT.md # Core architectural prompt (linked to .agents/rules/rules-index.md)
 │   └── package.json
 │
-├── web/                            # Frontend Next.js 16 (App Router + Turbopack)
+├── .agents/rules/              # Canonical 39-file Single Source of Truth (rules-index.md)
+├── web/                        # Frontend Next.js 16 (App Router + Turbopack)
 │   ├── src/
-│   │   ├── app/                    # page.tsx (central shell), layout.tsx, globals.css
+│   │   ├── app/                # page.tsx (4-Zone Tahoe shell), layout.tsx, globals.css, public portals (/book, /forms/fill, /pay)
 │   │   ├── components/
-│   │   │   ├── chats/              # ChatsView.tsx, CustomerDrawer.tsx, SnippetsModal.tsx
-│   │   │   ├── connectors/         # ConnectorsView.tsx (Bento Grid Integrations Hub)
-│   │   │   ├── calendar/           # CalendarView.tsx (Universal slot calendar engine)
-│   │   │   ├── templates/          # TemplatesView.tsx (Meta Template manager + device simulator)
-│   │   │   ├── broadcast/          # BroadcastView.tsx (Campaign studio with rate pacing)
-│   │   │   ├── segments/           # SegmentsView.tsx (Audience filter table & CSV export)
-│   │   │   ├── automation/         # AutomationView.tsx (Visual workflow builder)
-│   │   │   ├── simulator/          # SimulatorView.tsx (Webhook simulation console)
-│   │   │   └── layout/             # Header.tsx, FloatingNavRail.tsx, CommandSearchModal.tsx
+│   │   │   ├── chats/          # WhatsApp Web inbox, CustomerDrawer, 12 companion modals
+│   │   │   ├── connectors/     # ConnectorsView.tsx (15 Integrations Hub)
+│   │   │   ├── contacts/       # ContactsView.tsx & ContactsModals.tsx (replaced legacy SegmentsView)
+│   │   │   ├── templates/      # TemplatesView.tsx (Meta Template manager + device simulator)
+│   │   │   ├── broadcast/      # BroadcastView.tsx (Campaign studio with rate pacing)
+│   │   │   ├── automation/     # AutomationView.tsx (71-node workflow builder)
+│   │   │   ├── suggestions/    # SuggestionsView.tsx + NextStepPopup friction guide
+│   │   │   ├── pipo/           # PipoAIDrawer.tsx, PipoActionPreviewCard.tsx, Alt+V recorder
+│   │   │   ├── salon/          # 13 Salon modules, 4 Hero cards, 21 Bento widgets & shared Tahoe drawer primitives
+│   │   │   └── layout/         # UtilityRail, FloatingNavRail, Header, CommandSearchModal, MobileProfileView
 │   │   ├── lib/                    # api.ts (Self-healing resilient API client, tenant header)
 │   │   └── types/                  # index.ts (Shared TypeScript interfaces)
 │   ├── next.config.ts              # API proxy rewrites /api/* -> http://localhost:5000/api/*

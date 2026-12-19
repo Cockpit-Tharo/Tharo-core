@@ -1,72 +1,72 @@
 ---
 trigger: model_decision
-description: Typography scale, responsive root rem DPI scaling in globals.css, bespoke Salon fonts (.font-salon-jakarta/outfit/inter/geist), DM Sans + Plus Jakarta Sans Dashboard greeting hero fonts, mandatory tabular-nums, zero-ellipsis multi-line wrapping, and bounded scroll rules.
+description: Typography scale, fixed 16px root HTML sizing (including mid-DPI screens), Geist and DM Sans / Plus Jakarta Sans font tokens, mobile 16px sheet input anti-zoom typography, mandatory tabular-nums, and zero-truncation wrapping rules.
 ---
 
 # Typography and Copy
 
 > **Section:** Foundations
-> **Platforms / Scope:** All Tharo OS Verticals (Canonical Reference: Salon OS — macOS 26 Tahoe & Apple HIG Standard)
-> **Canonical Source Files:** `web/src/app/globals.css`, `web/src/components/salon/SalonHubView.tsx`, `web/src/components/salon/shared/SalonToolbarPrimitives.tsx`, `web/src/components/salon/shared/SalonSegmentedControl.tsx`, `web/src/components/salon/shared/SalonKpiStrip.tsx`, `web/src/components/notifications/NotificationDrawer.tsx`
+> **Platforms / Scope:** Universal Tharo OS Core (`web/src/app/layout.tsx`, `web/src/app/globals.css`, shared workspace views, mobile sheets)
 
-System sans-serif type scale, Windows/macOS DPI `rem` normalization, bespoke module typography, mandatory `tabular-nums`, zero-truncation wrapping architecture, and editorial copy conventions.
-
----
-
-## Best practices
-
-- **Root Font & DPI Normalization (`globals.css`):**
-  - Default `html { font-size: 16px; }`, scaling smoothly on mid-DPI Windows displays (`@media screen and (-webkit-min-device-pixel-ratio: 1.2) and (-webkit-max-device-pixel-ratio: 1.75) { html { font-size: 14px; } }`).
-  - `body` sets `-webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; text-rendering: optimizeLegibility; font-feature-settings: "cv02", "cv03", "cv04", "cv11";`.
-- **Dashboard Editorial Greeting Fonts (`SalonHubView.tsx`):**
-  - Headline uses `DM_Sans` (`weight: ['500', '600']`, `text-[22px] sm:text-[26px] font-semibold leading-[1.2]`).
-  - Subtitle uses `Plus_Jakarta_Sans` (`weight: ['400', '500']`, `text-[13.5px] sm:text-[15px] font-medium leading-snug`).
-- **Inventory Font Preference Suite (`globals.css` & `SalonHubView.tsx`):**
-  - Supports customizable font classes `.font-salon-jakarta`, `.font-salon-outfit`, `.font-salon-inter`, and `.font-salon-geist` persisted via `tharo_salon_inventory_font`.
-- **Strict Weight Floor & Zero-Gradient Text:** Prefer Regular (`400`), Medium (`500`), Semibold (`600`), and Bold (`700`); avoid Ultralight/Thin/Light weights on small UI copy.
-- **Mandatory `tabular-nums` (`tnum` + `zero`):** Apply `tabular-nums` on every price (`₹`), phone number, date (`DD-MM-YYYY`), time (`HH:MM`), duration (`45m`), stock count, percentage, GST figure, and pagination counter (`1–6 of 12`). In `globals.css`, `.tabular` and `time` also apply `font-feature-settings: "tnum" 1, "zero" 1;`.
+System sans-serif type scale, fixed `16px` root sizing across standard and mid-DPI displays, Next.js Google font tokens, mobile `< 1024px` anti-zoom sheet typography, mandatory `tabular-nums`, zero-ellipsis wrapping rules, and copy discipline.
 
 ---
 
-## Complete font token matrix
+## 1. Root Typography & Font Tokens
 
-| UI Element / Role | Verified Classes & Size | Line-Height / Tracking / Numeric |
+- **Root HTML & DPI Lock (`globals.css:37-45`):**
+  - Default `html { font-size: 16px; }`.
+  - `@media screen and (-webkit-min-device-pixel-ratio: 1.2) and (-webkit-max-device-pixel-ratio: 1.75)` explicitly keeps **`html { font-size: 16px; }`** (never downscale root `rem` to `14px` on `1.25x–1.75x` DPI displays so hierarchy and mobile readability stay consistent).
+- **Root Next.js Font Stack (`layout.tsx:5-13, 37, 41`):**
+  - `Geist` (`--font-geist-sans`) & `Geist_Mono` (`--font-geist-mono`) loaded globally; viewport configured with `viewportFit: "cover"` and `interactiveWidget: "resizes-content"`.
+  - `body`: `-webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; text-rendering: optimizeLegibility; font-feature-settings: "cv02", "cv03", "cv04", "cv11";`.
+- **Dashboard Editorial Greeting Fonts (`DM_Sans` + `Plus_Jakarta_Sans`):**
+  - Headline (`<h1>`): `DM_Sans` (`weight: ['500', '600']`, `text-[20px] sm:text-[26px] font-semibold leading-[1.2]`).
+  - Subtitle (`<p>`): `Plus_Jakarta_Sans` (`weight: ['400', '500']`, `text-[13.5px] sm:text-[15px] font-medium leading-snug line-clamp-2 sm:line-clamp-none mobile-landscape-hide`).
+- **Strict Weight Floor:** Prefer Regular (`400`), Medium (`500`), Semibold (`600`), and Bold (`700`). Avoid thin/ultralight weights on data labels or small chrome.
+- **Mandatory `tabular-nums` (`tnum` + `zero`):** Apply `tabular-nums` across all currency amounts, phone numbers, dates (`DD-MM-YYYY`), times (`HH:MM`), durations, counts, percentages, tax amounts, and pagination counters (`1–N of M`). `.font-mono, .tabular, [class*="font-mono"], time` enforce `font-feature-settings: "tnum" 1, "zero" 1;`.
+
+> **Current Code Note:** Utility typography classes `.font-salon-jakarta`, `.font-salon-outfit`, `.font-salon-inter`, `.font-salon-geist`, and `.font-salon-custom` (`--salon-custom-font`) remain defined in `globals.css:113-135`, while the legacy `tharo_salon_inventory_font` preference is retired/unused in active frontend components.
+
+---
+
+## 2. Complete Desktop & Mobile Font Token Matrix
+
+| UI Element / Role | Verified Classes & Font Size | Line-Height / Tracking / Wrapping |
 |---|---|---|
-| **Sub-Module Action Header Title** | `text-xl sm:text-2xl font-bold tracking-tight` | `leading-tight` |
-| **Dashboard Greeting Hero Headline** | `DM_Sans`: `text-[22px] sm:text-[26px] font-semibold` | `leading-[1.2]` |
-| **Dashboard Greeting Hero Subtitle** | `Plus_Jakarta_Sans`: `text-[13.5px] sm:text-[15px] font-medium` | `leading-snug` |
-| **KPI Card Metric Value (`SalonKpiCard`)** | `text-base @[680px]:text-lg @[960px]:text-xl font-bold` | `leading-tight tabular-nums` |
-| **KPI Card Label & Subtext** | Label `text-[11px] @[680px]:text-[11.5px] font-medium`; Subtext `text-[10px] @[680px]:text-[10.5px] font-medium` | `tabular-nums` on embedded counts |
-| **Drawer Header Title** | `text-[13.5px] sm:text-sm` (or `text-[15px] md:text-sm`) `font-bold` | `tracking-normal` / `leading-snug` |
-| **Filter Disclosure Header** | Title `text-[11.5px] font-semibold`; Active Summary `text-[11px] font-medium` | `tabular-nums` |
-| **Toolbar Controls & Buttons** | `text-xs font-semibold` (`12px`), Search input `text-xs font-medium` | `leading-none` |
-| **Segmented Control Segment Labels** | `text-[11.5px] font-semibold` | `tracking-normal whitespace-nowrap tabular-nums` |
-| **Table Column Header (`<th>`)** | `text-[11px] font-semibold` | Title Case, `tracking-normal`, `text-center align-middle whitespace-nowrap` |
-| **Table Primary Cell Title (`<td>`)** | `text-xs`–`text-sm font-bold` (or `text-[13px] font-semibold`) | `whitespace-normal break-words leading-snug` |
-| **Table Secondary Cell & Merged Sub-Line** | `text-[11px]` (`text-[10.5px]` compact sub-lines) | `tabular-nums`, `whitespace-normal break-words` |
-| **Notification Drawer Title & Body** | Header `17px font-semibold`; Card Title `13.5px`; Time `11.5px`; Body `13px line-clamp-3` | Card subtitle `12px font-medium` |
-| **Hover Pill Tooltip (`TahoeHoverPill`)** | `text-[12px] font-medium` | `leading-[1.25]` |
+| **Dashboard Greeting Hero Headline** | `DM_Sans`: `text-[20px] sm:text-[26px] font-semibold` | `leading-[1.2]` |
+| **Dashboard Greeting Hero Subtitle** | `Plus_Jakarta_Sans`: `text-[13.5px] sm:text-[15px] font-medium` | `leading-snug`, `line-clamp-2 sm:line-clamp-none` |
+| **Sub-Module Action Title & Subtitle** | Title `text-xl sm:text-2xl font-bold tracking-tight`; Subtitle `hidden sm:block text-xs sm:text-[13px] font-medium` | Title `leading-tight truncate`; Subtitle `whitespace-normal break-words` |
+| **KPI Card Headline Value** (`@container/kpi`) | `text-[15px] @[210px]/kpi:text-[17px] @[255px]/kpi:text-[19px] @[300px]/kpi:text-[20px] font-bold` | `leading-tight tracking-[-0.02em] tabular-nums whitespace-nowrap` |
+| **KPI Card Label & Subtext** | Label `text-[11px] @[680px]:text-[11.5px] font-medium`; Subtext `text-[9.5px] @[220px]/kpi:text-[10.5px] font-medium` | Label `tracking-[-0.005em] truncate`; Subtext `whitespace-normal break-words tabular-nums` |
+| **Toolbar Controls & Filter Disclosure** | Buttons/Search `text-xs font-semibold/medium` (`12px`); Filter header `11.5px font-semibold` / active `11px` | `leading-none`, `tabular-nums` |
+| **Segmented Control Labels** | `text-[11.5px] font-semibold` (`text-[11px]` compact) | `tracking-normal whitespace-nowrap tabular-nums` |
+| **Table Header (`<th>`)** | `text-[11px] font-semibold` | Title Case (never uppercase), `tracking-normal text-center align-middle whitespace-nowrap` |
+| **Table Cells (`<td>`)** | Primary `text-xs`–`text-sm font-bold` (`13px font-semibold`); Secondary/Merged `text-[11px]` (`10.5px` sub-lines) | `whitespace-normal break-words leading-snug`, `tabular-nums` |
+| **Mobile & Tablet `< 1024px` Sheet Form Typography** (`globals.css:1854-1922`) | Inputs / Selects / Trigger Buttons `font-size: max(16px, 1em)` (`16px` stops iOS zoom); Labels `12.5px font-semibold`; Sheet Header `h2/h3` `15px font-bold`; Sheet Subtitle `12px`; `<dl class="divide-y">` `12.5px` | Form labels & sheet headers force `white-space: normal; overflow: visible; text-overflow: clip;` (`line-height: 1.3–1.4`) |
+| **Notification Drawer Typography** | Header `17px font-semibold`; Card Title `13.5px`; Subtitle `12px font-medium`; Time `11.5px`; Body `13px line-clamp-3` | `leading-[1.35]` |
+| **Hover Pill Tooltip (`TahoeHoverPill`)** | `text-[12px] font-medium` | `leading-[1.25]` (`1.35` on multi-line truncated reveal) |
 
 ---
 
-## Zero-truncation & zero-ellipsis wrapping architecture
+## 3. Zero-Truncation Wrapping & Editorial Copy Rules
 
-1. **Zero Ellipsis (`...`) on Search Placeholders & Micro-Copy:**
-   - Never append trailing `...` to search/form placeholders (`SalonToolbarSearch` actively strips trailing dots with `.replace(/\.{2,}$/, '').trim()`).
-2. **Never Clip Operational Labels with `truncate` / `line-clamp-1`:**
-   - Wrap sidebar nav labels/sublabels (`FloatingNavRail` uses `whitespace-normal break-words`), `SalonSelect` triggers (`normalizeTriggerClass` converts `whitespace-nowrap` -> `whitespace-normal` and wraps inside `flex-1 min-w-0 whitespace-normal break-words leading-snug`), table primary cells, card headers, and drawer subtitles cleanly across lines.
-   - *(Note on structural single-line chrome: segmented tabs, Notification Center 3-tier `line-clamp-3` previews, and `FloatingNavRail` 46px header branch name keep intentional single-line height constraints paired with `title` / tooltip attributes).*
-3. **Bounded Internal Scroll for Long Notes & Descriptions:**
-   - Bound multi-sentence notes/formulas inside cards or tables with `max-h-14 overflow-y-auto overscroll-contain scrollbar-none whitespace-normal break-words leading-snug`.
-4. **Hover Full-Text Reveal:**
-   - Expose full text on hover (`data-tahoe-tooltip` or `title`) whenever compact single-line chips are constrained.
+1. **Zero Trailing Punctuation or Ellipsis (`...`):**
+   - Never append `...` to placeholders (search inputs strip `/\.{2,}$/`), headlines, subtitles, or toast titles.
+   - Headline & subtitle sanitizers strip trailing periods (`/\.\s*$/`) and convert em-dashes/en-dashes (`/[—–]+/g`) to clean commas.
+2. **Never Clip Operational Labels (`truncate` / `line-clamp-1`):**
+   - Sidebar module labels (`whitespace-normal break-words`), `Select` triggers (`normalizeTriggerClass` replaces `whitespace-nowrap` with `whitespace-normal`), table primary cells, grid card titles, and mobile sheet headers/labels wrap cleanly across lines.
+   - *Chrome Exceptions:* Single-line toolbar segmented tabs, collapsible `46px` rail branch title, Notification Center 3-line `line-clamp-3` preview, and Dashboard greeting `line-clamp-2` on `< 640px` keep bounded line counts paired with tooltip full-text reveal.
+3. **Scrollable Long Notes:** Multi-sentence notes/descriptions inside table rows or cards use `max-h-14 overflow-y-auto overscroll-contain scrollbar-none whitespace-normal break-words leading-snug`.
+4. **Full-Text Reveal on Hover:** Any constrained single-line chip or truncated text should expose `data-full-text` / `data-tahoe-tooltip` / `title` for the desktop `55ms` hover pill.
 
 ---
 
-## Related guidelines
+## Related Guidelines
 
-- [design-principles.md](file:///Users/ronakrathod/Desktop/Tharo%20/Tharo-core/.agents/rules/design-principles.md)
-- [tables-and-lists.md](file:///Users/ronakrathod/Desktop/Tharo%20/Tharo-core/.agents/rules/tables-and-lists.md)
-- [cards-and-grids.md](file:///Users/ronakrathod/Desktop/Tharo%20/Tharo-core/.agents/rules/cards-and-grids.md)
-- [pickers-and-selects.md](file:///Users/ronakrathod/Desktop/Tharo%20/Tharo-core/.agents/rules/pickers-and-selects.md)
-- [sidebars-and-navigation.md](file:///Users/ronakrathod/Desktop/Tharo%20/Tharo-core/.agents/rules/sidebars-and-navigation.md)
+- [design-principles.md](./design-principles.md)
+- [tables-and-lists.md](./tables-and-lists.md)
+- [cards-and-grids.md](./cards-and-grids.md)
+- [pickers-and-selects.md](./pickers-and-selects.md)
+- [sidebars-and-navigation.md](./sidebars-and-navigation.md)
+- [accessibility-and-fallbacks.md](./accessibility-and-fallbacks.md)

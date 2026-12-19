@@ -1,46 +1,61 @@
 ---
 trigger: model_decision
-description: Point of Sale split register (SalonPOSView.tsx) and Invoices & GST ledger (SalonInvoicesView.tsx), POS surface="default" inspector exemption, pill-left All/Services/Retail before Search ordering, multi-tender checkout & 18% GST calculation, Invoices zero WhatsApp table column, and Date & FY filtering.
+description: Universal split-register Point of Sale & Tax-Invoice Ledger—unified lg: 12-col breakpoint parity, zero .tahoe-touch-target clipping, full catalog tax/HSN propagation, coupon re-validation, Gift Card pre-tender deduction, 4/5-way split pay & Net Payable, CGST+SGST+IGST Tax Invoice & CSV safety, Cash Shift Z-Report drawer, and live /pay portal.
 ---
 
 # POS and Billing
 
-> **Section:** Content Views, Forms & Domain Modules
-> **Platforms / Scope:** All Tharo OS Verticals (Canonical Reference: Salon OS — macOS 26 Tahoe & Apple HIG Standard)
-> **Canonical Source Files:** `web/src/components/salon/pos/SalonPOSView.tsx`, `web/src/components/salon/invoices/SalonInvoicesView.tsx`, `web/src/components/salon/shared/SalonSplitInspector.tsx`, `web/src/components/salon/shared/SalonToolbarPrimitives.tsx`
+> **Section:** Content Views, Billing & Portals
+> **Platforms / Scope:** Universal Tharo OS Core (`SalonPOSView.tsx`, `SalonInvoicesView.tsx`, `SalonTaxInvoiceDocument.tsx`, `SalonCashShiftDrawerContent.tsx`, public `/pay/[vertical]/[id]`)
 
-Point of Sale (POS) split Catalog + Checkout Cart architecture (`SalonPOSView`) and GST Invoice Ledger + Right Invoice Inspector standards (`SalonInvoicesView`).
-
----
-
-## Best practices
-
-- **POS & Checkout Register Split Architecture (`SalonPOSView.tsx`):**
-  - Top collapsible `<SalonKpiStrip visible={showKpiWidgets}>` (`Sellable Catalog`, `Active Cart`, `Staff On Duty`, `GST & Discount`) sits full-width above the 2-column register (`grid-cols-1 @[820px]:grid-cols-12 gap-4`).
-  - **Left 7 Columns (`@[820px]:col-span-7` Catalog):**
-    - Follows **"Pills on Left, Search on Right"**: Leading `SalonSegmentedControl` (`All | Services | Retail`, `equalWidth={false}`) sits strictly left of `SalonToolbarSearch` (`.salon-tahoe-search-well`), wired to `isPosToolbarCompact` / `isPosSearchCompact` via `useAdaptiveWorkspaceLayout`.
-    - Renders responsive `@container` catalog grid (`grid-cols-1 @[480px]:grid-cols-2 @[780px]:grid-cols-3 gap-3`).
-  - **Right 5 Columns (Cart / Checkout) & `surface="default"` Exemption (`line 1354`):**
-    - POS Register Cart & Receipt/UPI `SalonSplitInspector` (`size="standard"`) retain **`surface="default"`** (`bg-white/95 dark:bg-[#14151a]/95`, `0.16s` transition) rather than `surface="slate"` for crisp financial receipt readability.
-    - Mobile (`< 820px`) renders `SalonSegmentedControl` (`Catalog | Cart`) + sticky bottom checkout pill (`totalCartQuantity` + `₹ totalAmount`).
-- **Multi-Tender Settlement & `18%` GST Tax Calculation:**
-  - Supports inline stylist assignment per line item (commission attribution), percentage or flat `₹` discount modes, `tabular-nums` CGST (`9%`) + SGST (`9%`) breakdown, and 5 payment modes (`UPI`, `Cash`, `Card`, `Split`, `Wallet`).
+Unified split-register Point of Sale (`POS`), tax-compliant Invoice Ledger, multi-tender settlement, pre-tender Gift Card redemption, Promo Coupons, Z-Report Cash Shift reconciliation, and public self-pay portal standards.
 
 ---
 
-## Invoices & GST ledger (`SalonInvoicesView.tsx`)
+## 1. Split-Register POS & Breakpoint Parity
 
-- **Standardized Filter Drawer Order (`#1`–`#4`):**
-  - `Date & Financial Year` (`#1`, open) -> `Status` (`#2`) -> `Payment Mode` (`#3`) -> `Sort` (`#4`, open).
-- **Mandatory Table Columns & Omission of `WhatsApp` Column:**
-  - Centered `<th>` headers (`Invoice`, `Client & Visit`, `Items & Stylist`, `Amount & GST`, `Payment`, `Status`, `Action`), `1px` row & column hairlines (`border-collapse`), and `@container` `Column Name: Value` merging when narrow.
-  - **Zero `WhatsApp` Table Column:** Never add a `WhatsApp` button column in the Invoices desktop table; WhatsApp receipt sending, thermal printing, PDF export, and itemized inspection live inside the Right Invoice Inspector (`SalonSplitInspector` with `surface="slate"`), opened via the row `<ListChecks className="w-3.5 h-3.5" />` `Action` button (and `New Bill` drawer hides `+ New Bill` only while `!isNewBillOpen`).
+- **Unified Responsive Split Grid (`lg:grid-cols-12`, `1024px`):**
+  - Top collapsible `<KpiStrip visible={showKpiWidgets}>` (`4` cards) spans full width above a 2-column register (`grid-cols-1 lg:grid-cols-12 gap-3 xl:gap-4`), keeping `@container` thresholds, `lg:hidden` mobile `Catalog | Cart & Billing` segmented toggle, and `< 1024px` table/card parity completely synchronized (never mix `@[820px]` with `lg:`—eliminates clipped tablet cart columns).
+  - Never wrap `.tahoe-touch-target` buttons in tight `overflow-hidden` boxes that clip coarse tap targets.
+- **Left 7 Columns (Catalog Grid / Table):**
+  - Pill-left/Search-right ordering: leading `SegmentedControl` (`All | Services | Retail | Packages`, `equalWidth={false}`) sits left of `ToolbarSearch` (`.salon-tahoe-search-well`), adapting via `isToolbarCompact` / `isSearchCompact`.
+  - Renders `hidden lg:block` table or responsive `@container` catalog cards (`< 1024px` uses mobile card parity).
+- **Right 5 Columns (Cart / Checkout & Inspectors):**
+  - Renders unified Tahoe Liquid Glass across POS checkout & receipt inspectors (do NOT depend on deprecated non-glass `surface="default"` overrides).
+  - Avoid render-phase `setState` on split keys—compute/sync split allocations strictly in handlers or `useEffect`.
 
 ---
 
-## Related guidelines
+## 2. Tax, Discount, Gift Card & Split-Tender Rules
 
-- [tables-and-lists.md](file:///Users/ronakrathod/Desktop/Tharo%20/Tharo-core/.agents/rules/tables-and-lists.md)
-- [inspector-drawers.md](file:///Users/ronakrathod/Desktop/Tharo%20/Tharo-core/.agents/rules/inspector-drawers.md)
-- [search-fields.md](file:///Users/ronakrathod/Desktop/Tharo%20/Tharo-core/.agents/rules/search-fields.md)
-- [popovers-and-confirmations.md](file:///Users/ronakrathod/Desktop/Tharo%20/Tharo-core/.agents/rules/popovers-and-confirmations.md)
+1. **Full Tax Metadata Propagation (`gstRate`, `taxInclusive`, `hsnSac`):**
+   - Adding catalog `[Service/Item]`, retail products, packages, or loading multi-line appointments into Cart or `"New POS Bill"` MUST propagate each item's `taxRate`/`gstRate`, `taxInclusive` flag (across ALL item types—services, packages, products), and `hsnSac` code. Never fall back silently to hardcoded exclusive 18%.
+2. **Dynamic Promo Coupon Re-Validation:** Whenever cart lines are added, removed, or quantity-edited, automatically re-validate any applied promo coupon against minimum spend and eligible item scope (clearing or adjusting smoothly if no longer valid).
+3. **Gift Card Deduction -> Net Payable -> Split Tender Validation:**
+   - Validate and subtract applied Gift Card amount **before** remaining tender inputs: `netPayable = max(0, totalAmount - effectiveGiftCardAmount)`.
+   - Display distinct `Gift Card (-₹...)` and `IGST` (when inter-state `> 0`) lines in Cart summary, POS Checkout CTA (**`"Collect Net Payable"`**), Invoice Detail, and `TaxInvoiceDocument`.
+   - Support 5 payment modes (`upi | cash | card | wallet | split`), exposing full **4-way Split Tender inputs (`cash`, `upi`, `card`, `wallet`)** plus Wallet balance guard inside POS Checkout, Invoice Detail `Mark Paid`, New POS Bill, and Package Sale drawers (`Math.abs(splitSum - netPayable) <= 1.00` on mark-paid / `<= 0.50` on create).
+4. **Checkout Completion & Locks:** Supports `Collect Now` vs `Send Online Payment Link`; applies loading lock + feedback toast on WhatsApp receipt dispatch; `Mark Paid` uses per-row busy lock and passes validated `splitDetails`.
+
+---
+
+## 3. Invoices Ledger, Tax Document, Z-Report & Public Self-Pay
+
+- **Filter Drawer Order (`#1`–`#4`):** `Date & FY` (Open) -> `Status` -> `Payment Mode` -> `Sort` (Open).
+- **Accurate Invoice KPIs & Breakouts:** Strictly exclude `draft` and `refunded` bills from settled revenue, collected tax, and average-ticket KPIs. Compute `gstTotal = cgstAmount + sgstAmount + igstAmount` (never display `"Exempt"` when `igstAmount > 0`) and report split tenders accurately by channel instead of lumping under `Other`.
+- **Table Cleanliness, Print & CSV Safety:**
+  - Omit redundant `WhatsApp` table columns (housed inside Right Invoice Inspector). Wrap Refund in `<RoleGuard>` with mandatory reason confirmation.
+  - `TaxInvoiceDocument`: computes `taxableValue = total - tax` cleanly on tax-inclusive items so `Taxable + CGST + SGST + IGST === Total`, prints per-item `hsnSac`, labels `IGST` vs dynamic `CGST/SGST`, and HTML-escapes all interpolated fields (`escapeHtml`).
+  - Invoice/Expense/Payroll CSV exports must pass every cell through `escapeCsvCell` (neutralizing leading `= + - @ \t \r`).
+- **Cash Register & Z-Report Drawer (`CashShiftDrawer`):** Wired to `/cash-shifts`, `/open`, `/close`; consumes authoritative server `liveSummary` (`Cash Invoice Sales Net`, `Gift Card Cash`, `Petty Cash`, `Cash Refunds`, `Expected Cash`), currency denomination inputs (`500..10 + coins`), variance display, and 2-step close confirm.
+- **Public Invoice Self-Pay (`/pay/[vertical]/[id]`):** Renders tax invoice document alongside live UPI QR (`136px` + `upi://` intent) and server-verified gateway checkout (`/checkout` -> `/verify`; no `/capture` stub fallback).
+
+---
+
+## Related Guidelines
+
+- [business-logic-and-calculation-engine.md](./business-logic-and-calculation-engine.md)
+- [add-edit-view-drawers.md](./add-edit-view-drawers.md)
+- [tables-and-lists.md](./tables-and-lists.md)
+- [inspector-drawers.md](./inspector-drawers.md)
+- [security-auth-and-rbac.md](./security-auth-and-rbac.md)

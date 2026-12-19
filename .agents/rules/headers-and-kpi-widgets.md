@@ -1,100 +1,52 @@
 ---
 trigger: model_decision
-description: Unified top action header (SalonHubView.tsx), Dashboard 2-line DM Sans + Plus Jakarta Sans greeting hero slot, Day/Week/Month/Quarter/Year scope switcher, Date Stepper (< DD-MM-YYYY > without standalone Today button), Widgets toggle pill (<LayoutGrid /> + <ChevronUp/Down /> with Pipo-open compaction), and collapsible 4/5-col SalonKpiStrip and SalonKpiCard.
+description: Unified workspace action header (floating Dashboard .salon-tahoe-header vs transparent sub-module header), 2-line greeting hero rotator, conditional Date Stepper (Dashboard & Schedule), Period Report CTA, Widgets toggle pill, and 11-tone @container/kpi KpiStrip and KpiCard.
 ---
 
 # Headers and KPI Widgets
 
 > **Section:** Controls & Navigation
-> **Platforms / Scope:** All Tharo OS Verticals (Canonical Reference: Salon OS — macOS 26 Tahoe & Apple HIG Standard)
-> **Canonical Source Files:** `web/src/components/salon/SalonHubView.tsx`, `web/src/components/salon/shared/SalonKpiStrip.tsx`, `web/src/lib/salonDashboardGreeting.ts`
+> **Platforms / Scope:** Universal Tharo OS Core (`SalonHubView.tsx` pattern, `SalonKpiStrip.tsx`, `SalonDashboardHero`, `VerticalReportModal`)
 
-Unified top action header bar, Dashboard top-header 2-line greeting hero slot, Date Stepper without redundant `Today` button, KPI Widgets toggle pill with Pipo-open compaction, and clip-free `SalonKpiStrip` telemetry cards.
-
----
-
-## Best practices
-
-- **Single Unified Top Action Header (`SalonHubView.tsx` lines 1227–1421):**
-  - Header shell: `px-3 sm:px-6 ${currentSubTab === 'dashboard' ? 'py-3 sm:py-3.5' : 'py-2.5'} bg-white/75 dark:bg-[#121215]/80 backdrop-blur-xl border-b border-white/60 dark:border-white/10 shrink-0`.
-  - Contains no static branch badge pill (`Tharo Salon & Spa` pill removed) and no quick-return `Dashboard` pill button on sub-modules (`Salon Action Header Navigation Cleanup`, Entry 131–132).
-- **Dashboard 2-Line Editorial Greeting Hero in Top Header Slot:**
-  - When `currentSubTab === 'dashboard'`, the left header slot hosts the role-isolated 2-line greeting hero (`DM_Sans` `text-[22px] sm:text-[26px] font-semibold` headline + `Plus_Jakarta_Sans` `text-[13.5px] sm:text-[15px] font-medium` subtitle) paired with `<MotionConfig reducedMotion="user">` staggered entrance (`0.36s` / `0.32s`, `16s` slide rotation, 30-minute arrival greeting window) and the `Day | Week | Month | Quarter | Year` `SalonSegmentedControl` on the right.
-- **Streamlined Date Stepper (`< DD-MM-YYYY >` — Zero Standalone `Today` Button):**
-  - Right header cluster renders the unified `< DD-MM-YYYY >` stepper pill (shifting day, week, or month on Schedule depending on `scheduleScale`).
-  - **Never render a standalone `Today` button** beside the Date Stepper; `Today` lives inside the portaled `SalonDatePicker` footer.
-- **Widgets Toggle Pill (`<LayoutGrid />` + `<ChevronUp/Down />`):**
-  - Uses `<LayoutGrid />` + `"Hide Widgets"` / `"Show Widgets"` + `<ChevronUp />` (open) / `<ChevronDown />` (collapsed)—never `PanelTopOpen` or `PanelTopClose`.
-  - **Pipo AI Compaction:** When `isPipoOpen === true`, hides the `"Hide Widgets"` / `"Show Widgets"` span (`{!isPipoOpen && <span className="hidden md:inline whitespace-nowrap">...</span>}`) while keeping `data-tahoe-tooltip={widgetTooltipLabel}` active for instant hover identification.
+Workspace action header choreography (floating glass Dashboard header vs transparent sub-module header), Dashboard 2-line greeting hero rotator, context-gated Date Stepper, Period Report CTA, KPI collapse toggle with Pipo compaction, and 11-tone `@container/kpi` KPI cards.
 
 ---
 
-## Concrete implementation specifications
+## 1. Action Header Variants & Controls
 
-### 1. Date Stepper & Widgets Toggle Pill (`SalonHubView.tsx` lines 1307–1418)
-
-```tsx
-{/* Unified Date Stepper (< DD-MM-YYYY >) — Zero standalone Today button */}
-<div className="flex items-center gap-0.5 px-1 py-1 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#0f172a] text-xs font-semibold text-slate-700 dark:text-slate-300 shadow-2xs">
-  <button
-    type="button"
-    onClick={() => handleShiftHeaderDate('prev')}
-    aria-label="Previous date"
-    className="w-6 h-6 flex items-center justify-center rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer shrink-0"
-  >
-    <ChevronLeft className="w-3.5 h-3.5" />
-  </button>
-  <SalonDatePicker
-    value={selectedDate}
-    onChange={e => setSelectedDate(e.target.value)}
-    showIcon={false}
-    align="center"
-    leadingIcon={<CalendarDays className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0 hidden sm:block pointer-events-none" />}
-    className="px-1.5 py-0.5 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800/70 bg-transparent text-xs font-semibold tabular-nums text-slate-800 dark:text-slate-200 transition cursor-pointer"
-  />
-  <button
-    type="button"
-    onClick={() => handleShiftHeaderDate('next')}
-    aria-label="Next date"
-    className="w-6 h-6 flex items-center justify-center rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer shrink-0"
-  >
-    <ChevronRight className="w-3.5 h-3.5" />
-  </button>
-</div>
-
-{/* Widgets Toggle Pill (sub-modules only) */}
-<button
-  type="button"
-  onClick={() => tabHasKpiWidgets && toggleKpiWidgets()}
-  data-tahoe-tooltip={widgetTooltipLabel}
-  className={`px-2.5 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 shadow-2xs transition shrink-0 ${
-    showKpiWidgets
-      ? 'border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#0f172a] hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300'
-      : 'border-slate-300 dark:border-white/20 bg-slate-100/90 dark:bg-white/[0.08] text-slate-800 dark:text-zinc-100'
-  }`}
->
-  <LayoutGrid className={`w-3.5 h-3.5 shrink-0 ${showKpiWidgets ? 'text-slate-600 dark:text-slate-300' : 'text-teal-600 dark:text-teal-400'}`} />
-  {!isPipoOpen && <span className="hidden md:inline whitespace-nowrap">{showKpiWidgets ? 'Hide Widgets' : 'Show Widgets'}</span>}
-  {showKpiWidgets ? <ChevronUp className="w-3.5 h-3.5 shrink-0 opacity-75" /> : <ChevronDown className="w-3.5 h-3.5 shrink-0 text-teal-600 dark:text-teal-400" />}
-</button>
-```
-
-### 2. Clip-Free `SalonKpiStrip` & `SalonKpiCard` (`SalonKpiStrip.tsx`)
-
-- **Column Configurations (`columns?: 4 | 5`):**
-  - 4-column default: `grid gap-2 @[640px]:gap-3 grid-cols-2 @[580px]:grid-cols-4`
-  - 5-column variant: `grid gap-2 @[640px]:gap-2.5 grid-cols-2 @[480px]:grid-cols-3 @[760px]:grid-cols-5`
-- **Equal `12px` Collapse Spacing:** `<motion.div>` animates `height: 0 <-> 'auto'` and `opacity: 0 <-> 1` (`0.20s`, `[0.22, 1, 0.36, 1]`) around `<div className="pt-0.5 px-0.5 pb-3 ...">` so expanded KPIs have `12px` above (`pt-2.5 sm:pt-3`) and `12px` below (`pb-3`), and collapsed KPIs leave the exact same `12px` Header-to-Toolbar gap (`0px` residual height).
-- **Card Anatomy & Interactive States:**
-  - `min-h-[68px] @[680px]:min-h-[76px] p-2.5 @[680px]:p-3 @[960px]:p-3.5 rounded-2xl`
-  - Default surface: `bg-white dark:bg-[#0f172a] border-slate-200/80 dark:border-slate-800`; Active filtered state (`isActive`): `bg-slate-900/[0.035] dark:bg-white/[0.07] border-slate-300/95 dark:border-white/22 shadow-xs`.
-  - Clickable KPI cards include `hover:-translate-y-[1px]` and reveal `<ArrowUpRight className="w-3 h-3 opacity-0 group-hover:opacity-75" />` in the bottom subtext row.
+- **Dashboard Floating Header (`currentSubTab === 'dashboard'`):**
+  - Renders as an absolute top overlay (`absolute top-0 left-0 right-0 z-[35] px-3 sm:px-6 py-3 sm:py-3.5 .salon-tahoe-header`), with the scrollable Dashboard body padded below it (`paddingTop: dashboardHeaderHeight + 16`).
+  - **Left Greeting Hero:** `DM_Sans` (`text-[20px] sm:text-[26px] font-semibold`) + `Plus_Jakarta_Sans` subtitle (`text-[13.5px] sm:text-[15px] mobile-landscape-hide`) with blur-dissolve entrance (`0.36s` / `+0.06s`, blur omitted in compact mode), 30-minute arrival greeting lock, role-scoped metrics (`5` actor scopes), and `16,000ms` slide carousel + `60,000ms` visible-tab ticker.
+  - **Right Controls:** Time horizon `SegmentedControl` (`Day | Week | Month | Quarter | Year`), Date Stepper (`< DD-MM-YYYY >`), and **Period Report CTA** (rendered strictly when `timeScope !== 'day'` for SuperAdmin/Manager roles -> opens `VerticalReportModal`).
+- **Operational Sub-Module Header (`currentSubTab !== 'dashboard'`):**
+  - Renders transparently in-flow (`px-3 sm:px-6 py-2.5 bg-transparent`) so content sits calmly over the ambient dot-matrix canvas.
+  - Left side renders module title (`text-xl sm:text-2xl font-bold tracking-tight`) + descriptive subtitle (`hidden sm:block mobile-landscape-hide text-xs sm:text-[13px]`). Never add decorative pills or return-to-dashboard chips.
+- **Context-Gated Date Stepper (`< DD-MM-YYYY >`):**
+  - Appears ONLY on date-driven views (`dashboard` and `schedule`), using `.salon-tahoe-control-pill`, `.tahoe-touch-target` chevrons (`w-6 h-6`), and centered `DatePicker` (shifting `±1 day`, `±7 days` on Week, `±1 month` on Month). Never place a standalone `Today` button outside the calendar popover.
+- **KPI Widgets Toggle Pill:**
+  - Sub-modules only; uses `<LayoutGrid />` + `"Hide Widgets"` / `"Show Widgets"` + `<ChevronUp />` / `<ChevronDown />` (disabled gracefully if the tab has no strip).
+  - When `isPipoOpen === true`, hides the inline text span while preserving `data-tahoe-tooltip`. Persists globally via `localStorage`.
 
 ---
 
-## Related guidelines
+## 2. Collapsible `@container/kpi` KPI Strip (`SalonKpiStrip.tsx`)
 
-- [layout-and-spacing.md](file:///Users/ronakrathod/Desktop/Tharo%20/Tharo-core/.agents/rules/layout-and-spacing.md)
-- [toolbars.md](file:///Users/ronakrathod/Desktop/Tharo%20/Tharo-core/.agents/rules/toolbars.md)
-- [pickers-and-selects.md](file:///Users/ronakrathod/Desktop/Tharo%20/Tharo-core/.agents/rules/pickers-and-selects.md)
-- [tooltips-and-hover-pills.md](file:///Users/ronakrathod/Desktop/Tharo%20/Tharo-core/.agents/rules/tooltips-and-hover-pills.md)
+- **Column Grids:**
+  - 4-column: `grid gap-2 @[640px]:gap-3 grid-cols-1 min-[320px]:grid-cols-2 @[580px]:grid-cols-4`
+  - 5-column: `grid gap-2 @[640px]:gap-2.5 grid-cols-1 min-[320px]:grid-cols-2 @[480px]:grid-cols-3 @[760px]:grid-cols-5`
+- **Equal `12px` Collapse Spacing:** `<MotionConfig reducedMotion="user">` animates `<motion.div>` (`height: 0 <-> 'auto'`, `opacity: 0 <-> 1`, `0.20s [0.22,1,0.36,1]`) wrapping `<div className="pt-0.5 px-0.5 pb-3">`, yielding exact `12px` separation above and below when open and `0px` residual height when collapsed.
+- **11-Tone Micro-Visual `KpiCard` Anatomy:**
+  - Container `@container/kpi` surface (`kpiToneNeutral | Blue | Purple | Pink | Teal | Sky | Coral | Amber`), `px-2.5 py-2 @[230px]/kpi:px-3.5 @[230px]/kpi:py-2.5 rounded-[18px] border min-h-[82px] @[230px]/kpi:min-h-[88px]`.
+  - **Row 1:** Editorial title (`text-[11px] @[680px]:text-[11.5px] font-medium truncate`) + optional dotless Bento tone pill (`tabular-nums leading-4`).
+  - **Row 2:** Large tabular headline (`text-[15px] @[210px]/kpi:text-[17px] @[255px]/kpi:text-[19px] @[300px]/kpi:text-[20px] font-bold tabular-nums`) + wrapped subtext (`9.5px–10.5px`) + optional right micro-chart (`hidden @[170px]/kpi:flex`).
+  - Interactive cards (`onClick`) add `hover:-translate-y-[1px]` and reveal `<ArrowUpRight />` (`opacity-0 group-hover:opacity-80 [@media(pointer:coarse)]:opacity-70`), switching border/ring cleanly when `isActive`.
+
+---
+
+## Related Guidelines
+
+- [layout-and-spacing.md](./layout-and-spacing.md)
+- [toolbars.md](./toolbars.md)
+- [pickers-and-selects.md](./pickers-and-selects.md)
+- [dashboard-widgets-and-gallery.md](./dashboard-widgets-and-gallery.md)
+- [telemetry-and-analytics.md](./telemetry-and-analytics.md)
