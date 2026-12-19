@@ -58,5 +58,6 @@ AGENTS.md
 kernel-os/lastans.md
 .agent/skills/cashfree-skills/
 
-# Local Wedding Planning Directory (keep out of repo)
-wedding  project/
+# Local Wedding Planning Directory (keep out of repo except shared Master Plan)
+wedding  project/*
+!wedding  project/WEDDING_OS_MASTER_PLAN_V2.md
