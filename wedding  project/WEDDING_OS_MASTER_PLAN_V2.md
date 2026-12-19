@@ -436,3 +436,20 @@
 7. **On-Ground "Outer Layer" Entry Point:**
    - **A (Recommended):** Primary fast mode on **Mobile & Tablet** (with 1-tap switch to full sidebar menu) + dedicated **`On-Ground Hub`** quick button on **Desktop**.
    - **B:** Mobile/Tablet only.
+
+---
+
+## SECTION 4 — Solo Sequential Execution Completion Record (Entry 026 — 2026-12-19)
+
+> **Status:** Complete locally on `develop` (`git push` **NOT run** — locked pending user approval). This solo sequential execution superseded the earlier Two-Developer branch plan above. All 7 global decisions in Section 3 were locked to **Option A**.
+
+| Slice | Commit | Key Scope | Automated Verification |
+|---|---|---|---|
+| **Slice 4.1.5** | `6bc0c1a` | Households-First hub, multi-recipient WA (`max 8`, exact billable count), `allowPlusOneRequests`, safe contact sync, multi-ticket PDF & member APIs, chat polish | `kernel-os` + `web` build + Suites `1–17.5v` PASS |
+| **Slice 4.2** | `f0cea21` | Live Event Control (removed `Auto`/`Pin`, chronological `Up Next`), On-Ground Outer Layer, 4-step Chained Send (1 msg/phone), Walk-In/+1, read-only zero-PII Caterer Link, Broadcast `Sub-Tag` filter, fail-closed RBAC | `kernel-os` + `web` build + Suites `1–18v` PASS |
+| **Slice 4.3** | `99e8f21` | Guest Family Head self-service, venue-timezone + `departureTime` fix, multi-ticket PDF uploader, staggered pickups, Hindi `t(...)` + `44px+` targets, Host Lounge sync & paginated moderation | `kernel-os` + `web` build + Suites `1–18v` PASS |
+| **Slice 5.1** | `a670dd5` | 72h Ground Crew PWA offline-first desk (`Tasks \| Arrivals \| Schedule \| Team`), Unified-OTP cookie bridge, strict role/batch/room/hotel sync scoping, `passToken` IndexedDB, PDF canvas preview, `:crew` SSE, Gate QR, 7d post-expiry TTL | `kernel-os` + `web` build + Suites `1–19v` PASS |
+| **Slice 5.1.5** | `2ae4bcf` | `.agents/rules/` polish sweep, visible `"DPDP"`/`"Reveal Lock"` jargon scrub, `server.ts:4116` lock seconds fix (`55_000 → 55`), retention lock `6h`, `entitlementService` `<` cap fix, 0-wedding `admin` empty state | `kernel-os` + `web` build + Suites `1–19v` PASS + 0 visible jargon hits |
+| **Slice 5.2 (Entry 026)** | Docs commit | Production cutover record, `WEDDING_CHANGELOG.md`, `DEPLOYMENT_CHANGELOG.md`, and Salon OS isolation audit (`52` files changed; **`0` Salon OS / `Salon*` / `globals.css` / `components/chats/**` edits**; only `kernel-os/src/server.ts:4116` outside Wedding dirs) | Ready for manual pre-push browser/infra verification |
+
+**Manual Pre-Push / Cutover Items (Not Executed Automatedly):** Interactive 4-viewport visual QA (`360–1920px`) & 11-step live browser E2E dry run across `weds.tharo.tech` / `weds.localhost:3000`, live `.tharo.tech` cookie domain check, R2 bucket CORS/orphan sweep, and Meta WABA live credentials + fail-closed OTP check.

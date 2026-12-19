@@ -1056,3 +1056,105 @@
   - `web`: `npx next typegen` & `npx tsc --noEmit` — **PASS (`exit 0`, 0 errors)**.
   - `git status --short`: **Zero Salon OS / `Salon*` primitive / `globals.css` / Core Chats edits confirmed.**
 - **Next Planned Milestone:** **Phase 4 — Slice 4.2** (1–2 Click Venue `Live Control` & Chained Event Broadcasts: `Events → Groups → Template → Send + Live Overview`).
+
+---
+
+## Entry 025.19 (Slice 4.1.5) — 2026-12-19 — Households-First Hub, Multi-Recipient WhatsApp, Multi-Ticket PDF Mapping & Chat Polish
+
+- **Commit:** `6bc0c1a` (`develop`, local only — not pushed)
+- **What Changed (16 files, +3703/-427 — Strict Wedding OS Isolation):**
+  - **Backend:**
+    - `kernel-os/src/wedding/models/Wedding.ts` & `kernel-os/src/wedding/data/rsvpSuggestionRegistry.ts`: Added and hydrated `allowPlusOneRequests`.
+    - `kernel-os/src/wedding/models/Household.ts`: Added `ticketAttachments`, member `age`, `relationLabel`, `whatsappRecipient`, `notifyAllMemberPhones`, and `isIndividualGuest`.
+    - `kernel-os/src/wedding/models/WeddingContact.ts` & `GuestGroup.ts`: Added `'household_sync'`, `sourceWeddingId`, and `customTags`.
+    - `kernel-os/src/wedding/services/householdImportExportService.ts`: Added `resolveCountryIso2`, `generateHouseholdSampleSheet`, safe `syncHouseholdRecipientsToContacts` (skips blank `phoneE164`, never overwrites cross-wedding `familyTag`), blank-family solo CSV import, `'Guest Name'` / `'Guest Origin'` aliases, and `maybeCeremonyIds` / `toValidDate` fixes.
+    - `kernel-os/src/wedding/services/messagingOrchestrator.ts` & `mediaAndArchiveService.ts`: Added `resolveHouseholdWhatsAppRecipients` (max 8 unique phones per family), `billablePhoneCount`, `customTags` filter, multi-recipient `memories_ready`, and `ticketAttachments` cleanup in retention sweep.
+    - `kernel-os/src/wedding/routes/plannerRoutes.ts` & `guestPortalRoutes.ts`: Added sample CSV/XLSX download, `primaryPhoneE164` fallback to `rawMembers[0].phoneE164`, member/ticket/ID-proof CRUD, `customTags` CRUD, `needsPickup` fix, `PLUS_ONE_REQUESTS_DISABLED` (403), open `Sahparivar` member management vs hard-capped `403 SEAT_LIMIT_REACHED`, and `/me/tickets`.
+    - `kernel-os/src/wedding/scripts/stressTestWeddingBackend.ts`: Added **Suite 17.5v**.
+  - **Frontend:** Updated `WeddingChatsView.tsx`, `WeddingFamilyDrawer.tsx`, `WeddingInviteConfigPanel.tsx`, `PlannerHouseholdsTab.tsx`, and `WeddingContactsView.tsx`.
+- **Verification:** `kernel-os` `tsc --noEmit` / `build` + Suites `1–17.5v` PASS (`exit 0`); `web` `next typegen && tsc --noEmit && next build` PASS (`exit 0`).
+
+---
+
+## Entry 025.20 (Slice 4.2) — 2026-12-19 — Live Event Control, On-Ground Outer Layer, Chained Send, Walk-In/+1 & Caterer Link
+
+- **Commit:** `f0cea21` (`develop`, local only — not pushed)
+- **What Changed (19 files, +3321/-506 — Strict Wedding OS Isolation):**
+  - **Backend:**
+    - `WeddingEventBus.ts` & `interfaces.ts`: Added `'crew'` audience (`wed:${weddingId}:crew` + Pusher channel).
+    - `Wedding.ts`, `MessageJob.ts`, `Household.ts`: Added `catererLinkToken` / `catererLinkEnabled` (sparse index), `'live_chained_update'`, and optional `primaryPhoneE164`.
+    - `ceremonyStateService.ts`: Removed `'auto'` / `'pin'` (runtime 400), kept chronological `upNextCeremony` fallback (excluding `globalActive`), defaulted `shiftLaterCeremonies` strictly to `false`, and raised dispatch cap `25 → 200`.
+    - `householdImportExportService.ts`: Exported `recomputeHouseholdRsvpStatusFromMembers` and expanded `computeWeddingCateringSummary` (`maybe` / `veg` / `jain` / `nonVeg` / `kids` / `bar` / `chauvihar` + ceremony live meta).
+    - **New** `kernel-os/src/wedding/routes/liveControlRoutes.ts` (mounted at `/weddings/:weddingId/live`): `POST /chained-send` (1 consolidated msg per phone across 1–N events, Gate 1 privacy & dry-run parity), `GET /response-overview` & `/live-response-overview`, `POST /walk-in` (atomic `new_walk_in` / `add_plus_one` + safe contact sync), and `POST /caterer-link`.
+    - `routes/index.ts`: Added zero-PII read-only `GET /:slug/caterer?t=<token>` with timing-safe token validation.
+    - `plannerRoutes.ts`, `hostRoutes.ts`, `middleware/weddingAuth.ts`: Mounted `liveControlRouter`, forwarded `shiftLaterCeremonies`, fixed `autoSeedCeremonies: false` fallback, and hardened `getUserWeddingAccessLevel` to fail closed to `'admin'`.
+    - `stressTestWeddingBackend.ts` (`pin → live`) & **new** `kernel-os/src/wedding/scripts/testSlice42LiveControl.ts` (**Suite 18v**).
+  - **Frontend:** Updated `WeddingLiveControlView.tsx` (removed `Auto`/`Pin`, queue diagnostics bar & silent `+15m`; fixed `customVenueName` prefill; removed `hidden @[1040px]:flex`; added 5-module Outer Layer strip, Walk-In/+1 drawer, Caterer Link drawer, Hand Off Lead drawer, 4-step Chained Event Send with sticky `Next` pill + side-by-side Live Response Overview), `WeddingPlannerHubView.tsx` (Desktop `On-Ground Hub` button), `WeddingTopBarViews.tsx` (relocated queue diagnostics & Gate G1/G2/G3 counters), `WeddingBroadcastView.tsx` (`Sub-Tag` filter, `billablePhoneCount`, `Campaigns | New Broadcast`), and **new** `web/src/app/weds/[slug]/caterer/page.tsx`.
+- **Verification:** `kernel-os` `tsc --noEmit` / `build` + Suites `1–18v` PASS (`exit 0`); `web` `next typegen && tsc --noEmit && next build` PASS (`exit 0`).
+
+---
+
+## Entry 025.21 (Slice 4.3) — 2026-12-19 — Guest Self-Service, Multi-Ticket PDF UI, Venue Timezone & Host Lounge Sync
+
+- **Commit:** `99e8f21` (`develop`, local only — not pushed)
+- **What Changed (10 files, +809/-134 — Strict Wedding OS Isolation):**
+  - **Backend:** `kernel-os/src/wedding/routes/hostRoutes.ts`: Extended household metadata (`customTags`, `city`, `isIndividualGuest`, `ticketAttachments`, member fields) while stripping storage keys (`idDocKey`, `travelLegs[].ticketStorageKey`, `ticketAttachments[].storageKey`); unified `cateringBreakdown` via `computeWeddingCateringSummary`; added `?mediaLimit=` / `?blessingsLimit=` pagination + totals.
+  - **Frontend:**
+    - `web/src/app/weds/[slug]/g/[token]/page.tsx`, `GuestBottomNavShell.tsx`, `en.json`, `hi.json`: Added `?view=invite&replay=1` replay support, visible mobile `LocalePillSwitcher`, and 10 new English/Hindi translation keys.
+    - `GuestMyInfoSheet.tsx`, `GuestHomeView.tsx`, `GuestTimetableView.tsx`, `GuestMomentsView.tsx`: Added venue-timezone converters (`formatDatetimeLocalInTimeZone` / `venueLocalDatetimeToIso`), fixed departure legs binding strictly to `departureTime`, Family Head Add/Edit/Remove members (`Sahparivar` open vs hard-capped `"Seat limit reached"` + `allowPlusOneRequests`-gated `Request +1`), multi-ticket PDF/image uploader with `appliesToMemberIds[]`, staggered pickup shuttles list, plain `"Guest ID Proof"` copy, `>= 44px` touch targets, and WhatsApp browser save tip.
+    - `HostCelebrationView.tsx`: Aligned `max-w-7xl` header, real SSE status dot, mobile `LocalePillSwitcher`, `customTags` filter/badges, clickable Family Detail Sheet, all staggered outstation arrivals, and paginated Load More.
+- **Verification:** `kernel-os` `tsc --noEmit` / `build` + Suites `1–18v` PASS (`exit 0`); `web` build PASS (`exit 0`).
+
+---
+
+## Entry 025.22 (Slice 5.1) — 2026-12-19 — 72h Ground Crew PWA Offline-First Desk, Role Scoping, Gate QR & Availability
+
+- **Commit:** `a670dd5` (`develop`, local only — not pushed)
+- **What Changed (9 files, +1223/-116 — Strict Wedding OS Isolation):**
+  - **Backend:**
+    - `CrewPass.ts` & `CrewSyncReceipt.ts`: Added `availabilityStatus: 'free' | 'busy' | 'break'`, `availabilityUpdatedAt`, extended TTL index `86400 → 604800` (7 days post-`expiresAt`; runtime auth strictly enforced at `expiresAt`), and added `'gate_checked_in'`.
+    - `pickupClusterService.ts`: Added `skipPinCheck` OTP bridge, strict role/batch/room/hotel sync enforcement (`'forbidden'`), and `pickup.updated` `'all'` emission.
+    - `crewOfflineRoutes.ts`, `routes/index.ts`, `plannerRoutes.ts`: Added `resolveCrewAuthContext` Unified-OTP cookie bridge (`crewPassToken` on `GET /:slug/session`), `schedule` / `arrivals` / `team` / `escalationContacts` manifest payload, `PATCH /:passToken/availability`, `GET /:passToken/events/stream` SSE, `POST /:passToken/gate-verify`, and `POST /weddings/:weddingId/crew-passes/:passId/revoke`.
+    - **New** `kernel-os/src/wedding/scripts/testPhase5CrewPwa.ts` (**Suite 19v**).
+  - **Frontend:**
+    - `web/src/app/weds/[slug]/crew/page.tsx`: Removed hardcoded `/weds/`, used `buildWeddingHref`, and auto-redirected OTP `CREW` sessions to `crewPassToken`.
+    - `CrewOfflineDeskView.tsx`: Keyed IndexedDB strictly by `passToken`, silent OTP auto-unlock, synchronous `handleCrewTap` snapshot + `syncInFlightRef`, cleared `forbidden` / `not_found` from retry queue + actionable conflict alert banner, `pdfjs-dist` `<canvas>` PDF preview via `/pdf.worker.min.mjs`, header `Free | Busy | Break` toggle, `:crew` SSE + 30s fallback poll, and 4 solid dark-slate tabs (`Tasks | Arrivals | Schedule | Team`) + Gate QR pass verifier.
+- **Verification:** `kernel-os` `tsc --noEmit` / `build` + Suites `1–19v` PASS (`exit 0`); `web` build PASS (`exit 0`).
+
+---
+
+## Entry 025.23 (Slice 5.1.5) — 2026-12-19 — Rules Polish Sweep, Jargon Scrub, Lock & Entitlement Hardening
+
+- **Commit:** `2ae4bcf` (`develop`, local only — not pushed)
+- **What Changed (9 files, +37/-24):**
+  - **Backend:**
+    - `kernel-os/src/server.ts:4116` *(only file outside Wedding directories — 1-line Wedding dispatch lock fix)*: `acquireLock('cron:wedding-dispatch', 55_000)` → `55` (seconds, not ms).
+    - `mediaAndArchiveService.ts:1256`: Retention sweep Redis lock `900 → 21600` (6h).
+    - `entitlementService.ts:117`: Fixed active-wedding cap check (`<=` → `<`).
+  - **Frontend:** Scrubbed all visible `"DPDP"` and `"Reveal Lock"` strings across `WeddingPlannerHubView.tsx`, `WeddingTopBarViews.tsx`, `WeddingRetentionArchiveView.tsx`, `WidgetRegistry.ts`, `WeddingBentoWidgets.tsx`, and `weddingConfig.tsx` (replaced with plain `"Guest ID Proof"` / `"Hidden from Guests"` copy; internal error code `'DPDP_CONSENT_REQUIRED'` preserved for Suite 13l). Fixed 0-assigned-weddings `admin` empty state and `currentSubTab !== 'contacts'` exception in `WeddingPlannerHubView.tsx`.
+- **Verification:** Visible jargon grep = 0 hits; `kernel-os` `tsc --noEmit` / `build` + **all Suites `1–19v`** PASS (`exit 0`); `web` `next typegen && tsc --noEmit && next build` PASS (`exit 0`).
+
+---
+
+## Entry 026 (Slice 5.2) — 2026-12-19 — Production Cutover Readiness & Solo Execution Sign-Off
+
+- **Who:** User + AI Coding Assistant (solo sequential execution directly on `develop`, overriding the earlier Two-Developer branch plan)
+- **Commit Stack (local `develop` ahead of `1708ffd` — `git push` NOT run):**
+  1. `6bc0c1a` — Slice 4.1.5 (`Households-First`, multi-recipient WA, multi-ticket PDF mapping, chat polish)
+  2. `f0cea21` — Slice 4.2 (Live Event Control, On-Ground Outer Layer, Chained Send, Walk-In/+1, Caterer Link)
+  3. `99e8f21` — Slice 4.3 (Guest self-service, multi-ticket PDF UI, venue timezone, Host Lounge sync)
+  4. `a670dd5` — Slice 5.1 (72h Ground Crew PWA offline-first desk, role scoping, Gate QR, availability)
+  5. `2ae4bcf` — Slice 5.1.5 (`.agents/rules/` polish sweep, jargon scrub, lock & entitlement hardening)
+  6. Docs commit — Entry 026 changelog & master plan completion record
+- **Salon OS & Core Isolation Audit (`git diff --name-only 1708ffd..HEAD`):**
+  - **52 files changed** across code commits.
+  - **`0` Salon OS / `SALON_OS_CONTEXT.md` / `Salon*` primitives / `globals.css` / `web/src/components/chats/**` files touched.**
+  - Only file outside Wedding OS directories: `kernel-os/src/server.ts` (strictly line 4116 inside `weddingDispatchInterval`: `55_000` → `55` seconds).
+- **Automated Verification Summary (All Green at `2ae4bcf`):**
+  - `kernel-os`: `npx tsc --noEmit && npm run build` — **PASS (`exit 0`)**.
+  - Backend suites: `stressTestWeddingBackend.ts` (**Suites `1–17.5v`**), `testSlice42LiveControl.ts` (**Suite `18v`**), and `testPhase5CrewPwa.ts` (**Suite `19v`**) — **all PASS (`exit 0`)**.
+  - `web`: `npx next typegen && npx tsc --noEmit && npm run build` — **PASS (`exit 0`)**.
+- **Pre-Push / Production Environment Checklist (Requires Live Infra / Browser — Not Executed Here):**
+  - Live interactive 4-viewport visual QA (`360–430px`, `768–1024px`, `1280px`, `1440px+`) & 11-step browser E2E dry run across `weds.tharo.tech` / `weds.localhost:3000`.
+  - Production `.tharo.tech` cookie domain parity, live Cloudflare R2 bucket CORS + orphan sweep, and live Meta WABA credentials / fail-closed OTP verification.
+  - **`git push` remains LOCKED pending explicit user approval.**
