@@ -220,6 +220,8 @@ export interface IWedding extends Document {
   hostSideIsolation?: boolean;
   tableQrToken?: string;
   tableQrEnabled?: boolean;
+  catererLinkToken?: string;
+  catererLinkEnabled?: boolean;
   hostIntake?: {
     status: 'not_started' | 'submitted' | 'applied';
     submittedAt?: Date;
@@ -475,6 +477,8 @@ const WeddingSchema = new Schema<IWedding>(
     hostSideIsolation: { type: Boolean, default: false },
     tableQrToken: { type: String, trim: true },
     tableQrEnabled: { type: Boolean, default: true },
+    catererLinkToken: { type: String, trim: true },
+    catererLinkEnabled: { type: Boolean, default: false },
     hostIntake: {
       status: {
         type: String,
@@ -622,6 +626,7 @@ WeddingSchema.index(
 );
 WeddingSchema.index({ agencyId: 1, status: 1, isDemo: 1 });
 WeddingSchema.index({ 'wabaOverride.phoneNumberId': 1 }, { sparse: true });
+WeddingSchema.index({ catererLinkToken: 1 }, { sparse: true });
 
 export default function getWeddingModelDef() {
   return getWeddingModel<IWedding>('Wedding', WeddingSchema, 'weddings');

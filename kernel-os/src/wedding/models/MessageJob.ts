@@ -13,7 +13,8 @@ export type MessageJobAutoStage =
   | 'room_published'
   | 'memories_ready'
   | 'retention_warning'
-  | 'custom_group';
+  | 'custom_group'
+  | 'live_chained_update';
 
 export type MessageJobStatus = 'queued' | 'processing' | 'sent' | 'cancelled' | 'failed' | 'simulated';
 
@@ -78,6 +79,7 @@ const MessageJobSchema = new Schema<IMessageJob>(
         'memories_ready',
         'retention_warning',
         'custom_group',
+        'live_chained_update',
       ],
       required: true,
     },

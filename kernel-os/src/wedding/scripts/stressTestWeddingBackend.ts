@@ -371,12 +371,12 @@ async function main() {
     const invitedHh = await Household.findById(allHouseholds[0]._id).lean();
     const uninvitedHh = await Household.findById(allHouseholds[30]._id).lean(); // Only Mehendi/Sangeet/Pheras
 
-    // Pin private Haldi
+    // Start Live private Haldi
     await applyPlannerCeremonyOverride({
       agencyId,
       weddingId: String(realWedding._id),
       ceremonyId: String(haldi._id),
-      action: 'pin',
+      action: 'live',
       actorUserId: plannerAuth.user.userId,
       actorName: plannerAuth.user.name,
     });

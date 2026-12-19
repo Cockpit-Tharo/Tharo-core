@@ -160,7 +160,7 @@ export interface EmitWeddingEventInput {
   agencyId: string;
   weddingId: string;
   eventName: string;
-  audience: 'planner' | 'host' | 'all' | 'household';
+  audience: 'planner' | 'host' | 'all' | 'household' | 'crew';
   householdId?: string;
   data: Record<string, any>;
   activity?: {
@@ -218,6 +218,9 @@ export async function emitWeddingDomainEvent(input: EmitWeddingEventInput): Prom
   if (input.audience === 'host' || input.audience === 'all') {
     targetChannels.push(`wed:${input.weddingId}:host`);
   }
+  if (input.audience === 'crew' || input.audience === 'all') {
+    targetChannels.push(`wed:${input.weddingId}:crew`);
+  }
   if (input.audience === 'all') {
     targetChannels.push(`wed:${input.weddingId}:guests_public`);
   } else if (input.audience === 'household' && input.householdId) {
@@ -231,6 +234,9 @@ export async function emitWeddingDomainEvent(input: EmitWeddingEventInput): Prom
       const channels: string[] = [`wedding-${input.weddingId}-planner`];
       if (input.audience === 'host' || input.audience === 'all') {
         channels.push(`wedding-${input.weddingId}-host`);
+      }
+      if (input.audience === 'crew' || input.audience === 'all') {
+        channels.push(`wedding-${input.weddingId}-crew`);
       }
       if (input.audience === 'all') {
         channels.push(`wedding-${input.weddingId}-guests`);

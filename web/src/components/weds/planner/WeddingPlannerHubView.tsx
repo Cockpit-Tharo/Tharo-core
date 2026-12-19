@@ -1223,6 +1223,16 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
 
           {currentSubTab !== 'dashboard' && (
           <div className="flex items-center gap-1.5 shrink-0 pb-0.5 sm:pb-0">
+            {activeWedding && currentSubTab !== 'live_control' && (
+              <button
+                type="button"
+                onClick={() => navigateSubTab('live_control')}
+                className="hidden md:inline-flex h-8 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 text-white text-xs font-semibold items-center gap-1.5 transition cursor-pointer shrink-0 whitespace-nowrap"
+              >
+                <Radio className="w-3.5 h-3.5 shrink-0" />
+                <span>On-Ground Hub</span>
+              </button>
+            )}
             {/* Calm Secondary Header Action: Preview & Share popover on All Weddings; neutral Share Links pill on other views (never competing with the page's primary + Add teal CTA) */}
             {activeWedding?.subdomainSlug && currentSubTab === 'weddings' ? (
               <>
@@ -1686,8 +1696,14 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                 <WeddingLiveControlView
                   wedding={activeWedding}
                   ceremonies={ceremonies}
+                  households={households}
+                  rooms={rooms}
+                  batches={batches}
+                  groups={groups}
+                  catering={catering}
                   showKpiWidgets={showKpiWidgets}
                   onRefresh={() => loadActiveWeddingDetails(activeWeddingId)}
+                  onNavigateSubTab={navigateSubTab}
                 />
               </WeddingReadOnlyGuard>
             )}

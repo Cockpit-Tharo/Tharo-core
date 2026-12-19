@@ -1,5 +1,7 @@
+import crypto from 'node:crypto';
 import { Router, Request, Response } from 'express';
 import { z } from 'zod';
+import { computeWeddingCateringSummary } from '../services/householdImportExportService';
 import authRoutes from './authRoutes';
 import plannerRoutes from './plannerRoutes';
 import hostRoutes from './hostRoutes';
@@ -632,6 +634,58 @@ weddingRouter.post('/:slug/table-qr/media', async (req: Request, res: Response) 
     });
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
+  }
+});
+
+/**
+ * Read-Only Live Caterer Link Endpoint (`GET /api/wedding/:slug/caterer?t=<token>`).
+ * Strictly zero guest PII (returns only wedding title, live ceremony delays/venues & meal counts).
+ */
+weddingRouter.get('/:slug/caterer', async (req: Request, res: Response) => {
+  try {
+    const cleanSlug = assertValidWeddingSlug(String(req.params.slug));
+    const wedding = await getWeddingModelDef().findOne({ subdomainSlug: cleanSlug }).lean();
+    if (!wedding) return res.status(404).json({ error: 'Wedding not found.' });
+    if (wedding.isDemo) {
+      const planner = await resolvePlannerSessionFromRequest(req, String(wedding._id));
+      const isOwner = Boolean(planner && canUserAccessWedding(planner, String(wedding.agencyId), String(wedding._id)));
+      if (!isOwner) return res.status(404).json({ error: 'Wedding not found.' });
+    }
+
+    const tokenParam = String(req.query.t || '').trim();
+    const expectedToken = String(wedding.catererLinkToken || '').trim();
+    if (!wedding.catererLinkEnabled || !expectedToken || !tokenParam) {
+      return res.status(403).json({ error: 'Live caterer link is disabled or invalid.', code: 'CATERER_LINK_FORBIDDEN' });
+    }
+    const a = Buffer.from(tokenParam, 'utf8');
+    const b = Buffer.from(expectedToken, 'utf8');
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+      return res.status(403).json({ error: 'Invalid caterer access token.', code: 'CATERER_LINK_FORBIDDEN' });
+    }
+
+    const summary = await computeWeddingCateringSummary(String(wedding._id));
+    return res.json({
+      weddingTitle: wedding.title,
+      coupleNames: wedding.coupleNames,
+      venueCity: wedding.venueCity,
+      venueTimezone: wedding.venueTimezone || 'Asia/Kolkata',
+      generatedAt: new Date().toISOString(),
+      summary: {
+        totalAttendingPax: summary.totalAttendingPax,
+        totalMaybePax: summary.totalMaybePax,
+        vegCount: summary.vegCount,
+        jainCount: summary.jainCount,
+        nonVegCount: summary.nonVegCount,
+        kidsCount: summary.kidsCount,
+        barGuestsCount: summary.barGuestsCount,
+        chauviharCount: summary.chauviharCount,
+        dietaryTotals: summary.dietaryTotals,
+        beverageTotals: summary.beverageTotals,
+        perCeremony: summary.perCeremony,
+      },
+    });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
   }
 });
 

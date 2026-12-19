@@ -2904,7 +2904,7 @@ export function WeddingAutomationsView({
         eligibleCount: targets.length,
         skippedCounts: res?.skippedCounts || { gate1: 0, gate2: 0, gate3: 0, total: 0 },
         skippedSamples: Array.isArray(res?.skippedSamples) ? res.skippedSamples : [],
-        sampleBody: targets[0]?.resolvedBody,
+        sampleBody: targets[0]?.renderedMessage || targets[0]?.resolvedBody,
       });
     } catch (err: any) {
       notifyAuto(err?.message || 'Unable to run Gate 0–3 dry test', 'error');
@@ -2962,10 +2962,36 @@ export function WeddingAutomationsView({
             type="button"
             disabled={savingAuto}
             onClick={() => void runLiveReminderSyncCheck()}
-            className="h-8 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            className="h-8 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
           >
             <Play className="w-3.5 h-3.5" />
-            <span>{savingAuto ? 'Syncing...' : 'Sync & Verify Queue'}</span>
+            <span>{savingAuto ? 'Syncing...' : 'Sync Queue'}</span>
+          </button>
+          <button
+            type="button"
+            disabled={savingAuto || !wedding?._id}
+            onClick={async () => {
+              if (!wedding?._id) return;
+              setSavingAuto(true);
+              try {
+                await weddingApiFetch(`/planner/weddings/${encodeURIComponent(wedding._id)}/reminders/dispatch-now`, {
+                  method: 'POST',
+                });
+                await fetchReminderLogs();
+                notifyAuto(
+                  wedding?.isDemo ? 'Demo queue dispatch simulated cleanly.' : 'Dispatched due WhatsApp reminders cleanly.',
+                  'success'
+                );
+              } catch (err: any) {
+                notifyAuto(err?.message || 'Unable to dispatch due reminders', 'error');
+              } finally {
+                setSavingAuto(false);
+              }
+            }}
+            className="h-8 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+          >
+            <Send className="w-3.5 h-3.5" />
+            <span>{wedding?.isDemo ? 'Test Dispatch (Demo)' : 'Dispatch Due Now'}</span>
           </button>
         </div>
       </header>
@@ -3392,6 +3418,26 @@ export function WeddingAutomationsView({
                     >
                       {loadingLogs ? 'Loading...' : 'Refresh Logs'}
                     </button>
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5 text-[11px] tabular-nums">
+                    <div className="rounded-lg bg-white/82 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/10 p-2">
+                      <div className="text-slate-500 dark:text-zinc-400">Queued Prep</div>
+                      <div className="font-bold text-slate-900 dark:text-white">
+                        {runLogData?.queuedPrep ?? 0}
+                      </div>
+                    </div>
+                    <div className="rounded-lg bg-white/82 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/10 p-2">
+                      <div className="text-slate-500 dark:text-zinc-400">RSVP Nudges</div>
+                      <div className="font-bold text-slate-900 dark:text-white">
+                        {runLogData?.queuedNudge ?? 0}
+                      </div>
+                    </div>
+                    <div className="rounded-lg bg-white/82 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/10 p-2">
+                      <div className="text-slate-500 dark:text-zinc-400">Sent / Sim</div>
+                      <div className="font-bold text-slate-900 dark:text-white">
+                        {runLogData?.completedCount ?? 0}
+                      </div>
+                    </div>
                   </div>
                   <div className="grid grid-cols-3 gap-1.5 text-[11px] tabular-nums">
                     <div className="rounded-lg bg-white/82 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/10 p-2">

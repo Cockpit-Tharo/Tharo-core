@@ -88,11 +88,13 @@ import {
   computeWeddingCateringSummary,
   generateHouseholdSampleSheet,
   generateSafeOperationalExport,
+  recomputeHouseholdRsvpStatusFromMembers,
   resolveCountryIso2,
   stageHouseholdSpreadsheetImport,
   syncHouseholdRecipientsToContacts,
   WeddingExportType,
 } from '../services/householdImportExportService';
+import liveControlRouter from './liveControlRoutes';
 import {
   assignOrUnassignRoom,
   autoSuggestRoomAllotment,
@@ -315,6 +317,9 @@ router.use('/weddings/:weddingId', async (req: Request, res: Response, next) => 
     return res.status(400).json({ error: err.message || 'Invalid wedding scope.' });
   }
 });
+
+// Mounted isolated Live Event Control sub-router (Chained Send, Response Overview, Walk-In/+1, Caterer Link)
+router.use('/weddings/:weddingId/live', liveControlRouter);
 
 router.get('/agency', async (req: Request, res: Response) => {
   try {
@@ -698,7 +703,9 @@ router.post('/weddings', requireWeddingSuperAdmin, async (req: Request, res: Res
       autoSeedCeremonies && CEREMONY_TEMPLATES_BY_COMMUNITY[cleanCommunity]
         ? CEREMONY_TEMPLATES_BY_COMMUNITY[cleanCommunity]
         : null;
-    const starterList = communityTemplates || tonePack?.defaultCeremonies || [];
+    const starterList = autoSeedCeremonies
+      ? communityTemplates || tonePack?.defaultCeremonies || []
+      : [];
     if (starterList.length > 0) {
       const insertedCeremonies = await getCeremonyModel().insertMany(
         starterList.map((dc: any, idx: number) => {
@@ -1940,6 +1947,7 @@ router.post('/weddings/:weddingId/ceremonies/override', async (req: Request, res
       action: req.body.action,
       delayMinutes: req.body.delayMinutes,
       cascade: req.body.cascade,
+      shiftLaterCeremonies: req.body.shiftLaterCeremonies,
       reason: req.body.reason,
       contingencyPlanId: req.body.contingencyPlanId,
       customVenueName: req.body.customVenueName,
@@ -3217,24 +3225,6 @@ router.patch(
     }
   }
 );
-
-function recomputeHouseholdRsvpStatusFromMembers(hh: any) {
-  let anyAttending = false;
-  let anyMaybe = false;
-  let anyDeclined = false;
-  for (const m of hh.members || []) {
-    for (const r of m.ceremonyRsvps || []) {
-      if (r.status === 'attending') anyAttending = true;
-      else if (r.status === 'maybe') anyMaybe = true;
-      else if (r.status === 'declined') anyDeclined = true;
-    }
-  }
-  if (anyAttending && (anyMaybe || anyDeclined)) hh.rsvpStatus = 'partial';
-  else if (anyAttending) hh.rsvpStatus = 'confirmed';
-  else if (anyMaybe) hh.rsvpStatus = 'maybe';
-  else if (anyDeclined) hh.rsvpStatus = 'declined';
-  else hh.rsvpStatus = 'pending';
-}
 
 router.post('/weddings/:weddingId/households/:householdId/members', async (req: Request, res: Response) => {
   try {

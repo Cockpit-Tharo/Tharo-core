@@ -180,6 +180,7 @@ export function WeddingBroadcastView({
   const [filterSide, setFilterSide] = useState<string>('');
   const [filterRsvp, setFilterRsvp] = useState<string>('');
   const [filterVip, setFilterVip] = useState<string>('');
+  const [filterCustomTag, setFilterCustomTag] = useState<string>('');
   const [filterCeremonyId, setFilterCeremonyId] = useState<string>('');
   const [ceremonyGateMode, setCeremonyGateMode] = useState<
     'gate1_invited' | 'gate2_attending' | 'full_3_gate'
@@ -354,11 +355,23 @@ export function WeddingBroadcastView({
     return dt.toISOString();
   };
 
+  const distinctCustomTags = useMemo(() => {
+    const s = new Set<string>();
+    for (const hh of households || []) {
+      for (const t of hh.customTags || []) {
+        const clean = String(t || '').trim();
+        if (clean) s.add(clean);
+      }
+    }
+    return Array.from(s).sort((a, b) => a.localeCompare(b));
+  }, [households]);
+
   const buildComposerPayload = () => {
-    const adHocFilter: Record<string, string> = {};
+    const adHocFilter: Record<string, any> = {};
     if (filterSide) adHocFilter.side = filterSide;
     if (filterRsvp) adHocFilter.rsvpStatus = filterRsvp;
     if (filterVip) adHocFilter.vipTier = filterVip;
+    if (filterCustomTag) adHocFilter.customTags = [filterCustomTag];
     const scheduledFor = computeScheduledIso();
     return {
       audienceMode,
@@ -373,6 +386,9 @@ export function WeddingBroadcastView({
   };
 
   const estimatedRecipientCount = useMemo(() => {
+    if (typeof dryRunPreview?.billablePhoneCount === 'number') {
+      return dryRunPreview.billablePhoneCount;
+    }
     if (typeof dryRunPreview?.totalRecipients === 'number') {
       return dryRunPreview.totalRecipients;
     }
@@ -393,20 +409,22 @@ export function WeddingBroadcastView({
       if (filterSide && hh.side !== filterSide) return false;
       if (filterRsvp && hh.rsvpStatus !== filterRsvp) return false;
       if (filterVip && hh.vipTier !== filterVip) return false;
+      if (filterCustomTag && !(Array.isArray(hh.customTags) && hh.customTags.includes(filterCustomTag))) return false;
       return true;
     });
-    if (audienceMode === 'individual_member') {
-      return base.reduce((sum: number, hh: any) => {
-        const phones = new Set<string>();
+    return base.reduce((sum: number, hh: any) => {
+      const phones = new Set<string>();
+      const primary = String(hh.primaryPhoneE164 || '').trim();
+      if (primary) phones.add(primary);
+      if (audienceMode === 'individual_member' || hh.notifyAllMemberPhones) {
         for (const m of hh.members || []) {
-          if (m.phoneE164) phones.add(m.phoneE164);
+          const p = String(m.phoneE164 || '').trim();
+          if (p && (audienceMode === 'individual_member' || m.whatsappRecipient)) phones.add(p);
         }
-        if (phones.size === 0 && hh.primaryPhoneE164) phones.add(hh.primaryPhoneE164);
-        return sum + phones.size;
-      }, 0);
-    }
-    return base.length;
-  }, [dryRunPreview, retargetHouseholdIds, selectedGroupId, groups, households, filterSide, filterRsvp, filterVip, audienceMode]);
+      }
+      return sum + Math.min(8, Math.max(0, phones.size));
+    }, 0);
+  }, [dryRunPreview, retargetHouseholdIds, selectedGroupId, groups, households, filterSide, filterRsvp, filterVip, filterCustomTag, audienceMode]);
 
   const costForecast = useMemo(() => {
     const rate = getWeddingMetaCategoryRate(pricingCategory);
@@ -444,18 +462,19 @@ export function WeddingBroadcastView({
     if (!wedding?._id || !newGroupName.trim()) return;
     setSavingGroup(true);
     try {
-      const filterCriteria: Record<string, string> = {};
+      const filterCriteria: Record<string, any> = {};
       if (filterSide) filterCriteria.side = filterSide;
       if (filterRsvp) filterCriteria.rsvpStatus = filterRsvp;
       if (filterVip) filterCriteria.vipTier = filterVip;
+      if (filterCustomTag) filterCriteria.customTags = [filterCustomTag];
       const res = await weddingApiFetch(
         `/planner/weddings/${encodeURIComponent(wedding._id)}/groups`,
         {
           method: 'POST',
           body: JSON.stringify({
             name: newGroupName.trim(),
-            description: Object.values(filterCriteria).join(' · ') || 'Custom studio segment',
-            kind: Object.keys(filterCriteria).length > 0 ? 'dynamic' : 'static',
+            description: Object.values(filterCriteria).flat().join(' · ') || 'Custom studio segment',
+            kind: Object.keys(filterCriteria).length > 0 ? 'smart_filter' : 'static',
             filterCriteria: Object.keys(filterCriteria).length > 0 ? filterCriteria : undefined,
             householdIds: retargetHouseholdIds && retargetHouseholdIds.length > 0 ? retargetHouseholdIds : undefined,
           }),
@@ -1187,6 +1206,26 @@ export function WeddingBroadcastView({
                   </SalonSelect>
                 </label>
 
+                {distinctCustomTags.length > 0 && (
+                  <label className="block space-y-1">
+                    <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                      Sub-Tag Filter
+                    </span>
+                    <SalonSelect
+                      value={filterCustomTag}
+                      onChange={(e) => setFilterCustomTag(e.target.value)}
+                      className="w-full h-9 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 dark:bg-white/[0.06] px-2.5 text-xs text-slate-900 dark:text-white"
+                    >
+                      <option value="">All Sub-Tags</option>
+                      {distinctCustomTags.map((tag) => (
+                        <option key={tag} value={tag}>
+                          #{tag}
+                        </option>
+                      ))}
+                    </SalonSelect>
+                  </label>
+                )}
+
                 {ceremonies.length > 0 && (
                   <>
                     <label className="block space-y-1">
@@ -1438,7 +1477,7 @@ export function WeddingBroadcastView({
                   <div className="flex items-center justify-between text-xs font-semibold text-slate-900 dark:text-white tabular-nums">
                     <span className="inline-flex items-center gap-1">
                       <Users className="w-3.5 h-3.5 text-teal-600" />
-                      {dryRunPreview.totalRecipients || 0} recipient(s)
+                      {dryRunPreview.billablePhoneCount ?? dryRunPreview.totalRecipients ?? 0} billable phone(s) · {dryRunPreview.householdCount ?? 0} families
                     </span>
                     <button
                       type="button"
@@ -1461,7 +1500,7 @@ export function WeddingBroadcastView({
                     </p>
                   )}
                   <div className="space-y-1.5 max-h-56 overflow-y-auto scrollbar-none">
-                    {(dryRunPreview.samples || dryRunPreview.preview || []).slice(0, 4).map((s: any, i: number) => (
+                    {(dryRunPreview.samplePreviews || dryRunPreview.targets || dryRunPreview.samples || dryRunPreview.preview || []).slice(0, 4).map((s: any, i: number) => (
                       <div
                         key={i}
                         className="rounded-xl bg-white/85 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10 p-2.5 text-[11px] space-y-0.5"
@@ -1532,8 +1571,8 @@ export function WeddingBroadcastView({
             value={viewMode}
             onChange={(v) => setViewMode(v as 'pipeline' | 'composer')}
             options={[
-              { value: 'pipeline', label: 'Pipeline & Groups' },
-              { value: 'composer', label: 'Studio Composer' },
+              { value: 'pipeline', label: 'Campaigns' },
+              { value: 'composer', label: 'New Broadcast' },
             ]}
           />
           {viewMode === 'composer' && (

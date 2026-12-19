@@ -282,7 +282,7 @@ const HouseholdSchema = new Schema<IHousehold>(
     songRequest: { type: String, trim: true, maxlength: 200 },
     earlyArrivalRequested: { type: Boolean, default: false },
     lateCheckoutRequested: { type: Boolean, default: false },
-    primaryPhoneE164: { type: String, required: true, trim: true },
+    primaryPhoneE164: { type: String, required: false, default: '', trim: true },
     primaryEmail: { type: String, trim: true, lowercase: true },
     preferredLocale: { type: String },
     inviteStatus: { type: String, enum: ['pending', 'sent', 'opened'], default: 'pending' },

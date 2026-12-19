@@ -426,7 +426,9 @@ export function getUserWeddingAccessLevel(
       (Array.isArray(user.weddingPermissions) && user.weddingPermissions.length > 0) ||
       (Array.isArray(user.allowedWeddingIds) && user.allowedWeddingIds.length > 0);
     const agencyRole =
-      user.agencyRole === 'admin' || (!user.agencyRole && hasScopedList) ? 'admin' : 'super_admin';
+      user.agencyRole === 'super_admin' || (!user.agencyRole && !hasScopedList)
+        ? 'super_admin'
+        : 'admin';
     if (agencyRole === 'super_admin') return 'edit';
     const perms = user.weddingPermissions || [];
     const match = perms.find((p) => String(p.weddingId) === targetId);

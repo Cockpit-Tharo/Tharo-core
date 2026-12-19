@@ -877,6 +877,8 @@ router.post('/weddings/:weddingId/ceremonies/override', async (req: Request, res
       action: req.body.action,
       delayMinutes: req.body.delayMinutes,
       cascade: Boolean(req.body.cascade),
+      shiftLaterCeremonies:
+        req.body.shiftLaterCeremonies !== undefined ? Boolean(req.body.shiftLaterCeremonies) : undefined,
       reason: req.body.reason,
       contingencyPlanId: req.body.contingencyPlanId,
       customVenueName: req.body.customVenueName,

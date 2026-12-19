@@ -79,6 +79,24 @@ export function resolveCountryIso2(venueCountry?: string | null): CountryCode {
   return COUNTRY_TO_ISO2[key] || 'IN';
 }
 
+export function recomputeHouseholdRsvpStatusFromMembers(hh: any): void {
+  let anyAttending = false;
+  let anyMaybe = false;
+  let anyDeclined = false;
+  for (const m of hh?.members || []) {
+    for (const r of m?.ceremonyRsvps || []) {
+      if (r.status === 'attending') anyAttending = true;
+      else if (r.status === 'maybe') anyMaybe = true;
+      else if (r.status === 'declined') anyDeclined = true;
+    }
+  }
+  if (anyAttending && (anyMaybe || anyDeclined)) hh.rsvpStatus = 'partial';
+  else if (anyAttending) hh.rsvpStatus = 'confirmed';
+  else if (anyMaybe) hh.rsvpStatus = 'maybe';
+  else if (anyDeclined) hh.rsvpStatus = 'declined';
+  else hh.rsvpStatus = 'pending';
+}
+
 /**
  * Generates an Indian-Excel-safe sample CSV/XLSX template for Household-First guest import.
  * Demonstrates distinct families sharing a surname, individual solo guests (blank family),
@@ -1164,10 +1182,17 @@ export async function computeWeddingCateringSummary(weddingId: string) {
   );
 
   let confirmedHouseholds = 0;
+  let maybeHouseholds = 0;
   let declinedHouseholds = 0;
   let pendingHouseholds = 0;
   let totalAttendingPax = 0;
+  let totalMaybePax = 0;
   let chauviharCount = 0;
+  let vegCount = 0;
+  let jainCount = 0;
+  let nonVegCount = 0;
+  let kidsCount = 0;
+  let barGuestsCount = 0;
   const dietaryTotals: Record<string, number> = {};
   const beverageTotals: Record<string, number> = {};
   const ageTotals = { adult: 0, child: 0, elder: 0 };
@@ -1180,10 +1205,22 @@ export async function computeWeddingCateringSummary(weddingId: string) {
       title: string;
       phaseKey: string;
       isPrivate: boolean;
+      startTime: Date;
+      endTime: Date;
+      delayMinutes: number;
+      state: string;
+      venueName: string;
+      usingBackupVenue: boolean;
       attendingCount: number;
+      maybeCount: number;
       pendingCount: number;
       declinedCount: number;
       chauviharCount: number;
+      vegCount: number;
+      jainCount: number;
+      nonVegCount: number;
+      kidsCount: number;
+      barCount: number;
       dietarySplit: Record<string, number>;
       beverageSplit: Record<string, number>;
     }
@@ -1196,10 +1233,22 @@ export async function computeWeddingCateringSummary(weddingId: string) {
       title: c.title,
       phaseKey: c.phaseKey,
       isPrivate: c.isPrivate,
+      startTime: c.startTime,
+      endTime: c.endTime,
+      delayMinutes: Number(c.delayMinutes || 0),
+      state: String(c.state || 'upcoming'),
+      venueName: c.usingBackupVenue && c.backupVenueName ? c.backupVenueName : c.venueName,
+      usingBackupVenue: Boolean(c.usingBackupVenue),
       attendingCount: 0,
+      maybeCount: 0,
       pendingCount: 0,
       declinedCount: 0,
       chauviharCount: 0,
+      vegCount: 0,
+      jainCount: 0,
+      nonVegCount: 0,
+      kidsCount: 0,
+      barCount: 0,
       dietarySplit: {},
       beverageSplit: {},
     });
@@ -1207,11 +1256,13 @@ export async function computeWeddingCateringSummary(weddingId: string) {
 
   for (const hh of households) {
     if (hh.rsvpStatus === 'confirmed' || hh.rsvpStatus === 'partial') confirmedHouseholds += 1;
+    else if (hh.rsvpStatus === 'maybe') maybeHouseholds += 1;
     else if (hh.rsvpStatus === 'declined') declinedHouseholds += 1;
     else pendingHouseholds += 1;
 
     for (const m of hh.members || []) {
       let memberAttendingAny = false;
+      let memberMaybeAny = false;
       const defaultFallbackTag =
         effectiveRsvp.dietaryOptions.find((d) => d.enabled)?.label || 'Vegetarian';
       const rawTags = m.dietaryTags && m.dietaryTags.length > 0 ? m.dietaryTags : [defaultFallbackTag];
@@ -1223,6 +1274,7 @@ export async function computeWeddingCateringSummary(weddingId: string) {
         if (r.status === 'attending') {
           entry.attendingCount += 1;
           memberAttendingAny = true;
+          if (m.ageGroup === 'child') entry.kidsCount += 1;
 
           const effectiveCeremonyTags = ceremonyObj?.rsvpOverrides?.pureVegOnly
             ? rawTags.map((t: string) =>
@@ -1232,19 +1284,40 @@ export async function computeWeddingCateringSummary(weddingId: string) {
               )
             : rawTags;
 
+          let countedDietCategory = false;
           for (const tag of effectiveCeremonyTags) {
             entry.dietarySplit[tag] = (entry.dietarySplit[tag] || 0) + 1;
-            if (chauviharKeys.has(tag.toLowerCase()) || tag.toLowerCase().includes('chauvihar')) {
+            const lower = tag.toLowerCase();
+            if (chauviharKeys.has(lower) || lower.includes('chauvihar')) {
               entry.chauviharCount += 1;
             }
+            if (lower.includes('jain')) {
+              entry.jainCount += 1;
+              countedDietCategory = true;
+            } else if (nonVegKeys.has(lower) || lower.includes('non-veg') || lower.includes('non veg') || lower.includes('halal')) {
+              entry.nonVegCount += 1;
+              countedDietCategory = true;
+            } else if (lower.includes('veg') || lower.includes('satvik')) {
+              entry.vegCount += 1;
+              countedDietCategory = true;
+            }
           }
+          if (!countedDietCategory) entry.vegCount += 1;
+
           if (
             effectiveRsvp.beverageConfig.enabled &&
             !ceremonyObj?.rsvpOverrides?.barDisabled &&
             m.beverageChoice
           ) {
             entry.beverageSplit[m.beverageChoice] = (entry.beverageSplit[m.beverageChoice] || 0) + 1;
+            const bevLower = String(m.beverageChoice).toLowerCase();
+            if (bevLower.includes('bar') || bevLower.includes('alcohol') || bevLower.includes('cocktail') || bevLower.includes('spirits')) {
+              entry.barCount += 1;
+            }
           }
+        } else if (r.status === 'maybe') {
+          entry.maybeCount += 1;
+          memberMaybeAny = true;
         } else if (r.status === 'declined') {
           entry.declinedCount += 1;
         } else {
@@ -1256,16 +1329,37 @@ export async function computeWeddingCateringSummary(weddingId: string) {
         totalAttendingPax += 1;
         const ag = (m.ageGroup || 'adult') as 'adult' | 'child' | 'elder';
         ageTotals[ag] = (ageTotals[ag] || 0) + 1;
+        if (ag === 'child') kidsCount += 1;
 
+        let countedDiet = false;
         for (const tag of rawTags) {
           dietaryTotals[tag] = (dietaryTotals[tag] || 0) + 1;
-          if (chauviharKeys.has(tag.toLowerCase()) || tag.toLowerCase().includes('chauvihar')) {
+          const lower = tag.toLowerCase();
+          if (chauviharKeys.has(lower) || lower.includes('chauvihar')) {
             chauviharCount += 1;
           }
+          if (lower.includes('jain')) {
+            jainCount += 1;
+            countedDiet = true;
+          } else if (nonVegKeys.has(lower) || lower.includes('non-veg') || lower.includes('non veg') || lower.includes('halal')) {
+            nonVegCount += 1;
+            countedDiet = true;
+          } else if (lower.includes('veg') || lower.includes('satvik')) {
+            vegCount += 1;
+            countedDiet = true;
+          }
         }
+        if (!countedDiet) vegCount += 1;
+
         if (effectiveRsvp.beverageConfig.enabled && m.beverageChoice) {
           beverageTotals[m.beverageChoice] = (beverageTotals[m.beverageChoice] || 0) + 1;
+          const bevLower = String(m.beverageChoice).toLowerCase();
+          if (bevLower.includes('bar') || bevLower.includes('alcohol') || bevLower.includes('cocktail') || bevLower.includes('spirits')) {
+            barGuestsCount += 1;
+          }
         }
+      } else if (memberMaybeAny) {
+        totalMaybePax += 1;
       }
     }
   }
@@ -1273,10 +1367,17 @@ export async function computeWeddingCateringSummary(weddingId: string) {
   return {
     householdsTotal: households.length,
     confirmedHouseholds,
+    maybeHouseholds,
     declinedHouseholds,
     pendingHouseholds,
     totalAttendingPax,
     totalConfirmedPax: totalAttendingPax,
+    totalMaybePax,
+    vegCount,
+    jainCount,
+    nonVegCount,
+    kidsCount,
+    barGuestsCount,
     dietaryTotals,
     chauviharCount,
     beverageTotals,

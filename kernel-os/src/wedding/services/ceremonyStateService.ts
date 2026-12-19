@@ -129,7 +129,8 @@ export async function resolvePortalCeremonyStateForHousehold(
   const upcomingForHousehold =
     visibleCeremonies.find((c) => {
       const delayMs = (c.delayMinutes || 0) * 60 * 1000;
-      return c.state !== 'completed' && new Date(c.endTime).getTime() + delayMs >= now.getTime();
+      const isSameAsActive = globalActive && String(c._id) === String(globalActive._id);
+      return !isSameAsActive && c.state !== 'completed' && new Date(c.endTime).getTime() + delayMs >= now.getTime();
     }) || null;
 
   // Enforce Tier & Gate 1 Ceremony Privacy on active theme & hero!
@@ -167,16 +168,15 @@ export async function resolvePortalCeremonyStateForHousehold(
 }
 
 /**
- * Planner 1-Tap Live Control Override (`auto` | `pin` | `delay` | `rain_venue_swap` | `live` | `completed`).
- * Supports Isolate vs Cascade delay across subsequent ceremonies and reschedules queued reminder jobs.
+ * Planner Live Control Override (`live_now` | `mark_ended` | `delay` | `venue_swap` | `restore_primary`).
+ * Note: Legacy `auto` & `pin` modes are permanently removed; automatic chronological "Up Next" runs when nothing is live.
+ * Cascade later ceremonies is opt-in only (`shiftLaterCeremonies` / `cascade` defaults strictly to false).
  */
 export async function applyPlannerCeremonyOverride(input: {
   agencyId: string;
   weddingId: string;
   ceremonyId?: string;
   action:
-    | 'auto'
-    | 'pin'
     | 'delay'
     | 'rain_venue_swap'
     | 'rain_swap'
@@ -189,6 +189,7 @@ export async function applyPlannerCeremonyOverride(input: {
     | 'mark_ended';
   delayMinutes?: number;
   cascade?: boolean;
+  shiftLaterCeremonies?: boolean;
   reason?: string;
   contingencyPlanId?: string;
   customVenueName?: string;
@@ -202,26 +203,21 @@ export async function applyPlannerCeremonyOverride(input: {
   actorUserId: string;
   actorName: string;
 }) {
+  const rawAction = String((input as any).action || '').trim();
+  if (rawAction === 'auto' || rawAction === 'pin') {
+    const err: any = new Error(
+      'Auto and Pin modes have been removed; use Start Live, Mark Ended, Delay, or Switch Venue.'
+    );
+    err.status = 400;
+    throw err;
+  }
+
   const Wedding = getWeddingModelDef();
   const Ceremony = getCeremonyModel();
   const MessageJob = getMessageJobModel();
 
   const wedding = await Wedding.findOne({ _id: input.weddingId, agencyId: input.agencyId });
   if (!wedding) throw new Error('Wedding not found.');
-
-  if (input.action === 'auto') {
-    wedding.liveOverride = {
-      mode: 'auto',
-      pinnedCeremonyId: null,
-      delayMinutes: 0,
-      cascadeApplied: false,
-      updatedAt: new Date(),
-      updatedByUserId: wedding.agencyId,
-    };
-    wedding.activeCeremonyId = null;
-    await wedding.save();
-    return { wedding, shiftedCeremonyIds: [] as string[], rescheduledJobs: 0, queuedAlerts: 0 };
-  }
 
   if (!input.ceremonyId) throw new Error('ceremonyId is required for ceremony override.');
   const ceremony = await Ceremony.findOne({ _id: input.ceremonyId, weddingId: wedding._id });
@@ -232,8 +228,8 @@ export async function applyPlannerCeremonyOverride(input: {
   let queuedAlerts = 0;
   let alertMessageTemplate = input.customWhatsappMessage;
 
-  if (input.action === 'pin' || input.action === 'live' || input.action === 'live_now') {
-    ceremony.state = input.action === 'live' || input.action === 'live_now' ? 'live' : 'pre_event';
+  if (input.action === 'live' || input.action === 'live_now') {
+    ceremony.state = 'live';
     await ceremony.save();
 
     wedding.status = 'live';
@@ -353,7 +349,8 @@ export async function applyPlannerCeremonyOverride(input: {
     );
     rescheduledJobs += prepUpdate.modifiedCount;
 
-    if (input.cascade) {
+    const shouldCascade = Boolean(input.shiftLaterCeremonies ?? input.cascade ?? false);
+    if (shouldCascade) {
       const subsequent = await Ceremony.find({
         weddingId: wedding._id,
         startTime: { $gt: ceremony.startTime },
@@ -394,7 +391,7 @@ export async function applyPlannerCeremonyOverride(input: {
       mode: 'delayed',
       pinnedCeremonyId: ceremony._id,
       delayMinutes: ceremony.delayMinutes,
-      cascadeApplied: Boolean(input.cascade),
+      cascadeApplied: shouldCascade,
       reason: input.customReason || input.reason,
       updatedAt: new Date(),
     };
@@ -443,7 +440,7 @@ export async function applyPlannerCeremonyOverride(input: {
       });
       queuedAlerts = alertRes.queuedAlerts;
       if (queuedAlerts > 0) {
-        await dispatchDueWeddingMessageJobs(25, String(wedding._id)).catch(() => null);
+        await dispatchDueWeddingMessageJobs(200, String(wedding._id)).catch(() => null);
       }
     }
   }

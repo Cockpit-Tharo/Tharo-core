@@ -101,7 +101,7 @@ export interface WeddingDomainEventPayload {
   agencyId: string;
   weddingId: string;
   eventName: string;
-  audience: 'planner' | 'host' | 'all' | 'household';
+  audience: 'planner' | 'host' | 'all' | 'household' | 'crew';
   householdId?: string;
   data: Record<string, any>;
   timestamp: string;
