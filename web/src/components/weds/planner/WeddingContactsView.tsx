@@ -61,14 +61,17 @@ export function WeddingContactsView({
   const [contacts, setContacts] = useState<any[]>([]);
   const [sourceFiles, setSourceFiles] = useState<string[]>([]);
   const [familyTags, setFamilyTags] = useState<string[]>([]);
+  const [customTagsList, setCustomTagsList] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'unpromoted' | 'promoted'>('all');
   const [sourceFilter, setSourceFilter] = useState('all');
   const [tagFilter, setTagFilter] = useState('all');
+  const [subTagFilter, setSubTagFilter] = useState('all');
   const [sortBy, setSortBy] = useState<'az' | 'newest'>('az');
   const [sourceOpen, setSourceOpen] = useState(true);
   const [tagOpen, setTagOpen] = useState(false);
+  const [subTagOpen, setSubTagOpen] = useState(false);
   const [sortOpen, setSortOpen] = useState(true);
 
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -109,6 +112,7 @@ export function WeddingContactsView({
       if (search.trim()) qs.set('q', search.trim());
       if (sourceFilter !== 'all') qs.set('sourceFile', sourceFilter);
       if (tagFilter !== 'all') qs.set('familyTag', tagFilter);
+      if (subTagFilter !== 'all') qs.set('customTag', subTagFilter);
       if (activeWeddingId) {
         qs.set('weddingId', activeWeddingId);
         if (statusFilter !== 'all') qs.set('status', statusFilter);
@@ -118,12 +122,13 @@ export function WeddingContactsView({
       setContacts(Array.isArray(res?.contacts) ? res.contacts : []);
       setSourceFiles(Array.isArray(res?.sourceFiles) ? res.sourceFiles : []);
       setFamilyTags(Array.isArray(res?.familyTags) ? res.familyTags : []);
+      setCustomTagsList(Array.isArray(res?.customTags) ? res.customTags : []);
     } catch (err: any) {
       setNotice(err?.message || 'Unable to load Agency Contacts.');
     } finally {
       setLoading(false);
     }
-  }, [search, sourceFilter, tagFilter, activeWeddingId, statusFilter, sortBy]);
+  }, [search, sourceFilter, tagFilter, subTagFilter, activeWeddingId, statusFilter, sortBy]);
 
   useEffect(() => {
     void loadContacts();
@@ -131,7 +136,7 @@ export function WeddingContactsView({
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [search, statusFilter, sourceFilter, tagFilter, sortBy]);
+  }, [search, statusFilter, sourceFilter, tagFilter, subTagFilter, sortBy]);
 
   const filterController = useSalonFilterController(
     'tharo_wedding_contacts_filters_open',
@@ -491,7 +496,10 @@ export function WeddingContactsView({
   ];
 
   const activeFilterCount =
-    (sourceFilter !== 'all' ? 1 : 0) + (tagFilter !== 'all' ? 1 : 0) + (sortBy !== 'az' ? 1 : 0);
+    (sourceFilter !== 'all' ? 1 : 0) +
+    (tagFilter !== 'all' ? 1 : 0) +
+    (subTagFilter !== 'all' ? 1 : 0) +
+    (sortBy !== 'az' ? 1 : 0);
 
   return (
     <div className="flex-1 min-h-0 flex flex-col gap-3 overflow-hidden">
@@ -528,7 +536,7 @@ export function WeddingContactsView({
         <SalonKpiCard
           label="Already in Wedding"
           value={invitedCount}
-          subtext="WhatsApp-synced from Households"
+          subtext="Linked to active Households"
           tone="blue"
           microVisual={
             <MicroGradientRing
@@ -539,9 +547,9 @@ export function WeddingContactsView({
           }
         />
         <SalonKpiCard
-          label="Contact Sources"
+          label="Imported Lists"
           value={sourceFiles.length}
-          subtext="Households sync, .vcf & Excel"
+          subtext=".vcf, Google CSV & Excel files"
           tone="purple"
         />
       </SalonKpiStrip>
@@ -584,6 +592,7 @@ export function WeddingContactsView({
                     onClick={() => {
                       setSourceFilter('all');
                       setTagFilter('all');
+                      setSubTagFilter('all');
                       setSortBy('az');
                     }}
                     className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 hover:underline cursor-pointer"
@@ -655,6 +664,28 @@ export function WeddingContactsView({
               ))}
             </SalonSelect>
           </SalonFilterDisclosureSection>
+
+          {customTagsList.length > 0 && (
+            <SalonFilterDisclosureSection
+              title="Sub-Tags"
+              isOpen={subTagOpen}
+              onToggle={() => setSubTagOpen((v) => !v)}
+            >
+              <SalonSelect
+                aria-label="Filter by Sub-Tag"
+                value={subTagFilter}
+                onChange={(e) => setSubTagFilter(e.target.value)}
+                className="w-full h-8 rounded-lg bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2 text-xs"
+              >
+                <option value="all">All Sub-Tags</option>
+                {customTagsList.map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </SalonSelect>
+            </SalonFilterDisclosureSection>
+          )}
 
           <SalonFilterDisclosureSection
             title="Sort"
@@ -857,7 +888,26 @@ export function WeddingContactsView({
                             {c.defaultSide || 'bride'} · {c.defaultOrigin || 'outstation'}
                           </td>
                           <td className="py-2.5 px-3 text-center align-middle hidden @[840px]:table-cell">
-                            <div className="text-slate-700 dark:text-zinc-300">{c.familyTag || '—'}</div>
+                            <div className="text-slate-700 dark:text-zinc-300">
+                              {c.familyTag || '—'}
+                              {c.sourceType === 'household_sync' && (
+                                <span className="ml-1.5 px-1.5 py-0.5 rounded bg-teal-500/12 text-teal-700 dark:text-teal-300 text-[9.5px] font-semibold">
+                                  Synced
+                                </span>
+                              )}
+                            </div>
+                            {Array.isArray(c.customTags) && c.customTags.length > 0 && (
+                              <div className="flex flex-wrap justify-center gap-1 mt-0.5">
+                                {c.customTags.slice(0, 2).map((t: string) => (
+                                  <span
+                                    key={t}
+                                    className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-white/10 text-[9.5px] text-slate-600 dark:text-zinc-300"
+                                  >
+                                    {t}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
                             {c.sourceFile && (
                               <div className="text-[10.5px] text-slate-400 dark:text-zinc-500 truncate max-w-[160px] mx-auto">
                                 {c.sourceFile}

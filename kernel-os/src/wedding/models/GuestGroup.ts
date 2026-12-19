@@ -10,6 +10,7 @@ export interface IGuestGroupFilterCriteria {
   hasUnreviewedReply?: boolean;
   within24hWindow?: boolean;
   customTag?: string;
+  customTags?: string[];
 }
 
 export interface IGuestGroup extends Document {

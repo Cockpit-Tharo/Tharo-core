@@ -49,15 +49,15 @@ export interface ITravelLeg {
   pickupStatus: 'pending' | 'picked_up' | 'dropped';
 }
 
-export interface ITicketAttachment {
+export interface IHouseholdTicketAttachment {
   _id: Types.ObjectId;
-  fileKey: string;
+  storageKey: string;
   fileName: string;
   mimeType: string;
-  direction: 'arrival' | 'departure' | 'round_trip';
+  direction?: 'arrival' | 'departure' | 'roundtrip';
   appliesToMemberIds: Types.ObjectId[];
-  uploadedBy: 'guest' | 'planner';
   uploadedAt: Date;
+  uploadedByRole?: 'guest' | 'planner';
 }
 
 export interface IHouseholdMember {
@@ -67,10 +67,10 @@ export interface IHouseholdMember {
   isPrimary?: boolean;
   claimedAt?: Date;
   phoneE164?: string;
-  whatsappRecipient?: boolean;
   email?: string;
   age?: number;
   relationLabel?: string;
+  whatsappRecipient?: boolean;
   ageGroup: 'adult' | 'child' | 'elder';
   joinSource?: 'planner_import' | 'invite_code' | 'slot_claim' | 'manual';
   invitedCeremonyIds: Types.ObjectId[];
@@ -111,8 +111,6 @@ export interface IHousehold extends Document {
   inviteOpenedAt?: Date;
   inviteLinkClicks?: number;
   whatsappOptOut?: boolean;
-  notifyAllMemberPhones?: boolean;
-  isIndividualGuest?: boolean;
   sangeetPerformanceOptIn?: boolean;
   sangeetPerformanceNote?: string;
   songRequest?: string;
@@ -135,7 +133,9 @@ export interface IHousehold extends Document {
   accessibilityNeeds: string[];
   roomIds: Types.ObjectId[];
   customTags: string[];
-  ticketAttachments: ITicketAttachment[];
+  notifyAllMemberPhones?: boolean;
+  isIndividualGuest?: boolean;
+  ticketAttachments?: IHouseholdTicketAttachment[];
   members: IHouseholdMember[];
   internalNotes?: string;
   chatDeskTag?: string;
@@ -166,19 +166,19 @@ const TravelLegSchema = new Schema<ITravelLeg>(
   { _id: true }
 );
 
-const TicketAttachmentSchema = new Schema<ITicketAttachment>(
+const HouseholdTicketAttachmentSchema = new Schema<IHouseholdTicketAttachment>(
   {
-    fileKey: { type: String, required: true, trim: true },
+    storageKey: { type: String, required: true, trim: true },
     fileName: { type: String, required: true, trim: true, maxlength: 180 },
     mimeType: { type: String, required: true, trim: true, maxlength: 120 },
     direction: {
       type: String,
-      enum: ['arrival', 'departure', 'round_trip'],
+      enum: ['arrival', 'departure', 'roundtrip'],
       default: 'arrival',
     },
     appliesToMemberIds: { type: [Schema.Types.ObjectId], default: [] },
-    uploadedBy: { type: String, enum: ['guest', 'planner'], default: 'guest' },
     uploadedAt: { type: Date, default: Date.now },
+    uploadedByRole: { type: String, enum: ['guest', 'planner'], default: 'guest' },
   },
   { _id: true }
 );
@@ -190,10 +190,10 @@ const HouseholdMemberSchema = new Schema<IHouseholdMember>(
     isPrimary: { type: Boolean, default: false },
     claimedAt: { type: Date },
     phoneE164: { type: String, trim: true },
-    whatsappRecipient: { type: Boolean, default: undefined },
     email: { type: String, trim: true, lowercase: true },
     age: { type: Number, min: 0, max: 120 },
-    relationLabel: { type: String, trim: true, maxlength: 48 },
+    relationLabel: { type: String, trim: true, maxlength: 60 },
+    whatsappRecipient: { type: Boolean, default: false },
     ageGroup: { type: String, enum: ['adult', 'child', 'elder'], default: 'adult' },
     joinSource: {
       type: String,
@@ -277,8 +277,6 @@ const HouseholdSchema = new Schema<IHousehold>(
     inviteOpenedAt: { type: Date },
     inviteLinkClicks: { type: Number, default: 0, min: 0 },
     whatsappOptOut: { type: Boolean, default: false, index: true },
-    notifyAllMemberPhones: { type: Boolean, default: false },
-    isIndividualGuest: { type: Boolean, default: false },
     sangeetPerformanceOptIn: { type: Boolean, default: false },
     sangeetPerformanceNote: { type: String, trim: true, maxlength: 200 },
     songRequest: { type: String, trim: true, maxlength: 200 },
@@ -309,7 +307,9 @@ const HouseholdSchema = new Schema<IHousehold>(
     accessibilityNeeds: { type: [String], default: [] },
     roomIds: { type: [Schema.Types.ObjectId], default: [] },
     customTags: { type: [String], default: [] },
-    ticketAttachments: { type: [TicketAttachmentSchema], default: [] },
+    notifyAllMemberPhones: { type: Boolean, default: false },
+    isIndividualGuest: { type: Boolean, default: false },
+    ticketAttachments: { type: [HouseholdTicketAttachmentSchema], default: [] },
     members: { type: [HouseholdMemberSchema], default: [] },
     internalNotes: { type: String },
     chatDeskTag: { type: String, trim: true },
@@ -327,24 +327,20 @@ const HouseholdSchema = new Schema<IHousehold>(
 );
 
 HouseholdSchema.pre('validate', function (next) {
+  if (this.isNew && this.isIndividualGuest && this.inviteScope !== 'individual') {
+    this.inviteScope = 'individual';
+  }
   const capRaw = this.invitedSeatCap ?? this.maxMembersCap ?? 6;
   let clamped = Math.max(1, Math.min(30, Number(capRaw) || 6));
   if (this.inviteScope === 'individual') clamped = 1;
   else if (this.inviteScope === 'couple') clamped = Math.min(2, clamped);
   else if (this.inviteScope === 'named_only' && Array.isArray(this.members) && this.members.length > 0) {
-    clamped = Math.max(clamped, this.members.length);
+    clamped = Math.max(1, this.members.length);
   }
   this.invitedSeatCap = clamped;
   this.maxMembersCap = clamped;
-  if (Array.isArray(this.members) && this.members.length > 0) {
-    if (!this.members.some((m: any) => m.isPrimary)) {
-      (this.members[0] as any).isPrimary = true;
-    }
-    for (const m of this.members as any[]) {
-      if (m.whatsappRecipient === undefined && m.isPrimary && m.phoneE164) {
-        m.whatsappRecipient = true;
-      }
-    }
+  if (Array.isArray(this.members) && this.members.length > 0 && !this.members.some((m: any) => m.isPrimary)) {
+    (this.members[0] as any).isPrimary = true;
   }
   if (!this.momentsViewerCode) {
     this.momentsViewerCode = generateMomentsViewerCode(this.householdName);

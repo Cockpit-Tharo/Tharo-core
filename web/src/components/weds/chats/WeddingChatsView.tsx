@@ -591,16 +591,15 @@ export function WeddingChatsView({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setDrawerOpen((v) => !v)}
-                  title="Open family & contact details"
-                  className="flex items-center gap-2.5 min-w-0 flex-1 text-left rounded-xl px-1 py-0.5 -ml-1 hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.05] transition cursor-pointer"
+                  onClick={() => setDrawerOpen(true)}
+                  className="min-w-0 flex-1 flex items-center gap-2.5 text-left cursor-pointer group focus:outline-none"
                 >
                   <div className="w-9 h-9 rounded-full bg-teal-600/12 text-teal-800 dark:text-teal-200 flex items-center justify-center text-xs font-semibold shrink-0">
                     {activeThread.isUnlinked ? 'UN' : getInitials(activeThread.title)}
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5 min-w-0">
-                      <h2 className="text-[13.5px] font-semibold text-slate-900 dark:text-white truncate">
+                      <h2 className="text-[13.5px] font-semibold text-slate-900 dark:text-white truncate group-hover:underline">
                         {activeThread.title}
                       </h2>
                       {activeThread.resolved && (
@@ -614,15 +613,15 @@ export function WeddingChatsView({
                       {!activeThread.isUnlinked
                         ? ` · ${activeThread.memberCount} member${activeThread.memberCount === 1 ? '' : 's'} · ${
                             activeThread.rsvpStatus === 'confirmed'
-                              ? 'Confirmed'
+                              ? 'Going'
                               : activeThread.rsvpStatus === 'maybe'
                               ? 'Maybe'
                               : activeThread.rsvpStatus === 'declined'
                               ? 'Declined'
                               : activeThread.rsvpStatus === 'partial'
-                              ? 'Partial RSVP'
-                              : 'Pending RSVP'
-                          }`
+                              ? 'Partial'
+                              : 'Pending'
+                          }${activeThread.inviteCode ? ` · ${activeThread.inviteCode}` : ''}`
                         : ' · Unlisted number — tap to link or add'}
                     </p>
                   </div>

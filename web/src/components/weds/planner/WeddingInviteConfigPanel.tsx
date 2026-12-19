@@ -731,6 +731,13 @@ export function WeddingInviteConfigPanel({
                 />
                 <WeddingTahoeToggle
                   compact
+                  checked={rsvpConfig?.allowPlusOneRequests !== false}
+                  onChange={(v) => setRsvpConfig({ ...rsvpConfig, allowPlusOneRequests: v })}
+                  label="Allow Guests to Request +1 Seat"
+                  description="Shows a Request +1 option on Individual, Couple, and Named Only invites when seat limit is reached (Sahparivar stays open)"
+                />
+                <WeddingTahoeToggle
+                  compact
                   checked={
                     rsvpConfig?.requireIdProofForOutstation !== undefined
                       ? Boolean(rsvpConfig.requireIdProofForOutstation)

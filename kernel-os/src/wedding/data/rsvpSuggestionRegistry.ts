@@ -400,6 +400,7 @@ export function buildDefaultRsvpConfig(tonePackKey?: string): IWeddingRsvpConfig
     allowMomentsViewerSharing: src.allowMomentsViewerSharing,
     momentsViewerCapPerHousehold: src.momentsViewerCapPerHousehold,
     allowDeclinedGuestMomentsAccess: src.allowDeclinedGuestMomentsAccess,
+    allowPlusOneRequests: (src as any).allowPlusOneRequests !== undefined ? Boolean((src as any).allowPlusOneRequests) : true,
     prepReminderEnabled: src.prepReminderEnabled !== undefined ? Boolean(src.prepReminderEnabled) : true,
     prepReminderLeadMinutes:
       src.prepReminderLeadMinutes !== undefined ? Math.max(15, Math.min(360, Number(src.prepReminderLeadMinutes))) : 120,
@@ -503,10 +504,10 @@ export function resolveEffectiveRsvpConfigForWedding(wedding: {
       cfg.allowDeclinedGuestMomentsAccess !== undefined
         ? Boolean(cfg.allowDeclinedGuestMomentsAccess)
         : true,
-    allowMaybeRsvp: cfg.allowMaybeRsvp !== undefined ? Boolean(cfg.allowMaybeRsvp) : true,
-    allowDanceOptIn: cfg.allowDanceOptIn !== undefined ? Boolean(cfg.allowDanceOptIn) : false,
     allowPlusOneRequests:
-      cfg.allowPlusOneRequests !== undefined ? Boolean(cfg.allowPlusOneRequests) : true,
+      cfg.allowPlusOneRequests !== undefined
+        ? Boolean(cfg.allowPlusOneRequests)
+        : true,
     prepReminderEnabled:
       cfg.prepReminderEnabled !== undefined
         ? Boolean(cfg.prepReminderEnabled)

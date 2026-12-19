@@ -21,7 +21,7 @@ import {
 import { acquireLock } from '../../core/resilience/redisClient';
 import { generateUrlToken } from '../utils/cryptoUtils';
 import { emitWeddingDomainEvent } from '../adapters/events/WeddingEventBus';
-import { buildGuestPortalUrl } from './messagingOrchestrator';
+import { buildGuestPortalUrl, resolveHouseholdWhatsAppRecipients } from './messagingOrchestrator';
 import { resolveWeddingToneCopy } from './toneResolverService';
 import { generateSafeOperationalExport } from './householdImportExportService';
 
@@ -688,29 +688,36 @@ export async function publishPostWeddingMemories(input: {
         salutation: hh.salutation,
         householdName: hh.householdName,
       });
-      try {
-        await MessageJob.create({
-          agencyId: input.agencyId,
-          weddingId: wedding._id,
-          householdId: hh._id,
-          recipientPhoneE164: hh.primaryPhoneE164,
-          recipientName: hh.householdName,
-          idempotencyKey: `${String(wedding._id)}:${String(hh._id)}:memories_ready`,
-          triggerType: 'auto',
-          autoStage: 'memories_ready',
-          templateCategory: 'utility_template',
-          templateName: 'tharo_wedding_memories_ready_v1',
-          resolvedBody: `${tone.greeting} ${tone.thankYou} View & download memories: ${portalLink}`,
-          templateVariables: [tone.greeting, tone.thankYou, portalLink],
-          portalLink,
-          scheduledFor: now,
-          priority: 3,
-          status: 'queued',
-          isDemoSimulated: wedding.isDemo,
-        });
-        jobsQueued += 1;
-      } catch (err: any) {
-        if (err?.code !== 11000) throw err;
+      const recipients = resolveHouseholdWhatsAppRecipients(hh);
+      for (const rec of recipients) {
+        const memKey = rec.isPrimary
+          ? `${String(wedding._id)}:${String(hh._id)}:memories_ready`
+          : `${String(wedding._id)}:${String(hh._id)}:memories_ready:${rec.phoneE164}`;
+        try {
+          await MessageJob.create({
+            agencyId: input.agencyId,
+            weddingId: wedding._id,
+            householdId: hh._id,
+            ...(rec.memberId && !rec.isPrimary ? { memberId: rec.memberId } : {}),
+            recipientPhoneE164: rec.phoneE164,
+            recipientName: rec.isPrimary ? hh.householdName : `${rec.recipientName} (${hh.householdName})`,
+            idempotencyKey: memKey,
+            triggerType: 'auto',
+            autoStage: 'memories_ready',
+            templateCategory: 'utility_template',
+            templateName: 'tharo_wedding_memories_ready_v1',
+            resolvedBody: `${tone.greeting} ${tone.thankYou} View & download memories: ${portalLink}`,
+            templateVariables: [tone.greeting, tone.thankYou, portalLink],
+            portalLink,
+            scheduledFor: now,
+            priority: 3,
+            status: 'queued',
+            isDemoSimulated: wedding.isDemo,
+          });
+          jobsQueued += 1;
+        } catch (err: any) {
+          if (err?.code !== 11000) throw err;
+        }
       }
     }
   }
@@ -1364,6 +1371,22 @@ export async function runWeddingRetentionSweep(
               }
             }
           }
+        }
+        if (Array.isArray(hh.ticketAttachments) && hh.ticketAttachments.length > 0) {
+          const remainingAttachments: any[] = [];
+          for (const att of hh.ticketAttachments) {
+            if (att?.storageKey) {
+              try {
+                await storage.deleteObject(att.storageKey);
+                changed = true;
+                purgedTickets += 1;
+              } catch {
+                hadDeleteFailure = true;
+                remainingAttachments.push(att);
+              }
+            }
+          }
+          hh.ticketAttachments = remainingAttachments as any;
         }
         if (changed) await hh.save();
       }

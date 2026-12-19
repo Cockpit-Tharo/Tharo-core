@@ -21,11 +21,11 @@ import {
   PanelLeftClose,
   Pencil,
   BellOff,
-  FileUp,
-  Plus,
+  FileText,
+  Tag,
   Trash2,
-  Paperclip,
-  MessageSquare,
+  Plus,
+  Eye,
 } from 'lucide-react';
 import { weddingApiFetch } from '@/weds/lib/apiClient';
 import { buildWeddingHref, copyTextSafe } from '@/weds/lib/routing';
@@ -57,6 +57,19 @@ function formatGuestOriginLabel(origin?: string): string {
   if (origin === 'local') return 'Local';
   if (origin === 'nri') return 'NRI';
   return 'Outstation';
+}
+
+function computeBillablePhoneCount(hh: any): number {
+  if (!hh) return 0;
+  const set = new Set<string>();
+  if (hh.primaryPhoneE164) set.add(String(hh.primaryPhoneE164).trim());
+  const notifyAll = Boolean(hh.notifyAllMemberPhones);
+  for (const m of hh.members || []) {
+    if ((notifyAll || m.whatsappRecipient) && m.phoneE164) {
+      set.add(String(m.phoneE164).trim());
+    }
+  }
+  return Math.min(8, set.size);
 }
 
 interface PlannerHouseholdsTabProps {
@@ -107,8 +120,8 @@ export function PlannerHouseholdsTab({
   const [originOpen, setOriginOpen] = useState(false);
   const [rsvpDrawerOpen, setRsvpDrawerOpen] = useState(false);
   const [tierOpen, setTierOpen] = useState(false);
-  const [subTagOpen, setSubTagOpen] = useState(false);
   const [waveOpen, setWaveOpen] = useState(false);
+  const [subTagOpen, setSubTagOpen] = useState(false);
   const [sortOpen, setSortOpen] = useState(true);
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -128,61 +141,61 @@ export function PlannerHouseholdsTab({
   const [hostSide, setHostSide] = useState<'bride' | 'groom' | 'both'>('both');
 
   // Manual Add Household inline form (SalonPagedForm)
+  const [newHhIsIndividual, setNewHhIsIndividual] = useState(false);
   const [newHhName, setNewHhName] = useState('');
-  const [newHhPrimaryMember, setNewHhPrimaryMember] = useState('');
   const [newHhSalutation, setNewHhSalutation] = useState('Shri & Smt.');
   const [newHhPhone, setNewHhPhone] = useState('');
   const [newHhSide, setNewHhSide] = useState<'bride' | 'groom' | 'both' | 'vip'>('bride');
-  const [newHhSubTags, setNewHhSubTags] = useState('');
   const [newHhOrigin, setNewHhOrigin] = useState<GuestOriginKey>('outstation');
   const [newHhEarlyArrival, setNewHhEarlyArrival] = useState(false);
   const [newHhLateCheckout, setNewHhLateCheckout] = useState(false);
   const [newHhTierId, setNewHhTierId] = useState<string>('');
-  const [newHhCeremonyIds, setNewHhCeremonyIds] = useState<string[]>([]);
   const [newHhScope, setNewHhScope] = useState<'individual' | 'couple' | 'sahparivar' | 'named_only'>('sahparivar');
   const [newHhSeatCap, setNewHhSeatCap] = useState<number>(6);
-  const [newHhExtraMembers, setNewHhExtraMembers] = useState<
-    Array<{ fullName: string; phoneE164: string; age: string; ageGroup: 'adult' | 'child' | 'elder'; whatsappRecipient: boolean }>
-  >([]);
-
-  // Inspector inline member add & ticket upload states
-  const [addMemberOpen, setAddMemberOpen] = useState(false);
-  const [addMemberName, setAddMemberName] = useState('');
-  const [addMemberPhone, setAddMemberPhone] = useState('');
-  const [addMemberAge, setAddMemberAge] = useState('');
-  const [addMemberAgeGroup, setAddMemberAgeGroup] = useState<'adult' | 'child' | 'elder'>('adult');
-  const [addMemberWa, setAddMemberWa] = useState(false);
-  const [addMemberDiet, setAddMemberDiet] = useState('Vegetarian');
-  const [editSubTagsDraft, setEditSubTagsDraft] = useState('');
-  const [ticketDirection, setTicketDirection] = useState<'arrival' | 'departure' | 'round_trip'>('arrival');
-  const [ticketMemberIds, setTicketMemberIds] = useState<string[]>([]);
-  const [ticketUploading, setTicketUploading] = useState(false);
-  const [idUploadingMemberId, setIdUploadingMemberId] = useState<string | null>(null);
-
+  const [newHhTagsText, setNewHhTagsText] = useState('');
+  const [newHhNotifyAllPhones, setNewHhNotifyAllPhones] = useState(false);
+  const [newHhCeremonyIds, setNewHhCeremonyIds] = useState<string[]>(() =>
+    (ceremonies || []).map((c: any) => String(c._id))
+  );
+  const [newHhMembers, setNewHhMembers] = useState<
+    Array<{ fullName: string; relationLabel: string; age: string; phoneE164: string; whatsappRecipient: boolean }>
+  >([{ fullName: '', relationLabel: 'Family Head', age: '', phoneE164: '', whatsappRecipient: true }]);
   const [requestTierById, setRequestTierById] = useState<Record<string, string>>({});
   const [requestNoteById, setRequestNoteById] = useState<Record<string, string>>({});
 
-  const availableSubTags = useMemo(() => {
-    const set = new Set<string>();
-    for (const h of households) {
-      for (const t of h.customTags || []) {
-        const clean = String(t || '').trim();
-        if (clean) set.add(clean);
-      }
-    }
-    return Array.from(set).sort((a, b) => a.localeCompare(b));
-  }, [households]);
-
-  useEffect(() => {
-    if (activeDrawer === 'add_household' && newHhCeremonyIds.length === 0 && ceremonies.length > 0) {
-      setNewHhCeremonyIds(ceremonies.map((c: any) => String(c._id)));
-    }
-  }, [activeDrawer, ceremonies, newHhCeremonyIds.length]);
+  // Inspector Member / Sub-Tag / Ticket / Guest ID Proof management states
+  const [newSubTagInput, setNewSubTagInput] = useState('');
+  const [showAddMemberForm, setShowAddMemberForm] = useState(false);
+  const [memberDraftName, setMemberDraftName] = useState('');
+  const [memberDraftRelation, setMemberDraftRelation] = useState('');
+  const [memberDraftAge, setMemberDraftAge] = useState('');
+  const [memberDraftPhone, setMemberDraftPhone] = useState('');
+  const [memberDraftWa, setMemberDraftWa] = useState(true);
+  const [memberDraftBumpCap, setMemberDraftBumpCap] = useState(false);
+  const [editingMemberId, setEditingMemberId] = useState<string | null>(null);
+  const [editMemberName, setEditMemberName] = useState('');
+  const [editMemberRelation, setEditMemberRelation] = useState('');
+  const [editMemberAge, setEditMemberAge] = useState('');
+  const [editMemberPhone, setEditMemberPhone] = useState('');
+  const [editMemberCeremonies, setEditMemberCeremonies] = useState<string[]>([]);
+  const [ticketDirection, setTicketDirection] = useState<'arrival' | 'departure' | 'roundtrip'>('arrival');
+  const [ticketMemberIds, setTicketMemberIds] = useState<string[]>([]);
+  const [uploadingAsset, setUploadingAsset] = useState(false);
 
   const pendingHostRequests = useMemo(
     () => guestRequests.filter((r) => r.status === 'pending_review'),
     [guestRequests]
   );
+
+  const availableSubTags = useMemo(() => {
+    const set = new Set<string>();
+    for (const h of households) {
+      for (const t of h.customTags || []) {
+        if (String(t || '').trim()) set.add(String(t).trim());
+      }
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [households]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -194,7 +207,7 @@ export function PlannerHouseholdsTab({
       if (tierFilter !== 'all' && String(h.vipTier || '').toLowerCase() !== tierFilter) return false;
       if (
         subTagFilter !== 'all' &&
-        !(Array.isArray(h.customTags) && h.customTags.some((t: any) => String(t).toLowerCase() === subTagFilter.toLowerCase()))
+        !(h.customTags || []).some((t: string) => String(t).toLowerCase() === subTagFilter.toLowerCase())
       ) {
         return false;
       }
@@ -202,11 +215,11 @@ export function PlannerHouseholdsTab({
       const inName = String(h.householdName || '').toLowerCase().includes(q);
       const inPhone = String(h.primaryPhoneE164 || '').toLowerCase().includes(q);
       const inCode = String(h.familyInviteCode || '').toLowerCase().includes(q);
-      const inTags = (h.customTags || []).some((t: any) => String(t).toLowerCase().includes(q));
+      const inTags = (h.customTags || []).some((t: string) => String(t).toLowerCase().includes(q));
       const inMembers = (h.members || []).some((m: any) =>
         String(m.fullName || '').toLowerCase().includes(q)
       );
-      return inName || inPhone || inCode || inMembers || inTags;
+      return inName || inPhone || inCode || inTags || inMembers;
     });
     return [...list].sort((a, b) => {
       if (sortBy === 'newest') {
@@ -351,7 +364,7 @@ export function PlannerHouseholdsTab({
           body: JSON.stringify({ rows: stagedImport.rows }),
         }
       );
-      setStatusMsg(`Imported ${out.createdHouseholds || 0} households (${out.totalMembers || 0} members)`);
+      setStatusMsg(`Imported ${out.createdHouseholds || 0} households (${out.createdMembers || out.totalMembers || 0} members)`);
       setStagedImport(null);
       setActiveDrawer(null);
       await onRefresh();
@@ -491,65 +504,64 @@ export function PlannerHouseholdsTab({
 
   const handleCreateManualHousehold = async (e: React.FormEvent) => {
     e.preventDefault();
-    const cleanFamily = newHhName.trim();
-    const cleanPrimary = newHhPrimaryMember.trim();
-    if ((!cleanFamily && !cleanPrimary) || !newHhPhone.trim()) return;
+    if (!newHhName.trim() || !newHhPhone.trim()) return;
     setActionBusy(true);
     try {
-      const isSolo = !cleanFamily && Boolean(cleanPrimary);
-      const customTags = newHhSubTags
-        .split(/[,;|]/)
+      const parsedTags = newHhTagsText
+        .split(',')
         .map((t) => t.trim())
         .filter(Boolean);
-      const membersPayload = [
-        {
-          fullName: cleanPrimary || cleanFamily,
-          phoneE164: newHhPhone.trim(),
-          whatsappRecipient: true,
-          ageGroup: 'adult',
-        },
-        ...newHhExtraMembers
-          .filter((m) => m.fullName.trim())
-          .map((m) => ({
-            fullName: m.fullName.trim(),
-            phoneE164: m.phoneE164.trim() || undefined,
-            whatsappRecipient: Boolean(m.phoneE164.trim() && m.whatsappRecipient),
-            age: m.age ? Number(m.age) : undefined,
-            ageGroup: m.ageGroup,
-          })),
-      ];
+      const preparedMembers = newHhIsIndividual
+        ? [
+            {
+              fullName: newHhName.trim(),
+              phoneE164: newHhPhone.trim(),
+              relationLabel: 'Solo Guest',
+              whatsappRecipient: true,
+              invitedCeremonyIds: newHhCeremonyIds,
+            },
+          ]
+        : newHhMembers
+            .map((m, idx) => ({
+              fullName: m.fullName.trim() || (idx === 0 ? newHhName.trim() : ''),
+              relationLabel: m.relationLabel.trim() || undefined,
+              age: m.age.trim() ? Number(m.age) : undefined,
+              phoneE164: m.phoneE164.trim() || (idx === 0 ? newHhPhone.trim() : undefined),
+              whatsappRecipient: idx === 0 ? true : m.whatsappRecipient,
+              invitedCeremonyIds: newHhCeremonyIds,
+            }))
+            .filter((m) => m.fullName);
+
       const created = await weddingApiFetch<{ household?: { _id?: string } }>(
         `/planner/weddings/${encodeURIComponent(wedding._id)}/households`,
         {
           method: 'POST',
           body: JSON.stringify({
-            householdName: cleanFamily || cleanPrimary,
-            isIndividualGuest: isSolo,
-            salutation: newHhSalutation.trim() || (isSolo ? 'Dear' : 'Shri & Smt.'),
+            householdName: newHhName.trim(),
+            isIndividualGuest: newHhIsIndividual,
+            salutation: newHhIsIndividual ? 'Dear' : newHhSalutation.trim() || 'Dear',
             primaryPhoneE164: newHhPhone.trim(),
             side: newHhSide,
-            customTags,
             guestOrigin: newHhOrigin,
             earlyArrivalRequested: newHhOrigin !== 'local' && newHhEarlyArrival,
             lateCheckoutRequested: newHhOrigin !== 'local' && newHhLateCheckout,
             inviteTierId: newHhTierId || undefined,
-            invitedCeremonyIds: newHhCeremonyIds.length > 0 ? newHhCeremonyIds : undefined,
-            inviteScope: isSolo ? 'individual' : newHhScope,
-            invitedSeatCap: isSolo ? 1 : Math.max(membersPayload.length, newHhSeatCap),
-            members: membersPayload,
+            inviteScope: newHhIsIndividual ? 'individual' : newHhScope,
+            invitedSeatCap: newHhIsIndividual ? 1 : newHhSeatCap,
+            customTags: parsedTags,
+            notifyAllMemberPhones: newHhNotifyAllPhones,
+            invitedCeremonyIds: newHhCeremonyIds,
+            members: preparedMembers,
           }),
         }
       );
-      setStatusMsg(
-        isSolo
-          ? `Added individual guest "${cleanPrimary}" (synced to Contacts)`
-          : `Added household "${cleanFamily}" (${membersPayload.length} member${membersPayload.length === 1 ? '' : 's'})`
-      );
+      setStatusMsg(`Added ${newHhIsIndividual ? 'guest' : 'household'} "${newHhName.trim()}"`);
+      setNewHhIsIndividual(false);
       setNewHhName('');
-      setNewHhPrimaryMember('');
       setNewHhPhone('');
-      setNewHhSubTags('');
-      setNewHhExtraMembers([]);
+      setNewHhTagsText('');
+      setNewHhNotifyAllPhones(false);
+      setNewHhMembers([{ fullName: '', relationLabel: 'Family Head', age: '', phoneE164: '', whatsappRecipient: true }]);
       setNewHhOrigin('outstation');
       setNewHhEarlyArrival(false);
       setNewHhLateCheckout(false);
@@ -568,48 +580,91 @@ export function PlannerHouseholdsTab({
     }
   };
 
-  useEffect(() => {
-    if (selectedHousehold) {
-      setEditSubTagsDraft((selectedHousehold.customTags || []).join(', '));
-      setTicketMemberIds((selectedHousehold.members || []).map((m: any) => String(m._id)));
-      setAddMemberOpen(false);
+  const handleAddMemberToHousehold = async (householdId: string) => {
+    if (!memberDraftName.trim()) {
+      setStatusMsg('Enter member full name.');
+      return;
     }
-  }, [selectedHousehold?._id]);
-
-  const handleAddMemberToHousehold = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedHousehold || !addMemberName.trim()) return;
-    await handlePatchHousehold(
-      String(selectedHousehold._id),
-      {
-        members: [
-          {
-            fullName: addMemberName.trim(),
-            phoneE164: addMemberPhone.trim() || undefined,
-            whatsappRecipient: Boolean(addMemberPhone.trim() && addMemberWa),
-            age: addMemberAge ? Number(addMemberAge) : undefined,
-            ageGroup: addMemberAgeGroup,
-            dietaryTags: [addMemberDiet || 'Vegetarian'],
-          },
-        ],
-      },
-      `Added ${addMemberName.trim()} to ${selectedHousehold.householdName}`
-    );
-    setAddMemberName('');
-    setAddMemberPhone('');
-    setAddMemberAge('');
-    setAddMemberWa(false);
-    setAddMemberOpen(false);
+    setActionBusy(true);
+    try {
+      await weddingApiFetch(
+        `/planner/weddings/${encodeURIComponent(wedding._id)}/households/${encodeURIComponent(householdId)}/members`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            fullName: memberDraftName.trim(),
+            relationLabel: memberDraftRelation.trim() || undefined,
+            age: memberDraftAge.trim() ? Number(memberDraftAge) : undefined,
+            phoneE164: memberDraftPhone.trim() || undefined,
+            whatsappRecipient: memberDraftWa && Boolean(memberDraftPhone.trim()),
+            bumpCapIfNeeded: memberDraftBumpCap,
+          }),
+        }
+      );
+      setMemberDraftName('');
+      setMemberDraftRelation('');
+      setMemberDraftAge('');
+      setMemberDraftPhone('');
+      setMemberDraftBumpCap(false);
+      setShowAddMemberForm(false);
+      setStatusMsg(`Added ${memberDraftName.trim()} to family`);
+      await onRefresh();
+    } catch (err: any) {
+      setStatusMsg(err?.message || 'Could not add family member');
+    } finally {
+      setActionBusy(false);
+    }
   };
 
-  const handleUploadTicketFile = async (file: File) => {
-    if (!selectedHousehold) return;
-    setTicketUploading(true);
+  const handlePatchMember = async (
+    householdId: string,
+    memberId: string,
+    patch: Record<string, any>,
+    msg?: string
+  ) => {
+    setActionBusy(true);
     try {
-      const signed = await weddingApiFetch<{ storageKey: string; uploadUrl: string }>(
+      await weddingApiFetch(
         `/planner/weddings/${encodeURIComponent(wedding._id)}/households/${encodeURIComponent(
-          selectedHousehold._id
-        )}/media-upload-url`,
+          householdId
+        )}/members/${encodeURIComponent(memberId)}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify(patch),
+        }
+      );
+      if (msg) setStatusMsg(msg);
+      await onRefresh();
+    } catch (err: any) {
+      setStatusMsg(err?.message || 'Could not update family member');
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handleRemoveMember = async (householdId: string, memberId: string, memberName: string) => {
+    setActionBusy(true);
+    try {
+      await weddingApiFetch(
+        `/planner/weddings/${encodeURIComponent(wedding._id)}/households/${encodeURIComponent(
+          householdId
+        )}/members/${encodeURIComponent(memberId)}`,
+        { method: 'DELETE' }
+      );
+      setStatusMsg(`Removed ${memberName} from family`);
+      await onRefresh();
+    } catch (err: any) {
+      setStatusMsg(err?.message || 'Could not remove family member');
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handleUploadTicketPdf = async (householdId: string, file: File) => {
+    setUploadingAsset(true);
+    try {
+      const signed = await weddingApiFetch<{ uploadUrl: string; storageKey: string; headers?: Record<string, string> }>(
+        `/planner/weddings/${encodeURIComponent(wedding._id)}/upload-url`,
         {
           method: 'POST',
           body: JSON.stringify({
@@ -620,20 +675,17 @@ export function PlannerHouseholdsTab({
           }),
         }
       );
-      const putRes = await fetch(signed.uploadUrl, {
+      await fetch(signed.uploadUrl, {
         method: 'PUT',
-        headers: { 'Content-Type': file.type || 'application/pdf' },
+        headers: { 'Content-Type': file.type || 'application/pdf', ...(signed.headers || {}) },
         body: file,
       });
-      if (!putRes.ok) throw new Error('Ticket file upload failed');
       await weddingApiFetch(
-        `/planner/weddings/${encodeURIComponent(wedding._id)}/households/${encodeURIComponent(
-          selectedHousehold._id
-        )}/tickets`,
+        `/planner/weddings/${encodeURIComponent(wedding._id)}/households/${encodeURIComponent(householdId)}/tickets`,
         {
           method: 'POST',
           body: JSON.stringify({
-            fileKey: signed.storageKey,
+            storageKey: signed.storageKey,
             fileName: file.name,
             mimeType: file.type || 'application/pdf',
             direction: ticketDirection,
@@ -641,56 +693,20 @@ export function PlannerHouseholdsTab({
           }),
         }
       );
-      setStatusMsg(`Attached ticket "${file.name}"`);
+      setStatusMsg(`Uploaded ticket "${file.name}"`);
       await onRefresh();
     } catch (err: any) {
-      setStatusMsg(err?.message || 'Could not upload ticket file');
+      setStatusMsg(err?.message || 'Could not upload ticket');
     } finally {
-      setTicketUploading(false);
+      setUploadingAsset(false);
     }
   };
 
-  const handleOpenTicketFile = async (ticketId: string) => {
-    if (!selectedHousehold) return;
+  const handleUploadMemberIdProof = async (householdId: string, memberId: string, file: File) => {
+    setUploadingAsset(true);
     try {
-      const res = await weddingApiFetch<{ signedUrl: string }>(
-        `/planner/weddings/${encodeURIComponent(wedding._id)}/households/${encodeURIComponent(
-          selectedHousehold._id
-        )}/tickets/${encodeURIComponent(ticketId)}/view`
-      );
-      if (res?.signedUrl) window.open(res.signedUrl, '_blank', 'noopener,noreferrer');
-    } catch (err: any) {
-      setStatusMsg(err?.message || 'Could not open ticket');
-    }
-  };
-
-  const handleDeleteTicketFile = async (ticketId: string) => {
-    if (!selectedHousehold) return;
-    setActionBusy(true);
-    try {
-      await weddingApiFetch(
-        `/planner/weddings/${encodeURIComponent(wedding._id)}/households/${encodeURIComponent(
-          selectedHousehold._id
-        )}/tickets/${encodeURIComponent(ticketId)}`,
-        { method: 'DELETE' }
-      );
-      setStatusMsg('Removed travel ticket');
-      await onRefresh();
-    } catch (err: any) {
-      setStatusMsg(err?.message || 'Could not remove ticket');
-    } finally {
-      setActionBusy(false);
-    }
-  };
-
-  const handleUploadMemberIdProof = async (memberId: string, file: File) => {
-    if (!selectedHousehold) return;
-    setIdUploadingMemberId(memberId);
-    try {
-      const signed = await weddingApiFetch<{ storageKey: string; uploadUrl: string }>(
-        `/planner/weddings/${encodeURIComponent(wedding._id)}/households/${encodeURIComponent(
-          selectedHousehold._id
-        )}/media-upload-url`,
+      const signed = await weddingApiFetch<{ uploadUrl: string; storageKey: string; headers?: Record<string, string> }>(
+        `/planner/weddings/${encodeURIComponent(wedding._id)}/upload-url`,
         {
           method: 'POST',
           body: JSON.stringify({
@@ -701,22 +717,18 @@ export function PlannerHouseholdsTab({
           }),
         }
       );
-      const putRes = await fetch(signed.uploadUrl, {
+      await fetch(signed.uploadUrl, {
         method: 'PUT',
-        headers: { 'Content-Type': file.type || 'image/jpeg' },
+        headers: { 'Content-Type': file.type || 'image/jpeg', ...(signed.headers || {}) },
         body: file,
       });
-      if (!putRes.ok) throw new Error('Guest ID Proof upload failed');
       await weddingApiFetch(
         `/planner/weddings/${encodeURIComponent(wedding._id)}/households/${encodeURIComponent(
-          selectedHousehold._id
-        )}/members/${encodeURIComponent(memberId)}/id-doc`,
+          householdId
+        )}/members/${encodeURIComponent(memberId)}/id-proof`,
         {
           method: 'POST',
-          body: JSON.stringify({
-            idDocKey: signed.storageKey,
-            idDocumentType: 'aadhaar_masked',
-          }),
+          body: JSON.stringify({ idDocKey: signed.storageKey, idDocumentType: 'aadhaar_masked' }),
         }
       );
       setStatusMsg('Saved Guest ID Proof');
@@ -724,7 +736,7 @@ export function PlannerHouseholdsTab({
     } catch (err: any) {
       setStatusMsg(err?.message || 'Could not upload Guest ID Proof');
     } finally {
-      setIdUploadingMemberId(null);
+      setUploadingAsset(false);
     }
   };
 
@@ -784,25 +796,48 @@ export function PlannerHouseholdsTab({
       pageGroup: 0,
       content: (
         <div className="space-y-2.5">
+          <SalonSegmentedControl
+            layoutId="new-hh-kind-toggle"
+            ariaLabel="Guest entry type"
+            value={newHhIsIndividual ? 'individual' : 'family'}
+            onChange={(val) => {
+              const solo = val === 'individual';
+              setNewHhIsIndividual(solo);
+              if (solo) {
+                setNewHhScope('individual');
+                setNewHhSeatCap(1);
+              } else {
+                setNewHhScope('sahparivar');
+                setNewHhSeatCap(6);
+              }
+            }}
+            options={[
+              { value: 'family', label: 'Family / Group' },
+              { value: 'individual', label: 'Individual Solo Guest' },
+            ]}
+          />
           <div className="grid grid-cols-3 gap-2">
-            <label className="block space-y-1">
-              <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">Salutation</span>
-              <input
-                type="text"
-                value={newHhSalutation}
-                onChange={(e) => setNewHhSalutation(e.target.value)}
-                className={WEDDING_SLATE_INPUT_CLASS}
-              />
-            </label>
-            <label className="col-span-2 block space-y-1">
+            {!newHhIsIndividual && (
+              <label className="block space-y-1">
+                <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">Salutation</span>
+                <input
+                  type="text"
+                  value={newHhSalutation}
+                  onChange={(e) => setNewHhSalutation(e.target.value)}
+                  className={WEDDING_SLATE_INPUT_CLASS}
+                />
+              </label>
+            )}
+            <label className={`${newHhIsIndividual ? 'col-span-3' : 'col-span-2'} block space-y-1`}>
               <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                Family / Head Name (Optional)
+                {newHhIsIndividual ? 'Guest Full Name' : 'Family / Head Name'}
               </span>
               <input
                 type="text"
+                required
                 value={newHhName}
                 onChange={(e) => setNewHhName(e.target.value)}
-                placeholder="Vikrant Lalani & Family (blank = solo guest)"
+                placeholder={newHhIsIndividual ? 'e.g. Rhea Kapoor' : 'e.g. Vikrant Lalani & Family'}
                 className={WEDDING_SLATE_INPUT_CLASS}
               />
             </label>
@@ -811,19 +846,7 @@ export function PlannerHouseholdsTab({
           <div className="grid grid-cols-2 gap-2">
             <label className="block space-y-1">
               <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                Primary Member Name
-              </span>
-              <input
-                type="text"
-                value={newHhPrimaryMember}
-                onChange={(e) => setNewHhPrimaryMember(e.target.value)}
-                placeholder="Vikrant Lalani"
-                className={WEDDING_SLATE_INPUT_CLASS}
-              />
-            </label>
-            <label className="block space-y-1">
-              <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                WhatsApp Number
+                Primary WhatsApp Number
               </span>
               <input
                 type="tel"
@@ -834,9 +857,6 @@ export function PlannerHouseholdsTab({
                 className={`${WEDDING_SLATE_INPUT_CLASS} tabular-nums`}
               />
             </label>
-          </div>
-
-          <div className="grid grid-cols-2 gap-2">
             <div className="block space-y-1">
               <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">Side</span>
               <SalonSelect
@@ -851,23 +871,24 @@ export function PlannerHouseholdsTab({
                 <option value="vip">VIP Circle</option>
               </SalonSelect>
             </div>
-            <label className="block space-y-1">
-              <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                Sub-Tags (Optional)
-              </span>
-              <input
-                type="text"
-                value={newHhSubTags}
-                onChange={(e) => setNewHhSubTags(e.target.value)}
-                placeholder="Mama Side, College Friends"
-                className={WEDDING_SLATE_INPUT_CLASS}
-              />
-            </label>
           </div>
+
+          <label className="block space-y-1">
+            <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+              Sub-Tags (Comma Separated)
+            </span>
+            <input
+              type="text"
+              value={newHhTagsText}
+              onChange={(e) => setNewHhTagsText(e.target.value)}
+              placeholder="e.g. Chacha Side, Mumbai VIP, College Friends"
+              className={WEDDING_SLATE_INPUT_CLASS}
+            />
+          </label>
 
           <div className="space-y-1">
             <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300 block">
-              Guest Geography Tier
+              Guest Geography Tier (Controls Travel &amp; Stay Prompts)
             </span>
             <SalonSegmentedControl
               layoutId="new-hh-origin"
@@ -884,89 +905,148 @@ export function PlannerHouseholdsTab({
         </div>
       ),
     },
+    ...(!newHhIsIndividual
+      ? [
+          {
+            id: 'hh-members-inline',
+            pageGroup: 1,
+            strictPageBreak: true,
+            content: (
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200">
+                    Family Members ({newHhMembers.length})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setNewHhMembers((prev) => [
+                        ...prev,
+                        { fullName: '', relationLabel: '', age: '', phoneE164: '', whatsappRecipient: false },
+                      ])
+                    }
+                    className="h-7 px-2.5 rounded-lg salon-tahoe-control-pill text-[11px] font-semibold text-teal-700 dark:text-teal-300 inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Plus className="w-3 h-3" />
+                    <span>Add Member</span>
+                  </button>
+                </div>
+                <div className="space-y-2 max-h-[260px] overflow-y-auto pr-0.5 scrollbar-none">
+                  {newHhMembers.map((m, idx) => (
+                    <div
+                      key={idx}
+                      className="rounded-xl bg-white/80 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/10 p-2.5 space-y-1.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10.5px] font-semibold text-slate-500 dark:text-zinc-400">
+                          {idx === 0 ? 'Primary Member' : `Member ${idx + 1}`}
+                        </span>
+                        {idx > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setNewHhMembers((prev) => prev.filter((_, i) => i !== idx))}
+                            className="text-[10.5px] text-rose-600 dark:text-rose-400 hover:underline cursor-pointer"
+                          >
+                            Remove
+                          </button>
+                        )}
+                      </div>
+                      <div className="grid grid-cols-3 gap-1.5">
+                        <input
+                          type="text"
+                          value={m.fullName}
+                          onChange={(e) =>
+                            setNewHhMembers((prev) =>
+                              prev.map((x, i) => (i === idx ? { ...x, fullName: e.target.value } : x))
+                            )
+                          }
+                          placeholder={idx === 0 ? newHhName || 'Full Name' : 'Member Name'}
+                          className="col-span-2 h-8 rounded-lg bg-white dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2 text-xs"
+                        />
+                        <input
+                          type="number"
+                          min={0}
+                          max={120}
+                          value={m.age}
+                          onChange={(e) =>
+                            setNewHhMembers((prev) =>
+                              prev.map((x, i) => (i === idx ? { ...x, age: e.target.value } : x))
+                            )
+                          }
+                          placeholder="Age"
+                          className="h-8 rounded-lg bg-white dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2 text-xs tabular-nums"
+                        />
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <input
+                          type="text"
+                          value={m.relationLabel}
+                          onChange={(e) =>
+                            setNewHhMembers((prev) =>
+                              prev.map((x, i) => (i === idx ? { ...x, relationLabel: e.target.value } : x))
+                            )
+                          }
+                          placeholder="Relation (Spouse, Son)"
+                          className="h-8 rounded-lg bg-white dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2 text-xs"
+                        />
+                        <input
+                          type="tel"
+                          value={m.phoneE164}
+                          onChange={(e) =>
+                            setNewHhMembers((prev) =>
+                              prev.map((x, i) => (i === idx ? { ...x, phoneE164: e.target.value } : x))
+                            )
+                          }
+                          placeholder={idx === 0 ? newHhPhone || 'Phone (Primary)' : 'Phone (Optional)'}
+                          className="h-8 rounded-lg bg-white dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2 text-xs tabular-nums"
+                        />
+                      </div>
+                      {idx > 0 && m.phoneE164.trim() && (
+                        <label className="flex items-center gap-2 text-[11px] text-slate-600 dark:text-zinc-300 cursor-pointer pt-0.5">
+                          <input
+                            type="checkbox"
+                            checked={m.whatsappRecipient}
+                            onChange={(e) =>
+                              setNewHhMembers((prev) =>
+                                prev.map((x, i) => (i === idx ? { ...x, whatsappRecipient: e.target.checked } : x))
+                              )
+                            }
+                            className="rounded border-slate-300"
+                          />
+                          <span>Send WhatsApp updates to this number</span>
+                        </label>
+                      )}
+                    </div>
+                  ))}
+                </div>
+                <WeddingTahoeToggle
+                  compact
+                  checked={newHhNotifyAllPhones}
+                  onChange={setNewHhNotifyAllPhones}
+                  label="Notify all members with phone (max 8)"
+                  description={`Billable WhatsApp recipients: ${Math.min(
+                    8,
+                    1 +
+                      newHhMembers.filter(
+                        (m, idx) =>
+                          idx > 0 &&
+                          m.phoneE164.trim() &&
+                          m.phoneE164.trim() !== newHhPhone.trim() &&
+                          (newHhNotifyAllPhones || m.whatsappRecipient)
+                      ).length
+                  )} phones`}
+                />
+              </div>
+            ),
+          } as SalonPagedFormBlock,
+        ]
+      : []),
     {
-      id: 'hh-members-ceremonies',
-      pageGroup: 1,
+      id: 'hh-tier-stay',
+      pageGroup: newHhIsIndividual ? 1 : 2,
       strictPageBreak: true,
       content: (
         <div className="space-y-2.5">
-          <div className="rounded-xl bg-white/80 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/10 p-2.5 space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200">
-                Additional Family Members ({newHhExtraMembers.length})
-              </span>
-              <button
-                type="button"
-                onClick={() =>
-                  setNewHhExtraMembers((prev) => [
-                    ...prev,
-                    { fullName: '', phoneE164: '', age: '', ageGroup: 'adult', whatsappRecipient: false },
-                  ])
-                }
-                className="h-6 px-2 rounded-lg bg-teal-700 text-white text-[10.5px] font-semibold inline-flex items-center gap-1 cursor-pointer"
-              >
-                <Plus className="w-3 h-3" />
-                Add Member
-              </button>
-            </div>
-            {newHhExtraMembers.length === 0 ? (
-              <p className="text-[10.5px] text-slate-500 dark:text-zinc-400">
-                Add spouse, children, or elders now (phone optional) or let the Family Head name them later.
-              </p>
-            ) : (
-              <div className="space-y-1.5 max-h-36 overflow-y-auto scrollbar-none">
-                {newHhExtraMembers.map((m, idx) => (
-                  <div key={idx} className="grid grid-cols-12 gap-1.5 items-center">
-                    <input
-                      type="text"
-                      placeholder="Full name"
-                      value={m.fullName}
-                      onChange={(e) =>
-                        setNewHhExtraMembers((prev) =>
-                          prev.map((item, i) => (i === idx ? { ...item, fullName: e.target.value } : item))
-                        )
-                      }
-                      className="col-span-5 h-7 rounded-lg bg-white dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 px-2 text-[11px]"
-                    />
-                    <input
-                      type="tel"
-                      placeholder="Phone (opt)"
-                      value={m.phoneE164}
-                      onChange={(e) =>
-                        setNewHhExtraMembers((prev) =>
-                          prev.map((item, i) => (i === idx ? { ...item, phoneE164: e.target.value } : item))
-                        )
-                      }
-                      className="col-span-4 h-7 rounded-lg bg-white dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 px-2 text-[11px] tabular-nums"
-                    />
-                    <label className="col-span-2 inline-flex items-center gap-1 text-[10px] text-slate-600 dark:text-zinc-300 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={m.whatsappRecipient}
-                        disabled={!m.phoneE164.trim()}
-                        onChange={(e) =>
-                          setNewHhExtraMembers((prev) =>
-                            prev.map((item, i) =>
-                              i === idx ? { ...item, whatsappRecipient: e.target.checked } : item
-                            )
-                          )
-                        }
-                      />
-                      WA
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => setNewHhExtraMembers((prev) => prev.filter((_, i) => i !== idx))}
-                      className="col-span-1 text-rose-500 hover:text-rose-700 cursor-pointer"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-
           {(wedding?.inviteTiers || []).length > 0 && (
             <div className="space-y-1">
               <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300 block">
@@ -989,7 +1069,7 @@ export function PlannerHouseholdsTab({
                 }}
                 className="w-full h-9 rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
               >
-                <option value="">Custom Ceremony Selection</option>
+                <option value="">Custom Ceremonies</option>
                 {(wedding?.inviteTiers || []).map((t: any) => (
                   <option key={t.tierId} value={t.tierId}>
                     {t.label}
@@ -1004,72 +1084,76 @@ export function PlannerHouseholdsTab({
               <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300 block">
                 Invited Ceremonies ({newHhCeremonyIds.length}/{ceremonies.length})
               </span>
-              <div className="flex flex-wrap gap-1.5">
+              <div className="grid grid-cols-2 gap-1.5 max-h-[120px] overflow-y-auto scrollbar-none">
                 {ceremonies.map((c: any) => {
                   const cid = String(c._id);
                   const checked = newHhCeremonyIds.includes(cid);
                   return (
-                    <button
+                    <label
                       key={cid}
-                      type="button"
-                      onClick={() => {
-                        setNewHhTierId('');
-                        setNewHhCeremonyIds((prev) =>
-                          prev.includes(cid) ? prev.filter((id) => id !== cid) : [...prev, cid]
-                        );
-                      }}
-                      className={`h-7 px-2.5 rounded-lg text-[11px] font-semibold border transition cursor-pointer inline-flex items-center gap-1 ${
+                      className={`rounded-lg px-2 py-1.5 text-[11px] border flex items-center gap-1.5 cursor-pointer ${
                         checked
-                          ? 'bg-teal-700 text-white border-teal-700'
-                          : 'bg-white/80 dark:bg-white/[0.05] text-slate-600 dark:text-zinc-300 border-slate-200/80 dark:border-white/10'
+                          ? 'bg-teal-600/10 border-teal-600/35 text-teal-800 dark:text-teal-200 font-semibold'
+                          : 'bg-white/70 dark:bg-white/[0.04] border-slate-200/80 dark:border-white/10 text-slate-600 dark:text-zinc-300'
                       }`}
                     >
-                      {checked && <Check className="w-3 h-3" />}
-                      <span>{c.title}</span>
-                    </button>
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(e) =>
+                          setNewHhCeremonyIds((prev) =>
+                            e.target.checked ? [...prev, cid] : prev.filter((id) => id !== cid)
+                          )
+                        }
+                        className="rounded border-slate-300"
+                      />
+                      <span className="truncate">{c.title}</span>
+                    </label>
                   );
                 })}
               </div>
             </div>
           )}
 
-          <div className="grid grid-cols-2 gap-2">
-            <div className="space-y-1">
-              <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300 block">
-                Invite Scope
-              </span>
-              <SalonSelect
-                aria-label="Invite Scope"
-                value={newHhScope}
-                onChange={(e) => {
-                  const sc = e.target.value as any;
-                  setNewHhScope(sc);
-                  if (sc === 'individual') setNewHhSeatCap(1);
-                  else if (sc === 'couple') setNewHhSeatCap(2);
-                }}
-                className="w-full h-9 rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
-              >
-                <option value="sahparivar">Sahparivar (Family)</option>
-                <option value="couple">Couple (2)</option>
-                <option value="individual">Individual (1)</option>
-                <option value="named_only">Named Only</option>
-              </SalonSelect>
+          {!newHhIsIndividual && (
+            <div className="grid grid-cols-2 gap-2">
+              <div className="space-y-1">
+                <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300 block">
+                  Invite Scope
+                </span>
+                <SalonSelect
+                  aria-label="Invite Scope"
+                  value={newHhScope}
+                  onChange={(e) => {
+                    const sc = e.target.value as any;
+                    setNewHhScope(sc);
+                    if (sc === 'individual') setNewHhSeatCap(1);
+                    else if (sc === 'couple') setNewHhSeatCap(2);
+                  }}
+                  className="w-full h-9 rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
+                >
+                  <option value="sahparivar">Sahparivar (Family)</option>
+                  <option value="couple">Couple (2)</option>
+                  <option value="individual">Individual (1)</option>
+                  <option value="named_only">Named Only</option>
+                </SalonSelect>
+              </div>
+              <label className="block space-y-1">
+                <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                  Invited Seat Cap
+                </span>
+                <input
+                  type="number"
+                  min={1}
+                  max={30}
+                  disabled={newHhScope === 'individual' || newHhScope === 'couple'}
+                  value={newHhScope === 'individual' ? 1 : newHhScope === 'couple' ? 2 : newHhSeatCap}
+                  onChange={(e) => setNewHhSeatCap(Math.max(1, Number(e.target.value) || 4))}
+                  className={`${WEDDING_SLATE_INPUT_CLASS} tabular-nums disabled:opacity-60`}
+                />
+              </label>
             </div>
-            <label className="block space-y-1">
-              <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                Invited Seat Cap
-              </span>
-              <input
-                type="number"
-                min={1}
-                max={30}
-                disabled={newHhScope === 'individual' || newHhScope === 'couple'}
-                value={newHhScope === 'individual' ? 1 : newHhScope === 'couple' ? 2 : newHhSeatCap}
-                onChange={(e) => setNewHhSeatCap(Math.max(1, Number(e.target.value) || 4))}
-                className={`${WEDDING_SLATE_INPUT_CLASS} tabular-nums disabled:opacity-60`}
-              />
-            </label>
-          </div>
+          )}
 
           {newHhOrigin !== 'local' && (
             <div className="space-y-2 pt-1">
@@ -1379,9 +1463,36 @@ export function PlannerHouseholdsTab({
               ))}
             </SalonFilterDisclosureSection>
 
+            <SalonFilterDisclosureSection
+              title="Dispatch Wave"
+              isOpen={waveOpen}
+              onToggle={() => setWaveOpen((v) => !v)}
+              summary={waveFilter === 'all' ? 'All Waves' : waveFilter.replace(/_/g, ' ')}
+            >
+              {[
+                { value: 'all', label: 'All Waves' },
+                { value: 'wave_1_vip', label: 'Wave 1 · Close Family' },
+                { value: 'wave_2_outstation', label: 'Wave 2 · Outstation' },
+                { value: 'wave_3_local', label: 'Wave 3 · Local' },
+              ].map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => setWaveFilter(opt.value)}
+                  className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
+                    waveFilter === opt.value
+                      ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
+                      : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
+                  }`}
+                >
+                  <span>{opt.label}</span>
+                </button>
+              ))}
+            </SalonFilterDisclosureSection>
+
             {availableSubTags.length > 0 && (
               <SalonFilterDisclosureSection
-                title="Family Sub-Tag"
+                title="Sub-Tags"
                 isOpen={subTagOpen}
                 onToggle={() => setSubTagOpen((v) => !v)}
                 summary={subTagFilter === 'all' ? 'All Tags' : subTagFilter}
@@ -1413,33 +1524,6 @@ export function PlannerHouseholdsTab({
                 ))}
               </SalonFilterDisclosureSection>
             )}
-
-            <SalonFilterDisclosureSection
-              title="Dispatch Wave"
-              isOpen={waveOpen}
-              onToggle={() => setWaveOpen((v) => !v)}
-              summary={waveFilter === 'all' ? 'All Waves' : waveFilter.replace(/_/g, ' ')}
-            >
-              {[
-                { value: 'all', label: 'All Waves' },
-                { value: 'wave_1_vip', label: 'Wave 1 · Close Family' },
-                { value: 'wave_2_outstation', label: 'Wave 2 · Outstation' },
-                { value: 'wave_3_local', label: 'Wave 3 · Local' },
-              ].map((opt) => (
-                <button
-                  key={opt.value}
-                  type="button"
-                  onClick={() => setWaveFilter(opt.value)}
-                  className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
-                    waveFilter === opt.value
-                      ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
-                      : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
-                  }`}
-                >
-                  <span>{opt.label}</span>
-                </button>
-              ))}
-            </SalonFilterDisclosureSection>
           </div>
         </SalonAdaptiveFilterDrawer>
 
@@ -1505,18 +1589,6 @@ export function PlannerHouseholdsTab({
                     isActive: activeDrawer === 'invite_host',
                     onClick: () =>
                       setActiveDrawer((prev) => (prev === 'invite_host' ? null : 'invite_host')),
-                  },
-                  {
-                    id: 'download-sample-sheet',
-                    label: 'Download Sample Sheet',
-                    title: 'Download Households & Guests Excel template before importing',
-                    icon: <Download className="w-3.5 h-3.5 shrink-0" />,
-                    onClick: () => {
-                      window.open(
-                        `/api/wedding/planner/weddings/${encodeURIComponent(wedding._id)}/households/sample-template?format=xlsx`,
-                        '_blank'
-                      );
-                    },
                   },
                   {
                     id: 'export-caterer',
@@ -1593,6 +1665,7 @@ export function PlannerHouseholdsTab({
                       <tr
                         key={String(hh._id)}
                         onClick={() => openInspector(String(hh._id))}
+                        onDoubleClick={() => openInspector(String(hh._id))}
                         className={`cursor-pointer transition ${
                           isSelected
                             ? 'bg-teal-50/60 dark:bg-teal-500/10'
@@ -1602,8 +1675,13 @@ export function PlannerHouseholdsTab({
                         <td className="py-2.5 px-3 align-middle text-left">
                           <div className="flex flex-wrap items-center gap-1.5">
                             <p className="font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
-                              {hh.salutation} {hh.householdName}
+                              {hh.salutation ? `${hh.salutation} ` : ''}{hh.householdName}
                             </p>
+                            {hh.isIndividualGuest && (
+                              <span className="px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-slate-100 dark:bg-white/10 text-slate-600 dark:text-zinc-300">
+                                Solo
+                              </span>
+                            )}
                             <span
                               className={`px-1.5 py-0.5 rounded-md text-[10px] font-semibold ${
                                 hh.guestOrigin === 'nri'
@@ -1620,12 +1698,18 @@ export function PlannerHouseholdsTab({
                                 Early Check-In
                               </span>
                             )}
+                            {(hh.customTags || []).slice(0, 2).map((tag: string) => (
+                              <span
+                                key={tag}
+                                className="px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-slate-100 dark:bg-white/[0.08] text-slate-600 dark:text-zinc-300"
+                              >
+                                {tag}
+                              </span>
+                            ))}
                           </div>
                           <p className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5">
-                            {(hh.members || []).length} member{(hh.members || []).length === 1 ? '' : 's'} · {hh.primaryPhoneE164}
-                            {Array.isArray(hh.customTags) && hh.customTags.length > 0
-                              ? ` · ${hh.customTags.slice(0, 2).join(', ')}`
-                              : ''}
+                            {(hh.members || []).length} members · {computeBillablePhoneCount(hh)}{' '}
+                            {computeBillablePhoneCount(hh) === 1 ? 'phone' : 'phones'} · {hh.primaryPhoneE164}
                           </p>
                           <div className="@[720px]:hidden text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 capitalize">
                             Side: {hh.side} · {String(hh.vipTier || 'standard').toUpperCase()}
@@ -1695,6 +1779,7 @@ export function PlannerHouseholdsTab({
                     <div
                       key={String(hh._id)}
                       onClick={() => openInspector(String(hh._id))}
+                      onDoubleClick={() => openInspector(String(hh._id))}
                       className={`h-full flex flex-col justify-between salon-tahoe-grid-card rounded-2xl p-4 cursor-pointer ${
                         isSelected
                           ? 'ring-1 ring-[#0f766e]/45 dark:ring-teal-400/45'
@@ -1939,7 +2024,7 @@ export function PlannerHouseholdsTab({
                 submitLabel="Create Household"
                 submittingLabel="Saving..."
                 isSubmitting={actionBusy}
-                submitDisabled={(!newHhName.trim() && !newHhPrimaryMember.trim()) || !newHhPhone.trim()}
+                submitDisabled={!newHhName.trim() || !newHhPhone.trim()}
                 bodyClassName="px-4 py-2"
                 footerClassName="!bg-transparent !border-t-0 px-4 py-3"
               />
@@ -2040,10 +2125,10 @@ export function PlannerHouseholdsTab({
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
-                    Export Template &amp; Import Households
+                    CSV / XLSX Guest Import
                   </h3>
                   <p className="text-[11px] text-slate-500 dark:text-zinc-400">
-                    Optional Family / Head Name (blank = solo guest), Member Name, Mobile, Send WhatsApp, Side, Sub-Tag &amp; Tier
+                    Download the sample sheet first. Family / Head Name is optional (leave blank for solo guests).
                   </p>
                 </div>
                 <button
@@ -2056,46 +2141,50 @@ export function PlannerHouseholdsTab({
                 </button>
               </div>
 
-              <div className="rounded-xl bg-teal-50/75 dark:bg-teal-950/25 border border-teal-200/80 dark:border-teal-500/25 p-3 space-y-2">
-                <p className="text-xs font-semibold text-teal-950 dark:text-teal-100">
-                  Step 1 · Download Sample Sheet First
+              <div className="rounded-xl bg-teal-500/8 border border-teal-600/25 p-3 space-y-2">
+                <p className="text-[11.5px] font-semibold text-slate-900 dark:text-white">
+                  1. Download Sample Sheet First
                 </p>
-                <p className="text-[11px] text-teal-900/80 dark:text-teal-200/80 leading-snug">
-                  Use distinct Family / Head Names (e.g. &ldquo;Vikrant Lalani &amp; Family&rdquo; vs &ldquo;Manoj Lalani &amp; Family&rdquo;). Leave Family Name blank for individual guests.
+                <p className="text-[11px] text-slate-600 dark:text-zinc-300 leading-snug">
+                  Includes examples for distinct families (e.g. Vikrant Lalani &amp; Family vs Manoj Lalani &amp; Family), solo guests, Relations, Ages, Sub-Tags, and Notify WhatsApp flags.
                 </p>
-                <div className="flex flex-wrap gap-1.5">
+                <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
                     onClick={() =>
                       window.open(
-                        `/api/wedding/planner/weddings/${encodeURIComponent(wedding._id)}/households/sample-template?format=xlsx`,
+                        `/api/wedding/planner/weddings/${encodeURIComponent(
+                          wedding._id
+                        )}/households/import/sample?format=xlsx`,
                         '_blank'
                       )
                     }
-                    className="h-8 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                    className="h-8 px-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     <Download className="w-3.5 h-3.5" />
-                    <span>Sample Excel (.xlsx)</span>
+                    <span>Sample (.xlsx)</span>
                   </button>
                   <button
                     type="button"
                     onClick={() =>
                       window.open(
-                        `/api/wedding/planner/weddings/${encodeURIComponent(wedding._id)}/households/sample-template?format=csv`,
+                        `/api/wedding/planner/weddings/${encodeURIComponent(
+                          wedding._id
+                        )}/households/import/sample?format=csv`,
                         '_blank'
                       )
                     }
-                    className="h-8 px-3 rounded-xl border border-teal-300 dark:border-teal-500/40 bg-white/90 dark:bg-white/[0.06] text-teal-900 dark:text-teal-200 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                    className="h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-[11px] font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     <Download className="w-3.5 h-3.5" />
-                    <span>Sample CSV</span>
+                    <span>Sample (.csv)</span>
                   </button>
                 </div>
               </div>
 
               <div className="rounded-xl bg-white/85 dark:bg-white/[0.05] border border-slate-200/85 dark:border-white/10 p-3 space-y-2.5">
-                <p className="text-xs font-semibold text-slate-900 dark:text-white">
-                  Step 2 · Upload Completed Sheet
+                <p className="text-[11.5px] font-semibold text-slate-900 dark:text-white">
+                  2. Upload Filled CSV or Excel File
                 </p>
                 <input
                   type="file"
@@ -2114,8 +2203,9 @@ export function PlannerHouseholdsTab({
               {stagedImport && (
                 <div className="rounded-xl bg-white/85 dark:bg-white/[0.05] border border-slate-200/85 dark:border-white/10 p-3 space-y-2.5">
                   <div className="text-xs font-semibold text-slate-900 dark:text-white tabular-nums">
-                    Staged {stagedImport.summary?.validRows || stagedImport.rows?.length || 0} valid rows ·{' '}
-                    {stagedImport.summary?.errorRows || 0} errors
+                    Staged {stagedImport.validRows ?? stagedImport.rows?.length ?? 0} valid of{' '}
+                    {stagedImport.totalRows ?? stagedImport.rows?.length ?? 0} rows ·{' '}
+                    {stagedImport.duplicateCount ?? 0} existing duplicates
                   </div>
                   <button
                     type="button"
@@ -2394,82 +2484,6 @@ export function PlannerHouseholdsTab({
                     <option value="named_only">Named Only</option>
                   </SalonSelect>
                 </div>
-                {ceremonies.length > 0 && (
-                  <div className="space-y-1.5 pt-2 border-t border-slate-200/60 dark:border-white/[0.08]">
-                    <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300 block">
-                      Invited Ceremonies (Tick exact functions)
-                    </span>
-                    <div className="flex flex-wrap gap-1.5">
-                      {ceremonies.map((c: any) => {
-                        const cid = String(c._id);
-                        const currentIds: string[] = (
-                          selectedHousehold.members?.[0]?.invitedCeremonyIds || []
-                        ).map(String);
-                        const isInvited = currentIds.includes(cid);
-                        return (
-                          <button
-                            key={cid}
-                            type="button"
-                            disabled={actionBusy}
-                            onClick={() => {
-                              const nextIds = isInvited
-                                ? currentIds.filter((id) => id !== cid)
-                                : [...currentIds, cid];
-                              void handlePatchHousehold(
-                                String(selectedHousehold._id),
-                                { inviteTierId: '', invitedCeremonyIds: nextIds },
-                                `Updated ceremonies for ${selectedHousehold.householdName}`
-                              );
-                            }}
-                            className={`h-7 px-2.5 rounded-lg text-[11px] font-semibold border transition cursor-pointer inline-flex items-center gap-1 ${
-                              isInvited
-                                ? 'bg-teal-700 text-white border-teal-700'
-                                : 'bg-slate-50 dark:bg-white/[0.05] text-slate-600 dark:text-zinc-300 border-slate-200/80 dark:border-white/10'
-                            }`}
-                          >
-                            {isInvited && <Check className="w-3 h-3" />}
-                            <span>{c.title}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-
-                {/* Sub-Tags Editor (Mama Side, Papa Side, College Friends) */}
-                <div className="space-y-1.5 pt-2 border-t border-slate-200/60 dark:border-white/[0.08]">
-                  <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300 block">
-                    Family Sub-Tags (e.g. Mama Side, College Friends)
-                  </span>
-                  <div className="flex items-center gap-1.5">
-                    <input
-                      type="text"
-                      value={editSubTagsDraft}
-                      onChange={(e) => setEditSubTagsDraft(e.target.value)}
-                      placeholder="Mama Side, Close Friends"
-                      className="flex-1 h-8 rounded-lg bg-slate-50 dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 px-2.5 text-[11px] text-slate-900 dark:text-white"
-                    />
-                    <button
-                      type="button"
-                      disabled={actionBusy}
-                      onClick={() => {
-                        const tags = editSubTagsDraft
-                          .split(/[,;|]/)
-                          .map((t) => t.trim())
-                          .filter(Boolean);
-                        void handlePatchHousehold(
-                          String(selectedHousehold._id),
-                          { customTags: tags },
-                          'Updated family sub-tags & synced Contacts'
-                        );
-                      }}
-                      className="h-8 px-2.5 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-950 text-[11px] font-semibold cursor-pointer shrink-0"
-                    >
-                      Save
-                    </button>
-                  </div>
-                </div>
-
                 {wedding?.rsvpConfig?.allowMomentsViewerSharing && selectedHousehold.momentsViewerCode && (
                   <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-200/60 dark:border-white/[0.08] text-[11px]">
                     <span className="text-slate-500 dark:text-zinc-400">0-Seat Moments Code</span>
@@ -2583,106 +2597,102 @@ export function PlannerHouseholdsTab({
                 </div>
               </div>
 
-              {/* Manual Household RSVP & Billable WhatsApp Recipients (Max 8) */}
-              {(() => {
-                const membersArr = selectedHousehold.members || [];
-                const uniquePhones = new Set<string>();
-                let selectedWaCount = 0;
-                const selectedPhones = new Set<string>();
-                for (let idx = 0; idx < membersArr.length; idx++) {
-                  const m = membersArr[idx];
-                  const isHead = m.isPrimary === true || idx === 0;
-                  const ph = String(m.phoneE164 || (isHead ? selectedHousehold.primaryPhoneE164 || '' : '')).trim();
-                  if (!ph) continue;
-                  uniquePhones.add(ph);
-                  const active = selectedHousehold.notifyAllMemberPhones
-                    ? true
-                    : m.whatsappRecipient === true || (m.whatsappRecipient === undefined && isHead);
-                  if (active && !selectedPhones.has(ph) && selectedPhones.size < 8) {
-                    selectedPhones.add(ph);
-                    selectedWaCount += 1;
-                  }
-                }
-                const allPhonesBillable = Math.min(8, Math.max(uniquePhones.size, selectedHousehold.primaryPhoneE164 ? 1 : 0));
-                const activeBillable = Math.max(1, selectedWaCount);
-                return (
-                  <div className="rounded-xl bg-white/85 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10 p-3 space-y-2.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200">
-                        Manual RSVP Override
-                      </span>
-                      <span className="text-[10.5px] font-semibold capitalize text-teal-700 dark:text-teal-300">
-                        {selectedHousehold.rsvpStatus || 'pending'}
-                      </span>
-                    </div>
-                    {!isReadOnly && (
-                      <div className="grid grid-cols-4 gap-1">
-                        {(
-                          [
-                            { value: 'confirmed', label: 'Going' },
-                            { value: 'maybe', label: 'Maybe' },
-                            { value: 'pending', label: 'Pending' },
-                            { value: 'declined', label: 'Declined' },
-                          ] as const
-                        ).map((opt) => (
-                          <button
-                            key={opt.value}
-                            type="button"
-                            disabled={actionBusy}
-                            onClick={() =>
-                              void handlePatchHousehold(
-                                String(selectedHousehold._id),
-                                { rsvpStatus: opt.value },
-                                `Marked ${selectedHousehold.householdName} as ${opt.label}`
-                              )
-                            }
-                            className={`h-7 rounded-lg text-[10.5px] font-semibold cursor-pointer transition ${
-                              selectedHousehold.rsvpStatus === opt.value
-                                ? 'bg-teal-700 text-white'
-                                : 'bg-slate-100 dark:bg-white/[0.07] text-slate-700 dark:text-zinc-200 hover:bg-slate-200/80 dark:hover:bg-white/[0.12]'
-                            }`}
-                          >
-                            {opt.label}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-
-                    <div className="pt-2 border-t border-slate-200/60 dark:border-white/[0.08] space-y-1.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1">
-                          <MessageSquare className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-                          <span>WhatsApp Recipients</span>
-                        </span>
-                        <span className="px-2 py-0.5 rounded-md bg-teal-500/12 text-teal-800 dark:text-teal-300 text-[10.5px] font-semibold tabular-nums">
-                          {activeBillable} {activeBillable === 1 ? 'phone' : 'phones'}
-                        </span>
-                      </div>
+              {/* Sub-Tags & Multi-Recipient WhatsApp Controls */}
+              <div className="rounded-xl bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 p-3 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5">
+                    <Tag className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                    Sub-Tags &amp; WhatsApp Recipients
+                  </span>
+                  <span className="px-2 py-0.5 rounded-md bg-teal-500/12 text-teal-700 dark:text-teal-300 text-[10.5px] font-semibold tabular-nums">
+                    {computeBillablePhoneCount(selectedHousehold)}{' '}
+                    {computeBillablePhoneCount(selectedHousehold) === 1 ? 'phone' : 'phones'}
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {(selectedHousehold.customTags || []).map((tag: string) => (
+                    <span
+                      key={tag}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 dark:bg-white/[0.08] text-[11px] font-medium text-slate-700 dark:text-zinc-200"
+                    >
+                      <span>{tag}</span>
                       {!isReadOnly && (
-                        <WeddingTahoeToggle
-                          compact
-                          checked={Boolean(selectedHousehold.notifyAllMemberPhones)}
-                          onChange={(checked) =>
+                        <button
+                          type="button"
+                          onClick={() =>
                             void handlePatchHousehold(
                               String(selectedHousehold._id),
-                              { notifyAllMemberPhones: checked },
-                              checked
-                                ? `Enabled WhatsApp for all ${allPhonesBillable} phone(s) in family`
-                                : 'Switched back to selected WhatsApp recipients'
+                              {
+                                customTags: (selectedHousehold.customTags || []).filter(
+                                  (t: string) => t !== tag
+                                ),
+                              },
+                              `Removed tag "${tag}"`
                             )
                           }
-                          label={`Notify all members with phone (max 8) · ${allPhonesBillable} ${
-                            allPhonesBillable === 1 ? 'phone' : 'phones'
-                          }`}
-                          description="Sends individual messages (no WhatsApp group) to chosen phones and syncs them into Contacts"
-                        />
+                          aria-label={`Remove tag ${tag}`}
+                          className="opacity-60 hover:opacity-100 cursor-pointer"
+                        >
+                          <X className="w-2.5 h-2.5" />
+                        </button>
                       )}
-                    </div>
+                    </span>
+                  ))}
+                </div>
+                {!isReadOnly && (
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      value={newSubTagInput}
+                      onChange={(e) => setNewSubTagInput(e.target.value)}
+                      placeholder="Add Sub-Tag (e.g. Chacha Side)"
+                      className="flex-1 h-8 rounded-lg bg-slate-50 dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
+                    />
+                    <button
+                      type="button"
+                      disabled={actionBusy || !newSubTagInput.trim()}
+                      onClick={() => {
+                        const clean = newSubTagInput.trim();
+                        if (!clean) return;
+                        const next = Array.from(new Set([...(selectedHousehold.customTags || []), clean]));
+                        setNewSubTagInput('');
+                        void handlePatchHousehold(
+                          String(selectedHousehold._id),
+                          { customTags: next },
+                          `Added Sub-Tag "${clean}"`
+                        );
+                      }}
+                      className="h-8 px-2.5 rounded-lg salon-tahoe-control-pill text-xs font-semibold text-slate-800 dark:text-zinc-100 cursor-pointer disabled:opacity-50"
+                    >
+                      Add
+                    </button>
                   </div>
-                );
-              })()}
+                )}
+                {!isReadOnly && (
+                  <WeddingTahoeToggle
+                    compact
+                    checked={Boolean(selectedHousehold.notifyAllMemberPhones)}
+                    onChange={(checked) =>
+                      void handlePatchHousehold(
+                        String(selectedHousehold._id),
+                        { notifyAllMemberPhones: checked },
+                        checked
+                          ? 'Enabled WhatsApp delivery for all family phones (max 8)'
+                          : 'Switched to selected WhatsApp recipients'
+                      )
+                    }
+                    label={`Notify all members with phone (max 8) · ${computeBillablePhoneCount({
+                      ...selectedHousehold,
+                      notifyAllMemberPhones: true,
+                    })} phones`}
+                    description={`Currently sending to ${computeBillablePhoneCount(selectedHousehold)} ${
+                      computeBillablePhoneCount(selectedHousehold) === 1 ? 'phone' : 'phones'
+                    } via 1:1 WhatsApp`}
+                  />
+                )}
+              </div>
 
-              {/* Family Members Group List */}
+              {/* Members List */}
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <p className="text-xs font-semibold text-slate-700 dark:text-zinc-200 flex items-center gap-1.5">
@@ -2692,78 +2702,94 @@ export function PlannerHouseholdsTab({
                   {!isReadOnly && (
                     <button
                       type="button"
-                      onClick={() => setAddMemberOpen((v) => !v)}
-                      className="h-6 px-2 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-[10.5px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                      onClick={() => setShowAddMemberForm((v) => !v)}
+                      className="h-7 px-2.5 rounded-lg salon-tahoe-control-pill text-[11px] font-semibold text-teal-700 dark:text-teal-300 inline-flex items-center gap-1 cursor-pointer"
                     >
                       <Plus className="w-3 h-3" />
-                      <span>{addMemberOpen ? 'Close' : 'Add Member'}</span>
+                      <span>{showAddMemberForm ? 'Cancel' : 'Add Member'}</span>
                     </button>
                   )}
                 </div>
 
-                {addMemberOpen && !isReadOnly && (
-                  <form
-                    onSubmit={handleAddMemberToHousehold}
-                    className="rounded-xl bg-white/90 dark:bg-[#1a1e28] border border-teal-500/30 p-2.5 space-y-2"
-                  >
-                    <div className="grid grid-cols-3 gap-1.5">
-                      <input
-                        type="text"
-                        required
-                        placeholder="Member full name"
-                        value={addMemberName}
-                        onChange={(e) => setAddMemberName(e.target.value)}
-                        className="col-span-2 h-8 rounded-lg bg-slate-50 dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 px-2 text-[11px]"
-                      />
-                      <input
-                        type="number"
-                        min={0}
-                        max={120}
-                        placeholder="Age"
-                        value={addMemberAge}
-                        onChange={(e) => setAddMemberAge(e.target.value)}
-                        className="h-8 rounded-lg bg-slate-50 dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 px-2 text-[11px] tabular-nums"
-                      />
-                    </div>
-                    <div className="grid grid-cols-2 gap-1.5">
-                      <input
-                        type="tel"
-                        placeholder="Phone (optional)"
-                        value={addMemberPhone}
-                        onChange={(e) => setAddMemberPhone(e.target.value)}
-                        className="h-8 rounded-lg bg-slate-50 dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 px-2 text-[11px] tabular-nums"
-                      />
-                      <SalonSelect
-                        aria-label="Member Age Group"
-                        value={addMemberAgeGroup}
-                        onChange={(e) => setAddMemberAgeGroup(e.target.value as any)}
-                        className="h-8 rounded-lg bg-slate-50 dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 px-2 text-[11px]"
-                      >
-                        <option value="adult">Adult</option>
-                        <option value="child">Child</option>
-                        <option value="elder">Elder</option>
-                      </SalonSelect>
-                    </div>
-                    <div className="flex items-center justify-between gap-2">
-                      <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-600 dark:text-zinc-300 cursor-pointer">
+                {showAddMemberForm && !isReadOnly && (() => {
+                  const isHardCapped =
+                    (selectedHousehold.inviteScope || 'sahparivar') !== 'sahparivar' &&
+                    (selectedHousehold.members || []).length >=
+                      (selectedHousehold.invitedSeatCap ?? selectedHousehold.maxMembersCap ?? 6);
+                  return (
+                    <div className="rounded-xl bg-white/90 dark:bg-[#1a1e28] border border-teal-500/30 p-3 space-y-2">
+                      {isHardCapped && (
+                        <p className="text-[11px] text-amber-800 dark:text-amber-200 font-medium">
+                          Seat limit reached ({selectedHousehold.invitedSeatCap} seats). Tick below to increase cap by +1.
+                        </p>
+                      )}
+                      <div className="grid grid-cols-3 gap-1.5">
                         <input
-                          type="checkbox"
-                          checked={addMemberWa}
-                          disabled={!addMemberPhone.trim()}
-                          onChange={(e) => setAddMemberWa(e.target.checked)}
+                          type="text"
+                          value={memberDraftName}
+                          onChange={(e) => setMemberDraftName(e.target.value)}
+                          placeholder="Full Name"
+                          className="col-span-2 h-8 rounded-lg bg-slate-50 dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 px-2 text-xs"
                         />
-                        <span>Send WhatsApp &amp; sync to Contacts</span>
-                      </label>
+                        <input
+                          type="number"
+                          min={0}
+                          max={120}
+                          value={memberDraftAge}
+                          onChange={(e) => setMemberDraftAge(e.target.value)}
+                          placeholder="Age"
+                          className="h-8 rounded-lg bg-slate-50 dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 px-2 text-xs tabular-nums"
+                        />
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <input
+                          type="text"
+                          value={memberDraftRelation}
+                          onChange={(e) => setMemberDraftRelation(e.target.value)}
+                          placeholder="Relation (Spouse, Son)"
+                          className="h-8 rounded-lg bg-slate-50 dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 px-2 text-xs"
+                        />
+                        <input
+                          type="tel"
+                          value={memberDraftPhone}
+                          onChange={(e) => setMemberDraftPhone(e.target.value)}
+                          placeholder="Phone (Optional)"
+                          className="h-8 rounded-lg bg-slate-50 dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 px-2 text-xs tabular-nums"
+                        />
+                      </div>
+                      {memberDraftPhone.trim() && (
+                        <label className="flex items-center gap-2 text-[11px] text-slate-600 dark:text-zinc-300 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={memberDraftWa}
+                            onChange={(e) => setMemberDraftWa(e.target.checked)}
+                            className="rounded border-slate-300"
+                          />
+                          <span>Include phone in WhatsApp notifications</span>
+                        </label>
+                      )}
+                      {isHardCapped && (
+                        <label className="flex items-center gap-2 text-[11px] text-amber-800 dark:text-amber-200 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={memberDraftBumpCap}
+                            onChange={(e) => setMemberDraftBumpCap(e.target.checked)}
+                            className="rounded border-amber-400"
+                          />
+                          <span>Increase Seat Cap (+1)</span>
+                        </label>
+                      )}
                       <button
-                        type="submit"
-                        disabled={actionBusy || !addMemberName.trim()}
-                        className="h-7 px-3 rounded-lg bg-teal-700 text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                        type="button"
+                        disabled={actionBusy || !memberDraftName.trim() || (isHardCapped && !memberDraftBumpCap)}
+                        onClick={() => void handleAddMemberToHousehold(String(selectedHousehold._id))}
+                        className="w-full h-8 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
                       >
-                        Add
+                        Save Member
                       </button>
                     </div>
-                  </form>
-                )}
+                  );
+                })()}
 
                 <div className="space-y-1.5">
                   {(selectedHousehold.members || []).map((m: any, mIdx: number) => {
@@ -2775,26 +2801,23 @@ export function PlannerHouseholdsTab({
                       m.phoneE164 &&
                         (isPrimary ||
                           m.phoneE164 !== selectedHousehold.primaryPhoneE164 ||
-                          Boolean(m.claimedAt))
+                          Boolean(m.claimedAt) ||
+                          Boolean(m.whatsappRecipient))
                     );
                     const hasIdDoc = Boolean(m.idDocKey || m.hasIdDoc);
-                    const memberRsvps = Array.isArray(m.ceremonyRsvps) ? m.ceremonyRsvps : [];
-                    const currentMemberRsvp: 'attending' | 'maybe' | 'declined' | 'pending' =
-                      memberRsvps.some((r: any) => r.status === 'attending')
-                        ? 'attending'
-                        : memberRsvps.some((r: any) => r.status === 'maybe')
-                        ? 'maybe'
-                        : memberRsvps.length > 0 && memberRsvps.every((r: any) => r.status === 'declined')
-                        ? 'declined'
-                        : 'pending';
-                    const isWaRecipient = Boolean(
-                      selectedHousehold.notifyAllMemberPhones
-                        ? m.phoneE164 || isPrimary
-                        : m.whatsappRecipient ?? isPrimary
-                    );
-                    const memberTickets = (selectedHousehold.ticketAttachments || []).filter((t: any) =>
-                      (t.appliesToMemberIds || []).map(String).includes(String(m._id))
-                    );
+                    const memberIdStr = String(m._id);
+                    const isEditingThisMember = editingMemberId === memberIdStr;
+                    const memberRsvps: any[] = Array.isArray(m.ceremonyRsvps) ? m.ceremonyRsvps : [];
+                    const mHasGoing = memberRsvps.some((r) => r.status === 'attending');
+                    const mHasMaybe = memberRsvps.some((r) => r.status === 'maybe');
+                    const mAllDeclined = memberRsvps.length > 0 && memberRsvps.every((r) => r.status === 'declined');
+                    const currentMemberRsvp = mHasGoing
+                      ? 'attending'
+                      : mHasMaybe
+                      ? 'maybe'
+                      : mAllDeclined
+                      ? 'declined'
+                      : 'pending';
                     return (
                       <div
                         key={String(m._id || m.fullName)}
@@ -2803,29 +2826,46 @@ export function PlannerHouseholdsTab({
                         <div className="flex items-center justify-between gap-2">
                           <span className="font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
                             {m.fullName}
-                            {m.age !== undefined ? (
-                              <span className="ml-1 font-normal text-slate-500 dark:text-zinc-400 tabular-nums">
-                                ({m.age} yrs)
+                            {m.relationLabel ? (
+                              <span className="text-[10.5px] font-normal text-slate-500 dark:text-zinc-400">
+                                {' '}
+                                ({m.relationLabel})
                               </span>
                             ) : null}
                           </span>
                           <div className="flex items-center gap-1 shrink-0">
-                            <span className="text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded bg-slate-100 dark:bg-white/10 text-slate-600 dark:text-zinc-300">
-                              {m.ageGroup || 'adult'}
+                            <span className="text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded bg-slate-100 dark:bg-white/10 text-slate-600 dark:text-zinc-300 tabular-nums">
+                              {m.age !== undefined ? `${m.age}y` : m.ageGroup || 'adult'}
                             </span>
-                            {!isReadOnly && !isPrimary && (
+                            {!isReadOnly && (
                               <button
                                 type="button"
-                                disabled={actionBusy}
-                                title="Remove member"
+                                onClick={() => {
+                                  if (isEditingThisMember) {
+                                    setEditingMemberId(null);
+                                  } else {
+                                    setEditingMemberId(memberIdStr);
+                                    setEditMemberName(m.fullName || '');
+                                    setEditMemberRelation(m.relationLabel || '');
+                                    setEditMemberAge(m.age !== undefined ? String(m.age) : '');
+                                    setEditMemberPhone(m.phoneE164 || '');
+                                    setEditMemberCeremonies((m.invitedCeremonyIds || []).map(String));
+                                  }
+                                }}
+                                aria-label={`Edit ${m.fullName}`}
+                                className="w-6 h-6 rounded-md hover:bg-slate-200/70 dark:hover:bg-white/10 inline-flex items-center justify-center text-slate-500 dark:text-zinc-300 cursor-pointer"
+                              >
+                                <Pencil className="w-3 h-3" />
+                              </button>
+                            )}
+                            {!isReadOnly && !isPrimary && (selectedHousehold.members || []).length > 1 && (
+                              <button
+                                type="button"
                                 onClick={() =>
-                                  void handlePatchHousehold(
-                                    String(selectedHousehold._id),
-                                    { members: [{ _id: m._id, _delete: true }] },
-                                    `Removed ${m.fullName}`
-                                  )
+                                  void handleRemoveMember(String(selectedHousehold._id), memberIdStr, m.fullName)
                                 }
-                                className="w-5 h-5 rounded hover:bg-rose-100 dark:hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 inline-flex items-center justify-center cursor-pointer"
+                                aria-label={`Remove ${m.fullName}`}
+                                className="w-6 h-6 rounded-md hover:bg-rose-100 dark:hover:bg-rose-500/20 inline-flex items-center justify-center text-rose-600 dark:text-rose-400 cursor-pointer"
                               >
                                 <Trash2 className="w-3 h-3" />
                               </button>
@@ -2833,126 +2873,250 @@ export function PlannerHouseholdsTab({
                           </div>
                         </div>
 
-                        <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
-                          <span
-                            className={
-                              isPrimary
-                                ? 'font-semibold text-teal-700 dark:text-teal-300'
-                                : hasOwnPhone
-                                ? 'font-medium text-emerald-700 dark:text-emerald-300 tabular-nums'
-                                : 'text-slate-500 dark:text-zinc-400'
-                            }
-                          >
-                            {isPrimary
-                              ? `Family Head · ${m.phoneE164 || selectedHousehold.primaryPhoneE164}`
-                              : hasOwnPhone
-                              ? m.phoneE164
-                              : 'No personal phone'}
-                          </span>
-                          <div className="flex items-center gap-1.5">
-                            {!isReadOnly && (m.phoneE164 || isPrimary) && !selectedHousehold.notifyAllMemberPhones && (
+                        {isEditingThisMember ? (
+                          <div className="space-y-1.5 pt-1 border-t border-slate-200/60 dark:border-white/[0.08]">
+                            <div className="grid grid-cols-3 gap-1.5">
+                              <input
+                                type="text"
+                                value={editMemberName}
+                                onChange={(e) => setEditMemberName(e.target.value)}
+                                placeholder="Full Name"
+                                className="col-span-2 h-7 rounded-lg bg-slate-50 dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 px-2 text-[11px]"
+                              />
+                              <input
+                                type="number"
+                                min={0}
+                                max={120}
+                                value={editMemberAge}
+                                onChange={(e) => setEditMemberAge(e.target.value)}
+                                placeholder="Age"
+                                className="h-7 rounded-lg bg-slate-50 dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 px-2 text-[11px] tabular-nums"
+                              />
+                            </div>
+                            <div className="grid grid-cols-2 gap-1.5">
+                              <input
+                                type="text"
+                                value={editMemberRelation}
+                                onChange={(e) => setEditMemberRelation(e.target.value)}
+                                placeholder="Relation"
+                                className="h-7 rounded-lg bg-slate-50 dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 px-2 text-[11px]"
+                              />
+                              <input
+                                type="tel"
+                                value={editMemberPhone}
+                                onChange={(e) => setEditMemberPhone(e.target.value)}
+                                placeholder="Phone"
+                                className="h-7 rounded-lg bg-slate-50 dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 px-2 text-[11px] tabular-nums"
+                              />
+                            </div>
+                            {ceremonies.length > 0 && (
+                              <div className="flex flex-wrap gap-1 pt-0.5">
+                                {ceremonies.map((c: any) => {
+                                  const cid = String(c._id);
+                                  const on = editMemberCeremonies.includes(cid);
+                                  return (
+                                    <button
+                                      key={cid}
+                                      type="button"
+                                      onClick={() =>
+                                        setEditMemberCeremonies((prev) =>
+                                          on ? prev.filter((id) => id !== cid) : [...prev, cid]
+                                        )
+                                      }
+                                      className={`px-2 py-0.5 rounded text-[10px] font-semibold cursor-pointer ${
+                                        on
+                                          ? 'bg-teal-700 text-white'
+                                          : 'bg-slate-100 dark:bg-white/10 text-slate-600 dark:text-zinc-300'
+                                      }`}
+                                    >
+                                      {c.title}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            )}
+                            <div className="flex justify-end gap-1.5">
                               <button
                                 type="button"
-                                disabled={actionBusy}
-                                onClick={() =>
-                                  void handlePatchHousehold(
-                                    String(selectedHousehold._id),
-                                    { members: [{ _id: m._id, whatsappRecipient: !isWaRecipient }] },
-                                    !isWaRecipient
-                                      ? `Enabled WhatsApp for ${m.fullName}`
-                                      : `Disabled WhatsApp for ${m.fullName}`
-                                  )
-                                }
-                                className={`h-5 px-1.5 rounded text-[10px] font-semibold cursor-pointer ${
-                                  isWaRecipient
-                                    ? 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300'
-                                    : 'bg-slate-100 dark:bg-white/10 text-slate-500 dark:text-zinc-400'
-                                }`}
+                                onClick={() => setEditingMemberId(null)}
+                                className="h-7 px-2.5 rounded-lg text-[11px] font-semibold text-slate-600 dark:text-zinc-300 cursor-pointer"
                               >
-                                {isWaRecipient ? 'WA ✓' : 'WA Off'}
+                                Cancel
                               </button>
-                            )}
-                            {hasIdDoc ? (
-                              <span className="inline-flex items-center gap-0.5 text-[10.5px] font-semibold text-teal-700 dark:text-teal-300">
-                                <ShieldCheck className="w-3 h-3" />
-                                Guest ID Proof
+                              <button
+                                type="button"
+                                disabled={actionBusy || !editMemberName.trim()}
+                                onClick={() => {
+                                  void handlePatchMember(
+                                    String(selectedHousehold._id),
+                                    memberIdStr,
+                                    {
+                                      fullName: editMemberName.trim(),
+                                      relationLabel: editMemberRelation.trim(),
+                                      age: editMemberAge.trim() ? Number(editMemberAge) : null,
+                                      phoneE164: editMemberPhone.trim(),
+                                      invitedCeremonyIds: editMemberCeremonies,
+                                    },
+                                    `Updated ${editMemberName.trim()}`
+                                  );
+                                  setEditingMemberId(null);
+                                }}
+                                className="h-7 px-2.5 rounded-lg bg-teal-700 text-white text-[11px] font-semibold cursor-pointer"
+                              >
+                                Save
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <>
+                            <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
+                              <span
+                                className={
+                                  isPrimary
+                                    ? 'font-semibold text-teal-700 dark:text-teal-300'
+                                    : hasOwnPhone
+                                    ? 'font-medium text-emerald-700 dark:text-emerald-300 tabular-nums'
+                                    : 'text-amber-700 dark:text-amber-300'
+                                }
+                              >
+                                {isPrimary
+                                  ? `Primary · ${selectedHousehold.primaryPhoneE164}`
+                                  : hasOwnPhone
+                                  ? `${m.phoneE164}`
+                                  : 'No separate phone'}
                               </span>
-                            ) : !isReadOnly ? (
-                              <label className="h-5 px-1.5 rounded bg-slate-100 dark:bg-white/10 text-[10px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer">
-                                <FileUp className="w-2.5 h-2.5" />
-                                <span>{idUploadingMemberId === String(m._id) ? 'Uploading...' : 'Guest ID Proof'}</span>
-                                <input
-                                  type="file"
-                                  accept="image/*,application/pdf"
-                                  className="sr-only"
-                                  onChange={(e) => {
-                                    const f = e.target.files?.[0];
-                                    e.target.value = '';
-                                    if (f) void handleUploadMemberIdProof(String(m._id), f);
-                                  }}
-                                />
-                              </label>
-                            ) : null}
-                            {!isPrimary && hasOwnPhone && (
-                              <button
-                                type="button"
-                                disabled={actionBusy}
-                                onClick={(e) =>
-                                  setUnlinkConfirmTarget({
-                                    householdId: String(selectedHousehold._id),
-                                    memberId: String(m._id),
-                                    memberName: m.fullName,
-                                    anchorEl: e.currentTarget,
-                                  })
-                                }
-                                className="h-5 px-1.5 rounded border border-rose-200 dark:border-rose-500/30 text-[10px] font-semibold text-rose-700 dark:text-rose-300 inline-flex items-center gap-0.5 cursor-pointer"
-                              >
-                                <Link2Off className="w-2.5 h-2.5" />
-                                <span>Unlink</span>
-                              </button>
+                              <div className="flex items-center gap-1.5">
+                                {!isReadOnly && hasOwnPhone && !isPrimary && (
+                                  <button
+                                    type="button"
+                                    disabled={actionBusy}
+                                    onClick={() =>
+                                      void handlePatchMember(
+                                        String(selectedHousehold._id),
+                                        memberIdStr,
+                                        { whatsappRecipient: !Boolean(m.whatsappRecipient) },
+                                        `Updated WhatsApp recipient for ${m.fullName}`
+                                      )
+                                    }
+                                    className={`h-5 px-1.5 rounded text-[10px] font-semibold cursor-pointer ${
+                                      m.whatsappRecipient || selectedHousehold.notifyAllMemberPhones
+                                        ? 'bg-teal-500/15 text-teal-700 dark:text-teal-300'
+                                        : 'bg-slate-100 dark:bg-white/10 text-slate-500 dark:text-zinc-400'
+                                    }`}
+                                  >
+                                    {m.whatsappRecipient || selectedHousehold.notifyAllMemberPhones ? 'WA On' : 'WA Off'}
+                                  </button>
+                                )}
+                                {!isPrimary && hasOwnPhone && (
+                                  <button
+                                    type="button"
+                                    disabled={actionBusy}
+                                    onClick={(e) =>
+                                      setUnlinkConfirmTarget({
+                                        householdId: String(selectedHousehold._id),
+                                        memberId: String(m._id),
+                                        memberName: m.fullName,
+                                        anchorEl: e.currentTarget,
+                                      })
+                                    }
+                                    className="h-6 px-2 rounded-md border border-rose-200 dark:border-rose-500/30 text-[10.5px] font-semibold text-rose-700 dark:text-rose-300 inline-flex items-center gap-1 cursor-pointer"
+                                  >
+                                    <Link2Off className="w-3 h-3" />
+                                    <span>Unlink</span>
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                            {!isReadOnly && (
+                              <div className="flex flex-wrap items-center justify-between gap-1.5 pt-0.5">
+                                <div className="flex items-center gap-1">
+                                  {(['attending', 'maybe', 'declined'] as const).map((st) => (
+                                    <button
+                                      key={st}
+                                      type="button"
+                                      disabled={actionBusy}
+                                      onClick={() =>
+                                        void handlePatchMember(
+                                          String(selectedHousehold._id),
+                                          memberIdStr,
+                                          { rsvpStatus: st },
+                                          `${m.fullName} marked ${st === 'attending' ? 'Going' : st}`
+                                        )
+                                      }
+                                      className={`h-5.5 px-2 rounded text-[10px] font-semibold capitalize cursor-pointer ${
+                                        currentMemberRsvp === st
+                                          ? st === 'attending'
+                                            ? 'bg-teal-700 text-white'
+                                            : st === 'declined'
+                                            ? 'bg-rose-600 text-white'
+                                            : 'bg-amber-600 text-white'
+                                          : 'bg-slate-100 dark:bg-white/10 text-slate-600 dark:text-zinc-300'
+                                      }`}
+                                    >
+                                      {st === 'attending' ? 'Going' : st}
+                                    </button>
+                                  ))}
+                                </div>
+                                <div className="flex items-center gap-1">
+                                  {hasIdDoc ? (
+                                    <>
+                                      <a
+                                        href={`/api/wedding/planner/weddings/${encodeURIComponent(
+                                          wedding._id
+                                        )}/households/${encodeURIComponent(
+                                          selectedHousehold._id
+                                        )}/members/${encodeURIComponent(memberIdStr)}/id-proof/preview`}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-teal-700 dark:text-teal-300 hover:underline"
+                                      >
+                                        <ShieldCheck className="w-3 h-3" />
+                                        Guest ID Proof
+                                      </a>
+                                      <button
+                                        type="button"
+                                        disabled={actionBusy}
+                                        onClick={async () => {
+                                          await weddingApiFetch(
+                                            `/planner/weddings/${encodeURIComponent(
+                                              wedding._id
+                                            )}/households/${encodeURIComponent(
+                                              selectedHousehold._id
+                                            )}/members/${encodeURIComponent(memberIdStr)}/id-proof`,
+                                            { method: 'DELETE' }
+                                          );
+                                          setStatusMsg('Removed Guest ID Proof');
+                                          await onRefresh();
+                                        }}
+                                        aria-label="Delete Guest ID Proof"
+                                        className="text-rose-600 dark:text-rose-400 hover:opacity-80 cursor-pointer"
+                                      >
+                                        <X className="w-3 h-3" />
+                                      </button>
+                                    </>
+                                  ) : (
+                                    <label className="h-5.5 px-2 rounded bg-slate-100 dark:bg-white/10 text-[10px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer">
+                                      <Upload className="w-2.5 h-2.5" />
+                                      <span>Guest ID Proof</span>
+                                      <input
+                                        type="file"
+                                        accept="image/*,.pdf"
+                                        className="hidden"
+                                        onChange={(e) => {
+                                          const f = e.target.files?.[0];
+                                          if (f) void handleUploadMemberIdProof(String(selectedHousehold._id), memberIdStr, f);
+                                          e.currentTarget.value = '';
+                                        }}
+                                      />
+                                    </label>
+                                  )}
+                                </div>
+                              </div>
                             )}
-                          </div>
-                        </div>
-
-                        {/* Per-Member Manual RSVP Toggle */}
-                        {!isReadOnly && (
-                          <div className="flex items-center gap-1 pt-0.5">
-                            {(
-                              [
-                                { value: 'attending', label: 'Going' },
-                                { value: 'maybe', label: 'Maybe' },
-                                { value: 'pending', label: 'Pending' },
-                                { value: 'declined', label: 'No' },
-                              ] as const
-                            ).map((st) => (
-                              <button
-                                key={st.value}
-                                type="button"
-                                disabled={actionBusy}
-                                onClick={() =>
-                                  void handlePatchHousehold(
-                                    String(selectedHousehold._id),
-                                    { members: [{ _id: m._id, rsvpStatus: st.value }] },
-                                    `Marked ${m.fullName} as ${st.label}`
-                                  )
-                                }
-                                className={`h-5 px-2 rounded text-[10px] font-semibold cursor-pointer ${
-                                  currentMemberRsvp === st.value
-                                    ? 'bg-teal-700 text-white'
-                                    : 'bg-slate-100 dark:bg-white/[0.06] text-slate-600 dark:text-zinc-300'
-                                }`}
-                              >
-                                {st.label}
-                              </button>
-                            ))}
-                          </div>
+                          </>
                         )}
-
                         <p className="text-[11px] text-slate-500 dark:text-zinc-400">
                           Diet: {(m.dietaryTags || ['Vegetarian']).join(', ')}
-                          {memberTickets.length > 0
-                            ? ` · ${memberTickets.length} ticket${memberTickets.length === 1 ? '' : 's'}`
-                            : ''}
                           {m.joinSource === 'invite_code'
                             ? ' · Joined via Family Code'
                             : m.joinSource === 'slot_claim'
@@ -2971,51 +3135,70 @@ export function PlannerHouseholdsTab({
                 </div>
               </div>
 
-              {/* Flight & Train Ticket Attachments (1 Shared Family PDF or Separate Per-Member PDFs) */}
+              {/* Multi-Ticket PDF Mapping Section */}
               <div className="rounded-xl bg-white/85 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10 p-3 space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5">
-                    <Paperclip className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-                    <span>Travel Tickets ({(selectedHousehold.ticketAttachments || []).length})</span>
+                    <FileText className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                    Travel Ticket PDFs ({(selectedHousehold.ticketAttachments || []).length})
                   </span>
                 </div>
-
                 {(selectedHousehold.ticketAttachments || []).length > 0 && (
                   <div className="space-y-1.5">
-                    {(selectedHousehold.ticketAttachments || []).map((t: any) => {
-                      const coveredNames = (selectedHousehold.members || [])
-                        .filter((m: any) => (t.appliesToMemberIds || []).map(String).includes(String(m._id)))
-                        .map((m: any) => m.fullName);
+                    {(selectedHousehold.ticketAttachments || []).map((att: any) => {
+                      const mappedNames = (att.appliesToMemberIds || [])
+                        .map((id: any) =>
+                          (selectedHousehold.members || []).find((m: any) => String(m._id) === String(id))?.fullName
+                        )
+                        .filter(Boolean);
                       return (
                         <div
-                          key={String(t._id)}
-                          className="rounded-lg bg-slate-50 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/10 px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px]"
+                          key={String(att._id)}
+                          className="rounded-lg bg-slate-50 dark:bg-white/[0.04] px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px]"
                         >
                           <div className="min-w-0">
                             <p className="font-semibold text-slate-800 dark:text-zinc-100 truncate">
-                              {t.fileName}
+                              {att.fileName}
                             </p>
-                            <p className="text-[10px] text-slate-500 dark:text-zinc-400 capitalize">
-                              {String(t.direction || 'arrival').replace('_', ' ')} ·{' '}
-                              {coveredNames.length === (selectedHousehold.members || []).length
-                                ? 'Whole Family'
-                                : coveredNames.join(', ') || 'Family'}
+                            <p className="text-[10px] text-slate-500 dark:text-zinc-400 capitalize truncate">
+                              {att.direction || 'arrival'} · {mappedNames.join(', ') || 'All family'}
                             </p>
                           </div>
                           <div className="flex items-center gap-1 shrink-0">
                             <button
                               type="button"
-                              onClick={() => void handleOpenTicketFile(String(t._id))}
-                              className="h-6 px-2 rounded bg-white dark:bg-white/10 border border-slate-200/80 dark:border-white/10 text-[10px] font-semibold text-teal-700 dark:text-teal-300 cursor-pointer"
+                              onClick={async () => {
+                                const res = await weddingApiFetch<{ url?: string }>(
+                                  `/planner/weddings/${encodeURIComponent(
+                                    wedding._id
+                                  )}/households/${encodeURIComponent(
+                                    selectedHousehold._id
+                                  )}/tickets/${encodeURIComponent(att._id)}/url`
+                                );
+                                if (res?.url) window.open(res.url, '_blank');
+                              }}
+                              aria-label="View ticket"
+                              className="w-6 h-6 rounded-md hover:bg-slate-200 dark:hover:bg-white/10 inline-flex items-center justify-center text-teal-700 dark:text-teal-300 cursor-pointer"
                             >
-                              View
+                              <Eye className="w-3.5 h-3.5" />
                             </button>
                             {!isReadOnly && (
                               <button
                                 type="button"
-                                disabled={actionBusy}
-                                onClick={() => void handleDeleteTicketFile(String(t._id))}
-                                className="w-6 h-6 rounded hover:bg-rose-100 dark:hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 inline-flex items-center justify-center cursor-pointer"
+                                onClick={async () => {
+                                  await weddingApiFetch(
+                                    `/planner/weddings/${encodeURIComponent(
+                                      wedding._id
+                                    )}/households/${encodeURIComponent(
+                                      selectedHousehold._id
+                                    )}/tickets/${encodeURIComponent(att._id)}`,
+                                    { method: 'DELETE' }
+                                  );
+                                  setStatusMsg('Removed ticket attachment');
+                                  await onRefresh();
+                                }}
+                                aria-label="Delete ticket"
+                                className="w-6 h-6 rounded-md hover:bg-rose-100 dark:hover:bg-rose-500/20 inline-flex items-center justify-center text-rose-600 dark:text-rose-400 cursor-pointer"
                               >
                                 <Trash2 className="w-3 h-3" />
                               </button>
@@ -3026,71 +3209,59 @@ export function PlannerHouseholdsTab({
                     })}
                   </div>
                 )}
-
                 {!isReadOnly && (
                   <div className="space-y-1.5 pt-1 border-t border-slate-200/60 dark:border-white/[0.08]">
-                    <div className="flex flex-wrap items-center gap-1">
-                      {(
-                        [
-                          { value: 'arrival', label: 'Arrival' },
-                          { value: 'departure', label: 'Departure' },
-                          { value: 'round_trip', label: 'Round Trip' },
-                        ] as const
-                      ).map((dir) => (
-                        <button
-                          key={dir.value}
-                          type="button"
-                          onClick={() => setTicketDirection(dir.value)}
-                          className={`h-6 px-2 rounded-md text-[10px] font-semibold cursor-pointer ${
-                            ticketDirection === dir.value
-                              ? 'bg-teal-700 text-white'
-                              : 'bg-slate-100 dark:bg-white/[0.07] text-slate-600 dark:text-zinc-300'
-                          }`}
-                        >
-                          {dir.label}
-                        </button>
-                      ))}
+                    <div className="flex items-center gap-1.5">
+                      <SalonSelect
+                        aria-label="Ticket Direction"
+                        value={ticketDirection}
+                        onChange={(e) => setTicketDirection(e.target.value as any)}
+                        className="h-7 rounded-lg bg-slate-50 dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 px-2 text-[11px]"
+                      >
+                        <option value="arrival">Arrival</option>
+                        <option value="departure">Departure</option>
+                        <option value="roundtrip">Roundtrip</option>
+                      </SalonSelect>
+                      <label className="flex-1 h-7 px-2.5 rounded-lg salon-tahoe-control-pill text-[11px] font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center justify-center gap-1.5 cursor-pointer">
+                        <Upload className="w-3 h-3 text-teal-600" />
+                        <span>{uploadingAsset ? 'Uploading...' : 'Attach Ticket PDF/Image'}</span>
+                        <input
+                          type="file"
+                          accept=".pdf,image/*"
+                          disabled={uploadingAsset}
+                          className="hidden"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) void handleUploadTicketPdf(String(selectedHousehold._id), f);
+                            e.currentTarget.value = '';
+                          }}
+                        />
+                      </label>
                     </div>
                     <div className="flex flex-wrap gap-1">
                       {(selectedHousehold.members || []).map((m: any) => {
                         const mid = String(m._id);
-                        const active = ticketMemberIds.includes(mid);
+                        const checked = ticketMemberIds.includes(mid);
                         return (
                           <button
                             key={mid}
                             type="button"
                             onClick={() =>
                               setTicketMemberIds((prev) =>
-                                prev.includes(mid) ? prev.filter((x) => x !== mid) : [...prev, mid]
+                                checked ? prev.filter((id) => id !== mid) : [...prev, mid]
                               )
                             }
-                            className={`h-6 px-2 rounded-md text-[10px] font-semibold border cursor-pointer ${
-                              active
-                                ? 'bg-teal-500/15 border-teal-500/40 text-teal-800 dark:text-teal-200'
-                                : 'bg-white dark:bg-white/[0.04] border-slate-200/80 dark:border-white/10 text-slate-500 dark:text-zinc-400'
+                            className={`px-2 py-0.5 rounded text-[10px] font-medium cursor-pointer ${
+                              checked
+                                ? 'bg-teal-700 text-white'
+                                : 'bg-slate-100 dark:bg-white/10 text-slate-600 dark:text-zinc-300'
                             }`}
                           >
-                            {active ? '✓ ' : ''}
                             {m.fullName}
                           </button>
                         );
                       })}
                     </div>
-                    <label className="w-full h-8 rounded-lg border border-dashed border-teal-500/45 bg-teal-50/50 dark:bg-teal-950/20 text-teal-800 dark:text-teal-200 text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer">
-                      <FileUp className="w-3.5 h-3.5" />
-                      <span>{ticketUploading ? 'Uploading Ticket...' : 'Upload Ticket PDF / Photo'}</span>
-                      <input
-                        type="file"
-                        accept="application/pdf,image/*"
-                        disabled={ticketUploading}
-                        className="sr-only"
-                        onChange={(e) => {
-                          const f = e.target.files?.[0];
-                          e.target.value = '';
-                          if (f) void handleUploadTicketFile(f);
-                        }}
-                      />
-                    </label>
                   </div>
                 )}
               </div>

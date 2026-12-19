@@ -16,6 +16,7 @@ import getTravelBatchModel from '../models/TravelBatch';
 import getGuestSessionModel from '../models/GuestSession';
 import getWeddingContactModel from '../models/WeddingContact';
 import { normalizeToE164 } from '../utils/phoneUtils';
+import { CountryCode } from 'libphonenumber-js';
 import { generateUrlToken } from '../utils/cryptoUtils';
 import { emitWeddingDomainEvent } from '../adapters/events/WeddingEventBus';
 import { assertWithinGuestQuota } from './entitlementService';
@@ -28,12 +29,311 @@ export interface GuestImportRow {
   memberName: string;
   phone: string;
   email?: string;
+  relationLabel?: string;
+  age?: number;
+  whatsappRecipient?: boolean;
+  isIndividualGuest?: boolean;
+  customTags?: string[];
   side?: 'bride' | 'groom' | 'both' | 'vip';
   vipTier?: 'standard' | 'vip' | 'vvip';
   invitedCeremonies?: string; // comma-separated titles or 'ALL'
   dietary?: string;
   ageGroup?: 'adult' | 'child' | 'elder';
   preferredLocale?: string;
+}
+
+const COUNTRY_TO_ISO2: Record<string, CountryCode> = {
+  india: 'IN',
+  in: 'IN',
+  uae: 'AE',
+  'united arab emirates': 'AE',
+  dubai: 'AE',
+  ae: 'AE',
+  usa: 'US',
+  'united states': 'US',
+  us: 'US',
+  uk: 'GB',
+  'united kingdom': 'GB',
+  gb: 'GB',
+  canada: 'CA',
+  ca: 'CA',
+  singapore: 'SG',
+  sg: 'SG',
+  thailand: 'TH',
+  th: 'TH',
+  indonesia: 'ID',
+  bali: 'ID',
+  id: 'ID',
+  italy: 'IT',
+  it: 'IT',
+  oman: 'OM',
+  om: 'OM',
+  turkey: 'TR',
+  tr: 'TR',
+  mauritius: 'MU',
+  mu: 'MU',
+};
+
+export function resolveCountryIso2(venueCountry?: string | null): CountryCode {
+  const key = String(venueCountry || '').trim().toLowerCase();
+  return COUNTRY_TO_ISO2[key] || 'IN';
+}
+
+/**
+ * Generates an Indian-Excel-safe sample CSV/XLSX template for Household-First guest import.
+ * Demonstrates distinct families sharing a surname, individual solo guests (blank family),
+ * relations, ages, sub-tags, and per-member WhatsApp notifications.
+ */
+export async function generateHouseholdSampleSheet(
+  format: 'csv' | 'xlsx'
+): Promise<{ buffer: Buffer; mimeType: string; fileName: string }> {
+  const columns = [
+    'Family / Head Name',
+    'Member Name',
+    'Relation',
+    'Age',
+    'Phone',
+    'Email',
+    'Side',
+    'Origin',
+    'Invite Scope',
+    'Sub-Tags',
+    'Dietary',
+    'Notify WhatsApp',
+  ];
+  const sampleRows = [
+    [
+      'Vikrant Lalani & Family',
+      'Vikrant Lalani',
+      'Family Head',
+      '52',
+      '+919820112201',
+      'vikrant.lalani@example.com',
+      'bride',
+      'outstation',
+      'sahparivar',
+      'Chacha Side, Mumbai VIP',
+      'Pure Veg',
+      'Yes',
+    ],
+    [
+      'Vikrant Lalani & Family',
+      'Kavita Lalani',
+      'Spouse',
+      '49',
+      '+919820112202',
+      '',
+      'bride',
+      'outstation',
+      'sahparivar',
+      'Chacha Side, Mumbai VIP',
+      'Jain',
+      'Yes',
+    ],
+    [
+      'Vikrant Lalani & Family',
+      'Aryan Lalani',
+      'Son',
+      '19',
+      '',
+      '',
+      'bride',
+      'outstation',
+      'sahparivar',
+      'Chacha Side, Mumbai VIP',
+      'Pure Veg',
+      'No',
+    ],
+    [
+      'Manoj Lalani & Family',
+      'Manoj Lalani',
+      'Family Head',
+      '56',
+      '+919820113301',
+      '',
+      'bride',
+      'nri',
+      'couple',
+      'London NRI, Mama Side',
+      'Pure Veg',
+      'Yes',
+    ],
+    [
+      '',
+      'Rhea Kapoor',
+      'Friend',
+      '27',
+      '+919820114401',
+      'rhea.kapoor@example.com',
+      'groom',
+      'local',
+      'individual',
+      'College Friends',
+      'Vegetarian',
+      'Yes',
+    ],
+  ];
+
+  if (format === 'xlsx') {
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet('Households Sample');
+    ws.addRow(columns);
+    sampleRows.forEach((row) => {
+      const added = ws.addRow(row.map((cell) => sanitizeSpreadsheetCell(cell)));
+      added.eachCell((cell) => {
+        cell.numFmt = '@';
+      });
+    });
+    const arrayBuf = await wb.xlsx.writeBuffer();
+    return {
+      buffer: Buffer.from(arrayBuf),
+      mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      fileName: 'wedding-households-sample.xlsx',
+    };
+  }
+
+  const csvBody = stringifyCsvSync([columns, ...sampleRows.map((r) => r.map((c) => sanitizeSpreadsheetCell(c)))]);
+  const bomBuffer = Buffer.concat([Buffer.from('\uFEFF', 'utf8'), Buffer.from(csvBody, 'utf8')]);
+  return {
+    buffer: bomBuffer,
+    mimeType: 'text/csv; charset=utf-8',
+    fileName: 'wedding-households-sample.csv',
+  };
+}
+
+/**
+ * Safely syncs Household phone-bearing recipients into the Agency `WeddingContact` phonebook.
+ * - Skips blank or invalid `phoneE164`.
+ * - Tags demo households with `isDemo: true` so they never leak into real weddings.
+ * - Never overwrites an existing `WeddingContact.familyTag` belonging to a different wedding.
+ */
+export async function syncHouseholdRecipientsToContacts(
+  wedding: {
+    _id: any;
+    agencyId: any;
+    title?: string;
+    isDemo?: boolean;
+    venueCountry?: string;
+  },
+  household: {
+    _id?: any;
+    householdName: string;
+    salutation?: string;
+    primaryPhoneE164?: string;
+    primaryEmail?: string;
+    side?: 'bride' | 'groom' | 'both' | 'vip';
+    guestOrigin?: 'local' | 'outstation' | 'nri';
+    customTags?: string[];
+    members?: Array<{
+      fullName?: string;
+      salutation?: string;
+      phoneE164?: string;
+      email?: string;
+      isPrimary?: boolean;
+      relationLabel?: string;
+    }>;
+  }
+) {
+  const WeddingContact = getWeddingContactModel();
+  const countryCode = resolveCountryIso2(wedding?.venueCountry);
+  const cleanTags = Array.from(
+    new Set((household.customTags || []).map((t) => String(t || '').trim()).filter(Boolean))
+  ).slice(0, 12);
+
+  const candidates = new Map<
+    string,
+    { fullName: string; salutation: string; phoneE164: string; email?: string }
+  >();
+
+  const members = Array.isArray(household.members) ? household.members : [];
+  const primaryMember = members.find((m) => m.isPrimary) || members[0];
+
+  const primaryPhone = normalizeToE164(household.primaryPhoneE164, countryCode);
+  if (primaryPhone) {
+    const primaryName = String(primaryMember?.fullName || household.householdName || '').trim();
+    if (primaryName) {
+      candidates.set(`${primaryPhone}::${primaryName.toLowerCase()}`, {
+        fullName: primaryName,
+        salutation: String(primaryMember?.salutation || household.salutation || 'Dear').trim() || 'Dear',
+        phoneE164: primaryPhone,
+        email: household.primaryEmail || primaryMember?.email,
+      });
+    }
+  }
+
+  for (const m of members) {
+    const normalized = normalizeToE164(m.phoneE164, countryCode);
+    const fullName = String(m.fullName || '').trim();
+    if (!normalized || !fullName) continue; // Strictly skip blank phones
+    candidates.set(`${normalized}::${fullName.toLowerCase()}`, {
+      fullName,
+      salutation: String(m.salutation || household.salutation || 'Dear').trim() || 'Dear',
+      phoneE164: normalized,
+      email: m.email,
+    });
+  }
+
+  let synced = 0;
+  const weddingIdObj = new Types.ObjectId(String(wedding._id));
+  const agencyIdObj = new Types.ObjectId(String(wedding.agencyId));
+  const sourceFileLabel = wedding.title
+    ? `Wedding: ${String(wedding.title).slice(0, 140)}`
+    : 'Household Sync';
+
+  for (const item of candidates.values()) {
+    const existing = await WeddingContact.findOne({
+      agencyId: agencyIdObj,
+      phoneE164: item.phoneE164,
+      fullName: item.fullName,
+    });
+
+    if (!existing) {
+      await WeddingContact.create({
+        agencyId: agencyIdObj,
+        fullName: item.fullName,
+        salutation: item.salutation,
+        phoneE164: item.phoneE164,
+        ...(item.email ? { email: String(item.email).trim().toLowerCase() } : {}),
+        sourceFile: sourceFileLabel,
+        sourceType: 'household_sync',
+        defaultSide: household.side || 'bride',
+        defaultOrigin: household.guestOrigin || 'outstation',
+        familyTag: String(household.householdName || '').trim().slice(0, 80) || undefined,
+        sourceWeddingId: weddingIdObj,
+        customTags: cleanTags,
+        isDemo: Boolean(wedding.isDemo),
+        linkedWeddingIds: [weddingIdObj],
+      }).catch((err: any) => {
+        if (err?.code !== 11000) throw err;
+      });
+      synced += 1;
+      continue;
+    }
+
+    const canSetFamilyTag =
+      !existing.familyTag ||
+      (existing.sourceWeddingId && String(existing.sourceWeddingId) === String(weddingIdObj));
+
+    const updateDoc: any = {
+      $addToSet: {
+        linkedWeddingIds: weddingIdObj,
+        ...(cleanTags.length > 0 ? { customTags: { $each: cleanTags } } : {}),
+      },
+    };
+    if (canSetFamilyTag && household.householdName) {
+      updateDoc.$set = {
+        familyTag: String(household.householdName).trim().slice(0, 80),
+        sourceWeddingId: weddingIdObj,
+      };
+    }
+    if (!existing.email && item.email) {
+      updateDoc.$set = { ...(updateDoc.$set || {}), email: String(item.email).trim().toLowerCase() };
+    }
+    await WeddingContact.updateOne({ _id: existing._id }, updateDoc);
+    synced += 1;
+  }
+
+  return synced;
 }
 
 /**
@@ -47,248 +347,8 @@ export function sanitizeSpreadsheetCell(value: unknown): string {
   return str;
 }
 
-export const MAX_WHATSAPP_RECIPIENTS_PER_HOUSEHOLD = 8;
-
 /**
- * Generates an Export-First Households & Members spreadsheet template (.xlsx or .csv)
- * with optional Family / Head Name (blank = individual guest), Sub-Tags, and WhatsApp recipient selection.
- */
-export async function generateHouseholdSampleTemplate(format: 'xlsx' | 'csv' = 'xlsx'): Promise<{
-  buffer: Buffer;
-  contentType: string;
-  fileName: string;
-}> {
-  const headers = [
-    'Family / Head Name (Optional)',
-    'Member Name',
-    'Mobile Number',
-    'Send WhatsApp (Yes/No)',
-    'Side',
-    'Sub-Tag',
-    'VIP Tier',
-    'Origin',
-    'Age',
-    'Age Group',
-    'Dietary',
-  ];
-
-  const sampleRows = [
-    [
-      'Vikrant Lalani & Family',
-      'Vikrant Lalani',
-      '+919820111001',
-      'Yes',
-      'groom',
-      'Papa Side',
-      'vvip',
-      'outstation',
-      54,
-      'adult',
-      'Vegetarian',
-    ],
-    [
-      'Vikrant Lalani & Family',
-      'Sunita Lalani',
-      '+919820111002',
-      'Yes',
-      'groom',
-      'Papa Side',
-      'vvip',
-      'outstation',
-      51,
-      'adult',
-      'Jain',
-    ],
-    [
-      'Vikrant Lalani & Family',
-      'Dadi Ji Lalani',
-      '',
-      'No',
-      'groom',
-      'Papa Side',
-      'vvip',
-      'outstation',
-      78,
-      'elder',
-      'Jain',
-    ],
-    [
-      'Manoj Lalani & Family',
-      'Manoj Lalani',
-      '+919820111010',
-      'Yes',
-      'groom',
-      'Mama Side',
-      'vip',
-      'outstation',
-      58,
-      'adult',
-      'Vegetarian',
-    ],
-    [
-      '',
-      'Aarav Mehta',
-      '+919820111020',
-      'Yes',
-      'bride',
-      'College Friends',
-      'standard',
-      'local',
-      27,
-      'adult',
-      'Vegetarian',
-    ],
-  ];
-
-  if (format === 'csv') {
-    const csv = stringifyCsvSync([headers, ...sampleRows]);
-    return {
-      buffer: Buffer.from('\uFEFF' + csv, 'utf8'),
-      contentType: 'text/csv; charset=utf-8',
-      fileName: 'wedding-households-sample-template.csv',
-    };
-  }
-
-  const wb = new ExcelJS.Workbook();
-  const ws = wb.addWorksheet('Households & Guests');
-  ws.addRow(headers);
-  const headerRow = ws.getRow(1);
-  headerRow.font = { bold: true };
-  for (const row of sampleRows) {
-    ws.addRow(row);
-  }
-  ws.columns.forEach((col, i) => {
-    col.width = i === 0 ? 28 : i === 1 ? 22 : i === 2 ? 18 : 16;
-  });
-  const arrayBuf = await wb.xlsx.writeBuffer();
-  return {
-    buffer: Buffer.from(arrayBuf as ArrayBuffer),
-    contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-    fileName: 'wedding-households-sample-template.xlsx',
-  };
-}
-
-/**
- * Syncs WhatsApp-enabled household members (and solo guests) into the agency WeddingContact phonebook.
- * Guards:
- *  - Skips members with blank phoneE164.
- *  - Never overwrites an existing contact's familyTag belonging to a different wedding.
- *  - Respects MAX_WHATSAPP_RECIPIENTS_PER_HOUSEHOLD (8 phones per household).
- */
-export async function syncHouseholdRecipientsToContacts(input: {
-  agencyId: string;
-  weddingId: string;
-  isDemo?: boolean;
-  household: Pick<
-    IHousehold,
-    | 'householdName'
-    | 'salutation'
-    | 'primaryPhoneE164'
-    | 'side'
-    | 'guestOrigin'
-    | 'customTags'
-    | 'isIndividualGuest'
-    | 'notifyAllMemberPhones'
-    | 'members'
-  >;
-}): Promise<{ synced: number }> {
-  const WeddingContact = getWeddingContactModel();
-  const agencyObjId = new Types.ObjectId(input.agencyId);
-  const weddingObjId = new Types.ObjectId(input.weddingId);
-  const hh = input.household;
-
-  const candidates: Array<{ fullName: string; phoneE164: string; email?: string }> = [];
-  const seenPhones = new Set<string>();
-  const members = Array.isArray(hh.members) ? hh.members : [];
-  const notifyAll = Boolean(hh.notifyAllMemberPhones);
-
-  for (let i = 0; i < members.length; i++) {
-    const m = members[i] as any;
-    const rawPhone = String(m.phoneE164 || (m.isPrimary || i === 0 ? hh.primaryPhoneE164 || '' : '')).trim();
-    if (!rawPhone) continue; // Guard: skip blank phoneE164
-    const normalized = normalizeToE164(rawPhone, 'IN');
-    if (!normalized) continue;
-    const isSelected =
-      Boolean(hh.isIndividualGuest) ||
-      notifyAll ||
-      m.whatsappRecipient === true ||
-      (m.whatsappRecipient === undefined && (m.isPrimary || i === 0));
-    if (!isSelected) continue;
-    if (seenPhones.has(normalized)) continue;
-    if (seenPhones.size >= MAX_WHATSAPP_RECIPIENTS_PER_HOUSEHOLD) break;
-    seenPhones.add(normalized);
-    candidates.push({
-      fullName: String(m.fullName || hh.householdName || 'Guest').trim(),
-      phoneE164: normalized,
-      email: m.email ? String(m.email).trim().toLowerCase() : undefined,
-    });
-  }
-
-  if (candidates.length === 0 && hh.primaryPhoneE164) {
-    const normalized = normalizeToE164(hh.primaryPhoneE164, 'IN');
-    if (normalized) {
-      candidates.push({
-        fullName: String(hh.householdName || 'Guest').trim(),
-        phoneE164: normalized,
-      });
-    }
-  }
-
-  const subTagsText = Array.isArray(hh.customTags) && hh.customTags.length > 0 ? hh.customTags.join(', ') : '';
-  const desiredFamilyTag = hh.isIndividualGuest
-    ? subTagsText || undefined
-    : String(hh.householdName || '').trim().slice(0, 80) || undefined;
-
-  let synced = 0;
-  for (const c of candidates) {
-    if (!c.phoneE164) continue;
-    const existing = await WeddingContact.findOne({
-      agencyId: agencyObjId,
-      phoneE164: c.phoneE164,
-      fullName: c.fullName,
-    });
-
-    if (existing) {
-      const existingWeddingIds = (existing.linkedWeddingIds || []).map(String);
-      const belongsToAnotherWedding = existingWeddingIds.some((wid) => wid !== String(weddingObjId));
-      if (!existingWeddingIds.includes(String(weddingObjId))) {
-        existing.linkedWeddingIds.push(weddingObjId);
-      }
-      // Guard: never overwrite an existing contact's familyTag from another wedding
-      if (desiredFamilyTag && (!existing.familyTag || !belongsToAnotherWedding)) {
-        existing.familyTag = desiredFamilyTag;
-      }
-      if (subTagsText && (!existing.notes || !belongsToAnotherWedding)) {
-        existing.notes = `Sub-Tags: ${subTagsText}`.slice(0, 400);
-      }
-      await existing.save();
-      synced += 1;
-    } else {
-      await WeddingContact.create({
-        agencyId: agencyObjId,
-        fullName: c.fullName,
-        salutation: hh.salutation || 'Dear',
-        phoneE164: c.phoneE164,
-        email: c.email,
-        sourceFile: 'Households Sync',
-        sourceType: 'manual',
-        defaultSide: hh.side || 'bride',
-        defaultOrigin: hh.guestOrigin || 'outstation',
-        familyTag: desiredFamilyTag,
-        notes: subTagsText ? `Sub-Tags: ${subTagsText}`.slice(0, 400) : undefined,
-        isDemo: Boolean(input.isDemo),
-        linkedWeddingIds: [weddingObjId],
-      });
-      synced += 1;
-    }
-  }
-
-  return { synced };
-}
-
-/**
- * Parses CSV or XLSX buffer into staging preview rows with strict E.164 cleanup,
- * optional Family / Head Name grouping, Sub-Tags, and WhatsApp recipient selection.
+ * Parses CSV or XLSX buffer into staging preview rows with strict E.164 cleanup & duplicate detection.
  */
 export async function stageHouseholdSpreadsheetImport(input: {
   agencyId: string;
@@ -331,85 +391,75 @@ export async function stageHouseholdSpreadsheetImport(input: {
     });
   }
 
-  const existingHouseholds = await getHouseholdModel()
-    .find({ weddingId: input.weddingId })
-    .select('primaryPhoneE164 householdName')
-    .lean();
+  const [weddingDoc, existingHouseholds] = await Promise.all([
+    getWeddingModelDef()
+      .findOne({ _id: input.weddingId, agencyId: input.agencyId })
+      .select('venueCountry')
+      .lean(),
+    getHouseholdModel()
+      .find({ weddingId: input.weddingId })
+      .select('primaryPhoneE164 householdName')
+      .lean(),
+  ]);
+  const countryCode = resolveCountryIso2(weddingDoc?.venueCountry);
   const existingPhones = new Set(existingHouseholds.map((h) => h.primaryPhoneE164));
   const seenInFile = new Set<string>();
-
-  const parseYesNo = (raw: unknown): boolean | undefined => {
-    const val = String(raw ?? '').trim().toLowerCase();
-    if (!val) return undefined;
-    if (['yes', 'y', 'true', '1', 'send', 'whatsapp'].includes(val)) return true;
-    if (['no', 'n', 'false', '0', 'skip'].includes(val)) return false;
-    return undefined;
-  };
-
-  // Pre-scan named family groups so members without phones inside a named family that has a primary phone remain valid
-  const namedFamiliesWithPhone = new Set<string>();
-  for (const r of rawRows) {
-    const fam = String(
-      r['family / head name (optional)'] ||
-        r['family / head name'] ||
-        r['family name'] ||
-        r.householdname ||
-        r['household name'] ||
-        r.family ||
-        ''
-    ).trim();
-    const rawPh = String(r['mobile number'] || r.phone || r.mobile || r['phone number'] || r.whatsapp || '').trim();
-    if (fam && normalizeToE164(rawPh, 'IN')) {
-      namedFamiliesWithPhone.add(fam.toLowerCase());
-    }
-  }
+  const seenFamilyHeadPhones = new Map<string, string>();
 
   const staged = rawRows.map((r, idx) => {
-    const rawPhone = String(
-      r['mobile number'] || r.phone || r.mobile || r['phone number'] || r.whatsapp || ''
-    ).trim();
-    const phoneE164 = rawPhone ? normalizeToE164(rawPhone, 'IN') : null;
+    const rawPhone = String(r.phone || r.mobile || r['phone number'] || r.whatsapp || '').trim();
+    const phoneE164 = normalizeToE164(rawPhone, countryCode);
     const explicitFamilyName = String(
-      r['family / head name (optional)'] ||
-        r['family / head name'] ||
-        r['family name'] ||
+      r['family / head name'] ||
+        r['family head name'] ||
         r.householdname ||
         r['household name'] ||
         r.family ||
         ''
     ).trim();
     const memberName = String(
-      r['member name'] || r.membername || r['contact name'] || r.name || explicitFamilyName || `Guest ${idx + 1}`
+      r.membername ||
+        r['member name'] ||
+        r['guest name'] ||
+        r.guestname ||
+        r.name ||
+        explicitFamilyName ||
+        `Guest ${idx + 1}`
     ).trim();
     const isIndividualGuest = !explicitFamilyName;
     const householdName = explicitFamilyName || memberName;
+    const relationLabel = String(r.relation || r['relation label'] || r.relationlabel || '').trim() || undefined;
+    const rawAge = r.age !== undefined && String(r.age).trim() !== '' ? Number(r.age) : undefined;
+    const age = rawAge !== undefined && Number.isFinite(rawAge) && rawAge >= 0 && rawAge <= 120 ? Math.round(rawAge) : undefined;
+    const rawAgeGroup = String(r.agegroup || r['age group'] || '').toLowerCase();
+    const ageGroup: 'adult' | 'child' | 'elder' = (
+      ['adult', 'child', 'elder'].includes(rawAgeGroup)
+        ? rawAgeGroup
+        : age !== undefined && age <= 12
+        ? 'child'
+        : age !== undefined && age >= 60
+        ? 'elder'
+        : 'adult'
+    ) as 'adult' | 'child' | 'elder';
+    const customTags = String(r['sub-tags'] || r.subtags || r['sub tags'] || r.customtags || r.tags || '')
+      .split(/[,;|]/)
+      .map((t) => t.trim())
+      .filter(Boolean)
+      .slice(0, 10);
+    const rawNotifyWa = String(r['notify whatsapp'] || r.whatsapprecipient || r['whatsapp recipient'] || '').trim().toLowerCase();
+    const whatsappRecipient = ['yes', 'true', '1', 'y'].includes(rawNotifyWa);
 
-    const errors: string[] = [];
-    if (rawPhone && !phoneE164) {
-      errors.push('Invalid phone number');
-    } else if (!rawPhone) {
-      if (isIndividualGuest || !namedFamiliesWithPhone.has(explicitFamilyName.toLowerCase())) {
-        errors.push('Mobile number required (at least one per family)');
-      }
+    const familyKey = explicitFamilyName ? explicitFamilyName.toLowerCase() : null;
+    if (familyKey && phoneE164 && !seenFamilyHeadPhones.has(familyKey)) {
+      seenFamilyHeadPhones.set(familyKey, phoneE164);
     }
 
-    const sendWaParsed = parseYesNo(
-      r['send whatsapp (yes/no)'] ?? r['send whatsapp'] ?? r.whatsapprecipient ?? r['add to contacts']
-    );
-    const whatsappRecipient = phoneE164 ? (sendWaParsed !== undefined ? sendWaParsed : true) : false;
-
-    const rawSubTags = String(r['sub-tag'] || r.subtag || r['sub tags'] || r.tags || r['family tag'] || '').trim();
-    const customTags = rawSubTags
-      ? rawSubTags
-          .split(/[,;|]/)
-          .map((t) => t.trim())
-          .filter(Boolean)
-          .slice(0, 8)
-      : [];
-
-    const rawAge = Number(r.age);
-    const age = Number.isFinite(rawAge) && rawAge >= 0 && rawAge <= 120 ? Math.round(rawAge) : undefined;
-
+    const errors: string[] = [];
+    // Allow non-primary family members without a phone if the family head already has a valid phone in this file
+    const hasFamilyHeadPhone = Boolean(familyKey && seenFamilyHeadPhones.get(familyKey));
+    if (!phoneE164 && !hasFamilyHeadPhone) {
+      errors.push('Invalid phone number');
+    }
     const duplicateInDb = Boolean(phoneE164 && existingPhones.has(phoneE164));
     const duplicateInFile = Boolean(phoneE164 && seenInFile.has(phoneE164));
     if (phoneE164) seenInFile.add(phoneE164);
@@ -418,28 +468,27 @@ export async function stageHouseholdSpreadsheetImport(input: {
       rowIndex: idx + 1,
       householdName,
       isIndividualGuest,
-      salutation: String(r.salutation || (isIndividualGuest ? 'Dear' : 'Shri & Smt.')).trim(),
+      salutation: String(r.salutation || 'Dear').trim(),
       memberName,
+      relationLabel,
+      age,
+      whatsappRecipient: whatsappRecipient || Boolean(phoneE164 && !hasFamilyHeadPhone),
       phoneRaw: rawPhone,
       phoneE164,
-      whatsappRecipient,
-      customTags,
-      age,
-      relationLabel: r.relation ? String(r.relation).trim().slice(0, 48) : undefined,
       email: r.email ? String(r.email).trim().toLowerCase() : undefined,
       side: (['bride', 'groom', 'both', 'vip'].includes(String(r.side || '').toLowerCase())
         ? String(r.side).toLowerCase()
         : 'bride') as 'bride' | 'groom' | 'both' | 'vip',
-      guestOrigin: (['local', 'outstation', 'nri'].includes(String(r.guestorigin || r.origin || '').toLowerCase())
-        ? String(r.guestorigin || r.origin).toLowerCase()
-        : 'outstation') as 'local' | 'outstation' | 'nri',
-      vipTier: (['standard', 'vip', 'vvip'].includes(
-        String(r.viptier || r['vip tier'] || r.tier || r.vip || '').toLowerCase()
+      guestOrigin: (['local', 'outstation', 'nri'].includes(
+        String(r.guestorigin || r['guest origin'] || r.origin || '').toLowerCase()
       )
-        ? String(r.viptier || r['vip tier'] || r.tier || r.vip).toLowerCase()
+        ? String(r.guestorigin || r['guest origin'] || r.origin).toLowerCase()
+        : 'outstation') as 'local' | 'outstation' | 'nri',
+      vipTier: (['standard', 'vip', 'vvip'].includes(String(r.viptier || r.vip || '').toLowerCase())
+        ? String(r.viptier || r.vip).toLowerCase()
         : 'standard') as 'standard' | 'vip' | 'vvip',
       invitedCeremonies: String(r.invitedceremonies || r.ceremonies || 'ALL'),
-      inviteTier: String(r.invitetier || r['invite tier'] || '').trim() || undefined,
+      inviteTier: String(r.invitetier || r['invite tier'] || r.tier || '').trim() || undefined,
       inviteScope: (['individual', 'couple', 'sahparivar', 'named_only'].includes(
         String(r.invitescope || r['invite scope'] || r.scope || '').toLowerCase()
       )
@@ -450,22 +499,13 @@ export async function stageHouseholdSpreadsheetImport(input: {
       seatCap:
         r.seatcap !== undefined || r['seat cap'] !== undefined || r.seats !== undefined
           ? Number(r.seatcap ?? r['seat cap'] ?? r.seats) || undefined
-          : isIndividualGuest
-          ? 1
           : undefined,
+      customTags,
       dietaryTags: String(r.dietary || r['dietary tags'] || 'Vegetarian')
         .split(/[,;|]/)
         .map((t) => t.trim())
         .filter(Boolean),
-      ageGroup: (['adult', 'child', 'elder'].includes(
-        String(r.agegroup || r['age group'] || '').toLowerCase()
-      )
-        ? String(r.agegroup || r['age group']).toLowerCase()
-        : age !== undefined && age < 13
-        ? 'child'
-        : age !== undefined && age >= 60
-        ? 'elder'
-        : 'adult') as 'adult' | 'child' | 'elder',
+      ageGroup,
       preferredLocale: r.preferredlocale ? String(r.preferredlocale).trim() : undefined,
       valid: errors.length === 0,
       errors,
@@ -494,11 +534,10 @@ export async function commitStagedHouseholds(input: {
     isIndividualGuest?: boolean;
     salutation?: string;
     memberName: string;
-    phoneE164?: string | null;
-    whatsappRecipient?: boolean;
-    customTags?: string[];
-    age?: number;
     relationLabel?: string;
+    age?: number;
+    whatsappRecipient?: boolean;
+    phoneE164?: string | null;
     email?: string;
     side?: 'bride' | 'groom' | 'both' | 'vip';
     guestOrigin?: 'local' | 'outstation' | 'nri';
@@ -508,6 +547,7 @@ export async function commitStagedHouseholds(input: {
     inviteTierId?: string;
     inviteScope?: HouseholdInviteScope;
     seatCap?: number;
+    customTags?: string[];
     dietaryTags?: string[];
     ageGroup?: 'adult' | 'child' | 'elder';
     preferredLocale?: string;
@@ -519,7 +559,7 @@ export async function commitStagedHouseholds(input: {
     Ceremony.find({ agencyId: input.agencyId, weddingId: input.weddingId }).lean(),
     getWeddingModelDef()
       .findOne({ _id: input.weddingId, agencyId: input.agencyId })
-      .select('inviteTiers rsvpConfig tonePackKey isDemo')
+      .select('title isDemo venueCountry inviteTiers rsvpConfig tonePackKey')
       .lean(),
   ]);
   const tiers = wedding?.inviteTiers || [];
@@ -532,29 +572,26 @@ export async function commitStagedHouseholds(input: {
   const existingGuests = currentMemberAgg[0]?.total || 0;
   await assertWithinGuestQuota(input.agencyId, input.weddingId, existingGuests + input.rows.length);
 
-  // Group named families strictly by Family / Head Name (so "Vikrant Lalani & Family" vs "Manoj Lalani & Family"
-  // stay distinct even with different member phones); individual guests (blank family name) group by phone/index.
   const grouped = new Map<string, typeof input.rows>();
-  input.rows.forEach((r, idx) => {
-    const cleanFamily = String(r.householdName || '').trim();
+  for (let i = 0; i < input.rows.length; i++) {
+    const r = input.rows[i];
+    const cleanName = String(r.householdName || '').trim();
     const key = r.isIndividualGuest
-      ? `solo::${r.phoneE164 || idx}::${r.memberName.toLowerCase()}`
-      : `family::${cleanFamily.toLowerCase()}`;
+      ? `solo::${r.phoneE164 || i}::${i}`
+      : `family::${cleanName.toLowerCase()}::${r.isIndividualGuest ? '1' : '0'}`;
     const list = grouped.get(key) || [];
     list.push(r);
     grouped.set(key, list);
-  });
+  }
 
   let createdHouseholds = 0;
   let createdMembers = 0;
-  let syncedContacts = 0;
 
   for (const [, membersRows] of grouped.entries()) {
     const firstWithPhone = membersRows.find((r) => Boolean(r.phoneE164)) || membersRows[0];
+    const first = membersRows[0];
     const primaryPhoneE164 = String(firstWithPhone.phoneE164 || '').trim();
     if (!primaryPhoneE164) continue;
-    const first = membersRows[0];
-    const isIndividual = Boolean(first.isIndividualGuest) && membersRows.length === 1;
     const tokenBase = first.householdName
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '')
@@ -588,7 +625,10 @@ export async function commitStagedHouseholds(input: {
     };
 
     const effectiveScope: HouseholdInviteScope =
-      first.inviteScope || (isIndividual ? 'individual' : matchedTier?.defaultInviteScope || 'sahparivar');
+      first.inviteScope ||
+      (first.isIndividualGuest ? 'individual' : undefined) ||
+      matchedTier?.defaultInviteScope ||
+      'sahparivar';
     const rawCap =
       first.seatCap ??
       matchedTier?.defaultSeatCap ??
@@ -604,39 +644,25 @@ export async function commitStagedHouseholds(input: {
       Math.min(30, effectiveScope === 'individual' ? 1 : effectiveScope === 'couple' ? 2 : Number(rawCap) || 6)
     );
 
-    const mergedTags = Array.from(
-      new Set(
-        membersRows
-          .flatMap((m) => (Array.isArray(m.customTags) ? m.customTags : []))
-          .map((t) => String(t).trim())
-          .filter(Boolean)
-      )
-    ).slice(0, 12);
-
-    let waRecipientCount = 0;
-    const primaryIdx = Math.max(
-      0,
-      membersRows.findIndex((m) => m.phoneE164 === primaryPhoneE164)
-    );
     const members = membersRows.map((m, idx) => {
       const invitedCeremonyIds = resolveCeremonyIds(m.invitedCeremonies);
-      const isPrimary = idx === primaryIdx;
-      const memberPhone = m.phoneE164 ? String(m.phoneE164).trim() : undefined;
+      const isPrimary = idx === 0;
+      const memberPhone = m.phoneE164 ? String(m.phoneE164).trim() : '';
       const distinctPhone =
-        isPrimary || (memberPhone && memberPhone !== primaryPhoneE164) ? memberPhone : undefined;
-      const wantsWa = Boolean(distinctPhone) && (m.whatsappRecipient ?? isPrimary);
-      const whatsappRecipient =
-        wantsWa && waRecipientCount < MAX_WHATSAPP_RECIPIENTS_PER_HOUSEHOLD;
-      if (whatsappRecipient) waRecipientCount += 1;
+        isPrimary
+          ? memberPhone || primaryPhoneE164
+          : memberPhone && memberPhone !== primaryPhoneE164
+          ? memberPhone
+          : undefined;
       return {
         fullName: m.memberName,
         salutation: m.salutation || 'Ji',
         isPrimary,
         ...(distinctPhone ? { phoneE164: distinctPhone } : {}),
-        whatsappRecipient,
+        email: isPrimary || m.email !== first.email ? m.email : undefined,
         ...(m.age !== undefined ? { age: m.age } : {}),
         ...(m.relationLabel ? { relationLabel: m.relationLabel } : {}),
-        email: isPrimary || m.email !== first.email ? m.email : undefined,
+        whatsappRecipient: m.whatsappRecipient !== undefined ? Boolean(m.whatsappRecipient) : isPrimary,
         ageGroup: m.ageGroup || 'adult',
         invitedCeremonyIds,
         ceremonyRsvps: invitedCeremonyIds.map((cid) => ({ ceremonyId: cid, status: 'pending' as const })),
@@ -645,6 +671,15 @@ export async function commitStagedHouseholds(input: {
         travelLegs: [],
       };
     });
+
+    const combinedCustomTags = Array.from(
+      new Set(
+        membersRows.flatMap((m) => (Array.isArray(m.customTags) ? m.customTags : [])).map((t) => t.trim()).filter(Boolean)
+      )
+    ).slice(0, 12);
+
+    const notifyAllMemberPhones = members.filter((m) => Boolean(m.phoneE164)).length > 1 &&
+      members.every((m) => !m.phoneE164 || m.whatsappRecipient);
 
     let familyInviteCode = generateFamilyInviteCode(first.householdName);
     for (let attempt = 0; attempt < 10; attempt++) {
@@ -665,15 +700,15 @@ export async function commitStagedHouseholds(input: {
     }
 
     // Atomic create with collision retry on familyInviteCode / momentsViewerCode (11000)
-    let createdDoc: any = null;
-    for (let attempt = 0; attempt < 6 && !createdDoc; attempt++) {
+    let created = false;
+    for (let attempt = 0; attempt < 6 && !created; attempt++) {
       try {
-        createdDoc = await Household.create({
+        const createdHh = await Household.create({
           agencyId: input.agencyId,
           weddingId: input.weddingId,
           householdName: first.householdName,
-          isIndividualGuest: isIndividual,
-          salutation: first.salutation || (isIndividual ? 'Dear' : 'Shri & Smt.'),
+          isIndividualGuest: Boolean(first.isIndividualGuest || effectiveScope === 'individual'),
+          salutation: first.salutation || 'Dear',
           accessToken,
           familyInviteCode: attempt === 0 ? familyInviteCode : generateFamilyInviteCode(first.householdName),
           momentsViewerCode: attempt === 0 ? momentsViewerCode : generateMomentsViewerCode(first.householdName),
@@ -689,19 +724,26 @@ export async function commitStagedHouseholds(input: {
           primaryPhoneE164,
           primaryEmail: first.email,
           preferredLocale: first.preferredLocale,
+          customTags: combinedCustomTags,
+          notifyAllMemberPhones,
           elderlyFlag: membersRows.some((m) => m.ageGroup === 'elder'),
-          customTags: mergedTags,
           members,
         });
+        created = true;
         createdHouseholds += 1;
         createdMembers += members.length;
-        const syncRes = await syncHouseholdRecipientsToContacts({
-          agencyId: input.agencyId,
-          weddingId: input.weddingId,
-          isDemo: Boolean((wedding as any)?.isDemo),
-          household: createdDoc,
-        });
-        syncedContacts += syncRes.synced;
+        if (wedding) {
+          await syncHouseholdRecipientsToContacts(
+            {
+              _id: input.weddingId,
+              agencyId: input.agencyId,
+              title: wedding.title,
+              isDemo: wedding.isDemo,
+              venueCountry: wedding.venueCountry,
+            },
+            createdHh.toObject()
+          ).catch(() => null);
+        }
       } catch (err: any) {
         if (err?.code === 11000 && !String(err?.message || '').includes('primaryPhoneE164')) {
           continue;
@@ -711,7 +753,7 @@ export async function commitStagedHouseholds(input: {
     }
   }
 
-  return { createdHouseholds, createdMembers, syncedContacts };
+  return { createdHouseholds, createdMembers };
 }
 
 /**
@@ -739,6 +781,7 @@ export async function submitGuestRsvp(input: {
     allInvitedAttending?: boolean;
     ceremonyRsvps?: Array<{ ceremonyId: string; status: 'attending' | 'maybe' | 'declined' }>;
     attendingCeremonyIds?: string[];
+    maybeCeremonyIds?: string[];
     dietaryTags?: string[];
     accessibilityTags?: string[];
     beverageChoice?: string;
@@ -840,12 +883,20 @@ export async function submitGuestRsvp(input: {
             });
           }
         }
-      } else if (Array.isArray(upd?.attendingCeremonyIds)) {
-        const chosen = new Set(upd.attendingCeremonyIds.map(String));
-        member.ceremonyRsvps = member.invitedCeremonyIds.map((cid) => ({
-          ceremonyId: cid,
-          status: chosen.has(String(cid)) ? 'attending' : 'declined',
-        }));
+      } else if (Array.isArray(upd?.attendingCeremonyIds) || Array.isArray(upd?.maybeCeremonyIds)) {
+        const chosenAttending = new Set((upd?.attendingCeremonyIds || []).map(String));
+        const chosenMaybe = new Set((upd?.maybeCeremonyIds || []).map(String));
+        member.ceremonyRsvps = member.invitedCeremonyIds.map((cid) => {
+          const cidStr = String(cid);
+          return {
+            ceremonyId: cid,
+            status: chosenAttending.has(cidStr)
+              ? 'attending'
+              : chosenMaybe.has(cidStr)
+              ? 'maybe'
+              : 'declined',
+          };
+        });
       } else if (!input.memberUpdates || input.memberUpdates.length === 0) {
         member.ceremonyRsvps = member.invitedCeremonyIds.map((cid) => ({
           ceremonyId: cid,
@@ -869,18 +920,16 @@ export async function submitGuestRsvp(input: {
         if (!leg) continue;
         const direction = leg.direction === 'departure' ? 'departure' : 'arrival';
         const existingLeg = member.travelLegs.find((l) => l.direction === direction);
-        const parsedArrival =
-          direction === 'arrival' && leg.arrivalTime ? new Date(leg.arrivalTime) : undefined;
+        const toValidDate = (v?: string | Date): Date | undefined => {
+          if (!v) return undefined;
+          const d = new Date(v);
+          return Number.isNaN(d.getTime()) ? undefined : d;
+        };
+        const parsedArrival = direction === 'arrival' ? toValidDate(leg.arrivalTime) : undefined;
         const parsedDeparture =
           direction === 'departure'
-            ? leg.departureTime
-              ? new Date(leg.departureTime)
-              : leg.arrivalTime
-              ? new Date(leg.arrivalTime)
-              : undefined
-            : leg.departureTime
-            ? new Date(leg.departureTime)
-            : undefined;
+            ? toValidDate(leg.departureTime) || toValidDate(leg.arrivalTime)
+            : toValidDate(leg.departureTime);
         if (existingLeg) {
           existingLeg.mode = leg.mode || existingLeg.mode || 'flight';
           existingLeg.carrierCode = leg.carrierCode;

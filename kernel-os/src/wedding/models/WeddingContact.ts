@@ -1,7 +1,7 @@
 import { Schema, Document, Types } from 'mongoose';
 import { getWeddingModel } from '../db/weddingConnection';
 
-export type WeddingContactSourceType = 'vcf' | 'google_csv' | 'csv' | 'xlsx' | 'manual';
+export type WeddingContactSourceType = 'vcf' | 'google_csv' | 'csv' | 'xlsx' | 'manual' | 'household_sync';
 export type WeddingContactSide = 'bride' | 'groom' | 'both' | 'vip';
 export type WeddingContactOrigin = 'local' | 'outstation' | 'nri';
 
@@ -16,6 +16,8 @@ export interface IWeddingContact extends Document {
   defaultSide: WeddingContactSide;
   defaultOrigin: WeddingContactOrigin;
   familyTag?: string;
+  sourceWeddingId?: Types.ObjectId;
+  customTags: string[];
   notes?: string;
   isDemo?: boolean;
   linkedWeddingIds: Types.ObjectId[];
@@ -33,7 +35,7 @@ const WeddingContactSchema = new Schema<IWeddingContact>(
     sourceFile: { type: String, trim: true, maxlength: 180 },
     sourceType: {
       type: String,
-      enum: ['vcf', 'google_csv', 'csv', 'xlsx', 'manual'],
+      enum: ['vcf', 'google_csv', 'csv', 'xlsx', 'manual', 'household_sync'],
       default: 'manual',
     },
     defaultSide: {
@@ -47,6 +49,8 @@ const WeddingContactSchema = new Schema<IWeddingContact>(
       default: 'outstation',
     },
     familyTag: { type: String, trim: true, maxlength: 80 },
+    sourceWeddingId: { type: Schema.Types.ObjectId },
+    customTags: { type: [String], default: [] },
     notes: { type: String, trim: true, maxlength: 400 },
     isDemo: { type: Boolean, default: false, index: true },
     linkedWeddingIds: { type: [Schema.Types.ObjectId], default: [] },
@@ -59,6 +63,7 @@ const WeddingContactSchema = new Schema<IWeddingContact>(
 WeddingContactSchema.index({ agencyId: 1, phoneE164: 1, fullName: 1 }, { unique: true });
 WeddingContactSchema.index({ agencyId: 1, sourceFile: 1 });
 WeddingContactSchema.index({ agencyId: 1, linkedWeddingIds: 1 });
+WeddingContactSchema.index({ agencyId: 1, customTags: 1 });
 WeddingContactSchema.index({ agencyId: 1, fullName: 1 });
 
 export default function getWeddingContactModel() {

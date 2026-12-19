@@ -129,9 +129,9 @@ export interface IWeddingRsvpConfig {
   giftPolicy?: 'none' | 'blessings_only' | 'no_boxed_gifts' | 'custom';
   giftPolicyNote?: string;
   requireIdProofForOutstation?: boolean;
+  allowPlusOneRequests?: boolean;
   allowMaybeRsvp?: boolean;
   allowDanceOptIn?: boolean;
-  allowPlusOneRequests?: boolean;
   mealTags?: string[];
   hotelCheckInHour?: number; // Default: 14 (2:00 PM venue local time)
   hotelCheckInMinute?: number; // Default: 0 (0 or 30)

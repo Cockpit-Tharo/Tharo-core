@@ -15,6 +15,7 @@ import { renderTonePhrase, resolveWeddingToneCopy } from './toneResolverService'
 import { resolveEffectiveRsvpConfigForWedding } from '../data/rsvpSuggestionRegistry';
 import { CeremonyGateMode, evaluateCeremonyGates } from '../utils/ceremonyGates';
 import { generateUrlToken } from '../utils/cryptoUtils';
+import { normalizeToE164 } from '../utils/phoneUtils';
 import { redisLeakyBucketAcquire } from '../../core/resilience/redisClient';
 import { decryptSecret } from '../../core/security/secretCrypto';
 
@@ -98,6 +99,58 @@ export function resolveEffectiveWabaForWedding(agency: any, wedding?: any): {
       '',
     coExEnabled: true,
   };
+}
+
+export interface ResolvedHouseholdWhatsAppRecipient {
+  phoneE164: string;
+  memberId?: string;
+  recipientName: string;
+  salutation: string;
+  isPrimary: boolean;
+}
+
+/**
+ * Resolves deduplicated billable WhatsApp recipient phones for a Household (max 8 per family).
+ * Always uses individual 1:1 Cloud API messages (never Meta WhatsApp Groups).
+ */
+export function resolveHouseholdWhatsAppRecipients(
+  hh: Pick<IHousehold, 'householdName' | 'salutation' | 'primaryPhoneE164' | 'notifyAllMemberPhones' | 'members'>,
+  opts?: { maxRecipients?: number }
+): ResolvedHouseholdWhatsAppRecipient[] {
+  const maxRecipients = Math.max(1, Math.min(8, Number(opts?.maxRecipients) || 8));
+  const byPhone = new Map<string, ResolvedHouseholdWhatsAppRecipient>();
+  const members = Array.isArray(hh.members) ? hh.members : [];
+  const primaryMember = members.find((m) => m.isPrimary) || members[0];
+
+  const primaryPhone = normalizeToE164(hh.primaryPhoneE164, 'IN') || String(hh.primaryPhoneE164 || '').trim();
+  if (primaryPhone) {
+    byPhone.set(primaryPhone, {
+      phoneE164: primaryPhone,
+      memberId: primaryMember?._id ? String(primaryMember._id) : undefined,
+      recipientName: hh.householdName || primaryMember?.fullName || primaryPhone,
+      salutation: hh.salutation || primaryMember?.salutation || 'Dear',
+      isPrimary: true,
+    });
+  }
+
+  const notifyAll = Boolean(hh.notifyAllMemberPhones);
+  for (const m of members) {
+    if (byPhone.size >= maxRecipients) break;
+    if (!notifyAll && !m.whatsappRecipient) continue;
+    const rawPhone = String(m.phoneE164 || '').trim();
+    if (!rawPhone) continue;
+    const normalized = normalizeToE164(rawPhone, 'IN') || rawPhone;
+    if (!normalized || byPhone.has(normalized)) continue;
+    byPhone.set(normalized, {
+      phoneE164: normalized,
+      memberId: m._id ? String(m._id) : undefined,
+      recipientName: m.fullName || hh.householdName || normalized,
+      salutation: m.salutation || hh.salutation || 'Dear',
+      isPrimary: false,
+    });
+  }
+
+  return Array.from(byPhone.values()).slice(0, maxRecipients);
 }
 
 /**
@@ -187,7 +240,11 @@ export async function resolveGroupHouseholds(params: {
     if (filter.ceremonyId) query['members.invitedCeremonyIds'] = new Types.ObjectId(filter.ceremonyId);
     if (filter.replyChannel) query.replyChannels = filter.replyChannel;
     if (typeof filter.hasUnreviewedReply === 'boolean') query.hasUnreviewedReply = filter.hasUnreviewedReply;
-    if (filter.customTag) query.customTags = filter.customTag;
+    if (Array.isArray(filter.customTags) && filter.customTags.length > 0) {
+      query.customTags = { $in: filter.customTags.map((t) => String(t).trim()).filter(Boolean) };
+    } else if (filter.customTag) {
+      query.customTags = filter.customTag;
+    }
     if (filter.within24hWindow) {
       query.lastInboundAt = { $gte: new Date(Date.now() - 24 * 60 * 60 * 1000) };
     }
@@ -263,6 +320,7 @@ export async function previewCustomGroupDispatch(input: {
   }
 
   const targets: CustomComposeTarget[] = [];
+  const matchedHouseholdIds = new Set<string>();
   const cutoff24h = Date.now() - 24 * 60 * 60 * 1000;
   const skippedCounts = { gate1: 0, gate2: 0, gate3: 0, total: 0 };
   const skippedSamples: Array<{ name: string; reason: string; gateStage: string }> = [];
@@ -374,31 +432,32 @@ export async function previewCustomGroupDispatch(input: {
           continue;
         }
       }
-      const vars = {
-        salutation: hh.salutation,
-        member_name: hh.members[0]?.fullName || hh.householdName,
-        household_name: hh.householdName,
-        room_number: roomNumber,
-        pickup_time: pickupTime,
-        invited_ceremonies: invitedNames,
-        portal_link: portalLink,
-        greeting: toneBlock.greeting,
-      };
-      const rendered = renderTonePhrase(
-        input.messageTemplate.replace(/\{\{(\w+)\}\}/g, '{$1}'),
-        vars
-      );
-      const warnings: string[] = [];
-      if (input.messageTemplate.includes('{{room_number}}') && !roomNumber) {
-        warnings.push('room_number not yet published');
-      }
-      const recipients = resolveHouseholdWhatsAppRecipients(hh as any);
+      const recipients = resolveHouseholdWhatsAppRecipients(hh);
       for (const rec of recipients) {
+        const vars = {
+          salutation: rec.salutation || hh.salutation,
+          member_name: rec.isPrimary ? (hh.members[0]?.fullName || hh.householdName) : rec.recipientName,
+          household_name: hh.householdName,
+          room_number: roomNumber,
+          pickup_time: pickupTime,
+          invited_ceremonies: invitedNames,
+          portal_link: portalLink,
+          greeting: toneBlock.greeting,
+        };
+        const rendered = renderTonePhrase(
+          input.messageTemplate.replace(/\{\{(\w+)\}\}/g, '{$1}'),
+          vars
+        );
+        const warnings: string[] = [];
+        if (input.messageTemplate.includes('{{room_number}}') && !roomNumber) {
+          warnings.push('room_number not yet published');
+        }
+        matchedHouseholdIds.add(String(hh._id));
         targets.push({
           householdId: String(hh._id),
-          memberId: recipients.length > 1 ? rec.memberId : undefined,
-          recipientName: recipients.length > 1 ? rec.recipientName : hh.householdName,
-          salutation: hh.salutation,
+          ...(rec.memberId && !rec.isPrimary ? { memberId: rec.memberId } : {}),
+          recipientName: rec.isPrimary ? hh.householdName : `${rec.recipientName} (${hh.householdName})`,
+          salutation: vars.salutation,
           phoneE164: rec.phoneE164,
           isWithin24hWindow: is24h,
           renderedMessage: rendered,
@@ -410,11 +469,17 @@ export async function previewCustomGroupDispatch(input: {
     }
   }
 
+  for (const t of targets) {
+    matchedHouseholdIds.add(String(t.householdId));
+  }
+
   const free24hCount = targets.filter((t) => t.isWithin24hWindow).length;
   const utilityTemplateCount = targets.length - free24hCount;
 
   return {
     totalRecipients: targets.length,
+    billablePhoneCount: targets.length,
+    householdCount: matchedHouseholdIds.size,
     free24hCount,
     utilityTemplateCount,
     warningCount: targets.filter((t) => t.warnings.length > 0).length,
@@ -423,48 +488,6 @@ export async function previewCustomGroupDispatch(input: {
     samplePreviews: targets.slice(0, 3),
     targets,
   };
-}
-
-export const MAX_WHATSAPP_RECIPIENTS_PER_FAMILY = 8;
-
-/**
- * Resolves the billable individual WhatsApp recipients for a household (NO Meta Groups API).
- * - If household.notifyAllMemberPhones is true: includes all unique member phones (capped at 8).
- * - Otherwise: includes members with whatsappRecipient === true (defaulting to primary member), capped at 8.
- * - Falls back to household.primaryPhoneE164 if no member has an explicit phone.
- */
-export function resolveHouseholdWhatsAppRecipients(
-  hh: Pick<IHousehold, 'householdName' | 'primaryPhoneE164' | 'members' | 'notifyAllMemberPhones'>
-): Array<{ phoneE164: string; recipientName: string; memberId?: string }> {
-  const out: Array<{ phoneE164: string; recipientName: string; memberId?: string }> = [];
-  const seen = new Set<string>();
-  const members = Array.isArray(hh.members) ? hh.members : [];
-  const notifyAll = Boolean(hh.notifyAllMemberPhones);
-
-  for (let i = 0; i < members.length; i++) {
-    const m = members[i] as any;
-    const isPrimary = m.isPrimary === true || i === 0;
-    const phone = String(m.phoneE164 || (isPrimary ? hh.primaryPhoneE164 || '' : '')).trim();
-    if (!phone) continue;
-    const selected = notifyAll || m.whatsappRecipient === true || (m.whatsappRecipient === undefined && isPrimary);
-    if (!selected) continue;
-    if (seen.has(phone)) continue;
-    if (seen.size >= MAX_WHATSAPP_RECIPIENTS_PER_FAMILY) break;
-    seen.add(phone);
-    out.push({
-      phoneE164: phone,
-      recipientName: String(m.fullName || hh.householdName || 'Guest').trim(),
-      memberId: m._id ? String(m._id) : undefined,
-    });
-  }
-
-  if (out.length === 0 && hh.primaryPhoneE164) {
-    out.push({
-      phoneE164: String(hh.primaryPhoneE164).trim(),
-      recipientName: String(hh.householdName || 'Guest').trim(),
-    });
-  }
-  return out;
 }
 
 /**
@@ -497,7 +520,7 @@ export async function queueCustomGroupDispatch(input: {
   const scheduledFor = input.scheduledFor || new Date();
 
   for (const t of preview.targets) {
-    const idempotencyKey = `${input.weddingId}:${t.householdId}:${t.memberId || 'hh'}:${input.campaignId}`;
+    const idempotencyKey = `${input.weddingId}:${t.householdId}:${t.memberId || t.phoneE164}:${input.campaignId}`;
     try {
       await MessageJob.create({
         agencyId: input.agencyId,
@@ -574,21 +597,22 @@ export async function queueWeddingInviteCampaign(input: {
       salutation: hh.salutation,
       householdName: hh.householdName,
     });
+    const recipients = resolveHouseholdWhatsAppRecipients(hh);
+    let sentInviteForHh = false;
 
-    const recipients = resolveHouseholdWhatsAppRecipients(hh as any);
-    let anyInviteCreated = false;
-    for (let rIdx = 0; rIdx < recipients.length; rIdx++) {
-      const rec = recipients[rIdx];
-      const suffix = rIdx === 0 ? 'invite_v1' : `invite_v1:${rec.phoneE164}`;
+    for (const rec of recipients) {
+      const idempKey = rec.isPrimary
+        ? `${input.weddingId}:${String(hh._id)}:invite_v1`
+        : `${input.weddingId}:${String(hh._id)}:invite_v1:${rec.phoneE164}`;
       try {
         await MessageJob.create({
           agencyId: input.agencyId,
           weddingId: input.weddingId,
           householdId: hh._id,
-          memberId: rec.memberId ? new Types.ObjectId(rec.memberId) : undefined,
+          ...(rec.memberId && !rec.isPrimary ? { memberId: rec.memberId } : {}),
           recipientPhoneE164: rec.phoneE164,
-          recipientName: rec.recipientName || hh.householdName,
-          idempotencyKey: `${input.weddingId}:${String(hh._id)}:${suffix}`,
+          recipientName: rec.isPrimary ? hh.householdName : `${rec.recipientName} (${hh.householdName})`,
+          idempotencyKey: idempKey,
           triggerType: 'auto',
           autoStage: 'invite',
           templateCategory: 'utility_template',
@@ -602,41 +626,48 @@ export async function queueWeddingInviteCampaign(input: {
           isDemoSimulated: wedding.isDemo,
         });
         invitesQueued += 1;
-        anyInviteCreated = true;
+        sentInviteForHh = true;
       } catch (err: any) {
         if (err?.code !== 11000) throw err;
       }
     }
-    if (anyInviteCreated) {
+
+    if (sentInviteForHh) {
       hh.inviteStatus = 'sent';
       hh.inviteSentAt = now;
       await hh.save();
     }
 
     if (hh.rsvpStatus === 'pending') {
-      try {
-        await MessageJob.create({
-          agencyId: input.agencyId,
-          weddingId: input.weddingId,
-          householdId: hh._id,
-          recipientPhoneE164: hh.primaryPhoneE164,
-          recipientName: hh.householdName,
-          idempotencyKey: `${input.weddingId}:${String(hh._id)}:rsvp_nudge_d5`,
-          triggerType: 'auto',
-          autoStage: 'rsvp_nudge',
-          templateCategory: 'utility_template',
-          templateName: 'tharo_wedding_rsvp_nudge_v1',
-          resolvedBody: `${tone.greeting} Reminder: ${tone.rsvpPrompt} ${portalLink}`,
-          templateVariables: [tone.greeting, tone.rsvpPrompt, portalLink],
-          portalLink,
-          scheduledFor: fiveDaysLater,
-          priority: 4,
-          status: 'queued',
-          isDemoSimulated: wedding.isDemo,
-        });
-        nudgesQueued += 1;
-      } catch (err: any) {
-        if (err?.code !== 11000) throw err;
+      for (const rec of recipients) {
+        const nudgeKey = rec.isPrimary
+          ? `${input.weddingId}:${String(hh._id)}:rsvp_nudge_d5`
+          : `${input.weddingId}:${String(hh._id)}:rsvp_nudge_d5:${rec.phoneE164}`;
+        try {
+          await MessageJob.create({
+            agencyId: input.agencyId,
+            weddingId: input.weddingId,
+            householdId: hh._id,
+            ...(rec.memberId && !rec.isPrimary ? { memberId: rec.memberId } : {}),
+            recipientPhoneE164: rec.phoneE164,
+            recipientName: rec.isPrimary ? hh.householdName : `${rec.recipientName} (${hh.householdName})`,
+            idempotencyKey: nudgeKey,
+            triggerType: 'auto',
+            autoStage: 'rsvp_nudge',
+            templateCategory: 'utility_template',
+            templateName: 'tharo_wedding_rsvp_nudge_v1',
+            resolvedBody: `${tone.greeting} Reminder: ${tone.rsvpPrompt} ${portalLink}`,
+            templateVariables: [tone.greeting, tone.rsvpPrompt, portalLink],
+            portalLink,
+            scheduledFor: fiveDaysLater,
+            priority: 4,
+            status: 'queued',
+            isDemoSimulated: wedding.isDemo,
+          });
+          nudgesQueued += 1;
+        } catch (err: any) {
+          if (err?.code !== 11000) throw err;
+        }
       }
     }
   }
@@ -968,59 +999,65 @@ export async function syncHouseholdPrepReminders(input: {
       ceremony.dressCode || 'Festive Traditional'
     }. View map & schedule: ${portalLink}`;
 
-    const idempotencyKey = `${String(input.wedding._id)}:${String(input.household._id)}:prep:${ceremonyId}`;
-    try {
-      await MessageJob.create({
-        agencyId: input.wedding.agencyId,
-        weddingId: input.wedding._id,
-        householdId: input.household._id,
-        recipientPhoneE164: input.household.primaryPhoneE164,
-        recipientName: input.household.householdName,
-        idempotencyKey,
-        triggerType: 'auto',
-        autoStage: 'prep_t2h',
-        ceremonyId: ceremony._id,
-        templateCategory: 'utility_template',
-        templateName: 'tharo_wedding_prep_t2h_v1',
-        resolvedBody: body,
-        templateVariables: [ceremony.title, startLabel, effectiveVenue, portalLink],
-        portalLink,
-        scheduledFor: scheduledFor.getTime() < now.getTime() ? now : scheduledFor,
-        priority: 2,
-        status: 'queued',
-        isDemoSimulated: Boolean(input.wedding.isDemo),
-      });
-      scheduled += 1;
-    } catch (err: any) {
-      if (err?.code === 11000) {
-        const reactivateRes = await MessageJob.updateOne(
-          { idempotencyKey, status: 'cancelled' },
-          {
-            $set: {
-              status: 'queued',
-              resolvedBody: body,
-              templateVariables: [ceremony.title, startLabel, effectiveVenue, portalLink],
-              scheduledFor: scheduledFor.getTime() < now.getTime() ? now : scheduledFor,
-            },
-            $unset: { lastError: 1 },
-          }
-        );
-        if (reactivateRes.modifiedCount > 0) {
-          reactivated += 1;
-        } else {
-          await MessageJob.updateOne(
-            { idempotencyKey, status: 'queued' },
+    const recipients = resolveHouseholdWhatsAppRecipients(input.household);
+    for (const rec of recipients) {
+      const idempotencyKey = rec.isPrimary
+        ? `${String(input.wedding._id)}:${String(input.household._id)}:prep:${ceremonyId}`
+        : `${String(input.wedding._id)}:${String(input.household._id)}:prep:${ceremonyId}:${rec.phoneE164}`;
+      try {
+        await MessageJob.create({
+          agencyId: input.wedding.agencyId,
+          weddingId: input.wedding._id,
+          householdId: input.household._id,
+          ...(rec.memberId && !rec.isPrimary ? { memberId: rec.memberId } : {}),
+          recipientPhoneE164: rec.phoneE164,
+          recipientName: rec.isPrimary ? input.household.householdName : `${rec.recipientName} (${input.household.householdName})`,
+          idempotencyKey,
+          triggerType: 'auto',
+          autoStage: 'prep_t2h',
+          ceremonyId: ceremony._id,
+          templateCategory: 'utility_template',
+          templateName: 'tharo_wedding_prep_t2h_v1',
+          resolvedBody: body,
+          templateVariables: [ceremony.title, startLabel, effectiveVenue, portalLink],
+          portalLink,
+          scheduledFor: scheduledFor.getTime() < now.getTime() ? now : scheduledFor,
+          priority: 2,
+          status: 'queued',
+          isDemoSimulated: Boolean(input.wedding.isDemo),
+        });
+        scheduled += 1;
+      } catch (err: any) {
+        if (err?.code === 11000) {
+          const reactivateRes = await MessageJob.updateOne(
+            { idempotencyKey, status: 'cancelled' },
             {
               $set: {
+                status: 'queued',
                 resolvedBody: body,
                 templateVariables: [ceremony.title, startLabel, effectiveVenue, portalLink],
                 scheduledFor: scheduledFor.getTime() < now.getTime() ? now : scheduledFor,
               },
+              $unset: { lastError: 1 },
             }
           );
+          if (reactivateRes.modifiedCount > 0) {
+            reactivated += 1;
+          } else {
+            await MessageJob.updateOne(
+              { idempotencyKey, status: 'queued' },
+              {
+                $set: {
+                  resolvedBody: body,
+                  templateVariables: [ceremony.title, startLabel, effectiveVenue, portalLink],
+                  scheduledFor: scheduledFor.getTime() < now.getTime() ? now : scheduledFor,
+                },
+              }
+            );
+          }
+        } else {
+          throw err;
         }
-      } else {
-        throw err;
       }
     }
   }
@@ -1091,31 +1128,38 @@ export async function syncWeddingAutomatedReminders(input: {
         },
       ];
 
+      const recipients = resolveHouseholdWhatsAppRecipients(hh);
       for (const n of nudgeCandidates) {
         if (startMs > now.getTime() && n.at.getTime() > startMs) continue;
-        try {
-          await MessageJob.create({
-            agencyId: wedding.agencyId,
-            weddingId: wedding._id,
-            householdId: hh._id,
-            recipientPhoneE164: hh.primaryPhoneE164,
-            recipientName: hh.householdName,
-            idempotencyKey: `${String(wedding._id)}:${String(hh._id)}:${n.suffix}`,
-            triggerType: 'auto',
-            autoStage: 'rsvp_nudge',
-            templateCategory: 'utility_template',
-            templateName: 'tharo_wedding_rsvp_nudge_v1',
-            resolvedBody: `${tone.greeting} (${n.label} reminder) ${tone.rsvpPrompt} ${portalLink}`,
-            templateVariables: [tone.greeting, tone.rsvpPrompt, portalLink],
-            portalLink,
-            scheduledFor: n.at,
-            priority: 4,
-            status: 'queued',
-            isDemoSimulated: Boolean(wedding.isDemo),
-          });
-          nudgesScheduled += 1;
-        } catch (err: any) {
-          if (err?.code !== 11000) throw err;
+        for (const rec of recipients) {
+          const key = rec.isPrimary
+            ? `${String(wedding._id)}:${String(hh._id)}:${n.suffix}`
+            : `${String(wedding._id)}:${String(hh._id)}:${n.suffix}:${rec.phoneE164}`;
+          try {
+            await MessageJob.create({
+              agencyId: wedding.agencyId,
+              weddingId: wedding._id,
+              householdId: hh._id,
+              ...(rec.memberId && !rec.isPrimary ? { memberId: rec.memberId } : {}),
+              recipientPhoneE164: rec.phoneE164,
+              recipientName: rec.isPrimary ? hh.householdName : `${rec.recipientName} (${hh.householdName})`,
+              idempotencyKey: key,
+              triggerType: 'auto',
+              autoStage: 'rsvp_nudge',
+              templateCategory: 'utility_template',
+              templateName: 'tharo_wedding_rsvp_nudge_v1',
+              resolvedBody: `${tone.greeting} (${n.label} reminder) ${tone.rsvpPrompt} ${portalLink}`,
+              templateVariables: [tone.greeting, tone.rsvpPrompt, portalLink],
+              portalLink,
+              scheduledFor: n.at,
+              priority: 4,
+              status: 'queued',
+              isDemoSimulated: Boolean(wedding.isDemo),
+            });
+            nudgesScheduled += 1;
+          } catch (err: any) {
+            if (err?.code !== 11000) throw err;
+          }
         }
       }
     }
@@ -1194,30 +1238,37 @@ export async function queueCeremonyLiveAlert(input: {
       .replaceAll('{{start_time}}', startLabel)
       .replaceAll('{{portal_link}}', portalLink);
 
-    try {
-      await MessageJob.create({
-        agencyId: input.agencyId,
-        weddingId: input.wedding._id,
-        householdId: hh._id,
-        recipientPhoneE164: hh.primaryPhoneE164,
-        recipientName: hh.householdName,
-        idempotencyKey: `${String(input.wedding._id)}:live:${String(input.ceremony._id)}:seq${seq}:${String(hh._id)}`,
-        triggerType: 'auto',
-        autoStage: input.autoStage,
-        ceremonyId: input.ceremony._id,
-        templateCategory: 'utility_template',
-        templateName: 'tharo_wedding_live_update_v1',
-        resolvedBody,
-        templateVariables: [input.ceremony.title, startLabel, effectiveVenue, portalLink],
-        portalLink,
-        scheduledFor: now,
-        priority: 1,
-        status: 'queued',
-        isDemoSimulated: Boolean(input.wedding.isDemo),
-      });
-      queuedAlerts += 1;
-    } catch (err: any) {
-      if (err?.code !== 11000) throw err;
+    const recipients = resolveHouseholdWhatsAppRecipients(hh);
+    for (const rec of recipients) {
+      const alertKey = rec.isPrimary
+        ? `${String(input.wedding._id)}:live:${String(input.ceremony._id)}:seq${seq}:${String(hh._id)}`
+        : `${String(input.wedding._id)}:live:${String(input.ceremony._id)}:seq${seq}:${String(hh._id)}:${rec.phoneE164}`;
+      try {
+        await MessageJob.create({
+          agencyId: input.agencyId,
+          weddingId: input.wedding._id,
+          householdId: hh._id,
+          ...(rec.memberId && !rec.isPrimary ? { memberId: rec.memberId } : {}),
+          recipientPhoneE164: rec.phoneE164,
+          recipientName: rec.isPrimary ? hh.householdName : `${rec.recipientName} (${hh.householdName})`,
+          idempotencyKey: alertKey,
+          triggerType: 'auto',
+          autoStage: input.autoStage,
+          ceremonyId: input.ceremony._id,
+          templateCategory: 'utility_template',
+          templateName: 'tharo_wedding_live_update_v1',
+          resolvedBody,
+          templateVariables: [input.ceremony.title, startLabel, effectiveVenue, portalLink],
+          portalLink,
+          scheduledFor: now,
+          priority: 1,
+          status: 'queued',
+          isDemoSimulated: Boolean(input.wedding.isDemo),
+        });
+        queuedAlerts += 1;
+      } catch (err: any) {
+        if (err?.code !== 11000) throw err;
+      }
     }
   }
 

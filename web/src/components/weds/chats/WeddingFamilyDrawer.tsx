@@ -381,96 +381,93 @@ export function WeddingFamilyDrawer({
               </div>
             </div>
 
-            {/* 3. Full Family Members & Dietary Breakdown */}
-            <div className="rounded-xl bg-white/85 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10 p-3 space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5">
-                  <Users className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-                  Family Members ({members.length})
-                </span>
-                <button
-                  type="button"
-                  onClick={() => onNavigateWeddingSubTab('households')}
-                  className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 hover:underline cursor-pointer"
-                >
-                  Open Households
-                </button>
-              </div>
-              {Array.isArray(thread.household?.customTags) && thread.household.customTags.length > 0 && (
-                <div className="flex flex-wrap gap-1">
-                  {thread.household.customTags.map((tag: string) => (
-                    <span
-                      key={tag}
-                      className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-white/[0.08] text-[10px] font-semibold text-slate-700 dark:text-zinc-200"
-                    >
-                      {tag}
+            {/* 3. Members & Dietary */}
+            {(() => {
+              const notifyAll = Boolean(thread.household?.notifyAllMemberPhones);
+              const billablePhones = new Set<string>();
+              if (thread.household?.primaryPhoneE164) billablePhones.add(String(thread.household.primaryPhoneE164));
+              for (const m of members) {
+                if ((notifyAll || m.whatsappRecipient) && m.phoneE164) {
+                  billablePhones.add(String(m.phoneE164));
+                }
+              }
+              const billableCount = Math.min(8, billablePhones.size);
+              return (
+                <div className="rounded-xl bg-white/85 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10 p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5">
+                      <Users className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                      Members ({members.length}) · {billableCount} {billableCount === 1 ? 'phone' : 'phones'}
                     </span>
-                  ))}
-                </div>
-              )}
-              <div className="space-y-1.5">
-                {members.map((m: any, idx: number) => {
-                  const rsvpList = Array.isArray(m.ceremonyRsvps) ? m.ceremonyRsvps : [];
-                  const memberState = rsvpList.some((r: any) => r.status === 'attending')
-                    ? 'Going'
-                    : rsvpList.some((r: any) => r.status === 'maybe')
-                    ? 'Maybe'
-                    : rsvpList.length > 0 && rsvpList.every((r: any) => r.status === 'declined')
-                    ? 'Declined'
-                    : 'Pending';
-                  const isHead = m.isPrimary === true || idx === 0;
-                  const getsWa = Boolean(
-                    thread.household?.notifyAllMemberPhones
-                      ? m.phoneE164 || isHead
-                      : m.whatsappRecipient ?? isHead
-                  );
-                  return (
-                    <div
-                      key={String(m._id || idx)}
-                      className="rounded-lg bg-slate-50/80 dark:bg-white/[0.03] border border-slate-200/60 dark:border-white/[0.06] px-2.5 py-1.5 space-y-0.5"
+                    <button
+                      type="button"
+                      onClick={() => onNavigateWeddingSubTab('households')}
+                      className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 hover:underline cursor-pointer"
                     >
-                      <div className="flex items-center justify-between gap-2 text-xs">
-                        <span className="font-semibold text-slate-800 dark:text-zinc-100 whitespace-normal break-words">
-                          {m.fullName}
-                          {isHead ? ' · Head' : ''}
-                        </span>
-                        <span
-                          className={`text-[10px] font-semibold shrink-0 ${
-                            memberState === 'Going'
-                              ? 'text-teal-700 dark:text-teal-300'
-                              : memberState === 'Maybe'
-                              ? 'text-amber-700 dark:text-amber-300'
-                              : memberState === 'Declined'
-                              ? 'text-rose-700 dark:text-rose-300'
-                              : 'text-slate-500 dark:text-zinc-400'
-                          }`}
+                      Open Households
+                    </button>
+                  </div>
+                  <div className="space-y-1.5">
+                    {members.map((m: any, idx: number) => {
+                      const rsvps: any[] = Array.isArray(m.ceremonyRsvps) ? m.ceremonyRsvps : [];
+                      const hasGoing = rsvps.some((r) => r.status === 'attending');
+                      const hasMaybe = rsvps.some((r) => r.status === 'maybe');
+                      const allDeclined = rsvps.length > 0 && rsvps.every((r) => r.status === 'declined');
+                      const memberRsvp = hasGoing
+                        ? 'Going'
+                        : hasMaybe
+                        ? 'Maybe'
+                        : allDeclined
+                        ? 'Declined'
+                        : 'Pending';
+                      const waActive =
+                        m.isPrimary || Boolean(m.phoneE164 && (notifyAll || m.whatsappRecipient));
+                      return (
+                        <div
+                          key={String(m._id || idx)}
+                          className="rounded-lg bg-slate-50/80 dark:bg-white/[0.03] px-2.5 py-1.5 space-y-0.5 text-xs"
                         >
-                          {memberState}
-                        </span>
-                      </div>
-                      <div className="flex flex-wrap items-center justify-between gap-1 text-[10.5px] text-slate-500 dark:text-zinc-400">
-                        <span>
-                          {m.age !== undefined ? `Age ${m.age}` : m.ageGroup || 'adult'}
-                          {' · '}
-                          {(m.dietaryTags || []).join(', ') || 'Standard'}
-                        </span>
-                        <span>
-                          {getsWa ? 'WhatsApp ✓' : ''}
-                          {m.idDocKey || m.hasIdDoc ? `${getsWa ? ' · ' : ''}ID Saved` : ''}
-                        </span>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-              {Array.isArray(thread.household?.ticketAttachments) &&
-                thread.household.ticketAttachments.length > 0 && (
-                  <p className="text-[10.5px] font-medium text-teal-700 dark:text-teal-300 pt-1 border-t border-slate-200/60 dark:border-white/[0.06] tabular-nums">
-                    {thread.household.ticketAttachments.length} travel ticket file
-                    {thread.household.ticketAttachments.length === 1 ? '' : 's'} attached
-                  </p>
-                )}
-            </div>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-medium text-slate-900 dark:text-zinc-100 whitespace-normal break-words">
+                              {m.fullName}
+                              {m.relationLabel ? (
+                                <span className="text-[10.5px] font-normal text-slate-500 dark:text-zinc-400">
+                                  {' '}
+                                  ({m.relationLabel})
+                                </span>
+                              ) : null}
+                            </span>
+                            <span
+                              className={`text-[10.5px] font-semibold shrink-0 ${
+                                memberRsvp === 'Going'
+                                  ? 'text-teal-700 dark:text-teal-300'
+                                  : memberRsvp === 'Declined'
+                                  ? 'text-rose-600 dark:text-rose-400'
+                                  : 'text-amber-700 dark:text-amber-300'
+                              }`}
+                            >
+                              {memberRsvp}
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap items-center justify-between gap-1 text-[10.5px] text-slate-500 dark:text-zinc-400 tabular-nums">
+                            <span>
+                              {m.age !== undefined ? `${m.age} yrs · ` : `${m.ageGroup || 'adult'} · `}
+                              {(m.dietaryTags || []).join(', ') || 'Standard'}
+                            </span>
+                            {m.phoneE164 && (
+                              <span className={waActive ? 'text-teal-700 dark:text-teal-300 font-medium' : ''}>
+                                {m.phoneE164}
+                                {waActive ? ' (WA)' : ''}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })()}
 
             {/* 4. Room & Pickup Glance */}
             <div className="rounded-xl bg-white/85 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10 p-3 space-y-2">
