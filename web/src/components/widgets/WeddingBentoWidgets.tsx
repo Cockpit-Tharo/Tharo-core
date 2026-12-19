@@ -421,7 +421,7 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
               tag: 'Hospitality Split',
               heroValue: `${Number(d.confirmedPax ?? 0)} Guests`,
               headline: 'Confirmed guest headcount, room allotment progress & crew shuttle dispatches.',
-              detail: 'Rooms remain hidden from guests until you release the Reveal Lock.',
+              detail: 'Rooms remain Hidden from Guests until you make them Visible to Guests.',
               chartTitle: 'Guest & Room Progress',
               chartSeries: [
                 {
@@ -712,7 +712,7 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
 
     const rings = [
       { label: 'Revealed', count: published, pct: Math.round((published / totalRooms) * 100), tone: 'teal' as SalonChartTone },
-      { label: 'Reveal Lock', count: draftLocked, pct: Math.round((draftLocked / totalRooms) * 100), tone: 'blue' as SalonChartTone },
+      { label: 'Hidden from Guests', count: draftLocked, pct: Math.round((draftLocked / totalRooms) * 100), tone: 'blue' as SalonChartTone },
       { label: 'Free Rooms', count: available, pct: Math.round((available / totalRooms) * 100), tone: 'amber' as SalonChartTone }
     ];
 

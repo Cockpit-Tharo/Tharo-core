@@ -882,7 +882,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
         items: [
           {
             name: 'Confirmed Families Needing Rooms',
-            category: 'Hospitality & Reveal Lock',
+            category: 'Hospitality & Room Visibility',
             status: unassignedConfirmed > 0 ? `${unassignedConfirmed} families` : 'Clear',
           },
           {
@@ -1549,17 +1549,29 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                         <p className="text-xs sm:text-[13px] text-slate-500 dark:text-zinc-400 leading-relaxed">
                           {weddings.length > 0
                             ? 'Choose one of your assigned weddings above to inspect live KPIs, setup portals, and ground logistics.'
-                            : 'Create your first client wedding to configure ceremonies, stationery, rooms, and guest invites—or explore the pre-sale Udaipur demo sandbox.'}
+                            : isAgencySuperAdmin
+                            ? 'Create your first client wedding to configure ceremonies, stationery, rooms, and guest invites—or explore the pre-sale Udaipur demo sandbox.'
+                            : 'No weddings are assigned to your account yet. Ask your Super Admin to assign a wedding, or manage your agency phonebook in Contacts.'}
                         </p>
                       </div>
                       <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
-                        <button
-                          type="button"
-                          onClick={() => navigateSubTab('weddings')}
-                          className="h-9 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold cursor-pointer"
-                        >
-                          {weddings.length > 0 ? 'Browse All Weddings' : '+ Create First Wedding'}
-                        </button>
+                        {weddings.length > 0 || isAgencySuperAdmin ? (
+                          <button
+                            type="button"
+                            onClick={() => navigateSubTab('weddings')}
+                            className="h-9 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold cursor-pointer"
+                          >
+                            {weddings.length > 0 ? 'Browse All Weddings' : '+ Create First Wedding'}
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => navigateSubTab('contacts')}
+                            className="h-9 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold cursor-pointer"
+                          >
+                            Open Agency Contacts
+                          </button>
+                        )}
                         {isAgencySuperAdmin && demoWedding && (
                           <button
                             type="button"
@@ -1849,6 +1861,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
             {currentSubTab !== 'dashboard' &&
               currentSubTab !== 'weddings' &&
               currentSubTab !== 'setup_templates' &&
+              currentSubTab !== 'contacts' &&
               !activeWedding && (
               <div className="flex-1 flex items-center justify-center">
                 <div className="rounded-2xl border border-slate-200/80 dark:border-white/[0.08] bg-white/90 dark:bg-[#14151a] p-6 text-center space-y-3 max-w-sm shadow-2xs">

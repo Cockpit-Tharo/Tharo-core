@@ -4166,7 +4166,7 @@ async function bootstrap() {
       weddingDispatchInterval = setInterval(async () => {
         if (weddingDispatchInFlight) return;
         weddingDispatchInFlight = true;
-        const lockToken = await acquireLock('cron:wedding-dispatch', 55_000);
+        const lockToken = await acquireLock('cron:wedding-dispatch', 55);
         try {
           if (!lockToken) return;
           const { dispatchDueWeddingMessageJobs } = await import('./wedding/services/messagingOrchestrator');

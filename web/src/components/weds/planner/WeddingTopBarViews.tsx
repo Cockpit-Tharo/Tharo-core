@@ -1666,7 +1666,7 @@ export function WeddingConnectorsView({
         isActiveSender: true,
         tagline: 'Signed S3/R2 document lane enforcing 10-day automatic Aadhaar/ticket purge post-wedding',
         detail: `${wedding?.idRetentionDays || 10}d ID Purge · ${wedding?.galleryRetentionDays || 45}d Gallery`,
-        specs: ['DPDP Retention', 'Zero Admin Exports'],
+        specs: ['Guest ID Proof Retention', 'Zero Admin Exports'],
         icon: <Lock className="w-5 h-5 text-amber-700 dark:text-amber-300" />,
         iconBg: 'bg-amber-500/12',
       },
@@ -2680,7 +2680,7 @@ export function WeddingAutomationsView({
       },
       {
         id: 'auto_reveal',
-        title: 'Room Reveal Lock Guard',
+        title: 'Hidden from Guests Room Guard',
         category: 'logistics',
         triggerLabel: 'Auto-Suggest Suites',
         gateLabel: 'Hold Draft Privacy Lock',
@@ -3034,7 +3034,7 @@ export function WeddingAutomationsView({
                 { value: 'all', label: 'All Workflows', count: rules.length },
                 { value: 'rsvp', label: 'Guest RSVP Nudge', count: rules.filter((r) => r.category === 'rsvp').length },
                 { value: 'logistics', label: 'Hospitality & Rooms', count: rules.filter((r) => r.category === 'logistics').length },
-                { value: 'privacy', label: 'DPDP & Vault', count: rules.filter((r) => r.category === 'privacy').length },
+                { value: 'privacy', label: 'Guest ID Proof & Vault', count: rules.filter((r) => r.category === 'privacy').length },
               ].map((opt) => (
                 <button
                   key={opt.value}

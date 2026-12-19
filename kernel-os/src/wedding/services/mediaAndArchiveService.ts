@@ -1253,7 +1253,7 @@ export async function runWeddingRetentionSweep(
   opts: { force?: boolean } = {}
 ) {
   if (!opts.force) {
-    const sweepLock = await acquireLock('wed:retention:sweep:lock', 900);
+    const sweepLock = await acquireLock('wed:retention:sweep:lock', 21600);
     if (!sweepLock) {
       return {
         idRemindersSent: 0,

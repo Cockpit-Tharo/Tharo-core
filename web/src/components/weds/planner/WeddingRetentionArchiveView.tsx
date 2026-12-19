@@ -485,7 +485,7 @@ export function WeddingRetentionArchiveView({
         <SalonKpiCard
           label="ID & Ticket Purge"
           value={`${wedding.idRetentionDays || 10} Days`}
-          subtext="Post-wedding DPDP auto-purge"
+          subtext="Post-wedding Guest ID Proof auto-purge"
           tone="coral"
         />
         <SalonKpiCard

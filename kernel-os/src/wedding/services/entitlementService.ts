@@ -114,7 +114,7 @@ export async function consumeCreditForWeddingCreation(agencyId: string, isDemo =
       status: { $in: ['draft', 'active', 'live'] },
     });
     const maxActive = Number(agency.entitlements.maxActiveWeddings || 0);
-    if (maxActive === 0 || activeNonDemoCount <= maxActive) {
+    if (maxActive === 0 || activeNonDemoCount < maxActive) {
       return;
     }
   }

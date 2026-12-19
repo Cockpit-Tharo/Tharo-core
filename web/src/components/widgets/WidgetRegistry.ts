@@ -1524,7 +1524,7 @@ export const WIDGET_REGISTRY: Record<string, WidgetDefinition> = {
   },
   wedding_room_readiness: {
     id: 'wedding_room_readiness',
-    title: 'Rooms & Reveal Lock',
+    title: 'Rooms & Visibility',
     sublabel: 'Allotted, hidden draft & published suites',
     category: 'operations',
     vertical: 'wedding_os',
@@ -1534,11 +1534,11 @@ export const WIDGET_REGISTRY: Record<string, WidgetDefinition> = {
     isStaffDefault: true,
     isSuperAdminOnly: false,
     targetSubTab: 'rooms',
-    description: 'Monitor room assignment progress, hidden draft Reveal Lock counts, and confirmed families awaiting rooms.',
+    description: 'Monitor room assignment progress, Hidden from Guests draft counts, and confirmed families awaiting rooms.',
     sizeSummaries: {
       sm: 'Published vs. total rooms and hidden draft count',
-      md: 'Room reveal lock ratio with unassigned family alert',
-      lg: 'Floor & wing allocation overview with Reveal Lock shortcut'
+      md: 'Visible to Guests ratio with unassigned family alert',
+      lg: 'Floor & wing allocation overview with room visibility shortcut'
     }
   },
   wedding_reply_triage: {
