@@ -1,5 +1,7 @@
-# MASTER SYSTEM SPECIFICATION: THARO OS (v3.0)
-## Multi-Tenant Vertical Cloud, Pipo AI Silent Copilot, Universal WhatsApp Kernel & Subdomain Architecture
+# MASTER SYSTEM SPECIFICATION: THARO OS
+## Multi-Tenant Vertical Cloud, Pipo AI v2 Silent Copilot, Universal WhatsApp Kernel & Subdomain Architecture
+
+> **Full Modular Single Source of Truth:** See [`../.agents/rules/rules-index.md`](../.agents/rules/rules-index.md) (39 specialized `.md` rules) for exact UI geometry, drawers, governance policy, financial/GST math, and end-to-end security controls.
 
 ---
 
@@ -142,7 +144,7 @@ tharo-core/
     │   │   ├── chats/             # ChatsView, CustomerDrawer, SnippetsModal
     │   │   ├── calendar/          # CalendarView (Slot Engine, prefill shortcut)
     │   │   ├── broadcast/         # BroadcastView (Immediate vs Scheduled)
-    │   │   ├── segments/          # SegmentsView (Dynamic filters, CSV export)
+    │   │   ├── segments/          # Legacy alias; replaced by ContactsView (Dynamic filters, CSV export)
     │   │   ├── templates/         # TemplatesView (Meta Template manager)
     │   │   ├── layout/            # Header (Workspace Hub, Adapters Drawer)
     │   │   └── simulator/         # WhatsApp Device Simulator

@@ -1,85 +1,60 @@
 ---
 trigger: model_decision
-description: Responsive @container card grids across Salon OS views (Clients, Services, Staff, Invoices, Inventory, Expenses, Waitlist, Loyalty, Forms, POS), exact container breakpoints, multi-line wrapped headers, max-h-14 scrollable notes, bottom-pinned card footers (mt-auto pt-2.5 border-t), and <ListChecks /> card action triggers.
+description: Standardized @container card grids (1/2/3/4 cols at 460/700/1060px), <lg mobile card grid (1/2 cols at 500px), .salon-tahoe-grid-card hover lift & .salon-card-selected perimeter, max-h-14 notes, bottom-pinned footers, <ListChecks /> actions, and SemanticAtlas zoom canvas (pinch/Alt+-/=/double-click Grid, CLUSTER_RENDER_CAP=120).
 ---
 
 # Cards and Grids
 
-> **Section:** Content Views, Forms & Domain Modules
-> **Platforms / Scope:** All Tharo OS Verticals (Canonical Reference: Salon OS — macOS 26 Tahoe & Apple HIG Standard)
-> **Canonical Source Files:** `web/src/components/salon/shared/SalonToolbarPrimitives.tsx` (`useSalonDynamicPageSize`), `web/src/components/salon/clients/SalonClientsView.tsx`, `SalonServicesView.tsx`, `SalonStaffView.tsx`, `SalonInvoicesView.tsx`, `SalonInventoryView.tsx`, `SalonExpensesView.tsx`, `SalonWaitlistView.tsx`, `SalonLoyaltyView.tsx`, `SalonFormsView.tsx`, `SalonPOSView.tsx`
+> **Section:** Content Views & Data Grids
+> **Platforms / Scope:** Universal Tharo OS Core (`SalonToolbarPrimitives.tsx`, `SalonSemanticAtlas.tsx`, `globals.css`)
 
-Container-query responsive card grid densities across Salon OS, equal-height card anatomy, bounded scrollable descriptions, and bottom-pinned metadata/action footers.
-
----
-
-## Best practices
-
-- **`@container` Breakpoint-Driven Grid Columns (Never Viewport-Only):**
-  - Always size card grids relative to the center pane's `@container` width so opening the Left Filter Drawer (`252px`) and Right Split Inspector (`312–372px`) automatically reduces column count smoothly without crushing cards:
-    - **3-Column Operational Grids (`Waitlist`, `Invoices`, `Expenses`, `Loyalty`):** `grid-cols-1 @[520px]:grid-cols-2 @[860px]:grid-cols-3 gap-3.5 p-3.5 sm:p-4`
-    - **4-Column Dense Catalog Grids (`Services`, `Staff`, `Inventory`, `Loyalty Passes`):**
-      - Services: `grid-cols-1 @[580px]:grid-cols-2 @[880px]:grid-cols-3 @[1180px]:grid-cols-4 gap-4`
-      - Staff: `grid-cols-1 @[540px]:grid-cols-2 @[860px]:grid-cols-3 @[1180px]:grid-cols-4 gap-3.5`
-      - Inventory: `grid-cols-1 @[540px]:grid-cols-2 @[840px]:grid-cols-3 @[1140px]:grid-cols-4 gap-3.5`
-    - **CRM / Form / POS Grids:** Clients `grid-cols-1 @[560px]:grid-cols-2 @[900px]:grid-cols-3 gap-3`; Forms `grid-cols-1 @[680px]:grid-cols-2 gap-3`; POS Catalog `grid-cols-1 @[480px]:grid-cols-2 @[780px]:grid-cols-3 gap-3`.
-- **Dynamic Grid Page Size (`useSalonDynamicPageSize`):** Computes `cols` (`1–4` matching `maxGridCols`) x `rows` (`Math.max(2, Math.min(6, Math.floor(availableHeight / gridCardHeight)))`, default `gridCardHeight = 190`).
-- **Equal Card Height & Bottom-Pinned Footers (`mt-auto pt-2.5 border-t`):**
-  - Cards use `flex flex-col justify-between h-full rounded-2xl p-4 bg-white dark:bg-[#14151a] border border-slate-200/80 dark:border-white/[0.08] shadow-2xs` with bottom-pinned price/telemetry and `<ListChecks className="w-3.5 h-3.5" />` Action button aligned horizontally across every card in a row.
-- **Zero-Truncation Titles + Bounded `max-h-14` Scrollable Notes:**
-  - Wrap card headings and labels cleanly (`whitespace-normal break-words leading-snug`); bound verbose descriptions/chemical notes inside `max-h-14 overflow-y-auto overscroll-contain scrollbar-none`.
+Unified container-query card grids, `< 1024px` mobile card-list layout, monochrome Liquid Glass card hover & selection surfaces, equal-height card anatomy, and the multi-mode **Semantic Zoom Atlas** canvas.
 
 ---
 
-## Canonical grid card structure
+## 1. Standardized `@container` & Mobile Card Grids (`SalonToolbarPrimitives.tsx:1203-1215`)
 
-```tsx
-<div
-  onClick={() => onInspectItem(item)}
-  className="h-full flex flex-col justify-between rounded-2xl p-4 bg-white dark:bg-[#14151a] border border-slate-200/80 dark:border-white/[0.08] hover:border-teal-600/35 dark:hover:border-teal-400/30 shadow-2xs transition-colors cursor-pointer"
->
-  <div className="space-y-1.5 min-w-0">
-    <div className="flex items-start justify-between gap-2">
-      <h3 className="text-xs sm:text-[13px] font-bold text-slate-900 dark:text-slate-100 whitespace-normal break-words leading-snug">
-        {item.name}
-      </h3>
-      <span className="px-2 py-0.5 rounded-lg bg-slate-100 dark:bg-white/[0.06] text-[10.5px] font-semibold text-slate-600 dark:text-slate-300 shrink-0">
-        {item.category}
-      </span>
-    </div>
-
-    {item.description && (
-      <div className="max-h-14 overflow-y-auto overscroll-contain scrollbar-none text-[11px] text-slate-500 dark:text-slate-400 whitespace-normal break-words leading-snug">
-        {item.description}
-      </div>
-    )}
-  </div>
-
-  <div className="mt-auto pt-2.5 border-t border-slate-100 dark:border-white/[0.06] flex items-center justify-between gap-2">
-    <span className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white tabular-nums">
-      ₹{item.price.toLocaleString('en-IN')}
-    </span>
-    <button
-      type="button"
-      onClick={(e) => {
-        e.stopPropagation();
-        onInspectItem(item);
-      }}
-      data-tahoe-tooltip="Inspect & Actions"
-      className="h-7 px-2.5 inline-flex items-center justify-center gap-1.5 rounded-lg bg-slate-100 hover:bg-teal-50 text-slate-700 hover:text-teal-700 dark:bg-white/[0.06] dark:hover:bg-teal-500/15 dark:text-slate-200 dark:hover:text-teal-300 border border-slate-200/70 dark:border-white/[0.08] text-[11px] font-semibold transition-colors shrink-0"
-    >
-      <ListChecks className="w-3.5 h-3.5 shrink-0" />
-      <span>Action</span>
-    </button>
-  </div>
-</div>
-```
+- **Canonical Desktop/Tablet Grid Ladder (`STANDARD_GRID_COLS_CLASS`):**
+  - Always size grids from the center workspace `@container` width so opening left/right drawers steps column counts down smoothly without crushing cards:
+    - **`SALON_STANDARD_GRID_BREAKPOINTS`:** `1` col base -> `2` cols `@[460px]` -> `3` cols `@[700px]` -> `4` cols `@[1060px]` (`gap-2.5 px-0.5 pt-1 pb-2.5`).
+    - Narrow 2/3-col sub-views (`Forms` 2-col `@[680px]`, `POS Catalog` 3-col `@[480px]/@[780px]`) use matching `gridBreakpoints` passed to `useDynamicPageSize` (`1..8` rows per page).
+- **Mobile & Portrait-Tablet List Parity (`MOBILE_CARD_GRID_CLASS`):**
+  - `lg:hidden grid grid-cols-1 min-[500px]:grid-cols-2 gap-2` (`4..14` cards depending on 1 vs 2 cols).
+- **Shadow Gutter (`salon-grid-shadow-canvas`):** `-mx-2 px-2` gives outer cards unclipped hover lift & selection border breathing room.
 
 ---
 
-## Related guidelines
+## 2. Monochrome Tahoe Grid Card Anatomy & States (`globals.css:901-1060`)
 
-- [tables-and-lists.md](file:///Users/ronakrathod/Desktop/Tharo%20/Tharo-core/.agents/rules/tables-and-lists.md)
-- [typography-and-copy.md](file:///Users/ronakrathod/Desktop/Tharo%20/Tharo-core/.agents/rules/typography-and-copy.md)
-- [buttons-and-actions.md](file:///Users/ronakrathod/Desktop/Tharo%20/Tharo-core/.agents/rules/buttons-and-actions.md)
-- [layout-and-spacing.md](file:///Users/ronakrathod/Desktop/Tharo%20/Tharo-core/.agents/rules/layout-and-spacing.md)
+- **Card Surface (`.salon-tahoe-grid-card`):** Zero decorative card gradients—neutral semi-opaque matte layer inside `flex flex-col justify-between h-full rounded-2xl p-4`:
+  - Light: `rgba(255,255,255,0.84)` -> `#ffffff` hover; Dark: `rgba(23,24,30,0.82)` -> `rgba(36,39,49,0.96)` hover.
+  - Fine-pointer hover lift (`150ms [0.22,1,0.36,1]`): `translateY(-2px)` (`-1px` when selected).
+  - **Selected Card (`.salon-card-selected`):** Balanced crisp `1px` perimeter border (`rgba(9,9,11,0.56)` light / `rgba(255,255,255,0.6)` dark).
+  - **Recessed Inset Metadata Tray (`.salon-tahoe-inset-well`):** `rgba(15,23,42,0.028)` / `dark:rgba(255,255,255,0.035)` recessed inside cards for secondary counters.
+- **Zero-Truncation & Bottom-Pinned Footer (`mt-auto pt-2.5 border-t`):**
+  - Card headers wrap cleanly (`whitespace-normal break-words leading-snug`).
+  - Long notes/descriptions sit inside `max-h-14 overflow-y-auto overscroll-contain scrollbar-none`.
+  - Bottom footer (`mt-auto pt-2.5 border-t`) aligns tabular metrics and the `<ListChecks className="w-3.5 h-3.5" />` Action button identically across every card in a row.
+
+---
+
+## 3. Semantic Zoom Atlas (`SalonSemanticAtlas.tsx`)
+
+- **Triggers (4 ways without adding a 3rd toolbar segment):**
+  1. Double-clicking Grid in `ViewModeToggle` (`420ms` cooldown).
+  2. Trackpad pinch (`ctrlKey` wheel delta threshold `±32`, `180ms` idle settle).
+  3. Safari native `GestureEvent` (`scale > 1.15` zoom in / `< 0.85` zoom out) & 2-finger mobile touch pinch (`> 1.16` / `< 0.84`).
+  4. Keyboard (`Alt + -` zooms out to Atlas; `Alt + =` / `Escape` zooms back in).
+- **Cluster Grouping & Focus Flow:**
+  - Groups all filtered items by `domain`, `alpha` (`A–Z`), `date` (`Month`), or `page` inside `.salon-tahoe-atlas-stack` clusters hosting matte `.salon-tahoe-atlas-tile` cards (`content-visibility: auto`, **`CLUSTER_RENDER_CAP = 120`** with inline expand-all).
+  - Clicking a tile computes `targetPage = Math.floor(index / gridPageSize) + 1`, zooms cleanly into Grid view (`scale: 0.97 -> 1`), pulses `.salon-atlas-target-ring` (`0.9s`), and opens the record inspector. Clicking `"Zoom into <Cluster>"` filters directly to that bucket.
+
+---
+
+## Related Guidelines
+
+- [tables-and-lists.md](./tables-and-lists.md)
+- [pagination-and-steppers.md](./pagination-and-steppers.md)
+- [segmented-controls.md](./segmented-controls.md)
+- [typography-and-copy.md](./typography-and-copy.md)
+- [color-and-dark-mode.md](./color-and-dark-mode.md)

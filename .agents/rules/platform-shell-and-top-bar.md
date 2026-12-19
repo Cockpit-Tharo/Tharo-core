@@ -1,160 +1,86 @@
 ---
 trigger: model_decision
-description: 4-Zone macOS 26 Tahoe Platform Shell, 46px Upper Platform Bar (Header.tsx), collapsible WhatsApp segmented suite (Chats | Contacts | Templates | Broadcast), Automate & Connectors pills, hover-expanding Wallet/Suggestions/Global Search (⌘K CommandSearchModal.tsx), Pipo AI & Notifications triggers, and the Unified Workspace Action & Time-Aware Greeting Header (SalonHubView.tsx, salonDashboardGreeting.ts).
+description: 4-Zone macOS 26 Tahoe Platform Shell, desktop 46px / mobile 54px+safe Header.tsx (WhatsApp capsule Chats|Broadcast|Contacts|Templates, Automate, Connectors, Wallet, Suggestions, Command Search ⌘K, Pipo, Bell), 62px mobile bottom dock, Pull-to-Refresh, Mobile Profile, SupportImpersonationBanner, and PlatformStatusBanner / /status health screen.
 ---
 
-# Platform Shell, Upper Bar, Global Search & Greeting Header
+# Platform Shell and Top Bar
 
-> **Scope:** Exact architectural specification for the 4-Zone macOS 26 Tahoe Platform Shell, the `46px` Upper Platform Bar (`Header.tsx`), the collapsible WhatsApp Communication Suite, `Automate` & `Connectors` pills, trailing hover-expanding `Wallet` / `Suggestions` / `Global Search (⌘K)` (`CommandSearchModal.tsx`), `Pipo AI` & `Notifications` triggers, and the Unified Workspace Action & Time-Aware Greeting Header (`SalonHubView.tsx`, `salonDashboardGreeting.ts`).
->
-> **Canonical Sources:** `web/src/components/layout/Header.tsx`, `web/src/components/layout/CommandSearchModal.tsx`, `web/src/components/layout/TahoeShell.module.css`, `web/src/components/salon/SalonHubView.tsx`, `web/src/lib/salonDashboardGreeting.ts`.
+> **Section:** Shell & Global Chrome
+> **Platforms / Scope:** Universal Tharo OS Core (`web/src/app/page.tsx`, `web/src/app/status/page.tsx`, `components/layout/*`, `TahoeShell.module.css`)
 
----
-
-## 1. 4-Zone macOS 26 Tahoe Platform Shell Architecture
-
-Every OS vertical (**Salon OS**, **Clinic OS**, **Developer OS**, **Broker OS**, and **Shared Platform Views**) sits inside the unified 4-Zone Tahoe Shell:
-
-| Zone | Component | Dimensions & Motion | Surface Class & Material |
-| :--- | :--- | :--- | :--- |
-| **Zone 1: Far-Left Stationary Utility Rail** | `UtilityRail.tsx` | `w-[52px] h-full py-2.5 shrink-0 z-[45]` | `.utilityRailLight`: `rgba(248, 250, 252, 0.9)` + `blur(20px) saturate(150%)`, `1px` right border `rgba(15, 23, 42, 0.08)`<br>`.utilityRailDark`: `rgba(12, 12, 15, 0.92)` + `blur(20px) saturate(150%)`, `1px` right border `rgba(255, 255, 255, 0.07)` |
-| **Zone 2: Left Collapsible OS Features Drawer** | `FloatingNavRail.tsx` | Expanded: `w-[224px]`<br>Collapsed: `w-[56px]`<br>Transition: `width 220ms cubic-bezier(0.22, 1, 0.36, 1)` | `.sidebarDrawerLight`: `rgba(244, 245, 247, 0.88)` + `blur(28px) saturate(160%)`<br>`.sidebarDrawerDark`: `rgba(20, 20, 24, 0.88)` + `blur(28px) saturate(160%)` |
-| **Zone 3: Slim Fixed Upper Platform Bar** | `Header.tsx` | `w-full h-[46px] px-2.5 sm:px-3.5 shrink-0 z-30` | `.topBarLight`: `rgba(255, 255, 255, 0.88)` + `blur(24px) saturate(160%)`, `1px` bottom border `rgba(15, 23, 42, 0.07)`<br>`.topBarDark`: `rgba(14, 14, 17, 0.88)` + `blur(24px) saturate(160%)`, `1px` bottom border `rgba(255, 255, 255, 0.07)` |
-| **Zone 4: Right Collapsible Pipo AI Drawer** | `PipoAIDrawer.tsx` | Open: `w-full sm:w-[348px] xl:w-[368px]`<br>Closed: `w-0`<br>Transition: `transition-[width] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]` | `.pipoDrawerLight`: `#ffffff`, `1px` left border `rgba(15, 23, 42, 0.08)`<br>`.pipoDrawerDark`: `#111115`, `1px` left border `rgba(255, 255, 255, 0.08)` |
+4-Zone macOS 26 Tahoe spatial architecture across desktop and mobile/tablet, the fixed upper platform bar (`Header.tsx`), `CommandSearchModal`, mobile floating bottom dock, `MobilePullToRefresh`, `MobileProfileView`, JIT impersonation banner, and runtime platform status/maintenance chrome.
 
 ---
 
-## 2. Slim Fixed Upper Platform Bar (`Header.tsx`, `46px`)
+## 1. 4-Zone Tahoe Shell Spatial Architecture (`page.tsx`)
 
-The upper platform bar is strictly a single horizontal row (`flex items-center justify-between gap-2 select-none`, `h-[46px]`) divided into a **Leading Group** and a **Trailing Group**.
+The authenticated shell (`h-[calc(100dvh-var(--keyboard-inset,0px))] w-full overflow-hidden` above `.canvas-ambient-aurora` `z-0`):
 
-### 2.1 Leading Group: Mobile Drawer Trigger, Collapsible WhatsApp Suite, Divider & Platform Pills
+```text
++--------+---------------+---------------------------------------------------------------+
+| ZONE 1 | ZONE 2        | ZONE 3: Header Upper Bar (46px desktop / 54px+safe mobile)    |
+| Utility| Features Rail +---------------------------------------------------------------+
+| Rail   | 224px expand  | ZONE 4: <main id="tharo-bento-viewport">      | Pipo AI Drawer|
+| 52px   |  56px collapse|   #<vertical>-os-workspace (@container)      | 0 -> 348/368px|
+| lg+    | lg+           |   +-- 12px Macro Gap ----------------------+   | z-20 desktop /|
+| z-[45] | z-20          |   | Action Header + KPI Strip + Tri-Pane   |   | z-[115] mobile|
++--------+---------------+-----------------------------------------------+---------------+
+          (< 1024px: Bottom Floating Pill Dock 62px z-30, safe-area inset)
+```
 
-1. **Mobile OS Sidebar Trigger (`< 1024px` only):**
-   - `lg:hidden w-8 h-8 rounded-xl flex items-center justify-center text-slate-600 dark:text-zinc-300 hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer shrink-0`
-   - Icon: `<Menu className="w-4 h-4" />`.
-2. **WhatsApp Brand Toggle Button (`32×32px` Squircle):**
-   - Always visible on the far-left of the top bar (`w-8 h-8 rounded-[10px] flex items-center justify-center transition-all cursor-pointer relative shrink-0`).
-   - Color & Shadow:
-     - Active (when a WhatsApp tab is active or capsule is expanded): `bg-[#25D366] text-white shadow-[0_2px_8px_rgba(37,211,102,0.32)]`.
-     - Inactive: `bg-[#25D366] text-white opacity-90 hover:opacity-100 shadow-xs`.
-   - Click behavior:
-     - If no WhatsApp tab is currently open (`!isWaTabActive`), clicking expands the WhatsApp capsule (`setIsWaGroupExpanded(true)`) and navigates directly to `chats` (`setActiveTab('chats')`).
-     - If a WhatsApp tab is already active, clicking toggles `isWaGroupExpanded` (`true ↔ false`).
-   - Collapsed Unread Badge (shown on the squircle only when `!isWaGroupExpanded && unreadChatsCount > 0`):
-     - `absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-rose-500 text-white text-[9.5px] font-bold flex items-center justify-center shadow-xs`.
-3. **Collapsible WhatsApp Segmented Sub-Bar (`Chats | Contacts | Templates | Broadcast`):**
-   - Wrapped in `AnimatePresence initial={false}`:
-     - `initial={{ width: 0, opacity: 0, scale: 0.96 }}`
-     - `animate={{ width: 'auto', opacity: 1, scale: 1 }}`
-     - `exit={{ width: 0, opacity: 0, scale: 0.96 }}`
-     - `transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}`
-   - Outer Recessed Track: `flex items-center rounded-[11px] p-[2px]` with `.waSegmentTrackLight` (`rgba(15, 23, 42, 0.055)`, border `1px solid rgba(15, 23, 42, 0.05)`) or `.waSegmentTrackDark` (`rgba(255, 255, 255, 0.06)`, border `1px solid rgba(255, 255, 255, 0.06)`).
-   - 4 Segment Buttons (`chats`, `contacts`, `templates`, `campaigns` labeled `"Broadcast"`):
-     - Geometry: `relative h-[27px] px-2.5 rounded-[9px] text-[12px] font-medium flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap`
-     - Sliding Active Thumb: `motion.div` with `layoutId="wa-top-segment-thumb"`, `transition={{ type: 'spring', stiffness: 500, damping: 36 }}`, using `.waSegmentThumbLight` (`#ffffff`, `border: 0.5px solid rgba(15, 23, 42, 0.08)`, `box-shadow: 0 1px 3px rgba(15, 23, 42, 0.1), 0 1px 1px rgba(15, 23, 42, 0.05)`) or `.waSegmentThumbDark` (`rgba(255, 255, 255, 0.16)`, `border: 0.5px solid rgba(255, 255, 255, 0.14)`, `box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4)`).
-     - Icons (`w-3.5 h-3.5`, active `text-[#008069] dark:text-[#25D366]`): `<MessageSquare />` (`Chats`), `<Users />` (`Contacts`), `<FileText />` (`Templates`), `<Megaphone />` (`Broadcast`).
-     - Inline `Chats` Unread Badge: `min-w-[16px] h-[16px] px-1 rounded-full bg-[#25D366] text-white text-[10px] font-bold flex items-center justify-center`.
-4. **Hairline Vertical Partition (`1px × 16px`):**
-   - `w-px h-4 bg-slate-200/80 dark:bg-white/10 mx-0.5 shrink-0`.
-5. **Global Platform Pills (`Automate` & `Connectors`):**
-   - Both buttons share exact geometry: `h-7.5 px-2.5 rounded-full text-[12.5px] font-medium flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap shrink-0`.
-   - Active State: `bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-xs`.
-   - Inactive State: `text-slate-600 dark:text-zinc-300 hover:bg-black/[0.05] dark:hover:bg-white/[0.07]`.
-   - Icons: `<Zap className="w-3.5 h-3.5" />` (`Automate`, `activeTab === 'automations'`) and `<Plug className="w-3.5 h-3.5" />` (`Connectors`, `activeTab === 'integrations'`).
-   - Clicking either pill automatically collapses the WhatsApp segmented capsule (`setIsWaGroupExpanded(false)`).
+| Zone | Component | Desktop Dimensions (`lg+`) | Surface & Motion |
+|---|---|---|---|
+| **Zone 1** | `UtilityRail.tsx` | `w-[52px] h-full py-2.5 shrink-0 z-[45]` (hidden `< lg`) | `.utilityRailLight` (`rgba(248,250,252,0.90) blur(20px)`) / `.utilityRailDark` (`rgba(12,12,15,0.92)`), `border-right: 1px` |
+| **Zone 2** | `FloatingNavRail.tsx` | `224px` <-> `56px` (`z-20`, hidden `< lg`; mobile `320px` drawer `z-[125]`) | `.featuresRailLight` / `.featuresRailDark`, `width 220ms cubic-bezier(0.22,1,0.36,1)` |
+| **Zone 3** | `Header.tsx` | `h-[calc(54px+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] lg:pt-0 lg:h-[46px] shrink-0 z-30` | `.topBarLight` (`rgba(255,255,255,0.88)`) / `.topBarDark` (`rgba(14,14,17,0.88)`), `blur(24px) saturate(160%)` |
+| **Zone 4 + Pipo** | `<main id="tharo-bento-viewport">` + `PipoAIDrawer` | Workspace `flex-1 min-w-0` + Pipo `0 -> 348px -> 368px` (`xl:`) | Sets `data-pipo-open="true\|false"`; tab switches slide `x: ±28px -> 0` (`200ms`); `< 1024px` horizontal swipe cycles sub-suites |
 
-### 2.2 Trailing Group: Hover-Expanding Utility Pills, Adaptive Search (`⌘K`), Pipo AI & Notifications
-
-The trailing container (`flex items-center gap-1 sm:gap-1.5 shrink-0`) renders 5 controls in strict left-to-right order:
-
-| Order | Control | Exact Geometry, Classes & Hover/Active Behavior |
-| :--- | :--- | :--- |
-| **1** | **Wallet Balance Pill** | • Button: `h-8 rounded-full px-2 flex items-center gap-0 hover:gap-1.5 transition-all cursor-pointer group bg-emerald-500/10 hover:bg-emerald-500/15 dark:bg-emerald-500/15 dark:hover:bg-emerald-500/22 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20`<br>• Icon: `<Wallet className="w-3.5 h-3.5 shrink-0" />`<br>• Hover-Expanding Label: `<span className="max-w-0 overflow-hidden group-hover:max-w-[100px] transition-all duration-200 ease-out text-[11.5px] font-semibold whitespace-nowrap tabular-nums">₹{walletBalance.toLocaleString('en-IN')}</span>` |
-| **2** | **Suggestions Pill** | • Button: `h-8 rounded-full px-2 flex items-center gap-0 hover:gap-1.5 transition-all cursor-pointer group`<br>• Active (`activeTab === 'suggestions'`): `bg-slate-900 text-white dark:bg-white dark:text-slate-900 gap-1.5 px-2.5`<br>• Inactive: `text-slate-600 dark:text-zinc-300 hover:bg-black/[0.05] dark:hover:bg-white/[0.08]`<br>• Icon: `<Sparkles className="w-3.5 h-3.5 shrink-0" />`<br>• Label: `max-w-0 group-hover:max-w-[96px]` when inactive; `max-w-[96px]` when active (`transition-all duration-200 ease-out text-[12px] font-medium whitespace-nowrap`). |
-| **3** | **Global Search (`⌘K`)** | Automatically adapts based on `showExpandedSearchInput = !isWaGroupExpanded \|\| isCommandSearchOpen`:<br>• **Mode A — Inline Search Pill (`showExpandedSearchInput === true`):** `h-8 w-[165px] sm:w-[220px] xl:w-[270px] px-2.5 rounded-full flex items-center gap-1.5 transition-all duration-200 bg-black/[0.045] hover:bg-black/[0.065] dark:bg-white/[0.07] dark:hover:bg-white/[0.1] border border-slate-200/80 dark:border-white/10` (`ring-2 ring-[#008069]/35 border-[#008069]/50` when open). Contains `<Search className="w-3.5 h-3.5" />`, `<input placeholder="Search workspace... (⌘K)" className="w-full bg-transparent text-[12px]" />`, clear `<X />` button, or `<kbd className="hidden sm:inline-flex items-center px-1.5 py-0.5 text-[10px] font-semibold text-slate-400 dark:text-zinc-400 bg-white/80 dark:bg-white/10 rounded-md border border-slate-200/70 dark:border-white/10 shrink-0">⌘K</kbd>`.<br>• **Mode B — Compact Hover-Expanding Pill (`showExpandedSearchInput === false`):** `h-8 rounded-full px-2 flex items-center gap-0 hover:gap-1.5 transition-all cursor-pointer group text-slate-600 dark:text-zinc-300 hover:bg-black/[0.05] dark:hover:bg-white/[0.08]`, revealing `"Search"` (`max-w-0 group-hover:max-w-[76px] duration-200 ease-out text-[12px] font-medium`). |
-| **4** | **Pipo AI Copilot Toggle** | • Button: `w-8 h-8 rounded-full flex items-center justify-center transition-all cursor-pointer relative`<br>• Active (`isPipoOpen === true`): `bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-xs`<br>• Inactive: `text-slate-600 dark:text-zinc-300 hover:bg-black/[0.05] dark:hover:bg-white/[0.08]`<br>• Icon: `<Cpu className="w-4 h-4" />`, title `"Pipo AI Assistant (Alt+V)"`. |
-| **5** | **Notifications Bell** | • Button (`id="tharo-notification-bell-trigger"`): `w-8 h-8 rounded-full flex items-center justify-center transition-all cursor-pointer relative`<br>• Active (`isNotificationsOpen === true`): `bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-xs`<br>• Inactive: `text-slate-600 dark:text-zinc-300 hover:bg-black/[0.05] dark:hover:bg-white/[0.08]`<br>• Icon: `<Bell className="w-4 h-4" />`<br>• Unread Count Badge: `absolute -top-0.5 -right-0.5 min-w-[16px] h-[16px] px-1 rounded-full bg-rose-500 text-white text-[9.5px] font-bold flex items-center justify-center shadow-xs` (`99+` cap). |
+- **System Control Banners:**
+  - **HQ JIT Impersonation (`SupportImpersonationBanner.tsx`):** `fixed top-0 left-0 right-0 z-[500] h-9 bg-[#b91c1c] text-white`, countdown timer, and one-click `/api/admin/support/exit` return to `/hq`.
+  - **Runtime Downtime & Announcements (`PlatformStatusBanner.tsx` + `/status`):** Renders in-flow downtime strips (`banner` neutral/slate or `read_only` amber) and dismissible announcement strips (`info` / `warn` / `critical`). Full-platform/tenant `maintenance` renders `PlatformMaintenanceScreen` (`max-w-[440px] rounded-[24px]`). Public `/status` (`web/src/app/status/page.tsx`, `max-w-[520px]`) checks `/api/health` and `/api/platform/status` without authentication.
 
 ---
 
-## 3. Global Spotlight Command Search Popover (`CommandSearchModal.tsx`)
+## 2. Fixed Upper Platform Bar (`Header.tsx`)
 
-- **Container Primitive:** Rendered via `TahoeAnchoredPopover` anchored directly to the top-bar search container (`anchorRef={searchAnchorRef}`):
-  - `placement="bottom-end"`
-  - `width={400}`
-  - `maxHeight={520}`
-  - `zIndex={265}`
-- **Global Keyboard Shortcuts:**
-  - `⌘K` / `Ctrl+K`: Toggles the command search popover open/closed from anywhere in the app.
-  - `ArrowDown` / `ArrowUp`: Cycles `selectedIndex` across the flattened results list (`(prev + 1) % totalItems`).
-  - `Enter`: Executes the highlighted result action and closes the popover.
-  - `Escape`: Clears query / closes the popover.
-- **Debounced Live API Search (`220ms`):**
-  - When query length `>= 2`, queries `/api/customers?search=...` and vertical inventory/projects endpoints after `220ms`, merging live backend records with instant client-side feature/navigation matches.
-- **5 Grouped Result Categories:**
-  1. `Recommended Features` (shown when query is empty — quick jumps to active OS vertical modules, Pipo AI, Wallet, and Settings)
-  2. `Navigation & Tools` (all active OS tabs + shared platform views)
-  3. `Patients & Contacts` / `Clients & Contacts` (live CRM records with phone & segment sublabels)
-  4. `Projects & Inventory` (live catalog/SKU/unit matches)
-  5. `System & Settings` (theme toggle, branch switcher, vertical switcher, demo size, profile, settings modules)
+Single horizontal row divided into **Leading Group** and **Trailing Group**:
+
+### 2.1 Leading Group
+1. **Mobile Sidebar Trigger (`lg:hidden`):** `w-8 h-8 rounded-xl` with `<Menu className="w-4 h-4" />`.
+2. **WhatsApp Brand Squircle (`TahoeWhatsAppAppIcon`):** `30×30px` (`rx=9` outer, `rx=8.5` inner specular rim) with active unread badge (`min-w-[16px] h-[16px] rounded-full bg-rose-500 text-[9.5px]`). Clicking opens/toggles the collapsible WhatsApp capsule and navigates to `chats`.
+3. **Collapsible WhatsApp Capsule (`AnimatePresence initial={false}`, `0.22s [0.22,1,0.36,1]`):**
+   - Segment order: **`Chats` (`chats`) | `Broadcast` (`broadcast`) | `Contacts` (`contacts`) | `Templates` (`templates`)** (`<MessageSquare />`, `<Megaphone />`, `<Users />`, `<FileText />`).
+   - Sliding active thumb: `layoutId="wa-top-segment-thumb"`, `spring(500, 36)`. Mobile `< 640px` renders icons only (`w-8 h-8`); `sm+` shows labels (`hidden sm:inline`).
+4. **Hairline Divider (`hidden md:flex`) + Global Tools:** `w-px h-4` divider followed by **`Automate`** (`<Workflow />`) and **`Connectors`** (`<Plug />`) pills (`h-7.5 rounded-full text-[12.5px]`). Visible across `md+` (`>= 768px`, collapsing labels to icon-only on `md` `< lg` when inline search expands); `< 768px` phones reach them cleanly via the bottom dock. Clicking collapses the WhatsApp capsule.
+
+### 2.2 Trailing Group (Exact Left-to-Right Order)
+1. **Wallet & Credits (`hidden sm:flex`, `group`):** Hover expands balance pill (`max-w-0 -> max-w-[110px]`, `200ms`). Opens `TahoeAnchoredPopover` (`width={320}`, `maxHeight={420}`, `zIndex={270}`, mobile bottom sheet) displaying **AI Credits**, **India Calling (+91)**, **Meta Direct Spend**, **Smart Interceptor Savings**, and `"Manage Credits & Meta Billing"` CTA.
+2. **Suggestions (`hidden lg:flex`, `group`):** `<Sparkles />` hover-expanding pill (`max-w-[96px]`, `200ms`).
+3. **Global Spotlight Search (`CommandSearchModal.tsx`, `⌘K` / `Ctrl+K`):**
+   - Shows inline search well when `!isWaGroupExpanded || isSearchOpen` (`h-8 w-[132px] md:w-[144px] lg:w-[190px] xl:w-[270px] rounded-full`), otherwise collapses to a `w-8 h-8 sm:w-auto px-0 sm:px-2` `.tahoe-touch-target` trigger that expands `"Search"` on desktop hover.
+   - Popover (`TahoeAnchoredPopover`): `placement="bottom-end"`, `width={400}` (`vw - 24` below `424px`), `maxHeight={520}`, `zIndex={265}`, `200ms` debounced search across all active OS modules, `[Client/Contact]` records, inventory/catalog items, and Settings actions (`ArrowUp/Down/Enter/Escape`). Demo seed trigger (`"Load / Reset Demo Data"`) stays hidden unless `NEXT_PUBLIC_ENABLE_DEMO_MODE === 'true'`.
+4. **Pipo AI Copilot (`topbar-pipo-btn`):** `w-9 h-9 sm:w-8 sm:h-8`, hosts `PipoAIIcon` (`180deg` rotation over `450ms`). Global hotkey `Alt+V`.
+5. **Notifications Bell (`topbar-notifications-btn`):** `w-9 h-9 sm:w-8 sm:h-8`, fades cleanly to **`opacity-0 pointer-events-none`** (`duration-100`) while `NotificationDrawer` overlays the bell corner. Unread badge caps at **`9+`**.
 
 ---
 
-## 4. Unified Workspace Action Header & Time-Aware Greeting Bar (`SalonHubView.tsx`)
+## 3. Mobile Dock, Pull-to-Refresh & Mobile Profile View (`< 1024px`)
 
-Immediately below the `46px` upper platform bar sits the **Unified Workspace Action Header** inside the active OS hub:
+- **Mobile Floating Bottom Dock (`page.tsx:1915-2091`, `lg:hidden z-30`):**
+  - `.salon-mobile-dock-shell`: `fixed left-3 right-3 sm:left-1/2 sm:-translate-x-1/2 sm:max-w-[420px] bottom-[max(0.75rem,env(safe-area-inset-bottom))] h-[62px] p-[5px] rounded-full .tahoe-golden-gate-dock`.
+  - **4 Tabs (`grid-cols-4`):** `Automate`, `Connect`, `Suggestions`, `Profile` with shared `layoutId` spring pill (`stiffness: 460, damping: 36, mass: 0.72`).
+  - Auto-hides cleanly when a chat conversation is open (`< 768px`), when `[data-salon-sheet-open="true"]`, or when virtual keyboard `[data-keyboard-open="true"]` is open.
+- **Swipe Tab Cycling (`< 1024px`):** Horizontal swipes (`|dx| >= 68`, `|dx| > |dy| * 1.8`, `dt <= 750ms`, `24px` edge guard) cycle `['chats','broadcast','contacts','templates']` or `['automation','connectors','suggestions','profile']`.
+- **`MobilePullToRefresh.tsx`:** Damped top pull pill on `< 1024px` / coarse touch (`>= 50px` soft refresh + `18ms` haptic; `>= 80px` full reload); automatically suppressed whenever a sheet, mobile modal, inspector sheet, or text input is active.
+- **`MobileProfileView.tsx`:** Centered `max-w-2xl pb-28` mobile settings/account view hosting authenticated operator identity + availability toggle, 3-wallet strip, 2×2 quick utilities (`Appearance`, `Language`, `Locations`, `App Mode`), searchable Settings sections (`SETTINGS_GROUPS`), Switch Account, and Sign Out.
 
-- **Header Container Geometry:**
-  - `px-3 sm:px-6`
-  - Vertical padding: `py-3 sm:py-3.5` on `dashboard`; `py-2.5` on all operational sub-modules.
-  - Surface: `bg-white/75 dark:bg-[#121215]/80 backdrop-blur-xl border-b border-white/60 dark:border-white/10 flex flex-col md:flex-row md:items-center justify-between gap-2.5 sm:gap-3 min-w-0 shrink-0`.
+---
 
-### 4.1 Dashboard Time-Aware & Role-Scoped Greeting Hero (`currentSubTab === 'dashboard'`)
+## Related Guidelines
 
-On the Dashboard tab, the left side of the header renders an animated, role-scoped, time-aware greeting sequence (`buildSalonGreetingSequence` in `web/src/lib/salonDashboardGreeting.ts`):
-
-1. **Typography & Fonts:**
-   - **Headline (`<h1>`):** `DM_Sans` (`weight: ['500', '600']`), `text-[22px] sm:text-[26px] font-semibold text-slate-900 dark:text-white leading-[1.2]`.
-   - **Subtitle (`<p>`):** `Plus_Jakarta_Sans` (`weight: ['400', '500']`), `text-[13.5px] sm:text-[15px] font-medium text-slate-500 dark:text-zinc-400 mt-1 leading-snug`.
-2. **Blur-Dissolve Slide Animation (`Framer Motion`):**
-   - Headline container (`AnimatePresence mode="wait" initial={false}`):
-     - `initial={{ opacity: 0, y: 8, filter: 'blur(4px)' }}`
-     - `animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}`
-     - `exit={{ opacity: 0, y: -6, filter: 'blur(4px)' }}`
-     - `transition={{ duration: 0.36, ease: [0.22, 1, 0.36, 1] }}`
-   - Subtitle stagger:
-     - `initial={{ opacity: 0, y: 4 }}`
-     - `animate={{ opacity: 1, y: 0 }}`
-     - `transition={{ duration: 0.32, delay: 0.06, ease: [0.22, 1, 0.36, 1] }}`
-3. **Timing, Clock Phases & Rotation Rules:**
-   - **7 Clock/Context Phases (`SalonGreetingPhase`):** `'opening'` (before 11:00 AM with 0 completed), `'morning'` (`< 12:00 PM`), `'afternoon'` (`12:00 PM – 4:59 PM`), `'evening'` (`>= 5:00 PM`), `'closing'` (within 45 mins of `shiftEnd`), `'leaving'` (past `shiftEnd` with 0 in chair & 0 remaining), and `'scoped'` (when viewing `week`, `month`, `quarter`, `year`, or a non-today date).
-   - **30-Minute Greeting Persistence Window (`GREETING_WINDOW_MS = 30 * 60 * 1000`):** First arrival per user/branch/date/phase is timestamped in `localStorage`; for the first 30 minutes of each phase, Slide 0 leads with `"Good morning/afternoon/evening, <FirstName>"`.
-   - **16-Second Slide Carousel (`16_000ms`):** Cycles smoothly across the active phase's benchmark, queue, revenue, and operational insight slides every `16,000ms`.
-   - **60-Second Live Usage Ticker (`60_000ms`):** Updates wall-clock phase and increments per-operator isolated active session minutes while `document.visibilityState === 'visible'`.
-   - **5 Role Scopes (`SalonActorRoleScope`):** `'super_admin'`, `'branch_manager'`, `'stylist'`, `'frontdesk'`, `'finance'` — each receives tailored headlines and subtitles (e.g., stylists see their personal station queue and turnaround time saved; finance sees net margin, settled bills, and low-stock SKUs; frontdesk sees lobby wait times and check-in velocity).
-   - **Strict Punctuation Sanitization:** `sanitizeHeadline` and `sanitizeSubtitle` strip trailing periods (`/\.\s*$/`) and replace any em-dashes/en-dashes (`/[—–]+/g`) with commas.
-
-### 4.2 Sub-Module Title Header (`currentSubTab !== 'dashboard'`)
-
-When an operational module is active, the left slot renders the module title:
-- `text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white leading-tight truncate`.
-
-### 4.3 Trailing Header Controls (Time Horizon Switcher, Date Stepper & Widgets Toggle)
-
-On the right side of the Unified Workspace Action Header (`flex items-center flex-wrap gap-1.5 sm:gap-2 shrink-0`):
-
-1. **Dashboard Time Horizon Segmented Control (`currentSubTab === 'dashboard'` only):**
-   - `SalonSegmentedControl` with `layoutId="salon-hub-time-scope"`, `compact={isHubCompact}`, `buttonClassName="px-3"`, options: `Day | Week | Month | Quarter | Year`.
-2. **Unified Header Date Stepper + Calendar Picker (Shown on all views):**
-   - Outer capsule: `flex items-center gap-0.5 px-1 py-1 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#0f172a] text-xs font-semibold text-slate-700 dark:text-slate-300 shadow-2xs`.
-   - Previous / Next Date Buttons: `w-6 h-6 flex items-center justify-center rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer shrink-0` with `<ChevronLeft className="w-3.5 h-3.5" />` and `<ChevronRight className="w-3.5 h-3.5" />`.
-   - Context-Aware Date Step Increment (`handleShiftHeaderDate`):
-     - Shifts by `±7 days` when `currentSubTab === 'schedule' && scheduleScale === 'week'`.
-     - Shifts by `±1 month` when `currentSubTab === 'schedule' && scheduleScale === 'month'`.
-     - Shifts by `±1 day` in all other views and modes.
-   - Center Date Trigger: `SalonDatePicker` (`align="center"`, leading `<CalendarDays className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />`, `px-1.5 py-0.5 rounded-lg text-xs font-semibold tabular-nums`).
-3. **Sub-Module KPI Widgets Collapse Toggle (`currentSubTab !== 'dashboard'`):**
-   - Button: `px-2.5 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 shadow-2xs transition shrink-0`.
-   - Icon: `<LayoutGrid className="w-3.5 h-3.5 shrink-0" />` + label (`"Hide Widgets"` when expanded, `"Show Widgets"` when collapsed; label text auto-hides when `isPipoOpen === true`) + `<ChevronUp className="w-3.5 h-3.5" />` / `<ChevronDown className="w-3.5 h-3.5" />`.
-   - Persists visibility globally across all sub-modules via `localStorage` key `tharo_salon_widgets_visible` and custom event `tharo-salon-widgets-visible-change`.
+- [sidebars-and-navigation.md](./sidebars-and-navigation.md)
+- [headers-and-kpi-widgets.md](./headers-and-kpi-widgets.md)
+- [notifications.md](./notifications.md)
+- [pipo-ai-drawer-and-system.md](./pipo-ai-drawer-and-system.md)
+- [settings-profile-and-governance.md](./settings-profile-and-governance.md)
+- [layout-and-spacing.md](./layout-and-spacing.md)

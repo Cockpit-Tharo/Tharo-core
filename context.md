@@ -1,7 +1,7 @@
 # THARO OS — MASTER PROJECT CONTEXT
 ## Single Source of Truth for Antigravity AI Agents (Pro Plan Account Reference)
 
-This document contains the complete context, architectural specifications, design philosophy, recent milestones, and operational rules for **Tharo OS**. Whenever starting a new session or migrating to a new Antigravity account, read this document first.
+This document provides the workspace overview for **Tharo OS** (`tharo.tech`). **For the complete 39-file Single Source of Truth (SSoT) platform, UI/UX, backend, security, and OS Replication Blueprint, see [`.agents/rules/rules-index.md`](./.agents/rules/rules-index.md).**
 
 ---
 
@@ -14,6 +14,7 @@ This document contains the complete context, architectural specifications, desig
   2. **Salon & Spa OS** (`salon` / `salon.tharo.tech`): Stylist station management, chair availability, daily receipts, service packages, 30-day grooming recall.
   3. **Real Estate Developer OS** (`developer_os` / `realty.tharo.tech`): Complete 12-tab Sell.do-grade ERP/CRM — Master Projects & Feasibility, Unit Stacking Grid with Atomic Hold Locks & Cost Sheets, Inquiries & EOI, Site Visits, Bookings & Allotments, Civil Milestones & Snags, CP Network, Land & FSI (Sec 79A Redevelopment), Launch Ads, RERA 70/30 Deal Room, Pipo AI Engine, and Public Micro-Listings (`/p/[...slug]`).
   4. **Real Estate Broker OS** (`broker_os` / `broker.tharo.tech`): Buyer requirements, mandate properties, co-broker network, commissions.
+  5. **Event Planner / Wedding OS** (`wedding_os` / `wedding.tharo.tech`): Ceremonies, household RSVPs, room & key allocations, logistics pickups & vehicles, vendor checklists, and memory archive.
 * **The Killer USP — Pipo AI:**
   * Embedded, silent in-app voice copilot for staff.
   * Staff taps the microphone button in the web app, speaks naturally (Hindi, English, or Hinglish), and Pipo AI parses domain intent (<200ms) into structured JSON.
@@ -28,11 +29,10 @@ This document contains the complete context, architectural specifications, desig
 Tharo/
 ├── context.md                      # Workspace Master Context (This file)
 ├── Tharo-core/
-│   ├── context.md                  # Repo Master Context (Mirror)
-│   ├── DEPLOYMENT_CHANGELOG.md     # Mandatory Who/When/What/Why/Decision changelog (Entries 1–81)
-│   ├── CLAUDE.md                   # AI engineering context reference
-│   ├── PIPO_AI_SPECIFICATION.md    # Voice copilot architectural contract
-│   ├── MASTER_ANTIGRAVITY_PROMPT.md# Vertical separation and expansion rules
+│   ├── context.md                  # Repo Overview & Context Index Pointer (This file)
+│   ├── .agents/rules/              # Canonical 39-file Single Source of Truth (rules-index.md)
+│   ├── DEPLOYMENT_CHANGELOG.md     # Mandatory Who/When/What/Why/Decision changelog
+│   ├── CLAUDE.md                   # AI engineering quick reference
 │   │
 │   ├── kernel-os/                  # Backend Node.js / Express / MongoDB / Redis Engine (Port 5000)
 │   │   ├── src/
@@ -64,13 +64,12 @@ Tharo/
 
 ## 3. Git Environment & Active Working Branch
 
-* **Active Working Branch:** `profile-by-ron`
-* **Base Branch:** `develop` (Remote: `origin/profile-by-ron`)
-* **Current Status:** 92+ commits ahead of origin, cleanly synchronized.
+* **Active Working Branch:** `develop`
 * **Pre-Deployment Protocol:**
-  1. `cd web && npx tsc --noEmit` must return 0 errors.
-  2. Verify all UI changes in both Light mode and Dark mode.
-  3. Append an entry to `DEPLOYMENT_CHANGELOG.md` adhering to the **Who / When / What / Why / Decision** format.
+  1. `cd web && npx next typegen && npx tsc --noEmit` and `npm run build` must return 0 errors.
+  2. `cd kernel-os && npx tsc --noEmit && npm run build` must return 0 errors.
+  3. Verify all UI changes across 4 viewports in both Daylight and Neutral Obsidian Dark mode.
+  4. Append an entry to `DEPLOYMENT_CHANGELOG.md` adhering to the **Who / When / What / Why / Decision** format.
 
 ---
 
