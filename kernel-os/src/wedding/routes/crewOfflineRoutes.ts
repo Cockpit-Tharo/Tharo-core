@@ -9,20 +9,44 @@ import getRoomModel from '../models/Room';
 import getWeddingModelDef from '../models/Wedding';
 import getHouseholdModel from '../models/Household';
 import getMediaPostModel from '../models/MediaPost';
+import getCrewPassModel from '../models/CrewPass';
 import {
   computeCrewPassTelemetryForPass,
   syncOfflineCrewActions,
   validateCrewPassAccess,
 } from '../services/pickupClusterService';
+import { resolveGuestSessionFromRequest } from '../middleware/weddingAuth';
 import getCeremonyModel from '../models/Ceremony';
 import {
   issuePresignedUploadUrl,
   markPendingUploadsAttached,
 } from '../services/mediaAndArchiveService';
 import { getStorageAdapter } from '../adapters';
-import { emitWeddingDomainEvent } from '../adapters/events/WeddingEventBus';
+import { emitWeddingDomainEvent, subscribeWeddingSse } from '../adapters/events/WeddingEventBus';
 
 const router = Router();
+
+/**
+ * Authenticates a Ground Crew request via either:
+ * 1) Unified-OTP `wed_sid_<weddingId>` cookie (`role === 'CREW'`), OR
+ * 2) Direct 72h passToken + 4-digit PIN (or PIN-less pass).
+ */
+async function resolveCrewAuthContext(req: Request, passToken: string, pin?: string) {
+  const rawPass = await getCrewPassModel().findOne({ passToken });
+  if (!rawPass || rawPass.revokedAt || rawPass.expiresAt.getTime() < Date.now()) {
+    const err: any = new Error('Crew pass expired or revoked.');
+    err.status = 401;
+    throw err;
+  }
+
+  const scopedSession = await resolveGuestSessionFromRequest(req, String(rawPass.weddingId));
+  if (scopedSession && scopedSession.role === 'CREW') {
+    return { pass: rawPass, authMode: 'otp_session' as const };
+  }
+
+  const pass = await validateCrewPassAccess(passToken, pin);
+  return { pass, authMode: 'pin' as const };
+}
 
 /**
  * Fetches offline-cacheable Ground Crew manifest (72h TTL + 4-digit PIN checked).
@@ -30,10 +54,10 @@ const router = Router();
 router.post('/:passToken/manifest', async (req: Request, res: Response) => {
   try {
     const pin = String(req.body?.pin || req.headers['x-crew-pin'] || '');
-    const pass = await validateCrewPassAccess(String(req.params.passToken), pin);
+    const { pass, authMode } = await resolveCrewAuthContext(req, String(req.params.passToken), pin);
     const wedding = await getWeddingModelDef()
       .findById(pass.weddingId)
-      .select('title coupleNames venueCity venueTimezone status isDemo allowCrewWatermarkedIdView')
+      .select('title coupleNames venueCity venueTimezone status isDemo allowCrewWatermarkedIdView helpdeskContacts leadPartnerName leadPartnerPhoneE164')
       .lean();
 
     const batchQuery: any = { weddingId: pass.weddingId };
@@ -62,7 +86,7 @@ router.post('/:passToken/manifest', async (req: Request, res: Response) => {
       ceremonyQuery._id = { $in: pass.assignedCeremonyIds };
     }
 
-    const [batches, rawRooms, ceremonies, publishedBtsCount] = await Promise.all([
+    const [batches, rawRooms, ceremonies, scheduleAll, outstationHhForArrivals, teamPasses, publishedBtsCount] = await Promise.all([
       shouldFetchBatches
         ? getTravelBatchModel().find(batchQuery).sort({ windowStart: 1 }).lean()
         : Promise.resolve([]),
@@ -76,6 +100,22 @@ router.post('/:passToken/manifest', async (req: Request, res: Response) => {
             .sort({ sortOrder: 1 })
             .lean()
         : Promise.resolve([]),
+      getCeremonyModel()
+        .find({ weddingId: pass.weddingId, isPrivate: { $ne: true } })
+        .select('title phaseKey startTime endTime state venueName venueMode wayfindingNote delayMinutes backupVenueName usingBackupVenue dressCode')
+        .sort({ sortOrder: 1 })
+        .lean(),
+      pass.role === 'airport_desk' || pass.role === 'hotel_desk' || pass.role === 'family_helper'
+        ? getHouseholdModel()
+            .find({ weddingId: pass.weddingId, guestOrigin: { $in: ['outstation', 'nri'] } })
+            .select('householdName primaryPhoneE164 guestOrigin members._id members.fullName members.phoneE164 members.travelLegs')
+            .lean()
+        : Promise.resolve([]),
+      getCrewPassModel()
+        .find({ weddingId: pass.weddingId, revokedAt: null, expiresAt: { $gt: new Date() } })
+        .select('_id label role phoneE164 availabilityStatus availabilityUpdatedAt lastSyncedAt')
+        .sort({ role: 1, label: 1 })
+        .lean(),
       pass.role === 'bts_uploader'
         ? getMediaPostModel().countDocuments({
             weddingId: pass.weddingId,
@@ -84,6 +124,52 @@ router.post('/:passToken/manifest', async (req: Request, res: Response) => {
           })
         : Promise.resolve(0),
     ]);
+
+    const batchStopLookup = new Map<string, any>();
+    for (const b of batches as any[]) {
+      for (const s of b.memberStops || []) {
+        if (s.travelLegId) batchStopLookup.set(String(s.travelLegId), b);
+      }
+    }
+    const arrivals = (outstationHhForArrivals as any[])
+      .flatMap((hh) =>
+        (hh.members || []).flatMap((m: any) =>
+          (m.travelLegs || [])
+            .filter((l: any) => l.direction !== 'departure')
+            .map((l: any) => {
+              const matchedBatch = l._id ? batchStopLookup.get(String(l._id)) : null;
+              return {
+                id: String(l._id || `${hh._id}-${m._id}`),
+                householdName: hh.householdName,
+                memberName: m.fullName,
+                guestOrigin: hh.guestOrigin,
+                guestPhoneE164: m.phoneE164 || hh.primaryPhoneE164 || null,
+                mode: l.mode || 'flight',
+                carrierCode: l.carrierCode || '',
+                arrivalTime: l.arrivalTime || null,
+                pickupStatus: l.pickupStatus || 'pending',
+                batchId: matchedBatch ? String(matchedBatch._id) : null,
+                driverName: matchedBatch?.driverName || null,
+                driverPhoneE164: matchedBatch?.driverPhoneE164 || null,
+                vehicleLabel: matchedBatch?.vehicleLabel || null,
+              };
+            })
+        )
+      )
+      .sort(
+        (a, b) =>
+          new Date(a.arrivalTime || '2099-01-01').getTime() -
+          new Date(b.arrivalTime || '2099-01-01').getTime()
+      );
+
+    const escalationContacts = [
+      ...(wedding?.leadPartnerPhoneE164
+        ? [{ label: `Lead Planner (${wedding.leadPartnerName || 'Lead'})`, phoneE164: wedding.leadPartnerPhoneE164, category: 'planner' }]
+        : []),
+      ...((wedding?.helpdeskContacts || []) as any[])
+        .filter((c) => c?.phoneE164)
+        .map((c) => ({ label: c.label || c.contactName || 'Helpdesk', phoneE164: c.phoneE164, category: c.category || 'desk' })),
+    ];
 
     pass.lastSyncedAt = new Date();
     await pass.save();
@@ -137,11 +223,13 @@ router.post('/:passToken/manifest', async (req: Request, res: Response) => {
         role: pass.role,
         label: pass.label,
         expiresAt: pass.expiresAt,
+        availabilityStatus: pass.availabilityStatus || 'free',
         assignedBatchIds: pass.assignedBatchIds || [],
         assignedHotelNames: pass.assignedHotelNames || [],
         assignedRoomIds: pass.assignedRoomIds || [],
         assignedCeremonyIds: pass.assignedCeremonyIds || [],
         lastSyncedAt: pass.lastSyncedAt,
+        authMode,
         ...telemetry,
       },
       wedding,
@@ -149,6 +237,10 @@ router.post('/:passToken/manifest', async (req: Request, res: Response) => {
       batches,
       rooms,
       ceremonies,
+      schedule: scheduleAll,
+      arrivals,
+      team: teamPasses,
+      escalationContacts,
     });
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message, code: err.code });
@@ -163,7 +255,7 @@ router.post('/:passToken/manifest', async (req: Request, res: Response) => {
 router.post('/:passToken/members/:memberId/id-view', async (req: Request, res: Response) => {
   try {
     const pin = String(req.body?.pin || req.headers['x-crew-pin'] || '');
-    const pass = await validateCrewPassAccess(String(req.params.passToken), pin);
+    const { pass } = await resolveCrewAuthContext(req, String(req.params.passToken), pin);
     if (pass.role !== 'hotel_desk') {
       return res.status(403).json({
         error: 'Only hotel check-in desk crew passes can request watermarked ID verification.',
@@ -291,10 +383,12 @@ router.post('/sync', async (req: Request, res: Response) => {
   try {
     const passToken = String(req.body?.passToken || req.headers['x-crew-pass-token'] || '');
     const pin = String(req.body?.pin || req.headers['x-crew-pin'] || '');
+    const { authMode } = await resolveCrewAuthContext(req, passToken, pin);
     const actions = Array.isArray(req.body?.actions) ? req.body.actions : [];
     const out = await syncOfflineCrewActions({
       passToken,
       pin,
+      skipPinCheck: authMode === 'otp_session',
       actions,
     });
     return res.json(out);
@@ -306,13 +400,142 @@ router.post('/sync', async (req: Request, res: Response) => {
 router.post('/:passToken/sync', async (req: Request, res: Response) => {
   try {
     const pin = String(req.body?.pin || req.headers['x-crew-pin'] || '');
+    const passToken = String(req.params.passToken);
+    const { authMode } = await resolveCrewAuthContext(req, passToken, pin);
     const actions = Array.isArray(req.body?.actions) ? req.body.actions : [];
     const out = await syncOfflineCrewActions({
-      passToken: String(req.params.passToken),
+      passToken,
       pin,
+      skipPinCheck: authMode === 'otp_session',
       actions,
     });
     return res.json(out);
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message, code: err.code });
+  }
+});
+
+/**
+ * Crew Live Availability Toggle (`PATCH /api/wedding/crew/:passToken/availability`).
+ */
+router.patch('/:passToken/availability', async (req: Request, res: Response) => {
+  try {
+    const pin = String(req.body?.pin || req.headers['x-crew-pin'] || '');
+    const { pass } = await resolveCrewAuthContext(req, String(req.params.passToken), pin);
+    const nextStatus = String(req.body?.availabilityStatus || req.body?.status || '').trim();
+    if (!['free', 'busy', 'break'].includes(nextStatus)) {
+      return res.status(400).json({ error: 'availabilityStatus must be free, busy, or break.' });
+    }
+    pass.availabilityStatus = nextStatus as 'free' | 'busy' | 'break';
+    pass.availabilityUpdatedAt = new Date();
+    await pass.save();
+
+    await emitWeddingDomainEvent({
+      agencyId: String(pass.agencyId),
+      weddingId: String(pass.weddingId),
+      eventName: 'crew.availability_changed',
+      audience: 'crew',
+      data: {
+        crewPassId: String(pass._id),
+        label: pass.label,
+        role: pass.role,
+        availabilityStatus: pass.availabilityStatus,
+        availabilityUpdatedAt: pass.availabilityUpdatedAt,
+      },
+    }).catch(() => null);
+
+    return res.json({
+      availabilityStatus: pass.availabilityStatus,
+      availabilityUpdatedAt: pass.availabilityUpdatedAt,
+    });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message, code: err.code });
+  }
+});
+
+/**
+ * Live Role-Scoped Crew SSE Stream (`GET /api/wedding/crew/:passToken/events/stream`).
+ */
+router.get('/:passToken/events/stream', async (req: Request, res: Response) => {
+  try {
+    const pin = String(req.query.pin || req.headers['x-crew-pin'] || '');
+    const { pass } = await resolveCrewAuthContext(req, String(req.params.passToken), pin);
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.flushHeaders?.();
+    res.write(`event: connected\ndata: ${JSON.stringify({ ok: true, weddingId: String(pass.weddingId) })}\n\n`);
+
+    const unsub = subscribeWeddingSse(`wed:${String(pass.weddingId)}:crew`, (ev) => {
+      res.write(`event: ${ev.eventName}\ndata: ${JSON.stringify(ev)}\n\n`);
+    });
+    const hb = setInterval(() => {
+      res.write(`: heartbeat ${Date.now()}\n\n`);
+    }, 25000);
+    req.on('close', () => {
+      clearInterval(hb);
+      unsub();
+    });
+  } catch (err: any) {
+    return res.status(err.status || 401).json({ error: err.message, code: err.code });
+  }
+});
+
+/**
+ * Gate QR Pass Verification (`POST /api/wedding/crew/:passToken/gate-verify`).
+ */
+router.post('/:passToken/gate-verify', async (req: Request, res: Response) => {
+  try {
+    const pin = String(req.body?.pin || req.headers['x-crew-pin'] || '');
+    const { pass } = await resolveCrewAuthContext(req, String(req.params.passToken), pin);
+    const rawCode = String(req.body?.code || '').trim();
+    if (!rawCode) return res.status(400).json({ error: 'QR code or invite code is required.' });
+
+    const tokenMatch = rawCode.match(/\/g\/([^/?#]+)/i);
+    const candidate = tokenMatch ? decodeURIComponent(tokenMatch[1]) : rawCode;
+    const hh = await getHouseholdModel()
+      .findOne({
+        weddingId: pass.weddingId,
+        $or: [{ accessToken: candidate }, { familyInviteCode: candidate.toUpperCase() }],
+      })
+      .select('householdName salutation side vipTier rsvpStatus inviteScope invitedSeatCap members.fullName members.invitedCeremonyIds')
+      .lean();
+
+    if (!hh) {
+      return res.status(404).json({ valid: false, error: 'Pass not recognized for this wedding.' });
+    }
+
+    const activeCeremonyId = req.body?.ceremonyId ? String(req.body.ceremonyId) : '';
+    const invitedMatch = activeCeremonyId
+      ? (hh.members || []).some((m: any) =>
+          (m.invitedCeremonyIds || []).some((id: any) => String(id) === activeCeremonyId)
+        )
+      : true;
+
+    await emitWeddingDomainEvent({
+      agencyId: String(pass.agencyId),
+      weddingId: String(pass.weddingId),
+      eventName: 'crew.gate_checkin',
+      audience: 'crew',
+      data: {
+        householdId: String(hh._id),
+        householdName: hh.householdName,
+        verifiedBy: pass.label,
+        invitedMatch,
+      },
+    }).catch(() => null);
+
+    return res.json({
+      valid: invitedMatch,
+      householdName: `${hh.salutation ? `${hh.salutation} ` : ''}${hh.householdName}`,
+      side: hh.side,
+      vipTier: hh.vipTier,
+      rsvpStatus: hh.rsvpStatus,
+      memberCount: (hh.members || []).length,
+      invitedSeatCap: hh.invitedSeatCap,
+      invitedForCeremony: invitedMatch,
+      memberNames: (hh.members || []).map((m: any) => m.fullName),
+    });
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message, code: err.code });
   }
@@ -324,7 +547,7 @@ router.post('/:passToken/sync', async (req: Request, res: Response) => {
 router.post('/:passToken/bts/upload-url', async (req: Request, res: Response) => {
   try {
     const pin = String(req.body?.pin || req.headers['x-crew-pin'] || '');
-    const pass = await validateCrewPassAccess(String(req.params.passToken), pin);
+    const { pass } = await resolveCrewAuthContext(req, String(req.params.passToken), pin);
     if (pass.role !== 'bts_uploader' && pass.role !== 'family_helper') {
       return res.status(403).json({
         error: 'Only BTS Uploader or Family Helper passes can upload official Moments media.',
@@ -349,7 +572,7 @@ router.post('/:passToken/bts/upload-url', async (req: Request, res: Response) =>
 router.post('/:passToken/bts/publish', async (req: Request, res: Response) => {
   try {
     const pin = String(req.body?.pin || req.headers['x-crew-pin'] || '');
-    const pass = await validateCrewPassAccess(String(req.params.passToken), pin);
+    const { pass } = await resolveCrewAuthContext(req, String(req.params.passToken), pin);
     if (pass.role !== 'bts_uploader' && pass.role !== 'family_helper') {
       return res.status(403).json({
         error: 'Only BTS Uploader or Family Helper passes can publish to Moments.',

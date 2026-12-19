@@ -26,6 +26,8 @@ export interface ICrewPass extends Document {
   createdByUserId: Types.ObjectId;
   expiresAt: Date;
   revokedAt?: Date | null;
+  availabilityStatus?: 'free' | 'busy' | 'break';
+  availabilityUpdatedAt?: Date;
   lastSyncedAt?: Date;
   createdAt: Date;
   updatedAt: Date;
@@ -54,12 +56,14 @@ const CrewPassSchema = new Schema<ICrewPass>(
     createdByUserId: { type: Schema.Types.ObjectId, required: true },
     expiresAt: { type: Date, required: true },
     revokedAt: { type: Date, default: null },
+    availabilityStatus: { type: String, enum: ['free', 'busy', 'break'], default: 'free' },
+    availabilityUpdatedAt: { type: Date },
     lastSyncedAt: { type: Date },
   },
   { timestamps: true }
 );
 
-CrewPassSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 86400 }); // Keep brief audit window after 72h expiry
+CrewPassSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 604800 }); // Keep 7-day recovery/audit window after 72h expiry (runtime auth still checks expiresAt)
 CrewPassSchema.index({ agencyId: 1, weddingId: 1, role: 1 });
 CrewPassSchema.index({ weddingId: 1, phoneE164: 1 }, { sparse: true });
 CrewPassSchema.index({ weddingId: 1, email: 1 }, { sparse: true });

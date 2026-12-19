@@ -1609,7 +1609,7 @@ router.get('/weddings/:weddingId/crew-passes', async (req: Request, res: Respons
     const [passes, batches, rooms, ceremonies, publishedBtsCount] = await Promise.all([
       getCrewPassModel()
         .find({ weddingId: wedding._id })
-        .select('role label passToken pinRequired phoneE164 email expiresAt revokedAt createdByRole createdAt assignedBatchIds assignedHotelNames assignedRoomIds assignedCeremonyIds lastSyncedAt')
+        .select('role label passToken pinRequired phoneE164 email expiresAt revokedAt availabilityStatus availabilityUpdatedAt createdByRole createdAt assignedBatchIds assignedHotelNames assignedRoomIds assignedCeremonyIds lastSyncedAt')
         .sort({ createdAt: -1 })
         .lean(),
       getTravelBatchModel().find({ weddingId: wedding._id }).select('_id status').lean(),
@@ -4053,6 +4053,21 @@ router.patch('/weddings/:weddingId/pickups/:batchId/status', async (req: Request
       actorName: req.weddingUser!.name || 'Planner',
     });
     return res.json(out);
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+router.post('/weddings/:weddingId/crew-passes/:passId/revoke', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    const pass = await getCrewPassModel().findOneAndUpdate(
+      { _id: req.params.passId, weddingId: wedding._id, agencyId: wedding.agencyId },
+      { $set: { revokedAt: new Date() } },
+      { new: true }
+    );
+    if (!pass) return res.status(404).json({ error: 'Crew pass not found.' });
+    return res.json({ ok: true, revokedAt: pass.revokedAt });
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message });
   }

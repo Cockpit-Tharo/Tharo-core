@@ -6,7 +6,13 @@ export interface ICrewSyncReceipt extends Document {
   weddingId: Types.ObjectId;
   crewPassId: Types.ObjectId;
   clientActionId: string;
-  actionType: 'pickup_picked_up' | 'pickup_dropped' | 'room_checked_in' | 'hamper_placed' | 'room_published';
+  actionType:
+    | 'pickup_picked_up'
+    | 'pickup_dropped'
+    | 'room_checked_in'
+    | 'hamper_placed'
+    | 'room_published'
+    | 'gate_checked_in';
   targetId: Types.ObjectId;
   clientTimestamp: Date;
   resultStatus: 'applied' | 'conflict';
@@ -22,7 +28,14 @@ const CrewSyncReceiptSchema = new Schema<ICrewSyncReceipt>(
     clientActionId: { type: String, required: true },
     actionType: {
       type: String,
-      enum: ['pickup_picked_up', 'pickup_dropped', 'room_checked_in', 'hamper_placed', 'room_published'],
+      enum: [
+        'pickup_picked_up',
+        'pickup_dropped',
+        'room_checked_in',
+        'hamper_placed',
+        'room_published',
+        'gate_checked_in',
+      ],
       required: true,
     },
     targetId: { type: Schema.Types.ObjectId, required: true },

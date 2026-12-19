@@ -13,10 +13,15 @@ import {
   Gift,
   KeyRound,
   Lock,
+  Phone,
+  PlaneLanding,
+  QrCode,
   RefreshCw,
+  Search,
   ShieldAlert,
   ShieldCheck,
   Unlock,
+  Users,
   Wifi,
   WifiOff,
   X,
@@ -106,7 +111,16 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
   const [unlockedPin, setUnlockedPin] = useState<string | null>(null);
   const [manifest, setManifest] = useState<any | null>(null);
   const [weddingId, setWeddingId] = useState<string>('default');
+  const [mainTab, setMainTab] = useState<'tasks' | 'arrivals' | 'schedule' | 'team'>('tasks');
   const [activeTab, setActiveTab] = useState<'active' | 'completed'>('active');
+  const [taskSearch, setTaskSearch] = useState('');
+  const [availability, setAvailability] = useState<'free' | 'busy' | 'break'>('free');
+  const [conflictAlert, setConflictAlert] = useState<string | null>(null);
+  const [gateCodeInput, setGateCodeInput] = useState('');
+  const [gateResult, setGateResult] = useState<any | null>(null);
+  const [gateBusy, setGateBusy] = useState(false);
+  const syncInFlightRef = useRef(false);
+  const otpCheckedRef = useRef(false);
 
   const [queue, setQueue] = useState<QueuedCrewAction[]>([]);
   const [receipts, setReceipts] = useState<CrewSyncReceipt[]>([]);
@@ -167,7 +181,7 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
     if (!exp || Number.isNaN(exp)) return;
     if (nowTick >= exp) {
       void (async () => {
-        await clearCrewVault(weddingId, passToken);
+        await clearCrewVault(passToken, passToken);
         setManifest(null);
         setUnlockedPin(null);
         setQueue([]);
@@ -175,43 +189,55 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
         setError('This 72-hour crew pass has expired. Offline cache has been cleared.');
       })();
     }
-  }, [manifest?.pass?.expiresAt, nowTick, weddingId, passToken]);
+  }, [manifest?.pass?.expiresAt, nowTick, passToken]);
 
-  const refreshLocalState = useCallback(async (wid: string) => {
-    const [q, rec] = await Promise.all([readCrewQueue(wid), readCrewSyncReceipts(wid)]);
+  const refreshLocalState = useCallback(async () => {
+    const [q, rec] = await Promise.all([readCrewQueue(passToken), readCrewSyncReceipts(passToken)]);
     setQueue(q);
     setReceipts(rec);
     return q;
-  }, []);
+  }, [passToken]);
+
+  const effectivePinHeader = useCallback(
+    (rawPin?: string | null) => {
+      const val = rawPin ?? unlockedPin ?? '';
+      return val === '__OTP__' ? '' : val;
+    },
+    [unlockedPin]
+  );
 
   const fetchManifest = useCallback(
-    async (usePin: string) => {
-      setLoading(true);
+    async (usePin: string, opts?: { silent?: boolean }) => {
+      if (!opts?.silent) setLoading(true);
       setError(null);
+      const wirePin = usePin === '__OTP__' ? '' : usePin;
       try {
         const data = await weddingApiFetch(`/crew/${encodeURIComponent(passToken)}/manifest`, {
           method: 'POST',
-          body: JSON.stringify({ pin: usePin }),
+          body: JSON.stringify({ pin: wirePin }),
         });
         const expMs = data?.pass?.expiresAt ? new Date(data.pass.expiresAt).getTime() : null;
         if (expMs && Date.now() >= expMs) {
-          await clearCrewVault(String(data?.wedding?._id || slug), passToken);
+          await clearCrewVault(passToken, passToken);
           setManifest(null);
           setUnlockedPin(null);
           setError('This 72-hour crew pass has expired.');
           return;
         }
         const wid = String(data?.wedding?._id || slug);
-        const pinHash = await hashCrewPinClient(passToken, usePin);
+        const resolvedPinMarker = data?.pass?.authMode === 'otp_session' ? '__OTP__' : usePin;
+        const pinHash = await hashCrewPinClient(passToken, resolvedPinMarker);
         setWeddingId(wid);
         setManifest(data);
-        setUnlockedPin(usePin);
-        await saveCrewManifest(wid, passToken, data, pinHash);
-        await refreshLocalState(wid);
+        setAvailability(data?.pass?.availabilityStatus || 'free');
+        setUnlockedPin(resolvedPinMarker);
+        await saveCrewManifest(passToken, passToken, data, pinHash);
+        await refreshLocalState();
       } catch (err: any) {
+        if (opts?.silent) return;
         // Security safeguard: NEVER fall back to IndexedDB on HTTP 401/403 (revoked/expired/wrong PIN)
         if (err instanceof WeddingApiError && (err.status === 401 || err.status === 403)) {
-          await clearCrewVault(weddingId === 'default' ? slug : weddingId, passToken);
+          await clearCrewVault(passToken, passToken);
           setManifest(null);
           setUnlockedPin(null);
           setQueue([]);
@@ -219,8 +245,8 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
           setError(err.message || 'Invalid PIN or revoked/expired crew pass. Local cache cleared.');
           return;
         }
-        // Offline / network failure fallback (strictly verifies stored SHA-256 PIN hash & 72h TTL)
-        const cached = await readCrewManifest(weddingId === 'default' ? slug : weddingId, passToken);
+        // Offline / network failure fallback (keyed strictly by passToken)
+        const cached = await readCrewManifest(passToken, passToken);
         const cachedExp = cached?.manifest?.pass?.expiresAt
           ? new Date(cached.manifest.pass.expiresAt).getTime()
           : null;
@@ -232,38 +258,46 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
             return;
           }
           setManifest(cached.manifest);
-          setWeddingId(cached.weddingId);
+          setWeddingId(cached.weddingId || String(cached.manifest?.wedding?._id || slug));
+          setAvailability(cached.manifest?.pass?.availabilityStatus || 'free');
           setUnlockedPin(usePin);
-          await refreshLocalState(cached.weddingId);
+          await refreshLocalState();
           setStatusBanner('Offline mode active — taps are stored locally and auto-sync on reconnect.');
         } else {
           if (cachedExp && Date.now() >= cachedExp) {
-            await clearCrewVault(cached?.weddingId || slug, passToken);
+            await clearCrewVault(passToken, passToken);
           }
           setError(err?.message || 'Invalid PIN or expired 72-hour crew pass.');
         }
       } finally {
-        setLoading(false);
+        if (!opts?.silent) setLoading(false);
       }
     },
-    [passToken, slug, weddingId, refreshLocalState]
+    [passToken, slug, refreshLocalState]
   );
 
-  const syncPendingActions = useCallback(
-    async (explicitPin?: string, explicitWid?: string) => {
-      const activePin = explicitPin || unlockedPin;
-      const wid = explicitWid || weddingId;
-      if (!activePin || isOffline) return;
+  // Silent OTP cookie / PIN-less auto-unlock attempt on mount
+  useEffect(() => {
+    if (otpCheckedRef.current || manifest || isOffline) return;
+    otpCheckedRef.current = true;
+    void fetchManifest('', { silent: true });
+  }, [fetchManifest, manifest, isOffline]);
 
-      const pending = await readCrewQueue(wid);
+  const syncPendingActions = useCallback(
+    async (explicitPin?: string) => {
+      const activePin = explicitPin || unlockedPin;
+      if (!activePin || isOffline || syncInFlightRef.current) return;
+
+      const pending = await readCrewQueue(passToken);
       if (pending.length === 0) return;
 
+      syncInFlightRef.current = true;
       setSyncing(true);
       try {
         const res = await weddingApiFetch(`/crew/${encodeURIComponent(passToken)}/sync`, {
           method: 'POST',
           body: JSON.stringify({
-            pin: activePin,
+            pin: effectivePinHeader(activePin),
             actions: pending.map((p) => ({
               clientActionId: p.clientActionId,
               actionType: p.actionType,
@@ -279,36 +313,54 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
         const newReceipts: CrewSyncReceipt[] = [];
         const syncedNow = new Date().toISOString();
         let conflicts = 0;
+        let rejected = 0;
 
         for (const r of res.results || []) {
-          if (r.status === 'applied' || r.status === 'deduped' || r.status === 'conflict') {
+          if (
+            r.status === 'applied' ||
+            r.status === 'deduped' ||
+            r.status === 'conflict' ||
+            r.status === 'forbidden' ||
+            r.status === 'not_found'
+          ) {
             completedIds.push(r.clientActionId);
             if (r.status === 'conflict') conflicts += 1;
+            if (r.status === 'forbidden' || r.status === 'not_found') rejected += 1;
             const src = pendingById.get(r.clientActionId);
             newReceipts.push({
               clientActionId: r.clientActionId,
               actionType: src?.actionType || 'room_checked_in',
-              label: src?.label || r.clientActionId,
-              status: r.status === 'conflict' ? 'conflict' : 'synced',
+              label:
+                r.status === 'forbidden'
+                  ? `Blocked (outside scope): ${src?.label || r.clientActionId}`
+                  : r.status === 'not_found'
+                  ? `Removed on server: ${src?.label || r.clientActionId}`
+                  : src?.label || r.clientActionId,
+              status: r.status === 'applied' || r.status === 'deduped' ? 'synced' : 'conflict',
               clientTimestamp: src?.clientTimestamp || syncedNow,
               syncedAt: syncedNow,
             });
           }
         }
 
-        await removeSyncedCrewActions(wid, completedIds);
-        await recordCrewSyncReceipts(wid, newReceipts);
-        await refreshLocalState(wid);
+        await removeSyncedCrewActions(passToken, completedIds);
+        await recordCrewSyncReceipts(passToken, newReceipts);
+        await refreshLocalState();
 
+        if (conflicts > 0 || rejected > 0) {
+          setConflictAlert(
+            `Sync alert: ${conflicts} conflict(s) updated by another desk${rejected > 0 ? `, ${rejected} action(s) outside scope/removed` : ''}. Tap Refresh Desk to inspect latest state.`
+          );
+        }
         setStatusBanner(
-          conflicts > 0
-            ? `Synced ${completedIds.length - conflicts} action(s); ${conflicts} updated by another desk.`
+          conflicts > 0 || rejected > 0
+            ? `Synced ${completedIds.length - conflicts - rejected} action(s); review sync alert above.`
             : `Synced ${completedIds.length} field update(s) cleanly.`
         );
-        await fetchManifest(activePin);
+        await fetchManifest(activePin, { silent: true });
       } catch (err: any) {
         if (err instanceof WeddingApiError && (err.status === 401 || err.status === 403)) {
-          await clearCrewVault(wid, passToken);
+          await clearCrewVault(passToken, passToken);
           setManifest(null);
           setUnlockedPin(null);
           setQueue([]);
@@ -318,16 +370,48 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
         }
         setStatusBanner(err?.message || 'Signal weak — updates remain queued safely on device.');
       } finally {
+        syncInFlightRef.current = false;
         setSyncing(false);
       }
     },
-    [unlockedPin, weddingId, isOffline, passToken, refreshLocalState, fetchManifest]
+    [unlockedPin, isOffline, passToken, effectivePinHeader, refreshLocalState, fetchManifest]
   );
+
+  // Live Crew SSE (`:crew`) + 30s fallback poll when unlocked and online
+  useEffect(() => {
+    if (!unlockedPin || isOffline) return;
+    const wirePin = effectivePinHeader(unlockedPin);
+    const qs = wirePin ? `?pin=${encodeURIComponent(wirePin)}` : '';
+    let es: EventSource | null = null;
+    try {
+      if (typeof EventSource !== 'undefined') {
+        es = new EventSource(`${WEDDING_API_BASE}/crew/${encodeURIComponent(passToken)}/events/stream${qs}`, {
+          withCredentials: true,
+        });
+        const refresh = () => void fetchManifest(unlockedPin, { silent: true });
+        es.addEventListener('ceremony.status_changed', refresh);
+        es.addEventListener('pickup.updated', refresh);
+        es.addEventListener('room.updated', refresh);
+        es.addEventListener('room.published', refresh);
+        es.addEventListener('crew.availability_changed', refresh);
+        es.addEventListener('crew.gate_checkin', refresh);
+      }
+    } catch {
+      // fallback poll covers restricted environments
+    }
+    const pollId = window.setInterval(() => {
+      void fetchManifest(unlockedPin, { silent: true });
+    }, 30_000);
+    return () => {
+      es?.close();
+      window.clearInterval(pollId);
+    };
+  }, [unlockedPin, isOffline, passToken, effectivePinHeader, fetchManifest]);
 
   // Automatic flush whenever device regains network connectivity
   useEffect(() => {
     if (!isOffline && unlockedPin && queue.length > 0) {
-      syncPendingActions();
+      void syncPendingActions();
     }
   }, [isOffline, unlockedPin, queue.length, syncPendingActions]);
 
@@ -347,37 +431,65 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
       label,
     };
 
-    // Optimistic update persisted to both React state and local IndexedDB manifest
-    let nextManifestSnapshot: any = null;
-    setManifest((prev: any) => {
-      if (!prev) return prev;
-      const nextBatches = (prev.batches || []).map((b: any) => {
+    // Compute updated manifest synchronously BEFORE setManifest & saveCrewManifest (fixes React 18 batch race)
+    if (manifest) {
+      const nextBatches = (manifest.batches || []).map((b: any) => {
         if (String(b._id) !== targetId) return b;
         if (actionType === 'pickup_picked_up') return { ...b, status: 'picked_up', version: (b.version || 1) + 1 };
         if (actionType === 'pickup_dropped') return { ...b, status: 'dropped', version: (b.version || 1) + 1 };
         return b;
       });
-      const nextRooms = (prev.rooms || []).map((r: any) => {
+      const nextRooms = (manifest.rooms || []).map((r: any) => {
         if (String(r._id) !== targetId) return r;
         if (actionType === 'room_checked_in') return { ...r, visibility: 'checked_in', version: (r.version || 1) + 1 };
         if (actionType === 'hamper_placed') return { ...r, hamperPlaced: true, version: (r.version || 1) + 1 };
         if (actionType === 'room_published') return { ...r, visibility: 'published', version: (r.version || 1) + 1 };
         return r;
       });
-      nextManifestSnapshot = { ...prev, batches: nextBatches, rooms: nextRooms };
-      return nextManifestSnapshot;
-    });
-
-    if (nextManifestSnapshot) {
-      await saveCrewManifest(weddingId, passToken, nextManifestSnapshot);
+      const nextManifestSnapshot = { ...manifest, batches: nextBatches, rooms: nextRooms };
+      setManifest(nextManifestSnapshot);
+      await saveCrewManifest(passToken, passToken, nextManifestSnapshot);
     }
-    await enqueueCrewAction(weddingId, item);
-    await refreshLocalState(weddingId);
+    await enqueueCrewAction(passToken, item);
+    await refreshLocalState();
 
     if (isOffline) {
       setStatusBanner(`Saved offline: "${label}". Auto-syncs as soon as signal returns.`);
     } else {
       await syncPendingActions();
+    }
+  };
+
+  const handleAvailabilityChange = async (next: 'free' | 'busy' | 'break') => {
+    setAvailability(next);
+    if (isOffline) return;
+    try {
+      await weddingApiFetch(`/crew/${encodeURIComponent(passToken)}/availability`, {
+        method: 'PATCH',
+        body: JSON.stringify({ pin: effectivePinHeader(unlockedPin), availabilityStatus: next }),
+      });
+      setStatusBanner(`Status updated to ${next.toUpperCase()}.`);
+    } catch {
+      // non-blocking
+    }
+  };
+
+  const handleVerifyGateCode = async (e?: React.FormEvent, overrideCode?: string) => {
+    e?.preventDefault();
+    const code = (overrideCode ?? gateCodeInput).trim();
+    if (!code) return;
+    setGateBusy(true);
+    setGateResult(null);
+    try {
+      const res = await weddingApiFetch(`/crew/${encodeURIComponent(passToken)}/gate-verify`, {
+        method: 'POST',
+        body: JSON.stringify({ pin: effectivePinHeader(unlockedPin), code }),
+      });
+      setGateResult(res);
+    } catch (err: any) {
+      setGateResult({ valid: false, error: err?.message || 'Pass not found for this wedding.' });
+    } finally {
+      setGateBusy(false);
     }
   };
 
@@ -397,7 +509,7 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
           {
             method: 'POST',
             body: JSON.stringify({
-              pin: unlockedPin,
+              pin: effectivePinHeader(unlockedPin),
               fileName: prepared.thumbnailFile.name,
               mimeType: 'image/jpeg',
               fileSizeBytes: prepared.thumbnailFile.size,
@@ -415,7 +527,7 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
         {
           method: 'POST',
           body: JSON.stringify({
-            pin: unlockedPin,
+            pin: effectivePinHeader(unlockedPin),
             fileName: prepared.file.name,
             mimeType: prepared.mimeType,
             fileSizeBytes: prepared.file.size,
@@ -433,7 +545,7 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
       await weddingApiFetch(`/crew/${encodeURIComponent(passToken)}/bts/publish`, {
         method: 'POST',
         body: JSON.stringify({
-          pin: unlockedPin,
+          pin: effectivePinHeader(unlockedPin),
           storageKey: signed.storageKey,
           ...(thumbnailKey ? { thumbnailKey } : {}),
           mimeType: prepared.mimeType,
@@ -480,9 +592,9 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
-              'x-crew-pin': unlockedPin,
+              'x-crew-pin': effectivePinHeader(unlockedPin),
             },
-            body: JSON.stringify({ pin: unlockedPin }),
+            body: JSON.stringify({ pin: effectivePinHeader(unlockedPin) }),
             cache: 'no-store',
             signal: controller.signal,
           }
@@ -534,6 +646,28 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
         const blob = await res.blob();
 
         if (respContentType.includes('application/pdf')) {
+          try {
+            const pdfjsLib: any = await import('pdfjs-dist');
+            pdfjsLib.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs';
+            const arrayBuf = await blob.arrayBuffer();
+            const pdf = await pdfjsLib.getDocument({ data: arrayBuf }).promise;
+            const page = await pdf.getPage(1);
+            const vp = page.getViewport({ scale: 1.5 });
+            const canvas = idCanvasRef.current;
+            if (canvas) {
+              canvas.width = vp.width;
+              canvas.height = vp.height;
+              const ctx = canvas.getContext('2d');
+              if (ctx) {
+                await page.render({ canvasContext: ctx, viewport: vp }).promise;
+                setIdViewMimeType('image/png');
+                setIdViewReady(true);
+                return;
+              }
+            }
+          } catch {
+            // Fall through to object URL iframe preview
+          }
           const pdfObjectUrl = URL.createObjectURL(blob);
           idPdfUrlRef.current = pdfObjectUrl;
           setIdViewMimeType('application/pdf');
@@ -735,7 +869,27 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <div className="inline-flex rounded-xl bg-slate-950 border border-slate-700 p-0.5 text-[11px] font-bold">
+              {(['free', 'busy', 'break'] as const).map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => void handleAvailabilityChange(st)}
+                  className={`min-h-[34px] px-2.5 rounded-lg capitalize cursor-pointer ${
+                    availability === st
+                      ? st === 'free'
+                        ? 'bg-emerald-500 text-slate-950'
+                        : st === 'busy'
+                        ? 'bg-amber-500 text-slate-950'
+                        : 'bg-sky-500 text-slate-950'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  {st}
+                </button>
+              ))}
+            </div>
             <span
               className={`inline-flex items-center gap-1 px-2.5 min-h-[36px] rounded-xl text-xs font-bold ${
                 isOffline
@@ -760,7 +914,7 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
             <button
               type="button"
               onClick={async () => {
-                await clearCrewVault(weddingId, passToken);
+                await clearCrewVault(passToken, passToken);
                 setManifest(null);
                 setUnlockedPin(null);
                 setPin('');
@@ -777,39 +931,88 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
           </div>
         </div>
 
-        {/* Clean 2-Tab Bar: Active | Completed */}
-        <div className="max-w-5xl mx-auto flex items-center justify-between gap-3">
-          <div className="grid grid-cols-2 gap-1.5 w-full sm:w-auto sm:inline-grid bg-slate-950 p-1 rounded-2xl border border-slate-800">
-            <button
-              type="button"
-              onClick={() => setActiveTab('active')}
-              className={`min-h-[44px] px-5 rounded-xl text-xs sm:text-sm font-bold transition cursor-pointer tabular-nums ${
-                activeTab === 'active'
-                  ? 'bg-emerald-500 text-slate-950'
-                  : 'text-slate-300 hover:text-white'
-              }`}
-            >
-              Active ({activeCount})
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('completed')}
-              className={`min-h-[44px] px-5 rounded-xl text-xs sm:text-sm font-bold transition cursor-pointer tabular-nums ${
-                activeTab === 'completed'
-                  ? 'bg-emerald-500 text-slate-950'
-                  : 'text-slate-300 hover:text-white'
-              }`}
-            >
-              Completed ({completedCount + receipts.length})
-            </button>
+        {/* 4 High-Contrast Field Tabs: Tasks | Arrivals | Schedule | Team */}
+        <div className="max-w-5xl mx-auto space-y-2">
+          <div className="grid grid-cols-4 gap-1.5 bg-slate-950 p-1 rounded-2xl border border-slate-800">
+            {[
+              { id: 'tasks', label: `Tasks (${activeCount})` },
+              { id: 'arrivals', label: `Arrivals (${(manifest?.arrivals || []).length})` },
+              { id: 'schedule', label: 'Schedule' },
+              { id: 'team', label: 'Team' },
+            ].map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setMainTab(t.id as any)}
+                className={`min-h-[44px] px-2 rounded-xl text-xs sm:text-sm font-bold transition cursor-pointer tabular-nums truncate ${
+                  mainTab === t.id ? 'bg-emerald-500 text-slate-950' : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
           </div>
 
-          {queue.length > 0 && (
-            <span className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500/20 border border-amber-400/35 text-amber-200 text-xs font-bold tabular-nums">
-              {queue.length} queued offline
-            </span>
+          {mainTab === 'tasks' && (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="grid grid-cols-2 gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('active')}
+                  className={`min-h-[38px] px-4 rounded-lg text-xs font-bold cursor-pointer tabular-nums ${
+                    activeTab === 'active' ? 'bg-slate-700 text-white' : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  Active ({activeCount})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('completed')}
+                  className={`min-h-[38px] px-4 rounded-lg text-xs font-bold cursor-pointer tabular-nums ${
+                    activeTab === 'completed' ? 'bg-slate-700 text-white' : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  Completed ({completedCount + receipts.length})
+                </button>
+              </div>
+              <div className="relative flex-1 min-w-[160px] max-w-xs">
+                <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="search"
+                  value={taskSearch}
+                  onChange={(e) => setTaskSearch(e.target.value)}
+                  placeholder="Filter tasks..."
+                  className="w-full h-10 pl-8 pr-3 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white"
+                />
+              </div>
+            </div>
           )}
         </div>
+
+        {conflictAlert && (
+          <div className="max-w-5xl mx-auto rounded-xl bg-amber-500/20 border border-amber-400/50 px-3.5 py-2.5 text-xs font-semibold text-amber-100 flex flex-wrap items-center justify-between gap-2">
+            <span>{conflictAlert}</span>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setConflictAlert(null);
+                  void fetchManifest(unlockedPin!, { silent: false });
+                }}
+                className="px-3 min-h-[34px] rounded-lg bg-amber-400 text-slate-950 font-bold cursor-pointer"
+              >
+                Refresh Desk
+              </button>
+              <button
+                type="button"
+                onClick={() => setConflictAlert(null)}
+                className="underline cursor-pointer"
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+        )}
 
         {statusBanner && (
           <div className="max-w-5xl mx-auto rounded-xl bg-emerald-500/15 border border-emerald-500/35 px-3.5 py-2 text-xs font-semibold text-emerald-200 flex items-center justify-between gap-2">
@@ -826,11 +1029,193 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
       </header>
 
       <main className="max-w-5xl mx-auto px-4 pt-5 space-y-6">
+        {/* TAB: ARRIVALS (Chronological Flight/Train List with Tap-to-Call) */}
+        {mainTab === 'arrivals' && (
+          <section className="space-y-3">
+            <h2 className="text-sm font-bold text-white flex items-center gap-2">
+              <PlaneLanding className="w-4 h-4 text-emerald-400" />
+              Chronological Arrivals ({(manifest?.arrivals || []).length})
+            </h2>
+            {(manifest?.arrivals || []).length === 0 ? (
+              <div className="rounded-3xl bg-slate-900 border border-slate-800 p-8 text-center text-sm text-slate-400">
+                No outstation/NRI arrival legs submitted yet.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                {(manifest?.arrivals || []).map((arr: any) => (
+                  <article key={arr.id} className="rounded-2xl bg-slate-900 border border-slate-700 p-4 space-y-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-sm font-bold text-white truncate">{arr.memberName}</p>
+                        <p className="text-xs text-slate-400 truncate">{arr.householdName} · {arr.guestOrigin?.toUpperCase()}</p>
+                      </div>
+                      <span className="px-2 py-0.5 rounded bg-slate-800 border border-slate-600 text-[11px] font-bold uppercase text-amber-300 shrink-0">
+                        {arr.mode} {arr.carrierCode}
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-300 tabular-nums">
+                      {arr.arrivalTime ? new Date(arr.arrivalTime).toLocaleString('en-IN') : 'Time TBD'} · {arr.driverName ? `${arr.driverName} (${arr.vehicleLabel || 'Car'})` : 'Awaiting driver batch'}
+                    </p>
+                    <div className="grid grid-cols-2 gap-2">
+                      {arr.guestPhoneE164 && (
+                        <a
+                          href={`tel:${arr.guestPhoneE164}`}
+                          className="min-h-[48px] rounded-xl bg-slate-800 border border-slate-600 text-xs font-bold text-white inline-flex items-center justify-center gap-1.5"
+                        >
+                          <Phone className="w-4 h-4 text-emerald-400" /> Call Guest
+                        </a>
+                      )}
+                      {arr.driverPhoneE164 && (
+                        <a
+                          href={`tel:${arr.driverPhoneE164}`}
+                          className="min-h-[48px] rounded-xl bg-emerald-500 text-slate-950 text-xs font-bold inline-flex items-center justify-center gap-1.5"
+                        >
+                          <Phone className="w-4 h-4" /> Call Driver
+                        </a>
+                      )}
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* TAB: SCHEDULE (Live Ceremony Timetable for ALL Crew Roles) */}
+        {mainTab === 'schedule' && (
+          <section className="space-y-3">
+            <h2 className="text-sm font-bold text-white flex items-center gap-2">
+              <CalendarDays className="w-4 h-4 text-emerald-400" />
+              Live Ceremony Schedule
+            </h2>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {(manifest?.schedule || []).map((cer: any) => (
+                <article key={String(cer._id)} className="rounded-2xl bg-slate-900 border border-slate-700 p-4 space-y-1.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <h3 className="text-sm font-bold text-white">{cer.title}</h3>
+                    <span className={`px-2 py-0.5 rounded text-[11px] font-bold uppercase ${cer.state === 'live' ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-800 text-slate-300'}`}>
+                      {cer.state}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-300 tabular-nums">
+                    {new Date(new Date(cer.startTime).getTime() + (cer.delayMinutes || 0) * 60000).toLocaleString('en-IN')}
+                    {cer.delayMinutes > 0 ? ` (+${cer.delayMinutes}m delay)` : ''}
+                  </p>
+                  <p className="text-xs text-slate-400">
+                    Venue: <strong className="text-slate-200">{cer.usingBackupVenue && cer.backupVenueName ? cer.backupVenueName : cer.venueName}</strong>
+                    {cer.usingBackupVenue ? ' (Backup Active)' : ''}
+                  </p>
+                </article>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* TAB: TEAM (Live Fellow Crew Roster + Escalation Desk) */}
+        {mainTab === 'team' && (
+          <div className="space-y-5">
+            {(manifest?.escalationContacts || []).length > 0 && (
+              <section className="space-y-2.5">
+                <h2 className="text-xs font-bold uppercase tracking-wider text-amber-300">Escalation / Backup Desk</h2>
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5">
+                  {(manifest?.escalationContacts || []).map((c: any, idx: number) => (
+                    <a
+                      key={idx}
+                      href={`tel:${c.phoneE164}`}
+                      className="min-h-[52px] rounded-2xl bg-amber-500/15 border border-amber-400/40 px-4 py-3 flex items-center justify-between gap-2 text-xs font-bold text-amber-100"
+                    >
+                      <span className="truncate">{c.label}</span>
+                      <Phone className="w-4 h-4 text-amber-300 shrink-0" />
+                    </a>
+                  ))}
+                </div>
+              </section>
+            )}
+            <section className="space-y-2.5">
+              <h2 className="text-sm font-bold text-white flex items-center gap-2">
+                <Users className="w-4 h-4 text-emerald-400" />
+                On-Site Crew Roster ({(manifest?.team || []).length})
+              </h2>
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                {(manifest?.team || []).map((member: any) => (
+                  <article key={String(member._id)} className="rounded-2xl bg-slate-900 border border-slate-700 p-4 flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold text-white truncate">{member.label}</p>
+                      <p className="text-xs text-slate-400">{ROLE_LABELS[member.role] || member.role}</p>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className={`px-2 py-1 rounded-lg text-[11px] font-bold capitalize ${
+                        member.availabilityStatus === 'busy'
+                          ? 'bg-amber-500/20 text-amber-300'
+                          : member.availabilityStatus === 'break'
+                          ? 'bg-sky-500/20 text-sky-300'
+                          : 'bg-emerald-500/20 text-emerald-300'
+                      }`}>
+                        {member.availabilityStatus || 'free'}
+                      </span>
+                      {member.phoneE164 && (
+                        <a
+                          href={`tel:${member.phoneE164}`}
+                          aria-label={`Call ${member.label}`}
+                          className="w-11 h-11 rounded-xl bg-slate-800 border border-slate-600 inline-flex items-center justify-center text-emerald-400"
+                        >
+                          <Phone className="w-4 h-4" />
+                        </a>
+                      )}
+                    </div>
+                  </article>
+                ))}
+              </div>
+            </section>
+          </div>
+        )}
+
         {/* ====================================================================
-         * TAB 1: ACTIVE FIELD TASKS
+         * TAB 1: ACTIVE FIELD TASKS (+ Gate QR Pass Verifier)
          * ================================================================== */}
-        {activeTab === 'active' && (
+        {mainTab === 'tasks' && activeTab === 'active' && (
           <div className="space-y-6">
+            {/* Built-in Gate QR Pass Scanner / Verifier */}
+            <section className="rounded-3xl bg-slate-900 border border-slate-700 p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-sm font-bold text-white flex items-center gap-2">
+                  <QrCode className="w-4 h-4 text-emerald-400" />
+                  Gate QR Pass Check
+                </h2>
+                <span className="text-[11px] text-slate-400">Scan or enter family code</span>
+              </div>
+              <form onSubmit={handleVerifyGateCode} className="flex flex-wrap gap-2">
+                <input
+                  type="text"
+                  value={gateCodeInput}
+                  onChange={(e) => setGateCodeInput(e.target.value)}
+                  placeholder="Enter family code or QR URL"
+                  className="flex-1 min-w-[180px] h-12 rounded-xl bg-slate-950 border border-slate-700 px-3 text-sm text-white font-mono"
+                />
+                <button
+                  type="submit"
+                  disabled={gateBusy || !gateCodeInput.trim()}
+                  className="min-h-[48px] px-5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold cursor-pointer disabled:opacity-50"
+                >
+                  {gateBusy ? 'Checking...' : 'Verify Pass'}
+                </button>
+              </form>
+              {gateResult && (
+                <div className={`rounded-xl border px-3.5 py-2.5 text-xs ${
+                  gateResult.valid
+                    ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-200'
+                    : 'bg-rose-500/15 border-rose-500/40 text-rose-200'
+                }`}>
+                  {gateResult.valid ? (
+                    <span>
+                      <strong>ALLOWED:</strong> {gateResult.householdName} ({gateResult.memberCount}/{gateResult.invitedSeatCap} seats · {gateResult.vipTier?.toUpperCase()})
+                    </span>
+                  ) : (
+                    <span><strong>CHECK REQUIRED:</strong> {gateResult.error || 'Not invited for selected event.'}</span>
+                  )}
+                </div>
+              )}
+            </section>
             {/* Official BTS Uploader Lane (When Role Permits) */}
             {canUploadBts && (
               <section className="rounded-3xl bg-slate-900 border border-slate-700 p-4 sm:p-5 space-y-3.5">
@@ -1165,7 +1550,7 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
         {/* ====================================================================
          * TAB 2: COMPLETED TASKS & OFFLINE SYNC RECEIPTS
          * ================================================================== */}
-        {activeTab === 'completed' && (
+        {mainTab === 'tasks' && activeTab === 'completed' && (
           <div className="space-y-6">
             {/* Pending Offline Queue + Synced Receipts */}
             {(queue.length > 0 || receipts.length > 0) && (

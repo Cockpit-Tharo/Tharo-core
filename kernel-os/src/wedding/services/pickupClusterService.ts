@@ -860,7 +860,13 @@ export async function validateCrewPassAccess(passToken: string, pin?: string) {
 
 export interface OfflineCrewSyncActionInput {
   clientActionId: string;
-  actionType: 'pickup_picked_up' | 'pickup_dropped' | 'room_checked_in' | 'hamper_placed' | 'room_published';
+  actionType:
+    | 'pickup_picked_up'
+    | 'pickup_dropped'
+    | 'room_checked_in'
+    | 'hamper_placed'
+    | 'room_published'
+    | 'gate_checked_in';
   targetId: string;
   expectedVersion?: number;
   clientTimestamp: string;
@@ -868,22 +874,38 @@ export interface OfflineCrewSyncActionInput {
 
 /**
  * Processes idempotent offline PWA sync batches from Ground Crew (airport/hotel/family helpers).
- * Guarantees zero duplicate WhatsApp welcomes or corrupted room states on reconnect.
+ * Strictly enforces pass role + assigned batch/room/hotel scope on every mutation.
  */
 export async function syncOfflineCrewActions(input: {
   passToken: string;
   pin?: string;
+  skipPinCheck?: boolean;
   actions: OfflineCrewSyncActionInput[];
 }) {
-  const pass = await validateCrewPassAccess(input.passToken, input.pin);
+  const pass = input.skipPinCheck
+    ? await getCrewPassModel().findOne({ passToken: input.passToken }).then((p) => {
+        if (!p || p.revokedAt || p.expiresAt.getTime() < Date.now()) {
+          const err: any = new Error('Crew pass expired or revoked.');
+          err.status = 401;
+          throw err;
+        }
+        return p;
+      })
+    : await validateCrewPassAccess(input.passToken, input.pin);
   const Receipt = getCrewSyncReceiptModel();
   const TravelBatch = getTravelBatchModel();
   const Household = getHouseholdModel();
   const Room = getRoomModel();
 
+  const batchScopeSet = new Set((pass.assignedBatchIds || []).map((id) => String(id)));
+  const roomScopeSet = new Set((pass.assignedRoomIds || []).map((id) => String(id)));
+  const hotelScopeSet = new Set(
+    (pass.assignedHotelNames || []).map((h) => String(h).trim().toLowerCase()).filter(Boolean)
+  );
+
   const results: Array<{
     clientActionId: string;
-    status: 'applied' | 'deduped' | 'conflict' | 'not_found';
+    status: 'applied' | 'deduped' | 'conflict' | 'not_found' | 'forbidden';
     serverState?: any;
   }> = [];
   const touchedHouseholdIds = new Set<string>();
@@ -905,12 +927,21 @@ export async function syncOfflineCrewActions(input: {
     }
 
     if (act.actionType === 'pickup_picked_up' || act.actionType === 'pickup_dropped') {
+      if (pass.role !== 'airport_desk' && pass.role !== 'family_helper') {
+        results.push({ clientActionId: act.clientActionId, status: 'forbidden' });
+        continue;
+      }
       const batch = await TravelBatch.findOne({
         _id: act.targetId,
+        agencyId: pass.agencyId,
         weddingId: pass.weddingId,
       });
       if (!batch) {
         results.push({ clientActionId: act.clientActionId, status: 'not_found' });
+        continue;
+      }
+      if (batchScopeSet.size > 0 && !batchScopeSet.has(String(batch._id))) {
+        results.push({ clientActionId: act.clientActionId, status: 'forbidden' });
         continue;
       }
 
@@ -962,7 +993,7 @@ export async function syncOfflineCrewActions(input: {
         agencyId: String(pass.agencyId),
         weddingId: String(pass.weddingId),
         eventName: 'pickup.updated',
-        audience: 'host',
+        audience: 'all',
         data: {
           batchId: String(batch._id),
           batchLabel: batch.batchLabel,
@@ -981,11 +1012,45 @@ export async function syncOfflineCrewActions(input: {
       });
 
       results.push({ clientActionId: act.clientActionId, status: 'applied', serverState: snapshot });
+    } else if (act.actionType === 'gate_checked_in') {
+      if (pass.role !== 'ceremony_runner' && pass.role !== 'hotel_desk' && pass.role !== 'family_helper') {
+        results.push({ clientActionId: act.clientActionId, status: 'forbidden' });
+        continue;
+      }
+      const snapshot = { targetId: String(act.targetId), checkedIn: true };
+      await Receipt.create({
+        agencyId: pass.agencyId,
+        weddingId: pass.weddingId,
+        crewPassId: pass._id,
+        clientActionId: act.clientActionId,
+        actionType: act.actionType,
+        targetId: new Types.ObjectId(String(act.targetId)),
+        clientTimestamp: new Date(act.clientTimestamp),
+        resultStatus: 'applied',
+        responseSnapshot: snapshot,
+      });
+      results.push({ clientActionId: act.clientActionId, status: 'applied', serverState: snapshot });
     } else {
-      const room = await Room.findOne({ _id: act.targetId, weddingId: pass.weddingId });
+      if (pass.role !== 'hotel_desk' && pass.role !== 'family_helper') {
+        results.push({ clientActionId: act.clientActionId, status: 'forbidden' });
+        continue;
+      }
+      const room = await Room.findOne({
+        _id: act.targetId,
+        agencyId: pass.agencyId,
+        weddingId: pass.weddingId,
+      });
       if (!room) {
         results.push({ clientActionId: act.clientActionId, status: 'not_found' });
         continue;
+      }
+      if (roomScopeSet.size > 0 || hotelScopeSet.size > 0) {
+        const matchesRoom = roomScopeSet.has(String(room._id));
+        const matchesHotel = hotelScopeSet.has(String(room.hotelName || '').trim().toLowerCase());
+        if (!matchesRoom && !matchesHotel) {
+          results.push({ clientActionId: act.clientActionId, status: 'forbidden' });
+          continue;
+        }
       }
       if (typeof act.expectedVersion === 'number' && room.version !== act.expectedVersion) {
         results.push({

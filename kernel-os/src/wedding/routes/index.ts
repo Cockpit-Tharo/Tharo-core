@@ -35,6 +35,7 @@ import {
   resolvePortalCeremonyStateForHousehold,
 } from '../services/ceremonyStateService';
 import getCeremonyModel from '../models/Ceremony';
+import getCrewPassModel from '../models/CrewPass';
 import getHouseholdModel from '../models/Household';
 import getWeddingModelDef from '../models/Wedding';
 import { getStorageAdapter } from '../adapters';
@@ -410,6 +411,20 @@ weddingRouter.get('/:slug/session', async (req: Request, res: Response) => {
 
     const scoped = await resolveGuestSessionFromRequest(req, String(wedding._id));
     if (scoped) {
+      let crewPassToken: string | null = null;
+      if (scoped.role === 'CREW' && scoped.verifiedIdentifier) {
+        const cleanId = String(scoped.verifiedIdentifier).trim();
+        const passDoc = await getCrewPassModel()
+          .findOne({
+            weddingId: wedding._id,
+            revokedAt: null,
+            expiresAt: { $gt: new Date() },
+            $or: [{ phoneE164: cleanId }, { email: cleanId.toLowerCase() }],
+          })
+          .select('passToken')
+          .lean();
+        crewPassToken = passDoc?.passToken || null;
+      }
       return res.json({
         authenticated: true,
         role: scoped.role,
@@ -418,6 +433,7 @@ weddingRouter.get('/:slug/session', async (req: Request, res: Response) => {
         weddingId: String(wedding._id),
         slug: wedding.subdomainSlug,
         linkedHouseholdId: scoped.householdId || null,
+        crewPassToken,
         ...buildRbacRoutesForRole(wedding.subdomainSlug, scoped.role),
       });
     }

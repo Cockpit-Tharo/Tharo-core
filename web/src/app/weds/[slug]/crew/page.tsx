@@ -1,23 +1,53 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { KeyRound, ArrowRight } from 'lucide-react';
+import { weddingApiFetch } from '@/weds/lib/apiClient';
+import { buildWeddingHref } from '@/weds/lib/routing';
 
 /**
- * Crew Landing (`weds.tharo.tech/<slug>/crew`):
- * Lets a runner paste their 72-hour pass token when arriving from unified OTP login.
+ * Crew Landing (`weds.tharo.tech/<slug>/crew` or `/weds/<slug>/crew`):
+ * Auto-redirects Unified-OTP `CREW` sessions straight to their active 72h pass desk,
+ * or lets a runner paste their pass token manually.
  */
 export default function WeddingCrewTokenEntryPage() {
   const params = useParams<{ slug: string }>();
   const router = useRouter();
+  const slug = String(params?.slug || '');
   const [token, setToken] = useState('');
+  const [checkingSession, setCheckingSession] = useState(true);
+
+  useEffect(() => {
+    if (!slug) {
+      setCheckingSession(false);
+      return;
+    }
+    let cancelled = false;
+    weddingApiFetch(`/${encodeURIComponent(slug)}/session`)
+      .then((res) => {
+        if (cancelled) return;
+        if (res?.authenticated && res?.role === 'CREW' && res?.crewPassToken) {
+          const host = typeof window !== 'undefined' ? window.location.host : '';
+          router.replace(buildWeddingHref(host, slug, `crew/${encodeURIComponent(String(res.crewPassToken))}`));
+          return;
+        }
+        setCheckingSession(false);
+      })
+      .catch(() => {
+        if (!cancelled) setCheckingSession(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [slug, router]);
 
   const handleGo = (e: React.FormEvent) => {
     e.preventDefault();
     const clean = token.trim();
     if (!clean) return;
-    router.push(`/weds/${encodeURIComponent(String(params?.slug || ''))}/crew/${encodeURIComponent(clean)}`);
+    const host = typeof window !== 'undefined' ? window.location.host : '';
+    router.push(buildWeddingHref(host, slug, `crew/${encodeURIComponent(clean)}`));
   };
 
   return (
@@ -30,7 +60,9 @@ export default function WeddingCrewTokenEntryPage() {
           <KeyRound className="w-7 h-7 text-emerald-400 mx-auto" />
           <h1 className="text-lg font-bold">Open Ground Crew Desk</h1>
           <p className="text-xs text-slate-400">
-            Open the direct 72-hour link sent by your Planner, or paste your pass token below.
+            {checkingSession
+              ? 'Checking your active crew session...'
+              : 'Open the direct 72-hour link sent by your Planner, or paste your pass token below.'}
           </p>
         </div>
         <input
@@ -39,11 +71,11 @@ export default function WeddingCrewTokenEntryPage() {
           value={token}
           onChange={(e) => setToken(e.target.value)}
           placeholder="Paste pass token"
-          className="w-full h-11 rounded-xl bg-slate-950 border border-slate-700 px-3 text-sm font-mono text-white"
+          className="w-full h-12 rounded-xl bg-slate-950 border border-slate-700 px-3 text-sm font-mono text-white"
         />
         <button
           type="submit"
-          className="w-full h-11 rounded-xl bg-emerald-500 text-slate-950 font-bold text-sm inline-flex items-center justify-center gap-1.5 cursor-pointer"
+          className="w-full h-12 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm inline-flex items-center justify-center gap-1.5 cursor-pointer"
         >
           <span>Continue</span>
           <ArrowRight className="w-4 h-4" />
