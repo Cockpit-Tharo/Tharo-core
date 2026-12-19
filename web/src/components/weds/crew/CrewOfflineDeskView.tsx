@@ -7,9 +7,12 @@ import {
   Camera,
   Car,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   CloudUpload,
   Eye,
+  FileText,
   Gift,
   KeyRound,
   Lock,
@@ -147,8 +150,28 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
   const [idViewRevealed, setIdViewRevealed] = useState(false);
   const [idViewMimeType, setIdViewMimeType] = useState<'image/png' | 'application/pdf'>('image/png');
   const [idViewPdfUrl, setIdViewPdfUrl] = useState<string | null>(null);
+  const [idPdfPage, setIdPdfPage] = useState(1);
+  const [idPdfNumPages, setIdPdfNumPages] = useState(1);
   const idCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const idPdfUrlRef = useRef<string | null>(null);
+  const idPdfDocRef = useRef<any | null>(null);
+
+  // Watermarked Travel Ticket Viewer Modal state (online-only, role- & scope-enforced)
+  const [ticketModalTarget, setTicketModalTarget] = useState<{
+    householdId: string;
+    householdName: string;
+    memberName?: string;
+    tickets: Array<{ ticketId: string; label?: string; fileName?: string; legType?: string; mimeType?: string }>;
+  } | null>(null);
+  const [activeTicketIndex, setActiveTicketIndex] = useState(0);
+  const [ticketLoading, setTicketLoading] = useState(false);
+  const [ticketError, setTicketError] = useState<string | null>(null);
+  const [ticketPdfPage, setTicketPdfPage] = useState(1);
+  const [ticketPdfNumPages, setTicketPdfNumPages] = useState(1);
+  const [ticketFallbackUrl, setTicketFallbackUrl] = useState<string | null>(null);
+  const ticketCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const ticketPdfDocRef = useRef<any | null>(null);
+  const ticketFallbackUrlRef = useRef<string | null>(null);
 
   useEffect(() => {
     registerWeddingServiceWorker();
@@ -575,6 +598,9 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
       setIdViewReady(false);
       setIdViewRevealed(false);
       setIdViewMimeType('image/png');
+      setIdPdfPage(1);
+      setIdPdfNumPages(1);
+      idPdfDocRef.current = null;
       if (idPdfUrlRef.current) {
         URL.revokeObjectURL(idPdfUrlRef.current);
         idPdfUrlRef.current = null;
@@ -651,6 +677,9 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
             pdfjsLib.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs';
             const arrayBuf = await blob.arrayBuffer();
             const pdf = await pdfjsLib.getDocument({ data: arrayBuf }).promise;
+            idPdfDocRef.current = pdf;
+            setIdPdfNumPages(Math.max(1, Number(pdf.numPages || 1)));
+            setIdPdfPage(1);
             const page = await pdf.getPage(1);
             const vp = page.getViewport({ scale: 1.5 });
             const canvas = idCanvasRef.current;
@@ -732,11 +761,178 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
     [unlockedPin, passToken, weddingId, manifest?.pass?.label]
   );
 
+  const renderPdfPageToCanvas = useCallback(
+    async (
+      pdfDoc: any,
+      pageNum: number,
+      canvas: HTMLCanvasElement | null
+    ): Promise<boolean> => {
+      if (!pdfDoc || !canvas) return false;
+      const clamped = Math.max(1, Math.min(pageNum, Number(pdfDoc.numPages || 1)));
+      const page = await pdfDoc.getPage(clamped);
+      const vp = page.getViewport({ scale: 1.5 });
+      canvas.width = vp.width;
+      canvas.height = vp.height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return false;
+      await page.render({ canvasContext: ctx, viewport: vp }).promise;
+      return true;
+    },
+    []
+  );
+
+  const handleChangeIdPdfPage = useCallback(
+    async (nextPage: number) => {
+      if (!idPdfDocRef.current) return;
+      const maxPages = Math.max(1, Number(idPdfDocRef.current.numPages || 1));
+      const clamped = Math.max(1, Math.min(nextPage, maxPages));
+      setIdPdfPage(clamped);
+      await renderPdfPageToCanvas(idPdfDocRef.current, clamped, idCanvasRef.current).catch(() => null);
+    },
+    [renderPdfPageToCanvas]
+  );
+
+  const loadWatermarkedTicket = useCallback(
+    async (householdId: string, ticketId: string) => {
+      setTicketLoading(true);
+      setTicketError(null);
+      setTicketPdfPage(1);
+      setTicketPdfNumPages(1);
+      ticketPdfDocRef.current = null;
+      if (ticketFallbackUrlRef.current) {
+        URL.revokeObjectURL(ticketFallbackUrlRef.current);
+        ticketFallbackUrlRef.current = null;
+      }
+      setTicketFallbackUrl(null);
+      const canvas = ticketCanvasRef.current;
+      if (canvas) {
+        const ctx = canvas.getContext('2d');
+        ctx?.clearRect(0, 0, canvas.width, canvas.height);
+      }
+
+      const controller = new AbortController();
+      const timeoutId = window.setTimeout(() => controller.abort(), 10000);
+      let tempImgUrl: string | null = null;
+      try {
+        const headers: Record<string, string> = {};
+        const pinHeader = effectivePinHeader(unlockedPin);
+        if (pinHeader) headers['x-crew-pin'] = pinHeader;
+        const res = await fetch(
+          `${WEDDING_API_BASE}/crew/${encodeURIComponent(passToken)}/guests/${encodeURIComponent(householdId)}/tickets/${encodeURIComponent(ticketId)}/preview`,
+          {
+            method: 'GET',
+            headers,
+            credentials: 'include',
+            cache: 'no-store',
+            signal: controller.signal,
+          }
+        );
+        window.clearTimeout(timeoutId);
+        if (!res.ok) {
+          const j = await res.json().catch(() => ({}));
+          setTicketError(j?.error || `Could not load watermarked ticket (${res.status}).`);
+          return;
+        }
+        const ct = String(res.headers.get('content-type') || '').toLowerCase();
+        const blob = await res.blob();
+        if (ct.includes('application/pdf')) {
+          try {
+            const pdfjsLib: any = await import('pdfjs-dist');
+            pdfjsLib.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs';
+            const buf = await blob.arrayBuffer();
+            const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+            ticketPdfDocRef.current = pdf;
+            const totalPages = Math.max(1, Number(pdf.numPages || 1));
+            setTicketPdfNumPages(totalPages);
+            setTicketPdfPage(1);
+            const ok = await renderPdfPageToCanvas(pdf, 1, ticketCanvasRef.current);
+            if (ok) return;
+          } catch {
+            // Fall through to object URL iframe preview
+          }
+          const pdfObjUrl = URL.createObjectURL(blob);
+          ticketFallbackUrlRef.current = pdfObjUrl;
+          setTicketFallbackUrl(pdfObjUrl);
+          return;
+        }
+
+        tempImgUrl = URL.createObjectURL(blob);
+        const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+          const el = new Image();
+          el.onload = () => resolve(el);
+          el.onerror = () => reject(new Error('Unable to render ticket image preview.'));
+          el.src = tempImgUrl!;
+        });
+        const c = ticketCanvasRef.current;
+        if (c) {
+          const maxEdge = 1200;
+          const scale = Math.min(1, maxEdge / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+          const w = Math.max(1, Math.round((img.naturalWidth || 600) * scale));
+          const h = Math.max(1, Math.round((img.naturalHeight || 400) * scale));
+          c.width = w;
+          c.height = h;
+          const ctx = c.getContext('2d');
+          ctx?.drawImage(img, 0, 0, w, h);
+        }
+      } catch (err: any) {
+        if (err?.name === 'AbortError') {
+          setTicketError('Weak signal — ticket preview timed out. Tap Retry when signal improves.');
+        } else {
+          setTicketError(err?.message || 'Unable to load ticket preview.');
+        }
+      } finally {
+        window.clearTimeout(timeoutId);
+        if (tempImgUrl) URL.revokeObjectURL(tempImgUrl);
+        setTicketLoading(false);
+      }
+    },
+    [passToken, unlockedPin, renderPdfPageToCanvas]
+  );
+
+  const openTicketModal = (target: {
+    householdId: string;
+    householdName: string;
+    memberName?: string;
+    tickets: Array<{ ticketId: string; label?: string; fileName?: string; legType?: string; mimeType?: string }>;
+  }) => {
+    if (!target.householdId || target.tickets.length === 0) return;
+    setTicketModalTarget(target);
+    setActiveTicketIndex(0);
+    void loadWatermarkedTicket(target.householdId, target.tickets[0].ticketId);
+  };
+
+  const closeTicketModal = () => {
+    setTicketModalTarget(null);
+    setTicketError(null);
+    setTicketPdfPage(1);
+    setTicketPdfNumPages(1);
+    ticketPdfDocRef.current = null;
+    if (ticketFallbackUrlRef.current) {
+      URL.revokeObjectURL(ticketFallbackUrlRef.current);
+      ticketFallbackUrlRef.current = null;
+    }
+    setTicketFallbackUrl(null);
+  };
+
+  const handleChangeTicketPdfPage = useCallback(
+    async (nextPage: number) => {
+      if (!ticketPdfDocRef.current) return;
+      const maxPages = Math.max(1, Number(ticketPdfDocRef.current.numPages || 1));
+      const clamped = Math.max(1, Math.min(nextPage, maxPages));
+      setTicketPdfPage(clamped);
+      await renderPdfPageToCanvas(ticketPdfDocRef.current, clamped, ticketCanvasRef.current).catch(() => null);
+    },
+    [renderPdfPageToCanvas]
+  );
+
   const closeIdViewer = () => {
     setIdViewRevealed(false);
     setIdViewReady(false);
     setIdViewError(null);
     setIdModalTarget(null);
+    setIdPdfPage(1);
+    setIdPdfNumPages(1);
+    idPdfDocRef.current = null;
     if (idPdfUrlRef.current) {
       URL.revokeObjectURL(idPdfUrlRef.current);
       idPdfUrlRef.current = null;
@@ -1056,6 +1252,26 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
                     <p className="text-xs text-slate-300 tabular-nums">
                       {arr.arrivalTime ? new Date(arr.arrivalTime).toLocaleString('en-IN') : 'Time TBD'} · {arr.driverName ? `${arr.driverName} (${arr.vehicleLabel || 'Car'})` : 'Awaiting driver batch'}
                     </p>
+                    {Array.isArray(arr.ticketAttachments) &&
+                      arr.ticketAttachments.length > 0 &&
+                      !isOffline &&
+                      ['airport_desk', 'hotel_desk', 'family_helper'].includes(String(pass.role || '')) && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            openTicketModal({
+                              householdId: String(arr.householdId || ''),
+                              householdName: arr.householdName,
+                              memberName: arr.memberName,
+                              tickets: arr.ticketAttachments,
+                            })
+                          }
+                          className="w-full min-h-[48px] rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/50 text-xs font-bold text-sky-200 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          <FileText className="w-4 h-4 shrink-0" />
+                          <span>View Ticket ({arr.ticketAttachments.length})</span>
+                        </button>
+                      )}
                     <div className="grid grid-cols-2 gap-2">
                       {arr.guestPhoneE164 && (
                         <a
@@ -1299,6 +1515,26 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
                           ))}
                         </div>
 
+                        {Array.isArray(b.ticketAttachments) &&
+                          b.ticketAttachments.length > 0 &&
+                          !isOffline &&
+                          ['airport_desk', 'hotel_desk', 'family_helper'].includes(String(pass.role || '')) && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openTicketModal({
+                                  householdId: String(b.ticketAttachments[0].householdId || b.memberStops?.[0]?.householdId || ''),
+                                  householdName: b.memberStops?.[0]?.householdName || b.batchLabel,
+                                  tickets: b.ticketAttachments,
+                                })
+                              }
+                              className="w-full min-h-[48px] rounded-2xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/50 text-xs font-bold text-sky-200 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                            >
+                              <FileText className="w-4 h-4 shrink-0" />
+                              <span>View Ticket ({b.ticketAttachments.length})</span>
+                            </button>
+                          )}
+
                         <div className="mt-auto grid grid-cols-2 gap-2 pt-1">
                           <button
                             type="button"
@@ -1382,9 +1618,30 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
                           <div className="rounded-2xl bg-slate-950 border border-slate-800 p-3 space-y-2">
                             <div className="flex items-center justify-between gap-2 text-xs font-bold text-slate-200">
                               <span>{r.assignedHouseholdName || 'Assigned Family'}</span>
-                              <span className="tabular-nums text-emerald-400">
-                                IDs: {r.idUploadedCount ?? 0}/{r.idTotalMembers ?? r.guestIdStatus.length}
-                              </span>
+                              <div className="flex items-center gap-2">
+                                {Array.isArray(r.ticketAttachments) &&
+                                  r.ticketAttachments.length > 0 &&
+                                  !isOffline &&
+                                  ['airport_desk', 'hotel_desk', 'family_helper'].includes(String(pass.role || '')) && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        openTicketModal({
+                                          householdId: String(r.assignedHouseholdId || r.ticketAttachments[0]?.householdId || ''),
+                                          householdName: r.assignedHouseholdName || 'Assigned Family',
+                                          tickets: r.ticketAttachments,
+                                        })
+                                      }
+                                      className="min-h-[36px] px-2.5 rounded-lg bg-sky-500/20 border border-sky-400/45 text-[11px] font-bold text-sky-200 inline-flex items-center gap-1 cursor-pointer"
+                                    >
+                                      <FileText className="w-3.5 h-3.5 shrink-0" />
+                                      <span>View Ticket ({r.ticketAttachments.length})</span>
+                                    </button>
+                                  )}
+                                <span className="tabular-nums text-emerald-400">
+                                  IDs: {r.idUploadedCount ?? 0}/{r.idTotalMembers ?? r.guestIdStatus.length}
+                                </span>
+                              </div>
                             </div>
                             <div className="space-y-2">
                               {r.guestIdStatus.map((g: any) => (
@@ -1765,6 +2022,30 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
               )}
             </div>
 
+            {idViewReady && idPdfNumPages > 1 && (
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  disabled={idPdfPage <= 1}
+                  onClick={() => void handleChangeIdPdfPage(idPdfPage - 1)}
+                  className="min-h-[48px] px-4 rounded-xl bg-slate-800 border border-slate-600 text-xs font-bold text-white inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                >
+                  <ChevronLeft className="w-4 h-4" /> Prev Page
+                </button>
+                <span className="text-xs font-bold text-slate-300 tabular-nums">
+                  Page {idPdfPage} / {idPdfNumPages}
+                </span>
+                <button
+                  type="button"
+                  disabled={idPdfPage >= idPdfNumPages}
+                  onClick={() => void handleChangeIdPdfPage(idPdfPage + 1)}
+                  className="min-h-[48px] px-4 rounded-xl bg-slate-800 border border-slate-600 text-xs font-bold text-white inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                >
+                  Next Page <ChevronRight className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+
             {idViewReady && (
               <button
                 type="button"
@@ -1777,6 +2058,127 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
               >
                 {idViewRevealed ? 'Showing Watermarked ID (Release to Hide)' : 'Press & Hold to Reveal ID'}
               </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Online-Only Watermarked Travel Ticket Viewer Modal (Solid Dark Slate, 48px Controls) */}
+      {ticketModalTarget && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Watermarked travel ticket preview"
+          className="fixed inset-0 z-50 bg-black/80 flex items-end sm:items-center justify-center p-0 sm:p-4"
+          onClick={closeTicketModal}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl bg-slate-900 border border-slate-700 p-4 sm:p-5 space-y-4 text-white max-h-[92dvh] flex flex-col"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-sky-400">
+                  Watermarked Travel Ticket Preview
+                </p>
+                <h3 className="text-base font-bold truncate">
+                  {ticketModalTarget.memberName || ticketModalTarget.householdName}
+                </h3>
+                <p className="text-[11px] text-slate-400 truncate">
+                  {ticketModalTarget.householdName} · Online only (not cached)
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={closeTicketModal}
+                aria-label="Close ticket preview"
+                className="min-w-[48px] min-h-[48px] rounded-full bg-slate-800 border border-slate-600 inline-flex items-center justify-center cursor-pointer shrink-0"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {ticketModalTarget.tickets.length > 1 && (
+              <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                {ticketModalTarget.tickets.map((tk, idx) => (
+                  <button
+                    key={tk.ticketId}
+                    type="button"
+                    onClick={() => {
+                      setActiveTicketIndex(idx);
+                      void loadWatermarkedTicket(ticketModalTarget.householdId, tk.ticketId);
+                    }}
+                    className={`min-h-[44px] px-3.5 rounded-xl text-xs font-bold shrink-0 cursor-pointer border ${
+                      activeTicketIndex === idx
+                        ? 'bg-sky-400 text-slate-950 border-transparent'
+                        : 'bg-slate-800 text-slate-200 border-slate-600'
+                    }`}
+                  >
+                    {tk.label || tk.fileName || `Ticket ${idx + 1}`}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <div className="relative rounded-2xl bg-slate-950 border border-slate-800 p-3 flex items-center justify-center min-h-[240px] overflow-auto">
+              {ticketFallbackUrl ? (
+                <iframe
+                  src={`${ticketFallbackUrl}#toolbar=0&navpanes=0`}
+                  title="Watermarked Travel Ticket PDF"
+                  className="w-full h-[48dvh] rounded-lg bg-white"
+                />
+              ) : (
+                <canvas
+                  ref={ticketCanvasRef}
+                  className={`max-w-full max-h-[50dvh] w-auto h-auto rounded-lg ${
+                    ticketLoading || ticketError ? 'hidden' : 'block'
+                  }`}
+                />
+              )}
+              {ticketLoading && (
+                <p className="text-xs font-semibold text-slate-300">
+                  Loading watermarked ticket...
+                </p>
+              )}
+              {ticketError && (
+                <div className="text-center space-y-3 p-3 max-w-sm">
+                  <p className="text-xs text-rose-300 leading-relaxed">{ticketError}</p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const tk = ticketModalTarget.tickets[activeTicketIndex];
+                      if (tk) void loadWatermarkedTicket(ticketModalTarget.householdId, tk.ticketId);
+                    }}
+                    className="min-h-[48px] px-5 rounded-xl bg-slate-800 border border-slate-600 text-xs font-bold text-white cursor-pointer"
+                  >
+                    Retry Ticket Preview
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {ticketPdfNumPages > 1 && !ticketError && (
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  disabled={ticketPdfPage <= 1}
+                  onClick={() => void handleChangeTicketPdfPage(ticketPdfPage - 1)}
+                  className="min-h-[48px] px-4 rounded-xl bg-slate-800 border border-slate-600 text-xs font-bold text-white inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                >
+                  <ChevronLeft className="w-4 h-4" /> Prev Page
+                </button>
+                <span className="text-xs font-bold text-slate-300 tabular-nums">
+                  Page {ticketPdfPage} / {ticketPdfNumPages}
+                </span>
+                <button
+                  type="button"
+                  disabled={ticketPdfPage >= ticketPdfNumPages}
+                  onClick={() => void handleChangeTicketPdfPage(ticketPdfPage + 1)}
+                  className="min-h-[48px] px-4 rounded-xl bg-slate-800 border border-slate-600 text-xs font-bold text-white inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                >
+                  Next Page <ChevronRight className="w-4 h-4" />
+                </button>
+              </div>
             )}
           </div>
         </div>

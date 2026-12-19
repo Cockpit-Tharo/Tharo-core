@@ -61,6 +61,7 @@ import { IndustryVerticalId } from '@/config/verticals/types';
 import { usePlatformStatus } from '@/hooks/usePlatformStatus';
 import { PlatformMaintenanceScreen, PlatformStatusBanner } from '@/components/layout/PlatformStatusBanner';
 import { isWeddingSubdomainHost } from '@/weds/lib/routing';
+import { resolveWeddingLifecycleStage } from '@/weds/lib/weddingLifecycle';
 import {
   MessageSquare,
   Users,
@@ -135,6 +136,8 @@ function HomeContent() {
   const [brokerSubTab, setBrokerSubTab] = useState<string>('dashboard');
   const [realEstateSubTab, setRealEstateSubTab] = useState<string>('dashboard');
   const [weddingSubTab, setWeddingSubTab] = useState<string>('dashboard');
+  const weddingHasExplicitSubtabRef = useRef<boolean>(false);
+  const weddingMobileAutoLiveAppliedForRef = useRef<string | null>(null);
   const [isWeddingHostLocked, setIsWeddingHostLocked] = useState(false);
   const [activeWeddingSlug, setActiveWeddingSlug] = useState<string | null>(null);
   const activeWeddingSlugRef = useRef<string | null>(null);
@@ -457,7 +460,10 @@ function HomeContent() {
   const handleNavigateDeveloperSubTab = (newSubTab: string) => navigateVerticalSubTab('developer_os', newSubTab);
   const handleNavigateBrokerSubTab = (newSubTab: string) => navigateVerticalSubTab('broker_os', newSubTab);
   const handleNavigateRealEstateSubTab = (newSubTab: string) => navigateVerticalSubTab('real_estate', newSubTab);
-  const handleNavigateWeddingSubTab = (newSubTab: string) => navigateVerticalSubTab('wedding_os', newSubTab);
+  const handleNavigateWeddingSubTab = (newSubTab: string) => {
+    weddingHasExplicitSubtabRef.current = true;
+    navigateVerticalSubTab('wedding_os', newSubTab);
+  };
 
   const currentSubTab = getSubTabForVertical(activeVertical);
   const isAtRootDashboard =
@@ -770,6 +776,7 @@ function HomeContent() {
           effectiveSubTab = 'dashboard';
           if (urlSubTab) {
             effectiveSubTab = urlSubTab;
+            weddingHasExplicitSubtabRef.current = true;
           } else if (storedWeddingSubTab) {
             effectiveSubTab = storedWeddingSubTab;
           }
@@ -1913,6 +1920,24 @@ function HomeContent() {
               onWeddingSlugChange={handleSelectWeddingSlug}
               onSubTabChange={handleNavigateWeddingSubTab}
               onNavigateToChats={() => handleNavigateTab('chats')}
+              onActiveWeddingLifecycleResolved={(resolvedWedding) => {
+                if (activeVertical !== 'wedding_os' || !resolvedWedding?._id) return;
+                if (typeof window === 'undefined' || window.innerWidth >= 1024) return;
+                if (weddingHasExplicitSubtabRef.current) return;
+                const wid = String(resolvedWedding._id);
+                if (weddingMobileAutoLiveAppliedForRef.current === wid) return;
+                weddingMobileAutoLiveAppliedForRef.current = wid;
+                const stage = resolveWeddingLifecycleStage(resolvedWedding);
+                if (stage === 'live' && weddingSubTab === 'dashboard') {
+                  setWeddingSubTab('live_control');
+                  syncUrlAndStorage(
+                    'wedding_os',
+                    activeTab,
+                    'live_control',
+                    resolvedWedding.subdomainSlug || null
+                  );
+                }
+              }}
             />
           )}
           </motion.div>

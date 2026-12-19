@@ -1158,3 +1158,27 @@
   - Live interactive 4-viewport visual QA (`360–430px`, `768–1024px`, `1280px`, `1440px+`) & 11-step browser E2E dry run across `weds.tharo.tech` / `weds.localhost:3000`.
   - Production `.tharo.tech` cookie domain parity, live Cloudflare R2 bucket CORS + orphan sweep, and live Meta WABA credentials / fail-closed OTP verification.
   - **`git push` remains LOCKED pending explicit user approval.**
+
+---
+
+## Entry 026.1 — 2026-12-19 — Surgical Gap Closure Pass (Pre-Push Polish on Local `develop`)
+
+- **Who:** User + AI Coding Assistant
+- **What Changed (Strict Wedding OS Isolation — Zero Salon OS / `Salon*` Primitive / `globals.css` / Core Chats Edits):**
+  1. **Gap 1 — Full Hindi `t(...)` Coverage Across Guest & Host Views (`en.json`, `hi.json`, `GuestHomeView.tsx`, `GuestTimetableView.tsx`, `GuestVenueView.tsx`, `GuestMomentsView.tsx`, `HostCelebrationView.tsx`):**
+     - Added 1:1 natural Hindi/English dictionary keys (`en.json` & `hi.json`, 100% key parity checked) with plain `"Guest ID Proof"` / `"अतिथि पहचान पत्र"` copy and `>= 44px` button/pill targets across both normal and `Aa` `.weds-large-text` modes.
+     - Wired `useWeddingLocale()` / `t(...)` across all headings, KPI cards, status badges, buttons, empty states, and sheets in all 5 views.
+  2. **Gap 2 — Ground Crew Ticket Attachment Viewer + Multi-Page PDF Preview Hardening (`crewOfflineRoutes.ts`, `PrivateR2WeddingAdapter.ts`, `CrewOfflineDeskView.tsx`, `testPhase5CrewPwa.ts`):**
+     - Exposed safe lightweight `ticketAttachments` metadata (`ticketId`, `householdId`, `label`, `fileName`, `mimeType`, `legType`, `appliesToMemberIds` — zero `storageKey`) on Crew Arrivals, Batches, and Rooms manifests.
+     - Added role- & scope-enforced `GET|POST /api/wedding/crew/:passToken/guests/:householdId/tickets/:ticketId/preview` (`airport_desk | hotel_desk | family_helper` only, assigned batch/hotel/room scope enforced, `assertValidWeddingStorageKey`, server-stamped watermark with `CREW_TICKET_VIEWED` audit event, `Cache-Control: no-store`).
+     - Added `48px` solid dark-slate `View Ticket (N)` buttons on Crew `Arrivals` & `Tasks` cards + watermarked Ticket Preview modal with multi-ticket switching and multi-page `pdfjs-dist` `<canvas>` pagination (`Prev Page / Next Page` `48px` controls) across both ID Proofs and Travel Tickets.
+     - Added automated ticket metadata, PDF preview, wrong-role `403`, and out-of-scope batch `403` coverage to **Suite 19v** (`testPhase5CrewPwa.ts`).
+  3. **Gap 3 — Lifecycle-Aware Mobile/Tablet Initial Tab (`web/src/app/page.tsx`, `WeddingPlannerHubView.tsx`):**
+     - Guarded strictly behind `activeVertical === 'wedding_os'`, Mobile/Tablet (`< 1024px`) automatically defaults to `'live_control'` when `!urlSubTab` and `resolveWeddingLifecycleStage(activeWedding) === 'live'`, keeping `'dashboard'` for `draft` / `upcoming` / `active` / `completed` weddings while preserving the 4-slot floating pill dock and full sidebar menu.
+  4. **Gap 4 — Hygiene Cleanup (`WeddingChatsView.tsx`, `plannerRoutes.ts`):**
+     - Removed stale `"Open in WhatsApp"` mention from message-popover JSX comment in `WeddingChatsView.tsx`.
+     - Updated `GET /weddings/:weddingId/crew-passes` to return Mongo-computed `activeCount` (`{ revokedAt: null, expiresAt: { $gt: now } }`) plus optional `?activeOnly=1` filter.
+- **Verification Results:**
+  - `kernel-os`: `npx tsc --noEmit && npm run build`, **Suite `19v`** (`testPhase5CrewPwa.ts`), **Suite `18v`** (`testSlice42LiveControl.ts`), and **Suites `1–17.5v`** (`stressTestWeddingBackend.ts`) — **all PASS (`exit 0`)**.
+  - `web`: `npx next typegen && npx tsc --noEmit && npm run build` — **PASS (`exit 0`)**.
+  - `en.json` / `hi.json` key diff = 0 differences; Salon OS isolation check = **`0` Salon/shared-chats files touched**; **`git push` NOT run**.

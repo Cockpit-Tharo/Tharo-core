@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { GuestBottomNavShell } from './GuestBottomNavShell';
 import { useGuestPortalData } from './useGuestPortalData';
+import { useWeddingLocale } from '../WeddingLocaleProvider';
 import { weddingApiFetch } from '@/weds/lib/apiClient';
 import { GuestBottomSheet } from './GuestBottomSheet';
 import { GuestMomentsGamesPanel } from './GuestMomentsGamesPanel';
@@ -61,6 +62,7 @@ function computeArchiveDaysRemaining(wedding: any): number | null {
  * - Tap-to-advance BTS Stories Viewer, Interactive Games + Unified Leaderboard, and Blessings Wall
  */
 export function GuestMomentsView({ slug, host, weddingId, coupleLabel }: GuestMomentsViewProps) {
+  const { activeLocale, t } = useWeddingLocale();
   const { data, loading, error, isOffline, reload } = useGuestPortalData(slug, weddingId);
 
   const [momentsTab, setMomentsTab] = useState<'feed' | 'games' | 'blessings'>('feed');
@@ -464,7 +466,7 @@ export function GuestMomentsView({ slug, host, weddingId, coupleLabel }: GuestMo
           await new Promise((r) => setTimeout(r, 300));
         }
       }
-      setNotice(`Downloaded ${selected.length} selected photo(s).`);
+      setNotice(`${selected.length} ${t('label_guest_photos_videos')}`);
       setSelectMode(false);
       setSelectedPostIds({});
     } finally {
@@ -506,17 +508,17 @@ export function GuestMomentsView({ slug, host, weddingId, coupleLabel }: GuestMo
           {/* Calm Moments Header + 3-Pill Switcher (Feed | Games | Blessings) */}
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
             <div className="space-y-0.5">
-              <h1 className="weds-editorial-heading text-2xl sm:text-3xl font-semibold">Moments</h1>
+              <h1 className="weds-editorial-heading text-2xl sm:text-3xl font-semibold">{t('title_moments')}</h1>
               <p className="text-sm text-[color:var(--wed-muted-ink)]">
-                Stories, candid memories, wedding games &amp; blessings
+                {t('msg_moments_subtitle')}
               </p>
             </div>
             <div className="inline-flex self-start rounded-full p-1 bg-[color:var(--wed-surface)] border border-[color:var(--wed-accent)]/25">
               {(
                 [
-                  { key: 'feed', label: 'Feed' },
-                  ...(!isMomentsViewer ? [{ key: 'games', label: 'Games' }] : []),
-                  { key: 'blessings', label: 'Blessings' },
+                  { key: 'feed', label: t('pill_feed') },
+                  ...(!isMomentsViewer ? [{ key: 'games', label: t('pill_games') }] : []),
+                  { key: 'blessings', label: t('pill_blessings') },
                 ] as Array<{ key: 'feed' | 'games' | 'blessings'; label: string }>
               ).map((pill) => {
                 const active = momentsTab === pill.key;
@@ -525,7 +527,7 @@ export function GuestMomentsView({ slug, host, weddingId, coupleLabel }: GuestMo
                     key={pill.key}
                     type="button"
                     onClick={() => setMomentsTab(pill.key)}
-                    className={`min-h-[38px] px-4 rounded-full text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
+                    className={`min-h-[44px] px-4 rounded-full text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
                       active
                         ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)]'
                         : 'text-[color:var(--wed-ink)]/80 hover:text-[color:var(--wed-ink)]'
@@ -565,8 +567,8 @@ export function GuestMomentsView({ slug, host, weddingId, coupleLabel }: GuestMo
                           <Clock className="w-3.5 h-3.5 text-[color:var(--wed-primary)] shrink-0" />
                           <span>
                             {archiveDaysLeft > 0
-                              ? `${archiveDaysLeft} days left to download memories`
-                              : 'Memories archive closing soon'}
+                              ? `${archiveDaysLeft} ${t('label_days_left_memories')}`
+                              : t('label_memories_closing_soon')}
                           </span>
                         </span>
                       )}
@@ -574,10 +576,10 @@ export function GuestMomentsView({ slug, host, weddingId, coupleLabel }: GuestMo
                     {wedding?.officialAlbumUrl && (
                       <>
                         <h2 className="weds-editorial-heading text-xl font-semibold">
-                          {wedding.officialAlbumLabel || 'Official Photographer Album'}
+                          {wedding.officialAlbumLabel || t('label_official_album')}
                         </h2>
                         <p className="text-xs text-[color:var(--wed-muted-ink)]">
-                          Full-resolution DSLR portraits curated by the wedding photography team
+                          {t('msg_official_album_desc')}
                         </p>
                       </>
                     )}
@@ -590,7 +592,7 @@ export function GuestMomentsView({ slug, host, weddingId, coupleLabel }: GuestMo
                       rel="noreferrer"
                       className="min-h-[44px] px-5 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-sm font-semibold inline-flex items-center justify-center gap-2 shrink-0"
                     >
-                      <span>Open Album</span>
+                      <span>{t('cta_open_album')}</span>
                       <ExternalLink className="w-4 h-4 shrink-0" />
                     </a>
                   )}
@@ -601,7 +603,7 @@ export function GuestMomentsView({ slug, host, weddingId, coupleLabel }: GuestMo
               {isPostWedding && !isMomentsViewer && visibleCeremonies.length > 0 && (
                 <section className="weds-ornamental-card rounded-[24px] p-4 sm:p-5 space-y-3">
                   <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[color:var(--wed-accent)]">
-                    Download Ceremony Archives
+                    {t('label_download_ceremony_archives')}
                   </p>
                   <div className="flex flex-wrap gap-2">
                     {visibleCeremonies.map((c) => (
@@ -610,11 +612,13 @@ export function GuestMomentsView({ slug, host, weddingId, coupleLabel }: GuestMo
                         type="button"
                         disabled={zipLoadingId === String(c._id)}
                         onClick={() => handleDownloadCeremonyZip(String(c._id))}
-                        className="min-h-[42px] px-4 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                        className="min-h-[44px] px-4 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                       >
                         <Download className="w-3.5 h-3.5 shrink-0" />
                         <span>
-                          {zipLoadingId === String(c._id) ? 'Preparing ZIP...' : `${c.title} ZIP`}
+                          {zipLoadingId === String(c._id)
+                            ? t('label_preparing_zip')
+                            : `${c.localizedTitle?.[activeLocale] || c.title} ZIP`}
                         </span>
                       </button>
                     ))}
@@ -627,7 +631,7 @@ export function GuestMomentsView({ slug, host, weddingId, coupleLabel }: GuestMo
                 <section className="space-y-2.5">
                   <div className="flex items-center gap-2 text-xs uppercase tracking-[0.16em] font-semibold text-[color:var(--wed-accent)] px-1">
                     <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                    <span>BTS Stories</span>
+                    <span>{t('label_bts_stories')}</span>
                   </div>
                   <div className="flex gap-3.5 overflow-x-auto snap-x snap-mandatory pb-2 px-1">
                     {stories.map((s, idx) => {
@@ -668,12 +672,12 @@ export function GuestMomentsView({ slug, host, weddingId, coupleLabel }: GuestMo
                       type="text"
                       value={caption}
                       onChange={(e) => setCaption(e.target.value)}
-                      placeholder="Add a warm caption to your photo or short reel..."
+                      placeholder={t('ph_caption_moment')}
                       className="flex-1 min-h-[44px] px-4 rounded-full bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/30 text-base text-[color:var(--wed-ink)]"
                     />
                     <label className="min-h-[44px] px-5 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer shrink-0">
                       <Camera className="w-4 h-4 shrink-0" />
-                      <span>{uploadingCam ? 'Uploading...' : 'Share Moment'}</span>
+                      <span>{uploadingCam ? t('label_uploading') : t('cta_share_moment')}</span>
                       <input
                         type="file"
                         accept="image/*,video/mp4,video/quicktime,video/webm"
@@ -691,7 +695,7 @@ export function GuestMomentsView({ slug, host, weddingId, coupleLabel }: GuestMo
                   {uploadingCam ? (
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between text-xs text-[color:var(--wed-muted-ink)] weds-tabular">
-                        <span>{uploadStage || 'Uploading...'}</span>
+                        <span>{uploadStage || t('label_uploading')}</span>
                         <span>{uploadProgress}%</span>
                       </div>
                       <div className="h-2 rounded-full bg-[color:var(--wed-bg)] overflow-hidden">
@@ -703,7 +707,7 @@ export function GuestMomentsView({ slug, host, weddingId, coupleLabel }: GuestMo
                     </div>
                   ) : (
                     <p className="text-[11px] text-[color:var(--wed-muted-ink)] px-1">
-                      Photos auto-optimize on your phone · Short videos up to 60s (50 MB max)
+                      {t('msg_moments_upload_hint')}
                     </p>
                   )}
                 </section>
@@ -711,16 +715,16 @@ export function GuestMomentsView({ slug, host, weddingId, coupleLabel }: GuestMo
 
               {btsFeed.some((p) => p.signedUrl && p.mimeType?.startsWith('image/')) && (
                 <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
                       onClick={() => {
                         setSelectMode((v) => !v);
                         setSelectedPostIds({});
                       }}
-                      className="min-h-[38px] px-3.5 rounded-full border border-[color:var(--wed-accent)]/35 bg-[color:var(--wed-surface)] text-xs font-semibold text-[color:var(--wed-ink)] cursor-pointer"
+                      className="min-h-[44px] px-3.5 rounded-full border border-[color:var(--wed-accent)]/35 bg-[color:var(--wed-surface)] text-xs font-semibold text-[color:var(--wed-ink)] cursor-pointer"
                     >
-                      {selectMode ? 'Cancel Selection' : 'Select Photos to Save'}
+                      {selectMode ? t('cta_cancel_selection') : t('cta_select_photos_save')}
                     </button>
                     {selectMode &&
                       Object.values(selectedPostIds).filter(Boolean).length > 0 && (
@@ -733,8 +737,8 @@ export function GuestMomentsView({ slug, host, weddingId, coupleLabel }: GuestMo
                           <Download className="w-3.5 h-3.5 shrink-0" />
                           <span>
                             {downloadingBatch
-                              ? 'Saving...'
-                              : `Download Selected (${
+                              ? t('label_saving')
+                              : `${t('cta_download_selected')} (${
                                   Object.values(selectedPostIds).filter(Boolean).length
                                 })`}
                           </span>
@@ -743,7 +747,7 @@ export function GuestMomentsView({ slug, host, weddingId, coupleLabel }: GuestMo
                   </div>
                   {selectMode && (
                     <p className="w-full text-[11px] text-[color:var(--wed-muted-ink)]">
-                      In WhatsApp browser? Long-press any photo or tap Open in Browser to save all selected photos.
+                      {t('msg_wa_browser_save_tip')}
                     </p>
                   )}
                 </div>
@@ -754,10 +758,10 @@ export function GuestMomentsView({ slug, host, weddingId, coupleLabel }: GuestMo
                 <div className="weds-ornamental-card rounded-[26px] p-10 text-center space-y-2">
                   <Camera className="w-8 h-8 mx-auto text-[color:var(--wed-accent)]" />
                   <p className="weds-editorial-heading text-xl font-semibold">
-                    The Gallery Is Ready
+                    {t('label_gallery_ready')}
                   </p>
                   <p className="text-sm text-[color:var(--wed-muted-ink)]">
-                    Candid photos and BTS clips from your invited celebrations will appear here live.
+                    {t('msg_gallery_ready')}
                   </p>
                 </div>
               ) : (
@@ -880,11 +884,11 @@ export function GuestMomentsView({ slug, host, weddingId, coupleLabel }: GuestMo
                               <button
                                 type="button"
                                 onClick={() => triggerSingleMediaDownload(post)}
-                                aria-label="Save photo"
-                                className="min-h-[40px] px-3.5 rounded-full border border-[color:var(--wed-accent)]/30 bg-[color:var(--wed-bg)] text-xs font-semibold text-[color:var(--wed-ink)] inline-flex items-center gap-1.5 cursor-pointer"
+                                aria-label={t('cta_save')}
+                                className="min-h-[44px] px-3.5 rounded-full border border-[color:var(--wed-accent)]/30 bg-[color:var(--wed-bg)] text-xs font-semibold text-[color:var(--wed-ink)] inline-flex items-center gap-1.5 cursor-pointer"
                               >
                                 <Download className="w-3.5 h-3.5 shrink-0" />
-                                <span>Save</span>
+                                <span>{t('cta_save')}</span>
                               </button>
                             )}
                           </div>
@@ -902,7 +906,7 @@ export function GuestMomentsView({ slug, host, weddingId, coupleLabel }: GuestMo
                     onClick={() => void handleLoadMoreMedia()}
                     className="min-h-[44px] px-5 rounded-full border border-[color:var(--wed-accent)]/35 bg-[color:var(--wed-surface)] text-xs sm:text-sm font-semibold text-[color:var(--wed-ink)] cursor-pointer disabled:opacity-50"
                   >
-                    {loadingMoreMedia ? 'Loading more photos...' : 'Load More Photos'}
+                    {loadingMoreMedia ? t('msg_loading_more_photos') : t('cta_load_more_photos')}
                   </button>
                 </div>
               )}
@@ -932,10 +936,10 @@ export function GuestMomentsView({ slug, host, weddingId, coupleLabel }: GuestMo
                 <div className="space-y-0.5">
                   <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-[color:var(--wed-accent)]">
                     <HeartHandshake className="w-4 h-4 text-[color:var(--wed-primary)]" />
-                    <span>Couple Guestbook</span>
+                    <span>{t('label_couple_guestbook')}</span>
                   </div>
                   <h2 className="weds-editorial-heading text-xl font-semibold">
-                    Warm Wishes &amp; Blessings
+                    {t('title_warm_wishes')}
                   </h2>
                 </div>
                 {!data?.isPlannerDemoPreview && (
@@ -951,14 +955,14 @@ export function GuestMomentsView({ slug, host, weddingId, coupleLabel }: GuestMo
                     className="min-h-[44px] px-5 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-sm font-semibold inline-flex items-center gap-2 cursor-pointer"
                   >
                     <MessageSquareHeart className="w-4 h-4 shrink-0" />
-                    <span>Write a Blessing</span>
+                    <span>{t('cta_write_blessing')}</span>
                   </button>
                 )}
               </div>
 
               {blessingsFeed.length === 0 ? (
                 <p className="text-sm text-[color:var(--wed-muted-ink)]">
-                  Be the first family to leave a heartfelt blessing for the couple.
+                  {t('msg_first_blessing')}
                 </p>
               ) : (
                 <div className="space-y-3">
@@ -992,7 +996,7 @@ export function GuestMomentsView({ slug, host, weddingId, coupleLabel }: GuestMo
                         onClick={() => void handleLoadMoreBlessings()}
                         className="min-h-[44px] px-5 rounded-full border border-[color:var(--wed-accent)]/35 bg-[color:var(--wed-bg)] text-xs sm:text-sm font-semibold text-[color:var(--wed-ink)] cursor-pointer disabled:opacity-50"
                       >
-                        {loadingMoreBlessings ? 'Loading more blessings...' : 'Load More Blessings'}
+                        {loadingMoreBlessings ? t('msg_loading_more_blessings') : t('cta_load_more_blessings')}
                       </button>
                     </div>
                   )}
@@ -1102,8 +1106,8 @@ export function GuestMomentsView({ slug, host, weddingId, coupleLabel }: GuestMo
       <GuestBottomSheet
         open={blessingSheetOpen}
         onClose={() => setBlessingSheetOpen(false)}
-        title="Write a Blessing"
-        subtitle="Your note appears right away in the Couple Guestbook."
+        title={t('cta_write_blessing')}
+        subtitle={t('msg_blessing_sheet_sub')}
         hasUnsavedChanges={Boolean(blessingMessage.trim())}
         footer={
           <div className="flex items-center justify-end gap-3">
@@ -1112,7 +1116,7 @@ export function GuestMomentsView({ slug, host, weddingId, coupleLabel }: GuestMo
               onClick={() => setBlessingSheetOpen(false)}
               className="min-h-[44px] px-4 rounded-full border border-[color:var(--wed-accent)]/40 bg-[color:var(--wed-bg)] text-sm font-semibold cursor-pointer"
             >
-              Cancel
+              {t('cta_cancel')}
             </button>
             <button
               type="submit"
@@ -1120,7 +1124,7 @@ export function GuestMomentsView({ slug, host, weddingId, coupleLabel }: GuestMo
               disabled={submittingBlessing}
               className="flex-1 sm:flex-none min-h-[44px] px-6 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-sm font-semibold cursor-pointer disabled:opacity-50"
             >
-              {submittingBlessing ? 'Sending...' : 'Send Blessing'}
+              {submittingBlessing ? t('label_sending') : t('cta_send_blessing')}
             </button>
           </div>
         }
@@ -1128,38 +1132,38 @@ export function GuestMomentsView({ slug, host, weddingId, coupleLabel }: GuestMo
         <form id="guest-blessing-form" onSubmit={handleSubmitBlessing} className="space-y-4">
           <label className="block space-y-1.5">
             <span className="text-xs font-semibold text-[color:var(--wed-muted-ink)]">
-              Your Name / Family
+              {t('label_your_name_family')}
             </span>
             <input
               type="text"
               value={blessingAuthor}
               onChange={(e) => setBlessingAuthor(e.target.value)}
-              placeholder="e.g. Sharma Family"
+              placeholder={t('ph_your_name_family')}
               className="w-full min-h-[44px] px-3.5 rounded-xl bg-[color:var(--wed-surface)] border border-[color:var(--wed-accent)]/35 text-base text-[color:var(--wed-ink)]"
             />
           </label>
           <label className="block space-y-1.5">
             <span className="text-xs font-semibold text-[color:var(--wed-muted-ink)]">
-              Relationship or City (Optional)
+              {t('label_relation_city_opt')}
             </span>
             <input
               type="text"
               value={blessingRelation}
               onChange={(e) => setBlessingRelation(e.target.value)}
-              placeholder="e.g. Bride's Mausi · Jaipur"
+              placeholder={t('ph_relation_city')}
               className="w-full min-h-[44px] px-3.5 rounded-xl bg-[color:var(--wed-surface)] border border-[color:var(--wed-accent)]/35 text-base text-[color:var(--wed-ink)]"
             />
           </label>
           <label className="block space-y-1.5">
             <span className="text-xs font-semibold text-[color:var(--wed-muted-ink)]">
-              Message for the Couple (max 500 characters)
+              {t('label_blessing_msg_couple')}
             </span>
             <textarea
               rows={3}
               maxLength={500}
               value={blessingMessage}
               onChange={(e) => setBlessingMessage(e.target.value)}
-              placeholder="Wishing you a lifetime of joy, warmth, and togetherness..."
+              placeholder={t('ph_blessing_msg')}
               className="w-full p-3.5 rounded-xl bg-[color:var(--wed-surface)] border border-[color:var(--wed-accent)]/35 text-base text-[color:var(--wed-ink)]"
             />
           </label>

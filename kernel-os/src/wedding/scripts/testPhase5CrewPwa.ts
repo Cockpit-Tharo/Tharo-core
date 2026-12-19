@@ -3,8 +3,10 @@ import express from 'express';
 import cookieParser from 'cookie-parser';
 import mongoose from 'mongoose';
 import { MongoMemoryServer } from 'mongodb-memory-server';
+import { PDFDocument } from 'pdf-lib';
 import { initWeddingConnection } from '../db/weddingConnection';
 import weddingRouter from '../routes';
+import { getStorageAdapter } from '../adapters';
 import { applyInternalEntitlementUpdate } from '../services/entitlementService';
 import { requestWeddingOtp, verifyPlannerOrHostOtp } from '../services/authService';
 import { ensureSystemPresetsSeeded } from '../services/demoWeddingSeeder';
@@ -97,6 +99,40 @@ async function main() {
         themeTokens: wed.baseThemeTokens,
       });
 
+      const hhB = await getHouseholdModel().create({
+        agencyId,
+        weddingId: wed._id,
+        householdName: 'Mehta Out-of-Scope Family',
+        accessToken: 'mehta-qr-19v',
+        familyInviteCode: 'MEH19V',
+        salutation: 'Shri',
+        side: 'groom',
+        guestOrigin: 'outstation',
+        primaryPhoneE164: '+919820519002',
+        rsvpStatus: 'confirmed',
+        members: [
+          {
+            fullName: 'Vikram Mehta',
+            salutation: 'Shri',
+            phoneE164: '+919820519002',
+            isPrimary: true,
+            ageGroup: 'adult',
+            invitedCeremonyIds: [cer._id],
+            ceremonyRsvps: [{ ceremonyId: cer._id, status: 'attending' }],
+            travelLegs: [],
+          },
+        ],
+      });
+
+      const ticketPdfKey19v = `wedding/${String(agencyId)}/${weddingId}/tickets/kapoor_flight_19v.pdf`;
+      const otherTicketKey19v = `wedding/${String(agencyId)}/${weddingId}/tickets/mehta_flight_19v.pdf`;
+      const samplePdfDoc = await PDFDocument.create();
+      samplePdfDoc.addPage([400, 300]);
+      samplePdfDoc.addPage([400, 300]);
+      const samplePdfBuf = Buffer.from(await samplePdfDoc.save());
+      await getStorageAdapter().putBuffer(ticketPdfKey19v, samplePdfBuf, 'application/pdf');
+      await getStorageAdapter().putBuffer(otherTicketKey19v, samplePdfBuf, 'application/pdf');
+
       const hh = await getHouseholdModel().create({
         agencyId,
         weddingId: wed._id,
@@ -108,6 +144,15 @@ async function main() {
         guestOrigin: 'outstation',
         primaryPhoneE164: '+919820519001',
         rsvpStatus: 'confirmed',
+        ticketAttachments: [
+          {
+            storageKey: ticketPdfKey19v,
+            fileName: 'kapoor_flight_19v.pdf',
+            mimeType: 'application/pdf',
+            direction: 'arrival',
+            appliesToMemberIds: [],
+          },
+        ],
         members: [
           {
             fullName: 'Rajiv Kapoor',
@@ -130,6 +175,24 @@ async function main() {
           },
         ],
       });
+      const mehtaTicketObjId = new mongoose.Types.ObjectId();
+      await getHouseholdModel().updateOne(
+        { _id: hhB._id },
+        {
+          $set: {
+            ticketAttachments: [
+              {
+                _id: mehtaTicketObjId,
+                storageKey: otherTicketKey19v,
+                fileName: 'mehta_flight_19v.pdf',
+                mimeType: 'application/pdf',
+                direction: 'arrival',
+                appliesToMemberIds: [],
+              },
+            ],
+          },
+        }
+      );
 
       const [batchA, batchB] = await getTravelBatchModel().insertMany([
         {
@@ -183,6 +246,18 @@ async function main() {
           version: 1,
         },
       ]);
+
+      const runnerPassOut = await createCrewPass({
+        agencyId,
+        weddingId,
+        role: 'ceremony_runner',
+        label: 'Stage Runner 1',
+        phone: '+919820510903',
+        pin: '9999',
+        pinRequired: true,
+        createdByRole: 'planner',
+        createdByUserId: plannerAuth.user.userId,
+      });
 
       const airportPassOut = await createCrewPass({
         agencyId,
@@ -307,7 +382,44 @@ async function main() {
       assert.equal(manifestJson.pass.authMode, 'otp_session');
       assert.ok(Array.isArray(manifestJson.schedule) && manifestJson.schedule.length === 1);
       assert.ok(Array.isArray(manifestJson.arrivals) && manifestJson.arrivals.length === 1);
-      assert.ok(Array.isArray(manifestJson.team) && manifestJson.team.length === 2);
+      assert.ok(Array.isArray(manifestJson.team) && manifestJson.team.length === 3);
+      const arrivalTickets = manifestJson.arrivals[0].ticketAttachments || [];
+      assert.equal(arrivalTickets.length, 1, 'Arrivals manifest must include lightweight ticket metadata');
+      assert.equal(arrivalTickets[0].storageKey, undefined, 'Manifest ticket metadata must never leak storageKey');
+
+      // (3b) Watermarked Ticket Preview (Scoped Airport Desk Allowed, Wrong Role & Wrong Batch Forbidden)
+      const ticketId19v = arrivalTickets[0].ticketId;
+      const ticketOkRes = await fetch(
+        `${baseUrl}/crew/${encodeURIComponent(airportPassOut.pass.passToken)}/guests/${String(hh._id)}/tickets/${encodeURIComponent(ticketId19v)}/preview`,
+        {
+          method: 'GET',
+          headers: { Cookie: crewCookie },
+        }
+      );
+      assert.equal(ticketOkRes.status, 200, 'Airport desk must view watermarked PDF ticket for assigned batch household');
+      assert.equal(ticketOkRes.headers.get('content-type'), 'application/pdf');
+      assert.ok((ticketOkRes.headers.get('cache-control') || '').includes('no-store'));
+      assert.ok(ticketOkRes.headers.get('x-watermark-text'));
+      const ticketBytes = Buffer.from(await ticketOkRes.arrayBuffer());
+      assert.equal(ticketBytes.subarray(0, 5).toString('ascii'), '%PDF-');
+
+      const ticketWrongRoleRes = await fetch(
+        `${baseUrl}/crew/${encodeURIComponent(runnerPassOut.pass.passToken)}/guests/${String(hh._id)}/tickets/${encodeURIComponent(ticketId19v)}/preview`,
+        {
+          method: 'GET',
+          headers: { 'x-crew-pin': '9999' },
+        }
+      );
+      assert.equal(ticketWrongRoleRes.status, 403, 'ceremony_runner must be forbidden from viewing guest tickets');
+
+      const ticketWrongBatchRes = await fetch(
+        `${baseUrl}/crew/${encodeURIComponent(airportPassOut.pass.passToken)}/guests/${String(hhB._id)}/tickets/${String(mehtaTicketObjId)}/preview`,
+        {
+          method: 'GET',
+          headers: { Cookie: crewCookie },
+        }
+      );
+      assert.equal(ticketWrongBatchRes.status, 403, 'airport_desk must be blocked from tickets outside assigned batches');
 
       // (4) Gate QR Pass Verification
       const gateOkRes = await fetch(`${baseUrl}/crew/${encodeURIComponent(airportPassOut.pass.passToken)}/gate-verify`, {

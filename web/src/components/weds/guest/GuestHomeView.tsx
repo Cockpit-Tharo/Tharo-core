@@ -53,7 +53,7 @@ export function GuestHomeView({
   initialOpenInfoSection = null,
 }: GuestHomeViewProps) {
   const router = useRouter();
-  const { activeLocale } = useWeddingLocale();
+  const { activeLocale, t } = useWeddingLocale();
   const { data, loading, error, isOffline, reload } = useGuestPortalData(slug, weddingId);
 
   const [detailCeremonyId, setDetailCeremonyId] = useState<string | null>(null);
@@ -100,13 +100,13 @@ export function GuestHomeView({
     const needsId = !isLocal && members.length > 0 && !members.some((m) => Boolean(m.hasIdDoc));
     if (!rsvpPending && !needsId) return null;
     if (rsvpPending && needsId) {
-      return { label: 'Confirm RSVP & upload check-in ID', section: 'rsvp' as GuestMyInfoFocusSection };
+      return { label: t('msg_pending_rsvp_and_id'), section: 'rsvp' as GuestMyInfoFocusSection };
     }
     if (rsvpPending) {
-      return { label: 'Confirm your family RSVP & meals', section: 'rsvp' as GuestMyInfoFocusSection };
+      return { label: t('msg_pending_rsvp_meals'), section: 'rsvp' as GuestMyInfoFocusSection };
     }
-    return { label: 'Upload hotel check-in ID for smooth arrival', section: 'rsvp' as GuestMyInfoFocusSection };
-  }, [household, members, isLocal]);
+    return { label: t('msg_pending_id_only'), section: 'rsvp' as GuestMyInfoFocusSection };
+  }, [household, members, isLocal, t]);
 
   const parentsLine = getWeddingParentsLine(wedding);
   const countdownLabel = getCountdownBadgeLabel(
@@ -132,7 +132,7 @@ export function GuestHomeView({
   const heroVenueName = heroCeremony
     ? heroCeremony.usingBackupVenue && heroCeremony.backupVenueName
       ? heroCeremony.backupVenueName
-      : heroCeremony.venueName || wedding?.venueName || wedding?.venueCity || 'Celebration Venue'
+      : heroCeremony.venueName || wedding?.venueName || wedding?.venueCity || t('label_celebration_venue')
     : '';
   const heroHasAlert = Boolean(heroCeremony && (heroCeremony.delayMinutes > 0 || heroCeremony.usingBackupVenue));
 
@@ -156,7 +156,7 @@ export function GuestHomeView({
     >
       {loading && !data ? (
         <div className="weds-ornamental-card rounded-[28px] p-8 text-center text-sm text-[color:var(--wed-muted-ink)]">
-          Preparing your wedding pass...
+          {t('msg_preparing_pass')}
         </div>
       ) : error && !data ? (
         <div className="weds-ornamental-card rounded-[28px] p-6 text-center space-y-3">
@@ -166,7 +166,7 @@ export function GuestHomeView({
             onClick={() => reload()}
             className="min-h-[44px] px-5 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-sm font-semibold cursor-pointer"
           >
-            Try Again
+            {t('cta_try_again')}
           </button>
         </div>
       ) : (
@@ -194,7 +194,7 @@ export function GuestHomeView({
 
             {parentsLine && (
               <p className="text-xs sm:text-sm text-[color:var(--wed-muted-ink)] leading-relaxed max-w-xl mx-auto">
-                With the blessings of {parentsLine}
+                {t('label_with_blessings_of')} {parentsLine}
               </p>
             )}
 
@@ -207,10 +207,10 @@ export function GuestHomeView({
             <div className="pt-1.5 flex justify-center">
               <Link
                 href={buildWeddingHref(host, slug, '?view=invite&replay=1')}
-                className="min-h-[38px] px-4 rounded-full border border-[color:var(--wed-accent)]/40 bg-[color:var(--wed-bg)]/80 text-[color:var(--wed-ink)] text-xs font-semibold inline-flex items-center gap-1.5 hover:border-[color:var(--wed-primary)]/50 transition-colors"
+                className="min-h-[44px] px-4 rounded-full border border-[color:var(--wed-accent)]/40 bg-[color:var(--wed-bg)]/80 text-[color:var(--wed-ink)] text-xs font-semibold inline-flex items-center gap-1.5 hover:border-[color:var(--wed-primary)]/50 transition-colors"
               >
                 <MailOpen className="w-3.5 h-3.5 text-[color:var(--wed-primary)] shrink-0" />
-                <span>View Invitation Card</span>
+                <span>{t('cta_view_invitation_card')}</span>
               </Link>
             </div>
           </section>
@@ -228,8 +228,8 @@ export function GuestHomeView({
                       <div className="leading-snug">
                         <span className="font-semibold">
                           {heroCeremony.usingBackupVenue
-                            ? `Venue updated to ${heroVenueName}`
-                            : `Running ${heroCeremony.delayMinutes} mins behind schedule`}
+                            ? `${t('label_venue_updated_to')} ${heroVenueName}`
+                            : `${t('label_delayed_by')} ${heroCeremony.delayMinutes} ${t('label_minutes')}`}
                         </span>
                         {heroCeremony.activeNoticeReason && (
                           <span className="opacity-90"> · {heroCeremony.activeNoticeReason}</span>
@@ -241,9 +241,9 @@ export function GuestHomeView({
                   <div className="flex items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)]">
                       <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                      <span>{ceremonyView?.ongoingCeremony ? 'Happening Now' : 'Up Next'}</span>
+                      <span>{ceremonyView?.ongoingCeremony ? t('label_happening_now') : t('label_up_next_short')}</span>
                     </span>
-                    <div className="flex items-center gap-1.5" aria-label="Dress code palette">
+                    <div className="flex items-center gap-1.5" aria-label={t('label_dress_code')}>
                       {heroSwatches.slice(0, 4).map((sw, idx) => (
                         <span
                           key={`${sw.hex}-${idx}`}
@@ -286,24 +286,24 @@ export function GuestHomeView({
                       onClick={() => setDetailCeremonyId(heroCeremony?._id ? String(heroCeremony._id) : null)}
                       className="min-h-[46px] px-4 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-sm font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                     >
-                      <span>Event Details</span>
+                      <span>{t('cta_event_details')}</span>
                     </button>
                     <Link
                       href={venueLinkHref}
                       className="min-h-[46px] px-4 rounded-full border border-[color:var(--wed-accent)]/40 bg-[color:var(--wed-bg)] text-[color:var(--wed-ink)] text-sm font-semibold inline-flex items-center justify-center gap-1.5"
                     >
                       <MapPin className="w-4 h-4 text-[color:var(--wed-primary)] shrink-0" />
-                      <span>Location</span>
+                      <span>{t('cta_location')}</span>
                     </Link>
                   </div>
                 </section>
               ) : (
                 <section className="weds-ornamental-card rounded-[28px] p-6 text-center space-y-2">
                   <p className="weds-editorial-heading text-xl font-semibold">
-                    Celebration Schedule Coming Soon
+                    {t('label_schedule_coming_soon')}
                   </p>
                   <p className="text-sm text-[color:var(--wed-muted-ink)]">
-                    Your invited ceremonies and live timings will appear here shortly.
+                    {t('msg_schedule_coming_soon')}
                   </p>
                 </section>
               )}
@@ -314,13 +314,13 @@ export function GuestHomeView({
               <div className="lg:col-span-5 space-y-4">
                 <section className="weds-ornamental-card rounded-[26px] p-5 space-y-3.5">
                   <div className="flex items-center justify-between gap-2">
-                    <h3 className="weds-editorial-heading text-lg font-semibold">Stay &amp; Pickup</h3>
+                    <h3 className="weds-editorial-heading text-lg font-semibold">{t('label_stay_and_pickup')}</h3>
                     <button
                       type="button"
                       onClick={() => setOpenInfoSection('stay')}
-                      className="text-xs font-semibold text-[color:var(--wed-primary)] inline-flex items-center gap-0.5 cursor-pointer"
+                      className="min-h-[36px] px-2 text-xs font-semibold text-[color:var(--wed-primary)] inline-flex items-center gap-0.5 cursor-pointer"
                     >
-                      <span>Manage</span>
+                      <span>{t('cta_manage')}</span>
                       <ChevronRight className="w-3.5 h-3.5" />
                     </button>
                   </div>
@@ -337,10 +337,10 @@ export function GuestHomeView({
                       <p className="text-sm font-semibold text-[color:var(--wed-ink)] truncate">
                         {primaryRoom
                           ? `${formatUnitLabel(primaryRoom)}${primaryRoom.wing ? ` · ${primaryRoom.wing}` : ''}`
-                          : 'Room Assigning Soon'}
+                          : t('label_room_assigning_short')}
                       </p>
                       <p className="text-xs text-[color:var(--wed-muted-ink)] truncate mt-0.5">
-                        {primaryRoom?.hotelName || wedding?.venueName || 'Unlocks check-in morning'}
+                        {primaryRoom?.hotelName || wedding?.venueName || t('label_unlocks_checkin_morning')}
                       </p>
                     </div>
                     <ChevronRight className="w-4 h-4 text-[color:var(--wed-muted-ink)] shrink-0" />
@@ -357,8 +357,8 @@ export function GuestHomeView({
                     <div className="min-w-0 flex-1">
                       <p className="text-sm font-semibold text-[color:var(--wed-ink)] truncate">
                         {pickupBatches.length > 1
-                          ? `${pickupBatches.length} family pickups assigned`
-                          : driverBatch?.driverName || 'Add Flight / Train Arrival'}
+                          ? `${pickupBatches.length} ${t('label_family_pickups_assigned')}`
+                          : driverBatch?.driverName || t('cta_add_flight_train')}
                       </p>
                       <p className="text-xs text-[color:var(--wed-muted-ink)] truncate mt-0.5 weds-tabular">
                         {driverBatch
@@ -370,7 +370,7 @@ export function GuestHomeView({
                             ]
                               .filter(Boolean)
                               .join(' · ')
-                          : 'Tap to share arrival details for airport pickup'}
+                          : t('msg_tap_share_arrival')}
                       </p>
                     </div>
                     <ChevronRight className="w-4 h-4 text-[color:var(--wed-muted-ink)] shrink-0" />

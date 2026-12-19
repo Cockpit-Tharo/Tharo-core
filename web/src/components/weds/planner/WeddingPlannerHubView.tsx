@@ -67,6 +67,7 @@ interface WeddingPlannerHubViewProps {
   onWeddingSlugChange?: (slug: string | null) => void;
   onSubTabChange?: (subTab: string) => void;
   onNavigateToChats?: () => void;
+  onActiveWeddingLifecycleResolved?: (wedding: any | null) => void;
   initialSlug?: string;
   standaloneMode?: boolean;
   host?: string;
@@ -158,6 +159,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
   onWeddingSlugChange,
   onSubTabChange,
   onNavigateToChats,
+  onActiveWeddingLifecycleResolved,
   initialSlug,
   standaloneMode = false,
   host: hostProp,
@@ -609,6 +611,17 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
     (demoWedding && String(demoWedding._id) === activeWeddingId ? demoWedding : null);
   const ceremonies = overview?.ceremonies || [];
   const catering = overview?.catering || null;
+
+  useEffect(() => {
+    if (!onActiveWeddingLifecycleResolved || !activeWedding?._id) return;
+    onActiveWeddingLifecycleResolved(activeWedding);
+  }, [
+    onActiveWeddingLifecycleResolved,
+    activeWedding?._id,
+    activeWedding?.status,
+    activeWedding?.startDate,
+    activeWedding?.endDate,
+  ]);
 
   const isAgencySuperAdmin =
     !plannerUser || (plannerUser.agencyRole || 'super_admin') === 'super_admin';

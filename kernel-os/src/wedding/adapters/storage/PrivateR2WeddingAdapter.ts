@@ -53,10 +53,17 @@ export function assertValidWeddingStorageKey(
 export async function buildWatermarkedIdAsset(
   rawBuffer: Buffer,
   mimeTypeOrExt: string,
-  watermarkText: string
+  watermarkText: string,
+  purposeSubtitle = 'HOTEL CHECK-IN VERIFICATION ONLY'
 ): Promise<{ buffer: Buffer; contentType: 'image/png' | 'application/pdf' }> {
   const cleanText = String(watermarkText || 'CONFIDENTIAL CHECK-IN PREVIEW').slice(0, 120);
+  const cleanSubtitle = String(purposeSubtitle || 'HOTEL CHECK-IN VERIFICATION ONLY').slice(0, 80);
   const safeXmlText = cleanText
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+  const safeXmlSubtitle = cleanSubtitle
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
@@ -85,7 +92,7 @@ export async function buildWatermarkedIdAsset(
             opacity: 0.32,
             rotate: degrees(28),
           });
-          page.drawText('HOTEL CHECK-IN VERIFICATION ONLY', {
+          page.drawText(cleanSubtitle, {
             x: x + 8,
             y: Math.max(12, y - 16),
             size: Math.max(8, fontSize - 3),
@@ -134,7 +141,7 @@ export async function buildWatermarkedIdAsset(
       <defs>
         <pattern id="wm" width="340" height="160" patternUnits="userSpaceOnUse" patternTransform="rotate(-28)">
           <text x="12" y="70" fill="#dc2626" fill-opacity="0.38" font-family="Helvetica, Arial, sans-serif" font-size="${fontSize}" font-weight="700">${safeXmlText}</text>
-          <text x="12" y="96" fill="#0f172a" fill-opacity="0.28" font-family="Helvetica, Arial, sans-serif" font-size="${Math.max(10, fontSize - 4)}" font-weight="600">HOTEL CHECK-IN VERIFICATION ONLY</text>
+          <text x="12" y="96" fill="#0f172a" fill-opacity="0.28" font-family="Helvetica, Arial, sans-serif" font-size="${Math.max(10, fontSize - 4)}" font-weight="600">${safeXmlSubtitle}</text>
         </pattern>
       </defs>
       <rect width="${outW}" height="${outH}" fill="url(#wm)"/>

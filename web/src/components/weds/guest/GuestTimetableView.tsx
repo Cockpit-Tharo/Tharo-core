@@ -41,7 +41,7 @@ export function GuestTimetableView({
   coupleLabel,
 }: GuestTimetableViewProps) {
   const router = useRouter();
-  const { activeLocale } = useWeddingLocale();
+  const { activeLocale, t } = useWeddingLocale();
   const { data, loading, error, isOffline, reload } = useGuestPortalData(slug, weddingId);
 
   const [selectedDayKey, setSelectedDayKey] = useState<string>('');
@@ -101,7 +101,7 @@ export function GuestTimetableView({
     >
       {loading && !data ? (
         <div className="weds-ornamental-card rounded-[28px] p-8 text-center text-sm text-[color:var(--wed-muted-ink)]">
-          Loading ceremony schedule...
+          {t('msg_loading_schedule')}
         </div>
       ) : error && !data ? (
         <div className="weds-ornamental-card rounded-[28px] p-6 text-center text-sm font-semibold">
@@ -110,9 +110,9 @@ export function GuestTimetableView({
       ) : (
         <div className="space-y-5">
           <div className="space-y-1">
-            <h1 className="weds-editorial-heading text-2xl sm:text-3xl font-semibold">Schedule</h1>
+            <h1 className="weds-editorial-heading text-2xl sm:text-3xl font-semibold">{t('title_schedule')}</h1>
             <p className="text-sm text-[color:var(--wed-muted-ink)]">
-              Tap any celebration for dress code swatches, highlights &amp; directions
+              {t('msg_schedule_subtitle')}
             </p>
           </div>
 
@@ -126,10 +126,10 @@ export function GuestTimetableView({
               <div className="flex items-start gap-2.5 text-xs sm:text-sm leading-snug">
                 <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
                 <span>
-                  <strong>{activeAlertCeremony.title}:</strong>{' '}
+                  <strong>{activeAlertCeremony.localizedTitle?.[activeLocale] || activeAlertCeremony.title}:</strong>{' '}
                   {activeAlertCeremony.usingBackupVenue
-                    ? `Moved to ${activeAlertCeremony.backupVenueName}`
-                    : `Delayed by ${activeAlertCeremony.delayMinutes} mins`}
+                    ? `${t('label_moved_to')} ${activeAlertCeremony.backupVenueName}`
+                    : `${t('label_delayed_by_short')} ${activeAlertCeremony.delayMinutes} ${t('label_minutes')}`}
                   {activeAlertCeremony.activeNoticeReason
                     ? ` · ${activeAlertCeremony.activeNoticeReason}`
                     : ''}
@@ -149,7 +149,7 @@ export function GuestTimetableView({
                     key={g.dateKey}
                     type="button"
                     onClick={() => setSelectedDayKey(g.dateKey)}
-                    className={`min-h-[40px] px-4 rounded-full text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 border transition-colors cursor-pointer weds-tabular ${
+                    className={`min-h-[44px] px-4 rounded-full text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 border transition-colors cursor-pointer weds-tabular ${
                       active
                         ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] border-transparent'
                         : 'bg-[color:var(--wed-surface)] text-[color:var(--wed-ink)] border-[color:var(--wed-accent)]/30'
@@ -182,7 +182,7 @@ export function GuestTimetableView({
                   const venueText =
                     c.usingBackupVenue && c.backupVenueName
                       ? c.backupVenueName
-                      : c.venueName || wedding?.venueName || 'Venue TBD';
+                      : c.venueName || wedding?.venueName || t('label_celebration_venue');
                   const isLive = ongoingId === cid;
                   const isInProp = c.venueMode === 'in_property';
 
@@ -201,12 +201,12 @@ export function GuestTimetableView({
                           </span>
                           {isLive && (
                             <span className="rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)]">
-                              Live
+                              {t('badge_live')}
                             </span>
                           )}
                           {(c.delayMinutes > 0 || c.usingBackupVenue) && (
                             <span className="rounded-full px-2 py-0.5 text-[10px] font-semibold bg-[color:var(--wed-badge-warn-bg)] text-[color:var(--wed-badge-warn-ink)]">
-                              {c.usingBackupVenue ? 'Venue Updated' : `+${c.delayMinutes}m`}
+                              {c.usingBackupVenue ? t('badge_venue_updated') : `+${c.delayMinutes}m`}
                             </span>
                           )}
                         </div>
@@ -226,7 +226,7 @@ export function GuestTimetableView({
                           </span>
 
                           {/* Dress Code Color Dots */}
-                          <span className="inline-flex items-center gap-1 shrink-0" aria-label="Dress code colors">
+                          <span className="inline-flex items-center gap-1 shrink-0" aria-label={t('label_dress_code')}>
                             {swatches.slice(0, 4).map((sw, idx) => (
                               <span
                                 key={`${sw.hex}-${idx}`}
@@ -247,7 +247,7 @@ export function GuestTimetableView({
             </section>
           ) : (
             <div className="weds-ornamental-card rounded-[26px] p-8 text-center text-sm text-[color:var(--wed-muted-ink)]">
-              Your invited ceremonies will appear here once finalized.
+              {t('msg_schedule_empty')}
             </div>
           )}
         </div>

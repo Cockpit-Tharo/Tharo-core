@@ -1024,7 +1024,7 @@ export function WeddingChatsView({
                 })
               )}
 
-              {/* Message Action Menu Popover (Reply, Copy, Apply RSVP, Open in WhatsApp) */}
+              {/* Message Action Menu Popover (Reply, Copy, Update RSVP) */}
               <TahoeAnchoredPopover
                 open={Boolean(msgMenuState)}
                 onClose={() => setMsgMenuState(null)}

@@ -108,7 +108,7 @@ router.post('/:passToken/manifest', async (req: Request, res: Response) => {
       pass.role === 'airport_desk' || pass.role === 'hotel_desk' || pass.role === 'family_helper'
         ? getHouseholdModel()
             .find({ weddingId: pass.weddingId, guestOrigin: { $in: ['outstation', 'nri'] } })
-            .select('householdName primaryPhoneE164 guestOrigin members._id members.fullName members.phoneE164 members.travelLegs')
+            .select('householdName primaryPhoneE164 guestOrigin ticketAttachments._id ticketAttachments.fileName ticketAttachments.mimeType ticketAttachments.direction ticketAttachments.appliesToMemberIds members._id members.fullName members.phoneE164 members.travelLegs')
             .lean()
         : Promise.resolve([]),
       getCrewPassModel()
@@ -125,12 +125,51 @@ router.post('/:passToken/manifest', async (req: Request, res: Response) => {
         : Promise.resolve(0),
     ]);
 
+    // Privacy Safeguard: Build lightweight ticket metadata ONLY (never expose `storageKey` in manifest/IndexedDB)
+    const mapSafeTicketAttachments = (hh: any, memberId?: string) =>
+      ((hh?.ticketAttachments || []) as any[])
+        .filter((att) => {
+          if (!memberId) return true;
+          if (!Array.isArray(att.appliesToMemberIds) || att.appliesToMemberIds.length === 0) return true;
+          return att.appliesToMemberIds.some((id: any) => String(id) === String(memberId));
+        })
+        .map((att) => ({
+          ticketId: String(att._id),
+          householdId: String(hh._id),
+          label: String(att.fileName || 'Travel Ticket'),
+          fileName: String(att.fileName || 'Travel Ticket'),
+          mimeType: String(att.mimeType || 'application/pdf'),
+          legType: String(att.direction || 'arrival'),
+          appliesToMemberIds: (att.appliesToMemberIds || []).map((id: any) => String(id)),
+        }));
+
+    const outstationTicketMap = new Map<string, any[]>();
+    for (const hh of outstationHhForArrivals as any[]) {
+      outstationTicketMap.set(String(hh._id), mapSafeTicketAttachments(hh));
+    }
+
     const batchStopLookup = new Map<string, any>();
     for (const b of batches as any[]) {
       for (const s of b.memberStops || []) {
         if (s.travelLegId) batchStopLookup.set(String(s.travelLegId), b);
       }
     }
+    const enrichedBatches = (batches as any[]).map((b) => {
+      const ticketList: any[] = [];
+      const seenTicketIds = new Set<string>();
+      for (const s of b.memberStops || []) {
+        const hhIdStr = s.householdId ? String(s.householdId) : '';
+        if (!hhIdStr) continue;
+        for (const t of outstationTicketMap.get(hhIdStr) || []) {
+          if (!seenTicketIds.has(t.ticketId)) {
+            seenTicketIds.add(t.ticketId);
+            ticketList.push(t);
+          }
+        }
+      }
+      return { ...b, ticketAttachments: ticketList };
+    });
+
     const arrivals = (outstationHhForArrivals as any[])
       .flatMap((hh) =>
         (hh.members || []).flatMap((m: any) =>
@@ -140,7 +179,9 @@ router.post('/:passToken/manifest', async (req: Request, res: Response) => {
               const matchedBatch = l._id ? batchStopLookup.get(String(l._id)) : null;
               return {
                 id: String(l._id || `${hh._id}-${m._id}`),
+                householdId: String(hh._id),
                 householdName: hh.householdName,
+                memberId: String(m._id),
                 memberName: m.fullName,
                 guestOrigin: hh.guestOrigin,
                 guestPhoneE164: m.phoneE164 || hh.primaryPhoneE164 || null,
@@ -152,6 +193,7 @@ router.post('/:passToken/manifest', async (req: Request, res: Response) => {
                 driverName: matchedBatch?.driverName || null,
                 driverPhoneE164: matchedBatch?.driverPhoneE164 || null,
                 vehicleLabel: matchedBatch?.vehicleLabel || null,
+                ticketAttachments: mapSafeTicketAttachments(hh, String(m._id)),
               };
             })
         )
@@ -191,7 +233,7 @@ router.post('/:passToken/manifest', async (req: Request, res: Response) => {
       const households = hhIds.length
         ? await getHouseholdModel()
             .find({ _id: { $in: hhIds }, weddingId: pass.weddingId })
-            .select('_id householdName members._id members.fullName members.ageGroup members.idDocKey members.idDocumentType')
+            .select('_id householdName ticketAttachments._id ticketAttachments.fileName ticketAttachments.mimeType ticketAttachments.direction ticketAttachments.appliesToMemberIds members._id members.fullName members.ageGroup members.idDocKey members.idDocumentType')
             .lean()
         : [];
       const hhMap = new Map(households.map((h) => [String(h._id), h]));
@@ -212,6 +254,7 @@ router.post('/:passToken/manifest', async (req: Request, res: Response) => {
           ...r,
           assignedHouseholdName: hh?.householdName || null,
           guestIdStatus,
+          ticketAttachments: hh ? mapSafeTicketAttachments(hh) : [],
           idUploadedCount: uploadedCount,
           idTotalMembers: guestIdStatus.length,
         };
@@ -234,7 +277,7 @@ router.post('/:passToken/manifest', async (req: Request, res: Response) => {
       },
       wedding,
       allowCrewWatermarkedIdView: Boolean(wedding?.allowCrewWatermarkedIdView),
-      batches,
+      batches: enrichedBatches,
       rooms,
       ceremonies,
       schedule: scheduleAll,
@@ -375,6 +418,165 @@ router.post('/:passToken/members/:memberId/id-view', async (req: Request, res: R
     return res.status(err.status || 400).json({ error: err.message, code: err.code });
   }
 });
+
+/**
+ * Online-Only Role-Scoped Watermarked Travel Ticket Preview:
+ * `GET|POST /api/wedding/crew/:passToken/guests/:householdId/tickets/:ticketId/preview`
+ * - Enforces `pass.role` (`airport_desk` | `hotel_desk` | `family_helper`) + assigned batch/room scope.
+ * - Validates R2 key with `assertValidWeddingStorageKey`, stamps watermark, never cached offline.
+ */
+async function handleCrewWatermarkedTicketPreview(req: Request, res: Response) {
+  try {
+    const pin = String(
+      req.headers['x-crew-pin'] || req.query?.pin || req.body?.pin || ''
+    );
+    const { pass } = await resolveCrewAuthContext(req, String(req.params.passToken), pin);
+    if (!['airport_desk', 'hotel_desk', 'family_helper'].includes(pass.role)) {
+      return res.status(403).json({
+        error: 'Only Airport Desk, Hotel Desk, or Family Helper crew passes can preview guest travel tickets.',
+        code: 'CREW_ROLE_FORBIDDEN',
+      });
+    }
+
+    const householdIdStr = String(req.params.householdId);
+    const ticketIdStr = String(req.params.ticketId);
+    if (!Types.ObjectId.isValid(householdIdStr) || !Types.ObjectId.isValid(ticketIdStr)) {
+      return res.status(400).json({ error: 'Invalid householdId or ticketId.' });
+    }
+
+    const hh = await getHouseholdModel()
+      .findOne({
+        _id: new Types.ObjectId(householdIdStr),
+        agencyId: pass.agencyId,
+        weddingId: pass.weddingId,
+      })
+      .select('_id householdName ticketAttachments members.travelLegs.batchId')
+      .lean();
+    if (!hh) {
+      return res.status(404).json({ error: 'Household not found.' });
+    }
+
+    // Scope enforcement for Airport & Hotel Desk runners when restricted on their CrewPass
+    if (
+      pass.role === 'airport_desk' &&
+      Array.isArray(pass.assignedBatchIds) &&
+      pass.assignedBatchIds.length > 0
+    ) {
+      const assignedBatchSet = new Set(pass.assignedBatchIds.map((id) => String(id)));
+      const matchesBatch =
+        (hh.members || []).some((m: any) =>
+          (m.travelLegs || []).some((l: any) => l.batchId && assignedBatchSet.has(String(l.batchId)))
+        ) ||
+        Boolean(
+          await getTravelBatchModel().exists({
+            _id: { $in: pass.assignedBatchIds },
+            agencyId: pass.agencyId,
+            weddingId: pass.weddingId,
+            'memberStops.householdId': hh._id,
+          })
+        );
+      if (!matchesBatch) {
+        return res.status(403).json({
+          error: 'This guest household is outside your assigned pickup batches.',
+          code: 'CREW_BATCH_SCOPE_FORBIDDEN',
+        });
+      }
+    }
+
+    if (pass.role === 'hotel_desk') {
+      const hasRoomScope = Array.isArray(pass.assignedRoomIds) && pass.assignedRoomIds.length > 0;
+      const hasHotelScope = Array.isArray(pass.assignedHotelNames) && pass.assignedHotelNames.length > 0;
+      if (hasRoomScope || hasHotelScope) {
+        const scopeOr: any[] = [];
+        if (hasRoomScope) scopeOr.push({ _id: { $in: pass.assignedRoomIds } });
+        if (hasHotelScope) scopeOr.push({ hotelName: { $in: pass.assignedHotelNames } });
+        const inAssignedRoom = await getRoomModel().exists({
+          agencyId: pass.agencyId,
+          weddingId: pass.weddingId,
+          assignedHouseholdId: hh._id,
+          $or: scopeOr,
+        });
+        if (!inAssignedRoom) {
+          return res.status(403).json({
+            error: 'This guest household is outside your assigned hotel/room scope.',
+            code: 'CREW_ROOM_SCOPE_FORBIDDEN',
+          });
+        }
+      }
+    }
+
+    const att = ((hh.ticketAttachments || []) as any[]).find(
+      (t) => String(t._id) === ticketIdStr
+    );
+    if (!att || !att.storageKey) {
+      return res.status(404).json({ error: 'Travel ticket not found for this household.' });
+    }
+
+    assertValidWeddingStorageKey(att.storageKey, {
+      agencyId: String(pass.agencyId),
+      weddingId: String(pass.weddingId),
+    });
+    const stream = await getStorageAdapter().getObjectStream(att.storageKey);
+    if (!stream) {
+      return res.status(404).json({ error: 'Ticket file no longer exists in private vault.' });
+    }
+
+    const viewedAt = new Date();
+    const extMatch = String(att.storageKey).match(/\.([a-zA-Z0-9]{2,5})$/);
+    const ext = extMatch ? extMatch[1].toLowerCase() : 'pdf';
+    const contentType = String(
+      att.mimeType || (ext === 'pdf' ? 'application/pdf' : ext === 'png' ? 'image/png' : 'image/jpeg')
+    );
+
+    await emitWeddingDomainEvent({
+      agencyId: String(pass.agencyId),
+      weddingId: String(pass.weddingId),
+      eventName: 'CREW_TICKET_VIEWED',
+      audience: 'planner',
+      data: {
+        crewPassId: String(pass._id),
+        crewLabel: pass.label,
+        householdId: String(hh._id),
+        ticketId: ticketIdStr,
+        viewedAt: viewedAt.toISOString(),
+      },
+      activity: {
+        actorRole: 'crew',
+        actorId: String(pass._id),
+        actorName: pass.label,
+        summary: `Crew (${pass.label}) opened watermarked ticket preview for ${hh.householdName}`,
+        entityType: 'household',
+        entityId: String(hh._id),
+        hostVisible: false,
+      },
+    });
+
+    const watermarkText = `${pass.label} | Pass ${String(pass._id).slice(-6)} | ${viewedAt.toISOString()}`;
+    const chunks: Buffer[] = [];
+    for await (const chunk of stream) {
+      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    }
+    const rawBuffer = Buffer.concat(chunks);
+    const watermarked = await buildWatermarkedIdAsset(
+      rawBuffer,
+      contentType,
+      watermarkText,
+      'CREW TRAVEL TICKET VERIFICATION'
+    );
+
+    res.setHeader('Content-Type', watermarked.contentType);
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Watermark-Text', watermarkText);
+    return res.status(200).send(watermarked.buffer);
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message, code: err.code });
+  }
+}
+
+router.get('/:passToken/guests/:householdId/tickets/:ticketId/preview', handleCrewWatermarkedTicketPreview);
+router.post('/:passToken/guests/:householdId/tickets/:ticketId/preview', handleCrewWatermarkedTicketPreview);
 
 /**
  * Offline Mutation Queue Replay endpoint (idempotent via clientActionId).

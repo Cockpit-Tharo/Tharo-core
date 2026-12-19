@@ -42,7 +42,7 @@ interface VenueOption {
 
 export function GuestVenueView({ slug, host, weddingId, coupleLabel }: GuestVenueViewProps) {
   const router = useRouter();
-  const { activeLocale } = useWeddingLocale();
+  const { activeLocale, t } = useWeddingLocale();
   const { data, loading, error, isOffline, reload } = useGuestPortalData(slug, weddingId);
   const [selectedId, setSelectedId] = useState<string>('');
 
@@ -79,7 +79,7 @@ export function GuestVenueView({ slug, host, weddingId, coupleLabel }: GuestVenu
       const name = (
         c.usingBackupVenue && c.backupVenueName
           ? c.backupVenueName
-          : c.venueName || wedding?.venueName || wedding?.venueCity || 'Celebration Venue'
+          : c.venueName || wedding?.venueName || wedding?.venueCity || t('label_celebration_venue')
       ).trim();
       const key = name.toLowerCase();
       const existing = seenNames.get(key);
@@ -92,14 +92,14 @@ export function GuestVenueView({ slug, host, weddingId, coupleLabel }: GuestVenu
         c.venueMode === 'in_property' ? 'in_property' : 'external_map';
       const opt: VenueOption = {
         id: `cer-${String(c._id)}`,
-        pillLabel: isActive ? `Up Next · ${name}` : name,
+        pillLabel: isActive ? `${t('label_up_next_short')} · ${name}` : name,
         eyebrow: isActive
           ? ceremonyView?.ongoingCeremony
-            ? 'Happening Now'
-            : 'Next Ceremony Venue'
+            ? t('label_happening_now')
+            : t('label_next_ceremony_venue')
           : mode === 'in_property'
-          ? 'Inside the Property'
-          : 'Event Venue',
+          ? t('label_inside_property')
+          : t('label_event_venue'),
         venueName: name,
         subtitle: wedding?.venueName && mode === 'in_property' ? wedding.venueName : wedding?.venueCity,
         venueMode: mode,
@@ -120,8 +120,8 @@ export function GuestVenueView({ slug, host, weddingId, coupleLabel }: GuestVenu
       if (!seenNames.has(hotelKey)) {
         options.push({
           id: 'stay-hotel',
-          pillLabel: `Your Hotel · ${primaryRoom.hotelName}`,
-          eyebrow: 'Your Stay',
+          pillLabel: `${t('label_your_hotel')} · ${primaryRoom.hotelName}`,
+          eyebrow: t('label_your_stay'),
           venueName: primaryRoom.hotelName,
           subtitle: `${formatUnitLabel(primaryRoom)}${primaryRoom.wing ? ` · ${primaryRoom.wing}` : ''}`,
           venueMode: 'external_map',
@@ -137,7 +137,7 @@ export function GuestVenueView({ slug, host, weddingId, coupleLabel }: GuestVenu
       options.push({
         id: 'main-venue',
         pillLabel: wedding.venueName || wedding.venueCity,
-        eyebrow: 'Celebration Venue',
+        eyebrow: t('label_celebration_venue'),
         venueName: wedding.venueName || wedding.venueCity,
         subtitle: wedding.venueCity,
         venueMode: 'external_map',
@@ -147,7 +147,7 @@ export function GuestVenueView({ slug, host, weddingId, coupleLabel }: GuestVenu
     }
 
     return options;
-  }, [activeCeremony, ceremonyView?.ongoingCeremony, visibleCeremonies, wedding, isLocal, primaryRoom]);
+  }, [activeCeremony, ceremonyView?.ongoingCeremony, visibleCeremonies, wedding, isLocal, primaryRoom, t]);
 
   useEffect(() => {
     if (venueOptions.length > 0 && !venueOptions.some((o) => o.id === selectedId)) {
@@ -175,7 +175,7 @@ export function GuestVenueView({ slug, host, weddingId, coupleLabel }: GuestVenu
     >
       {loading && !data ? (
         <div className="weds-ornamental-card rounded-[28px] p-8 text-center text-sm text-[color:var(--wed-muted-ink)]">
-          Loading venue directions...
+          {t('msg_loading_venue')}
         </div>
       ) : error && !data ? (
         <div className="weds-ornamental-card rounded-[28px] p-6 text-center text-sm font-semibold">
@@ -184,9 +184,9 @@ export function GuestVenueView({ slug, host, weddingId, coupleLabel }: GuestVenu
       ) : (
         <div className="space-y-5">
           <div className="space-y-1">
-            <h1 className="weds-editorial-heading text-2xl sm:text-3xl font-semibold">Venue &amp; Directions</h1>
+            <h1 className="weds-editorial-heading text-2xl sm:text-3xl font-semibold">{t('title_venue_directions')}</h1>
             <p className="text-sm text-[color:var(--wed-muted-ink)]">
-              Auto-focused on your active and upcoming celebration locations
+              {t('msg_venue_subtitle')}
             </p>
           </div>
 
@@ -200,7 +200,7 @@ export function GuestVenueView({ slug, host, weddingId, coupleLabel }: GuestVenu
                     key={opt.id}
                     type="button"
                     onClick={() => setSelectedId(opt.id)}
-                    className={`min-h-[40px] px-4 rounded-full text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 border transition-colors cursor-pointer ${
+                    className={`min-h-[44px] px-4 rounded-full text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 border transition-colors cursor-pointer ${
                       active
                         ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] border-transparent'
                         : 'bg-[color:var(--wed-surface)] text-[color:var(--wed-ink)] border-[color:var(--wed-accent)]/30'
@@ -239,11 +239,10 @@ export function GuestVenueView({ slug, host, weddingId, coupleLabel }: GuestVenu
               {currentVenue.venueMode === 'in_property' ? (
                 <div className="rounded-2xl bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/25 p-4 space-y-2">
                   <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[color:var(--wed-accent)]">
-                    Property Wayfinding
+                    {t('label_property_wayfinding')}
                   </p>
                   <p className="text-sm sm:text-base text-[color:var(--wed-ink)] leading-relaxed">
-                    {currentVenue.wayfindingNote ||
-                      `Located inside ${wedding?.venueName || 'the wedding property'}. Follow celebration signage or ask any hospitality host in the lobby.`}
+                    {currentVenue.wayfindingNote || t('msg_wayfinding_default')}
                   </p>
                 </div>
               ) : (
@@ -251,7 +250,7 @@ export function GuestVenueView({ slug, host, weddingId, coupleLabel }: GuestVenu
                   <div className="rounded-2xl bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/25 p-4 flex items-center gap-3 text-sm text-[color:var(--wed-muted-ink)]">
                     <Clock className="w-4 h-4 text-[color:var(--wed-primary)] shrink-0" />
                     <span className="weds-tabular">
-                      Please allow ~{transitBuffer} minutes transit buffer to arrive comfortably.
+                      {t('msg_transit_buffer_prefix')}{transitBuffer} {t('msg_transit_buffer_suffix')}
                     </span>
                   </div>
 
@@ -263,7 +262,7 @@ export function GuestVenueView({ slug, host, weddingId, coupleLabel }: GuestVenu
                       className="w-full sm:w-auto min-h-[48px] px-6 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-sm font-semibold inline-flex items-center justify-center gap-2"
                     >
                       <MapPin className="w-4 h-4 shrink-0" />
-                      <span>Open in Google Maps</span>
+                      <span>{t('cta_open_google_maps')}</span>
                       <ExternalLink className="w-4 h-4 shrink-0" />
                     </a>
                   )}
@@ -274,7 +273,7 @@ export function GuestVenueView({ slug, host, weddingId, coupleLabel }: GuestVenu
                 <div className="pt-2 border-t border-[color:var(--wed-accent)]/20 space-y-2.5">
                   <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[color:var(--wed-muted-ink)] inline-flex items-center gap-1.5">
                     <Sparkles className="w-3.5 h-3.5 text-[color:var(--wed-accent)]" />
-                    <span>Hosted Here</span>
+                    <span>{t('label_hosted_here')}</span>
                   </p>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     {currentVenue.ceremonies.map((c) => {

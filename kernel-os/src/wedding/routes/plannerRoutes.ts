@@ -1606,12 +1606,21 @@ router.get('/weddings/:weddingId/groups', async (req: Request, res: Response) =>
 router.get('/weddings/:weddingId/crew-passes', async (req: Request, res: Response) => {
   try {
     const wedding = await loadPlannerScopedWedding(req);
-    const [passes, batches, rooms, ceremonies, publishedBtsCount] = await Promise.all([
+    const activeOnly = req.query.activeOnly === '1';
+    const passFilter: Record<string, any> = activeOnly
+      ? { weddingId: wedding._id, revokedAt: null }
+      : { weddingId: wedding._id };
+    const [passes, activeCount, batches, rooms, ceremonies, publishedBtsCount] = await Promise.all([
       getCrewPassModel()
-        .find({ weddingId: wedding._id })
+        .find(passFilter)
         .select('role label passToken pinRequired phoneE164 email expiresAt revokedAt availabilityStatus availabilityUpdatedAt createdByRole createdAt assignedBatchIds assignedHotelNames assignedRoomIds assignedCeremonyIds lastSyncedAt')
         .sort({ createdAt: -1 })
         .lean(),
+      getCrewPassModel().countDocuments({
+        weddingId: wedding._id,
+        revokedAt: null,
+        expiresAt: { $gt: new Date() },
+      }),
       getTravelBatchModel().find({ weddingId: wedding._id }).select('_id status').lean(),
       getRoomModel().find({ weddingId: wedding._id }).select('_id hotelName assignedHouseholdId visibility hamperPlaced').lean(),
       getCeremonyModel().find({ weddingId: wedding._id }).select('_id title state').lean(),
@@ -1626,7 +1635,7 @@ router.get('/weddings/:weddingId/crew-passes', async (req: Request, res: Respons
       ...p,
       ...computeCrewPassTelemetryForPass(p, { batches, rooms, ceremonies, publishedBtsCount }),
     }));
-    return res.json({ passes: enrichedPasses });
+    return res.json({ passes: enrichedPasses, activeCount });
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message });
   }

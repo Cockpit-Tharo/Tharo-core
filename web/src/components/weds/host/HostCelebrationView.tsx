@@ -89,7 +89,7 @@ export function HostCelebrationView({
   isPlannerPreview = false,
 }: HostCelebrationViewProps) {
   const { setThemeTokens } = useWeddingTheme();
-  const { activeScript, largeText, toggleLargeText } = useWeddingLocale();
+  const { activeLocale, activeScript, largeText, toggleLargeText, t } = useWeddingLocale();
   const isHindi = activeScript === 'hi';
 
   const [activeTab, setActiveTab] = useState<HostTab>('home');
@@ -566,7 +566,7 @@ export function HostCelebrationView({
     return (
       <div className="min-h-[100dvh] flex items-center justify-center p-6 bg-[color:var(--wed-bg)] text-[color:var(--wed-ink)]">
         <div className="weds-ornamental-card rounded-3xl px-6 py-4 text-sm text-[color:var(--wed-muted-ink)]">
-          Opening your Family Host Lounge...
+          {t('msg_opening_host_lounge')}
         </div>
       </div>
     );
@@ -576,12 +576,12 @@ export function HostCelebrationView({
     return (
       <div className="min-h-[100dvh] flex items-center justify-center p-6 bg-[color:var(--wed-bg)] text-[color:var(--wed-ink)]">
         <div className="weds-ornamental-card max-w-md rounded-3xl p-6 text-center space-y-3">
-          <p className="text-sm font-semibold">{error || 'Unable to load Host Lounge.'}</p>
+          <p className="text-sm font-semibold">{error || t('msg_unable_host_lounge')}</p>
           <Link
             href={buildWeddingHref(host, slug)}
             className="inline-flex min-h-[44px] px-5 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-sm font-semibold items-center"
           >
-            Return to Invitation
+            {t('cta_return_invitation')}
           </Link>
         </div>
       </div>
@@ -615,7 +615,7 @@ export function HostCelebrationView({
                 {coupleTitle}
               </span>
               <span
-                title={sseConnected ? 'Live updates connected' : 'Reconnecting live stream...'}
+                title={sseConnected ? t('label_live_sync') : t('label_syncing')}
                 className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold shrink-0 ${
                   sseConnected
                     ? 'bg-[color:var(--wed-badge-ok-bg)] text-[color:var(--wed-badge-ok-ink)]'
@@ -623,11 +623,11 @@ export function HostCelebrationView({
                 }`}
               >
                 <span className={`w-1.5 h-1.5 rounded-full ${sseConnected ? 'bg-emerald-500' : 'bg-amber-500 animate-pulse'}`} />
-                <span className="hidden sm:inline">{sseConnected ? 'Live' : 'Syncing'}</span>
+                <span className="hidden sm:inline">{sseConnected ? t('badge_live') : t('label_syncing')}</span>
               </span>
             </div>
             <p className="text-xs text-[color:var(--wed-muted-ink)] truncate leading-tight mt-0.5">
-              {parentsLine || 'Family Host Lounge'}
+              {parentsLine || t('label_family_host_lounge')}
             </p>
           </div>
 
@@ -642,7 +642,7 @@ export function HostCelebrationView({
                 }`}
             >
               <Home className="w-4 h-4" />
-              <span>Home</span>
+              <span>{t('nav_home')}</span>
             </button>
             <button
               type="button"
@@ -653,7 +653,7 @@ export function HostCelebrationView({
                 }`}
             >
               <Users className="w-4 h-4" />
-              <span>Guests</span>
+              <span>{t('nav_guests')}</span>
             </button>
             <button
               type="button"
@@ -661,7 +661,7 @@ export function HostCelebrationView({
               className="px-3 py-2 rounded-full text-sm font-semibold inline-flex items-center gap-1.5 text-[color:var(--wed-primary)] bg-[color:var(--wed-primary)]/10 hover:bg-[color:var(--wed-primary)]/18 transition-colors cursor-pointer"
             >
               <Headphones className="w-4 h-4" />
-              <span>Planner</span>
+              <span>{t('nav_planner_short')}</span>
             </button>
             <button
               type="button"
@@ -672,7 +672,7 @@ export function HostCelebrationView({
                 }`}
             >
               <BedDouble className="w-4 h-4" />
-              <span>Stays &amp; Travel</span>
+              <span>{t('nav_stays_travel')}</span>
             </button>
             <button
               type="button"
@@ -683,7 +683,7 @@ export function HostCelebrationView({
                 }`}
             >
               <CalendarDays className="w-4 h-4" />
-              <span>Events &amp; Moments</span>
+              <span>{t('nav_events_moments')}</span>
             </button>
           </nav>
 
@@ -732,7 +732,7 @@ export function HostCelebrationView({
               onClick={() => setNotice(null)}
               className="text-xs underline cursor-pointer shrink-0"
             >
-              Dismiss
+              {t('cta_dismiss')}
             </button>
           </div>
         )}
@@ -771,14 +771,14 @@ export function HostCelebrationView({
                 className="min-w-0 weds-ornamental-card rounded-[20px] sm:rounded-[22px] p-2.5 sm:p-5 text-center space-y-1 cursor-pointer hover:border-[color:var(--wed-primary)]/45 transition-colors"
               >
                 <p className="text-[10.5px] sm:text-xs font-semibold sm:uppercase sm:tracking-wider text-[color:var(--wed-muted-ink)] leading-tight">
-                  <span className="sm:hidden">RSVPs</span>
-                  <span className="hidden sm:inline">Confirmed RSVPs</span>
+                  <span className="sm:hidden">{t('label_rsvps_short')}</span>
+                  <span className="hidden sm:inline">{t('label_confirmed_rsvps')}</span>
                 </p>
                 <p className="weds-editorial-heading text-xl sm:text-3xl font-bold text-[color:var(--wed-primary)] weds-tabular">
                   {catering.totalAttendingPax ?? catering.totalConfirmedPax ?? confirmedHouseholds.length}
                 </p>
                 <p className="text-[10.5px] sm:text-[11px] text-[color:var(--wed-muted-ink)] weds-tabular truncate">
-                  {confirmedHouseholds.length}/{households.length} families
+                  {confirmedHouseholds.length}/{households.length} {t('label_families')}
                 </p>
               </button>
 
@@ -791,14 +791,14 @@ export function HostCelebrationView({
                 className="min-w-0 weds-ornamental-card rounded-[20px] sm:rounded-[22px] p-2.5 sm:p-5 text-center space-y-1 cursor-pointer hover:border-[color:var(--wed-primary)]/45 transition-colors"
               >
                 <p className="text-[10.5px] sm:text-xs font-semibold sm:uppercase sm:tracking-wider text-[color:var(--wed-muted-ink)] leading-tight">
-                  <span className="sm:hidden">Rooms</span>
-                  <span className="hidden sm:inline">Rooms Assigned</span>
+                  <span className="sm:hidden">{t('label_rooms_short')}</span>
+                  <span className="hidden sm:inline">{t('label_rooms_assigned')}</span>
                 </p>
                 <p className="weds-editorial-heading text-xl sm:text-3xl font-bold text-[color:var(--wed-primary)] weds-tabular">
                   {assignedRoomsCount}
                 </p>
                 <p className="text-[10.5px] sm:text-[11px] text-[color:var(--wed-muted-ink)] weds-tabular truncate">
-                  of {rooms.length} total
+                  {assignedRoomsCount}/{rooms.length} {t('label_of_total')}
                 </p>
               </button>
 
@@ -811,14 +811,14 @@ export function HostCelebrationView({
                 className="min-w-0 weds-ornamental-card rounded-[20px] sm:rounded-[22px] p-2.5 sm:p-5 text-center space-y-1 cursor-pointer hover:border-[color:var(--wed-primary)]/45 transition-colors"
               >
                 <p className="text-[10.5px] sm:text-xs font-semibold sm:uppercase sm:tracking-wider text-[color:var(--wed-muted-ink)] leading-tight">
-                  <span className="sm:hidden">Pickups</span>
-                  <span className="hidden sm:inline">Pickups Scheduled</span>
+                  <span className="sm:hidden">{t('label_pickups_short')}</span>
+                  <span className="hidden sm:inline">{t('label_pickups_scheduled')}</span>
                 </p>
                 <p className="weds-editorial-heading text-xl sm:text-3xl font-bold text-[color:var(--wed-primary)] weds-tabular">
                   {pickups.length}
                 </p>
                 <p className="text-[10.5px] sm:text-[11px] text-[color:var(--wed-muted-ink)] weds-tabular truncate">
-                  {outstationHouseholds.length} outstation
+                  {outstationHouseholds.length} {t('label_outstation')}
                 </p>
               </button>
             </section>
@@ -834,8 +834,8 @@ export function HostCelebrationView({
                         <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
                         <span>
                           {activeCeremony.usingBackupVenue
-                            ? `Venue updated to ${activeCeremony.backupVenueName}`
-                            : `Running ${activeCeremony.delayMinutes}m behind schedule`}
+                            ? `${t('label_venue_updated_to')} ${activeCeremony.backupVenueName}`
+                            : `${t('label_delayed_by')} ${activeCeremony.delayMinutes} ${t('label_minutes')}`}
                         </span>
                       </div>
                     )}
@@ -843,21 +843,21 @@ export function HostCelebrationView({
                     <div className="flex items-center justify-between gap-2">
                       <span className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)]">
                         <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                        <span>Next Ceremony</span>
+                        <span>{t('label_next_ceremony')}</span>
                       </span>
                       <button
                         type="button"
                         onClick={() => setDetailCeremony(activeCeremony)}
                         className="text-xs font-semibold text-[color:var(--wed-primary)] inline-flex items-center gap-0.5 cursor-pointer"
                       >
-                        <span>Details</span>
+                        <span>{t('cta_details')}</span>
                         <ChevronRight className="w-3.5 h-3.5" />
                       </button>
                     </div>
 
                     <div className="space-y-1">
                       <h2 className="weds-editorial-heading text-2xl font-semibold">
-                        {activeCeremony.title}
+                        {activeCeremony.localizedTitle?.[activeLocale] || activeCeremony.title}
                       </h2>
                       {(() => {
                         const fmt = formatCeremonyTimeRange(
@@ -886,13 +886,13 @@ export function HostCelebrationView({
                     <div className="space-y-1">
                       <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-[color:var(--wed-accent)]">
                         <Palette className="w-4 h-4 text-[color:var(--wed-primary)] shrink-0" />
-                        <span>Invitation Theme &amp; Design</span>
+                        <span>{t('label_invite_theme_design')}</span>
                       </div>
                       <h2 className="weds-editorial-heading text-xl font-semibold">
                         {activeThemeEntry.name}
                       </h2>
                       <p className="text-xs text-[color:var(--wed-muted-ink)]">
-                        {activeThemeEntry.tradition} · Sets your invitation cover &amp; dress palette
+                        {activeThemeEntry.tradition}
                       </p>
                     </div>
                     <span
@@ -901,7 +901,7 @@ export function HostCelebrationView({
                         : 'bg-[color:var(--wed-badge-warn-bg)] text-[color:var(--wed-badge-warn-ink)]'
                         }`}
                     >
-                      {wedding.themeConfirmedByHost ? 'Confirmed' : 'Pending Approval'}
+                      {wedding.themeConfirmedByHost ? t('label_rsvp_confirmed') : t('badge_pending_approval')}
                     </span>
                   </div>
 
@@ -914,7 +914,7 @@ export function HostCelebrationView({
                         className="min-h-[44px] px-5 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-sm font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                       >
                         <Check className="w-4 h-4 shrink-0" />
-                        <span>Confirm This Theme</span>
+                        <span>{t('cta_confirm_theme')}</span>
                       </button>
                     )}
 
@@ -924,7 +924,7 @@ export function HostCelebrationView({
                       onClick={() => setThemeSheetOpen(true)}
                       className="min-h-[44px] px-4 rounded-full border border-[color:var(--wed-accent)]/40 bg-[color:var(--wed-bg)] text-[color:var(--wed-ink)] text-xs sm:text-sm font-semibold cursor-pointer"
                     >
-                      {wedding.themeConfirmedByHost ? 'Change Theme' : 'Explore Themes'}
+                      {wedding.themeConfirmedByHost ? t('cta_change_theme') : t('cta_explore_themes')}
                     </button>
 
                     {!wedding.eSignApproval?.approved && (
@@ -935,7 +935,7 @@ export function HostCelebrationView({
                         className="min-h-[44px] px-4 rounded-full bg-[color:var(--wed-badge-ok-bg)] text-[color:var(--wed-badge-ok-ink)] text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                       >
                         <ShieldCheck className="w-4 h-4 shrink-0" />
-                        <span>Approve Invite Proof</span>
+                        <span>{t('cta_approve_proof')}</span>
                       </button>
                     )}
                   </div>
@@ -946,12 +946,12 @@ export function HostCelebrationView({
               <div className="lg:col-span-5">
                 <section className="weds-ornamental-card rounded-[26px] p-5 space-y-3.5">
                   <div className="flex items-center justify-between gap-2">
-                    <h2 className="weds-editorial-heading text-lg font-semibold">Recent Updates</h2>
+                    <h2 className="weds-editorial-heading text-lg font-semibold">{t('label_recent_updates')}</h2>
                   </div>
 
                   {liveFeed.length === 0 ? (
                     <p className="text-sm text-[color:var(--wed-muted-ink)]">
-                      Updates from your Wedding Planner and guest RSVPs appear here automatically.
+                      {t('msg_recent_updates_empty')}
                     </p>
                   ) : (
                     <div className="space-y-2.5">
@@ -985,10 +985,10 @@ export function HostCelebrationView({
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="space-y-0.5">
                 <h1 className="weds-editorial-heading text-2xl sm:text-3xl font-semibold">
-                  Guests &amp; RSVPs
+                  {t('title_guests_rsvps')}
                 </h1>
                 <p className="text-sm text-[color:var(--wed-muted-ink)]">
-                  Send a warm WhatsApp reminder or request VIP notes from your planner
+                  {t('msg_guests_rsvps_sub')}
                 </p>
               </div>
               <button
@@ -1000,7 +1000,7 @@ export function HostCelebrationView({
                 className="min-h-[44px] px-4 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
               >
                 <UserPlus className="w-4 h-4 shrink-0" />
-                <span>+ Request VIP / Special Note</span>
+                <span>{t('cta_request_vip_note')}</span>
               </button>
             </div>
 
@@ -1011,20 +1011,20 @@ export function HostCelebrationView({
                   <div className="flex items-center gap-2">
                     <Utensils className="w-4 h-4 text-[color:var(--wed-primary)] shrink-0" />
                     <h2 className="weds-editorial-heading text-lg font-semibold">
-                      Catering &amp; Dietary Count
+                      {t('label_catering_dietary')}
                     </h2>
                   </div>
                   <span className="text-xs font-semibold text-[color:var(--wed-muted-ink)] weds-tabular">
-                    {cateringBreakdown.totalAttendingGuests} Attending Guests
+                    {cateringBreakdown.totalAttendingGuests} {t('label_attending_guests')}
                   </span>
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-center weds-tabular">
                   {[
-                    { label: 'Veg', val: cateringBreakdown.vegCount },
-                    { label: 'Jain', val: cateringBreakdown.jainCount },
-                    { label: 'Non-Veg', val: cateringBreakdown.nonVegCount },
-                    { label: 'Kids', val: cateringBreakdown.kidsCount },
-                    { label: 'Bar / Drinks', val: cateringBreakdown.barGuestsCount },
+                    { label: t('label_diet_veg'), val: cateringBreakdown.vegCount },
+                    { label: t('label_diet_jain'), val: cateringBreakdown.jainCount },
+                    { label: t('label_diet_nonveg'), val: cateringBreakdown.nonVegCount },
+                    { label: t('label_diet_kids'), val: cateringBreakdown.kidsCount },
+                    { label: t('label_diet_bar'), val: cateringBreakdown.barGuestsCount },
                   ].map((item) => (
                     <div
                       key={item.label}
@@ -1046,7 +1046,7 @@ export function HostCelebrationView({
                   type="search"
                   value={guestSearch}
                   onChange={(e) => setGuestSearch(e.target.value)}
-                  placeholder="Search family name, guest, phone, or city..."
+                  placeholder={t('ph_search_guest_family')}
                   className="w-full min-h-[44px] pl-10 pr-4 rounded-full bg-[color:var(--wed-surface)] border border-[color:var(--wed-accent)]/30 text-sm text-[color:var(--wed-ink)] placeholder:text-[color:var(--wed-muted-ink)]/75 focus:outline-none focus:border-[color:var(--wed-primary)]"
                 />
               </div>
@@ -1054,11 +1054,11 @@ export function HostCelebrationView({
               <div className="flex items-center gap-2 overflow-x-auto pb-1 -mx-1 px-1">
                 {(
                   [
-                    { key: 'all', label: `All (${households.length})` },
-                    { key: 'confirmed', label: `Confirmed (${confirmedHouseholds.length})` },
-                    { key: 'maybe', label: `Maybe (${maybeHouseholds.length})` },
-                    { key: 'pending', label: `Pending (${pendingHouseholds.length})` },
-                    { key: 'outstation', label: `Outstation / NRI (${outstationHouseholds.length})` },
+                    { key: 'all', label: `${t('pill_all')} (${households.length})` },
+                    { key: 'confirmed', label: `${t('label_rsvp_confirmed')} (${confirmedHouseholds.length})` },
+                    { key: 'maybe', label: `${t('pill_maybe')} (${maybeHouseholds.length})` },
+                    { key: 'pending', label: `${t('label_rsvp_pending')} (${pendingHouseholds.length})` },
+                    { key: 'outstation', label: `${t('pill_outstation_nri')} (${outstationHouseholds.length})` },
                   ] as Array<{ key: HostGuestPill; label: string }>
                 ).map((pill) => {
                   const active = guestPill === pill.key;
@@ -1067,7 +1067,7 @@ export function HostCelebrationView({
                       key={pill.key}
                       type="button"
                       onClick={() => setGuestPill(pill.key)}
-                      className={`min-h-[40px] px-4 rounded-full text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 border transition-colors cursor-pointer weds-tabular ${active
+                      className={`min-h-[44px] px-4 rounded-full text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 border transition-colors cursor-pointer weds-tabular ${active
                         ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] border-transparent'
                         : 'bg-[color:var(--wed-surface)] text-[color:var(--wed-ink)] border-[color:var(--wed-accent)]/30'
                         }`}
@@ -1082,20 +1082,20 @@ export function HostCelebrationView({
                   <button
                     type="button"
                     onClick={() => setGuestTagFilter('')}
-                    className={`min-h-[34px] px-3 rounded-full text-xs font-semibold shrink-0 cursor-pointer border ${
+                    className={`min-h-[36px] px-3 rounded-full text-xs font-semibold shrink-0 cursor-pointer border ${
                       !guestTagFilter
                         ? 'bg-[color:var(--wed-ink)] text-[color:var(--wed-bg)] border-transparent'
                         : 'bg-[color:var(--wed-surface)] text-[color:var(--wed-muted-ink)] border-[color:var(--wed-accent)]/25'
                     }`}
                   >
-                    All Sub-Tags
+                    {t('pill_all_subtags')}
                   </button>
                   {distinctGuestTags.map((tag) => (
                     <button
                       key={tag}
                       type="button"
                       onClick={() => setGuestTagFilter((prev) => (prev === tag ? '' : tag))}
-                      className={`min-h-[34px] px-3 rounded-full text-xs font-semibold shrink-0 cursor-pointer border ${
+                      className={`min-h-[36px] px-3 rounded-full text-xs font-semibold shrink-0 cursor-pointer border ${
                         guestTagFilter === tag
                           ? 'bg-[color:var(--wed-accent)] text-[color:var(--wed-bg)] border-transparent'
                           : 'bg-[color:var(--wed-surface)] text-[color:var(--wed-ink)] border-[color:var(--wed-accent)]/25'
@@ -1135,7 +1135,7 @@ export function HostCelebrationView({
                         </p>
                         <div className="flex flex-wrap items-center gap-1.5 text-xs text-[color:var(--wed-muted-ink)] weds-tabular">
                           <span>
-                            {headcount} {headcount === 1 ? 'Guest' : 'Guests'}
+                            {headcount} {headcount === 1 ? t('label_guest_singular') : t('label_guests_plural')}
                           </span>
                           <span>·</span>
                           <span className="rounded-full px-2 py-0.5 text-[11px] font-semibold bg-[color:var(--wed-badge-neutral-bg)] text-[color:var(--wed-badge-neutral-ink)]">
@@ -1143,7 +1143,7 @@ export function HostCelebrationView({
                           </span>
                           {ticketCount > 0 && (
                             <span className="rounded-full px-2 py-0.5 text-[11px] font-semibold bg-[color:var(--wed-badge-ok-bg)] text-[color:var(--wed-badge-ok-ink)]">
-                              {ticketCount} Ticket{ticketCount === 1 ? '' : 's'}
+                              {ticketCount} {ticketCount === 1 ? t('label_ticket_singular') : t('label_tickets_plural')}
                             </span>
                           )}
                           {(hh.customTags || []).slice(0, 2).map((tag: string) => (
@@ -1162,7 +1162,15 @@ export function HostCelebrationView({
                             : 'bg-[color:var(--wed-badge-ok-bg)] text-[color:var(--wed-badge-ok-ink)]'
                           }`}
                       >
-                        {isPending ? 'Pending' : hh.rsvpStatus}
+                        {isPending
+                          ? t('label_rsvp_pending')
+                          : hh.rsvpStatus === 'confirmed'
+                            ? t('label_rsvp_confirmed')
+                            : hh.rsvpStatus === 'declined'
+                              ? t('label_rsvp_declined')
+                              : hh.rsvpStatus === 'maybe'
+                                ? t('pill_maybe')
+                                : hh.rsvpStatus}
                       </span>
                     </div>
 
@@ -1173,18 +1181,20 @@ export function HostCelebrationView({
                             href={waHref}
                             target="_blank"
                             rel="noreferrer"
-                            className="flex-1 min-h-[42px] px-3.5 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-xs font-semibold inline-flex items-center justify-center gap-1.5"
+                            onClick={(e) => e.stopPropagation()}
+                            className="flex-1 min-h-[44px] px-3.5 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-xs font-semibold inline-flex items-center justify-center gap-1.5"
                           >
                             <MessageCircle className="w-3.5 h-3.5 shrink-0" />
-                            <span>WhatsApp Reminder</span>
+                            <span>{t('cta_whatsapp_reminder')}</span>
                           </a>
                         )}
                         <a
                           href={`tel:${hh.primaryPhoneE164}`}
-                          className="min-h-[42px] px-4 rounded-full border border-[color:var(--wed-accent)]/35 bg-[color:var(--wed-bg)] text-[color:var(--wed-ink)] text-xs font-semibold inline-flex items-center justify-center gap-1.5"
+                          onClick={(e) => e.stopPropagation()}
+                          className="min-h-[44px] px-4 rounded-full border border-[color:var(--wed-accent)]/35 bg-[color:var(--wed-bg)] text-[color:var(--wed-ink)] text-xs font-semibold inline-flex items-center justify-center gap-1.5"
                         >
                           <Phone className="w-3.5 h-3.5 shrink-0" />
-                          <span>Call</span>
+                          <span>{t('cta_call')}</span>
                         </a>
                       </div>
                     )}
@@ -1197,7 +1207,7 @@ export function HostCelebrationView({
             {guestRequests.length > 0 && (
               <section className="weds-ornamental-card rounded-[24px] p-5 space-y-3">
                 <h2 className="weds-editorial-heading text-lg font-semibold">
-                  Sent to Wedding Planner ({guestRequests.length})
+                  {t('label_sent_to_planner')} ({guestRequests.length})
                 </h2>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {guestRequests.map((reqItem: any) => (
@@ -1225,7 +1235,7 @@ export function HostCelebrationView({
                       )}
                       {reqItem.plannerNote && (
                         <p className="text-xs text-[color:var(--wed-primary)] font-medium">
-                          Planner: &ldquo;{reqItem.plannerNote}&rdquo;
+                          {t('label_planner_note')}: &ldquo;{reqItem.plannerNote}&rdquo;
                         </p>
                       )}
                     </div>
@@ -1244,10 +1254,10 @@ export function HostCelebrationView({
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
               <div className="space-y-0.5">
                 <h1 className="weds-editorial-heading text-2xl sm:text-3xl font-semibold">
-                  Stays &amp; Travel
+                  {t('nav_stays_travel')}
                 </h1>
                 <p className="text-sm text-[color:var(--wed-muted-ink)]">
-                  Live outstation &amp; NRI arrival, pickup, and room visibility
+                  {t('msg_stays_travel_sub')}
                 </p>
               </div>
 
@@ -1255,22 +1265,22 @@ export function HostCelebrationView({
                 <button
                   type="button"
                   onClick={() => setStaysSubTab('arrivals')}
-                  className={`min-h-[38px] px-4 rounded-full text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${staysSubTab === 'arrivals'
+                  className={`min-h-[44px] px-4 rounded-full text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${staysSubTab === 'arrivals'
                     ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)]'
                     : 'text-[color:var(--wed-ink)]/80'
                     }`}
                 >
-                  Arrivals &amp; Pickups
+                  {t('pill_arrivals_pickups')}
                 </button>
                 <button
                   type="button"
                   onClick={() => setStaysSubTab('rooms')}
-                  className={`min-h-[38px] px-4 rounded-full text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${staysSubTab === 'rooms'
+                  className={`min-h-[44px] px-4 rounded-full text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${staysSubTab === 'rooms'
                     ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)]'
                     : 'text-[color:var(--wed-ink)]/80'
                     }`}
                 >
-                  Rooms &amp; Stays
+                  {t('pill_rooms_stays')}
                 </button>
               </div>
             </div>
@@ -1278,7 +1288,7 @@ export function HostCelebrationView({
             {staysSubTab === 'arrivals' ? (
               outstationArrivals.length === 0 ? (
                 <div className="weds-ornamental-card rounded-[26px] p-8 text-center text-sm text-[color:var(--wed-muted-ink)]">
-                  No outstation or NRI arrivals recorded yet.
+                  {t('msg_no_outstation_arrivals')}
                 </div>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
@@ -1302,7 +1312,7 @@ export function HostCelebrationView({
                             : 'bg-[color:var(--wed-badge-neutral-bg)] text-[color:var(--wed-badge-neutral-ink)]'
                             }`}
                         >
-                          {item.driverBatch ? 'Driver Assigned' : 'Awaiting Driver'}
+                          {item.driverBatch ? t('badge_driver_assigned') : t('badge_awaiting_driver')}
                         </span>
                       </div>
 
@@ -1312,7 +1322,7 @@ export function HostCelebrationView({
                           <span>
                             {item.carrierCode
                               ? `${item.mode.toUpperCase()} ${item.carrierCode}`
-                              : 'Arrival details pending from family'}
+                              : t('msg_arrival_pending_family')}
                             {item.arrivalTime ? ` · ${formatShortVenueTime(item.arrivalTime, venueTz)}` : ''}
                           </span>
                         </p>
@@ -1333,7 +1343,7 @@ export function HostCelebrationView({
               )
             ) : outstationHouseholds.length === 0 ? (
               <div className="weds-ornamental-card rounded-[26px] p-8 text-center text-sm text-[color:var(--wed-muted-ink)]">
-                No outstation room stays needed for this wedding.
+                {t('msg_no_outstation_rooms')}
               </div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
@@ -1352,8 +1362,8 @@ export function HostCelebrationView({
                             {hh.householdName}
                           </p>
                           <p className="text-xs text-[color:var(--wed-muted-ink)]">
-                            {formatOriginLabel(hh.guestOrigin)} · {(hh.members || []).length || 1} Guests
-                            {hh.earlyArrivalRequested ? ' · Early Arrival Requested' : ''}
+                            {formatOriginLabel(hh.guestOrigin)} · {(hh.members || []).length || 1} {t('label_guests_plural')}
+                            {hh.earlyArrivalRequested ? ` · ${t('label_early_arrival_req')}` : ''}
                           </p>
                         </div>
                         <span
@@ -1362,24 +1372,24 @@ export function HostCelebrationView({
                             : 'bg-[color:var(--wed-badge-warn-bg)] text-[color:var(--wed-badge-warn-ink)]'
                             }`}
                         >
-                          {assignedRoom ? roomLabel : 'Unassigned'}
+                          {assignedRoom ? roomLabel : t('badge_unassigned')}
                         </span>
                       </div>
 
                       {assignedRoom && (
                         <div className="rounded-2xl bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/20 px-3.5 py-2.5 text-xs space-y-1">
                           <p className="font-semibold text-[color:var(--wed-ink)]">
-                            {assignedRoom.hotelName || wedding.venueName || 'Wedding Property'}
+                            {assignedRoom.hotelName || wedding.venueName || t('label_celebration_venue')}
                           </p>
                           <p className="text-[color:var(--wed-muted-ink)]">
                             {[assignedRoom.wing, assignedRoom.floor].filter(Boolean).join(' · ') || 'Main Wing'} ·{' '}
                             {assignedRoom.visibility === 'published' || assignedRoom.visibility === 'checked_in'
-                              ? 'Visible to guest'
-                              : 'Locked until check-in'}
+                              ? t('label_visible_to_guest')
+                              : t('label_locked_until_checkin')}
                           </p>
                           {assignedRoom.hostPreferenceNote && (
                             <p className="text-[color:var(--wed-primary)] font-medium pt-0.5">
-                              Note: {assignedRoom.hostPreferenceNote}
+                              {assignedRoom.hostPreferenceNote}
                             </p>
                           )}
                         </div>
@@ -1396,10 +1406,10 @@ export function HostCelebrationView({
                             existingNote: assignedRoom?.hostPreferenceNote || '',
                           })
                         }
-                        className="mt-auto min-h-[42px] px-4 rounded-full border border-[color:var(--wed-primary)]/40 bg-[color:var(--wed-bg)] text-[color:var(--wed-primary)] text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                        className="mt-auto min-h-[44px] px-4 rounded-full border border-[color:var(--wed-primary)]/40 bg-[color:var(--wed-bg)] text-[color:var(--wed-primary)] text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                       >
                         <BedDouble className="w-3.5 h-3.5 shrink-0" />
-                        <span>Request Early Check-in / Room Note</span>
+                        <span>{t('cta_request_room_note')}</span>
                       </button>
                     </article>
                   );
@@ -1417,10 +1427,10 @@ export function HostCelebrationView({
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
               <div className="space-y-0.5">
                 <h1 className="weds-editorial-heading text-2xl sm:text-3xl font-semibold">
-                  Events &amp; Moments
+                  {t('nav_events_moments')}
                 </h1>
                 <p className="text-sm text-[color:var(--wed-muted-ink)]">
-                  Ceremony schedule, live updates, guest photos &amp; blessings
+                  {t('msg_events_moments_sub')}
                 </p>
               </div>
 
@@ -1428,22 +1438,22 @@ export function HostCelebrationView({
                 <button
                   type="button"
                   onClick={() => setEventsSubTab('schedule')}
-                  className={`min-h-[38px] px-4 rounded-full text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${eventsSubTab === 'schedule'
+                  className={`min-h-[44px] px-4 rounded-full text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${eventsSubTab === 'schedule'
                     ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)]'
                     : 'text-[color:var(--wed-ink)]/80'
                     }`}
                 >
-                  Schedule
+                  {t('pill_schedule')}
                 </button>
                 <button
                   type="button"
                   onClick={() => setEventsSubTab('moments')}
-                  className={`min-h-[38px] px-4 rounded-full text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${eventsSubTab === 'moments'
+                  className={`min-h-[44px] px-4 rounded-full text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${eventsSubTab === 'moments'
                     ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)]'
                     : 'text-[color:var(--wed-ink)]/80'
                     }`}
                 >
-                  Moments &amp; Blessings
+                  {t('pill_moments_blessings')}
                 </button>
               </div>
             </div>
@@ -1459,7 +1469,7 @@ export function HostCelebrationView({
                           key={g.dateKey}
                           type="button"
                           onClick={() => setSelectedDayKey(g.dateKey)}
-                          className={`min-h-[40px] px-4 rounded-full text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 border cursor-pointer weds-tabular ${active
+                          className={`min-h-[44px] px-4 rounded-full text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 border cursor-pointer weds-tabular ${active
                             ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] border-transparent'
                             : 'bg-[color:var(--wed-surface)] text-[color:var(--wed-ink)] border-[color:var(--wed-accent)]/30'
                             }`}
@@ -1497,19 +1507,19 @@ export function HostCelebrationView({
                                 <span>{fmt.rangeLabel}</span>
                               </span>
                               <span className="rounded-full px-2.5 py-0.5 text-[11px] font-semibold bg-[color:var(--wed-badge-neutral-bg)] text-[color:var(--wed-badge-neutral-ink)] weds-tabular">
-                                {counts.attendingCount ?? counts.confirmedPax ?? 0} attending
+                                {counts.attendingCount ?? counts.confirmedPax ?? 0} {t('label_attending')}
                               </span>
                             </div>
 
                             <h3 className="weds-editorial-heading text-lg sm:text-xl font-semibold text-[color:var(--wed-ink)]">
-                              {c.title}
+                              {c.localizedTitle?.[activeLocale] || c.title}
                             </h3>
 
                             {(c.delayMinutes > 0 || c.usingBackupVenue) && (
                               <span className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold bg-[color:var(--wed-badge-warn-bg)] text-[color:var(--wed-badge-warn-ink)]">
                                 <AlertTriangle className="w-3 h-3 shrink-0" />
                                 <span>
-                                  {c.usingBackupVenue ? `Moved to ${c.backupVenueName}` : `+${c.delayMinutes}m delay`}
+                                  {c.usingBackupVenue ? `${t('label_moved_to')} ${c.backupVenueName}` : `+${c.delayMinutes}m`}
                                 </span>
                               </span>
                             )}
@@ -1541,7 +1551,7 @@ export function HostCelebrationView({
                   </div>
                 ) : (
                   <div className="weds-ornamental-card rounded-[26px] p-8 text-center text-sm text-[color:var(--wed-muted-ink)]">
-                    Ceremonies will appear here once scheduled.
+                    {t('msg_ceremonies_scheduled_empty')}
                   </div>
                 )}
               </div>
@@ -1552,10 +1562,10 @@ export function HostCelebrationView({
                   <section className="weds-ornamental-card rounded-[26px] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                     <div className="space-y-1">
                       <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[color:var(--wed-accent)]">
-                        Official Photography
+                        {t('label_official_photography')}
                       </p>
                       <h2 className="weds-editorial-heading text-xl font-semibold">
-                        {wedding.officialAlbumLabel || 'Official Wedding Photo Album'}
+                        {wedding.officialAlbumLabel || t('label_official_album')}
                       </h2>
                     </div>
                     <a
@@ -1564,7 +1574,7 @@ export function HostCelebrationView({
                       rel="noreferrer"
                       className="min-h-[44px] px-5 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-sm font-semibold inline-flex items-center justify-center gap-2 shrink-0"
                     >
-                      <span>Open Album</span>
+                      <span>{t('cta_open_album')}</span>
                       <ExternalLink className="w-4 h-4 shrink-0" />
                     </a>
                   </section>
@@ -1577,7 +1587,7 @@ export function HostCelebrationView({
                       <div className="flex items-center gap-2">
                         <QrCode className="w-4 h-4 text-[color:var(--wed-primary)]" />
                         <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[color:var(--wed-accent)]">
-                          Dining Table QR Camera
+                          {t('label_table_qr_camera')}
                         </p>
                         <span
                           className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${wedding.tableQrEnabled === false
@@ -1585,40 +1595,40 @@ export function HostCelebrationView({
                             : 'bg-[color:var(--wed-badge-ok-bg)] text-[color:var(--wed-badge-ok-ink)]'
                             }`}
                         >
-                          {wedding.tableQrEnabled === false ? 'Paused' : 'Active'}
+                          {wedding.tableQrEnabled === false ? t('badge_paused') : t('badge_active')}
                         </span>
                       </div>
                       <h2 className="weds-editorial-heading text-lg font-semibold">
-                        Zero-OTP Guest Photo &amp; Video Drop
+                        {t('label_zero_otp_drop')}
                       </h2>
                       <p className="text-xs text-[color:var(--wed-muted-ink)]">
-                        Guests scan at dinner tables and upload candid photos/clips into your review queue below.
+                        {t('msg_zero_otp_drop_desc')}
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
                       <button
                         type="button"
                         onClick={handleCopyTableQrUrl}
-                        className="min-h-[42px] px-4 rounded-full border border-[color:var(--wed-accent)]/35 bg-[color:var(--wed-bg)] text-[color:var(--wed-ink)] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                        className="min-h-[44px] px-4 rounded-full border border-[color:var(--wed-accent)]/35 bg-[color:var(--wed-bg)] text-[color:var(--wed-ink)] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                       >
                         {copiedTableQr ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                        <span>{copiedTableQr ? 'Copied' : 'Copy QR Link'}</span>
+                        <span>{copiedTableQr ? t('cta_copied') : t('cta_copy_qr_link')}</span>
                       </button>
                       <button
                         type="button"
                         disabled={busy}
                         onClick={handleToggleTableQr}
-                        className="min-h-[42px] px-4 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                        className="min-h-[44px] px-4 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                       >
                         {wedding.tableQrEnabled === false ? (
                           <>
                             <PlayCircle className="w-3.5 h-3.5" />
-                            <span>Resume Uploads</span>
+                            <span>{t('cta_resume_uploads')}</span>
                           </>
                         ) : (
                           <>
                             <PauseCircle className="w-3.5 h-3.5" />
-                            <span>Pause QR</span>
+                            <span>{t('cta_pause_qr')}</span>
                           </>
                         )}
                       </button>
@@ -1630,18 +1640,18 @@ export function HostCelebrationView({
                 <section className="space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h2 className="weds-editorial-heading text-xl font-semibold">
-                      Guest Photos &amp; Videos ({guestCamPhotos.length})
+                      {t('label_guest_photos_videos')} ({guestCamPhotos.length})
                     </h2>
                     {pendingMediaCount > 0 && (
                       <span className="rounded-full px-3 py-1 text-xs font-semibold bg-[color:var(--wed-badge-warn-bg)] text-[color:var(--wed-badge-warn-ink)] weds-tabular">
-                        {pendingMediaCount} awaiting review
+                        {pendingMediaCount} {t('label_awaiting_review')}
                       </span>
                     )}
                   </div>
 
                   {guestCamPhotos.length === 0 ? (
                     <div className="weds-ornamental-card rounded-[24px] p-6 text-center text-sm text-[color:var(--wed-muted-ink)]">
-                      Guest candid photos &amp; reels will appear here live during the celebrations.
+                      {t('msg_guest_photos_empty')}
                     </div>
                   ) : (
                     <div className="space-y-3">
@@ -1698,10 +1708,10 @@ export function HostCelebrationView({
                                     type="button"
                                     disabled={busy}
                                     onClick={() => handleModeratePhoto(String(p._id), 'published')}
-                                    className="flex-1 min-h-[38px] rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-xs font-semibold inline-flex items-center justify-center gap-1 cursor-pointer"
+                                    className="flex-1 min-h-[44px] rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-xs font-semibold inline-flex items-center justify-center gap-1 cursor-pointer"
                                   >
                                     <Eye className="w-3.5 h-3.5" />
-                                    <span>Approve</span>
+                                    <span>{t('cta_approve')}</span>
                                   </button>
                                 )}
                                 {p.moderationStatus !== 'hidden' && (
@@ -1709,10 +1719,10 @@ export function HostCelebrationView({
                                     type="button"
                                     disabled={busy}
                                     onClick={() => handleModeratePhoto(String(p._id), 'hidden')}
-                                    className="flex-1 min-h-[38px] rounded-full border border-[color:var(--wed-accent)]/35 bg-[color:var(--wed-bg)] text-[color:var(--wed-ink)] text-xs font-semibold inline-flex items-center justify-center gap-1 cursor-pointer"
+                                    className="flex-1 min-h-[44px] rounded-full border border-[color:var(--wed-accent)]/35 bg-[color:var(--wed-bg)] text-[color:var(--wed-ink)] text-xs font-semibold inline-flex items-center justify-center gap-1 cursor-pointer"
                                   >
                                     <EyeOff className="w-3.5 h-3.5" />
-                                    <span>Hide</span>
+                                    <span>{t('cta_hide')}</span>
                                   </button>
                                 )}
                               </div>
@@ -1733,7 +1743,7 @@ export function HostCelebrationView({
                             }}
                             className="min-h-[44px] px-5 rounded-full border border-[color:var(--wed-accent)]/35 bg-[color:var(--wed-surface)] text-xs font-semibold text-[color:var(--wed-ink)] cursor-pointer"
                           >
-                            Show More Photos ({Math.max(guestCamPhotos.length, dashboard?.totalMediaCount || 0) - photosVisibleCount} remaining)
+                            {t('cta_show_more_photos')} ({Math.max(guestCamPhotos.length, dashboard?.totalMediaCount || 0) - photosVisibleCount} {t('label_remaining')})
                           </button>
                         </div>
                       )}
@@ -1746,13 +1756,13 @@ export function HostCelebrationView({
                   <div className="flex items-center gap-2">
                     <HeartHandshake className="w-4 h-4 text-[color:var(--wed-primary)]" />
                     <h2 className="weds-editorial-heading text-xl font-semibold">
-                      Blessings ({blessings.length})
+                      {t('pill_blessings')} ({blessings.length})
                     </h2>
                   </div>
 
                   {blessings.length === 0 ? (
                     <div className="weds-ornamental-card rounded-[24px] p-6 text-center text-sm text-[color:var(--wed-muted-ink)]">
-                      Warm wishes from guests will appear here as they arrive.
+                      {t('msg_blessings_empty')}
                     </div>
                   ) : (
                     <div className="space-y-3">
@@ -1778,9 +1788,9 @@ export function HostCelebrationView({
                                   b.status === 'hidden' ? 'published' : 'hidden'
                                 )
                               }
-                              className="min-h-[34px] px-3 rounded-full border border-[color:var(--wed-accent)]/30 bg-[color:var(--wed-bg)] text-[color:var(--wed-ink)] text-[11px] font-semibold cursor-pointer"
+                              className="min-h-[36px] px-3 rounded-full border border-[color:var(--wed-accent)]/30 bg-[color:var(--wed-bg)] text-[color:var(--wed-ink)] text-[11px] font-semibold cursor-pointer"
                             >
-                              {b.status === 'hidden' ? 'Restore' : 'Hide'}
+                              {b.status === 'hidden' ? t('cta_restore') : t('cta_hide')}
                             </button>
                           </div>
                         </article>
@@ -1791,9 +1801,9 @@ export function HostCelebrationView({
                           <button
                             type="button"
                             onClick={() => setBlessingsVisibleCount((c) => c + 12)}
-                            className="min-h-[42px] px-5 rounded-full border border-[color:var(--wed-accent)]/35 bg-[color:var(--wed-surface)] text-xs font-semibold text-[color:var(--wed-ink)] cursor-pointer"
+                            className="min-h-[44px] px-5 rounded-full border border-[color:var(--wed-accent)]/35 bg-[color:var(--wed-surface)] text-xs font-semibold text-[color:var(--wed-ink)] cursor-pointer"
                           >
-                            Show More Blessings ({blessings.length - blessingsVisibleCount} remaining)
+                            {t('cta_show_more_blessings')} ({blessings.length - blessingsVisibleCount} {t('label_remaining')})
                           </button>
                         </div>
                       )}
@@ -1930,10 +1940,10 @@ export function HostCelebrationView({
       <GuestBottomSheet
         open={Boolean(selectedFamily)}
         onClose={() => setSelectedFamily(null)}
-        title={selectedFamily?.householdName || 'Family Details'}
+        title={selectedFamily?.householdName || t('label_family_details')}
         subtitle={
           selectedFamily
-            ? `${selectedFamily.members?.length || 0} member(s) · ${formatOriginLabel(selectedFamily.guestOrigin)}`
+            ? `${selectedFamily.members?.length || 0} ${t('label_guests_plural')} · ${formatOriginLabel(selectedFamily.guestOrigin)}`
             : undefined
         }
       >
@@ -1974,11 +1984,11 @@ export function HostCelebrationView({
                           : 'bg-[color:var(--wed-badge-warn-bg)] text-[color:var(--wed-badge-warn-ink)]'
                       }`}
                     >
-                      Guest ID Proof: {m.hasIdDoc ? 'Uploaded' : 'Pending'}
+                      {t('label_guest_id_proof')}: {m.hasIdDoc ? t('label_uploaded') : t('label_rsvp_pending')}
                     </span>
                   </div>
                   {Array.isArray(m.dietaryTags) && m.dietaryTags.length > 0 && (
-                    <p className="text-[color:var(--wed-muted-ink)]">Meal: {m.dietaryTags.join(', ')}</p>
+                    <p className="text-[color:var(--wed-muted-ink)]">{t('label_meal')}: {m.dietaryTags.join(', ')}</p>
                   )}
                 </div>
               ))}
@@ -1987,7 +1997,7 @@ export function HostCelebrationView({
             {Array.isArray(selectedFamily.ticketAttachments) && selectedFamily.ticketAttachments.length > 0 && (
               <div className="space-y-1.5 pt-2 border-t border-[color:var(--wed-accent)]/15 text-xs">
                 <p className="font-semibold text-[color:var(--wed-ink)]">
-                  Travel Tickets Uploaded ({selectedFamily.ticketAttachments.length})
+                  {t('label_tickets_uploaded')} ({selectedFamily.ticketAttachments.length})
                 </p>
                 {selectedFamily.ticketAttachments.map((att: any) => (
                   <div
