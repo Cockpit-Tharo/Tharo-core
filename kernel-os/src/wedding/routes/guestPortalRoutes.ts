@@ -1273,6 +1273,7 @@ router.get('/portal/:slug/me', async (req: Request, res: Response) => {
       isIndividualGuest: Boolean(household.isIndividualGuest || effectiveScope === 'individual'),
       rsvpStatus: household.rsvpStatus,
       memberCount: isMomentsViewer ? 0 : household.members.length,
+      customTags: Array.isArray(household.customTags) ? household.customTags : [],
     },
     ceremonyView,
     unlockedDetails: {
