@@ -392,17 +392,21 @@ export async function previewCustomGroupDispatch(input: {
       if (input.messageTemplate.includes('{{room_number}}') && !roomNumber) {
         warnings.push('room_number not yet published');
       }
-      targets.push({
-        householdId: String(hh._id),
-        recipientName: hh.householdName,
-        salutation: hh.salutation,
-        phoneE164: hh.primaryPhoneE164,
-        isWithin24hWindow: is24h,
-        renderedMessage: rendered,
-        portalLink,
-        waMeLink: `https://wa.me/${hh.primaryPhoneE164.replace('+', '')}?text=${encodeURIComponent(rendered)}`,
-        warnings,
-      });
+      const recipients = resolveHouseholdWhatsAppRecipients(hh as any);
+      for (const rec of recipients) {
+        targets.push({
+          householdId: String(hh._id),
+          memberId: recipients.length > 1 ? rec.memberId : undefined,
+          recipientName: recipients.length > 1 ? rec.recipientName : hh.householdName,
+          salutation: hh.salutation,
+          phoneE164: rec.phoneE164,
+          isWithin24hWindow: is24h,
+          renderedMessage: rendered,
+          portalLink,
+          waMeLink: `https://wa.me/${rec.phoneE164.replace('+', '')}?text=${encodeURIComponent(rendered)}`,
+          warnings,
+        });
+      }
     }
   }
 
@@ -419,6 +423,48 @@ export async function previewCustomGroupDispatch(input: {
     samplePreviews: targets.slice(0, 3),
     targets,
   };
+}
+
+export const MAX_WHATSAPP_RECIPIENTS_PER_FAMILY = 8;
+
+/**
+ * Resolves the billable individual WhatsApp recipients for a household (NO Meta Groups API).
+ * - If household.notifyAllMemberPhones is true: includes all unique member phones (capped at 8).
+ * - Otherwise: includes members with whatsappRecipient === true (defaulting to primary member), capped at 8.
+ * - Falls back to household.primaryPhoneE164 if no member has an explicit phone.
+ */
+export function resolveHouseholdWhatsAppRecipients(
+  hh: Pick<IHousehold, 'householdName' | 'primaryPhoneE164' | 'members' | 'notifyAllMemberPhones'>
+): Array<{ phoneE164: string; recipientName: string; memberId?: string }> {
+  const out: Array<{ phoneE164: string; recipientName: string; memberId?: string }> = [];
+  const seen = new Set<string>();
+  const members = Array.isArray(hh.members) ? hh.members : [];
+  const notifyAll = Boolean(hh.notifyAllMemberPhones);
+
+  for (let i = 0; i < members.length; i++) {
+    const m = members[i] as any;
+    const isPrimary = m.isPrimary === true || i === 0;
+    const phone = String(m.phoneE164 || (isPrimary ? hh.primaryPhoneE164 || '' : '')).trim();
+    if (!phone) continue;
+    const selected = notifyAll || m.whatsappRecipient === true || (m.whatsappRecipient === undefined && isPrimary);
+    if (!selected) continue;
+    if (seen.has(phone)) continue;
+    if (seen.size >= MAX_WHATSAPP_RECIPIENTS_PER_FAMILY) break;
+    seen.add(phone);
+    out.push({
+      phoneE164: phone,
+      recipientName: String(m.fullName || hh.householdName || 'Guest').trim(),
+      memberId: m._id ? String(m._id) : undefined,
+    });
+  }
+
+  if (out.length === 0 && hh.primaryPhoneE164) {
+    out.push({
+      phoneE164: String(hh.primaryPhoneE164).trim(),
+      recipientName: String(hh.householdName || 'Guest').trim(),
+    });
+  }
+  return out;
 }
 
 /**
@@ -529,33 +575,42 @@ export async function queueWeddingInviteCampaign(input: {
       householdName: hh.householdName,
     });
 
-    try {
-      await MessageJob.create({
-        agencyId: input.agencyId,
-        weddingId: input.weddingId,
-        householdId: hh._id,
-        recipientPhoneE164: hh.primaryPhoneE164,
-        recipientName: hh.householdName,
-        idempotencyKey: `${input.weddingId}:${String(hh._id)}:invite_v1`,
-        triggerType: 'auto',
-        autoStage: 'invite',
-        templateCategory: 'utility_template',
-        templateName: 'tharo_wedding_invite_v1',
-        resolvedBody: `${tone.greeting} ${tone.welcomeLine} ${portalLink}`,
-        templateVariables: [tone.greeting, tone.welcomeLine, portalLink],
-        portalLink,
-        scheduledFor: now,
-        priority: 2,
-        status: 'queued',
-        isDemoSimulated: wedding.isDemo,
-      });
-      invitesQueued += 1;
-
+    const recipients = resolveHouseholdWhatsAppRecipients(hh as any);
+    let anyInviteCreated = false;
+    for (let rIdx = 0; rIdx < recipients.length; rIdx++) {
+      const rec = recipients[rIdx];
+      const suffix = rIdx === 0 ? 'invite_v1' : `invite_v1:${rec.phoneE164}`;
+      try {
+        await MessageJob.create({
+          agencyId: input.agencyId,
+          weddingId: input.weddingId,
+          householdId: hh._id,
+          memberId: rec.memberId ? new Types.ObjectId(rec.memberId) : undefined,
+          recipientPhoneE164: rec.phoneE164,
+          recipientName: rec.recipientName || hh.householdName,
+          idempotencyKey: `${input.weddingId}:${String(hh._id)}:${suffix}`,
+          triggerType: 'auto',
+          autoStage: 'invite',
+          templateCategory: 'utility_template',
+          templateName: 'tharo_wedding_invite_v1',
+          resolvedBody: `${tone.greeting} ${tone.welcomeLine} ${portalLink}`,
+          templateVariables: [tone.greeting, tone.welcomeLine, portalLink],
+          portalLink,
+          scheduledFor: now,
+          priority: 2,
+          status: 'queued',
+          isDemoSimulated: wedding.isDemo,
+        });
+        invitesQueued += 1;
+        anyInviteCreated = true;
+      } catch (err: any) {
+        if (err?.code !== 11000) throw err;
+      }
+    }
+    if (anyInviteCreated) {
       hh.inviteStatus = 'sent';
       hh.inviteSentAt = now;
       await hh.save();
-    } catch (err: any) {
-      if (err?.code !== 11000) throw err;
     }
 
     if (hh.rsvpStatus === 'pending') {

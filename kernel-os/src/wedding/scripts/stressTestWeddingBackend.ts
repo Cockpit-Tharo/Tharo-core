@@ -26,7 +26,7 @@ import { stageHouseholdSpreadsheetImport, commitStagedHouseholds, submitGuestRsv
 import { applyPlannerCeremonyOverride, approveHostESignProof, buildHouseholdIcsCalendar, resolvePortalCeremonyStateForHousehold } from '../services/ceremonyStateService';
 import { autoSuggestRoomAllotment, bulkGenerateHotelRooms, publishAssignedRooms, swapAssignedRooms } from '../services/roomAllocatorService';
 import { autoClusterArrivalBatches, createCrewPass, syncOfflineCrewActions } from '../services/pickupClusterService';
-import { buildGuestPortalUrl, dispatchDueWeddingMessageJobs, isHouseholdEligibleForCeremonyJob, previewCustomGroupDispatch, queueCustomGroupDispatch, queueWeddingInviteCampaign } from '../services/messagingOrchestrator';
+import { buildGuestPortalUrl, dispatchDueWeddingMessageJobs, isHouseholdEligibleForCeremonyJob, previewCustomGroupDispatch, queueCustomGroupDispatch, queueWeddingInviteCampaign, resolveHouseholdWhatsAppRecipients } from '../services/messagingOrchestrator';
 import { evaluateCeremonyGates } from '../utils/ceremonyGates';
 import { applyInboundReplyToOfficialRsvp, getPlannerReplyTriage, processWeddingInboundWebhook } from '../services/inboundReplyService';
 import { buildCeremonyZipArchive, computeRetentionSchedule, getGuestMediaFeed, publishPostWeddingMemories, runWeddingRetentionSweep, submitGameResponse, updateWeddingRetentionPolicy } from '../services/mediaAndArchiveService';
@@ -44,6 +44,7 @@ import getWeddingBlessingModel from '../models/WeddingBlessing';
 import getTravelBatchModel from '../models/TravelBatch';
 import getGuestSessionModel from '../models/GuestSession';
 import getPendingMediaUploadModel from '../models/PendingMediaUpload';
+import getWeddingContactModel from '../models/WeddingContact';
 import { Readable } from 'node:stream';
 import { getStorageAdapter } from '../adapters';
 
@@ -5733,11 +5734,250 @@ async function main() {
       );
 
       console.log('✓ 17v. Slice 4.1 Paper Templates (R2 IMAGE + PENDING_META), Scoped Chat Timeline, templateName & Unlinked Create/Link verified');
+
+      // ────────────────────────────────────────────────────────────────────────
+      // SUITE 17.5v — SLICE 4.1.5: HOUSEHOLDS-FIRST HUB, FAMILY BRANCH DISAMBIGUATION,
+      // SAFE CONTACTS SYNC, MAX-8 WA RECIPIENTS, MULTI-TICKET MAPPING & GUEST SELF-SERVICE
+      // ────────────────────────────────────────────────────────────────────────
+      console.log('17.5v. Testing Slice 4.1.5 Households-First, Multi-Recipient WA, Multi-Ticket PDFs & Guest Head Member Caps...');
+
+      // 1) Export-First Sample Template (.xlsx & .csv)
+      const sampleXlsxRes = await fetch(
+        `${baseUrl}/planner/weddings/${String(freshWid14v)}/households/sample-template?format=xlsx`,
+        { headers: { Cookie: plannerCookie } }
+      );
+      assert.equal(sampleXlsxRes.status, 200);
+      const sampleCsvRes = await fetch(
+        `${baseUrl}/planner/weddings/${String(freshWid14v)}/households/sample-template?format=csv`,
+        { headers: { Cookie: plannerCookie } }
+      );
+      assert.equal(sampleCsvRes.status, 200);
+      const sampleCsvText = await sampleCsvRes.text();
+      assert.ok(sampleCsvText.includes('Family / Head Name (Optional)'), 'Sample template must include optional Family / Head Name column');
+      assert.ok(sampleCsvText.includes('Vikrant Lalani & Family'), 'Sample template must demonstrate same-surname family branch disambiguation');
+
+      // 2) Pre-seed a cross-wedding WeddingContact to verify familyTag non-overwrite guard
+      const otherWeddingId175 = new mongoose.Types.ObjectId();
+      const WeddingContact175 = getWeddingContactModel();
+      await WeddingContact175.create({
+        agencyId,
+        fullName: 'Vikrant Lalani',
+        phoneE164: '+919820771001',
+        sourceFile: 'Prior Wedding',
+        sourceType: 'manual',
+        defaultSide: 'groom',
+        defaultOrigin: 'outstation',
+        familyTag: 'Prior Wedding Lalani Tag',
+        linkedWeddingIds: [otherWeddingId175],
+      });
+
+      // 3) Stage & Commit distinct same-surname branches + elder without phone + blank-family solo guest
+      const csvImport175 = [
+        'Family / Head Name (Optional),Member Name,Mobile Number,Send WhatsApp (Yes/No),Side,Sub-Tag,VIP Tier,Origin,Age,Age Group,Dietary',
+        'Vikrant Lalani & Family,Vikrant Lalani,+919820771001,Yes,groom,Papa Side,vvip,outstation,54,adult,Vegetarian',
+        'Vikrant Lalani & Family,Sunita Lalani,+919820771002,Yes,groom,Papa Side,vvip,outstation,51,adult,Jain',
+        'Vikrant Lalani & Family,Dadi Ji Lalani,,No,groom,Papa Side,vvip,outstation,78,elder,Jain',
+        'Manoj Lalani & Family,Manoj Lalani,+919820771010,Yes,groom,Mama Side,vip,outstation,58,adult,Vegetarian',
+        ',Aarav Mehta Solo,+919820771020,Yes,bride,College Friends,standard,local,27,adult,Vegetarian',
+      ].join('\n');
+      const staged175 = await stageHouseholdSpreadsheetImport({
+        agencyId: String(agencyId),
+        weddingId: String(freshWid14v),
+        fileBuffer: Buffer.from(csvImport175, 'utf8'),
+        fileName: 'lalani-branches.csv',
+      });
+      assert.equal(staged175.validRows, 5, 'All 5 rows including elder without phone inside named family must validate');
+      const committed175 = await commitStagedHouseholds({
+        agencyId: String(agencyId),
+        weddingId: String(freshWid14v),
+        rows: staged175.rows.filter((r) => r.valid),
+      });
+      assert.equal(committed175.createdHouseholds, 3, 'Must create 2 distinct Lalani households + 1 solo guest household');
+      assert.equal(committed175.createdMembers, 5);
+
+      const vikrantHh = await getHouseholdModel().findOne({
+        weddingId: freshWid14v,
+        householdName: 'Vikrant Lalani & Family',
+      });
+      const manojHh = await getHouseholdModel().findOne({
+        weddingId: freshWid14v,
+        householdName: 'Manoj Lalani & Family',
+      });
+      const aaravSoloHh = await getHouseholdModel().findOne({
+        weddingId: freshWid14v,
+        householdName: 'Aarav Mehta Solo',
+      });
+      assert.ok(vikrantHh && manojHh && aaravSoloHh, 'All 3 distinct households must persist');
+      assert.equal(vikrantHh!.members.length, 3, 'Vikrant Lalani & Family must hold all 3 members including phone-less elder');
+      assert.ok((vikrantHh!.customTags || []).includes('Papa Side'), 'Sub-Tag must map to customTags');
+      assert.equal(aaravSoloHh!.isIndividualGuest, true, 'Blank Family Name must mark isIndividualGuest = true');
+      assert.equal(aaravSoloHh!.inviteScope, 'individual');
+
+      // Verify Contacts sync guards: skipped blank phone, preserved prior wedding familyTag, synced new contacts
+      const vikrantContact = await WeddingContact175.findOne({ agencyId, phoneE164: '+919820771001', fullName: 'Vikrant Lalani' }).lean();
+      assert.equal(
+        vikrantContact?.familyTag,
+        'Prior Wedding Lalani Tag',
+        'syncHouseholdRecipientsToContacts must NEVER overwrite existing familyTag from another wedding'
+      );
+      const dadiContact = await WeddingContact175.findOne({ agencyId, fullName: 'Dadi Ji Lalani' }).lean();
+      assert.equal(dadiContact, null, 'Member with blank phoneE164 must NEVER be synced into WeddingContact');
+      const sunitaContact = await WeddingContact175.findOne({ agencyId, phoneE164: '+919820771002', fullName: 'Sunita Lalani' }).lean();
+      assert.equal(sunitaContact?.familyTag, 'Vikrant Lalani & Family', 'Selected WhatsApp family member must sync with Family Name tag');
+      const aaravContact = await WeddingContact175.findOne({ agencyId, phoneE164: '+919820771020', fullName: 'Aarav Mehta Solo' }).lean();
+      assert.ok(aaravContact, 'Solo guest must auto-sync to Contacts');
+
+      // 4) Multi-recipient WhatsApp resolution (max 8 cap, NO Meta WhatsApp Groups)
+      const recipientsDefault = resolveHouseholdWhatsAppRecipients(vikrantHh as any);
+      assert.equal(recipientsDefault.length, 2, 'Vikrant household with 2 whatsappRecipient=true members must resolve 2 phones');
+      const fake10Members = Array.from({ length: 10 }, (_, idx) => ({
+        _id: new mongoose.Types.ObjectId(),
+        fullName: `Member ${idx + 1}`,
+        phoneE164: `+9198208800${String(idx).padStart(2, '0')}`,
+        whatsappRecipient: true,
+        isPrimary: idx === 0,
+      }));
+      const cappedRecipients = resolveHouseholdWhatsAppRecipients({
+        householdName: 'Big Joint Family',
+        primaryPhoneE164: '+919820880000',
+        notifyAllMemberPhones: true,
+        members: fake10Members as any,
+      });
+      assert.equal(cappedRecipients.length, 8, 'resolveHouseholdWhatsAppRecipients must strictly cap at 8 phones per household');
+
+      // 5) Planner manual Ticket attachment (1 combined PDF covering 2+ members) + view + cross-wedding IDOR 403
+      const tktUploadRes = await fetch(
+        `${baseUrl}/planner/weddings/${String(freshWid14v)}/households/${String(vikrantHh!._id)}/media-upload-url`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+          body: JSON.stringify({
+            category: 'travel_ticket',
+            fileName: 'lalani-family-indigo.pdf',
+            mimeType: 'application/pdf',
+            fileSizeBytes: 24576,
+          }),
+        }
+      );
+      assert.equal(tktUploadRes.status, 200);
+      const tktUploadJson = (await tktUploadRes.json()) as any;
+      const attachTktRes = await fetch(
+        `${baseUrl}/planner/weddings/${String(freshWid14v)}/households/${String(vikrantHh!._id)}/tickets`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+          body: JSON.stringify({
+            fileKey: tktUploadJson.storageKey,
+            fileName: 'lalani-family-indigo.pdf',
+            mimeType: 'application/pdf',
+            direction: 'round_trip',
+            appliesToMemberIds: vikrantHh!.members.map((m) => String(m._id)),
+          }),
+        }
+      );
+      assert.equal(attachTktRes.status, 201);
+      const attachTktJson = (await attachTktRes.json()) as any;
+      assert.equal(attachTktJson.ticketAttachments.length, 1);
+      assert.equal(attachTktJson.ticketAttachments[0].appliesToMemberIds.length, 3, '1 shared PDF must map to all 3 family members');
+
+      // Cross-wedding storage key IDOR must be rejected (403)
+      const idorTktRes = await fetch(
+        `${baseUrl}/planner/weddings/${String(freshWid14v)}/households/${String(vikrantHh!._id)}/tickets`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+          body: JSON.stringify({
+            fileKey: `wedding/${String(agencyId)}/${String(otherWeddingId175)}/travel_ticket/stolen.pdf`,
+            fileName: 'stolen.pdf',
+            mimeType: 'application/pdf',
+          }),
+        }
+      );
+      assert.equal(idorTktRes.status, 403, 'Cross-wedding ticket storageKey must be blocked with 403');
+
+      // 6) Guest Portal Self-Service: Sahparivar open vs Couple(2) hard-capped 403 + allowPlusOneRequests toggle
+      const freshWedDoc175 = await Wedding.findById(freshWid14v).lean();
+      assert.ok(freshWedDoc175?.subdomainSlug);
+      const guestSlug175 = freshWedDoc175!.subdomainSlug;
+
+      // Authenticate Vikrant (Sahparivar) guest session
+      const vikOtp = await requestWeddingOtp({
+        purpose: 'guest_rsvp',
+        identifier: '+919820771001',
+        identifierType: 'phone',
+        weddingId: String(freshWid14v),
+        householdId: String(vikrantHh!._id),
+      });
+      const vikSession = await verifyGuestOtpAndIssueSession({
+        challengeId: vikOtp.challengeId,
+        code: vikOtp.devPreviewCode!,
+        expectedPurpose: 'guest_rsvp',
+      });
+      const vikCookie = `${vikSession.cookieName}=${vikSession.rawSessionToken}`;
+
+      const vikMeRes = await fetch(`${baseUrl}/guest/portal/${encodeURIComponent(guestSlug175)}/me`, {
+        headers: { Cookie: vikCookie },
+      });
+      assert.equal(vikMeRes.status, 200);
+      const vikMeJson = (await vikMeRes.json()) as any;
+      assert.equal(vikMeJson.household.allowPlusOneRequests, true, 'allowPlusOneRequests must default to true on GET /me');
+      assert.equal(vikMeJson.unlockedDetails.ticketAttachments.length, 1, 'Shared family ticket metadata must surface in GET /me');
+      assert.equal(vikMeJson.unlockedDetails.ticketAttachments[0].fileKey, undefined, 'Raw R2 fileKey must NEVER leak in GET /me');
+
+      // Sahparivar Head adds a 4th member without phone -> 201
+      const addSahparivarRes = await fetch(`${baseUrl}/guest/portal/${encodeURIComponent(guestSlug175)}/me/members`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: vikCookie },
+        body: JSON.stringify({ fullName: 'Rohan Lalani', age: 18, ageGroup: 'adult' }),
+      });
+      assert.equal(addSahparivarRes.status, 201, 'Sahparivar family head must be able to add members freely');
+
+      // Hard-capped Couple (2) household -> 3rd member blocked with 403 SEAT_CAP_REACHED
+      const coupleHhRes = await fetch(`${baseUrl}/planner/weddings/${String(freshWid14v)}/households`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+        body: JSON.stringify({
+          householdName: 'Kapoor Couple',
+          primaryPhoneE164: '+919820772001',
+          inviteScope: 'couple',
+          invitedSeatCap: 2,
+          members: [
+            { fullName: 'Kabir Kapoor', phoneE164: '+919820772001', whatsappRecipient: true },
+            { fullName: 'Meera Kapoor' },
+          ],
+        }),
+      });
+      assert.equal(coupleHhRes.status, 201);
+      const coupleHhJson = (await coupleHhRes.json()) as any;
+      const capOtp = await requestWeddingOtp({
+        purpose: 'guest_rsvp',
+        identifier: '+919820772001',
+        identifierType: 'phone',
+        weddingId: String(freshWid14v),
+        householdId: String(coupleHhJson.household._id),
+      });
+      const capSession = await verifyGuestOtpAndIssueSession({
+        challengeId: capOtp.challengeId,
+        code: capOtp.devPreviewCode!,
+        expectedPurpose: 'guest_rsvp',
+      });
+      const capCookie = `${capSession.cookieName}=${capSession.rawSessionToken}`;
+      const blockedAddRes = await fetch(`${baseUrl}/guest/portal/${encodeURIComponent(guestSlug175)}/me/members`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: capCookie },
+        body: JSON.stringify({ fullName: 'Extra Uninvited Cousin' }),
+      });
+      assert.equal(blockedAddRes.status, 403, 'Hard-capped Couple (2) household must reject 3rd direct member add');
+      const blockedAddJson = (await blockedAddRes.json()) as any;
+      assert.equal(blockedAddJson.code, 'SEAT_CAP_REACHED');
+      assert.equal(blockedAddJson.canRequestPlusOne, true);
+
+      console.log('✓ 17.5v. Slice 4.1.5 Households-First, Branch Disambiguation, Safe Contacts Sync, Max-8 WA, Multi-Ticket PDFs & Guest Seat Caps verified');
     } finally {
       httpServer.close();
     }
 
-    console.log('\nALL 13 PHASE 1.5 STRESS TEST SUITES + ENTRY 024 & ENTRY 025 + SLICE 1.1–4.1 SUITES PASSED SUCCESSFULLY (ZERO FAILURES).');
+    console.log('\nALL 13 PHASE 1.5 STRESS TEST SUITES + ENTRY 024 & ENTRY 025 + SLICE 1.1–4.1.5 SUITES PASSED SUCCESSFULLY (ZERO FAILURES).');
   } finally {
     await mongoose.disconnect();
     await mongod.stop();

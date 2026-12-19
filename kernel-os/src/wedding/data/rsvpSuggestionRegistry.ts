@@ -503,6 +503,10 @@ export function resolveEffectiveRsvpConfigForWedding(wedding: {
       cfg.allowDeclinedGuestMomentsAccess !== undefined
         ? Boolean(cfg.allowDeclinedGuestMomentsAccess)
         : true,
+    allowMaybeRsvp: cfg.allowMaybeRsvp !== undefined ? Boolean(cfg.allowMaybeRsvp) : true,
+    allowDanceOptIn: cfg.allowDanceOptIn !== undefined ? Boolean(cfg.allowDanceOptIn) : false,
+    allowPlusOneRequests:
+      cfg.allowPlusOneRequests !== undefined ? Boolean(cfg.allowPlusOneRequests) : true,
     prepReminderEnabled:
       cfg.prepReminderEnabled !== undefined
         ? Boolean(cfg.prepReminderEnabled)

@@ -589,29 +589,44 @@ export function WeddingChatsView({
                 >
                   <ArrowLeft className="w-4 h-4" />
                 </button>
-                <div className="w-9 h-9 rounded-full bg-teal-600/12 text-teal-800 dark:text-teal-200 flex items-center justify-center text-xs font-semibold shrink-0">
-                  {activeThread.isUnlinked ? 'UN' : getInitials(activeThread.title)}
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <h2 className="text-[13.5px] font-semibold text-slate-900 dark:text-white truncate">
-                      {activeThread.title}
-                    </h2>
-                    {activeThread.resolved && (
-                      <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[10px] font-semibold shrink-0">
-                        Resolved
-                      </span>
-                    )}
+                <button
+                  type="button"
+                  onClick={() => setDrawerOpen((v) => !v)}
+                  title="Open family & contact details"
+                  className="flex items-center gap-2.5 min-w-0 flex-1 text-left rounded-xl px-1 py-0.5 -ml-1 hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.05] transition cursor-pointer"
+                >
+                  <div className="w-9 h-9 rounded-full bg-teal-600/12 text-teal-800 dark:text-teal-200 flex items-center justify-center text-xs font-semibold shrink-0">
+                    {activeThread.isUnlinked ? 'UN' : getInitials(activeThread.title)}
                   </div>
-                  <p className="text-[11px] text-slate-500 dark:text-zinc-400 truncate tabular-nums">
-                    {activeThread.phone}
-                    {!activeThread.isUnlinked
-                      ? ` · ${activeThread.memberCount} member${activeThread.memberCount === 1 ? '' : 's'}${
-                          activeThread.inviteCode ? ` · ${activeThread.inviteCode}` : ''
-                        }`
-                      : ' · Unlisted number — open Info to link or add'}
-                  </p>
-                </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <h2 className="text-[13.5px] font-semibold text-slate-900 dark:text-white truncate">
+                        {activeThread.title}
+                      </h2>
+                      {activeThread.resolved && (
+                        <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[10px] font-semibold shrink-0">
+                          Resolved
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-slate-500 dark:text-zinc-400 truncate tabular-nums">
+                      {activeThread.phone}
+                      {!activeThread.isUnlinked
+                        ? ` · ${activeThread.memberCount} member${activeThread.memberCount === 1 ? '' : 's'} · ${
+                            activeThread.rsvpStatus === 'confirmed'
+                              ? 'Confirmed'
+                              : activeThread.rsvpStatus === 'maybe'
+                              ? 'Maybe'
+                              : activeThread.rsvpStatus === 'declined'
+                              ? 'Declined'
+                              : activeThread.rsvpStatus === 'partial'
+                              ? 'Partial RSVP'
+                              : 'Pending RSVP'
+                          }`
+                        : ' · Unlisted number — tap to link or add'}
+                    </p>
+                  </div>
+                </button>
               </div>
 
               <div className="flex items-center gap-1 shrink-0">
@@ -702,6 +717,17 @@ export function WeddingChatsView({
                   ariaLabel="Chat actions"
                 >
                   <div className="p-1.5 space-y-0.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMoreOpen(false);
+                        setDrawerOpen(true);
+                      }}
+                      className="w-full px-2.5 py-2 rounded-xl hover:bg-slate-900/[0.05] dark:hover:bg-white/[0.08] text-left text-xs font-medium text-slate-800 dark:text-zinc-100 flex items-center justify-between gap-2 cursor-pointer"
+                    >
+                      <span>Family &amp; Contact Info</span>
+                      <Info className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                    </button>
                     {!activeThread.isUnlinked && activeThread.householdId && activeThread.unreadCount > 0 && (
                       <button
                         type="button"
@@ -716,18 +742,6 @@ export function WeddingChatsView({
                         <span>Mark Replies Read</span>
                         <CheckCheck className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
                       </button>
-                    )}
-                    {waDirectUrl && (
-                      <a
-                        href={waDirectUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        onClick={() => setMoreOpen(false)}
-                        className="w-full px-2.5 py-2 rounded-xl hover:bg-slate-900/[0.05] dark:hover:bg-white/[0.08] text-xs font-medium text-slate-800 dark:text-zinc-100 flex items-center justify-between gap-2"
-                      >
-                        <span>Open in WhatsApp</span>
-                        <ExternalLink className="w-3.5 h-3.5 opacity-60" />
-                      </a>
                     )}
                     <button
                       type="button"
@@ -1057,18 +1071,6 @@ export function WeddingChatsView({
                         <CheckCircle2 className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
                         <span>Update RSVP</span>
                       </button>
-                    )}
-                    {msgMenuState.message.whatsappOpenLink && (
-                      <a
-                        href={msgMenuState.message.whatsappOpenLink}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        onClick={() => setMsgMenuState(null)}
-                        className="w-full px-2.5 py-1.5 rounded-xl hover:bg-slate-900/[0.05] dark:hover:bg-white/[0.08] text-xs font-medium text-slate-800 dark:text-zinc-100 flex items-center gap-2"
-                      >
-                        <ExternalLink className="w-3.5 h-3.5 opacity-70" />
-                        <span>Open in WhatsApp</span>
-                      </a>
                     )}
                   </div>
                 )}

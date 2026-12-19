@@ -528,7 +528,7 @@ export function WeddingContactsView({
         <SalonKpiCard
           label="Already in Wedding"
           value={invitedCount}
-          subtext="Linked to active Households"
+          subtext="WhatsApp-synced from Households"
           tone="blue"
           microVisual={
             <MicroGradientRing
@@ -539,9 +539,9 @@ export function WeddingContactsView({
           }
         />
         <SalonKpiCard
-          label="Imported Lists"
+          label="Contact Sources"
           value={sourceFiles.length}
-          subtext=".vcf, Google CSV & Excel files"
+          subtext="Households sync, .vcf & Excel"
           tone="purple"
         />
       </SalonKpiStrip>

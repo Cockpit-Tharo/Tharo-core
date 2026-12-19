@@ -83,8 +83,11 @@ import {
 import {
   commitStagedHouseholds,
   computeWeddingCateringSummary,
+  generateHouseholdSampleTemplate,
   generateSafeOperationalExport,
+  MAX_WHATSAPP_RECIPIENTS_PER_HOUSEHOLD,
   stageHouseholdSpreadsheetImport,
+  syncHouseholdRecipientsToContacts,
   WeddingExportType,
 } from '../services/householdImportExportService';
 import {
@@ -2391,6 +2394,22 @@ router.delete('/weddings/:weddingId/ceremonies/:ceremonyId', async (req: Request
   }
 });
 
+/**
+ * Export-First Households Sample Template (`GET /weddings/:weddingId/households/sample-template?format=xlsx|csv`).
+ */
+router.get('/weddings/:weddingId/households/sample-template', async (req: Request, res: Response) => {
+  try {
+    await loadPlannerScopedWedding(req);
+    const fmt = String(req.query.format || 'xlsx').toLowerCase() === 'csv' ? 'csv' : 'xlsx';
+    const out = await generateHouseholdSampleTemplate(fmt);
+    res.setHeader('Content-Type', out.contentType);
+    res.setHeader('Content-Disposition', `attachment; filename="${out.fileName}"`);
+    return res.send(out.buffer);
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
 router.post(
   '/weddings/:weddingId/households/import/stage',
   upload.single('file'),
@@ -2719,6 +2738,7 @@ router.post('/weddings/:weddingId/households', async (req: Request, res: Respons
     const ceremonies = await getCeremonyModel().find({ weddingId: wedding._id }).lean();
     const {
       householdName,
+      isIndividualGuest = false,
       salutation = 'Dear',
       primaryPhoneE164: rawPhone,
       primaryEmail,
@@ -2732,6 +2752,8 @@ router.post('/weddings/:weddingId/households', async (req: Request, res: Respons
       earlyArrivalRequested = false,
       lateCheckoutRequested = false,
       customGreetingSuffix,
+      customTags,
+      notifyAllMemberPhones = false,
       invitedCeremonyIds: bodyCeremonyIds,
       members: rawMembers,
     } = req.body || {};
@@ -2740,7 +2762,11 @@ router.post('/weddings/:weddingId/households', async (req: Request, res: Respons
     if (!phoneE164) {
       return res.status(400).json({ error: 'Valid primary WhatsApp phone number required.' });
     }
-    const cleanName = String(householdName || '').trim();
+    const membersArray = Array.isArray(rawMembers) ? rawMembers : [];
+    const firstMemberName = String(membersArray[0]?.fullName || '').trim();
+    const rawHouseholdName = String(householdName || '').trim();
+    const effectiveIndividual = Boolean(isIndividualGuest || (!rawHouseholdName && Boolean(firstMemberName)));
+    const cleanName = rawHouseholdName || firstMemberName;
     if (!cleanName) {
       return res.status(400).json({ error: 'Household or guest name is required.' });
     }
@@ -2759,9 +2785,13 @@ router.post('/weddings/:weddingId/households', async (req: Request, res: Respons
     const effectiveRsvp = resolveEffectiveRsvpConfigForWedding(wedding);
     const defaultDiet = effectiveRsvp.dietaryOptions.find((d) => d.enabled)?.label || 'Vegetarian';
     const membersInput =
-      Array.isArray(rawMembers) && rawMembers.length > 0
-        ? rawMembers
-        : [{ fullName: cleanName, phoneE164, ageGroup: 'adult', dietaryTags: [defaultDiet] }];
+      membersArray.length > 0
+        ? membersArray
+        : [{ fullName: cleanName, phoneE164, whatsappRecipient: true, ageGroup: 'adult', dietaryTags: [defaultDiet] }];
+
+    const cleanTags = Array.isArray(customTags)
+      ? Array.from(new Set(customTags.map((t: any) => String(t || '').trim()).filter(Boolean))).slice(0, 12)
+      : [];
 
     const Household = getHouseholdModel();
     let familyInviteCode = generateFamilyInviteCode(cleanName);
@@ -2774,19 +2804,30 @@ router.post('/weddings/:weddingId/households', async (req: Request, res: Respons
     }
 
     const tokenBase = cleanName.toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 10) || 'guest';
+    const effectiveScope = effectiveIndividual
+      ? 'individual'
+      : matchedTier?.defaultInviteScope || inviteScope;
+    const effectiveSeatCap = effectiveIndividual
+      ? 1
+      : Math.max(membersInput.length, Number(matchedTier?.defaultSeatCap ?? invitedSeatCap) || 6);
+
+    let waCount = 0;
     const household = await Household.create({
       agencyId: wedding.agencyId,
       weddingId: wedding._id,
       householdName: cleanName,
-      salutation: String(salutation).trim() || 'Dear',
+      isIndividualGuest: effectiveIndividual,
+      salutation: String(salutation).trim() || (effectiveIndividual ? 'Dear' : 'Shri & Smt.'),
       accessToken: `${tokenBase}-${generateUrlToken(8).toLowerCase()}`,
       familyInviteCode,
       momentsViewerCode: generateMomentsViewerCode(cleanName),
       inviteTierId: matchedTier?.tierId || inviteTierId,
-      inviteScope: matchedTier?.defaultInviteScope || inviteScope,
-      invitedSeatCap: matchedTier?.defaultSeatCap ?? invitedSeatCap,
-      maxMembersCap: matchedTier?.defaultSeatCap ?? invitedSeatCap,
+      inviteScope: effectiveScope,
+      invitedSeatCap: effectiveSeatCap,
+      maxMembersCap: effectiveSeatCap,
       customGreetingSuffix,
+      customTags: cleanTags,
+      notifyAllMemberPhones: Boolean(notifyAllMemberPhones),
       side,
       vipTier: matchedTier?.vipTier || vipTier,
       guestOrigin: ['local', 'outstation', 'nri'].includes(guestOrigin) ? guestOrigin : 'outstation',
@@ -2803,12 +2844,22 @@ router.post('/weddings/:weddingId/households', async (req: Request, res: Respons
           : memberPhoneRaw && memberPhoneRaw !== phoneE164
           ? memberPhoneRaw
           : undefined;
+        const wantsWa = Boolean(distinctPhone) && (m.whatsappRecipient ?? isPrimary);
+        const whatsappRecipient = wantsWa && waCount < MAX_WHATSAPP_RECIPIENTS_PER_HOUSEHOLD;
+        if (whatsappRecipient) waCount += 1;
+        const parsedAge =
+          m.age !== undefined && m.age !== '' && Number.isFinite(Number(m.age))
+            ? Math.max(0, Math.min(120, Math.round(Number(m.age))))
+            : undefined;
         return {
           fullName: String(m.fullName || cleanName).trim(),
           salutation: m.salutation || 'Ji',
           isPrimary,
           ...(distinctPhone ? { phoneE164: distinctPhone } : {}),
-          ageGroup: m.ageGroup || 'adult',
+          whatsappRecipient,
+          ...(parsedAge !== undefined ? { age: parsedAge } : {}),
+          ...(m.relationLabel ? { relationLabel: String(m.relationLabel).trim().slice(0, 48) } : {}),
+          ageGroup: m.ageGroup || (parsedAge !== undefined && parsedAge < 13 ? 'child' : parsedAge !== undefined && parsedAge >= 60 ? 'elder' : 'adult'),
           joinSource: 'manual',
           invitedCeremonyIds: resolvedCeremonyIds,
           ceremonyRsvps: resolvedCeremonyIds.map((cid) => ({ ceremonyId: cid, status: 'pending' as const })),
@@ -2818,6 +2869,13 @@ router.post('/weddings/:weddingId/households', async (req: Request, res: Respons
         };
       }),
     });
+
+    await syncHouseholdRecipientsToContacts({
+      agencyId: String(wedding.agencyId),
+      weddingId: String(wedding._id),
+      isDemo: Boolean(wedding.isDemo),
+      household,
+    }).catch(() => null);
 
     return res.status(201).json({ household });
   } catch (err: any) {
@@ -2851,6 +2909,10 @@ router.patch('/weddings/:weddingId/households/:householdId', async (req: Request
       needsPickup,
       inviteWave,
       whatsappOptOut,
+      notifyAllMemberPhones,
+      isIndividualGuest,
+      customTags,
+      rsvpStatus: manualRsvpStatus,
       sangeetPerformanceOptIn,
       sangeetPerformanceNote,
       songRequest,
@@ -2875,6 +2937,17 @@ router.patch('/weddings/:weddingId/households/:householdId', async (req: Request
     }
     if (whatsappOptOut !== undefined) {
       hh.whatsappOptOut = Boolean(whatsappOptOut);
+    }
+    if (notifyAllMemberPhones !== undefined) {
+      hh.notifyAllMemberPhones = Boolean(notifyAllMemberPhones);
+    }
+    if (isIndividualGuest !== undefined) {
+      hh.isIndividualGuest = Boolean(isIndividualGuest);
+    }
+    if (Array.isArray(customTags)) {
+      hh.customTags = Array.from(
+        new Set(customTags.map((t: any) => String(t || '').trim()).filter(Boolean))
+      ).slice(0, 12);
     }
     if (sangeetPerformanceOptIn !== undefined) {
       hh.sangeetPerformanceOptIn = Boolean(sangeetPerformanceOptIn);
@@ -2904,7 +2977,6 @@ router.patch('/weddings/:weddingId/households/:householdId', async (req: Request
             ceremonyId: cid,
             status: (prevStatusMap.get(String(cid)) || 'pending') as any,
           }));
-          // Remove stale status entries not in tier
           m.ceremonyRsvps = m.ceremonyRsvps.filter((r) => tierCidSet.has(String(r.ceremonyId)));
         }
       }
@@ -2928,33 +3000,323 @@ router.patch('/weddings/:weddingId/households/:householdId', async (req: Request
       }
     }
 
+    let memberRsvpTouched = false;
     if (Array.isArray(members)) {
       for (const mPatch of members) {
-        const target = hh.members.find((m) => String(m._id) === String(mPatch._id));
-        if (target) {
+        const targetIdx = mPatch._id
+          ? hh.members.findIndex((m) => String(m._id) === String(mPatch._id))
+          : -1;
+        if (targetIdx >= 0 && mPatch._delete === true) {
+          const target = hh.members[targetIdx];
+          if (!target.isPrimary && hh.members.length > 1) {
+            hh.members.splice(targetIdx, 1);
+            memberRsvpTouched = true;
+          }
+          continue;
+        }
+        if (targetIdx >= 0) {
+          const target = hh.members[targetIdx];
           if (mPatch.fullName) target.fullName = String(mPatch.fullName).trim();
           if (Array.isArray(mPatch.dietaryTags)) target.dietaryTags = mPatch.dietaryTags;
           if (mPatch.ageGroup) target.ageGroup = mPatch.ageGroup;
-        } else if (mPatch.fullName && hh.members.length < hh.invitedSeatCap) {
+          if (mPatch.age !== undefined) {
+            target.age =
+              mPatch.age === '' || mPatch.age === null
+                ? undefined
+                : Math.max(0, Math.min(120, Math.round(Number(mPatch.age))));
+          }
+          if (mPatch.relationLabel !== undefined) {
+            target.relationLabel = String(mPatch.relationLabel || '').trim().slice(0, 48) || undefined;
+          }
+          if (mPatch.phoneE164 !== undefined) {
+            const raw = String(mPatch.phoneE164 || '').trim();
+            target.phoneE164 = raw ? normalizeToE164(raw, 'IN') || undefined : undefined;
+            if (!target.phoneE164) target.whatsappRecipient = false;
+          }
+          if (mPatch.whatsappRecipient !== undefined) {
+            target.whatsappRecipient = Boolean(mPatch.whatsappRecipient) && Boolean(target.phoneE164 || target.isPrimary);
+          }
+          if (mPatch.rsvpStatus && ['attending', 'maybe', 'declined', 'pending'].includes(mPatch.rsvpStatus)) {
+            const cids = target.invitedCeremonyIds.length > 0
+              ? target.invitedCeremonyIds
+              : (hh.members[0]?.invitedCeremonyIds || []);
+            target.ceremonyRsvps = cids.map((cid) => ({
+              ceremonyId: cid,
+              status: mPatch.rsvpStatus,
+            }));
+            memberRsvpTouched = true;
+          } else if (Array.isArray(mPatch.ceremonyRsvps)) {
+            target.ceremonyRsvps = mPatch.ceremonyRsvps.map((r: any) => ({
+              ceremonyId: new Types.ObjectId(String(r.ceremonyId)),
+              status: ['attending', 'maybe', 'declined', 'pending'].includes(r.status) ? r.status : 'pending',
+            }));
+            memberRsvpTouched = true;
+          }
+          if (Array.isArray(mPatch.travelLegs)) {
+            target.travelLegs = mPatch.travelLegs
+              .filter((leg: any) => leg && (leg.carrierCode || leg.arrivalTime || leg.departureTime))
+              .map((leg: any) => ({
+                _id: leg._id ? new Types.ObjectId(String(leg._id)) : new Types.ObjectId(),
+                direction: leg.direction === 'departure' ? 'departure' : 'arrival',
+                mode: ['flight', 'train', 'road'].includes(leg.mode) ? leg.mode : 'flight',
+                carrierCode: leg.carrierCode ? String(leg.carrierCode).trim() : undefined,
+                arrivalTime: leg.arrivalTime ? new Date(leg.arrivalTime) : undefined,
+                departureTime: leg.departureTime ? new Date(leg.departureTime) : undefined,
+                originCity: leg.originCity ? String(leg.originCity).trim() : undefined,
+                terminalOrStation: leg.terminalOrStation ? String(leg.terminalOrStation).trim() : undefined,
+                pickupStatus: ['pending', 'picked_up', 'dropped'].includes(leg.pickupStatus)
+                  ? leg.pickupStatus
+                  : 'pending',
+              }));
+          }
+        } else if (mPatch.fullName && hh.members.length < Math.max(hh.invitedSeatCap, 30)) {
           const baseIds = hh.members[0]?.invitedCeremonyIds || [];
+          const normalizedPhone = mPatch.phoneE164 ? normalizeToE164(String(mPatch.phoneE164), 'IN') : null;
+          const parsedAge =
+            mPatch.age !== undefined && mPatch.age !== '' && Number.isFinite(Number(mPatch.age))
+              ? Math.max(0, Math.min(120, Math.round(Number(mPatch.age))))
+              : undefined;
+          const initStatus =
+            mPatch.rsvpStatus && ['attending', 'maybe', 'declined', 'pending'].includes(mPatch.rsvpStatus)
+              ? mPatch.rsvpStatus
+              : 'pending';
           hh.members.push({
             _id: new Types.ObjectId(),
             fullName: String(mPatch.fullName).trim(),
             salutation: mPatch.salutation || 'Ji',
-            phoneE164: mPatch.phoneE164,
-            ageGroup: mPatch.ageGroup || 'adult',
+            ...(normalizedPhone ? { phoneE164: normalizedPhone } : {}),
+            whatsappRecipient: Boolean(normalizedPhone && mPatch.whatsappRecipient),
+            ...(parsedAge !== undefined ? { age: parsedAge } : {}),
+            ...(mPatch.relationLabel ? { relationLabel: String(mPatch.relationLabel).trim().slice(0, 48) } : {}),
+            ageGroup: mPatch.ageGroup || (parsedAge !== undefined && parsedAge < 13 ? 'child' : parsedAge !== undefined && parsedAge >= 60 ? 'elder' : 'adult'),
             joinSource: 'manual',
             invitedCeremonyIds: baseIds,
-            ceremonyRsvps: baseIds.map((cid) => ({ ceremonyId: cid, status: 'pending' as const })),
-            dietaryTags: Array.isArray(mPatch.dietaryTags) && mPatch.dietaryTags.length > 0 ? mPatch.dietaryTags : ['Vegetarian'],
+            ceremonyRsvps: baseIds.map((cid) => ({ ceremonyId: cid, status: initStatus })),
+            dietaryTags:
+              Array.isArray(mPatch.dietaryTags) && mPatch.dietaryTags.length > 0
+                ? mPatch.dietaryTags
+                : ['Vegetarian'],
             accessibilityTags: [],
             travelLegs: [],
           });
+          if (hh.members.length > hh.invitedSeatCap) {
+            hh.invitedSeatCap = hh.members.length;
+            hh.maxMembersCap = hh.members.length;
+          }
+          memberRsvpTouched = true;
         }
       }
     }
 
+    // Clamp whatsappRecipient flags to MAX_WHATSAPP_RECIPIENTS_PER_HOUSEHOLD (8)
+    let activeWaCount = 0;
+    for (const m of hh.members) {
+      if (m.whatsappRecipient) {
+        if (activeWaCount < MAX_WHATSAPP_RECIPIENTS_PER_HOUSEHOLD && (m.phoneE164 || m.isPrimary)) {
+          activeWaCount += 1;
+        } else {
+          m.whatsappRecipient = false;
+        }
+      }
+    }
+
+    if (manualRsvpStatus && ['pending', 'confirmed', 'maybe', 'declined', 'partial'].includes(manualRsvpStatus)) {
+      hh.rsvpStatus = manualRsvpStatus;
+      hh.rsvpSource = 'manual';
+      if (manualRsvpStatus === 'confirmed' || manualRsvpStatus === 'maybe' || manualRsvpStatus === 'declined' || manualRsvpStatus === 'pending') {
+        const mappedMemberStatus = manualRsvpStatus === 'confirmed' ? 'attending' : manualRsvpStatus;
+        for (const m of hh.members) {
+          m.ceremonyRsvps = m.invitedCeremonyIds.map((cid) => ({
+            ceremonyId: cid,
+            status: mappedMemberStatus as any,
+          }));
+        }
+      }
+    } else if (memberRsvpTouched) {
+      const allStatuses = hh.members.flatMap((m) => (m.ceremonyRsvps || []).map((r) => r.status));
+      const anyAtt = allStatuses.includes('attending');
+      const anyMaybe = allStatuses.includes('maybe');
+      const anyDec = allStatuses.includes('declined');
+      const anyPend = allStatuses.includes('pending');
+      hh.rsvpStatus =
+        anyAtt && (anyDec || anyPend || anyMaybe)
+          ? 'partial'
+          : anyAtt
+          ? 'confirmed'
+          : anyMaybe
+          ? 'maybe'
+          : anyDec && !anyPend
+          ? 'declined'
+          : 'pending';
+      hh.rsvpSource = 'manual';
+    }
+
+    hh.elderlyFlag = hh.members.some((m) => m.ageGroup === 'elder' || (m.age !== undefined && m.age >= 60));
+
     await hh.save();
+    await syncHouseholdRecipientsToContacts({
+      agencyId: String(wedding.agencyId),
+      weddingId: String(wedding._id),
+      isDemo: Boolean(wedding.isDemo),
+      household: hh,
+    }).catch(() => null);
+
+    return res.json({ household: hh });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+/**
+ * Planner Manual Ticket / Guest ID Proof Presigned Upload URL
+ * (`POST /weddings/:weddingId/households/:householdId/media-upload-url`)
+ */
+router.post('/weddings/:weddingId/households/:householdId/media-upload-url', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    const hh = await getHouseholdModel()
+      .findOne({ _id: req.params.householdId, weddingId: wedding._id })
+      .select('_id')
+      .lean();
+    if (!hh) return res.status(404).json({ error: 'Household not found.' });
+    const category = req.body?.category === 'id_doc' ? 'id_doc' : 'travel_ticket';
+    const fileName = String(req.body?.fileName || (category === 'id_doc' ? 'guest-id.jpg' : 'ticket.pdf'));
+    const mimeType = String(req.body?.mimeType || (category === 'id_doc' ? 'image/jpeg' : 'application/pdf'));
+    const signed = await issuePresignedUploadUrl({
+      agencyId: String(wedding.agencyId),
+      weddingId: String(wedding._id),
+      category,
+      fileName,
+      mimeType,
+      fileSizeBytes: req.body?.fileSizeBytes !== undefined ? Number(req.body.fileSizeBytes) : undefined,
+      householdId: String(hh._id),
+    });
+    return res.json(signed);
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+/**
+ * Planner Manual Ticket Attachment (`POST /weddings/:weddingId/households/:householdId/tickets`)
+ * Supports 1 shared family PDF (multiple appliesToMemberIds), separate per-member PDFs, or multi-leg PDFs.
+ */
+router.post('/weddings/:weddingId/households/:householdId/tickets', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    const hh = await getHouseholdModel().findOne({ _id: req.params.householdId, weddingId: wedding._id });
+    if (!hh) return res.status(404).json({ error: 'Household not found.' });
+
+    const fileKey = assertValidWeddingStorageKey(String(req.body?.fileKey || '').trim(), {
+      agencyId: String(wedding.agencyId),
+      weddingId: String(wedding._id),
+    });
+    const fileName = String(req.body?.fileName || 'travel-ticket.pdf').trim().slice(0, 180);
+    const mimeType = String(req.body?.mimeType || 'application/pdf').trim().slice(0, 120);
+    const direction = ['arrival', 'departure', 'round_trip'].includes(req.body?.direction)
+      ? req.body.direction
+      : 'arrival';
+    const validMemberIds = new Set(hh.members.map((m) => String(m._id)));
+    const requestedIds: string[] = Array.isArray(req.body?.appliesToMemberIds)
+      ? req.body.appliesToMemberIds.map(String).filter((id: string) => validMemberIds.has(id))
+      : [];
+    const appliesToMemberIds = (
+      requestedIds.length > 0 ? requestedIds : hh.members.map((m) => String(m._id))
+    ).map((id) => new Types.ObjectId(id));
+
+    if ((hh.ticketAttachments || []).length >= 30) {
+      return res.status(400).json({ error: 'Maximum 30 ticket files per household.' });
+    }
+
+    hh.ticketAttachments = hh.ticketAttachments || [];
+    hh.ticketAttachments.push({
+      _id: new Types.ObjectId(),
+      fileKey,
+      fileName,
+      mimeType,
+      direction,
+      appliesToMemberIds,
+      uploadedBy: 'planner',
+      uploadedAt: new Date(),
+    });
+    await hh.save();
+    await markPendingUploadsAttached([fileKey]).catch(() => null);
+
+    return res.status(201).json({ household: hh, ticketAttachments: hh.ticketAttachments });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+router.get('/weddings/:weddingId/households/:householdId/tickets/:ticketId/view', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    const hh = await getHouseholdModel()
+      .findOne({ _id: req.params.householdId, weddingId: wedding._id })
+      .select('ticketAttachments')
+      .lean();
+    if (!hh) return res.status(404).json({ error: 'Household not found.' });
+    const ticket = (hh.ticketAttachments || []).find((t: any) => String(t._id) === String(req.params.ticketId));
+    if (!ticket) return res.status(404).json({ error: 'Ticket attachment not found.' });
+    assertValidWeddingStorageKey(ticket.fileKey, {
+      agencyId: String(wedding.agencyId),
+      weddingId: String(wedding._id),
+    });
+    const signedUrl = await getStorageAdapter().createPresignedDownloadUrl(ticket.fileKey, 300);
+    return res.json({ signedUrl, fileName: ticket.fileName, mimeType: ticket.mimeType });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+router.delete('/weddings/:weddingId/households/:householdId/tickets/:ticketId', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    const hh = await getHouseholdModel().findOne({ _id: req.params.householdId, weddingId: wedding._id });
+    if (!hh) return res.status(404).json({ error: 'Household not found.' });
+    const idx = (hh.ticketAttachments || []).findIndex((t: any) => String(t._id) === String(req.params.ticketId));
+    if (idx < 0) return res.status(404).json({ error: 'Ticket attachment not found.' });
+    const [removed] = hh.ticketAttachments.splice(idx, 1);
+    await hh.save();
+    if (removed?.fileKey) {
+      await getStorageAdapter().deleteObject(removed.fileKey).catch(() => null);
+    }
+    return res.json({ deleted: true, household: hh });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+/**
+ * Planner Manual Guest ID Proof Upload (`POST /weddings/:weddingId/households/:householdId/members/:memberId/id-doc`)
+ */
+router.post('/weddings/:weddingId/households/:householdId/members/:memberId/id-doc', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    const hh = await getHouseholdModel().findOne({ _id: req.params.householdId, weddingId: wedding._id });
+    if (!hh) return res.status(404).json({ error: 'Household not found.' });
+    const member = hh.members.find((m) => String(m._id) === String(req.params.memberId));
+    if (!member) return res.status(404).json({ error: 'Member not found.' });
+
+    const idDocKey = assertValidWeddingStorageKey(String(req.body?.idDocKey || '').trim(), {
+      agencyId: String(wedding.agencyId),
+      weddingId: String(wedding._id),
+    });
+    const oldKey = member.idDocKey;
+    member.idDocKey = idDocKey;
+    member.idDocUploadedAt = new Date();
+    member.idDocumentType = ['aadhaar_masked', 'passport', 'driving_license', 'voter_id', 'other'].includes(
+      req.body?.idDocumentType
+    )
+      ? req.body.idDocumentType
+      : 'aadhaar_masked';
+    member.idConsentAcceptedAt = new Date();
+    member.idConsentPurpose = 'Hotel check-in verification (uploaded by wedding planner on guest request)';
+    await hh.save();
+    await markPendingUploadsAttached([idDocKey]).catch(() => null);
+    if (oldKey && oldKey !== idDocKey) {
+      await getStorageAdapter().deleteObject(oldKey).catch(() => null);
+    }
     return res.json({ household: hh });
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message });

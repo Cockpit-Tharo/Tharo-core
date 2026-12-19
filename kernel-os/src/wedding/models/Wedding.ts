@@ -131,6 +131,7 @@ export interface IWeddingRsvpConfig {
   requireIdProofForOutstation?: boolean;
   allowMaybeRsvp?: boolean;
   allowDanceOptIn?: boolean;
+  allowPlusOneRequests?: boolean;
   mealTags?: string[];
   hotelCheckInHour?: number; // Default: 14 (2:00 PM venue local time)
   hotelCheckInMinute?: number; // Default: 0 (0 or 30)

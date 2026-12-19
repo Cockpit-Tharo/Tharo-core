@@ -35,7 +35,8 @@ import {
   buildHouseholdIcsCalendar,
   resolvePortalCeremonyStateForHousehold,
 } from '../services/ceremonyStateService';
-import { submitGuestRsvp } from '../services/householdImportExportService';
+import { submitGuestRsvp, syncHouseholdRecipientsToContacts } from '../services/householdImportExportService';
+import { normalizeToE164 } from '../utils/phoneUtils';
 import { resolveActiveGuestLocale, resolveWeddingToneCopy } from '../services/toneResolverService';
 import {
   buildCeremonyZipArchive,
@@ -1248,10 +1249,12 @@ router.get('/portal/:slug/me', async (req: Request, res: Response) => {
       invitedSeatCap: effectiveCap,
       effectiveSeatCap: seatState.effectiveSeatCap,
       maxMembersCap: effectiveCap,
+      allowPlusOneRequests: effectiveRsvpConfig.allowPlusOneRequests !== false,
       familyLinkLocked: Boolean(household.familyLinkLocked),
       isPrimarySession,
       rsvpStatus: household.rsvpStatus,
       memberCount: isMomentsViewer ? 0 : household.members.length,
+      customTags: household.customTags || [],
     },
     ceremonyView,
     unlockedDetails: {
@@ -1265,11 +1268,23 @@ router.get('/portal/:slug/me', async (req: Request, res: Response) => {
       invitedSeatCap: effectiveCap,
       effectiveSeatCap: seatState.effectiveSeatCap,
       maxMembersCap: effectiveCap,
+      allowPlusOneRequests: effectiveRsvpConfig.allowPlusOneRequests !== false,
       familyLinkLocked: Boolean(household.familyLinkLocked),
       isPrimarySession,
       members: isMomentsViewer
         ? []
         : household.members.map((m: any, idx: number) => sanitizeMemberForGuest(household, m, idx)),
+      ticketAttachments: isMomentsViewer
+        ? []
+        : (household.ticketAttachments || []).map((t: any) => ({
+            _id: String(t._id),
+            fileName: t.fileName,
+            mimeType: t.mimeType,
+            direction: t.direction,
+            appliesToMemberIds: (t.appliesToMemberIds || []).map(String),
+            uploadedBy: t.uploadedBy || 'guest',
+            uploadedAt: t.uploadedAt,
+          })),
       publishedRooms,
       pickupBatches,
       btsFeed,
@@ -1396,6 +1411,13 @@ router.post('/portal/:slug/me/extra-seat-request', async (req: Request, res: Res
   if (!ctx) return;
   if (ctx.role === 'MOMENTS_VIEWER') {
     return res.status(403).json({ error: 'Moments passes cannot request physical event seats.' });
+  }
+  const effectiveCfg = resolveEffectiveRsvpConfigForWedding(ctx.wedding);
+  if (effectiveCfg.allowPlusOneRequests === false) {
+    return res.status(403).json({
+      error: 'Additional seat (+1) requests are disabled for this wedding.',
+      code: 'PLUS_ONE_DISABLED',
+    });
   }
 
   const guestName = String(req.body?.guestName || '').trim().slice(0, 100);
@@ -1979,6 +2001,305 @@ router.get('/portal/:slug/me/ceremony-zip/:ceremonyId', async (req: Request, res
     return res.status(out.status === 'building' ? 202 : 200).json(out);
   } catch (err: any) {
     return res.status(400).json({ error: err.message });
+  }
+});
+
+/**
+ * Family Head Self-Service Member Management (`POST/PATCH/DELETE /portal/:slug/me/members`)
+ * - Sahparivar: family head may add/name coming members freely (up to safe ceiling 15 / maxMembersCap).
+ * - Hard-capped (`individual`, `couple`, `named_only`): strictly enforced up to `invitedSeatCap`;
+ *   returns 403 SEAT_CAP_REACHED with `canRequestPlusOne` flag derived from wedding `allowPlusOneRequests`.
+ */
+router.post('/portal/:slug/me/members', async (req: Request, res: Response) => {
+  const ctx = await resolveAuthenticatedPortalContext(req, res);
+  if (!ctx) return;
+  if (ctx.role === 'MOMENTS_VIEWER') {
+    return res.status(403).json({ error: 'Moments viewers cannot edit household members.' });
+  }
+  try {
+    const fullName = String(req.body?.fullName || '').trim().slice(0, 120);
+    if (!fullName) {
+      return res.status(400).json({ error: 'Please enter the family member full name.' });
+    }
+    const Household = getHouseholdModel();
+    const hh = await Household.findOne({ _id: ctx.household._id, weddingId: ctx.wedding._id });
+    if (!hh) return res.status(404).json({ error: 'Household not found.' });
+
+    const effectiveCfg = resolveEffectiveRsvpConfigForWedding(ctx.wedding);
+    const scope = hh.inviteScope || 'sahparivar';
+    const seatState = computeEffectiveSeatState(hh);
+    const hardCap = seatState.effectiveSeatCap;
+
+    if (scope !== 'sahparivar') {
+      if (hh.members.length >= hardCap) {
+        return res.status(403).json({
+          error: 'Seat limit reached for your family invitation.',
+          code: 'SEAT_CAP_REACHED',
+          invitedSeatCap: hardCap,
+          canRequestPlusOne: effectiveCfg.allowPlusOneRequests !== false,
+        });
+      }
+    } else if (hh.members.length >= Math.max(hh.maxMembersCap || 15, 15)) {
+      return res.status(400).json({
+        error: 'Maximum household member limit reached. Please contact the wedding planner.',
+        code: 'MAX_HOUSEHOLD_LIMIT',
+      });
+    }
+
+    const rawPhone = String(req.body?.phoneE164 || '').trim();
+    const normalizedPhone = rawPhone ? normalizeToE164(rawPhone, 'IN') : null;
+    if (rawPhone && !normalizedPhone) {
+      return res.status(400).json({ error: 'Please enter a valid mobile number (or leave blank).' });
+    }
+    const parsedAge =
+      req.body?.age !== undefined && req.body?.age !== '' && Number.isFinite(Number(req.body.age))
+        ? Math.max(0, Math.min(120, Math.round(Number(req.body.age))))
+        : undefined;
+    const ageGroup = ['adult', 'child', 'elder'].includes(req.body?.ageGroup)
+      ? req.body.ageGroup
+      : parsedAge !== undefined && parsedAge < 13
+      ? 'child'
+      : parsedAge !== undefined && parsedAge >= 60
+      ? 'elder'
+      : 'adult';
+
+    const baseCerIds = hh.members[0]?.invitedCeremonyIds || [];
+    const defaultDiet = effectiveCfg.dietaryOptions.find((d) => d.enabled)?.label || 'Vegetarian';
+    const dietaryTags =
+      Array.isArray(req.body?.dietaryTags) && req.body.dietaryTags.length > 0
+        ? req.body.dietaryTags.map((t: any) => String(t).trim()).filter(Boolean).slice(0, 4)
+        : [defaultDiet];
+
+    hh.members.push({
+      _id: new Types.ObjectId(),
+      fullName,
+      salutation: String(req.body?.salutation || 'Ji').trim().slice(0, 30) || 'Ji',
+      ...(normalizedPhone && normalizedPhone !== hh.primaryPhoneE164 ? { phoneE164: normalizedPhone } : {}),
+      whatsappRecipient: false,
+      ...(parsedAge !== undefined ? { age: parsedAge } : {}),
+      ...(req.body?.relationLabel ? { relationLabel: String(req.body.relationLabel).trim().slice(0, 48) } : {}),
+      ageGroup,
+      joinSource: 'manual',
+      invitedCeremonyIds: baseCerIds,
+      ceremonyRsvps: baseCerIds.map((cid) => ({ ceremonyId: cid, status: 'attending' as const })),
+      dietaryTags,
+      accessibilityTags: ageGroup === 'elder' ? ['Lower Floor Assist'] : [],
+      travelLegs: [],
+    });
+
+    if (scope === 'sahparivar' && hh.members.length > hh.invitedSeatCap) {
+      hh.invitedSeatCap = hh.members.length;
+      hh.maxMembersCap = hh.members.length;
+    }
+    hh.elderlyFlag = hh.members.some((m) => m.ageGroup === 'elder' || (m.age !== undefined && m.age >= 60));
+    await hh.save();
+
+    await syncHouseholdRecipientsToContacts({
+      agencyId: String(ctx.wedding.agencyId),
+      weddingId: String(ctx.wedding._id),
+      isDemo: Boolean(ctx.wedding.isDemo),
+      household: hh,
+    }).catch(() => null);
+
+    return res.status(201).json({
+      members: hh.members.map((m: any, idx: number) => sanitizeMemberForGuest(hh, m, idx)),
+    });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+router.patch('/portal/:slug/me/members/:memberId', async (req: Request, res: Response) => {
+  const ctx = await resolveAuthenticatedPortalContext(req, res);
+  if (!ctx) return;
+  if (ctx.role === 'MOMENTS_VIEWER') {
+    return res.status(403).json({ error: 'Moments viewers cannot edit household members.' });
+  }
+  try {
+    const Household = getHouseholdModel();
+    const hh = await Household.findOne({ _id: ctx.household._id, weddingId: ctx.wedding._id });
+    if (!hh) return res.status(404).json({ error: 'Household not found.' });
+    const member = hh.members.find((m) => String(m._id) === String(req.params.memberId));
+    if (!member) return res.status(404).json({ error: 'Family member not found.' });
+
+    if (req.body?.fullName !== undefined) {
+      const clean = String(req.body.fullName || '').trim().slice(0, 120);
+      if (!clean) return res.status(400).json({ error: 'Member name cannot be empty.' });
+      member.fullName = clean;
+    }
+    if (req.body?.age !== undefined) {
+      member.age =
+        req.body.age === '' || req.body.age === null
+          ? undefined
+          : Math.max(0, Math.min(120, Math.round(Number(req.body.age))));
+    }
+    if (req.body?.ageGroup && ['adult', 'child', 'elder'].includes(req.body.ageGroup)) {
+      member.ageGroup = req.body.ageGroup;
+    }
+    if (req.body?.relationLabel !== undefined) {
+      member.relationLabel = String(req.body.relationLabel || '').trim().slice(0, 48) || undefined;
+    }
+    if (Array.isArray(req.body?.dietaryTags)) {
+      member.dietaryTags = req.body.dietaryTags.map((t: any) => String(t).trim()).filter(Boolean).slice(0, 4);
+    }
+    if (req.body?.phoneE164 !== undefined && !member.isPrimary) {
+      const raw = String(req.body.phoneE164 || '').trim();
+      const norm = raw ? normalizeToE164(raw, 'IN') : null;
+      if (raw && !norm) return res.status(400).json({ error: 'Invalid mobile number.' });
+      member.phoneE164 = norm || undefined;
+    }
+    await hh.save();
+    return res.json({
+      members: hh.members.map((m: any, idx: number) => sanitizeMemberForGuest(hh, m, idx)),
+    });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+router.delete('/portal/:slug/me/members/:memberId', async (req: Request, res: Response) => {
+  const ctx = await resolveAuthenticatedPortalContext(req, res);
+  if (!ctx) return;
+  if (ctx.role === 'MOMENTS_VIEWER') {
+    return res.status(403).json({ error: 'Moments viewers cannot edit household members.' });
+  }
+  try {
+    const Household = getHouseholdModel();
+    const hh = await Household.findOne({ _id: ctx.household._id, weddingId: ctx.wedding._id });
+    if (!hh) return res.status(404).json({ error: 'Household not found.' });
+    const idx = hh.members.findIndex((m) => String(m._id) === String(req.params.memberId));
+    if (idx < 0) return res.status(404).json({ error: 'Family member not found.' });
+    if (hh.members[idx].isPrimary || idx === 0) {
+      return res.status(400).json({ error: 'The primary family head cannot be removed.' });
+    }
+    const [removed] = hh.members.splice(idx, 1);
+    if (Array.isArray(hh.ticketAttachments)) {
+      for (const t of hh.ticketAttachments) {
+        t.appliesToMemberIds = (t.appliesToMemberIds || []).filter(
+          (id) => String(id) !== String(removed._id)
+        );
+      }
+    }
+    await hh.save();
+    return res.json({
+      deleted: true,
+      members: hh.members.map((m: any, i: number) => sanitizeMemberForGuest(hh, m, i)),
+    });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+/**
+ * Guest Multi-Ticket PDF / Image Attachments (`POST/GET/DELETE /portal/:slug/me/tickets`)
+ * Supports 1 combined family PDF mapped to multiple members, separate per-member PDFs, or multi-leg tickets.
+ */
+router.post('/portal/:slug/me/tickets', async (req: Request, res: Response) => {
+  const ctx = await resolveAuthenticatedPortalContext(req, res);
+  if (!ctx) return;
+  if (ctx.role === 'MOMENTS_VIEWER') {
+    return res.status(403).json({ error: 'Moments viewers cannot upload travel tickets.' });
+  }
+  try {
+    const fileKey = assertValidWeddingStorageKey(String(req.body?.fileKey || '').trim(), {
+      agencyId: String(ctx.wedding.agencyId),
+      weddingId: String(ctx.wedding._id),
+    });
+    const Household = getHouseholdModel();
+    const hh = await Household.findOne({ _id: ctx.household._id, weddingId: ctx.wedding._id });
+    if (!hh) return res.status(404).json({ error: 'Household not found.' });
+
+    if ((hh.ticketAttachments || []).length >= 30) {
+      return res.status(400).json({ error: 'Maximum 30 ticket files per household.' });
+    }
+
+    const fileName = String(req.body?.fileName || 'travel-ticket.pdf').trim().slice(0, 180);
+    const mimeType = String(req.body?.mimeType || 'application/pdf').trim().slice(0, 120);
+    const direction = ['arrival', 'departure', 'round_trip'].includes(req.body?.direction)
+      ? req.body.direction
+      : 'arrival';
+    const validIds = new Set(hh.members.map((m) => String(m._id)));
+    const requested: string[] = Array.isArray(req.body?.appliesToMemberIds)
+      ? req.body.appliesToMemberIds.map(String).filter((id: string) => validIds.has(id))
+      : [];
+    const appliesToMemberIds = (
+      requested.length > 0 ? requested : hh.members.map((m) => String(m._id))
+    ).map((id) => new Types.ObjectId(id));
+
+    hh.ticketAttachments = hh.ticketAttachments || [];
+    hh.ticketAttachments.push({
+      _id: new Types.ObjectId(),
+      fileKey,
+      fileName,
+      mimeType,
+      direction,
+      appliesToMemberIds,
+      uploadedBy: 'guest',
+      uploadedAt: new Date(),
+    });
+    await hh.save();
+    await markPendingUploadsAttached([fileKey]).catch(() => null);
+
+    return res.status(201).json({
+      ticketAttachments: hh.ticketAttachments.map((t: any) => ({
+        _id: String(t._id),
+        fileName: t.fileName,
+        mimeType: t.mimeType,
+        direction: t.direction,
+        appliesToMemberIds: (t.appliesToMemberIds || []).map(String),
+        uploadedBy: t.uploadedBy,
+        uploadedAt: t.uploadedAt,
+      })),
+    });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+router.get('/portal/:slug/me/tickets/:ticketId/view', async (req: Request, res: Response) => {
+  const ctx = await resolveAuthenticatedPortalContext(req, res);
+  if (!ctx) return;
+  if (ctx.role === 'MOMENTS_VIEWER') {
+    return res.status(403).json({ error: 'Moments viewers cannot access travel tickets.' });
+  }
+  try {
+    const hh = await getHouseholdModel()
+      .findOne({ _id: ctx.household._id, weddingId: ctx.wedding._id })
+      .select('ticketAttachments')
+      .lean();
+    const ticket = (hh?.ticketAttachments || []).find((t: any) => String(t._id) === String(req.params.ticketId));
+    if (!ticket) return res.status(404).json({ error: 'Ticket attachment not found.' });
+    assertValidWeddingStorageKey(ticket.fileKey, {
+      agencyId: String(ctx.wedding.agencyId),
+      weddingId: String(ctx.wedding._id),
+    });
+    const signedUrl = await getStorageAdapter().createPresignedDownloadUrl(ticket.fileKey, 300);
+    return res.json({ signedUrl, fileName: ticket.fileName, mimeType: ticket.mimeType });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+router.delete('/portal/:slug/me/tickets/:ticketId', async (req: Request, res: Response) => {
+  const ctx = await resolveAuthenticatedPortalContext(req, res);
+  if (!ctx) return;
+  if (ctx.role === 'MOMENTS_VIEWER') {
+    return res.status(403).json({ error: 'Moments viewers cannot delete travel tickets.' });
+  }
+  try {
+    const Household = getHouseholdModel();
+    const hh = await Household.findOne({ _id: ctx.household._id, weddingId: ctx.wedding._id });
+    if (!hh) return res.status(404).json({ error: 'Household not found.' });
+    const idx = (hh.ticketAttachments || []).findIndex((t: any) => String(t._id) === String(req.params.ticketId));
+    if (idx < 0) return res.status(404).json({ error: 'Ticket attachment not found.' });
+    const [removed] = hh.ticketAttachments.splice(idx, 1);
+    await hh.save();
+    if (removed?.fileKey) {
+      await getStorageAdapter().deleteObject(removed.fileKey).catch(() => null);
+    }
+    return res.json({ deleted: true });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
   }
 });
 
