@@ -43,6 +43,7 @@ import { useWeddingTheme } from '../WeddingThemeProvider';
 import { useWeddingLocale } from '../WeddingLocaleProvider';
 import { LocalePillSwitcher } from '../LocalePillSwitcher';
 import { GuestCeremonyDetailSheet } from '../guest/GuestCeremonyDetailSheet';
+import { GuestBottomSheet } from '../guest/GuestBottomSheet';
 import {
   HostMyPassSheet,
   HostPlannerConciergeSheet,
@@ -94,6 +95,8 @@ export function HostCelebrationView({
   const [activeTab, setActiveTab] = useState<HostTab>('home');
   const [guestPill, setGuestPill] = useState<HostGuestPill>('all');
   const [guestSearch, setGuestSearch] = useState('');
+  const [guestTagFilter, setGuestTagFilter] = useState<string>('');
+  const [selectedFamily, setSelectedFamily] = useState<any | null>(null);
   const [copiedTableQr, setCopiedTableQr] = useState(false);
   const [staysSubTab, setStaysSubTab] = useState<HostStaysSubTab>('arrivals');
   const [eventsSubTab, setEventsSubTab] = useState<HostEventsSubTab>('schedule');
@@ -108,6 +111,8 @@ export function HostCelebrationView({
   const [sseConnected, setSseConnected] = useState(false);
   const [photosVisibleCount, setPhotosVisibleCount] = useState(18);
   const [blessingsVisibleCount, setBlessingsVisibleCount] = useState(12);
+  const [mediaFetchLimit, setMediaFetchLimit] = useState(80);
+  const [blessingsFetchLimit, setBlessingsFetchLimit] = useState(100);
 
   // Calm Tactile Sheets
   const [myPassOpen, setMyPassOpen] = useState(false);
@@ -130,7 +135,9 @@ export function HostCelebrationView({
       const wid = lookup.weddingId;
       setWeddingId(wid);
 
-      const data = await weddingApiFetch(`/host/weddings/${encodeURIComponent(wid)}/dashboard`);
+      const data = await weddingApiFetch(
+        `/host/weddings/${encodeURIComponent(wid)}/dashboard?mediaLimit=${mediaFetchLimit}&blessingsLimit=${blessingsFetchLimit}`
+      );
       setDashboard(data);
       if (data?.wedding?.baseThemeTokens) {
         setThemeTokens(
@@ -147,7 +154,7 @@ export function HostCelebrationView({
     } finally {
       setLoading(false);
     }
-  }, [slug, setThemeTokens]);
+  }, [slug, setThemeTokens, mediaFetchLimit, blessingsFetchLimit]);
 
   useEffect(() => {
     loadHostDashboard();
@@ -396,6 +403,17 @@ export function HostCelebrationView({
     [households]
   );
 
+  const distinctGuestTags = useMemo(() => {
+    const s = new Set<string>();
+    for (const hh of households) {
+      for (const t of hh.customTags || []) {
+        const clean = String(t || '').trim();
+        if (clean) s.add(clean);
+      }
+    }
+    return Array.from(s).sort((a, b) => a.localeCompare(b));
+  }, [households]);
+
   const filteredHouseholds = useMemo(() => {
     let list = households;
     if (guestPill === 'confirmed') list = confirmedHouseholds;
@@ -403,15 +421,20 @@ export function HostCelebrationView({
     else if (guestPill === 'pending') list = pendingHouseholds;
     else if (guestPill === 'outstation') list = outstationHouseholds;
 
+    if (guestTagFilter) {
+      list = list.filter((hh: any) => Array.isArray(hh.customTags) && hh.customTags.includes(guestTagFilter));
+    }
+
     const q = guestSearch.trim().toLowerCase();
     if (!q) return list;
     return list.filter((hh: any) => {
       if (String(hh.householdName || '').toLowerCase().includes(q)) return true;
       if (String(hh.primaryPhoneE164 || '').toLowerCase().includes(q)) return true;
       if (String(hh.city || '').toLowerCase().includes(q)) return true;
+      if (Array.isArray(hh.customTags) && hh.customTags.some((t: string) => t.toLowerCase().includes(q))) return true;
       return (hh.members || []).some((m: any) => String(m.fullName || '').toLowerCase().includes(q));
     });
-  }, [guestPill, guestSearch, households, confirmedHouseholds, maybeHouseholds, pendingHouseholds, outstationHouseholds]);
+  }, [guestPill, guestTagFilter, guestSearch, households, confirmedHouseholds, maybeHouseholds, pendingHouseholds, outstationHouseholds]);
 
   const handleToggleTableQr = async () => {
     if (!weddingId) return;
@@ -489,17 +512,19 @@ export function HostCelebrationView({
         }
       }
       if (legsFound.length > 0) {
-        const first = legsFound[0];
-        items.push({
-          id: `${String(hh._id)}-arr`,
-          householdName: hh.householdName,
-          originLabel: formatOriginLabel(hh.guestOrigin),
-          memberName: first.memberName,
-          mode: first.leg.mode || 'flight',
-          carrierCode: first.leg.carrierCode,
-          arrivalTime: first.leg.arrivalTime,
-          driverBatch: batch,
-        });
+        for (let i = 0; i < legsFound.length; i++) {
+          const entry = legsFound[i];
+          items.push({
+            id: `${String(hh._id)}-arr-${i}`,
+            householdName: hh.householdName,
+            originLabel: formatOriginLabel(hh.guestOrigin),
+            memberName: entry.memberName,
+            mode: entry.leg.mode || 'flight',
+            carrierCode: entry.leg.carrierCode,
+            arrivalTime: entry.leg.arrivalTime,
+            driverBatch: batch,
+          });
+        }
       } else {
         items.push({
           id: `${String(hh._id)}-pending`,
@@ -582,12 +607,25 @@ export function HostCelebrationView({
         className="sticky top-0 z-30 border-b border-[color:var(--wed-border-subtle)] backdrop-blur-md"
         style={{ backgroundColor: 'var(--wed-glass-bg)' }}
       >
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
           {/* Left: Couple + Host Lounge Subtitle */}
           <div className="min-w-0">
-            <span className="weds-editorial-heading text-base sm:text-lg font-semibold truncate block leading-tight">
-              {coupleTitle}
-            </span>
+            <div className="flex items-center gap-2">
+              <span className="weds-editorial-heading text-base sm:text-lg font-semibold truncate block leading-tight">
+                {coupleTitle}
+              </span>
+              <span
+                title={sseConnected ? 'Live updates connected' : 'Reconnecting live stream...'}
+                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold shrink-0 ${
+                  sseConnected
+                    ? 'bg-[color:var(--wed-badge-ok-bg)] text-[color:var(--wed-badge-ok-ink)]'
+                    : 'bg-[color:var(--wed-badge-warn-bg)] text-[color:var(--wed-badge-warn-ink)]'
+                }`}
+              >
+                <span className={`w-1.5 h-1.5 rounded-full ${sseConnected ? 'bg-emerald-500' : 'bg-amber-500 animate-pulse'}`} />
+                <span className="hidden sm:inline">{sseConnected ? 'Live' : 'Syncing'}</span>
+              </span>
+            </div>
             <p className="text-xs text-[color:var(--wed-muted-ink)] truncate leading-tight mt-0.5">
               {parentsLine || 'Family Host Lounge'}
             </p>
@@ -664,7 +702,7 @@ export function HostCelebrationView({
               Aa
             </button>
 
-            <div className="hidden sm:block">
+            <div>
               <LocalePillSwitcher />
             </div>
 
@@ -1039,14 +1077,44 @@ export function HostCelebrationView({
                   );
                 })}
               </div>
+              {distinctGuestTags.length > 0 && (
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+                  <button
+                    type="button"
+                    onClick={() => setGuestTagFilter('')}
+                    className={`min-h-[34px] px-3 rounded-full text-xs font-semibold shrink-0 cursor-pointer border ${
+                      !guestTagFilter
+                        ? 'bg-[color:var(--wed-ink)] text-[color:var(--wed-bg)] border-transparent'
+                        : 'bg-[color:var(--wed-surface)] text-[color:var(--wed-muted-ink)] border-[color:var(--wed-accent)]/25'
+                    }`}
+                  >
+                    All Sub-Tags
+                  </button>
+                  {distinctGuestTags.map((tag) => (
+                    <button
+                      key={tag}
+                      type="button"
+                      onClick={() => setGuestTagFilter((prev) => (prev === tag ? '' : tag))}
+                      className={`min-h-[34px] px-3 rounded-full text-xs font-semibold shrink-0 cursor-pointer border ${
+                        guestTagFilter === tag
+                          ? 'bg-[color:var(--wed-accent)] text-[color:var(--wed-bg)] border-transparent'
+                          : 'bg-[color:var(--wed-surface)] text-[color:var(--wed-ink)] border-[color:var(--wed-accent)]/25'
+                      }`}
+                    >
+                      #{tag}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
 
-            {/* Clean Family Cards */}
+            {/* Clean Family Cards (Click to open full Family Detail Sheet) */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
               {filteredHouseholds.map((hh) => {
                 const headcount = (hh.members || []).length || hh.invitedSeatCap || 1;
                 const originLabel = formatOriginLabel(hh.guestOrigin);
                 const isPending = hh.rsvpStatus === 'pending';
+                const ticketCount = Array.isArray(hh.ticketAttachments) ? hh.ticketAttachments.length : 0;
                 const personalUrl = hh.accessToken
                   ? buildWeddingAbsoluteUrl(slug, `g/${hh.accessToken}`, host)
                   : buildWeddingAbsoluteUrl(slug, '', host);
@@ -1056,7 +1124,8 @@ export function HostCelebrationView({
                 return (
                   <article
                     key={String(hh._id)}
-                    className="weds-ornamental-card rounded-[24px] p-4 flex flex-col gap-3"
+                    onClick={() => setSelectedFamily(hh)}
+                    className="weds-ornamental-card rounded-[24px] p-4 flex flex-col gap-3 cursor-pointer hover:border-[color:var(--wed-primary)]/45 transition-colors"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0 space-y-1">
@@ -1072,6 +1141,16 @@ export function HostCelebrationView({
                           <span className="rounded-full px-2 py-0.5 text-[11px] font-semibold bg-[color:var(--wed-badge-neutral-bg)] text-[color:var(--wed-badge-neutral-ink)]">
                             {originLabel}
                           </span>
+                          {ticketCount > 0 && (
+                            <span className="rounded-full px-2 py-0.5 text-[11px] font-semibold bg-[color:var(--wed-badge-ok-bg)] text-[color:var(--wed-badge-ok-ink)]">
+                              {ticketCount} Ticket{ticketCount === 1 ? '' : 's'}
+                            </span>
+                          )}
+                          {(hh.customTags || []).slice(0, 2).map((tag: string) => (
+                            <span key={tag} className="rounded-full px-2 py-0.5 text-[10.5px] font-semibold bg-[color:var(--wed-primary)]/10 text-[color:var(--wed-primary)]">
+                              #{tag}
+                            </span>
+                          ))}
                         </div>
                       </div>
 
@@ -1642,14 +1721,19 @@ export function HostCelebrationView({
                         );
                       })}
                       </div>
-                      {guestCamPhotos.length > photosVisibleCount && (
+                      {(guestCamPhotos.length > photosVisibleCount || (dashboard?.totalMediaCount || 0) > guestCamPhotos.length) && (
                         <div className="text-center pt-1">
                           <button
                             type="button"
-                            onClick={() => setPhotosVisibleCount((c) => c + 18)}
-                            className="min-h-[42px] px-5 rounded-full border border-[color:var(--wed-accent)]/35 bg-[color:var(--wed-surface)] text-xs font-semibold text-[color:var(--wed-ink)] cursor-pointer"
+                            onClick={() => {
+                              setPhotosVisibleCount((c) => c + 18);
+                              if (photosVisibleCount + 18 >= guestCamPhotos.length && (dashboard?.totalMediaCount || 0) > mediaFetchLimit) {
+                                setMediaFetchLimit((l) => Math.min(300, l + 80));
+                              }
+                            }}
+                            className="min-h-[44px] px-5 rounded-full border border-[color:var(--wed-accent)]/35 bg-[color:var(--wed-surface)] text-xs font-semibold text-[color:var(--wed-ink)] cursor-pointer"
                           >
-                            Show More Photos ({guestCamPhotos.length - photosVisibleCount} remaining)
+                            Show More Photos ({Math.max(guestCamPhotos.length, dashboard?.totalMediaCount || 0) - photosVisibleCount} remaining)
                           </button>
                         </div>
                       )}
@@ -1842,6 +1926,83 @@ export function HostCelebrationView({
         slug={slug}
         wedding={wedding}
       />
+
+      <GuestBottomSheet
+        open={Boolean(selectedFamily)}
+        onClose={() => setSelectedFamily(null)}
+        title={selectedFamily?.householdName || 'Family Details'}
+        subtitle={
+          selectedFamily
+            ? `${selectedFamily.members?.length || 0} member(s) · ${formatOriginLabel(selectedFamily.guestOrigin)}`
+            : undefined
+        }
+      >
+        {selectedFamily && (
+          <div className="space-y-4">
+            {Array.isArray(selectedFamily.customTags) && selectedFamily.customTags.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {selectedFamily.customTags.map((tag: string) => (
+                  <span
+                    key={tag}
+                    className="rounded-full px-2.5 py-1 text-xs font-semibold bg-[color:var(--wed-primary)]/10 text-[color:var(--wed-primary)]"
+                  >
+                    #{tag}
+                  </span>
+                ))}
+              </div>
+            )}
+
+            <div className="space-y-2.5">
+              {(selectedFamily.members || []).map((m: any, idx: number) => (
+                <div
+                  key={String(m._id || idx)}
+                  className="rounded-2xl bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/20 p-3 space-y-1.5 text-xs"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <p className="font-semibold text-sm text-[color:var(--wed-ink)]">{m.fullName}</p>
+                      <p className="text-[color:var(--wed-muted-ink)] capitalize">
+                        {[m.relationLabel, m.age !== undefined ? `${m.age}y` : null, m.ageGroup]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </p>
+                    </div>
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold shrink-0 ${
+                        m.hasIdDoc
+                          ? 'bg-[color:var(--wed-badge-ok-bg)] text-[color:var(--wed-badge-ok-ink)]'
+                          : 'bg-[color:var(--wed-badge-warn-bg)] text-[color:var(--wed-badge-warn-ink)]'
+                      }`}
+                    >
+                      Guest ID Proof: {m.hasIdDoc ? 'Uploaded' : 'Pending'}
+                    </span>
+                  </div>
+                  {Array.isArray(m.dietaryTags) && m.dietaryTags.length > 0 && (
+                    <p className="text-[color:var(--wed-muted-ink)]">Meal: {m.dietaryTags.join(', ')}</p>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            {Array.isArray(selectedFamily.ticketAttachments) && selectedFamily.ticketAttachments.length > 0 && (
+              <div className="space-y-1.5 pt-2 border-t border-[color:var(--wed-accent)]/15 text-xs">
+                <p className="font-semibold text-[color:var(--wed-ink)]">
+                  Travel Tickets Uploaded ({selectedFamily.ticketAttachments.length})
+                </p>
+                {selectedFamily.ticketAttachments.map((att: any) => (
+                  <div
+                    key={String(att._id)}
+                    className="rounded-xl bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/20 px-3 py-2 flex items-center justify-between gap-2"
+                  >
+                    <span className="truncate font-medium text-[color:var(--wed-ink)]">{att.fileName}</span>
+                    <span className="capitalize text-[color:var(--wed-muted-ink)] shrink-0">{att.direction}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </GuestBottomSheet>
     </div>
   );
 }

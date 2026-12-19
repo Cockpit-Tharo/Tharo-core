@@ -59,5 +59,14 @@
   "label_days_to_go": "Days to Celebration",
   "label_demo_preview": "Planner Demo Preview",
   "msg_otp_hint": "One-time verification — stays signed in through the wedding.",
-  "msg_decline_thanks": "Thank you for your warm blessings. We will miss you!"
+  "msg_decline_thanks": "Thank you for your warm blessings. We will miss you!",
+  "label_guest_id_proof": "Guest ID Proof",
+  "cta_add_family_member": "Add Family Member",
+  "msg_seat_limit_reached": "Seat limit reached",
+  "cta_request_plus_one": "Request +1 Seat",
+  "label_travel_tickets": "Travel Tickets (Shared or Per Member)",
+  "cta_upload_ticket_pdf": "Upload Ticket PDF / Image",
+  "label_venue_local_time": "Venue Local Time",
+  "label_staggered_arrivals": "Family Travel & Pickup Schedule",
+  "msg_wa_browser_save_tip": "In WhatsApp browser? Press & hold a photo or tap Open in Browser to save all selected photos."
 }

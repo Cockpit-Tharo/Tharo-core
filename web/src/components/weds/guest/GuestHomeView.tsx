@@ -56,7 +56,7 @@ export function GuestHomeView({
   const { activeLocale } = useWeddingLocale();
   const { data, loading, error, isOffline, reload } = useGuestPortalData(slug, weddingId);
 
-  const [detailCeremony, setDetailCeremony] = useState<any | null>(null);
+  const [detailCeremonyId, setDetailCeremonyId] = useState<string | null>(null);
   const [openInfoSection, setOpenInfoSection] = useState<GuestMyInfoFocusSection>(initialOpenInfoSection);
 
   useEffect(() => {
@@ -85,6 +85,10 @@ export function GuestHomeView({
   const publishedRooms: any[] = data?.unlockedDetails?.publishedRooms || [];
   const pickupBatches: any[] = data?.unlockedDetails?.pickupBatches || [];
 
+  const visibleCeremonies: any[] = ceremonyView?.visibleCeremonies || [];
+  const detailCeremony = detailCeremonyId
+    ? visibleCeremonies.find((c: any) => String(c._id) === detailCeremonyId) || heroCeremony
+    : null;
   const isLocal = isLocalGuestOrigin(household);
   const primaryRoom = publishedRooms[0] || null;
   const driverBatch = pickupBatches.find((b) => b.driverName || b.driverPhoneE164) || pickupBatches[0] || null;
@@ -279,7 +283,7 @@ export function GuestHomeView({
                   <div className="grid grid-cols-2 gap-2.5 pt-1">
                     <button
                       type="button"
-                      onClick={() => setDetailCeremony(heroCeremony)}
+                      onClick={() => setDetailCeremonyId(heroCeremony?._id ? String(heroCeremony._id) : null)}
                       className="min-h-[46px] px-4 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-sm font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                     >
                       <span>Event Details</span>
@@ -352,7 +356,9 @@ export function GuestHomeView({
                     </span>
                     <div className="min-w-0 flex-1">
                       <p className="text-sm font-semibold text-[color:var(--wed-ink)] truncate">
-                        {driverBatch?.driverName || 'Add Flight / Train Arrival'}
+                        {pickupBatches.length > 1
+                          ? `${pickupBatches.length} family pickups assigned`
+                          : driverBatch?.driverName || 'Add Flight / Train Arrival'}
                       </p>
                       <p className="text-xs text-[color:var(--wed-muted-ink)] truncate mt-0.5 weds-tabular">
                         {driverBatch
@@ -390,7 +396,7 @@ export function GuestHomeView({
 
       <GuestCeremonyDetailSheet
         ceremony={detailCeremony}
-        onClose={() => setDetailCeremony(null)}
+        onClose={() => setDetailCeremonyId(null)}
         slug={slug}
         wedding={wedding}
         activeLocale={activeLocale}

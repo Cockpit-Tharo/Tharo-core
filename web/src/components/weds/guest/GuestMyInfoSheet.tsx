@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { GuestBottomSheet } from './GuestBottomSheet';
 import { GuestIdMaskingModal } from './GuestIdMaskingModal';
+import { useWeddingLocale } from '../WeddingLocaleProvider';
 import { weddingApiFetch } from '@/weds/lib/apiClient';
 import { buildWeddingHref, buildWeddingPlannerHref } from '@/weds/lib/routing';
 import { clearOfflineGuestPass } from '@/weds/lib/offlineVault';
@@ -45,11 +46,60 @@ interface GuestMyInfoSheetProps {
   initialSection?: GuestMyInfoFocusSection;
 }
 
-function toDatetimeLocalValue(iso?: string | Date | null): string {
+function formatDatetimeLocalInTimeZone(iso?: string | Date | null, timeZone = 'Asia/Kolkata'): string {
   if (!iso) return '';
   const dt = new Date(iso);
   if (Number.isNaN(dt.getTime())) return '';
-  return new Date(dt.getTime() - dt.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).formatToParts(dt);
+    const map = new Map(parts.map((p) => [p.type, p.value]));
+    const hh = map.get('hour') === '24' ? '00' : map.get('hour') || '00';
+    return `${map.get('year')}-${map.get('month')}-${map.get('day')}T${hh}:${map.get('minute')}`;
+  } catch {
+    return new Date(dt.getTime() - dt.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  }
+}
+
+function venueLocalDatetimeToIso(localValue: string, timeZone = 'Asia/Kolkata'): string | undefined {
+  if (!localValue || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(localValue)) return undefined;
+  const [datePart, timePart] = localValue.split('T');
+  const [y, mo, d] = datePart.split('-').map(Number);
+  const [h, mi] = timePart.split(':').map(Number);
+  const utcGuess = Date.UTC(y, mo - 1, d, h, mi);
+  try {
+    const fmt = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      hour12: false,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    });
+    const parts = fmt.formatToParts(new Date(utcGuess));
+    const map = new Map(parts.map((p) => [p.type, p.value]));
+    const tzAsUtc = Date.UTC(
+      Number(map.get('year')),
+      Number(map.get('month')) - 1,
+      Number(map.get('day')),
+      map.get('hour') === '24' ? 0 : Number(map.get('hour')),
+      Number(map.get('minute')),
+      Number(map.get('second'))
+    );
+    const offsetMs = tzAsUtc - utcGuess;
+    return new Date(utcGuess - offsetMs).toISOString();
+  } catch {
+    return new Date(localValue).toISOString();
+  }
 }
 
 const DEFAULT_MEAL_TAGS = ['Veg', 'Non-Veg', 'Jain', 'Kids Meal'];
@@ -64,15 +114,23 @@ export function GuestMyInfoSheet({
   reload,
   initialSection = null,
 }: GuestMyInfoSheetProps) {
+  const { t } = useWeddingLocale();
   const wedding = data?.wedding;
   const household = data?.household;
   const role: string | null = data?.role || null;
   const isReadOnlyPreview = Boolean(data?.isPlannerDemoPreview || role === 'HOST' || role === 'PLANNER');
   const members: any[] = data?.unlockedDetails?.members || [];
+  const ticketAttachments: any[] = data?.unlockedDetails?.ticketAttachments || [];
   const publishedRooms: any[] = data?.unlockedDetails?.publishedRooms || [];
   const pickupBatches: any[] = data?.unlockedDetails?.pickupBatches || [];
   const visibleCeremonies: any[] = data?.ceremonyView?.visibleCeremonies || [];
   const venueTz = wedding?.venueTimezone || 'Asia/Kolkata';
+  const venueCityLabel = wedding?.venueCity || 'Venue';
+  const inviteScope = household?.inviteScope || 'sahparivar';
+  const invitedSeatCap = Number(household?.invitedSeatCap ?? household?.maxMembersCap ?? 6);
+  const isHardCappedFamily = inviteScope !== 'sahparivar';
+  const isSeatLimitReached = isHardCappedFamily && members.length >= invitedSeatCap;
+  const allowPlusOneRequests = wedding?.rsvpConfig?.allowPlusOneRequests !== false;
 
   const isLocal = isLocalGuestOrigin(household);
   const showRoomSection = !isLocal || publishedRooms.length > 0;
@@ -101,6 +159,22 @@ export function GuestMyInfoSheet({
   const [plusOneName, setPlusOneName] = useState('');
   const [plusOneNote, setPlusOneNote] = useState('');
   const [submittingPlusOne, setSubmittingPlusOne] = useState(false);
+
+  // Family Head Member Self-Service state
+  const [addMemberOpen, setAddMemberOpen] = useState(false);
+  const [editingMemberId, setEditingMemberId] = useState<string | null>(null);
+  const [memberFormName, setMemberFormName] = useState('');
+  const [memberFormRelation, setMemberFormRelation] = useState('');
+  const [memberFormAge, setMemberFormAge] = useState('');
+  const [memberFormPhone, setMemberFormPhone] = useState('');
+  const [memberFormWa, setMemberFormWa] = useState(false);
+  const [savingMember, setSavingMember] = useState(false);
+
+  // Multi-Ticket PDF/Image Uploader state
+  const [ticketDirection, setTicketDirection] = useState<'arrival' | 'departure' | 'roundtrip'>('arrival');
+  const [ticketAppliesTo, setTicketAppliesTo] = useState<string[]>([]);
+  const [uploadingTicket, setUploadingTicket] = useState(false);
+  const [deletingTicketId, setDeletingTicketId] = useState<string | null>(null);
 
   const allowMaybeRsvp = wedding?.rsvpConfig?.allowMaybeRsvp !== false;
   const allowDanceOptIn = Boolean(wedding?.rsvpConfig?.allowDanceOptIn);
@@ -174,10 +248,11 @@ export function GuestMyInfoSheet({
     const departure = (primaryMember?.travelLegs || []).find((l: any) => l.direction === 'departure');
     setArrivalMode(arrival?.mode || 'flight');
     setArrivalCode(arrival?.carrierCode || '');
-    setArrivalDateTime(toDatetimeLocalValue(arrival?.arrivalTime));
+    setArrivalDateTime(formatDatetimeLocalInTimeZone(arrival?.arrivalTime, venueTz));
     setDepartureCode(departure?.carrierCode || '');
-    setDepartureDateTime(toDatetimeLocalValue(departure?.departureTime || departure?.arrivalTime));
-  }, [open, members, household?.rsvpStatus, household?.sangeetPerformanceOptIn, mealTagOptions]);
+    setDepartureDateTime(formatDatetimeLocalInTimeZone(departure?.departureTime, venueTz));
+    setTicketAppliesTo(members.map((m) => String(m._id)));
+  }, [open, members, household?.rsvpStatus, household?.sangeetPerformanceOptIn, mealTagOptions, venueTz]);
 
   useEffect(() => {
     if (!open || !initialSection) return;
@@ -372,16 +447,15 @@ export function GuestMyInfoSheet({
           direction: 'arrival',
           mode: arrivalMode,
           carrierCode: arrivalCode.trim() || undefined,
-          arrivalTime: arrivalDateTime ? new Date(arrivalDateTime).toISOString() : undefined,
+          arrivalTime: arrivalDateTime ? venueLocalDatetimeToIso(arrivalDateTime, venueTz) : undefined,
         });
       }
       if (departureCode.trim() || departureDateTime) {
-        const depIso = departureDateTime ? new Date(departureDateTime).toISOString() : undefined;
+        const depIso = departureDateTime ? venueLocalDatetimeToIso(departureDateTime, venueTz) : undefined;
         legs.push({
           direction: 'departure',
           mode: arrivalMode,
           carrierCode: departureCode.trim() || undefined,
-          arrivalTime: depIso,
           departureTime: depIso,
         });
       }
@@ -398,12 +472,133 @@ export function GuestMyInfoSheet({
           ],
         }),
       });
-      setNotice('Travel details updated for your pickup schedule.');
+      setNotice(`Travel details saved in ${venueCityLabel} Local Time (${venueTz}).`);
       await reload();
     } catch (err: any) {
       setErrorMsg(err?.message || 'Unable to save travel details.');
     } finally {
       setSavingTravel(false);
+    }
+  };
+
+  const handleSaveFamilyMember = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!memberFormName.trim()) return;
+    setSavingMember(true);
+    setNotice(null);
+    setErrorMsg(null);
+    try {
+      const payload = {
+        fullName: memberFormName.trim(),
+        relationLabel: memberFormRelation.trim() || undefined,
+        age: memberFormAge.trim() ? Number(memberFormAge) : undefined,
+        phoneE164: memberFormPhone.trim() || undefined,
+        whatsappRecipient: Boolean(memberFormPhone.trim() && memberFormWa),
+      };
+      if (editingMemberId) {
+        await weddingApiFetch(
+          `/guest/portal/${encodeURIComponent(slug)}/me/members/${encodeURIComponent(editingMemberId)}`,
+          { method: 'PATCH', body: JSON.stringify(payload) }
+        );
+        setNotice('Family member updated.');
+      } else {
+        await weddingApiFetch(`/guest/portal/${encodeURIComponent(slug)}/me/members`, {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+        setNotice('Family member added.');
+      }
+      setAddMemberOpen(false);
+      setEditingMemberId(null);
+      setMemberFormName('');
+      setMemberFormRelation('');
+      setMemberFormAge('');
+      setMemberFormPhone('');
+      setMemberFormWa(false);
+      await reload();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Unable to save family member.');
+    } finally {
+      setSavingMember(false);
+    }
+  };
+
+  const handleRemoveFamilyMember = async (memberId: string, name: string) => {
+    setDeletingMemberId(memberId);
+    setNotice(null);
+    setErrorMsg(null);
+    try {
+      await weddingApiFetch(
+        `/guest/portal/${encodeURIComponent(slug)}/me/members/${encodeURIComponent(memberId)}`,
+        { method: 'DELETE' }
+      );
+      setNotice(`Removed ${name} from your family pass.`);
+      await reload();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Unable to remove family member.');
+    } finally {
+      setDeletingMemberId(null);
+    }
+  };
+
+  const handleUploadTicketFile = async (file: File) => {
+    setUploadingTicket(true);
+    setNotice(null);
+    setErrorMsg(null);
+    try {
+      const signRes = await weddingApiFetch<{ uploadUrl: string; storageKey: string }>(
+        `/guest/portal/${encodeURIComponent(slug)}/me/upload-url`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            category: 'travel_ticket',
+            fileName: file.name,
+            mimeType: file.type || 'application/pdf',
+            fileSizeBytes: file.size,
+          }),
+        }
+      );
+      const putRes = await fetch(signRes.uploadUrl, {
+        method: 'PUT',
+        headers: { 'Content-Type': file.type || 'application/pdf' },
+        body: file,
+      });
+      if (!putRes.ok) throw new Error('Could not upload ticket file.');
+
+      await weddingApiFetch(`/guest/portal/${encodeURIComponent(slug)}/me/tickets`, {
+        method: 'POST',
+        body: JSON.stringify({
+          storageKey: signRes.storageKey,
+          fileName: file.name,
+          mimeType: file.type || 'application/pdf',
+          direction: ticketDirection,
+          appliesToMemberIds: ticketAppliesTo.length > 0 ? ticketAppliesTo : members.map((m) => String(m._id)),
+        }),
+      });
+      setNotice(`Uploaded "${file.name}" for your travel desk.`);
+      await reload();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Unable to upload travel ticket.');
+    } finally {
+      setUploadingTicket(false);
+    }
+  };
+
+  const handleDeleteTicket = async (ticketId: string) => {
+    setDeletingTicketId(ticketId);
+    setNotice(null);
+    setErrorMsg(null);
+    try {
+      await weddingApiFetch(
+        `/guest/portal/${encodeURIComponent(slug)}/me/tickets/${encodeURIComponent(ticketId)}`,
+        { method: 'DELETE' }
+      );
+      setNotice('Travel ticket removed.');
+      await reload();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Unable to remove ticket.');
+    } finally {
+      setDeletingTicketId(null);
     }
   };
 
@@ -475,7 +670,7 @@ export function GuestMyInfoSheet({
             <div className="flex items-center gap-2">
               <Users className="w-4 h-4 text-[color:var(--wed-primary)] shrink-0" />
               <h4 className="weds-editorial-heading text-lg font-semibold">
-                Family, RSVP &amp; ID Proof
+                {t('label_family_members')} &amp; {t('label_guest_id_proof')}
               </h4>
             </div>
             <span className="text-xs font-semibold text-[color:var(--wed-muted-ink)] weds-tabular">
@@ -652,8 +847,8 @@ export function GuestMyInfoSheet({
                           {uploadingMemberId === mId
                             ? 'Uploading...'
                             : hasId
-                              ? 'Replace ID Copy'
-                              : 'Upload Check-in ID'}
+                              ? `Replace ${t('label_guest_id_proof')}`
+                              : t('label_guest_id_proof')}
                         </span>
                         <input
                           type="file"
@@ -674,10 +869,37 @@ export function GuestMyInfoSheet({
                           type="button"
                           disabled={deletingMemberId === mId}
                           onClick={() => handleDeleteId(mId)}
-                          className="min-h-[40px] px-3 rounded-full text-xs font-semibold text-[color:var(--wed-badge-danger-ink)] bg-[color:var(--wed-badge-danger-bg)] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                          className="min-h-[44px] px-3 rounded-full text-xs font-semibold text-[color:var(--wed-badge-danger-ink)] bg-[color:var(--wed-badge-danger-bg)] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
                         >
                           <Trash2 className="w-3.5 h-3.5 shrink-0" />
                           <span>{deletingMemberId === mId ? 'Removing...' : 'Remove'}</span>
+                        </button>
+                      )}
+                      {!isReadOnlyPreview && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingMemberId(mId);
+                            setMemberFormName(m.fullName || '');
+                            setMemberFormRelation(m.relationLabel || '');
+                            setMemberFormAge(m.age !== undefined ? String(m.age) : '');
+                            setMemberFormPhone(m.phoneE164 || '');
+                            setMemberFormWa(Boolean(m.whatsappRecipient));
+                            setAddMemberOpen(true);
+                          }}
+                          className="min-h-[44px] px-3 rounded-full border border-[color:var(--wed-accent)]/30 bg-[color:var(--wed-surface)] text-xs font-semibold text-[color:var(--wed-ink)] cursor-pointer"
+                        >
+                          Edit
+                        </button>
+                      )}
+                      {!isReadOnlyPreview && !m.isPrimary && members.length > 1 && (
+                        <button
+                          type="button"
+                          disabled={deletingMemberId === mId}
+                          onClick={() => void handleRemoveFamilyMember(mId, m.fullName)}
+                          className="min-h-[44px] px-3 rounded-full border border-[color:var(--wed-accent)]/30 text-xs font-semibold text-[color:var(--wed-muted-ink)] cursor-pointer disabled:opacity-50"
+                        >
+                          Remove Guest
                         </button>
                       )}
                     </div>
@@ -742,53 +964,149 @@ export function GuestMyInfoSheet({
           )}
 
           {!isReadOnlyPreview && (
-            <div className="pt-1 border-t border-[color:var(--wed-accent)]/15">
-              {!plusOneOpen ? (
+            <div className="pt-2 border-t border-[color:var(--wed-accent)]/15 space-y-2.5">
+              {isSeatLimitReached ? (
+                <div className="rounded-2xl bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/25 p-3 text-xs text-[color:var(--wed-muted-ink)] flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-semibold text-[color:var(--wed-ink)]">
+                    {t('msg_seat_limit_reached')} ({members.length}/{invitedSeatCap})
+                  </span>
+                </div>
+              ) : !addMemberOpen ? (
                 <button
                   type="button"
-                  onClick={() => setPlusOneOpen(true)}
-                  className="w-full min-h-[40px] rounded-full border border-[color:var(--wed-accent)]/35 bg-[color:var(--wed-bg)] text-xs font-semibold text-[color:var(--wed-ink)] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  onClick={() => {
+                    setEditingMemberId(null);
+                    setMemberFormName('');
+                    setMemberFormRelation('');
+                    setMemberFormAge('');
+                    setMemberFormPhone('');
+                    setMemberFormWa(false);
+                    setAddMemberOpen(true);
+                  }}
+                  className="w-full min-h-[44px] rounded-full border border-[color:var(--wed-primary)]/40 bg-[color:var(--wed-bg)] text-xs font-semibold text-[color:var(--wed-primary)] inline-flex items-center justify-center gap-1.5 cursor-pointer"
                 >
-                  <Users className="w-3.5 h-3.5 text-[color:var(--wed-primary)]" />
-                  <span>Bringing a Plus-One? Request Extra Seat</span>
+                  <Users className="w-3.5 h-3.5" />
+                  <span>+ {t('cta_add_family_member')}</span>
                 </button>
               ) : (
-                <form onSubmit={handleSubmitPlusOneRequest} className="rounded-2xl bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/25 p-3 space-y-2.5">
+                <form onSubmit={handleSaveFamilyMember} className="rounded-2xl bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/25 p-3 space-y-2.5">
                   <p className="text-xs font-semibold text-[color:var(--wed-ink)]">
-                    Request an Extra Seat (+1)
+                    {editingMemberId ? 'Edit Family Member' : t('cta_add_family_member')}
                   </p>
                   <input
                     type="text"
                     required
-                    value={plusOneName}
-                    onChange={(e) => setPlusOneName(e.target.value)}
-                    placeholder="Additional guest full name"
-                    className="w-full min-h-[42px] rounded-xl px-3 text-sm bg-[color:var(--wed-surface)] border border-[color:var(--wed-accent)]/30 text-[color:var(--wed-ink)]"
+                    value={memberFormName}
+                    onChange={(e) => setMemberFormName(e.target.value)}
+                    placeholder="Full name"
+                    className="w-full min-h-[44px] rounded-xl px-3 text-sm bg-[color:var(--wed-surface)] border border-[color:var(--wed-accent)]/30 text-[color:var(--wed-ink)]"
                   />
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      value={memberFormRelation}
+                      onChange={(e) => setMemberFormRelation(e.target.value)}
+                      placeholder="Relation (e.g. Spouse)"
+                      className="w-full min-h-[44px] rounded-xl px-3 text-sm bg-[color:var(--wed-surface)] border border-[color:var(--wed-accent)]/30 text-[color:var(--wed-ink)]"
+                    />
+                    <input
+                      type="number"
+                      min={0}
+                      max={120}
+                      value={memberFormAge}
+                      onChange={(e) => setMemberFormAge(e.target.value)}
+                      placeholder="Age (optional)"
+                      className="w-full min-h-[44px] rounded-xl px-3 text-sm bg-[color:var(--wed-surface)] border border-[color:var(--wed-accent)]/30 text-[color:var(--wed-ink)]"
+                    />
+                  </div>
                   <input
-                    type="text"
-                    value={plusOneNote}
-                    onChange={(e) => setPlusOneNote(e.target.value)}
-                    placeholder="Relation or note (optional)"
-                    className="w-full min-h-[42px] rounded-xl px-3 text-sm bg-[color:var(--wed-surface)] border border-[color:var(--wed-accent)]/30 text-[color:var(--wed-ink)]"
+                    type="tel"
+                    value={memberFormPhone}
+                    onChange={(e) => setMemberFormPhone(e.target.value)}
+                    placeholder="WhatsApp phone (optional)"
+                    className="w-full min-h-[44px] rounded-xl px-3 text-sm bg-[color:var(--wed-surface)] border border-[color:var(--wed-accent)]/30 text-[color:var(--wed-ink)]"
                   />
-                  <div className="flex items-center justify-end gap-2">
+                  {memberFormPhone.trim() && (
+                    <label className="flex items-center gap-2 text-xs text-[color:var(--wed-ink)] min-h-[40px] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={memberFormWa}
+                        onChange={(e) => setMemberFormWa(e.target.checked)}
+                        className="accent-[color:var(--wed-primary)] w-4 h-4"
+                      />
+                      <span>Send WhatsApp updates to this phone too</span>
+                    </label>
+                  )}
+                  <div className="flex justify-end gap-2">
                     <button
                       type="button"
-                      onClick={() => setPlusOneOpen(false)}
-                      className="min-h-[38px] px-3.5 rounded-full text-xs font-semibold text-[color:var(--wed-muted-ink)] cursor-pointer"
+                      onClick={() => {
+                        setAddMemberOpen(false);
+                        setEditingMemberId(null);
+                      }}
+                      className="min-h-[44px] px-3.5 rounded-full text-xs font-semibold text-[color:var(--wed-muted-ink)] cursor-pointer"
                     >
                       Cancel
                     </button>
                     <button
                       type="submit"
-                      disabled={submittingPlusOne || !plusOneName.trim()}
-                      className="min-h-[38px] px-4 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-xs font-semibold cursor-pointer disabled:opacity-50"
+                      disabled={savingMember}
+                      className="min-h-[44px] px-4 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-xs font-semibold cursor-pointer disabled:opacity-50"
                     >
-                      {submittingPlusOne ? 'Sending...' : 'Send Request'}
+                      {savingMember ? 'Saving...' : editingMemberId ? 'Save Changes' : 'Add Member'}
                     </button>
                   </div>
                 </form>
+              )}
+
+              {allowPlusOneRequests && (
+                !plusOneOpen ? (
+                  <button
+                    type="button"
+                    onClick={() => setPlusOneOpen(true)}
+                    className="w-full min-h-[44px] rounded-full border border-[color:var(--wed-accent)]/35 bg-[color:var(--wed-bg)] text-xs font-semibold text-[color:var(--wed-ink)] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Users className="w-3.5 h-3.5 text-[color:var(--wed-primary)]" />
+                    <span>{t('cta_request_plus_one')}</span>
+                  </button>
+                ) : (
+                  <form onSubmit={handleSubmitPlusOneRequest} className="rounded-2xl bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/25 p-3 space-y-2.5">
+                    <p className="text-xs font-semibold text-[color:var(--wed-ink)]">
+                      {t('cta_request_plus_one')}
+                    </p>
+                    <input
+                      type="text"
+                      required
+                      value={plusOneName}
+                      onChange={(e) => setPlusOneName(e.target.value)}
+                      placeholder="Additional guest full name"
+                      className="w-full min-h-[44px] rounded-xl px-3 text-sm bg-[color:var(--wed-surface)] border border-[color:var(--wed-accent)]/30 text-[color:var(--wed-ink)]"
+                    />
+                    <input
+                      type="text"
+                      value={plusOneNote}
+                      onChange={(e) => setPlusOneNote(e.target.value)}
+                      placeholder="Relation or note (optional)"
+                      className="w-full min-h-[44px] rounded-xl px-3 text-sm bg-[color:var(--wed-surface)] border border-[color:var(--wed-accent)]/30 text-[color:var(--wed-ink)]"
+                    />
+                    <div className="flex items-center justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setPlusOneOpen(false)}
+                        className="min-h-[44px] px-3.5 rounded-full text-xs font-semibold text-[color:var(--wed-muted-ink)] cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={submittingPlusOne || !plusOneName.trim()}
+                        className="min-h-[44px] px-4 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-xs font-semibold cursor-pointer disabled:opacity-50"
+                      >
+                        {submittingPlusOne ? 'Sending...' : 'Send Request'}
+                      </button>
+                    </div>
+                  </form>
+                )
               )}
             </div>
           )}
@@ -887,11 +1205,47 @@ export function GuestMyInfoSheet({
                 <h4 className="weds-editorial-heading text-lg font-semibold">My Travel &amp; Pickup</h4>
               </div>
               <span className="px-2.5 py-1 rounded-full bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/25 text-[11px] font-semibold text-[color:var(--wed-muted-ink)] weds-tabular">
-                Venue Time: {venueTz}
+                {venueCityLabel} Local Time ({venueTz})
               </span>
             </div>
 
-            {driverBatch && (
+            {pickupBatches.length > 1 && (
+              <div className="space-y-2">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[color:var(--wed-accent)]">
+                  {t('label_staggered_arrivals')}
+                </p>
+                {pickupBatches.map((batch: any, idx: number) => (
+                  <div
+                    key={String(batch._id || idx)}
+                    className="rounded-2xl bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/25 p-3 text-xs space-y-1"
+                  >
+                    <div className="flex items-center justify-between gap-2 font-semibold text-[color:var(--wed-ink)]">
+                      <span>{batch.driverName || batch.batchLabel || `Shuttle ${idx + 1}`}</span>
+                      {batch.windowStart && (
+                        <span className="weds-tabular text-[color:var(--wed-muted-ink)]">
+                          {formatShortVenueTime(batch.windowStart, venueTz)}
+                        </span>
+                      )}
+                    </div>
+                    {Array.isArray(batch.memberStops) && batch.memberStops.length > 0 && (
+                      <p className="text-[color:var(--wed-muted-ink)]">
+                        Passengers: {batch.memberStops.map((s: any) => s.memberName || s.householdName).filter(Boolean).join(', ')}
+                      </p>
+                    )}
+                    {batch.driverPhoneE164 && (
+                      <a
+                        href={`tel:${batch.driverPhoneE164}`}
+                        className="inline-flex items-center gap-1 text-[color:var(--wed-primary)] font-semibold pt-1 min-h-[36px]"
+                      >
+                        <Phone className="w-3.5 h-3.5" /> Call Driver
+                      </a>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {pickupBatches.length <= 1 && driverBatch && (
               <div className="rounded-2xl bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/30 p-3.5 space-y-2.5">
                 <div className="flex items-start justify-between gap-2">
                   <div className="space-y-0.5">
@@ -961,7 +1315,7 @@ export function GuestMyInfoSheet({
                 </label>
                 <label className="space-y-1 block">
                   <span className="text-xs font-medium text-[color:var(--wed-muted-ink)]">
-                    Arrival Date &amp; Time
+                    Arrival Date &amp; Time ({venueCityLabel} Local Time)
                   </span>
                   <input
                     type="datetime-local"
@@ -989,7 +1343,7 @@ export function GuestMyInfoSheet({
                 </label>
                 <label className="space-y-1 block">
                   <span className="text-xs font-medium text-[color:var(--wed-muted-ink)]">
-                    Departure Date &amp; Time
+                    Departure Date &amp; Time ({venueCityLabel} Local Time)
                   </span>
                   <input
                     type="datetime-local"
@@ -1011,6 +1365,131 @@ export function GuestMyInfoSheet({
                 </button>
               )}
             </form>
+
+            {/* Multi-Ticket Uploader UI (1 Shared Family PDF / Separate Per-Member PDFs / Multi-Leg) */}
+            <div className="pt-3 border-t border-[color:var(--wed-accent)]/15 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h5 className="text-xs font-semibold text-[color:var(--wed-ink)]">
+                  {t('label_travel_tickets')}
+                </h5>
+                <span className="text-[11px] text-[color:var(--wed-muted-ink)] weds-tabular">
+                  {ticketAttachments.length} attached
+                </span>
+              </div>
+
+              {ticketAttachments.length > 0 && (
+                <div className="space-y-2">
+                  {ticketAttachments.map((att: any) => {
+                    const names = (att.appliesToMemberIds || [])
+                      .map((id: any) => members.find((m) => String(m._id) === String(id))?.fullName)
+                      .filter(Boolean);
+                    return (
+                      <div
+                        key={String(att._id)}
+                        className="rounded-xl bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/20 p-3 flex flex-wrap items-center justify-between gap-2 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <p className="font-semibold text-[color:var(--wed-ink)] truncate">
+                            {att.fileName}
+                          </p>
+                          <p className="text-[11px] text-[color:var(--wed-muted-ink)] capitalize">
+                            {att.direction} · {names.length > 0 ? names.join(', ') : 'Family'}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                const res = await weddingApiFetch<{ url?: string }>(
+                                  `/guest/portal/${encodeURIComponent(slug)}/me/tickets/${encodeURIComponent(String(att._id))}`
+                                );
+                                if (res?.url) window.open(res.url, '_blank', 'noopener,noreferrer');
+                              } catch (err: any) {
+                                setErrorMsg(err?.message || 'Unable to open ticket.');
+                              }
+                            }}
+                            className="min-h-[40px] px-3 rounded-full border border-[color:var(--wed-accent)]/35 text-xs font-semibold text-[color:var(--wed-ink)] cursor-pointer"
+                          >
+                            View
+                          </button>
+                          {!isReadOnlyPreview && (
+                            <button
+                              type="button"
+                              disabled={deletingTicketId === String(att._id)}
+                              onClick={() => void handleDeleteTicket(String(att._id))}
+                              className="min-h-[40px] px-3 rounded-full bg-[color:var(--wed-badge-danger-bg)] text-[color:var(--wed-badge-danger-ink)] text-xs font-semibold cursor-pointer disabled:opacity-50"
+                            >
+                              {deletingTicketId === String(att._id) ? '...' : 'Delete'}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {!isReadOnlyPreview && (
+                <div className="rounded-2xl bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/20 p-3 space-y-2.5">
+                  <div className="inline-flex rounded-full p-0.5 bg-[color:var(--wed-surface)] border border-[color:var(--wed-accent)]/25">
+                    {(['arrival', 'departure', 'roundtrip'] as const).map((dir) => (
+                      <button
+                        key={dir}
+                        type="button"
+                        onClick={() => setTicketDirection(dir)}
+                        className={`min-h-[38px] px-3 rounded-full text-xs font-semibold capitalize cursor-pointer ${
+                          ticketDirection === dir
+                            ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)]'
+                            : 'text-[color:var(--wed-muted-ink)]'
+                        }`}
+                      >
+                        {dir}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {members.map((m) => {
+                      const id = String(m._id);
+                      const checked = ticketAppliesTo.includes(id);
+                      return (
+                        <label
+                          key={id}
+                          className="min-h-[40px] px-3 rounded-full border border-[color:var(--wed-accent)]/25 bg-[color:var(--wed-surface)] text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() =>
+                              setTicketAppliesTo((prev) =>
+                                prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+                              )
+                            }
+                            className="accent-[color:var(--wed-primary)] w-4 h-4"
+                          />
+                          <span>{m.fullName}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                  <label className="w-full min-h-[46px] rounded-full border border-[color:var(--wed-primary)]/45 bg-[color:var(--wed-surface)] text-[color:var(--wed-primary)] text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer">
+                    <FileUp className="w-4 h-4" />
+                    <span>{uploadingTicket ? 'Uploading Ticket...' : t('cta_upload_ticket_pdf')}</span>
+                    <input
+                      type="file"
+                      accept="application/pdf,image/*"
+                      disabled={uploadingTicket}
+                      className="sr-only"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        e.target.value = '';
+                        if (f) void handleUploadTicketFile(f);
+                      }}
+                    />
+                  </label>
+                </div>
+              )}
+            </div>
           </section>
         )}
 
@@ -1061,7 +1540,7 @@ export function GuestMyInfoSheet({
         <GuestIdMaskingModal
           file={pendingMask.file}
           memberName={pendingMask.memberName}
-          documentTypeLabel="Check-in ID"
+          documentTypeLabel={t('label_guest_id_proof')}
           onCancel={() => setPendingMask(null)}
           onConfirmMasked={handleUploadMaskedId}
         />

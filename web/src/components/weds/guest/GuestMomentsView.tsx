@@ -728,7 +728,7 @@ export function GuestMomentsView({ slug, host, weddingId, coupleLabel }: GuestMo
                           type="button"
                           disabled={downloadingBatch}
                           onClick={handleBatchDownloadSelected}
-                          className="min-h-[38px] px-4 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                          className="min-h-[44px] px-4 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                         >
                           <Download className="w-3.5 h-3.5 shrink-0" />
                           <span>
@@ -741,6 +741,11 @@ export function GuestMomentsView({ slug, host, weddingId, coupleLabel }: GuestMo
                         </button>
                       )}
                   </div>
+                  {selectMode && (
+                    <p className="w-full text-[11px] text-[color:var(--wed-muted-ink)]">
+                      In WhatsApp browser? Long-press any photo or tap Open in Browser to save all selected photos.
+                    </p>
+                  )}
                 </div>
               )}
 
@@ -806,7 +811,7 @@ export function GuestMomentsView({ slug, host, weddingId, coupleLabel }: GuestMo
                                 }
                                 aria-pressed={isSelected}
                                 aria-label={isSelected ? 'Deselect photo' : 'Select photo'}
-                                className={`w-8 h-8 rounded-full border inline-flex items-center justify-center cursor-pointer transition ${
+                                className={`w-11 h-11 rounded-full border inline-flex items-center justify-center cursor-pointer transition ${
                                   isSelected
                                     ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] border-transparent'
                                     : 'bg-[color:var(--wed-bg)] text-[color:var(--wed-muted-ink)] border-[color:var(--wed-accent)]/40'

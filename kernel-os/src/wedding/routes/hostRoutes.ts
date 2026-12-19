@@ -169,7 +169,10 @@ router.get('/weddings/:weddingId/dashboard', async (req: Request, res: Response)
       ? { weddingId: wedding._id, side: { $in: [viewerHostSide, 'both'] } }
       : { weddingId: wedding._id };
 
-    const [agency, catering, ceremonies, households, roomsRaw, batchesRaw, liveFeed, themes, tonePacks, automationSummary, guestRequests, guestCamRaw, blessingDocs, games, leaderboard] = await Promise.all([
+    const mediaLimit = Math.max(10, Math.min(300, Number(req.query.mediaLimit || 80) || 80));
+    const blessingsLimit = Math.max(10, Math.min(300, Number(req.query.blessingsLimit || 100) || 100));
+
+    const [agency, catering, ceremonies, households, roomsRaw, batchesRaw, liveFeed, themes, tonePacks, automationSummary, guestRequests, guestCamRaw, totalMediaCount, blessingDocs, totalBlessingsCount, games, leaderboard] = await Promise.all([
       getAgencyModel().findById(wedding.agencyId).lean(),
       computeWeddingCateringSummary(String(wedding._id)),
       getCeremonyModel()
@@ -180,7 +183,7 @@ router.get('/weddings/:weddingId/dashboard', async (req: Request, res: Response)
       getHouseholdModel()
         .find(householdSideQuery)
         .select(
-          'householdName salutation side vipTier guestOrigin needsRoom needsPickup inviteWave whatsappOptOut sangeetPerformanceOptIn earlyArrivalRequested lateCheckoutRequested songRequest inviteTierId inviteScope invitedSeatCap maxMembersCap accessToken primaryPhoneE164 rsvpStatus declineBlessingNote declineNoteHidden elderlyFlag roomIds familyInviteCode members.fullName members.ageGroup members.joinSource members.dietaryTags members.ceremonyRsvps members.travelLegs'
+          'householdName salutation side vipTier guestOrigin city customTags isIndividualGuest needsRoom needsPickup inviteWave whatsappOptOut sangeetPerformanceOptIn earlyArrivalRequested lateCheckoutRequested songRequest inviteTierId inviteScope invitedSeatCap maxMembersCap accessToken primaryPhoneE164 rsvpStatus declineBlessingNote declineNoteHidden elderlyFlag roomIds familyInviteCode ticketAttachments members._id members.fullName members.relationLabel members.age members.ageGroup members.whatsappRecipient members.joinSource members.dietaryTags members.ceremonyRsvps members.travelLegs members.idDocKey'
         )
         .lean(),
       getRoomModel()
@@ -210,19 +213,49 @@ router.get('/weddings/:weddingId/dashboard', async (req: Request, res: Response)
       getMediaPostModel()
         .find({ weddingId: wedding._id, authorType: 'guest' })
         .sort({ createdAt: -1 })
-        .limit(80)
+        .limit(mediaLimit)
         .lean(),
+      getMediaPostModel().countDocuments({ weddingId: wedding._id, authorType: 'guest' }),
       getWeddingBlessingModel()
         .find({ weddingId: wedding._id })
         .sort({ createdAt: -1 })
-        .limit(100)
+        .limit(blessingsLimit)
         .lean(),
+      getWeddingBlessingModel().countDocuments({ weddingId: wedding._id }),
       getWeddingGameModel()
         .find({ weddingId: wedding._id })
         .select('type title isEnabled isPausedByHost lockedDuringSolemnRitual questions bingoTiles responses')
         .lean(),
       getUnifiedGamesAndActivityLeaderboard(String(wedding._id)),
     ]);
+
+    // Strictly sanitize private R2 storage keys before returning households to Host Lounge
+    const sanitizedHouseholds = (households as any[]).map((h) => ({
+      ...h,
+      ticketAttachments: (Array.isArray(h.ticketAttachments) ? h.ticketAttachments : []).map((t: any) => ({
+        _id: t._id,
+        fileName: t.fileName,
+        mimeType: t.mimeType,
+        direction: t.direction,
+        appliesToMemberIds: t.appliesToMemberIds || [],
+        uploadedAt: t.uploadedAt,
+        uploadedByRole: t.uploadedByRole,
+      })),
+      members: (Array.isArray(h.members) ? h.members : []).map((m: any) => {
+        const { idDocKey, ...restMember } = m;
+        return {
+          ...restMember,
+          hasIdDoc: Boolean(idDocKey),
+          travelLegs: (Array.isArray(m.travelLegs) ? m.travelLegs : []).map((leg: any) => {
+            const { ticketStorageKey, ...safeLeg } = leg || {};
+            return {
+              ...safeLeg,
+              hasTicket: Boolean(ticketStorageKey),
+            };
+          }),
+        };
+      }),
+    }));
 
     const visibleHouseholdIdSet = new Set(households.map((h: any) => String(h._id)));
     const rooms = isolateSide
@@ -261,55 +294,17 @@ router.get('/weddings/:weddingId/dashboard', async (req: Request, res: Response)
     const maybeCount = households.filter((h: any) => h.rsvpStatus === 'maybe').length;
     const pendingMediaCount = guestCamPhotos.filter((p: any) => p.moderationStatus === 'pending_review').length;
 
-    // Aggregate high-clarity catering & dietary breakdown across attending households
-    const dietaryTagCounts: Record<string, number> = {};
-    let totalAttendingGuests = 0;
-    let vegCount = 0;
-    let jainCount = 0;
-    let nonVegCount = 0;
-    let kidsCount = 0;
-    let barGuestsCount = 0;
-    for (const h of households as any[]) {
-      if (h.rsvpStatus === 'declined') continue;
-      for (const m of h.members || []) {
-        const isAttendingAny =
-          (m.ceremonyRsvps || []).some((r: any) => r.status === 'attending') ||
-          h.rsvpStatus === 'confirmed';
-        if (!isAttendingAny) continue;
-        totalAttendingGuests += 1;
-        if (m.ageGroup === 'child' || m.ageGroup === 'infant') kidsCount += 1;
-        const tags: string[] = Array.isArray(m.dietaryTags) ? m.dietaryTags : [];
-        let hasVegOrJainOrNonVeg = false;
-        for (const t of tags) {
-          const cleanTag = String(t || '').trim();
-          if (!cleanTag) continue;
-          dietaryTagCounts[cleanTag] = (dietaryTagCounts[cleanTag] || 0) + 1;
-          const lower = cleanTag.toLowerCase();
-          if (lower.includes('jain')) {
-            jainCount += 1;
-            hasVegOrJainOrNonVeg = true;
-          } else if (lower.includes('non-veg') || lower.includes('non veg') || lower.includes('halal')) {
-            nonVegCount += 1;
-            hasVegOrJainOrNonVeg = true;
-          } else if (lower.includes('veg') || lower.includes('satvik')) {
-            vegCount += 1;
-            hasVegOrJainOrNonVeg = true;
-          }
-          if (lower.includes('bar') || lower.includes('drink') || lower.includes('alcohol')) {
-            barGuestsCount += 1;
-          }
-        }
-        if (!hasVegOrJainOrNonVeg) vegCount += 1;
-      }
-    }
+    // Unify cateringBreakdown with computeWeddingCateringSummary so Host Lounge & Caterer Link match 1:1
     const cateringBreakdown = {
-      totalAttendingGuests,
-      vegCount,
-      jainCount,
-      nonVegCount,
-      kidsCount,
-      barGuestsCount,
-      dietaryTagCounts,
+      totalAttendingGuests: catering.totalAttendingPax,
+      maybePax: catering.totalMaybePax,
+      vegCount: catering.vegCount,
+      jainCount: catering.jainCount,
+      chauviharCount: catering.chauviharCount,
+      nonVegCount: catering.nonVegCount,
+      kidsCount: catering.kidsCount,
+      barGuestsCount: catering.barGuestsCount,
+      dietaryTagCounts: catering.dietaryTotals,
     };
 
     const blessingsFeed = [
@@ -414,8 +409,12 @@ router.get('/weddings/:weddingId/dashboard', async (req: Request, res: Response)
       cateringBreakdown,
       maybeCount,
       pendingMediaCount,
-      households,
-      vvipAndElderArrivals,
+      totalMediaCount,
+      totalBlessingsCount,
+      households: sanitizedHouseholds,
+      vvipAndElderArrivals: sanitizedHouseholds.filter(
+        (h) => h.vipTier === 'vvip' || h.vipTier === 'vip' || h.elderlyFlag
+      ),
       familyCodeJoins,
       blessingsFeed,
       guestRequests,

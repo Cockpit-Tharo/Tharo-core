@@ -59,5 +59,14 @@
   "label_days_to_go": "समारोह में शेष दिन",
   "label_demo_preview": "प्लानर डेमो प्रीव्यू",
   "msg_otp_hint": "एक बार का सत्यापन — पूरे विवाह के दौरान लॉग-इन रहेगा।",
-  "msg_decline_thanks": "आपके स्नेहपूर्ण आशीर्वाद के लिए धन्यवाद!"
+  "msg_decline_thanks": "आपके स्नेहपूर्ण आशीर्वाद के लिए धन्यवाद!",
+  "label_guest_id_proof": "अतिथि पहचान पत्र (Guest ID Proof)",
+  "cta_add_family_member": "परिवार सदस्य जोड़ें",
+  "msg_seat_limit_reached": "सीट सीमा पूर्ण हो गई है",
+  "cta_request_plus_one": "+1 सीट का अनुरोध करें",
+  "label_travel_tickets": "यात्रा टिकट (साझा या प्रति सदस्य)",
+  "cta_upload_ticket_pdf": "टिकट PDF / फ़ोटो अपलोड करें",
+  "label_venue_local_time": "समारोह स्थान का स्थानीय समय",
+  "label_staggered_arrivals": "परिवार की यात्रा व पिकअप समय-सारणी",
+  "msg_wa_browser_save_tip": "WhatsApp ब्राउज़र में हैं? फ़ोटो सेव करने के लिए उसे दबाकर रखें या ब्राउज़र में खोलें।"
 }

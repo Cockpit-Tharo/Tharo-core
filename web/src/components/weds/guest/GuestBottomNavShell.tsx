@@ -221,7 +221,7 @@ export function GuestBottomNavShell({
               Aa
             </button>
 
-            <div className="hidden sm:block">
+            <div>
               <LocalePillSwitcher />
             </div>
 

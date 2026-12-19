@@ -45,7 +45,7 @@ export function GuestTimetableView({
   const { data, loading, error, isOffline, reload } = useGuestPortalData(slug, weddingId);
 
   const [selectedDayKey, setSelectedDayKey] = useState<string>('');
-  const [detailCeremony, setDetailCeremony] = useState<any | null>(null);
+  const [detailCeremonyId, setDetailCeremonyId] = useState<string | null>(null);
   const [openInfoSection, setOpenInfoSection] = useState<GuestMyInfoFocusSection>(null);
 
   useEffect(() => {
@@ -59,6 +59,9 @@ export function GuestTimetableView({
   const venueTz = wedding?.venueTimezone || 'Asia/Kolkata';
   const ceremonyView = data?.ceremonyView;
   const visibleCeremonies: any[] = ceremonyView?.visibleCeremonies || [];
+  const detailCeremony = detailCeremonyId
+    ? visibleCeremonies.find((c: any) => String(c._id) === detailCeremonyId) || null
+    : null;
   const ongoingId = ceremonyView?.ongoingCeremony ? String(ceremonyView.ongoingCeremony._id) : null;
 
   const dayGroups = useMemo(
@@ -117,7 +120,7 @@ export function GuestTimetableView({
           {activeAlertCeremony && (
             <button
               type="button"
-              onClick={() => setDetailCeremony(activeAlertCeremony)}
+              onClick={() => setDetailCeremonyId(activeAlertCeremony?._id ? String(activeAlertCeremony._id) : null)}
               className="w-full text-left rounded-2xl px-4 py-3 bg-[color:var(--wed-badge-warn-bg)] text-[color:var(--wed-badge-warn-ink)] border border-[color:var(--wed-badge-warn-ink)]/25 flex items-center justify-between gap-3 cursor-pointer"
             >
               <div className="flex items-start gap-2.5 text-xs sm:text-sm leading-snug">
@@ -187,7 +190,7 @@ export function GuestTimetableView({
                     <button
                       key={cid}
                       type="button"
-                      onClick={() => setDetailCeremony(c)}
+                      onClick={() => setDetailCeremonyId(c?._id ? String(c._id) : null)}
                       className="weds-ornamental-card w-full text-left rounded-[24px] p-4 sm:p-5 flex items-center justify-between gap-3 cursor-pointer hover:border-[color:var(--wed-primary)]/45 transition-colors"
                     >
                       <div className="min-w-0 flex-1 space-y-2">
@@ -252,7 +255,7 @@ export function GuestTimetableView({
 
       <GuestCeremonyDetailSheet
         ceremony={detailCeremony}
-        onClose={() => setDetailCeremony(null)}
+        onClose={() => setDetailCeremonyId(null)}
         slug={slug}
         wedding={wedding}
         activeLocale={activeLocale}

@@ -10,10 +10,14 @@ import { PublicInviteExperience } from '@/components/weds/guest/PublicInviteExpe
 
 export default async function WeddingTokenInvitePage({
   params,
+  searchParams,
 }: {
   params: Promise<{ slug: string; token: string }>;
+  searchParams?: Promise<{ view?: string; replay?: string }>;
 }) {
   const { slug, token } = await params;
+  const resolvedQuery = searchParams ? await searchParams : {};
+  const isReplayInvite = resolvedQuery?.replay === '1' || resolvedQuery?.view === 'invite';
   const [cover, tokenData, session, host] = await Promise.all([
     fetchPublicInviteServer(slug),
     fetchTokenPortalServer(slug, token),
@@ -27,7 +31,7 @@ export default async function WeddingTokenInvitePage({
 
   const hhIdParam = tokenData.household?.id || tokenData.household?._id || '';
   const authenticatedDefaultSubpath =
-    session?.authenticated || tokenData.isVerifiedSession
+    !isReplayInvite && (session?.authenticated || tokenData.isVerifiedSession)
       ? session?.role === 'PLANNER'
         ? hhIdParam
           ? `home?householdId=${encodeURIComponent(String(hhIdParam))}`
