@@ -149,6 +149,8 @@ export interface ITenant extends Document {
   subscriptionProvider?: TenantSubscriptionProvider;
   subscriptionExternalId?: string;
   metaBusinessPortfolioId?: string;
+  hqNotes?: string;
+  suspendedReason?: string;
   
   // Entitlements based on subscription
   entitlements: {
@@ -157,6 +159,8 @@ export interface ITenant extends Document {
     hasMultiBranchRouting: boolean;
     hasCustomDomainAdapter: boolean;
     hasVoiceTranscription: boolean;
+    disabledPages?: string[];
+    readOnlyPages?: string[];
   };
 
   // Lightweight R2 storage & operation metering counters (COGS telemetry)
@@ -600,12 +604,16 @@ const TenantSchema = new Schema<ITenant>({
   },
   subscriptionExternalId: { type: String, trim: true },
   metaBusinessPortfolioId: { type: String, trim: true },
+  hqNotes: { type: String, trim: true, default: '' },
+  suspendedReason: { type: String, trim: true, default: '' },
   entitlements: {
     maxWhatsAppNumbers: { type: Number, default: 1 },
     maxAgentSeats: { type: Number, default: 5 },
     hasMultiBranchRouting: { type: Boolean, default: false },
     hasCustomDomainAdapter: { type: Boolean, default: true },
-    hasVoiceTranscription: { type: Boolean, default: true }
+    hasVoiceTranscription: { type: Boolean, default: true },
+    disabledPages: { type: [String], default: [] },
+    readOnlyPages: { type: [String], default: [] }
   },
   storageUsage: {
     r2StorageBytes: { type: Number, default: 0 },

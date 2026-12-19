@@ -3,8 +3,32 @@ import crypto from 'node:crypto';
 import mongoose from 'mongoose';
 import rateLimit from 'express-rate-limit';
 import User from '../auth/User';
-import Tenant from '../tenant/Tenant';
-import { verifyPassword, signAccessToken } from '../auth/authService';
+import Tenant, { invalidateTenantCache } from '../tenant/Tenant';
+import Membership from '../auth/Membership';
+import { createOrReplacePendingInvite } from '../auth/Invite';
+import { verifyPassword, signAccessToken, hashPassword } from '../auth/authService';
+import { creditTenantWallet, debitTenantWallet } from '../wallet/walletService';
+import WebhookDeadLetter from '../webhook/WebhookDeadLetter';
+import { replayDeadLetter } from '../webhook/webhookRouter';
+import ScheduledMessage from '../queue/ScheduledMessage';
+import {
+  runDentalClinicSweeps,
+  runSalonSweeps,
+  runSlaBreachScan,
+  processSingleScheduledMessageById,
+} from '../queue/dispatchEngine';
+import { syncAllTenantsTemplates } from '../templates/templateSyncService';
+import { invalidateSalonReportCache } from '../salon/salonReportService';
+import { isRedisAvailable, acquireLock, releaseLock } from '../resilience/redisClient';
+import { isBullMqEnabled } from '../queue/bullmqQueues';
+import PlatformRuntimeConfig, {
+  CANONICAL_PLATFORM_VERTICALS,
+  getPlatformRuntimeConfig,
+  invalidatePlatformRuntimeConfigCache,
+  normalizePlatformVerticalKey,
+  VERTICAL_PAGE_CATALOG,
+} from './PlatformRuntimeConfig';
+import { invalidatePlatformTenantContextCache } from './platformStatusMiddleware';
 import { verifyTotpCode } from './totpService';
 import HqSession from './HqSession';
 import VendorSubscription from './VendorSubscription';
@@ -1026,6 +1050,905 @@ router.patch('/tickets/:id', requireHqAuth, async (req: Request, res: Response) 
     return res.status(200).json({ success: true, ticket });
   } catch (err: any) {
     return res.status(500).json({ error: err?.message || 'Failed to update ticket.' });
+  }
+});
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// PHASE HQ-2: DOWNTIME / MAINTENANCE, VERTICAL & PAGE CONTROLS, WORKSPACES & OPS
+// ═══════════════════════════════════════════════════════════════════════════════
+
+function buildInviteBaseUrlForVertical(vertical: string): string {
+  const v = normalizePlatformVerticalKey(vertical);
+  if (v === 'salon') return 'https://salon.tharo.tech';
+  if (v === 'wedding') return 'https://weds.tharo.tech';
+  return (process.env.PUBLIC_APP_URL || 'https://app.tharo.tech').trim().replace(/\/+$/, '');
+}
+
+/**
+ * GET /api/hq/platform/config
+ * Returns singleton downtime, announcement, vertical controls, and full page catalog.
+ */
+router.get('/platform/config', requireHqAuth, async (_req: Request, res: Response) => {
+  try {
+    const config = await getPlatformRuntimeConfig(true);
+    return res.status(200).json({
+      config,
+      catalog: VERTICAL_PAGE_CATALOG,
+      verticals: CANONICAL_PLATFORM_VERTICALS,
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Failed to load platform config.' });
+  }
+});
+
+/**
+ * PUT /api/hq/platform/downtime
+ * Configures instant or scheduled maintenance / read-only / banner downtime window.
+ */
+router.put('/platform/downtime', requireHqAuth, async (req: Request, res: Response) => {
+  try {
+    const modeRaw = String(req.body?.mode || 'operational').trim();
+    if (!['operational', 'banner', 'read_only', 'maintenance'].includes(modeRaw)) {
+      return res.status(400).json({ error: 'Invalid downtime mode.' });
+    }
+    const scopeRaw = String(req.body?.scope || 'global').trim();
+    if (!['global', 'verticals', 'tenants'].includes(scopeRaw)) {
+      return res.status(400).json({ error: 'Invalid downtime scope.' });
+    }
+
+    const targetVerticals = Array.isArray(req.body?.targetVerticals)
+      ? Array.from(new Set(req.body.targetVerticals.map((v: any) => normalizePlatformVerticalKey(String(v))).filter(Boolean)))
+      : [];
+    const targetTenantIds = Array.isArray(req.body?.targetTenantIds)
+      ? Array.from(new Set(req.body.targetTenantIds.map((id: any) => String(id).trim()).filter(Boolean)))
+      : [];
+
+    const parseOptionalDate = (val: unknown): Date | null => {
+      if (!val) return null;
+      const d = new Date(String(val));
+      return Number.isNaN(d.getTime()) ? null : d;
+    };
+
+    const nextDowntime = {
+      mode: modeRaw,
+      scope: scopeRaw,
+      targetVerticals,
+      targetTenantIds,
+      title: String(req.body?.title || 'Scheduled Maintenance').trim().slice(0, 120),
+      message: String(
+        req.body?.message ||
+          'We are performing scheduled upgrades to improve performance. Your WhatsApp messages continue safely in the background.'
+      )
+        .trim()
+        .slice(0, 500),
+      etaText: String(req.body?.etaText || '').trim().slice(0, 80),
+      startsAt: parseOptionalDate(req.body?.startsAt),
+      endsAt: parseOptionalDate(req.body?.endsAt),
+      allowFounderBypass: req.body?.allowFounderBypass !== false,
+      updatedBy: req.hqOwner?.email || 'hq-owner',
+      updatedAt: new Date(),
+    };
+
+    if (
+      nextDowntime.startsAt &&
+      nextDowntime.endsAt &&
+      nextDowntime.endsAt.getTime() < nextDowntime.startsAt.getTime()
+    ) {
+      return res.status(400).json({ error: 'Maintenance end time must be after start time.' });
+    }
+
+    await PlatformRuntimeConfig.findOneAndUpdate(
+      { key: 'global' },
+      { $set: { downtime: nextDowntime, updatedBy: req.hqOwner?.email || 'hq-owner' } },
+      { upsert: true, new: true, setDefaultsOnInsert: true }
+    );
+
+    invalidatePlatformRuntimeConfigCache();
+    const updated = await getPlatformRuntimeConfig(true);
+
+    systemLogService.logMajorEvent({
+      level: modeRaw === 'maintenance' ? 'WARN' : 'INFO',
+      category: 'SYSTEM',
+      action: 'HQ_DOWNTIME_UPDATED',
+      summary: `HQ updated downtime mode to "${modeRaw}" (scope: ${scopeRaw}) by ${req.hqOwner?.email}.`,
+      req,
+      details: { downtime: nextDowntime },
+    });
+
+    try {
+      await broadcastRealtimeEvent('global', 'platform:status_updated', {
+        mode: updated.downtime.mode,
+        scope: updated.downtime.scope,
+      });
+    } catch {
+      // Realtime optional when Pusher disabled
+    }
+
+    return res.status(200).json({ success: true, config: updated });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Failed to update downtime configuration.' });
+  }
+});
+
+/**
+ * PUT /api/hq/platform/pages
+ * Updates announcement banner, per-vertical availability, and globally disabled/read-only pages.
+ */
+router.put('/platform/pages', requireHqAuth, async (req: Request, res: Response) => {
+  try {
+    const current = await getPlatformRuntimeConfig(true);
+    const updatePayload: Record<string, any> = {
+      updatedBy: req.hqOwner?.email || 'hq-owner',
+    };
+
+    if (req.body?.announcement && typeof req.body.announcement === 'object') {
+      const a = req.body.announcement;
+      const sev = ['info', 'warn', 'critical'].includes(String(a.severity || ''))
+        ? String(a.severity)
+        : 'info';
+      updatePayload.announcement = {
+        enabled: Boolean(a.enabled),
+        severity: sev,
+        text: String(a.text || '').trim().slice(0, 320),
+        linkLabel: String(a.linkLabel || '').trim().slice(0, 60),
+        linkUrl: String(a.linkUrl || '').trim().slice(0, 260),
+        dismissible: a.dismissible !== false,
+        updatedAt: new Date(),
+      };
+    }
+
+    if (Array.isArray(req.body?.globalDisabledPages)) {
+      updatePayload.globalDisabledPages = Array.from(
+        new Set(req.body.globalDisabledPages.map((s: any) => String(s).trim()).filter(Boolean))
+      );
+    }
+    if (Array.isArray(req.body?.globalReadOnlyPages)) {
+      updatePayload.globalReadOnlyPages = Array.from(
+        new Set(req.body.globalReadOnlyPages.map((s: any) => String(s).trim()).filter(Boolean))
+      );
+    }
+
+    if (req.body?.verticalControls && typeof req.body.verticalControls === 'object') {
+      const nextMap: Record<string, any> = { ...current.verticalControls };
+      for (const [rawKey, rawEntry] of Object.entries(req.body.verticalControls)) {
+        const key = normalizePlatformVerticalKey(rawKey);
+        const entry = (rawEntry || {}) as any;
+        const status = ['live', 'beta', 'maintenance', 'hidden'].includes(String(entry.status || ''))
+          ? String(entry.status)
+          : nextMap[key]?.status || 'live';
+        nextMap[key] = {
+          enabled: entry.enabled !== false,
+          status,
+          disabledPages: Array.isArray(entry.disabledPages)
+            ? Array.from(new Set(entry.disabledPages.map((p: any) => String(p).trim()).filter(Boolean)))
+            : nextMap[key]?.disabledPages || [],
+          readOnlyPages: Array.isArray(entry.readOnlyPages)
+            ? Array.from(new Set(entry.readOnlyPages.map((p: any) => String(p).trim()).filter(Boolean)))
+            : nextMap[key]?.readOnlyPages || [],
+          maintenanceMessage:
+            typeof entry.maintenanceMessage === 'string'
+              ? entry.maintenanceMessage.trim().slice(0, 300)
+              : nextMap[key]?.maintenanceMessage || '',
+        };
+      }
+      updatePayload.verticalControls = nextMap;
+    }
+
+    await PlatformRuntimeConfig.findOneAndUpdate(
+      { key: 'global' },
+      { $set: updatePayload },
+      { upsert: true, new: true, setDefaultsOnInsert: true }
+    );
+
+    invalidatePlatformRuntimeConfigCache();
+    const updated = await getPlatformRuntimeConfig(true);
+
+    systemLogService.logMajorEvent({
+      level: 'INFO',
+      category: 'SYSTEM',
+      action: 'HQ_PAGES_FLAGS_UPDATED',
+      summary: `HQ updated vertical/page controls & banner settings (${req.hqOwner?.email}).`,
+      req,
+      details: {
+        globalDisabledPages: updated.globalDisabledPages,
+        announcementEnabled: updated.announcement.enabled,
+      },
+    });
+
+    return res.status(200).json({ success: true, config: updated });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Failed to update page controls.' });
+  }
+});
+
+/**
+ * GET /api/hq/workspaces
+ * Lists all tenant workspaces with plan, billing, entitlements, channels, wallet, and user counts.
+ */
+router.get('/workspaces', requireHqAuth, async (req: Request, res: Response) => {
+  try {
+    const search = typeof req.query.search === 'string' ? req.query.search.trim().toLowerCase() : '';
+    const vertical = typeof req.query.vertical === 'string' ? req.query.vertical.trim().toLowerCase() : '';
+    const statusFilter = typeof req.query.status === 'string' ? req.query.status.trim().toLowerCase() : '';
+
+    const [tenants, memberCounts, healthReport] = await Promise.all([
+      Tenant.find({}).sort({ createdAt: -1 }).lean(),
+      Membership.aggregate([
+        { $match: { status: 'active' } },
+        { $group: { _id: '$tenantId', count: { $sum: 1 } } },
+      ]),
+      getClientHealthTelemetry().catch(() => null),
+    ]);
+
+    const seatMap = new Map<string, number>();
+    for (const row of memberCounts) {
+      seatMap.set(String(row._id), Number(row.count || 0));
+    }
+
+    const healthMap = new Map<string, any>();
+    for (const h of healthReport?.tenants || []) {
+      healthMap.set(String(h.tenantId), h);
+    }
+
+    let rows = tenants.map((t: any) => {
+      const id = String(t._id);
+      const health = healthMap.get(id);
+      return {
+        tenantId: id,
+        name: t.name,
+        slug: t.slug,
+        vertical: t.vertical,
+        planTier: t.planTier || 'standard_pro',
+        billingStatus: t.billingStatus || 'active',
+        subscriptionStatus: t.subscriptionStatus || 'active',
+        active: t.active !== false,
+        suspendedReason: t.suspendedReason || '',
+        hqNotes: t.hqNotes || '',
+        supportAccessAllowed: Boolean(t.settings?.supportAccessAllowed),
+        walletBalanceInr: Number(t.wallet?.balance || 0),
+        pipoCreditsRemaining: Number(t.pipoCreditsRemaining ?? 0),
+        callingCreditsRemaining: Number(t.callingCreditsRemaining ?? 0),
+        channelsCount: Array.isArray(t.channels) ? t.channels.length : 0,
+        channels: (t.channels || []).map((c: any) => ({
+          channelId: c.channelId,
+          label: c.label,
+          displayPhoneNumber: c.displayPhoneNumber,
+          connectionMode: c.connectionMode || 'cloud_api',
+          qualityRating: c.qualityRating || 'GREEN',
+          coexStatus: c.coexStatus || 'active',
+          healthStatus: c.healthStatus || 'active',
+          isDefault: Boolean(c.isDefault),
+        })),
+        entitlements: {
+          maxWhatsAppNumbers: Number(t.entitlements?.maxWhatsAppNumbers ?? 1),
+          maxAgentSeats: Number(t.entitlements?.maxAgentSeats ?? 5),
+          hasMultiBranchRouting: Boolean(t.entitlements?.hasMultiBranchRouting),
+          hasCustomDomainAdapter: t.entitlements?.hasCustomDomainAdapter !== false,
+          hasVoiceTranscription: t.entitlements?.hasVoiceTranscription !== false,
+          disabledPages: Array.isArray(t.entitlements?.disabledPages) ? t.entitlements.disabledPages : [],
+          readOnlyPages: Array.isArray(t.entitlements?.readOnlyPages) ? t.entitlements.readOnlyPages : [],
+        },
+        multiNumberEnabled: Boolean(t.settings?.multiNumberEnabled),
+        seatsCount: seatMap.get(id) || health?.totalSeats || 0,
+        healthStatus: health?.healthStatus || (t.active === false ? 'critical' : 'healthy'),
+        lastActiveLoginAt: health?.lastActiveLoginAt || null,
+        createdAt: t.createdAt,
+      };
+    });
+
+    if (vertical && vertical !== 'all') {
+      const normV = normalizePlatformVerticalKey(vertical);
+      rows = rows.filter((r) => normalizePlatformVerticalKey(r.vertical) === normV);
+    }
+    if (statusFilter === 'active') {
+      rows = rows.filter((r) => r.active);
+    } else if (statusFilter === 'suspended') {
+      rows = rows.filter((r) => !r.active);
+    }
+    if (search) {
+      rows = rows.filter(
+        (r) =>
+          r.name.toLowerCase().includes(search) ||
+          r.slug.toLowerCase().includes(search) ||
+          r.vertical.toLowerCase().includes(search)
+      );
+    }
+
+    return res.status(200).json({ workspaces: rows, total: rows.length });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Failed to load workspaces.' });
+  }
+});
+
+/**
+ * POST /api/hq/workspaces
+ * Provisions a new workspace tenant + optional direct owner login and initial invite.
+ */
+router.post('/workspaces', requireHqAuth, async (req: Request, res: Response) => {
+  try {
+    const name = String(req.body?.name || '').trim();
+    const rawSlug = String(req.body?.slug || name)
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9-]+/g, '-')
+      .replace(/^-+|-+$/g, '');
+    const vertical = String(req.body?.vertical || 'salon').trim().toLowerCase();
+    const planTier = req.body?.planTier === 'enterprise' ? 'enterprise' : 'standard_pro';
+    const initialWalletInr = Math.max(0, Number(req.body?.initialWalletInr || 0));
+    const ownerEmail = typeof req.body?.ownerEmail === 'string' ? req.body.ownerEmail.trim().toLowerCase() : '';
+    const ownerName = typeof req.body?.ownerName === 'string' ? req.body.ownerName.trim() : name;
+    const ownerPassword = typeof req.body?.ownerPassword === 'string' ? req.body.ownerPassword : '';
+
+    if (!name || name.length < 2) {
+      return res.status(400).json({ error: 'Workspace name (min 2 chars) is required.' });
+    }
+    if (!rawSlug || rawSlug.length < 2) {
+      return res.status(400).json({ error: 'Valid workspace slug is required.' });
+    }
+
+    const existingSlug = await Tenant.findOne({ slug: rawSlug }).select('_id').lean();
+    if (existingSlug) {
+      return res.status(409).json({ error: `Workspace slug "${rawSlug}" already exists.` });
+    }
+
+    const tenant = await Tenant.create({
+      name,
+      slug: rawSlug,
+      vertical,
+      planTier,
+      billingStatus: 'active',
+      subscriptionStatus: 'active',
+      active: true,
+      entitlements: {
+        maxWhatsAppNumbers: planTier === 'enterprise' ? 10 : 1,
+        maxAgentSeats: planTier === 'enterprise' ? 50 : 5,
+        hasMultiBranchRouting: planTier === 'enterprise',
+        hasCustomDomainAdapter: true,
+        hasVoiceTranscription: true,
+        disabledPages: [],
+        readOnlyPages: [],
+      },
+      wallet: { balance: 0, currency: 'INR' },
+    });
+
+    if (initialWalletInr > 0) {
+      await creditTenantWallet({
+        tenantId: tenant._id.toString(),
+        amount: initialWalletInr,
+        description: `HQ Initial Wallet Provisioning`,
+        category: 'manual_recharge',
+        performedBy:
+          req.hqOwner?.userId && mongoose.Types.ObjectId.isValid(req.hqOwner.userId)
+            ? req.hqOwner.userId
+            : undefined,
+      });
+    }
+
+    let inviteUrl: string | null = null;
+    if (ownerEmail) {
+      if (ownerPassword && ownerPassword.length >= 8) {
+        let userDoc: any = await User.findOne({ email: ownerEmail }).setOptions({ controlPlaneBypass: true });
+        if (!userDoc) {
+          userDoc = await User.create({
+            name: ownerName || 'Workspace Owner',
+            email: ownerEmail,
+            passwordHash: await hashPassword(ownerPassword),
+            role: 'TENANT_ADMIN',
+            tenantId: tenant._id,
+            isActive: true,
+          });
+        }
+        await Membership.findOneAndUpdate(
+          { userId: userDoc._id, tenantId: tenant._id },
+          { $set: { role: 'owner', status: 'active' } },
+          { upsert: true, new: true }
+        );
+      }
+
+      const { rawToken } = await createOrReplacePendingInvite({
+        tenantId: tenant._id,
+        email: ownerEmail,
+        role: 'owner',
+        name: ownerName,
+        expiresInHours: 72,
+      });
+      inviteUrl = `${buildInviteBaseUrlForVertical(vertical)}/accept-invite?token=${encodeURIComponent(rawToken)}`;
+    }
+
+    await invalidateTenantCache(tenant);
+    invalidatePlatformTenantContextCache(tenant._id.toString());
+
+    systemLogService.logMajorEvent({
+      level: 'INFO',
+      category: 'TENANT',
+      action: 'HQ_WORKSPACE_CREATED',
+      summary: `HQ created workspace "${tenant.name}" (${tenant.slug}, ${tenant.vertical}) by ${req.hqOwner?.email}.`,
+      tenantId: tenant._id,
+      tenantSlug: tenant.slug,
+      req,
+      details: { vertical, planTier, initialWalletInr, ownerEmail: ownerEmail || null },
+    });
+
+    return res.status(201).json({
+      success: true,
+      workspace: {
+        tenantId: tenant._id.toString(),
+        name: tenant.name,
+        slug: tenant.slug,
+        vertical: tenant.vertical,
+        planTier: tenant.planTier,
+      },
+      inviteUrl,
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Failed to create workspace.' });
+  }
+});
+
+/**
+ * PATCH /api/hq/workspaces/:tenantId
+ * Updates workspace plan, billing, status, entitlements, page overrides, and HQ notes.
+ */
+router.patch('/workspaces/:tenantId', requireHqAuth, async (req: Request, res: Response) => {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.tenantId)) {
+      return res.status(400).json({ error: 'Invalid tenant ID.' });
+    }
+    const tenant = await Tenant.findById(req.params.tenantId);
+    if (!tenant) return res.status(404).json({ error: 'Workspace not found.' });
+
+    const body = req.body || {};
+    if (typeof body.name === 'string' && body.name.trim()) tenant.name = body.name.trim();
+    if (body.planTier === 'standard_pro' || body.planTier === 'enterprise') tenant.planTier = body.planTier;
+    if (['active', 'past_due', 'suspended', 'trial'].includes(String(body.billingStatus || ''))) {
+      tenant.billingStatus = body.billingStatus;
+    }
+    if (typeof body.active === 'boolean') tenant.active = body.active;
+    if (typeof body.suspendedReason === 'string') tenant.suspendedReason = body.suspendedReason.trim().slice(0, 280);
+    if (typeof body.hqNotes === 'string') tenant.hqNotes = body.hqNotes.trim().slice(0, 1000);
+    if (typeof body.supportAccessAllowed === 'boolean') {
+      tenant.settings.supportAccessAllowed = body.supportAccessAllowed;
+    }
+    if (typeof body.multiNumberEnabled === 'boolean') {
+      tenant.settings.multiNumberEnabled = body.multiNumberEnabled;
+    }
+
+    if (body.entitlements && typeof body.entitlements === 'object') {
+      const e = body.entitlements;
+      if (Number.isFinite(Number(e.maxWhatsAppNumbers))) {
+        tenant.entitlements.maxWhatsAppNumbers = Math.max(1, Math.min(100, Number(e.maxWhatsAppNumbers)));
+      }
+      if (Number.isFinite(Number(e.maxAgentSeats))) {
+        tenant.entitlements.maxAgentSeats = Math.max(1, Math.min(500, Number(e.maxAgentSeats)));
+      }
+      if (typeof e.hasMultiBranchRouting === 'boolean') {
+        tenant.entitlements.hasMultiBranchRouting = e.hasMultiBranchRouting;
+      }
+      if (typeof e.hasCustomDomainAdapter === 'boolean') {
+        tenant.entitlements.hasCustomDomainAdapter = e.hasCustomDomainAdapter;
+      }
+      if (typeof e.hasVoiceTranscription === 'boolean') {
+        tenant.entitlements.hasVoiceTranscription = e.hasVoiceTranscription;
+      }
+      if (Array.isArray(e.disabledPages)) {
+        tenant.entitlements.disabledPages = Array.from(
+          new Set(e.disabledPages.map((p: any) => String(p).trim()).filter(Boolean))
+        );
+      }
+      if (Array.isArray(e.readOnlyPages)) {
+        tenant.entitlements.readOnlyPages = Array.from(
+          new Set(e.readOnlyPages.map((p: any) => String(p).trim()).filter(Boolean))
+        );
+      }
+      tenant.markModified('entitlements');
+    }
+
+    await tenant.save();
+    await invalidateTenantCache(tenant);
+    invalidatePlatformTenantContextCache(tenant._id.toString());
+
+    systemLogService.logMajorEvent({
+      level: tenant.active ? 'INFO' : 'WARN',
+      category: 'TENANT',
+      action: 'HQ_WORKSPACE_UPDATED',
+      summary: `HQ updated workspace "${tenant.slug}" (active=${tenant.active}, plan=${tenant.planTier}) by ${req.hqOwner?.email}.`,
+      tenantId: tenant._id,
+      tenantSlug: tenant.slug,
+      req,
+      details: {
+        active: tenant.active,
+        planTier: tenant.planTier,
+        billingStatus: tenant.billingStatus,
+        disabledPages: tenant.entitlements.disabledPages || [],
+      },
+    });
+
+    return res.status(200).json({
+      success: true,
+      workspace: {
+        tenantId: tenant._id.toString(),
+        active: tenant.active,
+        planTier: tenant.planTier,
+        billingStatus: tenant.billingStatus,
+        entitlements: tenant.entitlements,
+        hqNotes: tenant.hqNotes,
+        suspendedReason: tenant.suspendedReason,
+      },
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Failed to update workspace.' });
+  }
+});
+
+/**
+ * POST /api/hq/workspaces/:tenantId/wallet
+ * Credits or debits prepaid wallet balance atomically with immutable WalletTransaction audit trail.
+ */
+router.post('/workspaces/:tenantId/wallet', requireHqAuth, async (req: Request, res: Response) => {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.tenantId)) {
+      return res.status(400).json({ error: 'Invalid tenant ID.' });
+    }
+    const type = req.body?.type === 'debit' ? 'debit' : 'credit';
+    const amount = Number(req.body?.amountInr || req.body?.amount || 0);
+    const reason = String(req.body?.reason || `HQ Manual ${type === 'credit' ? 'Credit' : 'Debit'}`).trim().slice(0, 200);
+
+    if (!Number.isFinite(amount) || amount <= 0 || amount > 1_000_000) {
+      return res.status(400).json({ error: 'Amount must be between ₹1 and ₹10,00,000.' });
+    }
+
+    const performedById =
+      req.hqOwner?.userId && mongoose.Types.ObjectId.isValid(req.hqOwner.userId)
+        ? req.hqOwner.userId
+        : undefined;
+    const op =
+      type === 'credit'
+        ? await creditTenantWallet({
+            tenantId: req.params.tenantId,
+            amount,
+            description: reason,
+            category: 'manual_recharge',
+            performedBy: performedById,
+          })
+        : await debitTenantWallet({
+            tenantId: req.params.tenantId,
+            amount,
+            description: reason,
+            category: 'adjustment',
+            performedBy: performedById,
+          });
+
+    const tenant = await Tenant.findById(req.params.tenantId);
+    if (tenant) await invalidateTenantCache(tenant);
+
+    systemLogService.logMajorEvent({
+      level: 'INFO',
+      category: 'BILLING',
+      action: 'HQ_WALLET_ADJUSTED',
+      summary: `HQ ${type}ed ₹${amount} on tenant ${tenant?.slug || req.params.tenantId}: "${reason}" (${req.hqOwner?.email}).`,
+      tenantId: req.params.tenantId,
+      tenantSlug: tenant?.slug,
+      req,
+      details: { type, amount, balanceBefore: op.balanceBefore, balanceAfter: op.balanceAfter, reason },
+    });
+
+    return res.status(200).json({
+      success: true,
+      balanceBefore: op.balanceBefore,
+      balanceAfter: op.balanceAfter,
+    });
+  } catch (err: any) {
+    return res.status(400).json({ error: err?.message || 'Wallet adjustment failed.' });
+  }
+});
+
+/**
+ * POST /api/hq/workspaces/:tenantId/invite
+ * Issues a single-use team invite link for any tenant from HQ.
+ */
+router.post('/workspaces/:tenantId/invite', requireHqAuth, async (req: Request, res: Response) => {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.tenantId)) {
+      return res.status(400).json({ error: 'Invalid tenant ID.' });
+    }
+    const tenant = await Tenant.findById(req.params.tenantId).select('_id slug vertical name').lean();
+    if (!tenant) return res.status(404).json({ error: 'Workspace not found.' });
+
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+    const roleRaw = String(req.body?.role || 'owner').trim();
+    const allowedRoles = ['owner', 'super_admin', 'manager', 'agent', 'viewer'];
+    const role = (allowedRoles.includes(roleRaw) ? roleRaw : 'owner') as any;
+    if (!email || !email.includes('@')) {
+      return res.status(400).json({ error: 'Valid invitee email is required.' });
+    }
+
+    const { rawToken } = await createOrReplacePendingInvite({
+      tenantId: tenant._id,
+      email,
+      role,
+      name: name || undefined,
+      expiresInHours: 72,
+    });
+
+    const inviteUrl = `${buildInviteBaseUrlForVertical(tenant.vertical)}/accept-invite?token=${encodeURIComponent(rawToken)}`;
+
+    systemLogService.logMajorEvent({
+      level: 'INFO',
+      category: 'AUTH',
+      action: 'HQ_INVITE_ISSUED',
+      summary: `HQ issued ${role} invite for ${email} on "${tenant.slug}" by ${req.hqOwner?.email}.`,
+      tenantId: tenant._id,
+      tenantSlug: tenant.slug,
+      req,
+    });
+
+    return res.status(201).json({ success: true, inviteUrl, expiresInHours: 72 });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Failed to create invite.' });
+  }
+});
+
+/**
+ * GET /api/hq/ops/overview
+ * Live infrastructure, database, Redis, queue backlog, and dead-letter telemetry.
+ */
+router.get('/ops/overview', requireHqAuth, async (_req: Request, res: Response) => {
+  try {
+    const mem = process.memoryUsage();
+    const [dlqPending, dlqUnresolvable, dlqReplayed, queuePending, queueProcessing, queueFailed] =
+      await Promise.all([
+        WebhookDeadLetter.countDocuments({ status: 'pending_replay' }),
+        WebhookDeadLetter.countDocuments({ status: 'unresolvable' }),
+        WebhookDeadLetter.countDocuments({ status: 'replayed' }),
+        ScheduledMessage.countDocuments({ status: 'pending' }).setOptions({ controlPlaneBypass: true }),
+        ScheduledMessage.countDocuments({ status: 'processing' }).setOptions({ controlPlaneBypass: true }),
+        ScheduledMessage.countDocuments({ status: 'failed' }).setOptions({ controlPlaneBypass: true }),
+      ]);
+
+    return res.status(200).json({
+      runtime: {
+        nodeVersion: process.version,
+        environment: process.env.NODE_ENV || 'development',
+        uptimeSeconds: Math.round(process.uptime()),
+        rssMb: Math.round(mem.rss / (1024 * 1024)),
+        heapUsedMb: Math.round(mem.heapUsed / (1024 * 1024)),
+        heapTotalMb: Math.round(mem.heapTotal / (1024 * 1024)),
+        mongoConnected: mongoose.connection.readyState === 1,
+        redisAvailable: isRedisAvailable(),
+        bullmqEnabled: isBullMqEnabled(),
+      },
+      deadletters: {
+        pending: dlqPending,
+        unresolvable: dlqUnresolvable,
+        replayed: dlqReplayed,
+      },
+      queues: {
+        pending: queuePending,
+        processing: queueProcessing,
+        failed: queueFailed,
+      },
+      timestamp: new Date().toISOString(),
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Failed to load ops telemetry.' });
+  }
+});
+
+/**
+ * GET /api/hq/ops/deadletters
+ * Lists webhook dead-letter records across tenants for inspection & replay.
+ */
+router.get('/ops/deadletters', requireHqAuth, async (req: Request, res: Response) => {
+  try {
+    const status = typeof req.query.status === 'string' ? req.query.status.trim() : '';
+    const limit = Math.min(Math.max(1, Number(req.query.limit || 40)), 100);
+    const query: Record<string, any> = {};
+    if (status && ['pending_replay', 'processing', 'replayed', 'unresolvable'].includes(status)) {
+      query.status = status;
+    }
+
+    const records = await WebhookDeadLetter.find(query)
+      .sort({ createdAt: -1 })
+      .limit(limit)
+      .lean();
+
+    const sanitized = records.map((r: any) => ({
+      _id: String(r._id),
+      tenantId: r.tenantId ? String(r.tenantId) : null,
+      source: r.source || 'meta_whatsapp',
+      incomingPhoneNumberId: r.incomingPhoneNumberId || '',
+      status: r.status,
+      errorMessage: r.errorMessage,
+      retryCount: Number(r.retryCount || 0),
+      maxRetries: Number(r.maxRetries || 3),
+      createdAt: r.createdAt,
+      lastRetryAt: r.lastRetryAt || null,
+      resolvedAt: r.resolvedAt || null,
+      payloadPreview: JSON.stringify(r.rawPayload || {}).slice(0, 600),
+    }));
+
+    return res.status(200).json({ records: sanitized });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Failed to load webhook dead letters.' });
+  }
+});
+
+/**
+ * POST /api/hq/ops/deadletters/replay-all-pending
+ */
+router.post('/ops/deadletters/replay-all-pending', requireHqAuth, async (req: Request, res: Response) => {
+  try {
+    const pending = await WebhookDeadLetter.find({ status: 'pending_replay' })
+      .sort({ createdAt: 1 })
+      .limit(25)
+      .select('_id')
+      .lean();
+
+    let replayedCount = 0;
+    let failedCount = 0;
+    for (const item of pending) {
+      try {
+        await replayDeadLetter(String(item._id));
+        replayedCount += 1;
+      } catch {
+        failedCount += 1;
+      }
+    }
+
+    systemLogService.logMajorEvent({
+      level: failedCount > 0 ? 'WARN' : 'INFO',
+      category: 'WEBHOOK',
+      action: 'HQ_DLQ_BATCH_REPLAYED',
+      summary: `HQ batch replayed pending dead letters (${replayedCount} succeeded, ${failedCount} failed) by ${req.hqOwner?.email}.`,
+      req,
+    });
+
+    return res.status(200).json({ success: true, totalAttempted: pending.length, replayedCount, failedCount });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Batch DLQ replay failed.' });
+  }
+});
+
+/**
+ * POST /api/hq/ops/deadletters/:id/replay
+ */
+router.post('/ops/deadletters/:id/replay', requireHqAuth, async (req: Request, res: Response) => {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid dead-letter ID.' });
+    }
+    const result = await replayDeadLetter(req.params.id);
+    systemLogService.logMajorEvent({
+      level: 'WARN',
+      category: 'WEBHOOK',
+      action: 'HQ_DLQ_REPLAYED',
+      summary: `HQ manually replayed dead-letter ${req.params.id} (${req.hqOwner?.email}).`,
+      req,
+      details: { deadLetterId: req.params.id, result },
+    });
+    return res.status(200).json({ success: true, result });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Failed to replay dead-letter payload.' });
+  }
+});
+
+/**
+ * GET /api/hq/ops/queues
+ * Lists pending / processing / failed ScheduledMessage backlog items.
+ */
+router.get('/ops/queues', requireHqAuth, async (req: Request, res: Response) => {
+  try {
+    const status = typeof req.query.status === 'string' ? req.query.status.trim() : '';
+    const query: Record<string, any> =
+      status && ['pending', 'processing', 'failed', 'sent', 'cancelled'].includes(status)
+        ? { status }
+        : { status: { $in: ['pending', 'processing', 'failed'] } };
+
+    const jobs = await ScheduledMessage.find(query)
+      .setOptions({ controlPlaneBypass: true })
+      .sort({ scheduledAt: -1 })
+      .limit(50)
+      .select('tenantId jobType recipientPhone recipientBsuid channelPhoneNumberId status attempts lastError scheduledAt executedAt createdAt')
+      .lean();
+
+    return res.status(200).json({ jobs });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Failed to load scheduled queue.' });
+  }
+});
+
+/**
+ * POST /api/hq/ops/queues/:id/action
+ * Retry or cancel a stuck/failed ScheduledMessage job.
+ */
+router.post('/ops/queues/:id/action', requireHqAuth, async (req: Request, res: Response) => {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid queue job ID.' });
+    }
+    const action = req.body?.action === 'cancel' ? 'cancel' : 'retry';
+    const job = await ScheduledMessage.findById(req.params.id).setOptions({ controlPlaneBypass: true });
+    if (!job) return res.status(404).json({ error: 'Queue job not found.' });
+
+    if (action === 'cancel') {
+      job.status = 'cancelled';
+      job.executedAt = new Date();
+      await job.save();
+    } else {
+      job.status = 'pending';
+      job.scheduledAt = new Date();
+      job.lastError = undefined;
+      await job.save();
+      await processSingleScheduledMessageById(job._id.toString()).catch(() => {});
+    }
+
+    return res.status(200).json({ success: true, action, jobId: job._id.toString() });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Failed to execute queue action.' });
+  }
+});
+
+/**
+ * POST /api/hq/ops/run-job
+ * Runs operational maintenance sweeps manually with Redis lock protection.
+ */
+router.post('/ops/run-job', requireHqAuth, async (req: Request, res: Response) => {
+  const job = String(req.body?.job || '').trim();
+  const validJobs = new Set([
+    'dispatch_sweep',
+    'sync_templates',
+    'cogs_rollup',
+    'flush_report_cache',
+    'flush_platform_cache',
+  ]);
+  if (!validJobs.has(job)) {
+    return res.status(400).json({ error: 'Invalid operational job name.' });
+  }
+
+  const lockKey = `hq:manual-job:${job}`;
+  const lockToken = await acquireLock(lockKey, 45);
+  if (!lockToken) {
+    return res.status(409).json({ error: `Job "${job}" is already running.` });
+  }
+
+  try {
+    let summary: Record<string, any> = {};
+    if (job === 'dispatch_sweep') {
+      const [salonRes, dentalRes, slaRes] = await Promise.all([
+        runSalonSweeps().catch((e: any) => ({ error: e?.message || 'failed' })),
+        runDentalClinicSweeps().catch((e: any) => ({ error: e?.message || 'failed' })),
+        runSlaBreachScan().catch((e: any) => ({ error: e?.message || 'failed' })),
+      ]);
+      summary = { salonRes, dentalRes, slaRes };
+    } else if (job === 'sync_templates') {
+      await syncAllTenantsTemplates();
+      summary = { syncedAllTenants: true };
+    } else if (job === 'cogs_rollup') {
+      summary = await runDailyCogsRollup(toUtcDateKey(new Date()));
+    } else if (job === 'flush_report_cache') {
+      invalidateSalonReportCache();
+      summary = { flushedReportCache: true };
+    } else if (job === 'flush_platform_cache') {
+      invalidatePlatformRuntimeConfigCache();
+      invalidatePlatformTenantContextCache();
+      summary = { flushedPlatformCache: true };
+    }
+
+    systemLogService.logMajorEvent({
+      level: 'INFO',
+      category: 'SYSTEM',
+      action: 'HQ_MANUAL_JOB_RUN',
+      summary: `HQ executed manual ops job "${job}" (${req.hqOwner?.email}).`,
+      req,
+      details: summary,
+    });
+
+    return res.status(200).json({ success: true, job, summary, ranAt: new Date().toISOString() });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || `Failed to run "${job}".` });
+  } finally {
+    await releaseLock(lockKey, lockToken).catch(() => {});
   }
 });
 

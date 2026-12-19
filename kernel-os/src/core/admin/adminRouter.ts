@@ -23,10 +23,7 @@ import { replayDeadLetter } from '../webhook/webhookRouter';
 import { systemLogService, SystemEventLog } from '../logging';
 import DentalAuditLog from '../../models/dental/DentalAuditLog';
 import { encryptSecret } from '../security/secretCrypto';
-import {
-  exchangeEmbeddedSignupOAuth,
-  scheduleCoexHistorySyncJob,
-} from '../messaging/coexOnboardingHelper';
+import { connectEmbeddedSignupChannelToTenant } from '../messaging/channelRouter';
 
 const router = Router();
 
@@ -450,9 +447,7 @@ router.post('/tenants/:tenantId/channels/embedded-signup', requireSuperAdmin, as
   }
 
   const { code, channelId, label, isDefault, sessionMeta } = parse.data;
-  const appId = process.env.META_APP_ID || '';
-  const appSecret = process.env.META_APP_SECRET || '';
-  if (!appId || !appSecret) {
+  if (!process.env.META_APP_ID || !process.env.META_APP_SECRET) {
     return res.status(400).json({
       error: 'META_APP_ID and META_APP_SECRET must be configured on Kernel OS.',
     });
@@ -462,115 +457,55 @@ router.post('/tenants/:tenantId/channels/embedded-signup', requireSuperAdmin, as
     const tenant = await Tenant.findById(req.params.tenantId);
     if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
 
-    const maxNumbers = Math.max(1, Number(tenant.entitlements?.maxWhatsAppNumbers ?? 1));
-    if (tenant.channels.length >= maxNumbers) {
-      return res.status(403).json({
-        error: `Plan limit reached (${maxNumbers} WhatsApp numbers). Increase entitlements before onboarding another number.`,
-      });
-    }
-
-    const {
-      accessToken,
-      targetWabaId,
-      primaryPhone,
-      detectedMode,
-      webhookSubscribed,
-    } = await exchangeEmbeddedSignupOAuth({
+    const signupResult = await connectEmbeddedSignupChannelToTenant({
+      tenant,
       code,
-      appId,
-      appSecret,
+      label,
+      preferredChannelId: channelId,
+      isDefault,
+      skipQuotaCheck: false,
       sessionMeta,
     });
-
-    // Check if phoneNumberId already registered
-    const existing = await Tenant.findOne({ 'channels.phoneNumberId': primaryPhone.id });
-    if (existing && existing._id.toString() !== tenant._id.toString()) {
-      return res.status(409).json({ error: 'Phone number is already associated with another tenant.' });
-    }
-
-    const now = new Date();
-    tenant.channels.push({
-      channelId,
-      label,
-      wabaId: targetWabaId,
-      phoneNumberId: primaryPhone.id,
-      displayPhoneNumber: primaryPhone.display_phone_number || primaryPhone.id,
-      accessToken: encryptSecret(accessToken),
-      webhookVerifyToken: process.env.META_WEBHOOK_VERIFY_TOKEN || 'kernel_verify_token',
-      qualityRating: (primaryPhone.quality_rating || 'GREEN') as any,
-      messagingLimitTier: (primaryPhone.throughput?.level || 'TIER_250') as any,
-      isDefault: isDefault || tenant.channels.length === 0,
-      assignedQueues: [],
-      connectionMode: detectedMode,
-      throughputMps: detectedMode === 'coex' ? 15 : 80,
-      coexStatus: 'active',
-      webhookSubscribed,
-      historySyncStatus: detectedMode === 'coex' ? 'pending' : 'not_requested',
-      healthStatus: 'active',
-      lastAppActivityAt: detectedMode === 'coex' ? now : undefined,
-      connectedAt: now,
-      signupSessionId: sessionMeta?.sessionId,
-    });
-
-    await tenant.save();
-    await invalidateTenantCache(tenant);
-
-    if (detectedMode === 'coex') {
-      await scheduleCoexHistorySyncJob({
-        tenantId: tenant._id,
-        channelId,
-        phoneNumberId: primaryPhone.id,
-        delayMs: 2000,
-      }).catch(() => {});
-    }
 
     systemLogService.logMajorEvent({
       level: 'INFO',
       category: 'CHANNELS',
       action: 'CHANNEL_EMBEDDED_SIGNUP',
-      summary: `Meta Embedded Signup finished: ${primaryPhone.display_phone_number} connected to "${tenant.slug}" (${detectedMode}).`,
+      summary: `Meta Embedded Signup finished: ${signupResult.channel.displayPhoneNumber} connected to "${tenant.slug}" (${signupResult.detectedMode}).`,
       tenantId: tenant._id,
       tenantSlug: tenant.slug,
       req,
       details: {
-        wabaId: targetWabaId,
-        phoneNumberId: primaryPhone.id,
-        detectedMode,
-        tier: primaryPhone.throughput?.level || 'TIER_250'
+        wabaId: signupResult.channel.wabaId,
+        phoneNumberId: signupResult.channel.phoneNumberId,
+        detectedMode: signupResult.detectedMode,
+        tier: signupResult.channel.messagingLimitTier || 'TIER_250'
       },
       target: {
         type: 'channel',
-        id: primaryPhone.id,
-        name: primaryPhone.display_phone_number
+        id: signupResult.channel.phoneNumberId,
+        name: signupResult.channel.displayPhoneNumber
       }
     });
 
-    // Trigger template sync (only submit fixed Salon templates on salon vertical)
-    syncTenantTemplates(tenant._id.toString())
-      .then(() =>
-        tenant.vertical === 'salon'
-          ? ensureAndSubmitSalonFixedTemplates(tenant._id.toString(), {
-              trigger: 'embedded_signup',
-              submitToMeta: true,
-            })
-          : undefined
-      )
-      .catch(console.error);
-
-    return res.status(201).json({
+    return res.status(signupResult.reauthenticated ? 200 : 201).json({
       message: 'WhatsApp number onboarded via Embedded Signup successfully.',
       channel: {
-        channelId,
-        label,
-        phoneNumberId: primaryPhone.id,
-        displayPhoneNumber: primaryPhone.display_phone_number,
-        wabaId: targetWabaId,
-        detectedMode,
+        channelId: signupResult.channel.channelId,
+        label: signupResult.channel.label,
+        phoneNumberId: signupResult.channel.phoneNumberId,
+        displayPhoneNumber: signupResult.channel.displayPhoneNumber,
+        wabaId: signupResult.channel.wabaId,
+        detectedMode: signupResult.detectedMode,
       }
     });
   } catch (err: any) {
+    const errStatus = Number(err?.status) || Number(err?.response?.status) || 500;
     console.error('[Embedded Signup Error]', err.response?.data || err.message);
-    return res.status(500).json({ error: err.response?.data?.error?.message || err.message });
+    return res.status(errStatus >= 400 && errStatus < 600 ? errStatus : 500).json({
+      error: err.response?.data?.error?.message || err.message,
+      ...(typeof err?.code === 'string' ? { code: err.code } : {}),
+    });
   }
 });
 

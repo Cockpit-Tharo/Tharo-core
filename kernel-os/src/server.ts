@@ -96,6 +96,7 @@ import { broadcastRealtimeEvent } from './core/events/pusherService';
 import ecosystemConnectorsRouter from './connectors/ecosystem/ecosystemConnectorsRouter';
 import weddingRouter, { weddingInternalRouter } from './wedding/routes';
 import hqRouter from './core/hq/hqRouter';
+import { enforcePlatformRuntimeStatus, getPublicPlatformStatusHandler } from './core/hq/platformStatusMiddleware';
 import supportAccessRouter from './core/hq/supportAccessRouter';
 import supportTicketRouter from './core/hq/supportTicketRouter';
 import { initWeddingConnection, closeWeddingConnection, getWeddingConnection } from './wedding/db/weddingConnection';
@@ -187,12 +188,21 @@ app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 
 // ── 3. PRODUCTION RATE LIMITERS ──────────────────────────────────────────────
 
-// Global API limiter: 300 requests / 15 minutes per IP (disabled in development)
+// Global API limiter: 1500 requests / 15 minutes per IP (disabled in development; skips webhook endpoints which have dedicated limiters)
 const isDev = process.env.NODE_ENV !== 'production';
 const globalLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: isDev ? 100000 : 300,
-  skip: () => isDev,
+  max: isDev ? 100000 : 1500,
+  skip: (req) => {
+    if (isDev) return true;
+    const path = req.originalUrl || req.url || '';
+    return (
+      path.startsWith('/api/webhook') ||
+      path.startsWith('/api/webhooks') ||
+      path.startsWith('/api/meta/') ||
+      path.startsWith('/api/saas/webhooks')
+    );
+  },
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many requests. Please slow down.' }
@@ -224,7 +234,7 @@ const messageLimiter = rateLimit({
 let isShuttingDown = false;
 
 // ── 4. HEALTH CHECK ──────────────────────────────────────────────────────────
-app.get('/health', (_req, res) => {
+const handleHealthCheck = (_req: express.Request, res: express.Response) => {
   const dbConnected = mongoose.connection.readyState === 1;
   const weddingUri = (process.env.WEDDING_MONGO_URI || '').trim();
   const hasDedicatedWeddingUri = Boolean(
@@ -250,7 +260,13 @@ app.get('/health', (_req, res) => {
     timestamp: new Date().toISOString(),
     environment: process.env.NODE_ENV || 'development'
   });
-});
+};
+app.get('/health', handleHealthCheck);
+app.get('/api/health', handleHealthCheck);
+
+// ── 4B. PUBLIC PLATFORM STATUS & RUNTIME MAINTENANCE GUARD ────────────────────
+app.get('/api/platform/status', publicEndpointLimiter, getPublicPlatformStatusHandler);
+app.use(enforcePlatformRuntimeStatus);
 
 // ── 5. AUTHENTICATION, INVITES & SAAS PROVISIONING ROUTES ──────────────────────
 app.use('/api/auth/login', authLimiter);

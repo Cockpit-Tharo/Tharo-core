@@ -25,6 +25,14 @@ import {
 import { hqFetch, setHqSessionToken } from '@/lib/hqApi';
 import { storeAuthSession } from '@/lib/api';
 import { JIT_SUPPORT_STORAGE_KEY } from '@/components/layout/SupportImpersonationBanner';
+import HqDowntimeAndPagesPanel from '@/components/hq/HqDowntimeAndPagesPanel';
+import HqWorkspacesPanel from '@/components/hq/HqWorkspacesPanel';
+import HqOpsAndDlqPanel from '@/components/hq/HqOpsAndDlqPanel';
+import type {
+  HqWorkspaceRow,
+  PlatformRuntimeConfigData,
+  VerticalPageCatalogEntry,
+} from '@/components/hq/hqTypes';
 
 interface HqOwnerInfo {
   userId: string;
@@ -268,8 +276,15 @@ export default function HqDashboardPage() {
   const [owner, setOwner] = useState<HqOwnerInfo | null>(null);
   const [ipAddress, setIpAddress] = useState('');
   const [overview, setOverview] = useState<HqOverview | null>(null);
-  const [activeTab, setActiveTab] = useState<'margins' | 'vendors' | 'health' | 'logs' | 'support'>('margins');
+  const [activeTab, setActiveTab] = useState<
+    'downtime' | 'workspaces' | 'ops' | 'margins' | 'vendors' | 'health' | 'logs' | 'support'
+  >('downtime');
   const [daysWindow, setDaysWindow] = useState<7 | 30 | 90>(30);
+
+  const [platformConfig, setPlatformConfig] = useState<PlatformRuntimeConfigData | null>(null);
+  const [pageCatalog, setPageCatalog] = useState<Record<string, VerticalPageCatalogEntry>>({});
+  const [catalogVerticals, setCatalogVerticals] = useState<string[]>([]);
+  const [workspacesList, setWorkspacesList] = useState<HqWorkspaceRow[]>([]);
 
   const [margins, setMargins] = useState<MarginPayload | null>(null);
   const [vendors, setVendors] = useState<VendorRecord[]>([]);
@@ -325,13 +340,19 @@ export default function HqDashboardPage() {
   const [savingVendor, setSavingVendor] = useState(false);
 
   const loadData = useCallback(async (days: 7 | 30 | 90) => {
-    const [ovRes, mRes, vRes, hRes, sRes, tRes] = await Promise.all([
+    const [ovRes, mRes, vRes, hRes, sRes, tRes, cfgRes, wsRes] = await Promise.all([
       hqFetch<HqOverview>('/overview'),
       hqFetch<MarginPayload>(`/cogs/margins?days=${days}`),
       hqFetch<{ vendors: VendorRecord[]; summary: VendorSummary }>('/vendors'),
       hqFetch<PlatformHealthReport>('/health'),
       hqFetch<{ requests: HqSupportRequest[] }>('/support/requests'),
       hqFetch<{ tickets: HqSupportTicket[]; unreadCount: number }>('/tickets'),
+      hqFetch<{
+        config: PlatformRuntimeConfigData;
+        catalog: Record<string, VerticalPageCatalogEntry>;
+        verticals: string[];
+      }>('/platform/config'),
+      hqFetch<{ workspaces: HqWorkspaceRow[] }>('/workspaces'),
     ]);
     if (ovRes.ok) setOverview(ovRes.data);
     if (mRes.ok) setMargins(mRes.data);
@@ -351,6 +372,14 @@ export default function HqDashboardPage() {
       setTickets(list);
       setTicketUnreadCount(Number(tRes.data.unreadCount || 0));
       setSelectedTicketId((prev) => (prev && list.some((x) => x._id === prev) ? prev : list[0]?._id ?? null));
+    }
+    if (cfgRes.ok) {
+      setPlatformConfig(cfgRes.data.config || null);
+      setPageCatalog(cfgRes.data.catalog || {});
+      setCatalogVerticals(cfgRes.data.verticals || []);
+    }
+    if (wsRes.ok) {
+      setWorkspacesList(wsRes.data.workspaces || []);
     }
   }, [supportTargetTenantId]);
 
@@ -649,7 +678,7 @@ export default function HqDashboardPage() {
 
   return (
     <main className="min-h-screen w-full bg-[#f6f7f9] dark:bg-[#0b0c0e] text-[#111827] dark:text-[#f4f5f7] px-4 sm:px-6 py-5">
-      <div className="mx-auto max-w-[1240px] space-y-3">
+      <div className="mx-auto max-w-[1380px] space-y-3">
         {/* Top Action Header */}
         <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-black/[0.08] dark:border-white/[0.1] bg-white/95 dark:bg-[#14161c]/95 px-4 py-3">
           <div className="flex items-center gap-3 min-w-0">
@@ -657,9 +686,26 @@ export default function HqDashboardPage() {
               <ShieldCheck className="h-4 w-4" />
             </div>
             <div className="min-w-0">
-              <h1 className="text-[16px] font-semibold tracking-[-0.015em] leading-tight">
-                Tharo Owner Control Plane
-              </h1>
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-[16px] font-semibold tracking-[-0.015em] leading-tight">
+                  Tharo Owner Control Plane
+                </h1>
+                {platformConfig && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('downtime')}
+                    className={`px-2 py-0.5 rounded-lg text-[11px] font-semibold cursor-pointer ${
+                      platformConfig.downtime.mode === 'operational'
+                        ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
+                        : platformConfig.downtime.mode === 'maintenance'
+                          ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
+                          : 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
+                    }`}
+                  >
+                    {platformConfig.downtime.mode.replace('_', ' ')}
+                  </button>
+                )}
+              </div>
               <p className="text-[12px] text-[#5c6670] dark:text-[#9ca3af] tabular-nums">
                 {owner?.name} ({owner?.email}) · 2FA verified{ipAddress ? ` · ${ipAddress}` : ''}
               </p>
@@ -760,6 +806,9 @@ export default function HqDashboardPage() {
           <div className="inline-flex flex-wrap items-center h-auto min-h-8 p-[3px] rounded-xl bg-black/[0.04] dark:bg-white/[0.06]">
             {(
               [
+                { id: 'downtime', label: 'Downtime & Pages' },
+                { id: 'workspaces', label: `Workspaces (${workspacesList.length})` },
+                { id: 'ops', label: 'Ops & Queues' },
                 { id: 'margins', label: 'Margins & COGS' },
                 { id: 'vendors', label: 'Vendor Ledger' },
                 { id: 'health', label: 'Client Health' },
@@ -878,6 +927,34 @@ export default function HqDashboardPage() {
         </div>
 
         {/* Main Content Workspace */}
+        {activeTab === 'downtime' && (
+          <HqDowntimeAndPagesPanel
+            key={platformConfig?.updatedAt || 'init'}
+            config={platformConfig}
+            catalog={pageCatalog}
+            verticals={catalogVerticals}
+            workspaces={workspacesList}
+            onRefresh={() => loadData(daysWindow)}
+            onNotice={setNotice}
+          />
+        )}
+
+        {activeTab === 'workspaces' && (
+          <HqWorkspacesPanel
+            workspaces={workspacesList}
+            catalog={pageCatalog}
+            onRefresh={() => loadData(daysWindow)}
+            onNotice={setNotice}
+            onJumpToJit={(tenantId) => {
+              setSupportTargetTenantId(tenantId);
+              setActiveTab('support');
+              setSupportSubTab('jit');
+            }}
+          />
+        )}
+
+        {activeTab === 'ops' && <HqOpsAndDlqPanel onNotice={setNotice} />}
+
         {activeTab === 'margins' && (
           <div className="space-y-3">
             {margins && margins.byVertical.length > 0 && (

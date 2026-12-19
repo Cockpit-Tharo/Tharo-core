@@ -73,6 +73,10 @@ const PUBLIC_UNAUTH_PREFIXES = [
   '/forms',
   '/p/',
   '/weds',
+  '/privacy',
+  '/terms',
+  '/data-deletion',
+  '/status',
 ];
 
 export function getDirectApiBaseUrl(): string {
