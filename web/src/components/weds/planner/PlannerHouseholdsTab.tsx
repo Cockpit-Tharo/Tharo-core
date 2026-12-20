@@ -11,7 +11,6 @@ import {
   ExternalLink,
   Check,
   Users,
-  ListChecks,
   List,
   LayoutGrid,
   Link2Off,
@@ -27,13 +26,14 @@ import {
   Plus,
   Eye,
 } from 'lucide-react';
-import { weddingApiFetch } from '@/weds/lib/apiClient';
+import { WEDDING_API_BASE, weddingApiFetch } from '@/weds/lib/apiClient';
 import { buildWeddingHref, copyTextSafe } from '@/weds/lib/routing';
 import { SalonKpiCard, SalonKpiStrip } from '@/components/salon/shared/SalonKpiStrip';
 import { MicroGradientRing, MicroProportionalTrack } from '@/components/widgets/SalonBentoCharts';
 import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
 import {
   paginateSalonItems,
+  SALON_MOBILE_CARD_GRID_CLASS,
   SalonAdaptiveFilterDrawer,
   SalonFilterDisclosureSection,
   SalonFiltersToggleButton,
@@ -45,11 +45,17 @@ import {
   useSalonDynamicPageSize,
   useSalonFilterController,
 } from '@/components/salon/shared/SalonToolbarPrimitives';
+import {
+  SalonDrawerActionsMenu,
+  SalonInspectorKvRow,
+  SalonInspectorOverviewCard,
+  SalonViewActionButton,
+} from '@/components/salon/shared/SalonInspectorPrimitives';
 import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { SalonSplitInspector } from '@/components/salon/shared/SalonSplitInspector';
 import { SalonPagedForm, type SalonPagedFormBlock } from '@/components/salon/shared/SalonPagedForm';
-import { WEDDING_SLATE_INPUT_CLASS, WeddingTahoeToggle } from './WeddingFormControls';
+import { pluralize, WEDDING_SLATE_INPUT_CLASS, WeddingTahoeToggle } from './WeddingFormControls';
 
 type GuestOriginKey = 'local' | 'outstation' | 'nri';
 
@@ -104,21 +110,20 @@ export function PlannerHouseholdsTab({
   const [subTagFilter, setSubTagFilter] = useState<string>('all');
   const [sortBy, setSortBy] = useState<'newest' | 'name' | 'members' | 'rooms'>('name');
   const [inspectorEditMode, setInspectorEditMode] = useState(false);
-  const [viewMode, setViewMode] = useState<'table' | 'grid'>(() =>
-    typeof window !== 'undefined' && window.innerWidth < 768 ? 'grid' : 'table'
-  );
+  const [viewMode, setViewMode] = useState<'table' | 'grid'>('table');
   const [deleteConfirmTarget, setDeleteConfirmTarget] = useState<{
     householdId: string;
     householdName: string;
-    anchorEl: HTMLElement;
+    anchorEl: HTMLElement | null;
   } | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
   const listContainerRef = useRef<HTMLDivElement | null>(null);
+  const ceremoniesTouchedRef = useRef(false);
 
-  // Disclosure sections inside Left Filter Drawer (#1 & Sort open by default)
+  // Disclosure sections inside Left Filter Drawer (RSVP, Side & Sort open by default)
   const [sideOpen, setSideOpen] = useState(true);
   const [originOpen, setOriginOpen] = useState(false);
-  const [rsvpDrawerOpen, setRsvpDrawerOpen] = useState(false);
+  const [rsvpDrawerOpen, setRsvpDrawerOpen] = useState(true);
   const [tierOpen, setTierOpen] = useState(false);
   const [waveOpen, setWaveOpen] = useState(false);
   const [subTagOpen, setSubTagOpen] = useState(false);
@@ -151,12 +156,18 @@ export function PlannerHouseholdsTab({
   const [newHhLateCheckout, setNewHhLateCheckout] = useState(false);
   const [newHhTierId, setNewHhTierId] = useState<string>('');
   const [newHhScope, setNewHhScope] = useState<'individual' | 'couple' | 'sahparivar' | 'named_only'>('sahparivar');
-  const [newHhSeatCap, setNewHhSeatCap] = useState<number>(6);
+  const [newHhSeatCapInput, setNewHhSeatCapInput] = useState<string>('6');
   const [newHhTagsText, setNewHhTagsText] = useState('');
   const [newHhNotifyAllPhones, setNewHhNotifyAllPhones] = useState(false);
   const [newHhCeremonyIds, setNewHhCeremonyIds] = useState<string[]>(() =>
     (ceremonies || []).map((c: any) => String(c._id))
   );
+
+  useEffect(() => {
+    if (!ceremoniesTouchedRef.current && ceremonies.length > 0 && newHhCeremonyIds.length === 0) {
+      setNewHhCeremonyIds(ceremonies.map((c: any) => String(c._id)));
+    }
+  }, [ceremonies, newHhCeremonyIds.length]);
   const [newHhMembers, setNewHhMembers] = useState<
     Array<{ fullName: string; relationLabel: string; age: string; phoneE164: string; whatsappRecipient: boolean }>
   >([{ fullName: '', relationLabel: 'Family Head', age: '', phoneE164: '', whatsappRecipient: true }]);
@@ -279,10 +290,16 @@ export function PlannerHouseholdsTab({
 
   const openInspector = (id: string) => {
     setSelectedId(id);
+    setInspectorEditMode(false);
+    setShowAddMemberForm(false);
+    setEditingMemberId(null);
     setActiveDrawer('inspector');
   };
 
   const closeDrawer = () => {
+    setInspectorEditMode(false);
+    setShowAddMemberForm(false);
+    setEditingMemberId(null);
     setActiveDrawer(null);
     setSelectedId(null);
   };
@@ -336,7 +353,7 @@ export function PlannerHouseholdsTab({
       const form = new FormData();
       form.append('file', file);
       const res = await fetch(
-        `/api/wedding/planner/weddings/${encodeURIComponent(wedding._id)}/households/import/stage`,
+        `${WEDDING_API_BASE}/planner/weddings/${encodeURIComponent(wedding._id)}/households/import/stage`,
         {
           method: 'POST',
           credentials: 'include',
@@ -547,7 +564,13 @@ export function PlannerHouseholdsTab({
             lateCheckoutRequested: newHhOrigin !== 'local' && newHhLateCheckout,
             inviteTierId: newHhTierId || undefined,
             inviteScope: newHhIsIndividual ? 'individual' : newHhScope,
-            invitedSeatCap: newHhIsIndividual ? 1 : newHhSeatCap,
+            invitedSeatCap: newHhIsIndividual
+              ? 1
+              : newHhScope === 'individual'
+              ? 1
+              : newHhScope === 'couple'
+              ? 2
+              : Math.min(30, Math.max(1, Number(newHhSeatCapInput) || 6)),
             customTags: parsedTags,
             notifyAllMemberPhones: newHhNotifyAllPhones,
             invitedCeremonyIds: newHhCeremonyIds,
@@ -805,10 +828,10 @@ export function PlannerHouseholdsTab({
               setNewHhIsIndividual(solo);
               if (solo) {
                 setNewHhScope('individual');
-                setNewHhSeatCap(1);
+                setNewHhSeatCapInput('1');
               } else {
                 setNewHhScope('sahparivar');
-                setNewHhSeatCap(6);
+                setNewHhSeatCapInput('6');
               }
             }}
             options={[
@@ -863,7 +886,7 @@ export function PlannerHouseholdsTab({
                 aria-label="Household Side"
                 value={newHhSide}
                 onChange={(e) => setNewHhSide(e.target.value as any)}
-                className="w-full h-9 rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
+                className="w-full h-9 rounded-xl bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
               >
                 <option value="bride">Bride Side</option>
                 <option value="groom">Groom Side</option>
@@ -935,7 +958,7 @@ export function PlannerHouseholdsTab({
                   {newHhMembers.map((m, idx) => (
                     <div
                       key={idx}
-                      className="rounded-xl bg-white/80 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/10 p-2.5 space-y-1.5"
+                      className="rounded-xl bg-white/90 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 p-2.5 space-y-1.5"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-[10.5px] font-semibold text-slate-500 dark:text-zinc-400">
@@ -961,7 +984,7 @@ export function PlannerHouseholdsTab({
                             )
                           }
                           placeholder={idx === 0 ? newHhName || 'Full Name' : 'Member Name'}
-                          className="col-span-2 h-8 rounded-lg bg-white dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2 text-xs"
+                          className="col-span-2 h-8 rounded-lg bg-white dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 px-2 text-xs text-slate-900 dark:text-zinc-100"
                         />
                         <input
                           type="number"
@@ -974,7 +997,7 @@ export function PlannerHouseholdsTab({
                             )
                           }
                           placeholder="Age"
-                          className="h-8 rounded-lg bg-white dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2 text-xs tabular-nums"
+                          className="h-8 rounded-lg bg-white dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 px-2 text-xs text-slate-900 dark:text-zinc-100 tabular-nums"
                         />
                       </div>
                       <div className="grid grid-cols-2 gap-1.5">
@@ -987,7 +1010,7 @@ export function PlannerHouseholdsTab({
                             )
                           }
                           placeholder="Relation (Spouse, Son)"
-                          className="h-8 rounded-lg bg-white dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2 text-xs"
+                          className="h-8 rounded-lg bg-white dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 px-2 text-xs text-slate-900 dark:text-zinc-100"
                         />
                         <input
                           type="tel"
@@ -998,23 +1021,20 @@ export function PlannerHouseholdsTab({
                             )
                           }
                           placeholder={idx === 0 ? newHhPhone || 'Phone (Primary)' : 'Phone (Optional)'}
-                          className="h-8 rounded-lg bg-white dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2 text-xs tabular-nums"
+                          className="h-8 rounded-lg bg-white dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 px-2 text-xs text-slate-900 dark:text-zinc-100 tabular-nums"
                         />
                       </div>
                       {idx > 0 && m.phoneE164.trim() && (
-                        <label className="flex items-center gap-2 text-[11px] text-slate-600 dark:text-zinc-300 cursor-pointer pt-0.5">
-                          <input
-                            type="checkbox"
-                            checked={m.whatsappRecipient}
-                            onChange={(e) =>
-                              setNewHhMembers((prev) =>
-                                prev.map((x, i) => (i === idx ? { ...x, whatsappRecipient: e.target.checked } : x))
-                              )
-                            }
-                            className="rounded border-slate-300"
-                          />
-                          <span>Send WhatsApp updates to this number</span>
-                        </label>
+                        <WeddingTahoeToggle
+                          compact
+                          checked={m.whatsappRecipient}
+                          onChange={(checked) =>
+                            setNewHhMembers((prev) =>
+                              prev.map((x, i) => (i === idx ? { ...x, whatsappRecipient: checked } : x))
+                            )
+                          }
+                          label="Send WhatsApp updates to this number"
+                        />
                       )}
                     </div>
                   ))}
@@ -1024,17 +1044,20 @@ export function PlannerHouseholdsTab({
                   checked={newHhNotifyAllPhones}
                   onChange={setNewHhNotifyAllPhones}
                   label="Notify all members with phone (max 8)"
-                  description={`Billable WhatsApp recipients: ${Math.min(
-                    8,
-                    1 +
-                      newHhMembers.filter(
-                        (m, idx) =>
-                          idx > 0 &&
-                          m.phoneE164.trim() &&
-                          m.phoneE164.trim() !== newHhPhone.trim() &&
-                          (newHhNotifyAllPhones || m.whatsappRecipient)
-                      ).length
-                  )} phones`}
+                  description={`Billable WhatsApp recipients: ${pluralize(
+                    Math.min(
+                      8,
+                      1 +
+                        newHhMembers.filter(
+                          (m, idx) =>
+                            idx > 0 &&
+                            m.phoneE164.trim() &&
+                            m.phoneE164.trim() !== newHhPhone.trim() &&
+                            (newHhNotifyAllPhones || m.whatsappRecipient)
+                        ).length
+                    ),
+                    'phone'
+                  )}`}
                 />
               </div>
             ),
@@ -1061,13 +1084,14 @@ export function PlannerHouseholdsTab({
                   const found = (wedding?.inviteTiers || []).find((t: any) => t.tierId === tid);
                   if (found) {
                     setNewHhScope(found.defaultInviteScope || 'sahparivar');
-                    setNewHhSeatCap(found.defaultSeatCap || 4);
+                    setNewHhSeatCapInput(String(found.defaultSeatCap || 4));
                     if (Array.isArray(found.ceremonyIds) && found.ceremonyIds.length > 0) {
+                      ceremoniesTouchedRef.current = true;
                       setNewHhCeremonyIds(found.ceremonyIds.map(String));
                     }
                   }
                 }}
-                className="w-full h-9 rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
+                className="w-full h-9 rounded-xl bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
               >
                 <option value="">Custom Ceremonies</option>
                 {(wedding?.inviteTiers || []).map((t: any) => (
@@ -1089,26 +1113,32 @@ export function PlannerHouseholdsTab({
                   const cid = String(c._id);
                   const checked = newHhCeremonyIds.includes(cid);
                   return (
-                    <label
+                    <button
                       key={cid}
-                      className={`rounded-lg px-2 py-1.5 text-[11px] border flex items-center gap-1.5 cursor-pointer ${
+                      type="button"
+                      onClick={() => {
+                        ceremoniesTouchedRef.current = true;
+                        setNewHhCeremonyIds((prev) =>
+                          checked ? prev.filter((id) => id !== cid) : [...prev, cid]
+                        );
+                      }}
+                      className={`rounded-lg px-2 py-1.5 text-[11px] border flex items-center gap-1.5 cursor-pointer text-left transition ${
                         checked
-                          ? 'bg-teal-600/10 border-teal-600/35 text-teal-800 dark:text-teal-200 font-semibold'
-                          : 'bg-white/70 dark:bg-white/[0.04] border-slate-200/80 dark:border-white/10 text-slate-600 dark:text-zinc-300'
+                          ? 'bg-teal-600/12 border-teal-600/40 text-teal-800 dark:text-teal-200 font-semibold'
+                          : 'bg-white/80 dark:bg-[#1a1e28] border-slate-200/80 dark:border-white/10 text-slate-600 dark:text-zinc-300'
                       }`}
                     >
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={(e) =>
-                          setNewHhCeremonyIds((prev) =>
-                            e.target.checked ? [...prev, cid] : prev.filter((id) => id !== cid)
-                          )
-                        }
-                        className="rounded border-slate-300"
-                      />
+                      <span
+                        className={`w-3.5 h-3.5 rounded flex items-center justify-center shrink-0 border ${
+                          checked
+                            ? 'bg-teal-700 border-teal-700 text-white'
+                            : 'border-slate-300 dark:border-white/20'
+                        }`}
+                      >
+                        {checked && <Check className="w-2.5 h-2.5" />}
+                      </span>
                       <span className="truncate">{c.title}</span>
-                    </label>
+                    </button>
                   );
                 })}
               </div>
@@ -1127,10 +1157,10 @@ export function PlannerHouseholdsTab({
                   onChange={(e) => {
                     const sc = e.target.value as any;
                     setNewHhScope(sc);
-                    if (sc === 'individual') setNewHhSeatCap(1);
-                    else if (sc === 'couple') setNewHhSeatCap(2);
+                    if (sc === 'individual') setNewHhSeatCapInput('1');
+                    else if (sc === 'couple') setNewHhSeatCapInput('2');
                   }}
-                  className="w-full h-9 rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
+                  className="w-full h-9 rounded-xl bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
                 >
                   <option value="sahparivar">Sahparivar (Family)</option>
                   <option value="couple">Couple (2)</option>
@@ -1147,8 +1177,13 @@ export function PlannerHouseholdsTab({
                   min={1}
                   max={30}
                   disabled={newHhScope === 'individual' || newHhScope === 'couple'}
-                  value={newHhScope === 'individual' ? 1 : newHhScope === 'couple' ? 2 : newHhSeatCap}
-                  onChange={(e) => setNewHhSeatCap(Math.max(1, Number(e.target.value) || 4))}
+                  value={newHhScope === 'individual' ? '1' : newHhScope === 'couple' ? '2' : newHhSeatCapInput}
+                  onChange={(e) => setNewHhSeatCapInput(e.target.value)}
+                  onBlur={() => {
+                    const parsed = Number(newHhSeatCapInput);
+                    if (!Number.isFinite(parsed) || parsed < 1) setNewHhSeatCapInput('4');
+                    else setNewHhSeatCapInput(String(Math.min(30, Math.floor(parsed))));
+                  }}
                   className={`${WEDDING_SLATE_INPUT_CLASS} tabular-nums disabled:opacity-60`}
                 />
               </label>
@@ -1184,14 +1219,23 @@ export function PlannerHouseholdsTab({
         <SalonKpiCard
           label="Total Households"
           value={households.length}
-          subtext={`${metrics.totalMembers} registered members`}
+          subtext={pluralize(metrics.totalMembers, 'registered member')}
           tone="teal"
           bottomVisual={
             <MicroProportionalTrack
-              segments={[
-                { label: 'Confirmed', pct: metrics.confirmed || 1, tone: 'teal' },
-                { label: 'Pending', pct: metrics.pending || 0, tone: 'amber' },
-              ]}
+              segments={
+                households.length > 0
+                  ? [
+                      { label: 'Confirmed', pct: metrics.confirmed, tone: 'teal' },
+                      { label: 'Pending', pct: metrics.pending, tone: 'amber' },
+                      {
+                        label: 'Other',
+                        pct: Math.max(0, households.length - metrics.confirmed - metrics.pending),
+                        tone: 'slate',
+                      },
+                    ]
+                  : [{ label: 'Empty', pct: 0, tone: 'teal' }]
+              }
             />
           }
         />
@@ -1227,41 +1271,11 @@ export function PlannerHouseholdsTab({
         />
         <SalonKpiCard
           label="Invite Tiers Active"
-          value={(wedding?.inviteTiers || []).length || 4}
+          value={(wedding?.inviteTiers || []).length}
           subtext={wedding?.rsvpConfig?.allowMomentsViewerSharing ? 'Moments Viewer On' : 'Managed in Setup → Details'}
           tone="purple"
         />
       </SalonKpiStrip>
-
-      {/* Quick Guest Geography Filter Bar (All | NRI | Outstation | Local) + Add Household */}
-      <div className="shrink-0 pb-2.5 flex flex-wrap items-center justify-between gap-2">
-        <SalonSegmentedControl
-          layoutId="wedding-households-origin-bar"
-          ariaLabel="Filter households by geography"
-          equalWidth={false}
-          value={originFilter}
-          onChange={(next) => setOriginFilter(next as 'all' | GuestOriginKey)}
-          options={[
-            { value: 'all', label: `All (${households.length})` },
-            { value: 'nri', label: `NRI (${households.filter((h) => h.guestOrigin === 'nri').length})` },
-            {
-              value: 'outstation',
-              label: `Outstation (${households.filter((h) => (h.guestOrigin || 'outstation') === 'outstation').length})`,
-            },
-            { value: 'local', label: `Local (${households.filter((h) => h.guestOrigin === 'local').length})` },
-          ]}
-        />
-        {!isReadOnly && activeDrawer !== 'add_household' && (
-          <button
-            type="button"
-            onClick={() => setActiveDrawer('add_household')}
-            className="h-8 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            <UserPlus className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-            <span>Add Household</span>
-          </button>
-        )}
-      </div>
 
       <div className="flex-1 min-h-0 flex items-stretch overflow-hidden">
         {/* Adaptive Left Filter Drawer (Matches SalonClientsView 1:1) */}
@@ -1529,7 +1543,7 @@ export function PlannerHouseholdsTab({
 
         {/* Center Operational Workspace Column */}
         <div className="@container flex-1 min-w-0 min-h-0 flex flex-col gap-3 lg:overflow-hidden">
-          <SalonToolbarBar workspaceId="wedding-os-workspace" compactThreshold={940}>
+          <SalonToolbarBar workspaceId="wedding-os-workspace" compactThreshold={840}>
             <div className="flex items-center gap-2 min-w-0 shrink-0">
               {!filterController.isInlineDocked && (
                 <SalonFiltersToggleButton
@@ -1538,21 +1552,16 @@ export function PlannerHouseholdsTab({
                   activeCount={activeFiltersCount}
                 />
               )}
-              <SalonSegmentedControl
-                layoutId="wedding-households-rsvp"
-                ariaLabel="Filter households by RSVP"
-                equalWidth={false}
-                value={rsvpFilter}
-                onChange={setRsvpFilter}
-                options={[
-                  { value: 'all', label: 'All' },
-                  { value: 'confirmed', label: 'Confirmed' },
-                  { value: 'maybe', label: 'Maybe' },
-                  { value: 'partial', label: 'Partial' },
-                  { value: 'pending', label: 'Pending' },
-                  { value: 'declined', label: 'Declined' },
-                ]}
-              />
+              {pendingHostRequests.length > 0 && activeDrawer !== 'host_requests' && (
+                <button
+                  type="button"
+                  onClick={() => setActiveDrawer('host_requests')}
+                  className="h-8 px-3 rounded-xl bg-amber-500/15 border border-amber-500/35 text-xs font-semibold text-amber-900 dark:text-amber-200 inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap tabular-nums"
+                >
+                  <UserPlus className="w-3.5 h-3.5" />
+                  <span>Host Requests ({pendingHostRequests.length})</span>
+                </button>
+              )}
             </div>
 
             <div className="flex items-center gap-1.5 min-w-0 shrink-0">
@@ -1581,15 +1590,28 @@ export function PlannerHouseholdsTab({
                   ],
                 }}
                 items={[
-                  {
-                    id: 'invite-host',
-                    label: 'Invite Host',
-                    title: 'Invite Family Host to Portal',
-                    icon: <UserPlus className="w-3.5 h-3.5 shrink-0" />,
-                    isActive: activeDrawer === 'invite_host',
-                    onClick: () =>
-                      setActiveDrawer((prev) => (prev === 'invite_host' ? null : 'invite_host')),
-                  },
+                  ...(!isReadOnly
+                    ? [
+                        {
+                          id: 'import-csv',
+                          label: 'Import CSV/XLSX',
+                          title: 'Bulk Import Households from CSV or Excel',
+                          icon: <Upload className="w-3.5 h-3.5 shrink-0" />,
+                          isActive: activeDrawer === 'importer',
+                          onClick: () =>
+                            setActiveDrawer((prev) => (prev === 'importer' ? null : 'importer')),
+                        },
+                        {
+                          id: 'invite-host',
+                          label: 'Invite Host',
+                          title: 'Invite Family Host to Portal',
+                          icon: <UserPlus className="w-3.5 h-3.5 shrink-0" />,
+                          isActive: activeDrawer === 'invite_host',
+                          onClick: () =>
+                            setActiveDrawer((prev) => (prev === 'invite_host' ? null : 'invite_host')),
+                        },
+                      ]
+                    : []),
                   {
                     id: 'export-caterer',
                     label: 'Export Caterer XLSX',
@@ -1597,28 +1619,18 @@ export function PlannerHouseholdsTab({
                     icon: <Download className="w-3.5 h-3.5 shrink-0" />,
                     onClick: () => {
                       window.open(
-                        `/api/wedding/planner/weddings/${encodeURIComponent(wedding._id)}/exports/caterer?format=xlsx`,
+                        `${WEDDING_API_BASE}/planner/weddings/${encodeURIComponent(wedding._id)}/exports/caterer?format=xlsx`,
                         '_blank'
                       );
                     },
                   },
                 ]}
               />
-              {pendingHostRequests.length > 0 && activeDrawer !== 'host_requests' && (
-                <button
-                  type="button"
-                  onClick={() => setActiveDrawer('host_requests')}
-                  className="h-8 px-3 rounded-xl bg-amber-500/15 border border-amber-500/35 text-xs font-semibold text-amber-900 dark:text-amber-200 inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap tabular-nums"
-                >
-                  <UserPlus className="w-3.5 h-3.5" />
-                  <span>Host Requests ({pendingHostRequests.length})</span>
-                </button>
-              )}
-              {!isReadOnly && activeDrawer !== 'importer' && (
+              {!isReadOnly && activeDrawer !== 'add_household' && (
                 <SalonToolbarPrimaryButton
-                  label="Import CSV/XLSX"
-                  icon={<Upload className="w-3.5 h-3.5" />}
-                  onClick={() => setActiveDrawer('importer')}
+                  label="Add Household"
+                  icon={<UserPlus className="w-3.5 h-3.5" />}
+                  onClick={() => setActiveDrawer('add_household')}
                 />
               )}
             </div>
@@ -1633,12 +1645,13 @@ export function PlannerHouseholdsTab({
             </div>
           )}
 
-          {viewMode === 'table' ? (
-            <div ref={listContainerRef} className="@container flex-1 min-h-0 salon-tahoe-table-shell overflow-x-auto lg:overflow-auto scrollbar-none">
+          {/* Desktop Table View */}
+          {viewMode === 'table' && (
+            <div ref={listContainerRef} className="@container hidden lg:flex flex-col flex-1 min-h-0 salon-tahoe-table-shell overflow-x-auto lg:overflow-auto scrollbar-none">
               <table data-tahoe-grid-table="true" className="w-full text-xs border-collapse">
                 <thead className="sticky top-0 z-10">
                   <tr>
-                    <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
+                    <th className="py-2.5 px-3 text-left align-middle whitespace-nowrap text-[11px] font-semibold">
                       Household &amp; Members
                     </th>
                     <th className="hidden @[720px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
@@ -1708,8 +1721,8 @@ export function PlannerHouseholdsTab({
                             ))}
                           </div>
                           <p className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5">
-                            {(hh.members || []).length} members · {computeBillablePhoneCount(hh)}{' '}
-                            {computeBillablePhoneCount(hh) === 1 ? 'phone' : 'phones'} · {hh.primaryPhoneE164}
+                            {pluralize((hh.members || []).length, 'member')} ·{' '}
+                            {pluralize(computeBillablePhoneCount(hh), 'phone')} · {hh.primaryPhoneE164}
                           </p>
                           <div className="@[720px]:hidden text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 capitalize">
                             Side: {hh.side} · {String(hh.vipTier || 'standard').toUpperCase()}
@@ -1744,114 +1757,165 @@ export function PlannerHouseholdsTab({
                           {(hh.roomIds || []).length}
                         </td>
                         <td className="py-2.5 px-3 align-middle text-center">
-                          <button
-                            type="button"
+                          <SalonViewActionButton
                             onClick={(e) => {
                               e.stopPropagation();
                               openInspector(String(hh._id));
                             }}
-                            aria-label={`Inspect ${hh.householdName}`}
-                            data-tahoe-tooltip="Inspect & Manage"
-                            className="relative w-7 h-7 rounded-lg border border-slate-200/80 dark:border-white/10 bg-white dark:bg-white/[0.05] hover:bg-slate-50 dark:hover:bg-white/10 inline-flex items-center justify-center text-slate-600 dark:text-zinc-300 transition cursor-pointer after:content-[''] after:absolute after:-inset-2 md:after:hidden"
-                          >
-                            <ListChecks className="w-3.5 h-3.5" />
-                          </button>
+                            isSelected={isSelected}
+                            tooltip="View household"
+                            label={`View ${hh.householdName}`}
+                          />
                         </td>
                       </tr>
                     );
                   })}
                   {pagedHouseholds.length === 0 && (
                     <tr>
-                      <td colSpan={6} className="py-10 text-center text-slate-500 dark:text-zinc-400">
-                        No households match the current filters
+                      <td colSpan={6} className="py-12 text-center text-slate-500 dark:text-zinc-400">
+                        <div className="space-y-2.5">
+                          <p>
+                            {households.length === 0
+                              ? 'No households added yet. Import a CSV/Excel sheet or add your first family.'
+                              : 'No households match the current filters.'}
+                          </p>
+                          {!isReadOnly && households.length === 0 && (
+                            <div className="inline-flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setActiveDrawer('importer')}
+                                className="h-8 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center gap-1.5 cursor-pointer"
+                              >
+                                <Upload className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                                <span>Import CSV/XLSX</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setActiveDrawer('add_household')}
+                                className="h-8 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                              >
+                                <UserPlus className="w-3.5 h-3.5" />
+                                <span>Add Household</span>
+                              </button>
+                            </div>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   )}
                 </tbody>
               </table>
             </div>
-          ) : (
-            <div ref={listContainerRef} className="@container flex-1 min-h-0 lg:overflow-y-auto scrollbar-none pb-24 lg:pb-2">
-              <div className="grid grid-cols-1 @[560px]:grid-cols-2 @[900px]:grid-cols-3 gap-3 pb-2">
-                {pagedHouseholds.map((hh) => {
-                  const isSelected = activeDrawer === 'inspector' && String(hh._id) === selectedId;
-                  return (
-                    <div
-                      key={String(hh._id)}
-                      onClick={() => openInspector(String(hh._id))}
-                      onDoubleClick={() => openInspector(String(hh._id))}
-                      className={`h-full flex flex-col justify-between salon-tahoe-grid-card rounded-2xl p-4 cursor-pointer ${
-                        isSelected
-                          ? 'ring-1 ring-[#0f766e]/45 dark:ring-teal-400/45'
-                          : ''
-                      }`}
-                    >
-                      <div className="space-y-2">
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <h3 className="text-sm font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
-                              {hh.salutation} {hh.householdName}
-                            </h3>
-                            <p className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5">
-                              {hh.primaryPhoneE164} · <span className="capitalize">{hh.side}</span> · {formatGuestOriginLabel(hh.guestOrigin)}
-                            </p>
-                          </div>
-                          <span
-                            className={`text-[11px] font-semibold capitalize shrink-0 ${
-                              hh.rsvpStatus === 'confirmed'
-                                ? 'text-teal-700 dark:text-teal-300'
-                                : hh.rsvpStatus === 'declined'
-                                ? 'text-rose-600 dark:text-rose-400'
-                                : 'text-amber-700 dark:text-amber-300'
-                            }`}
-                          >
-                            {hh.rsvpStatus}
+          )}
+
+          {/* Mobile Auto-Cards (< 1024px) & Desktop Card Grid */}
+          <div
+            ref={viewMode === 'grid' ? listContainerRef : undefined}
+            className={`@container flex-1 min-h-0 lg:overflow-y-auto scrollbar-none pb-24 lg:pb-2 ${
+              viewMode === 'table' ? 'lg:hidden' : ''
+            }`}
+          >
+            <div className={`${SALON_MOBILE_CARD_GRID_CLASS} pb-2`}>
+              {pagedHouseholds.map((hh) => {
+                const isSelected = activeDrawer === 'inspector' && String(hh._id) === selectedId;
+                return (
+                  <div
+                    key={String(hh._id)}
+                    onClick={() => openInspector(String(hh._id))}
+                    onDoubleClick={() => openInspector(String(hh._id))}
+                    className={`h-full flex flex-col justify-between salon-tahoe-grid-card rounded-2xl p-4 cursor-pointer ${
+                      isSelected
+                        ? 'ring-1 ring-[#0f766e]/45 dark:ring-teal-400/45'
+                        : ''
+                    }`}
+                  >
+                    <div className="space-y-2">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <h3 className="text-sm font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
+                            {hh.salutation} {hh.householdName}
+                          </h3>
+                          <p className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5">
+                            {hh.primaryPhoneE164} · <span className="capitalize">{hh.side}</span> · {formatGuestOriginLabel(hh.guestOrigin)}
+                          </p>
+                        </div>
+                        <span
+                          className={`text-[11px] font-semibold capitalize shrink-0 ${
+                            hh.rsvpStatus === 'confirmed'
+                              ? 'text-teal-700 dark:text-teal-300'
+                              : hh.rsvpStatus === 'declined'
+                              ? 'text-rose-600 dark:text-rose-400'
+                              : 'text-amber-700 dark:text-amber-300'
+                          }`}
+                        >
+                          {hh.rsvpStatus}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2 pt-1 text-[11px]">
+                        <div className="salon-tahoe-inset-well rounded-xl px-2.5 py-1.5">
+                          <span className="text-slate-400 dark:text-zinc-500 block">Members / Tier</span>
+                          <span className="font-semibold text-slate-800 dark:text-zinc-200 tabular-nums">
+                            {(hh.members || []).length} · {String(hh.vipTier || 'std').toUpperCase()}
                           </span>
                         </div>
-
-                        <div className="grid grid-cols-2 gap-2 pt-1 text-[11px]">
-                          <div className="salon-tahoe-inset-well rounded-xl px-2.5 py-1.5">
-                            <span className="text-slate-400 dark:text-zinc-500 block">Members / Tier</span>
-                            <span className="font-semibold text-slate-800 dark:text-zinc-200 tabular-nums">
-                              {(hh.members || []).length} · {String(hh.vipTier || 'std').toUpperCase()}
-                            </span>
-                          </div>
-                          <div className="salon-tahoe-inset-well rounded-xl px-2.5 py-1.5">
-                            <span className="text-slate-400 dark:text-zinc-500 block">Invite Code</span>
-                            <span className="font-mono font-semibold text-slate-800 dark:text-zinc-200">
-                              {hh.familyInviteCode || '—'}
-                            </span>
-                          </div>
+                        <div className="salon-tahoe-inset-well rounded-xl px-2.5 py-1.5">
+                          <span className="text-slate-400 dark:text-zinc-500 block">Invite Code</span>
+                          <span className="font-mono font-semibold text-slate-800 dark:text-zinc-200">
+                            {hh.familyInviteCode || '—'}
+                          </span>
                         </div>
                       </div>
-
-                      <div className="mt-auto pt-2.5 border-t border-slate-200/70 dark:border-white/[0.07] flex items-center justify-between gap-2 text-xs">
-                        <span className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
-                          {(hh.roomIds || []).length} rooms allotted
-                        </span>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            openInspector(String(hh._id));
-                          }}
-                          className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-lg border border-slate-200/80 dark:border-white/10 bg-white dark:bg-white/[0.05] hover:bg-slate-50 dark:hover:bg-white/10 text-[11px] font-semibold text-slate-700 dark:text-zinc-200 cursor-pointer"
-                        >
-                          <ListChecks className="w-3.5 h-3.5" />
-                          <span>Action</span>
-                        </button>
-                      </div>
                     </div>
-                  );
-                })}
-                {pagedHouseholds.length === 0 && (
-                  <div className="col-span-full py-12 text-center text-xs text-slate-500 dark:text-zinc-400 salon-tahoe-grid-card rounded-2xl">
-                    No households match the current filters
+
+                    <div className="mt-auto pt-2.5 border-t border-slate-200/70 dark:border-white/[0.07] flex items-center justify-between gap-2 text-xs">
+                      <span className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
+                        {pluralize((hh.roomIds || []).length, 'room')} allotted
+                      </span>
+                      <SalonViewActionButton
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openInspector(String(hh._id));
+                        }}
+                        isSelected={isSelected}
+                        tooltip="View household"
+                        label={`View ${hh.householdName}`}
+                      />
+                    </div>
                   </div>
-                )}
-              </div>
+                );
+              })}
+              {pagedHouseholds.length === 0 && (
+                <div className="col-span-full py-12 text-center text-xs text-slate-500 dark:text-zinc-400 salon-tahoe-grid-card rounded-2xl space-y-2.5">
+                  <p>
+                    {households.length === 0
+                      ? 'No households added yet.'
+                      : 'No households match the current filters.'}
+                  </p>
+                  {!isReadOnly && households.length === 0 && (
+                    <div className="inline-flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setActiveDrawer('importer')}
+                        className="h-8 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Upload className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                        <span>Import CSV/XLSX</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setActiveDrawer('add_household')}
+                        className="h-8 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <UserPlus className="w-3.5 h-3.5" />
+                        <span>Add Household</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
-          )}
+          </div>
         </div>
 
         {/* Non-Blocking Right Split Inspector (Slate Operational Drawer) */}
@@ -1898,7 +1962,7 @@ export function PlannerHouseholdsTab({
                     return (
                       <div
                         key={rid}
-                        className="rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 p-3 space-y-2"
+                        className="rounded-xl bg-white/90 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 p-3 space-y-2"
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div>
@@ -1945,7 +2009,7 @@ export function PlannerHouseholdsTab({
                                 onChange={(e) =>
                                   setRequestTierById((prev) => ({ ...prev, [rid]: e.target.value }))
                                 }
-                                className="w-full h-8 rounded-lg bg-white dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2 text-xs"
+                                className="w-full h-8 rounded-lg bg-white dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 px-2 text-xs"
                               >
                                 {tiers.map((t: any) => (
                                   <option key={t.tierId} value={t.tierId}>
@@ -1960,15 +2024,15 @@ export function PlannerHouseholdsTab({
                               onChange={(e) =>
                                 setRequestNoteById((prev) => ({ ...prev, [rid]: e.target.value }))
                               }
-                              placeholder="Optional note back to Host..."
-                              className="w-full h-8 rounded-lg bg-white dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
+                              placeholder="Optional note back to Host"
+                              className="w-full h-8 rounded-lg bg-white dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs text-slate-900 dark:text-zinc-100"
                             />
                             <div className="flex gap-2">
                               <button
                                 type="button"
                                 disabled={actionBusy}
                                 onClick={() => handleReviewGuestRequest(rid, 'approve')}
-                                className="flex-1 h-8 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                                className="flex-1 h-8 rounded-lg bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
                               >
                                 {reqItem.requestType === 'extra_seat'
                                   ? `Approve +${reqItem.estimatedSeats || 1} Seats`
@@ -2153,13 +2217,13 @@ export function PlannerHouseholdsTab({
                     type="button"
                     onClick={() =>
                       window.open(
-                        `/api/wedding/planner/weddings/${encodeURIComponent(
+                        `${WEDDING_API_BASE}/planner/weddings/${encodeURIComponent(
                           wedding._id
                         )}/households/import/sample?format=xlsx`,
                         '_blank'
                       )
                     }
-                    className="h-8 px-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                    className="h-8 px-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     <Download className="w-3.5 h-3.5" />
                     <span>Sample (.xlsx)</span>
@@ -2168,7 +2232,7 @@ export function PlannerHouseholdsTab({
                     type="button"
                     onClick={() =>
                       window.open(
-                        `/api/wedding/planner/weddings/${encodeURIComponent(
+                        `${WEDDING_API_BASE}/planner/weddings/${encodeURIComponent(
                           wedding._id
                         )}/households/import/sample?format=csv`,
                         '_blank'
@@ -2182,7 +2246,7 @@ export function PlannerHouseholdsTab({
                 </div>
               </div>
 
-              <div className="rounded-xl bg-white/85 dark:bg-white/[0.05] border border-slate-200/85 dark:border-white/10 p-3 space-y-2.5">
+              <div className="rounded-xl bg-white/90 dark:bg-[#1a1e28] border border-slate-200/85 dark:border-white/10 p-3 space-y-2.5">
                 <p className="text-[11.5px] font-semibold text-slate-900 dark:text-white">
                   2. Upload Filled CSV or Excel File
                 </p>
@@ -2201,7 +2265,7 @@ export function PlannerHouseholdsTab({
               </div>
 
               {stagedImport && (
-                <div className="rounded-xl bg-white/85 dark:bg-white/[0.05] border border-slate-200/85 dark:border-white/10 p-3 space-y-2.5">
+                <div className="rounded-xl bg-white/90 dark:bg-[#1a1e28] border border-slate-200/85 dark:border-white/10 p-3 space-y-2.5">
                   <div className="text-xs font-semibold text-slate-900 dark:text-white tabular-nums">
                     Staged {stagedImport.validRows ?? stagedImport.rows?.length ?? 0} valid of{' '}
                     {stagedImport.totalRows ?? stagedImport.rows?.length ?? 0} rows ·{' '}
@@ -2211,7 +2275,7 @@ export function PlannerHouseholdsTab({
                     type="button"
                     disabled={importing}
                     onClick={handleCommitImport}
-                    className="w-full h-8 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                    className="w-full h-8 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
                   >
                     {importing ? 'Importing...' : 'Commit Households'}
                   </button>
@@ -2221,37 +2285,107 @@ export function PlannerHouseholdsTab({
           )}
 
           {activeDrawer === 'inspector' && selectedHousehold && (
-            <div className="p-4 flex flex-col gap-3 h-full overflow-y-auto scrollbar-none">
-              <div className="flex items-start justify-between gap-2">
+            <div className="flex flex-col h-full min-h-0">
+              <div className="shrink-0 px-4 pt-4 pb-3 border-b border-slate-200/75 dark:border-white/[0.08] flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <h4 className="text-sm font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
-                    {selectedHousehold.salutation} {selectedHousehold.householdName}
+                    {selectedHousehold.salutation ? `${selectedHousehold.salutation} ` : ''}
+                    {selectedHousehold.householdName}
                   </h4>
-                  <p className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
+                  <p className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums capitalize">
                     {selectedHousehold.primaryPhoneE164} · {selectedHousehold.side} side
                   </p>
                 </div>
                 <div className="flex items-center gap-1 shrink-0">
-                  {!isReadOnly && (
+                  {!isReadOnly && inspectorEditMode && (
                     <button
                       type="button"
-                      onClick={() => setInspectorEditMode((v) => !v)}
-                      className={`h-7 px-2.5 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer ${
-                        inspectorEditMode
-                          ? 'bg-teal-700 text-white'
-                          : 'salon-tahoe-control-pill text-slate-700 dark:text-zinc-200'
-                      }`}
+                      onClick={() => setInspectorEditMode(false)}
+                      className="h-7 px-2.5 rounded-lg bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
                     >
-                      <Pencil className="w-3 h-3" />
-                      <span>{inspectorEditMode ? 'Done' : 'Edit'}</span>
+                      <Check className="w-3 h-3" />
+                      <span>Done</span>
                     </button>
                   )}
+                  <SalonDrawerActionsMenu
+                    ariaLabel="Household actions"
+                    actions={[
+                      ...(!isReadOnly
+                        ? [
+                            {
+                              id: 'edit-household',
+                              label: inspectorEditMode ? 'Exit Edit Mode' : 'Edit Household',
+                              icon: <Pencil className="w-3.5 h-3.5" />,
+                              onSelect: () => setInspectorEditMode((v) => !v),
+                            },
+                            {
+                              id: 'reset-code',
+                              label: 'Reset Invite Code',
+                              icon: <RefreshCw className="w-3.5 h-3.5" />,
+                              disabled: actionBusy,
+                              onSelect: () => void handleResetInviteCode(String(selectedHousehold._id)),
+                            },
+                            {
+                              id: 'lock-link',
+                              label: selectedHousehold.familyLinkLocked
+                                ? 'Unlock Shared Link'
+                                : 'Lock Shared Link',
+                              icon: selectedHousehold.familyLinkLocked ? (
+                                <Unlock className="w-3.5 h-3.5" />
+                              ) : (
+                                <Lock className="w-3.5 h-3.5" />
+                              ),
+                              disabled: actionBusy,
+                              onSelect: () =>
+                                void handleToggleFamilyLinkLock(
+                                  String(selectedHousehold._id),
+                                  !Boolean(selectedHousehold.familyLinkLocked)
+                                ),
+                            },
+                          ]
+                        : []),
+                      ...(selectedHousehold.accessToken
+                        ? [
+                            {
+                              id: 'preview-portal',
+                              label: 'Preview Guest Link',
+                              icon: <ExternalLink className="w-3.5 h-3.5" />,
+                              onSelect: () => {
+                                window.open(
+                                  buildWeddingHref(
+                                    host,
+                                    wedding.subdomainSlug,
+                                    `g/${encodeURIComponent(selectedHousehold.accessToken)}`
+                                  ),
+                                  '_blank',
+                                  'noopener,noreferrer'
+                                );
+                              },
+                            },
+                          ]
+                        : []),
+                      ...(!isReadOnly
+                        ? [
+                            {
+                              id: 'delete-household',
+                              label: 'Remove Household',
+                              icon: <Trash2 className="w-3.5 h-3.5" />,
+                              tone: 'danger' as const,
+                              disabled: actionBusy,
+                              onSelect: () =>
+                                setDeleteConfirmTarget({
+                                  householdId: String(selectedHousehold._id),
+                                  householdName: String(selectedHousehold.householdName || 'this household'),
+                                  anchorEl: null,
+                                }),
+                            },
+                          ]
+                        : []),
+                    ]}
+                  />
                   <button
                     type="button"
-                    onClick={() => {
-                      setInspectorEditMode(false);
-                      closeDrawer();
-                    }}
+                    onClick={closeDrawer}
                     aria-label="Close household inspector"
                     data-tahoe-tooltip="Close"
                     className="w-7 h-7 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer shrink-0"
@@ -2261,93 +2395,146 @@ export function PlannerHouseholdsTab({
                 </div>
               </div>
 
-              {/* Read-Only Summary Card (Invite Tracking, Wave, Stay/Pickup Queue & WhatsApp Mute) */}
-              <div className="rounded-xl bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 p-3 space-y-2 text-[11px]">
-                <div className="flex flex-wrap items-center justify-between gap-1.5">
-                  <span className="font-semibold text-slate-700 dark:text-zinc-200">
-                    Invite &amp; Operations Status
-                  </span>
-                  <span className="px-2 py-0.5 rounded-md bg-teal-500/12 text-teal-700 dark:text-teal-300 font-semibold capitalize">
-                    {selectedHousehold.inviteStatus || 'pending'}
-                    {selectedHousehold.inviteLinkClicks ? ` · ${selectedHousehold.inviteLinkClicks} opens` : ''}
-                  </span>
-                </div>
-                <div className="grid grid-cols-2 gap-1.5 text-slate-600 dark:text-zinc-300">
-                  <div>
-                    Origin: <strong className="text-slate-900 dark:text-white">{formatGuestOriginLabel(selectedHousehold.guestOrigin)}</strong>
-                  </div>
-                  <div>
-                    Wave:{' '}
-                    <strong className="text-slate-900 dark:text-white capitalize">
-                      {selectedHousehold.inviteWave ? String(selectedHousehold.inviteWave).replace(/_/g, ' ') : 'Unassigned'}
-                    </strong>
-                  </div>
-                  <div>
-                    Hotel Room:{' '}
-                    <strong className="text-slate-900 dark:text-white capitalize">
-                      {selectedHousehold.needsRoom === 'yes'
+              <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none p-4 space-y-3">
+                {/* Structured Salon Inspector Overview Card */}
+                <SalonInspectorOverviewCard
+                  title="Invite & Operations Overview"
+                  className="dark:!bg-[#1a1e28]"
+                >
+                  <SalonInspectorKvRow
+                    label="Invite Status"
+                    value={
+                      <span className="px-2 py-0.5 rounded-md bg-teal-500/12 text-teal-700 dark:text-teal-300 text-[10.5px] font-semibold capitalize">
+                        {selectedHousehold.inviteStatus || 'pending'}
+                        {selectedHousehold.inviteLinkClicks
+                          ? ` · ${pluralize(selectedHousehold.inviteLinkClicks, 'open')}`
+                          : ''}
+                      </span>
+                    }
+                  />
+                  <SalonInspectorKvRow
+                    label="Geography"
+                    value={formatGuestOriginLabel(selectedHousehold.guestOrigin)}
+                  />
+                  <SalonInspectorKvRow
+                    label="Dispatch Wave"
+                    value={
+                      selectedHousehold.inviteWave
+                        ? String(selectedHousehold.inviteWave).replace(/_/g, ' ')
+                        : 'Unassigned'
+                    }
+                  />
+                  <SalonInspectorKvRow
+                    label="Hotel Room"
+                    value={
+                      selectedHousehold.needsRoom === 'yes'
                         ? 'Needs Room'
                         : selectedHousehold.needsRoom === 'own_stay'
                         ? 'Own Stay'
                         : selectedHousehold.needsRoom === 'not_needed'
                         ? 'Not Needed'
-                        : 'Pending RSVP'}
-                    </strong>
-                  </div>
-                  <div>
-                    Pickup:{' '}
-                    <strong className="text-slate-900 dark:text-white capitalize">
-                      {selectedHousehold.needsPickup === 'yes'
+                        : 'Pending RSVP'
+                    }
+                  />
+                  <SalonInspectorKvRow
+                    label="Pickup"
+                    value={
+                      selectedHousehold.needsPickup === 'yes'
                         ? 'Needs Pickup'
                         : selectedHousehold.needsPickup === 'self_arranged'
                         ? 'Self-Arranged'
                         : selectedHousehold.needsPickup === 'not_needed'
                         ? 'Not Needed'
-                        : 'Pending RSVP'}
-                    </strong>
-                  </div>
-                </div>
-                {selectedHousehold.whatsappOptOut && (
-                  <div className="rounded-lg bg-amber-50 dark:bg-amber-950/35 border border-amber-200/80 dark:border-amber-500/30 px-2.5 py-1.5 text-amber-900 dark:text-amber-200 inline-flex items-center gap-1.5 w-full">
-                    <BellOff className="w-3.5 h-3.5 shrink-0" />
-                    <span>WhatsApp automated reminders &amp; blasts are muted for this family.</span>
-                  </div>
-                )}
-              </div>
+                        : 'Pending RSVP'
+                    }
+                  />
+                  <SalonInspectorKvRow
+                    label="Seat Cap & WA Phones"
+                    value={`${(selectedHousehold.members || []).length} / ${selectedHousehold.maxMembersCap || 6} · ${pluralize(computeBillablePhoneCount(selectedHousehold), 'phone')}`}
+                  />
+                  <SalonInspectorKvRow
+                    label="Family Invite Code"
+                    value={
+                      <span className="inline-flex items-center gap-1.5">
+                        <code className="font-mono font-bold text-slate-900 dark:text-white">
+                          {selectedHousehold.familyInviteCode || 'NOT SET'}
+                        </code>
+                        {selectedHousehold.familyInviteCode && (
+                          <button
+                            type="button"
+                            onClick={() => copyText(selectedHousehold.familyInviteCode)}
+                            className="h-6 px-2 rounded-md border border-slate-200/85 dark:border-white/10 bg-white dark:bg-[#14171f] text-[10.5px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            {copiedCode === selectedHousehold.familyInviteCode ? (
+                              <Check className="w-3 h-3 text-emerald-600" />
+                            ) : (
+                              <Copy className="w-3 h-3" />
+                            )}
+                            <span>{copiedCode === selectedHousehold.familyInviteCode ? 'Copied' : 'Copy'}</span>
+                          </button>
+                        )}
+                      </span>
+                    }
+                  />
+                  {selectedHousehold.familyLinkLocked && (
+                    <SalonInspectorKvRow
+                      label="Shared Family Link"
+                      value={<span className="text-amber-700 dark:text-amber-300 font-semibold">Locked</span>}
+                    />
+                  )}
+                  {(selectedHousehold.customTags || []).length > 0 && !inspectorEditMode && (
+                    <div className="flex flex-wrap gap-1 pt-2 border-t border-slate-200/60 dark:border-white/[0.08]">
+                      {(selectedHousehold.customTags || []).map((tag: string) => (
+                        <span
+                          key={tag}
+                          className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 dark:bg-white/[0.08] text-[10.5px] font-medium text-slate-700 dark:text-zinc-200"
+                        >
+                          {tag}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  {selectedHousehold.whatsappOptOut && (
+                    <div className="mt-2 rounded-lg bg-amber-50 dark:bg-amber-950/35 border border-amber-200/80 dark:border-amber-500/30 px-2.5 py-1.5 text-[11px] text-amber-900 dark:text-amber-200 inline-flex items-center gap-1.5 w-full">
+                      <BellOff className="w-3.5 h-3.5 shrink-0" />
+                      <span>WhatsApp automated reminders &amp; blasts are muted for this family.</span>
+                    </div>
+                  )}
+                </SalonInspectorOverviewCard>
 
-              {inspectorEditMode && (
-                <>
-                  {/* Wave, WhatsApp Mute & Stay/Pickup Overrides */}
-                  <div className="rounded-xl bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 p-3 space-y-2.5">
-                    <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200 block">
-                      Dispatch Wave, Stay/Pickup &amp; WhatsApp Mute
-                    </span>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                      <SalonSelect
-                        aria-label="Dispatch Wave"
-                        value={selectedHousehold.inviteWave || ''}
-                        onChange={(e) =>
-                          void handlePatchHousehold(
-                            String(selectedHousehold._id),
-                            { inviteWave: e.target.value },
-                            'Updated household dispatch wave'
-                          )
-                        }
-                        className="h-8 rounded-lg bg-slate-50 dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 px-2 text-[11px]"
-                      >
-                        <option value="">No Wave</option>
-                        <option value="wave_1_vip">Wave 1 · VIP</option>
-                        <option value="wave_2_outstation">Wave 2 · Outstation</option>
-                        <option value="wave_3_local">Wave 3 · Local</option>
-                      </SalonSelect>
-                      <SalonSelect
-                        aria-label="Room Need"
-                        value={selectedHousehold.needsRoom || 'unknown'}
-                        onChange={(e) =>
-                          void handlePatchHousehold(
-                            String(selectedHousehold._id),
-                            { needsRoom: e.target.value },
-                            'Updated hotel room requirement'
+                {inspectorEditMode && !isReadOnly && (
+                  <>
+                    {/* Wave, WhatsApp Mute & Stay/Pickup Overrides */}
+                    <div className="rounded-xl bg-white/90 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 p-3 space-y-2.5">
+                      <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200 block">
+                        Dispatch Wave, Stay/Pickup &amp; WhatsApp Mute
+                      </span>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        <SalonSelect
+                          aria-label="Dispatch Wave"
+                          value={selectedHousehold.inviteWave || ''}
+                          onChange={(e) =>
+                            void handlePatchHousehold(
+                              String(selectedHousehold._id),
+                              { inviteWave: e.target.value },
+                              'Updated household dispatch wave'
+                            )
+                          }
+                          className="h-8 rounded-lg bg-slate-50 dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 px-2 text-[11px]"
+                        >
+                          <option value="">No Wave</option>
+                          <option value="wave_1_vip">Wave 1 · VIP</option>
+                          <option value="wave_2_outstation">Wave 2 · Outstation</option>
+                          <option value="wave_3_local">Wave 3 · Local</option>
+                        </SalonSelect>
+                        <SalonSelect
+                          aria-label="Room Need"
+                          value={selectedHousehold.needsRoom || 'unknown'}
+                          onChange={(e) =>
+                            void handlePatchHousehold(
+                              String(selectedHousehold._id),
+                              { needsRoom: e.target.value },
+                              'Updated hotel room requirement'
                           )
                         }
                         className="h-8 rounded-lg bg-slate-50 dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 px-2 text-[11px]"
@@ -2390,406 +2577,373 @@ export function PlannerHouseholdsTab({
                   </div>
 
                   {/* Guest Geography Tier & Early/Late Stay Flags */}
-              <div className="rounded-xl bg-white/85 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10 p-3 space-y-2.5">
-                <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200 block">
-                  Guest Geography &amp; Stay Flags
-                </span>
-                <SalonSegmentedControl
-                  layoutId={`inspector-origin-${selectedHousehold._id}`}
-                  ariaLabel="Update guest geography tier"
-                  value={(selectedHousehold.guestOrigin || 'outstation') as GuestOriginKey}
-                  onChange={(nextOrigin) =>
-                    void handlePatchHousehold(
-                      String(selectedHousehold._id),
-                      { guestOrigin: nextOrigin },
-                      `Updated guest geography to ${formatGuestOriginLabel(nextOrigin)}`
-                    )
-                  }
-                  options={[
-                    { value: 'local', label: 'Local' },
-                    { value: 'outstation', label: 'Outstation' },
-                    { value: 'nri', label: 'NRI / Int’l' },
-                  ]}
-                />
-                {(selectedHousehold.guestOrigin || 'outstation') !== 'local' && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                    <WeddingTahoeToggle
-                      compact
-                      checked={Boolean(selectedHousehold.earlyArrivalRequested)}
-                      onChange={(checked) =>
+                  <div className="rounded-xl bg-white/90 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 p-3 space-y-2.5">
+                    <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200 block">
+                      Guest Geography &amp; Stay Flags
+                    </span>
+                    <SalonSegmentedControl
+                      layoutId={`inspector-origin-${selectedHousehold._id}`}
+                      ariaLabel="Update guest geography tier"
+                      value={(selectedHousehold.guestOrigin || 'outstation') as GuestOriginKey}
+                      onChange={(nextOrigin) =>
                         void handlePatchHousehold(
                           String(selectedHousehold._id),
-                          { earlyArrivalRequested: checked },
-                          checked ? 'Marked Early Arrival Requested (manual room assign)' : 'Cleared Early Arrival flag'
+                          { guestOrigin: nextOrigin },
+                          `Updated guest geography to ${formatGuestOriginLabel(nextOrigin)}`
                         )
                       }
-                      label="Early Arrival"
+                      options={[
+                        { value: 'local', label: 'Local' },
+                        { value: 'outstation', label: 'Outstation' },
+                        { value: 'nri', label: 'NRI / Int’l' },
+                      ]}
                     />
-                    <WeddingTahoeToggle
-                      compact
-                      checked={Boolean(selectedHousehold.lateCheckoutRequested)}
-                      onChange={(checked) =>
-                        void handlePatchHousehold(
-                          String(selectedHousehold._id),
-                          { lateCheckoutRequested: checked },
-                          checked ? 'Marked Late Check-Out Requested' : 'Cleared Late Check-Out flag'
-                        )
-                      }
-                      label="Late Check-Out"
-                    />
-                  </div>
-                )}
-              </div>
-
-              {/* Invite Tier, Scope & Strict Seat Cap Override */}
-              <div className="rounded-xl bg-white/85 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10 p-3 space-y-2.5">
-                <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200 block">
-                  Invitation Tier &amp; Scope
-                </span>
-                <div className="grid grid-cols-2 gap-2">
-                  <SalonSelect
-                    aria-label="Household Invite Tier"
-                    value={selectedHousehold.inviteTierId || ''}
-                    onChange={(e) =>
-                      void handlePatchHousehold(
-                        String(selectedHousehold._id),
-                        { inviteTierId: e.target.value || '' },
-                        'Updated household Invite Tier & ceremony access'
-                      )
-                    }
-                    className="w-full h-8 rounded-lg bg-slate-50 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2 text-[11px] font-semibold"
-                  >
-                    <option value="">Custom Ceremonies</option>
-                    {(wedding?.inviteTiers || []).map((t: any) => (
-                      <option key={t.tierId} value={t.tierId}>
-                        {t.label}
-                      </option>
-                    ))}
-                  </SalonSelect>
-                  <SalonSelect
-                    aria-label="Household Invite Scope"
-                    value={selectedHousehold.inviteScope || 'sahparivar'}
-                    onChange={(e) =>
-                      void handlePatchHousehold(
-                        String(selectedHousehold._id),
-                        { inviteScope: e.target.value },
-                        'Updated household Invite Scope & strict seat cap'
-                      )
-                    }
-                    className="w-full h-8 rounded-lg bg-slate-50 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2 text-[11px] font-semibold"
-                  >
-                    <option value="sahparivar">Sahparivar (Family)</option>
-                    <option value="couple">Couple (2 Seats)</option>
-                    <option value="individual">Individual (1 Seat)</option>
-                    <option value="named_only">Named Only</option>
-                  </SalonSelect>
-                </div>
-                {wedding?.rsvpConfig?.allowMomentsViewerSharing && selectedHousehold.momentsViewerCode && (
-                  <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-200/60 dark:border-white/[0.08] text-[11px]">
-                    <span className="text-slate-500 dark:text-zinc-400">0-Seat Moments Code</span>
-                    <div className="flex items-center gap-1.5">
-                      <code className="font-mono font-semibold text-teal-700 dark:text-teal-300">
-                        {selectedHousehold.momentsViewerCode}
-                      </code>
-                      <button
-                        type="button"
-                        onClick={() => copyText(selectedHousehold.momentsViewerCode)}
-                        className="px-2 py-0.5 rounded bg-slate-100 dark:bg-white/10 text-[10px] font-semibold cursor-pointer"
-                      >
-                        {copiedCode === selectedHousehold.momentsViewerCode ? 'Copied' : 'Copy'}
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {/* Family Invite Code Management */}
-                </>
-              )}
-              <div className="rounded-xl bg-white/85 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10 p-3 space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                    Family Invite Code
-                  </span>
-                  <span className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400 tabular-nums">
-                    {(selectedHousehold.members || []).length} / {selectedHousehold.maxMembersCap || 6} cap
-                  </span>
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <code className="text-xs font-mono font-bold text-slate-900 dark:text-white bg-slate-100 dark:bg-white/10 px-2.5 py-1 rounded-lg">
-                    {selectedHousehold.familyInviteCode || 'NOT SET'}
-                  </code>
-                  <div className="flex items-center gap-1">
-                    {selectedHousehold.familyInviteCode && (
-                      <button
-                        type="button"
-                        onClick={() => copyText(selectedHousehold.familyInviteCode)}
-                        className="h-7 px-2 rounded-lg border border-slate-200/85 dark:border-white/10 bg-white dark:bg-white/[0.06] text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
-                      >
-                        {copiedCode === selectedHousehold.familyInviteCode ? (
-                          <Check className="w-3 h-3 text-emerald-600" />
-                        ) : (
-                          <Copy className="w-3 h-3" />
-                        )}
-                        Copy
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      disabled={actionBusy}
-                      onClick={() => handleResetInviteCode(String(selectedHousehold._id))}
-                      className="h-7 px-2 rounded-lg border border-slate-200/85 dark:border-white/10 bg-white dark:bg-white/[0.06] text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
-                    >
-                      <RefreshCw className="w-3 h-3" />
-                      Reset
-                    </button>
-                  </div>
-                </div>
-                <div className="flex items-center justify-between pt-1.5 border-t border-slate-200/60 dark:border-white/[0.08]">
-                  <span className="text-[11px] text-slate-500 dark:text-zinc-400">Shared Family Link</span>
-                  <button
-                    type="button"
-                    disabled={actionBusy}
-                    onClick={() =>
-                      handleToggleFamilyLinkLock(
-                        String(selectedHousehold._id),
-                        !Boolean(selectedHousehold.familyLinkLocked)
-                      )
-                    }
-                    className={`h-7 px-2.5 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer ${
-                      selectedHousehold.familyLinkLocked
-                        ? 'bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300'
-                        : 'border border-slate-200/85 dark:border-white/10 bg-white dark:bg-white/[0.06] text-slate-700 dark:text-zinc-200'
-                    }`}
-                  >
-                    {selectedHousehold.familyLinkLocked ? (
-                      <>
-                        <Lock className="w-3 h-3" />
-                        <span>Locked (Unlock)</span>
-                      </>
-                    ) : (
-                      <>
-                        <Unlock className="w-3 h-3" />
-                        <span>Open (Lock Link)</span>
-                      </>
-                    )}
-                  </button>
-                </div>
-                <div className="flex items-center justify-between pt-1.5 border-t border-slate-200/60 dark:border-white/[0.08]">
-                  <span className="text-[11px] text-slate-500 dark:text-zinc-400">Max Household Cap</span>
-                  <div className="flex items-center gap-1">
-                    {[4, 6, 10, 15].map((cap) => (
-                      <button
-                        key={cap}
-                        type="button"
-                        disabled={actionBusy}
-                        onClick={() => handleUpdateCap(String(selectedHousehold._id), cap)}
-                        className={`px-2 py-0.5 rounded-md text-[11px] font-semibold tabular-nums cursor-pointer ${
-                          (selectedHousehold.maxMembersCap || 6) === cap
-                            ? 'bg-teal-700 text-white'
-                            : 'bg-slate-100 dark:bg-white/[0.08] text-slate-700 dark:text-zinc-200'
-                        }`}
-                      >
-                        {cap}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-
-              {/* Sub-Tags & Multi-Recipient WhatsApp Controls */}
-              <div className="rounded-xl bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 p-3 space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5">
-                    <Tag className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-                    Sub-Tags &amp; WhatsApp Recipients
-                  </span>
-                  <span className="px-2 py-0.5 rounded-md bg-teal-500/12 text-teal-700 dark:text-teal-300 text-[10.5px] font-semibold tabular-nums">
-                    {computeBillablePhoneCount(selectedHousehold)}{' '}
-                    {computeBillablePhoneCount(selectedHousehold) === 1 ? 'phone' : 'phones'}
-                  </span>
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {(selectedHousehold.customTags || []).map((tag: string) => (
-                    <span
-                      key={tag}
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 dark:bg-white/[0.08] text-[11px] font-medium text-slate-700 dark:text-zinc-200"
-                    >
-                      <span>{tag}</span>
-                      {!isReadOnly && (
-                        <button
-                          type="button"
-                          onClick={() =>
+                    {(selectedHousehold.guestOrigin || 'outstation') !== 'local' && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                        <WeddingTahoeToggle
+                          compact
+                          checked={Boolean(selectedHousehold.earlyArrivalRequested)}
+                          onChange={(checked) =>
                             void handlePatchHousehold(
                               String(selectedHousehold._id),
-                              {
-                                customTags: (selectedHousehold.customTags || []).filter(
-                                  (t: string) => t !== tag
-                                ),
-                              },
-                              `Removed tag "${tag}"`
+                              { earlyArrivalRequested: checked },
+                              checked ? 'Marked Early Arrival Requested (manual room assign)' : 'Cleared Early Arrival flag'
                             )
                           }
-                          aria-label={`Remove tag ${tag}`}
-                          className="opacity-60 hover:opacity-100 cursor-pointer"
-                        >
-                          <X className="w-2.5 h-2.5" />
-                        </button>
-                      )}
-                    </span>
-                  ))}
-                </div>
-                {!isReadOnly && (
-                  <div className="flex items-center gap-1.5">
-                    <input
-                      type="text"
-                      value={newSubTagInput}
-                      onChange={(e) => setNewSubTagInput(e.target.value)}
-                      placeholder="Add Sub-Tag (e.g. Chacha Side)"
-                      className="flex-1 h-8 rounded-lg bg-slate-50 dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
-                    />
-                    <button
-                      type="button"
-                      disabled={actionBusy || !newSubTagInput.trim()}
-                      onClick={() => {
-                        const clean = newSubTagInput.trim();
-                        if (!clean) return;
-                        const next = Array.from(new Set([...(selectedHousehold.customTags || []), clean]));
-                        setNewSubTagInput('');
-                        void handlePatchHousehold(
-                          String(selectedHousehold._id),
-                          { customTags: next },
-                          `Added Sub-Tag "${clean}"`
-                        );
-                      }}
-                      className="h-8 px-2.5 rounded-lg salon-tahoe-control-pill text-xs font-semibold text-slate-800 dark:text-zinc-100 cursor-pointer disabled:opacity-50"
-                    >
-                      Add
-                    </button>
+                          label="Early Arrival"
+                        />
+                        <WeddingTahoeToggle
+                          compact
+                          checked={Boolean(selectedHousehold.lateCheckoutRequested)}
+                          onChange={(checked) =>
+                            void handlePatchHousehold(
+                              String(selectedHousehold._id),
+                              { lateCheckoutRequested: checked },
+                              checked ? 'Marked Late Check-Out Requested' : 'Cleared Late Check-Out flag'
+                            )
+                          }
+                          label="Late Check-Out"
+                        />
+                      </div>
+                    )}
                   </div>
-                )}
-                {!isReadOnly && (
-                  <WeddingTahoeToggle
-                    compact
-                    checked={Boolean(selectedHousehold.notifyAllMemberPhones)}
-                    onChange={(checked) =>
-                      void handlePatchHousehold(
-                        String(selectedHousehold._id),
-                        { notifyAllMemberPhones: checked },
-                        checked
-                          ? 'Enabled WhatsApp delivery for all family phones (max 8)'
-                          : 'Switched to selected WhatsApp recipients'
-                      )
-                    }
-                    label={`Notify all members with phone (max 8) · ${computeBillablePhoneCount({
-                      ...selectedHousehold,
-                      notifyAllMemberPhones: true,
-                    })} phones`}
-                    description={`Currently sending to ${computeBillablePhoneCount(selectedHousehold)} ${
-                      computeBillablePhoneCount(selectedHousehold) === 1 ? 'phone' : 'phones'
-                    } via 1:1 WhatsApp`}
-                  />
-                )}
-              </div>
 
-              {/* Members List */}
-              <div className="space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <p className="text-xs font-semibold text-slate-700 dark:text-zinc-200 flex items-center gap-1.5">
-                    <Users className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-                    Family Members ({(selectedHousehold.members || []).length})
-                  </p>
-                  {!isReadOnly && (
-                    <button
-                      type="button"
-                      onClick={() => setShowAddMemberForm((v) => !v)}
-                      className="h-7 px-2.5 rounded-lg salon-tahoe-control-pill text-[11px] font-semibold text-teal-700 dark:text-teal-300 inline-flex items-center gap-1 cursor-pointer"
-                    >
-                      <Plus className="w-3 h-3" />
-                      <span>{showAddMemberForm ? 'Cancel' : 'Add Member'}</span>
-                    </button>
-                  )}
-                </div>
+                  {/* Invite Tier, Scope & Strict Seat Cap Override */}
+                  <div className="rounded-xl bg-white/90 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 p-3 space-y-2.5">
+                    <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200 block">
+                      Invitation Tier &amp; Scope
+                    </span>
+                    <div className="grid grid-cols-2 gap-2">
+                      <SalonSelect
+                        aria-label="Household Invite Tier"
+                        value={selectedHousehold.inviteTierId || ''}
+                        onChange={(e) =>
+                          void handlePatchHousehold(
+                            String(selectedHousehold._id),
+                            { inviteTierId: e.target.value || '' },
+                            'Updated household Invite Tier & ceremony access'
+                          )
+                        }
+                        className="w-full h-8 rounded-lg bg-slate-50 dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 px-2 text-[11px] font-semibold"
+                      >
+                        <option value="">Custom Ceremonies</option>
+                        {(wedding?.inviteTiers || []).map((t: any) => (
+                          <option key={t.tierId} value={t.tierId}>
+                            {t.label}
+                          </option>
+                        ))}
+                      </SalonSelect>
+                      <SalonSelect
+                        aria-label="Household Invite Scope"
+                        value={selectedHousehold.inviteScope || 'sahparivar'}
+                        onChange={(e) =>
+                          void handlePatchHousehold(
+                            String(selectedHousehold._id),
+                            { inviteScope: e.target.value },
+                            'Updated household Invite Scope & strict seat cap'
+                          )
+                        }
+                        className="w-full h-8 rounded-lg bg-slate-50 dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 px-2 text-[11px] font-semibold"
+                      >
+                        <option value="sahparivar">Sahparivar (Family)</option>
+                        <option value="couple">Couple (2 Seats)</option>
+                        <option value="individual">Individual (1 Seat)</option>
+                        <option value="named_only">Named Only</option>
+                      </SalonSelect>
+                    </div>
+                    {wedding?.rsvpConfig?.allowMomentsViewerSharing && selectedHousehold.momentsViewerCode && (
+                      <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-200/60 dark:border-white/[0.08] text-[11px]">
+                        <span className="text-slate-500 dark:text-zinc-400">0-Seat Moments Code</span>
+                        <div className="flex items-center gap-1.5">
+                          <code className="font-mono font-semibold text-teal-700 dark:text-teal-300">
+                            {selectedHousehold.momentsViewerCode}
+                          </code>
+                          <button
+                            type="button"
+                            onClick={() => copyText(selectedHousehold.momentsViewerCode)}
+                            className="px-2 py-0.5 rounded bg-slate-100 dark:bg-white/10 text-[10px] font-semibold cursor-pointer"
+                          >
+                            {copiedCode === selectedHousehold.momentsViewerCode ? 'Copied' : 'Copy'}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
 
-                {showAddMemberForm && !isReadOnly && (() => {
-                  const isHardCapped =
-                    (selectedHousehold.inviteScope || 'sahparivar') !== 'sahparivar' &&
-                    (selectedHousehold.members || []).length >=
-                      (selectedHousehold.invitedSeatCap ?? selectedHousehold.maxMembersCap ?? 6);
-                  return (
-                    <div className="rounded-xl bg-white/90 dark:bg-[#1a1e28] border border-teal-500/30 p-3 space-y-2">
-                      {isHardCapped && (
-                        <p className="text-[11px] text-amber-800 dark:text-amber-200 font-medium">
-                          Seat limit reached ({selectedHousehold.invitedSeatCap} seats). Tick below to increase cap by +1.
-                        </p>
-                      )}
-                      <div className="grid grid-cols-3 gap-1.5">
-                        <input
-                          type="text"
-                          value={memberDraftName}
-                          onChange={(e) => setMemberDraftName(e.target.value)}
-                          placeholder="Full Name"
-                          className="col-span-2 h-8 rounded-lg bg-slate-50 dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 px-2 text-xs"
-                        />
-                        <input
-                          type="number"
-                          min={0}
-                          max={120}
-                          value={memberDraftAge}
-                          onChange={(e) => setMemberDraftAge(e.target.value)}
-                          placeholder="Age"
-                          className="h-8 rounded-lg bg-slate-50 dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 px-2 text-xs tabular-nums"
-                        />
-                      </div>
-                      <div className="grid grid-cols-2 gap-1.5">
-                        <input
-                          type="text"
-                          value={memberDraftRelation}
-                          onChange={(e) => setMemberDraftRelation(e.target.value)}
-                          placeholder="Relation (Spouse, Son)"
-                          className="h-8 rounded-lg bg-slate-50 dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 px-2 text-xs"
-                        />
-                        <input
-                          type="tel"
-                          value={memberDraftPhone}
-                          onChange={(e) => setMemberDraftPhone(e.target.value)}
-                          placeholder="Phone (Optional)"
-                          className="h-8 rounded-lg bg-slate-50 dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 px-2 text-xs tabular-nums"
-                        />
-                      </div>
-                      {memberDraftPhone.trim() && (
-                        <label className="flex items-center gap-2 text-[11px] text-slate-600 dark:text-zinc-300 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={memberDraftWa}
-                            onChange={(e) => setMemberDraftWa(e.target.checked)}
-                            className="rounded border-slate-300"
-                          />
-                          <span>Include phone in WhatsApp notifications</span>
-                        </label>
-                      )}
-                      {isHardCapped && (
-                        <label className="flex items-center gap-2 text-[11px] text-amber-800 dark:text-amber-200 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={memberDraftBumpCap}
-                            onChange={(e) => setMemberDraftBumpCap(e.target.checked)}
-                            className="rounded border-amber-400"
-                          />
-                          <span>Increase Seat Cap (+1)</span>
-                        </label>
-                      )}
+                  {/* Family Invite Code & Cap Overrides (Edit Mode Only) */}
+                  <div className="rounded-xl bg-white/90 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 p-3 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                        Shared Link &amp; Cap Settings
+                      </span>
                       <button
                         type="button"
-                        disabled={actionBusy || !memberDraftName.trim() || (isHardCapped && !memberDraftBumpCap)}
-                        onClick={() => void handleAddMemberToHousehold(String(selectedHousehold._id))}
-                        className="w-full h-8 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                        disabled={actionBusy}
+                        onClick={() => handleResetInviteCode(String(selectedHousehold._id))}
+                        className="h-7 px-2 rounded-lg border border-slate-200/85 dark:border-white/10 bg-white dark:bg-[#14171f] text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
                       >
-                        Save Member
+                        <RefreshCw className="w-3 h-3" />
+                        Reset Code
                       </button>
                     </div>
-                  );
-                })()}
+                    <div className="flex items-center justify-between pt-1.5 border-t border-slate-200/60 dark:border-white/[0.08]">
+                      <span className="text-[11px] text-slate-500 dark:text-zinc-400">Shared Family Link</span>
+                      <button
+                        type="button"
+                        disabled={actionBusy}
+                        onClick={() =>
+                          handleToggleFamilyLinkLock(
+                            String(selectedHousehold._id),
+                            !Boolean(selectedHousehold.familyLinkLocked)
+                          )
+                        }
+                        className={`h-7 px-2.5 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer ${
+                          selectedHousehold.familyLinkLocked
+                            ? 'bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300'
+                            : 'border border-slate-200/85 dark:border-white/10 bg-white dark:bg-[#14171f] text-slate-700 dark:text-zinc-200'
+                        }`}
+                      >
+                        {selectedHousehold.familyLinkLocked ? (
+                          <>
+                            <Lock className="w-3 h-3" />
+                            <span>Locked (Unlock)</span>
+                          </>
+                        ) : (
+                          <>
+                            <Unlock className="w-3 h-3" />
+                            <span>Open (Lock Link)</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                    <div className="flex items-center justify-between pt-1.5 border-t border-slate-200/60 dark:border-white/[0.08]">
+                      <span className="text-[11px] text-slate-500 dark:text-zinc-400">Max Household Cap</span>
+                      <div className="flex items-center gap-1">
+                        {[4, 6, 10, 15].map((cap) => (
+                          <button
+                            key={cap}
+                            type="button"
+                            disabled={actionBusy}
+                            onClick={() => handleUpdateCap(String(selectedHousehold._id), cap)}
+                            className={`px-2 py-0.5 rounded-md text-[11px] font-semibold tabular-nums cursor-pointer ${
+                              (selectedHousehold.maxMembersCap || 6) === cap
+                                ? 'bg-teal-700 dark:bg-teal-600 text-white'
+                                : 'bg-slate-100 dark:bg-[#14171f] text-slate-700 dark:text-zinc-200'
+                            }`}
+                          >
+                            {cap}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Sub-Tags & Multi-Recipient WhatsApp Controls (Edit Mode Only) */}
+                  <div className="rounded-xl bg-white/90 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 p-3 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5">
+                        <Tag className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                        Sub-Tags &amp; WhatsApp Recipients
+                      </span>
+                      <span className="px-2 py-0.5 rounded-md bg-teal-500/12 text-teal-700 dark:text-teal-300 text-[10.5px] font-semibold tabular-nums">
+                        {pluralize(computeBillablePhoneCount(selectedHousehold), 'phone')}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {(selectedHousehold.customTags || []).map((tag: string) => (
+                        <span
+                          key={tag}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 dark:bg-white/[0.08] text-[11px] font-medium text-slate-700 dark:text-zinc-200"
+                        >
+                          <span>{tag}</span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void handlePatchHousehold(
+                                String(selectedHousehold._id),
+                                {
+                                  customTags: (selectedHousehold.customTags || []).filter(
+                                    (t: string) => t !== tag
+                                  ),
+                                },
+                                `Removed tag "${tag}"`
+                              )
+                            }
+                            aria-label={`Remove tag ${tag}`}
+                            className="opacity-60 hover:opacity-100 cursor-pointer"
+                          >
+                            <X className="w-2.5 h-2.5" />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={newSubTagInput}
+                        onChange={(e) => setNewSubTagInput(e.target.value)}
+                        placeholder="Add Sub-Tag (e.g. Chacha Side)"
+                        className="flex-1 h-8 rounded-lg bg-slate-50 dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs text-slate-900 dark:text-zinc-100"
+                      />
+                      <button
+                        type="button"
+                        disabled={actionBusy || !newSubTagInput.trim()}
+                        onClick={() => {
+                          const clean = newSubTagInput.trim();
+                          if (!clean) return;
+                          const next = Array.from(new Set([...(selectedHousehold.customTags || []), clean]));
+                          setNewSubTagInput('');
+                          void handlePatchHousehold(
+                            String(selectedHousehold._id),
+                            { customTags: next },
+                            `Added Sub-Tag "${clean}"`
+                          );
+                        }}
+                        className="h-8 px-2.5 rounded-lg salon-tahoe-control-pill text-xs font-semibold text-slate-800 dark:text-zinc-100 cursor-pointer disabled:opacity-50"
+                      >
+                        Add
+                      </button>
+                    </div>
+                    <WeddingTahoeToggle
+                      compact
+                      checked={Boolean(selectedHousehold.notifyAllMemberPhones)}
+                      onChange={(checked) =>
+                        void handlePatchHousehold(
+                          String(selectedHousehold._id),
+                          { notifyAllMemberPhones: checked },
+                          checked
+                            ? 'Enabled WhatsApp delivery for all family phones (max 8)'
+                            : 'Switched to selected WhatsApp recipients'
+                        )
+                      }
+                      label={`Notify all members with phone (max 8) · ${pluralize(
+                        computeBillablePhoneCount({
+                          ...selectedHousehold,
+                          notifyAllMemberPhones: true,
+                        }),
+                        'phone'
+                      )}`}
+                      description={`Currently sending to ${pluralize(
+                        computeBillablePhoneCount(selectedHousehold),
+                        'phone'
+                      )} via 1:1 WhatsApp`}
+                    />
+                  </div>
+                  </>
+                )}
+
+                {/* Members List */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs font-semibold text-slate-700 dark:text-zinc-200 flex items-center gap-1.5">
+                      <Users className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                      Family Members ({(selectedHousehold.members || []).length})
+                    </p>
+                    {!isReadOnly && inspectorEditMode && (
+                      <button
+                        type="button"
+                        onClick={() => setShowAddMemberForm((v) => !v)}
+                        className="h-7 px-2.5 rounded-lg salon-tahoe-control-pill text-[11px] font-semibold text-teal-700 dark:text-teal-300 inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Plus className="w-3 h-3" />
+                        <span>{showAddMemberForm ? 'Cancel' : 'Add Member'}</span>
+                      </button>
+                    )}
+                  </div>
+
+                  {showAddMemberForm && !isReadOnly && inspectorEditMode && (() => {
+                    const isHardCapped =
+                      (selectedHousehold.inviteScope || 'sahparivar') !== 'sahparivar' &&
+                      (selectedHousehold.members || []).length >=
+                        (selectedHousehold.invitedSeatCap ?? selectedHousehold.maxMembersCap ?? 6);
+                    return (
+                      <div className="rounded-xl bg-white/95 dark:bg-[#1a1e28] border border-teal-500/30 p-3 space-y-2">
+                        {isHardCapped && (
+                          <p className="text-[11px] text-amber-800 dark:text-amber-200 font-medium">
+                            Seat limit reached ({selectedHousehold.invitedSeatCap} seats). Enable below to increase cap by +1.
+                          </p>
+                        )}
+                        <div className="grid grid-cols-3 gap-1.5">
+                          <input
+                            type="text"
+                            value={memberDraftName}
+                            onChange={(e) => setMemberDraftName(e.target.value)}
+                            placeholder="Full Name"
+                            className="col-span-2 h-8 rounded-lg bg-slate-50 dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 px-2 text-xs text-slate-900 dark:text-zinc-100"
+                          />
+                          <input
+                            type="number"
+                            min={0}
+                            max={120}
+                            value={memberDraftAge}
+                            onChange={(e) => setMemberDraftAge(e.target.value)}
+                            placeholder="Age"
+                            className="h-8 rounded-lg bg-slate-50 dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 px-2 text-xs text-slate-900 dark:text-zinc-100 tabular-nums"
+                          />
+                        </div>
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <input
+                            type="text"
+                            value={memberDraftRelation}
+                            onChange={(e) => setMemberDraftRelation(e.target.value)}
+                            placeholder="Relation (Spouse, Son)"
+                            className="h-8 rounded-lg bg-slate-50 dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 px-2 text-xs text-slate-900 dark:text-zinc-100"
+                          />
+                          <input
+                            type="tel"
+                            value={memberDraftPhone}
+                            onChange={(e) => setMemberDraftPhone(e.target.value)}
+                            placeholder="Phone (Optional)"
+                            className="h-8 rounded-lg bg-slate-50 dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 px-2 text-xs text-slate-900 dark:text-zinc-100 tabular-nums"
+                          />
+                        </div>
+                        {memberDraftPhone.trim() && (
+                          <WeddingTahoeToggle
+                            compact
+                            checked={memberDraftWa}
+                            onChange={setMemberDraftWa}
+                            label="Include phone in WhatsApp notifications"
+                          />
+                        )}
+                        {isHardCapped && (
+                          <WeddingTahoeToggle
+                            compact
+                            checked={memberDraftBumpCap}
+                            onChange={setMemberDraftBumpCap}
+                            label="Increase Seat Cap (+1)"
+                          />
+                        )}
+                        <button
+                          type="button"
+                          disabled={actionBusy || !memberDraftName.trim() || (isHardCapped && !memberDraftBumpCap)}
+                          onClick={() => void handleAddMemberToHousehold(String(selectedHousehold._id))}
+                          className="w-full h-8 rounded-lg bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                        >
+                          Save Member
+                        </button>
+                      </div>
+                    );
+                  })()}
 
                 <div className="space-y-1.5">
                   {(selectedHousehold.members || []).map((m: any, mIdx: number) => {
@@ -2821,7 +2975,7 @@ export function PlannerHouseholdsTab({
                     return (
                       <div
                         key={String(m._id || m.fullName)}
-                        className="rounded-xl bg-white/85 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10 p-2.5 text-xs space-y-1.5"
+                        className="rounded-xl bg-white/90 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 p-2.5 text-xs space-y-1.5"
                       >
                         <div className="flex items-center justify-between gap-2">
                           <span className="font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
@@ -2837,7 +2991,7 @@ export function PlannerHouseholdsTab({
                             <span className="text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded bg-slate-100 dark:bg-white/10 text-slate-600 dark:text-zinc-300 tabular-nums">
                               {m.age !== undefined ? `${m.age}y` : m.ageGroup || 'adult'}
                             </span>
-                            {!isReadOnly && (
+                            {!isReadOnly && inspectorEditMode && (
                               <button
                                 type="button"
                                 onClick={() => {
@@ -2858,7 +3012,7 @@ export function PlannerHouseholdsTab({
                                 <Pencil className="w-3 h-3" />
                               </button>
                             )}
-                            {!isReadOnly && !isPrimary && (selectedHousehold.members || []).length > 1 && (
+                            {!isReadOnly && inspectorEditMode && !isPrimary && (selectedHousehold.members || []).length > 1 && (
                               <button
                                 type="button"
                                 onClick={() =>
@@ -2986,7 +3140,7 @@ export function PlannerHouseholdsTab({
                                   : 'No separate phone'}
                               </span>
                               <div className="flex items-center gap-1.5">
-                                {!isReadOnly && hasOwnPhone && !isPrimary && (
+                                {!isReadOnly && inspectorEditMode && hasOwnPhone && !isPrimary && (
                                   <button
                                     type="button"
                                     disabled={actionBusy}
@@ -3007,7 +3161,7 @@ export function PlannerHouseholdsTab({
                                     {m.whatsappRecipient || selectedHousehold.notifyAllMemberPhones ? 'WA On' : 'WA Off'}
                                   </button>
                                 )}
-                                {!isPrimary && hasOwnPhone && (
+                                {!isReadOnly && inspectorEditMode && !isPrimary && hasOwnPhone && (
                                   <button
                                     type="button"
                                     disabled={actionBusy}
@@ -3027,8 +3181,8 @@ export function PlannerHouseholdsTab({
                                 )}
                               </div>
                             </div>
-                            {!isReadOnly && (
-                              <div className="flex flex-wrap items-center justify-between gap-1.5 pt-0.5">
+                            <div className="flex flex-wrap items-center justify-between gap-1.5 pt-0.5">
+                              {!isReadOnly ? (
                                 <div className="flex items-center gap-1">
                                   {(['attending', 'maybe', 'declined'] as const).map((st) => (
                                     <button
@@ -3043,36 +3197,42 @@ export function PlannerHouseholdsTab({
                                           `${m.fullName} marked ${st === 'attending' ? 'Going' : st}`
                                         )
                                       }
-                                      className={`h-5.5 px-2 rounded text-[10px] font-semibold capitalize cursor-pointer ${
+                                      className={`h-6 px-2 rounded text-[10px] font-semibold capitalize cursor-pointer ${
                                         currentMemberRsvp === st
                                           ? st === 'attending'
-                                            ? 'bg-teal-700 text-white'
+                                            ? 'bg-teal-700 dark:bg-teal-600 text-white'
                                             : st === 'declined'
                                             ? 'bg-rose-600 text-white'
                                             : 'bg-amber-600 text-white'
-                                          : 'bg-slate-100 dark:bg-white/10 text-slate-600 dark:text-zinc-300'
+                                          : 'bg-slate-100 dark:bg-[#14171f] text-slate-600 dark:text-zinc-300'
                                       }`}
                                     >
                                       {st === 'attending' ? 'Going' : st}
                                     </button>
                                   ))}
                                 </div>
-                                <div className="flex items-center gap-1">
-                                  {hasIdDoc ? (
-                                    <>
-                                      <a
-                                        href={`/api/wedding/planner/weddings/${encodeURIComponent(
-                                          wedding._id
-                                        )}/households/${encodeURIComponent(
-                                          selectedHousehold._id
-                                        )}/members/${encodeURIComponent(memberIdStr)}/id-proof/preview`}
-                                        target="_blank"
-                                        rel="noreferrer"
-                                        className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-teal-700 dark:text-teal-300 hover:underline"
-                                      >
-                                        <ShieldCheck className="w-3 h-3" />
-                                        Guest ID Proof
-                                      </a>
+                              ) : (
+                                <span className="text-[10.5px] font-semibold capitalize text-slate-600 dark:text-zinc-300">
+                                  RSVP: {currentMemberRsvp === 'attending' ? 'Going' : currentMemberRsvp}
+                                </span>
+                              )}
+                              <div className="flex items-center gap-1">
+                                {hasIdDoc ? (
+                                  <>
+                                    <a
+                                      href={`${WEDDING_API_BASE}/planner/weddings/${encodeURIComponent(
+                                        wedding._id
+                                      )}/households/${encodeURIComponent(
+                                        selectedHousehold._id
+                                      )}/members/${encodeURIComponent(memberIdStr)}/id-proof/preview`}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-teal-700 dark:text-teal-300 hover:underline"
+                                    >
+                                      <ShieldCheck className="w-3 h-3" />
+                                      Guest ID Proof
+                                    </a>
+                                    {!isReadOnly && inspectorEditMode && (
                                       <button
                                         type="button"
                                         disabled={actionBusy}
@@ -3093,26 +3253,26 @@ export function PlannerHouseholdsTab({
                                       >
                                         <X className="w-3 h-3" />
                                       </button>
-                                    </>
-                                  ) : (
-                                    <label className="h-5.5 px-2 rounded bg-slate-100 dark:bg-white/10 text-[10px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer">
-                                      <Upload className="w-2.5 h-2.5" />
-                                      <span>Guest ID Proof</span>
-                                      <input
-                                        type="file"
-                                        accept="image/*,.pdf"
-                                        className="hidden"
-                                        onChange={(e) => {
-                                          const f = e.target.files?.[0];
-                                          if (f) void handleUploadMemberIdProof(String(selectedHousehold._id), memberIdStr, f);
-                                          e.currentTarget.value = '';
-                                        }}
-                                      />
-                                    </label>
-                                  )}
-                                </div>
+                                    )}
+                                  </>
+                                ) : !isReadOnly && inspectorEditMode ? (
+                                  <label className="h-6 px-2 rounded bg-slate-100 dark:bg-[#14171f] text-[10px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer">
+                                    <Upload className="w-2.5 h-2.5" />
+                                    <span>Guest ID Proof</span>
+                                    <input
+                                      type="file"
+                                      accept="image/*,.pdf"
+                                      className="hidden"
+                                      onChange={(e) => {
+                                        const f = e.target.files?.[0];
+                                        if (f) void handleUploadMemberIdProof(String(selectedHousehold._id), memberIdStr, f);
+                                        e.currentTarget.value = '';
+                                      }}
+                                    />
+                                  </label>
+                                ) : null}
                               </div>
-                            )}
+                            </div>
                           </>
                         )}
                         <p className="text-[11px] text-slate-500 dark:text-zinc-400">
@@ -3136,7 +3296,7 @@ export function PlannerHouseholdsTab({
               </div>
 
               {/* Multi-Ticket PDF Mapping Section */}
-              <div className="rounded-xl bg-white/85 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10 p-3 space-y-2">
+              <div className="rounded-xl bg-white/90 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 p-3 space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5">
                     <FileText className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
@@ -3154,7 +3314,7 @@ export function PlannerHouseholdsTab({
                       return (
                         <div
                           key={String(att._id)}
-                          className="rounded-lg bg-slate-50 dark:bg-white/[0.04] px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px]"
+                          className="rounded-lg bg-slate-50 dark:bg-[#14171f] px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px]"
                         >
                           <div className="min-w-0">
                             <p className="font-semibold text-slate-800 dark:text-zinc-100 truncate">
@@ -3182,7 +3342,7 @@ export function PlannerHouseholdsTab({
                             >
                               <Eye className="w-3.5 h-3.5" />
                             </button>
-                            {!isReadOnly && (
+                            {!isReadOnly && inspectorEditMode && (
                               <button
                                 type="button"
                                 onClick={async () => {
@@ -3209,7 +3369,7 @@ export function PlannerHouseholdsTab({
                     })}
                   </div>
                 )}
-                {!isReadOnly && (
+                {!isReadOnly && inspectorEditMode && (
                   <div className="space-y-1.5 pt-1 border-t border-slate-200/60 dark:border-white/[0.08]">
                     <div className="flex items-center gap-1.5">
                       <SalonSelect
@@ -3253,8 +3413,8 @@ export function PlannerHouseholdsTab({
                             }
                             className={`px-2 py-0.5 rounded text-[10px] font-medium cursor-pointer ${
                               checked
-                                ? 'bg-teal-700 text-white'
-                                : 'bg-slate-100 dark:bg-white/10 text-slate-600 dark:text-zinc-300'
+                                ? 'bg-teal-700 dark:bg-teal-600 text-white'
+                                : 'bg-slate-100 dark:bg-[#14171f] text-slate-600 dark:text-zinc-300'
                             }`}
                           >
                             {m.fullName}
@@ -3265,44 +3425,43 @@ export function PlannerHouseholdsTab({
                   </div>
                 )}
               </div>
+              </div>
 
-              {/* Direct Guest Portal Link */}
-              {selectedHousehold.accessToken && (
-                <div className="mt-auto space-y-1.5">
-                  <a
-                    href={buildWeddingHref(
-                      host,
-                      wedding.subdomainSlug,
-                      `g/${encodeURIComponent(selectedHousehold.accessToken)}`
-                    )}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="w-full h-9 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition"
-                  >
-                    <ExternalLink className="w-3.5 h-3.5" />
-                    Preview Household Guest Link
-                  </a>
-                  <button
-                    type="button"
-                    disabled={actionBusy}
-                    onClick={(e) =>
-                      setDeleteConfirmTarget({
-                        householdId: String(selectedHousehold._id),
-                        householdName: String(selectedHousehold.householdName || 'this household'),
-                        anchorEl: e.currentTarget,
-                      })
-                    }
-                    className="w-full h-8 rounded-xl border border-rose-200 dark:border-rose-500/30 bg-rose-50/70 dark:bg-rose-950/25 hover:bg-rose-100/80 dark:hover:bg-rose-950/45 text-rose-700 dark:text-rose-300 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
-                    Remove Household from Guest List
-                  </button>
-                  {wedding.isDemo && (
-                    <p className="text-[10.5px] leading-snug text-slate-500 dark:text-zinc-400">
-                      Demo Sandbox preview works inside this Planner session. Create a Live Wedding (+ New Wedding) to test public Incognito &amp; mobile OTP links.
-                    </p>
+              {/* Sticky Footer: Guest Portal Preview & Quick Edit */}
+              <div className="shrink-0 px-4 py-3 border-t border-slate-200/75 dark:border-white/[0.08] space-y-1.5">
+                <div className="flex items-center gap-2">
+                  {selectedHousehold.accessToken && (
+                    <a
+                      href={buildWeddingHref(
+                        host,
+                        wedding.subdomainSlug,
+                        `g/${encodeURIComponent(selectedHousehold.accessToken)}`
+                      )}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="flex-1 h-9 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      <span>Preview Guest Link</span>
+                    </a>
+                  )}
+                  {!isReadOnly && (
+                    <button
+                      type="button"
+                      onClick={() => setInspectorEditMode((v) => !v)}
+                      className={`${selectedHousehold.accessToken ? 'px-3.5' : 'flex-1'} h-9 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center justify-center gap-1.5 cursor-pointer`}
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                      <span>{inspectorEditMode ? 'Done Editing' : 'Edit'}</span>
+                    </button>
                   )}
                 </div>
-              )}
+                {wedding.isDemo && selectedHousehold.accessToken && (
+                  <p className="text-[10.5px] leading-snug text-slate-500 dark:text-zinc-400">
+                    Demo Sandbox preview works inside this Planner session. Create a Live Wedding (+ New Wedding) to test public Incognito &amp; mobile OTP links.
+                  </p>
+                )}
+              </div>
             </div>
           )}
         </SalonSplitInspector>

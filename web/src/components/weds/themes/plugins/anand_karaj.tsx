@@ -44,7 +44,9 @@ function AnandKarajInviteCover({
   personalizedSlot,
   footerActionSlot,
 }: WeddingCoverThemeProps) {
-  const crest = cover.sacredCrest || resolvedBlessing || entry.defaultSacredCrest;
+  const crest = (
+    cover.sacredCrest !== undefined ? cover.sacredCrest : resolvedBlessing || entry.defaultSacredCrest
+  ).trim();
   return (
     <div
       className="min-h-[100dvh] w-full flex flex-col items-center px-3 py-5 sm:px-6 sm:py-8"
@@ -61,28 +63,30 @@ function AnandKarajInviteCover({
           <svg
             aria-hidden="true"
             viewBox="0 0 320 72"
-            className="mx-auto w-64 sm:w-72 h-auto mb-3 text-[color:var(--wed-accent)]"
+            className="mx-auto w-64 sm:w-72 max-w-full h-auto mb-3 text-[color:var(--wed-accent)]"
             fill="none"
           >
             <path d="M22 60 C72 58, 108 32, 160 10 C212 32, 248 58, 298 60" stroke="var(--wed-primary)" strokeWidth="1.55" />
             <path d="M54 60 C92 56, 122 38, 160 20 C198 38, 228 56, 266 60" stroke="currentColor" strokeWidth="0.9" opacity="0.7" />
             <circle cx="160" cy="40" r="17" stroke="currentColor" strokeWidth="1.4" />
             <circle cx="160" cy="40" r="12" stroke="var(--wed-primary)" strokeWidth="0.85" strokeDasharray="2 2" />
-            <text x="160" y="45" textAnchor="middle" fill="var(--wed-primary)" fontSize="15" fontWeight="700">
-              ੴ
-            </text>
+            {crest && (
+              <text x="160" y="45" textAnchor="middle" fill="var(--wed-primary)" fontSize="15" fontWeight="700">
+                ੴ
+              </text>
+            )}
           </svg>
 
-          <div className="space-y-0.5 mb-3">
-            <p className="text-xs sm:text-sm font-semibold tracking-[0.14em] text-[color:var(--wed-primary)]">
-              ੴ ਸਤਿ ਨਾਮੁ
-            </p>
-            {crest && (
+          {crest && (
+            <div className="space-y-0.5 mb-3">
+              <p className="text-xs sm:text-sm font-semibold tracking-[0.14em] text-[color:var(--wed-primary)]">
+                ੴ ਸਤਿ ਨਾਮੁ
+              </p>
               <p className="text-[11px] font-semibold tracking-[0.18em] uppercase text-[color:var(--wed-accent)]">
                 {crest}
               </p>
-            )}
-          </div>
+            </div>
+          )}
 
           <p className="text-xs sm:text-sm font-medium text-[color:var(--wed-muted-ink)] max-w-sm mx-auto">
             {resolvedGreeting}
@@ -95,17 +99,13 @@ function AnandKarajInviteCover({
             customCrestUrl={cover.crestWebpUrl || cover.customCrestUrl}
           />
 
-          <div className="my-4 space-y-1">
-            <h1 className="weds-editorial-heading text-4xl sm:text-5xl font-semibold tracking-tight leading-[1.1] text-[color:var(--wed-ink)]">
-              {cover.coupleNames.partner1}
-            </h1>
-            <p className="weds-editorial-heading text-xl sm:text-2xl italic text-[color:var(--wed-accent)]">
+          <h1 className="my-4 space-y-1 weds-editorial-heading text-4xl sm:text-5xl font-semibold tracking-tight leading-[1.1] text-[color:var(--wed-ink)]">
+            <span className="block">{cover.coupleNames.partner1}</span>
+            <span className="block text-xl sm:text-2xl italic font-normal text-[color:var(--wed-accent)]">
               &amp;
-            </p>
-            <h1 className="weds-editorial-heading text-4xl sm:text-5xl font-semibold tracking-tight leading-[1.1] text-[color:var(--wed-ink)]">
-              {cover.coupleNames.partner2}
-            </h1>
-          </div>
+            </span>
+            <span className="block">{cover.coupleNames.partner2}</span>
+          </h1>
 
           <DesignerBannerMedia
             customCoverBannerUrl={cover.customCoverBannerUrl}

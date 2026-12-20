@@ -4,6 +4,7 @@ import React, { useMemo } from 'react';
 import { Bell, CalendarPlus, Download, ExternalLink, Sparkles } from 'lucide-react';
 import { buildWeddingAbsoluteUrl } from '@/weds/lib/routing';
 import { GuestBottomSheet } from './GuestBottomSheet';
+import { useWeddingLocale } from '../WeddingLocaleProvider';
 
 interface GuestCalendarPromptModalProps {
   open: boolean;
@@ -49,6 +50,7 @@ export function GuestCalendarPromptModal({
   isPlannerDemoPreview,
   attendingCeremonies,
 }: GuestCalendarPromptModalProps) {
+  const { t } = useWeddingLocale();
   const { httpIcsUrl, webcalUrl } = useMemo(() => {
     const qs =
       isPlannerDemoPreview && householdId
@@ -65,8 +67,8 @@ export function GuestCalendarPromptModal({
     <GuestBottomSheet
       open={open}
       onClose={onClose}
-      title="Save Ceremony Reminders"
-      subtitle="Add your confirmed ceremonies so your phone alerts you 1 hour and 15 minutes before each function."
+      title={t('title_save_reminders')}
+      subtitle={t('sub_save_reminders')}
       maxWidth="lg"
       footer={
         <button
@@ -75,7 +77,7 @@ export function GuestCalendarPromptModal({
           className="w-full min-h-[44px] rounded-full border border-[color:var(--wed-accent)]/35 bg-[color:var(--wed-bg)] text-sm font-semibold text-[color:var(--wed-ink)] inline-flex items-center justify-center gap-1.5 cursor-pointer"
         >
           <Sparkles className="w-4 h-4 text-[color:var(--wed-primary)]" />
-          <span>Done</span>
+          <span>{t('cta_done')}</span>
         </button>
       }
     >
@@ -87,7 +89,7 @@ export function GuestCalendarPromptModal({
             className="min-h-[46px] px-4 py-2.5 rounded-2xl bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 text-center shadow-xs"
           >
             <CalendarPlus className="w-4 h-4 shrink-0" />
-            <span>Subscribe on Apple Calendar</span>
+            <span>{t('cta_subscribe_apple')}</span>
           </a>
 
           <a
@@ -96,7 +98,7 @@ export function GuestCalendarPromptModal({
             className="min-h-[46px] px-4 py-2.5 rounded-2xl border border-[color:var(--wed-primary)]/40 bg-[color:var(--wed-surface)] text-[color:var(--wed-ink)] text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 text-center"
           >
             <Download className="w-4 h-4 shrink-0 text-[color:var(--wed-primary)]" />
-            <span>Download .ics (With Alarms)</span>
+            <span>{t('cta_download_ics_alarms')}</span>
           </a>
         </div>
 
@@ -104,7 +106,7 @@ export function GuestCalendarPromptModal({
         {attendingCeremonies.length > 0 && (
           <div className="rounded-2xl bg-[color:var(--wed-surface)]/85 border border-[color:var(--wed-accent)]/25 p-3.5 space-y-2">
             <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[color:var(--wed-primary)]">
-              Add Directly to Google Calendar ({attendingCeremonies.length})
+              {t('label_add_google_cal')} ({attendingCeremonies.length})
             </p>
             <div className="space-y-1.5 max-h-48 overflow-y-auto scrollbar-none">
               {attendingCeremonies.map((c) => {
@@ -143,9 +145,7 @@ export function GuestCalendarPromptModal({
 
         <div className="rounded-2xl bg-[color:var(--wed-surface)]/70 border border-[color:var(--wed-accent)]/20 px-3.5 py-2.5 text-xs text-[color:var(--wed-muted-ink)] flex items-start gap-2">
           <Bell className="w-4 h-4 text-[color:var(--wed-primary)] shrink-0 mt-0.5" />
-          <span>
-            You&apos;ll also receive automatic WhatsApp prep reminders before each function and instant alerts if timings or venues change.
-          </span>
+          <span>{t('msg_cal_whatsapp_hint')}</span>
         </div>
       </div>
     </GuestBottomSheet>

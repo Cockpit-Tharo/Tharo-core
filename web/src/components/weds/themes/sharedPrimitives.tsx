@@ -86,6 +86,8 @@ export function TactilePaperFrame({
     </svg>
   );
 
+  const isArchedTop = roundedClassName.includes('rounded-t-[160px]');
+
   return (
     <article
       className={`relative overflow-hidden ${roundedClassName} bg-[color:var(--wed-surface)] border border-[color:var(--wed-accent)]/55 shadow-xl p-[4px] ${className}`}
@@ -104,8 +106,8 @@ export function TactilePaperFrame({
       <div
         className={`relative z-10 ${innerRadius} border border-[color:var(--wed-accent)]/40 px-5 py-7 sm:px-10 sm:py-11 text-center`}
       >
-        <CornerOrnament posClass="top-2 left-2" />
-        <CornerOrnament posClass="top-2 right-2 -scale-x-100" />
+        {!isArchedTop && <CornerOrnament posClass="top-2 left-2" />}
+        {!isArchedTop && <CornerOrnament posClass="top-2 right-2 -scale-x-100" />}
         <CornerOrnament posClass="bottom-2 left-2 -scale-y-100" />
         <CornerOrnament posClass="bottom-2 right-2 -scale-x-100 -scale-y-100" />
         {children}
@@ -371,12 +373,12 @@ export function BaseLuxuryCeremonyCard({
             </span>
           )}
           {delayMinutes && delayMinutes > 0 ? (
-            <span className="rounded-full px-2 py-0.5 text-[11px] font-semibold bg-amber-500/15 text-amber-800 weds-tabular">
+            <span className="rounded-full px-2 py-0.5 text-[11px] font-semibold bg-[color:var(--wed-badge-warn-bg)] text-[color:var(--wed-badge-warn-ink)] weds-tabular">
               +{delayMinutes}m
             </span>
           ) : null}
           {usingBackupVenue && (
-            <span className="rounded-full px-2 py-0.5 text-[10px] font-semibold bg-amber-500/15 text-amber-800">
+            <span className="rounded-full px-2 py-0.5 text-[10px] font-semibold bg-[color:var(--wed-badge-warn-bg)] text-[color:var(--wed-badge-warn-ink)]">
               {backupBadgeLabel || 'Updated Venue'}
             </span>
           )}
@@ -409,7 +411,7 @@ export function BaseLuxuryCeremonyCard({
           href={mapHref}
           target="_blank"
           rel="noreferrer"
-          className="shrink-0 inline-flex items-center justify-center gap-1.5 min-h-[40px] px-4 rounded-full border border-[color:var(--wed-accent)]/40 bg-[color:var(--wed-bg)] text-xs font-semibold text-[color:var(--wed-primary)]"
+          className="shrink-0 inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 rounded-full border border-[color:var(--wed-accent)]/40 bg-[color:var(--wed-bg)] text-xs font-semibold text-[color:var(--wed-primary)]"
         >
           <MapPin className="w-3.5 h-3.5" />
           <span>{mapsCtaLabel}</span>

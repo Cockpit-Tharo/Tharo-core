@@ -21,7 +21,7 @@ export const weddingConfig: VerticalConfig = {
   displayName: 'Event Planner OS',
   shortName: 'Events',
   tagline: 'Luxury Indian Weddings, Live Ceremony Control & Guest Hospitality OS',
-  accentColor: 'emerald',
+  accentColor: 'teal',
   terminology: {
     orgLabel: 'Agency',
     orgLabelFull: 'Agency & Planning Studio',
@@ -120,7 +120,7 @@ export const weddingConfig: VerticalConfig = {
       pageIds: ['dashboard', 'weddings', 'live_control'],
     },
     {
-      id: 'wedding_setup',
+      id: 'wedding_setup_group',
       label: 'Setup',
       pageIds: ['wedding_setup', 'team_hosts', 'theme_design', 'setup_templates'],
     },

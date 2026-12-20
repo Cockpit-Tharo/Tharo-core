@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { Sparkles } from 'lucide-react';
 import { LocalePillSwitcher } from '../LocalePillSwitcher';
+import { useWeddingLocale } from '../WeddingLocaleProvider';
 
 interface WeddingEnvelopeSealProps {
   partner1: string;
@@ -31,6 +32,7 @@ export function WeddingEnvelopeSeal({
   showLocaleSwitch = true,
   compact = false,
 }: WeddingEnvelopeSealProps) {
+  const { t } = useWeddingLocale();
   const [opening, setOpening] = useState(false);
 
   const initials = `${(partner1 || 'A').trim()[0] || 'A'} · ${(partner2 || 'K').trim()[0] || 'K'}`.toUpperCase();
@@ -159,7 +161,7 @@ export function WeddingEnvelopeSeal({
             className={`${compact ? 'text-[10.5px]' : 'text-xs'} font-medium tracking-wide`}
             style={{ color: 'var(--wed-muted-ink)' }}
           >
-            {recipientLine || 'A Private Family Invitation'}
+            {recipientLine || t('label_private_family_invite')}
           </p>
 
           <div>
@@ -211,7 +213,7 @@ export function WeddingEnvelopeSeal({
             </div>
 
             <span
-              className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 font-semibold shadow-xs ${
+              className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 font-semibold shadow-xs ${
                 compact ? 'text-[10.5px]' : 'text-xs'
               }`}
               style={{
@@ -221,7 +223,7 @@ export function WeddingEnvelopeSeal({
               }}
             >
               <Sparkles className="w-3 h-3" />
-              <span>Tap Seal to Open Invitation</span>
+              <span>{t('label_tap_seal_open')}</span>
             </span>
           </div>
         </div>

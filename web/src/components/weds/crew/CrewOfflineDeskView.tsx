@@ -629,7 +629,7 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
 
         if (res.status === 401) {
           const j = await res.json().catch(() => ({}));
-          await clearCrewVault(weddingId, passToken);
+          await clearCrewVault(passToken, passToken);
           setManifest(null);
           setUnlockedPin(null);
           setIdModalTarget(null);
@@ -828,6 +828,15 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
           }
         );
         window.clearTimeout(timeoutId);
+        if (res.status === 401) {
+          const j = await res.json().catch(() => ({}));
+          await clearCrewVault(passToken, passToken);
+          setManifest(null);
+          setUnlockedPin(null);
+          setTicketModalTarget(null);
+          setError(j?.error || 'Crew pass expired or revoked.');
+          return;
+        }
         if (!res.ok) {
           const j = await res.json().catch(() => ({}));
           setTicketError(j?.error || `Could not load watermarked ticket (${res.status}).`);
@@ -901,7 +910,7 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
     void loadWatermarkedTicket(target.householdId, target.tickets[0].ticketId);
   };
 
-  const closeTicketModal = () => {
+  const closeTicketModal = useCallback(() => {
     setTicketModalTarget(null);
     setTicketError(null);
     setTicketPdfPage(1);
@@ -912,7 +921,7 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
       ticketFallbackUrlRef.current = null;
     }
     setTicketFallbackUrl(null);
-  };
+  }, []);
 
   const handleChangeTicketPdfPage = useCallback(
     async (nextPage: number) => {
@@ -925,7 +934,7 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
     [renderPdfPageToCanvas]
   );
 
-  const closeIdViewer = () => {
+  const closeIdViewer = useCallback(() => {
     setIdViewRevealed(false);
     setIdViewReady(false);
     setIdViewError(null);
@@ -943,7 +952,24 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
       const ctx = canvas.getContext('2d');
       ctx?.clearRect(0, 0, canvas.width, canvas.height);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    if (!idModalTarget && !ticketModalTarget) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (ticketModalTarget) closeTicketModal();
+        else if (idModalTarget) closeIdViewer();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [idModalTarget, ticketModalTarget, closeIdViewer, closeTicketModal]);
 
   const pass = manifest?.pass || {};
   const wedding = manifest?.wedding || {};
@@ -963,6 +989,58 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
       completedRooms: cRooms,
     };
   }, [batches, rooms]);
+
+  const searchQuery = taskSearch.trim().toLowerCase();
+  const matchesBatchSearch = useCallback(
+    (b: any) => {
+      if (!searchQuery) return true;
+      const hay = [
+        b.batchLabel,
+        b.vehiclePlate,
+        b.vehicleLabel,
+        b.driverName,
+        b.pickupGate,
+        ...(b.memberStops || []).map((s: any) => `${s.memberName || ''} ${s.householdName || ''}`),
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+      return hay.includes(searchQuery);
+    },
+    [searchQuery]
+  );
+
+  const matchesRoomSearch = useCallback(
+    (r: any) => {
+      if (!searchQuery) return true;
+      const hay = [
+        formatUnitHeading(r),
+        r.roomNumber,
+        r.hotelName,
+        r.wing,
+        r.floor,
+        r.roomType,
+        r.assignedHouseholdName,
+        ...(r.guestIdStatus || []).map((g: any) => g.fullName || ''),
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+      return hay.includes(searchQuery);
+    },
+    [searchQuery]
+  );
+
+  const filteredActiveBatches = useMemo(() => activeBatches.filter(matchesBatchSearch), [activeBatches, matchesBatchSearch]);
+  const filteredCompletedBatches = useMemo(() => completedBatches.filter(matchesBatchSearch), [completedBatches, matchesBatchSearch]);
+  const filteredActiveRooms = useMemo(() => activeRooms.filter(matchesRoomSearch), [activeRooms, matchesRoomSearch]);
+  const filteredCompletedRooms = useMemo(() => completedRooms.filter(matchesRoomSearch), [completedRooms, matchesRoomSearch]);
+  const filteredCeremonies = useMemo(() => {
+    if (!searchQuery) return ceremonies;
+    return ceremonies.filter((c: any) =>
+      [c.title, c.venueName, c.backupVenueName, c.wayfindingNote].filter(Boolean).join(' ').toLowerCase().includes(searchQuery)
+    );
+  }, [ceremonies, searchQuery]);
 
   const activeCount = activeBatches.length + activeRooms.length;
   const completedCount = completedBatches.length + completedRooms.length;
@@ -1036,65 +1114,26 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
 
   return (
     <div className="min-h-[100dvh] bg-slate-950 text-slate-50 pb-12">
-      {/* Fast High-Contrast Field Header (Solid Surface, Zero Heavy Blur) */}
-      <header className="sticky top-0 z-30 bg-slate-900 border-b border-slate-800 px-4 py-3 space-y-2.5">
-        <div className="max-w-5xl mx-auto flex flex-wrap items-center justify-between gap-2.5">
-          <div className="min-w-0 space-y-1">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-300 border border-emerald-500/35 text-[11px] font-bold uppercase tracking-wider">
-                {ROLE_LABELS[pass.role] || String(pass.role || 'Crew').replace(/_/g, ' ')}
-              </span>
-              <span className="text-sm font-bold text-white truncate">{pass.label}</span>
-            </div>
-            <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
-              <span className="truncate font-medium text-slate-300">
-                {wedding.coupleNames?.partner1} &amp; {wedding.coupleNames?.partner2}
-              </span>
-              {scopeBadges.map((b) => (
-                <span
-                  key={b}
-                  className="px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-slate-200 font-semibold"
-                >
-                  {b}
-                </span>
-              ))}
-              <span className="inline-flex items-center gap-1 text-amber-300 font-semibold tabular-nums">
-                <Clock className="w-3 h-3 shrink-0" />
-                <span>{expiryText}</span>
-              </span>
-            </div>
+      {/* Slim Sticky Field Header (Solid High-Contrast Slate, Zero Heavy Blur) */}
+      <header className="sticky top-0 z-30 bg-slate-900 border-b border-slate-800 px-4 py-2.5 space-y-2">
+        <div className="max-w-5xl mx-auto flex flex-wrap items-center justify-between gap-2">
+          <div className="min-w-0 flex items-center gap-2">
+            <span className="px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-300 border border-emerald-500/35 text-[11px] font-bold uppercase tracking-wider shrink-0">
+              {ROLE_LABELS[pass.role] || String(pass.role || 'Crew').replace(/_/g, ' ')}
+            </span>
+            <span className="text-sm font-bold text-white truncate">{pass.label}</span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <div className="inline-flex rounded-xl bg-slate-950 border border-slate-700 p-0.5 text-[11px] font-bold">
-              {(['free', 'busy', 'break'] as const).map((st) => (
-                <button
-                  key={st}
-                  type="button"
-                  onClick={() => void handleAvailabilityChange(st)}
-                  className={`min-h-[34px] px-2.5 rounded-lg capitalize cursor-pointer ${
-                    availability === st
-                      ? st === 'free'
-                        ? 'bg-emerald-500 text-slate-950'
-                        : st === 'busy'
-                        ? 'bg-amber-500 text-slate-950'
-                        : 'bg-sky-500 text-slate-950'
-                      : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  {st}
-                </button>
-              ))}
-            </div>
+          <div className="flex items-center gap-2 shrink-0">
             <span
-              className={`inline-flex items-center gap-1 px-2.5 min-h-[36px] rounded-xl text-xs font-bold ${
+              className={`inline-flex items-center gap-1 px-2.5 min-h-[44px] rounded-xl text-xs font-bold ${
                 isOffline
                   ? 'bg-amber-500/20 text-amber-300 border border-amber-400/40'
                   : 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40'
               }`}
             >
               {isOffline ? <WifiOff className="w-3.5 h-3.5" /> : <Wifi className="w-3.5 h-3.5" />}
-              <span>{isOffline ? 'Offline' : 'Online'}</span>
+              <span className="hidden xs:inline sm:inline">{isOffline ? 'Offline' : 'Online'}</span>
             </span>
 
             <button
@@ -1128,7 +1167,7 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
         </div>
 
         {/* 4 High-Contrast Field Tabs: Tasks | Arrivals | Schedule | Team */}
-        <div className="max-w-5xl mx-auto space-y-2">
+        <div className="max-w-5xl mx-auto">
           <div className="grid grid-cols-4 gap-1.5 bg-slate-950 p-1 rounded-2xl border border-slate-800">
             {[
               { id: 'tasks', label: `Tasks (${activeCount})` },
@@ -1148,14 +1187,60 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
               </button>
             ))}
           </div>
+        </div>
+      </header>
+
+      <main className="max-w-5xl mx-auto px-4 pt-4 space-y-5">
+        {/* Scrollable Desk Context, Availability & Task Filters (keeps mobile sticky header slim) */}
+        <section className="rounded-2xl bg-slate-900 border border-slate-800 p-3 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
+              <span className="font-semibold text-slate-200">
+                {wedding.coupleNames?.partner1} &amp; {wedding.coupleNames?.partner2}
+              </span>
+              {scopeBadges.map((b) => (
+                <span
+                  key={b}
+                  className="px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-slate-200 font-semibold"
+                >
+                  {b}
+                </span>
+              ))}
+              <span className="inline-flex items-center gap-1 text-amber-300 font-semibold tabular-nums">
+                <Clock className="w-3.5 h-3.5 shrink-0" />
+                <span>{expiryText}</span>
+              </span>
+            </div>
+
+            <div className="inline-flex rounded-xl bg-slate-950 border border-slate-700 p-0.5 text-xs font-bold">
+              {(['free', 'busy', 'break'] as const).map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => void handleAvailabilityChange(st)}
+                  className={`min-h-[44px] px-3 rounded-lg capitalize cursor-pointer ${
+                    availability === st
+                      ? st === 'free'
+                        ? 'bg-emerald-500 text-slate-950'
+                        : st === 'busy'
+                        ? 'bg-amber-500 text-slate-950'
+                        : 'bg-sky-500 text-slate-950'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  {st}
+                </button>
+              ))}
+            </div>
+          </div>
 
           {mainTab === 'tasks' && (
-            <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800">
               <div className="grid grid-cols-2 gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800">
                 <button
                   type="button"
                   onClick={() => setActiveTab('active')}
-                  className={`min-h-[38px] px-4 rounded-lg text-xs font-bold cursor-pointer tabular-nums ${
+                  className={`min-h-[44px] px-4 rounded-lg text-xs font-bold cursor-pointer tabular-nums ${
                     activeTab === 'active' ? 'bg-slate-700 text-white' : 'text-slate-400 hover:text-white'
                   }`}
                 >
@@ -1164,29 +1249,29 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
                 <button
                   type="button"
                   onClick={() => setActiveTab('completed')}
-                  className={`min-h-[38px] px-4 rounded-lg text-xs font-bold cursor-pointer tabular-nums ${
+                  className={`min-h-[44px] px-4 rounded-lg text-xs font-bold cursor-pointer tabular-nums ${
                     activeTab === 'completed' ? 'bg-slate-700 text-white' : 'text-slate-400 hover:text-white'
                   }`}
                 >
                   Completed ({completedCount + receipts.length})
                 </button>
               </div>
-              <div className="relative flex-1 min-w-[160px] max-w-xs">
-                <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+              <div className="relative flex-1 min-w-[180px] sm:max-w-xs">
+                <Search className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="search"
                   value={taskSearch}
                   onChange={(e) => setTaskSearch(e.target.value)}
-                  placeholder="Filter tasks..."
-                  className="w-full h-10 pl-8 pr-3 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white"
+                  placeholder="Filter guest, room, driver..."
+                  className="w-full min-h-[44px] pl-9 pr-3 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white"
                 />
               </div>
             </div>
           )}
-        </div>
+        </section>
 
         {conflictAlert && (
-          <div className="max-w-5xl mx-auto rounded-xl bg-amber-500/20 border border-amber-400/50 px-3.5 py-2.5 text-xs font-semibold text-amber-100 flex flex-wrap items-center justify-between gap-2">
+          <div className="rounded-xl bg-amber-500/20 border border-amber-400/50 px-3.5 py-2.5 text-xs font-semibold text-amber-100 flex flex-wrap items-center justify-between gap-2">
             <span>{conflictAlert}</span>
             <div className="flex items-center gap-2 shrink-0">
               <button
@@ -1195,14 +1280,14 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
                   setConflictAlert(null);
                   void fetchManifest(unlockedPin!, { silent: false });
                 }}
-                className="px-3 min-h-[34px] rounded-lg bg-amber-400 text-slate-950 font-bold cursor-pointer"
+                className="px-3.5 min-h-[44px] rounded-lg bg-amber-400 text-slate-950 font-bold cursor-pointer"
               >
                 Refresh Desk
               </button>
               <button
                 type="button"
                 onClick={() => setConflictAlert(null)}
-                className="underline cursor-pointer"
+                className="min-h-[44px] px-2 underline cursor-pointer"
               >
                 Dismiss
               </button>
@@ -1211,20 +1296,17 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
         )}
 
         {statusBanner && (
-          <div className="max-w-5xl mx-auto rounded-xl bg-emerald-500/15 border border-emerald-500/35 px-3.5 py-2 text-xs font-semibold text-emerald-200 flex items-center justify-between gap-2">
+          <div className="rounded-xl bg-emerald-500/15 border border-emerald-500/35 px-3.5 py-2 text-xs font-semibold text-emerald-200 flex items-center justify-between gap-2">
             <span>{statusBanner}</span>
             <button
               type="button"
               onClick={() => setStatusBanner(null)}
-              className="text-emerald-300 underline cursor-pointer shrink-0"
+              className="min-h-[44px] px-2 text-emerald-300 underline cursor-pointer shrink-0"
             >
               OK
             </button>
           </div>
         )}
-      </header>
-
-      <main className="max-w-5xl mx-auto px-4 pt-5 space-y-6">
         {/* TAB: ARRIVALS (Chronological Flight/Train List with Tap-to-Call) */}
         {mainTab === 'arrivals' && (
           <section className="space-y-3">
@@ -1304,26 +1386,32 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
               <CalendarDays className="w-4 h-4 text-emerald-400" />
               Live Ceremony Schedule
             </h2>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {(manifest?.schedule || []).map((cer: any) => (
-                <article key={String(cer._id)} className="rounded-2xl bg-slate-900 border border-slate-700 p-4 space-y-1.5">
-                  <div className="flex items-start justify-between gap-2">
-                    <h3 className="text-sm font-bold text-white">{cer.title}</h3>
-                    <span className={`px-2 py-0.5 rounded text-[11px] font-bold uppercase ${cer.state === 'live' ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-800 text-slate-300'}`}>
-                      {cer.state}
-                    </span>
-                  </div>
-                  <p className="text-xs text-slate-300 tabular-nums">
-                    {new Date(new Date(cer.startTime).getTime() + (cer.delayMinutes || 0) * 60000).toLocaleString('en-IN')}
-                    {cer.delayMinutes > 0 ? ` (+${cer.delayMinutes}m delay)` : ''}
-                  </p>
-                  <p className="text-xs text-slate-400">
-                    Venue: <strong className="text-slate-200">{cer.usingBackupVenue && cer.backupVenueName ? cer.backupVenueName : cer.venueName}</strong>
-                    {cer.usingBackupVenue ? ' (Backup Active)' : ''}
-                  </p>
-                </article>
-              ))}
-            </div>
+            {(manifest?.schedule || []).length === 0 ? (
+              <div className="rounded-3xl bg-slate-900 border border-slate-800 p-8 text-center text-sm text-slate-400">
+                No ceremony timings published yet. Live schedule &amp; delay alerts will appear here automatically.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                {(manifest?.schedule || []).map((cer: any) => (
+                  <article key={String(cer._id)} className="rounded-2xl bg-slate-900 border border-slate-700 p-4 space-y-1.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <h3 className="text-sm font-bold text-white">{cer.title}</h3>
+                      <span className={`px-2 py-0.5 rounded text-[11px] font-bold uppercase ${cer.state === 'live' ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-800 text-slate-300'}`}>
+                        {cer.state}
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-300 tabular-nums">
+                      {new Date(new Date(cer.startTime).getTime() + (cer.delayMinutes || 0) * 60000).toLocaleString('en-IN')}
+                      {cer.delayMinutes > 0 ? ` (+${cer.delayMinutes}m delay)` : ''}
+                    </p>
+                    <p className="text-xs text-slate-400">
+                      Venue: <strong className="text-slate-200">{cer.usingBackupVenue && cer.backupVenueName ? cer.backupVenueName : cer.venueName}</strong>
+                      {cer.usingBackupVenue ? ' (Backup Active)' : ''}
+                    </p>
+                  </article>
+                ))}
+              </div>
+            )}
           </section>
         )}
 
@@ -1352,36 +1440,42 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
                 <Users className="w-4 h-4 text-emerald-400" />
                 On-Site Crew Roster ({(manifest?.team || []).length})
               </h2>
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-                {(manifest?.team || []).map((member: any) => (
-                  <article key={String(member._id)} className="rounded-2xl bg-slate-900 border border-slate-700 p-4 flex items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="text-sm font-bold text-white truncate">{member.label}</p>
-                      <p className="text-xs text-slate-400">{ROLE_LABELS[member.role] || member.role}</p>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <span className={`px-2 py-1 rounded-lg text-[11px] font-bold capitalize ${
-                        member.availabilityStatus === 'busy'
-                          ? 'bg-amber-500/20 text-amber-300'
-                          : member.availabilityStatus === 'break'
-                          ? 'bg-sky-500/20 text-sky-300'
-                          : 'bg-emerald-500/20 text-emerald-300'
-                      }`}>
-                        {member.availabilityStatus || 'free'}
-                      </span>
-                      {member.phoneE164 && (
-                        <a
-                          href={`tel:${member.phoneE164}`}
-                          aria-label={`Call ${member.label}`}
-                          className="w-11 h-11 rounded-xl bg-slate-800 border border-slate-600 inline-flex items-center justify-center text-emerald-400"
-                        >
-                          <Phone className="w-4 h-4" />
-                        </a>
-                      )}
-                    </div>
-                  </article>
-                ))}
-              </div>
+              {(manifest?.team || []).length === 0 ? (
+                <div className="rounded-3xl bg-slate-900 border border-slate-800 p-8 text-center text-sm text-slate-400">
+                  No fellow crew passes active right now. Lead Planner escalation numbers appear above when shared.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {(manifest?.team || []).map((member: any) => (
+                    <article key={String(member._id)} className="rounded-2xl bg-slate-900 border border-slate-700 p-4 flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-sm font-bold text-white truncate">{member.label}</p>
+                        <p className="text-xs text-slate-400">{ROLE_LABELS[member.role] || member.role}</p>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className={`px-2 py-1 rounded-lg text-[11px] font-bold capitalize ${
+                          member.availabilityStatus === 'busy'
+                            ? 'bg-amber-500/20 text-amber-300'
+                            : member.availabilityStatus === 'break'
+                            ? 'bg-sky-500/20 text-sky-300'
+                            : 'bg-emerald-500/20 text-emerald-300'
+                        }`}>
+                          {member.availabilityStatus || 'free'}
+                        </span>
+                        {member.phoneE164 && (
+                          <a
+                            href={`tel:${member.phoneE164}`}
+                            aria-label={`Call ${member.label}`}
+                            className="w-11 h-11 rounded-xl bg-slate-800 border border-slate-600 inline-flex items-center justify-center text-emerald-400"
+                          >
+                            <Phone className="w-4 h-4" />
+                          </a>
+                        )}
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              )}
             </section>
           </div>
         )}
@@ -1400,22 +1494,28 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
                 </h2>
                 <span className="text-[11px] text-slate-400">Scan or enter family code</span>
               </div>
-              <form onSubmit={handleVerifyGateCode} className="flex flex-wrap gap-2">
-                <input
-                  type="text"
-                  value={gateCodeInput}
-                  onChange={(e) => setGateCodeInput(e.target.value)}
-                  placeholder="Enter family code or QR URL"
-                  className="flex-1 min-w-[180px] h-12 rounded-xl bg-slate-950 border border-slate-700 px-3 text-sm text-white font-mono"
-                />
-                <button
-                  type="submit"
-                  disabled={gateBusy || !gateCodeInput.trim()}
-                  className="min-h-[48px] px-5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold cursor-pointer disabled:opacity-50"
-                >
-                  {gateBusy ? 'Checking...' : 'Verify Pass'}
-                </button>
-              </form>
+              {isOffline ? (
+                <div className="rounded-xl bg-amber-500/15 border border-amber-400/35 px-3.5 py-2.5 text-xs font-semibold text-amber-200">
+                  Gate QR verification requires live signal. Check the Arrivals or Active Tasks list while offline.
+                </div>
+              ) : (
+                <form onSubmit={handleVerifyGateCode} className="flex flex-wrap gap-2">
+                  <input
+                    type="text"
+                    value={gateCodeInput}
+                    onChange={(e) => setGateCodeInput(e.target.value)}
+                    placeholder="Enter family code or QR URL"
+                    className="flex-1 min-w-[180px] h-12 rounded-xl bg-slate-950 border border-slate-700 px-3 text-sm text-white font-mono"
+                  />
+                  <button
+                    type="submit"
+                    disabled={gateBusy || !gateCodeInput.trim()}
+                    className="min-h-[48px] px-5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold cursor-pointer disabled:opacity-50"
+                  >
+                    {gateBusy ? 'Checking...' : 'Verify Pass'}
+                  </button>
+                </form>
+              )}
               {gateResult && (
                 <div className={`rounded-xl border px-3.5 py-2.5 text-xs ${
                   gateResult.valid
@@ -1450,9 +1550,9 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
                     value={btsCaption}
                     onChange={(e) => setBtsCaption(e.target.value)}
                     placeholder="Caption (e.g. Baraat entry ready!)"
-                    className="flex-1 min-h-[46px] rounded-xl bg-slate-950 border border-slate-700 px-3.5 text-base text-white"
+                    className="flex-1 min-h-[48px] rounded-xl bg-slate-950 border border-slate-700 px-3.5 text-base text-white"
                   />
-                  <label className="min-h-[46px] px-5 rounded-xl bg-emerald-500 text-slate-950 font-bold text-sm inline-flex items-center justify-center gap-2 cursor-pointer shrink-0">
+                  <label className="min-h-[48px] px-5 rounded-xl bg-emerald-500 text-slate-950 font-bold text-sm inline-flex items-center justify-center gap-2 cursor-pointer shrink-0">
                     <CloudUpload className="w-4 h-4 shrink-0" />
                     <span>{btsUploading ? `Uploading ${btsProgress}%` : 'Upload Photo / Reel'}</span>
                     <input
@@ -1480,14 +1580,14 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
             )}
 
             {/* Active Pickup Batches */}
-            {activeBatches.length > 0 && (
+            {filteredActiveBatches.length > 0 && (
               <section className="space-y-3">
                 <h2 className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-2">
                   <Car className="w-4 h-4 text-emerald-400" />
-                  <span>Active Pickups &amp; Transfers ({activeBatches.length})</span>
+                  <span>Active Pickups &amp; Transfers ({filteredActiveBatches.length})</span>
                 </h2>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                  {activeBatches.map((b) => {
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                  {filteredActiveBatches.map((b) => {
                     const isPickedUp = b.status === 'picked_up';
                     return (
                       <article
@@ -1583,14 +1683,14 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
             )}
 
             {/* Active Hotel Rooms & Check-Ins */}
-            {activeRooms.length > 0 && (
+            {filteredActiveRooms.length > 0 && (
               <section className="space-y-3">
                 <h2 className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-2">
                   <BedDouble className="w-4 h-4 text-emerald-400" />
-                  <span>Active Hotel Check-Ins &amp; Hampers ({activeRooms.length})</span>
+                  <span>Active Hotel Check-Ins &amp; Hampers ({filteredActiveRooms.length})</span>
                 </h2>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                  {activeRooms.map((r) => {
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                  {filteredActiveRooms.map((r) => {
                     const isCheckedIn = r.visibility === 'checked_in';
                     const isPublished = r.visibility === 'published' || isCheckedIn;
                     return (
@@ -1632,7 +1732,7 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
                                           tickets: r.ticketAttachments,
                                         })
                                       }
-                                      className="min-h-[36px] px-2.5 rounded-lg bg-sky-500/20 border border-sky-400/45 text-[11px] font-bold text-sky-200 inline-flex items-center gap-1 cursor-pointer"
+                                      className="min-h-[48px] px-3 rounded-xl bg-sky-500/20 border border-sky-400/45 text-xs font-bold text-sky-200 inline-flex items-center gap-1.5 cursor-pointer"
                                     >
                                       <FileText className="w-3.5 h-3.5 shrink-0" />
                                       <span>View Ticket ({r.ticketAttachments.length})</span>
@@ -1675,7 +1775,7 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
                                               roomNumber: r.roomNumber,
                                             })
                                           }
-                                          className="min-h-[38px] px-3 rounded-xl bg-slate-800 border border-slate-600 text-xs font-bold text-sky-300 inline-flex items-center gap-1 cursor-pointer"
+                                          className="min-h-[44px] px-3 rounded-xl bg-slate-800 border border-slate-600 text-xs font-bold text-sky-300 inline-flex items-center gap-1 cursor-pointer"
                                         >
                                           <Eye className="w-3.5 h-3.5" />
                                           <span>Verify ID</span>
@@ -1700,7 +1800,7 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
                                 `Checked In ${formatUnitHeading(r)}`
                               )
                             }
-                            className={`min-h-[46px] rounded-2xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer ${
+                            className={`min-h-[48px] rounded-2xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer ${
                               isCheckedIn
                                 ? 'bg-slate-800 text-emerald-400 border border-emerald-500/35 cursor-default'
                                 : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
@@ -1721,7 +1821,7 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
                                 `Hamper Placed ${formatUnitHeading(r)}`
                               )
                             }
-                            className={`min-h-[46px] rounded-2xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer ${
+                            className={`min-h-[48px] rounded-2xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer ${
                               r.hamperPlaced
                                 ? 'bg-slate-800 text-amber-300 border border-amber-500/35 cursor-default'
                                 : 'bg-amber-400 hover:bg-amber-300 text-slate-950'
@@ -1742,7 +1842,7 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
                                 `Published ${formatUnitHeading(r)}`
                               )
                             }
-                            className={`min-h-[46px] rounded-2xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer ${
+                            className={`min-h-[48px] rounded-2xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer ${
                               isPublished
                                 ? 'bg-slate-800 text-slate-400 border border-slate-700 cursor-default'
                                 : 'bg-slate-800 hover:bg-slate-700 text-white border border-slate-600'
@@ -1760,14 +1860,14 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
             )}
 
             {/* Ceremony Runner Schedule Cards */}
-            {ceremonies.length > 0 && pass.role === 'ceremony_runner' && (
+            {filteredCeremonies.length > 0 && pass.role === 'ceremony_runner' && (
               <section className="space-y-3">
                 <h2 className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-2">
                   <CalendarDays className="w-4 h-4 text-emerald-400" />
-                  <span>Assigned Ceremonies ({ceremonies.length})</span>
+                  <span>Assigned Ceremonies ({filteredCeremonies.length})</span>
                 </h2>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                  {ceremonies.map((c: any) => (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                  {filteredCeremonies.map((c: any) => (
                     <article
                       key={String(c._id)}
                       className="rounded-3xl bg-slate-900 border border-slate-700 p-4 space-y-1.5"
@@ -1792,15 +1892,31 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
               </section>
             )}
 
-            {activeCount === 0 && !canUploadBts && ceremonies.length === 0 && (
-              <div className="rounded-3xl bg-slate-900 border border-slate-800 p-8 text-center space-y-2">
-                <CheckCircle2 className="w-8 h-8 mx-auto text-emerald-400" />
-                <p className="text-base font-bold text-white">All Assigned Tasks Complete</p>
-                <p className="text-xs text-slate-400">
-                  Switch to Completed to review finished pickups, check-ins, and sync receipts.
-                </p>
-              </div>
-            )}
+            {filteredActiveBatches.length === 0 &&
+              filteredActiveRooms.length === 0 &&
+              (!canUploadBts || Boolean(searchQuery)) &&
+              (pass.role !== 'ceremony_runner' || filteredCeremonies.length === 0) && (
+                <div className="rounded-3xl bg-slate-900 border border-slate-800 p-8 text-center space-y-3">
+                  <CheckCircle2 className="w-8 h-8 mx-auto text-emerald-400" />
+                  <p className="text-base font-bold text-white">
+                    {searchQuery ? 'No matching active tasks' : 'All Assigned Tasks Complete'}
+                  </p>
+                  <p className="text-xs text-slate-400">
+                    {searchQuery
+                      ? 'Clear your search filter to inspect all pickups and hotel check-ins.'
+                      : 'Switch to Completed to review finished pickups, check-ins, and sync receipts.'}
+                  </p>
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setTaskSearch('')}
+                      className="min-h-[44px] px-4 rounded-xl bg-slate-800 border border-slate-700 text-xs font-bold text-white cursor-pointer"
+                    >
+                      Clear search
+                    </button>
+                  )}
+                </div>
+              )}
           </div>
         )}
 
@@ -1861,14 +1977,14 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
             )}
 
             {/* Completed Pickup Batches (Muted Calm State — Zero Glowing Action Buttons) */}
-            {completedBatches.length > 0 && (
+            {filteredCompletedBatches.length > 0 && (
               <section className="space-y-3">
                 <h2 className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-2">
                   <Car className="w-4 h-4 text-slate-500" />
-                  <span>Completed Pickups ({completedBatches.length})</span>
+                  <span>Completed Pickups ({filteredCompletedBatches.length})</span>
                 </h2>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  {completedBatches.map((b) => (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {filteredCompletedBatches.map((b) => (
                     <article
                       key={String(b._id)}
                       className="rounded-2xl bg-slate-900/70 border border-slate-800 p-4 flex items-center justify-between gap-3"
@@ -1889,14 +2005,14 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
             )}
 
             {/* Completed Hotel Check-Ins (Muted Calm State) */}
-            {completedRooms.length > 0 && (
+            {filteredCompletedRooms.length > 0 && (
               <section className="space-y-3">
                 <h2 className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-2">
                   <BedDouble className="w-4 h-4 text-slate-500" />
-                  <span>Completed Check-Ins ({completedRooms.length})</span>
+                  <span>Completed Check-Ins ({filteredCompletedRooms.length})</span>
                 </h2>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  {completedRooms.map((r) => (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {filteredCompletedRooms.map((r) => (
                     <article
                       key={String(r._id)}
                       className="rounded-2xl bg-slate-900/70 border border-slate-800 p-4 flex items-center justify-between gap-3"
@@ -1918,11 +2034,16 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
               </section>
             )}
 
-            {completedCount === 0 && queue.length === 0 && receipts.length === 0 && (
-              <div className="rounded-3xl bg-slate-900 border border-slate-800 p-8 text-center text-sm text-slate-400">
-                Completed pickups, verified check-ins, and offline sync receipts will appear here.
-              </div>
-            )}
+            {filteredCompletedBatches.length === 0 &&
+              filteredCompletedRooms.length === 0 &&
+              queue.length === 0 &&
+              receipts.length === 0 && (
+                <div className="rounded-3xl bg-slate-900 border border-slate-800 p-8 text-center text-sm text-slate-400">
+                  {searchQuery
+                    ? 'No completed pickups or check-ins match your search.'
+                    : 'Completed pickups, verified check-ins, and offline sync receipts will appear here.'}
+                </div>
+              )}
           </div>
         )}
       </main>
@@ -1938,7 +2059,7 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl bg-slate-900 border border-slate-700 p-4 sm:p-5 space-y-4 text-white max-h-[92dvh] flex flex-col"
+            className="w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl bg-slate-900 border border-slate-700 p-4 sm:p-5 pb-[max(1rem,env(safe-area-inset-bottom))] space-y-4 text-white max-h-[92dvh] flex flex-col"
           >
             <div className="flex items-start justify-between gap-2">
               <div>
@@ -2074,7 +2195,7 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl bg-slate-900 border border-slate-700 p-4 sm:p-5 space-y-4 text-white max-h-[92dvh] flex flex-col"
+            className="w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl bg-slate-900 border border-slate-700 p-4 sm:p-5 pb-[max(1rem,env(safe-area-inset-bottom))] space-y-4 text-white max-h-[92dvh] flex flex-col"
           >
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">

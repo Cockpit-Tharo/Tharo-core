@@ -20,7 +20,7 @@ import { buildWeddingAbsoluteUrl } from '@/weds/lib/routing';
 import { WeddingQrCode } from '@/weds/lib/qrSvg';
 import { buildWeddingThemeCssVars, resolveThemeTokens } from '@/weds/lib/themeEngine';
 import { SalonKpiCard, SalonKpiStrip } from '@/components/salon/shared/SalonKpiStrip';
-import { WEDDING_SLATE_INPUT_CLASS, WeddingTahoeToggle } from './WeddingFormControls';
+import { WEDDING_SLATE_INPUT_CLASS, WeddingTahoeToggle, pluralize } from './WeddingFormControls';
 
 interface WeddingRetentionArchiveViewProps {
   wedding: any;
@@ -37,8 +37,10 @@ export function WeddingRetentionArchiveView({
   isReadOnly = false,
   onRefresh,
 }: WeddingRetentionArchiveViewProps) {
-  const [idDays, setIdDays] = useState<number>(wedding.idRetentionDays || 10);
-  const [galleryDays, setGalleryDays] = useState<number>(wedding.galleryRetentionDays || 45);
+  const [idDaysInput, setIdDaysInput] = useState<string>(String(wedding.idRetentionDays || 10));
+  const [galleryDaysInput, setGalleryDaysInput] = useState<string>(String(wedding.galleryRetentionDays || 45));
+  const idDays = Math.min(365, Math.max(1, Number(idDaysInput) || 10));
+  const galleryDays = Math.min(365, Math.max(1, Number(galleryDaysInput) || 45));
   const [officialAlbumLabel, setOfficialAlbumLabel] = useState<string>(
     wedding.officialAlbumLabel || 'Official Photographer Gallery'
   );
@@ -70,8 +72,8 @@ export function WeddingRetentionArchiveView({
   }, []);
 
   useEffect(() => {
-    setIdDays(wedding.idRetentionDays || 10);
-    setGalleryDays(wedding.galleryRetentionDays || 45);
+    setIdDaysInput(String(wedding.idRetentionDays || 10));
+    setGalleryDaysInput(String(wedding.galleryRetentionDays || 45));
     setOfficialAlbumLabel(wedding.officialAlbumLabel || 'Official Photographer Gallery');
     setOfficialAlbumUrl(wedding.officialAlbumUrl || '');
     setNotice(null);
@@ -480,16 +482,16 @@ export function WeddingRetentionArchiveView({
       : wedding?.title || 'Wedding Celebration';
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col gap-3 overflow-y-auto scrollbar-none pb-6">
+    <div className="flex-1 min-h-0 flex flex-col gap-3 overflow-y-auto scrollbar-none pb-24 lg:pb-6">
       <SalonKpiStrip visible={showKpiWidgets} columns={4}>
         <SalonKpiCard
           label="ID & Ticket Purge"
-          value={`${wedding.idRetentionDays || 10} Days`}
+          value={`${wedding.idRetentionDays || 10} ${pluralize(wedding.idRetentionDays || 10, 'Day')}`}
           subtext="Post-wedding Guest ID Proof auto-purge"
           tone="coral"
         />
         <SalonKpiCard
-          label="45-Day Archive Countdown"
+          label={`${wedding.galleryRetentionDays || 45}-Day Archive Countdown`}
           value={countdownMeta.headline}
           subtext={countdownMeta.subtext}
           tone="teal"
@@ -566,8 +568,9 @@ export function WeddingRetentionArchiveView({
                 type="number"
                 min={1}
                 max={365}
-                value={idDays}
-                onChange={(e) => setIdDays(Number(e.target.value))}
+                value={idDaysInput}
+                onChange={(e) => setIdDaysInput(e.target.value)}
+                onBlur={() => setIdDaysInput(String(idDays))}
                 className={`${WEDDING_SLATE_INPUT_CLASS} tabular-nums`}
               />
             </label>
@@ -579,8 +582,9 @@ export function WeddingRetentionArchiveView({
                 type="number"
                 min={1}
                 max={365}
-                value={galleryDays}
-                onChange={(e) => setGalleryDays(Number(e.target.value))}
+                value={galleryDaysInput}
+                onChange={(e) => setGalleryDaysInput(e.target.value)}
+                onBlur={() => setGalleryDaysInput(String(galleryDays))}
                 className={`${WEDDING_SLATE_INPUT_CLASS} tabular-nums`}
               />
             </label>
@@ -631,15 +635,18 @@ export function WeddingRetentionArchiveView({
             </label>
           </div>
 
-          <div className="flex justify-end">
-            <button
-              type="submit"
-              disabled={busy}
-              className="h-9 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 text-white text-xs font-semibold cursor-pointer transition disabled:opacity-50"
-            >
-              {busy ? 'Saving...' : 'Save Retention & Album Link'}
-            </button>
-          </div>
+          {!isReadOnly && (
+            <div className="flex justify-end">
+              <button
+                type="submit"
+                data-wedding-mutating="true"
+                disabled={busy}
+                className="h-9 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold cursor-pointer transition disabled:opacity-50"
+              >
+                {busy ? 'Saving' : 'Save Retention & Album Link'}
+              </button>
+            </div>
+          )}
         </form>
 
         {/* Right: Printable Table QR Card (100% Theme-Token Driven via themeEngine.ts) */}
@@ -764,12 +771,13 @@ export function WeddingRetentionArchiveView({
                   {wedding.customInviteMedia?.status || 'none'}
                 </p>
               </div>
-              {wedding.customInviteMedia?.status === 'host_draft' && (
+              {wedding.customInviteMedia?.status === 'host_draft' && !isReadOnly && (
                 <button
                   type="button"
+                  data-wedding-mutating="true"
                   disabled={busy}
                   onClick={handlePublishDraftInvite}
-                  className="h-8 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold cursor-pointer"
+                  className="h-8 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold cursor-pointer"
                 >
                   Publish Draft
                 </button>
@@ -784,9 +792,10 @@ export function WeddingRetentionArchiveView({
               </div>
               <button
                 type="button"
-                disabled={busy}
+                data-wedding-mutating="true"
+                disabled={busy || isReadOnly || wedding.status === 'post_wedding'}
                 onClick={handlePublishMemories}
-                className="h-8 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                className="h-8 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed"
               >
                 <CheckCircle2 className="w-3.5 h-3.5" />
                 <span>{wedding.status === 'post_wedding' ? 'Published' : 'Activate'}</span>
@@ -804,61 +813,72 @@ export function WeddingRetentionArchiveView({
               </h3>
               <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 tabular-nums">
                 {masterArchiveState?.status === 'building'
-                  ? 'Building Master Keepsake ZIP in the background...'
+                  ? 'Building Master Keepsake ZIP in the background'
                   : masterArchiveState?.status === 'failed'
                     ? `Build failed: ${masterArchiveState?.error || 'Try again'}`
                     : masterArchiveState?.status === 'ready'
-                      ? `Master ZIP ready (${masterArchiveState?.fileCount ?? 0} files)`
+                      ? `Master ZIP ready (${masterArchiveState?.fileCount ?? 0} ${pluralize(masterArchiveState?.fileCount ?? 0, 'file')})`
                       : 'Async R2 archive generation — guests download individual photos cleanly from Moments.'}
               </p>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              {masterArchiveState?.status === 'ready' && (
+            {!isReadOnly && (
+              <div className="flex flex-wrap items-center gap-2">
+                {masterArchiveState?.status === 'ready' && (
+                  <button
+                    type="button"
+                    data-wedding-mutating="true"
+                    disabled={busy}
+                    onClick={() => handleDownloadMasterArchive(true)}
+                    className="h-8 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    <span>Rebuild</span>
+                  </button>
+                )}
                 <button
                   type="button"
-                  disabled={busy}
-                  onClick={() => handleDownloadMasterArchive(true)}
-                  className="h-8 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  data-wedding-mutating="true"
+                  disabled={
+                    busy ||
+                    masterArchiveState?.status === 'building' ||
+                    (masterArchiveState?.status !== 'ready' && !masterConsent)
+                  }
+                  onClick={() => handleDownloadMasterArchive(false)}
+                  className="h-8 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
-                  <RefreshCw className="w-3.5 h-3.5" />
-                  <span>Rebuild</span>
+                  <Download className="w-3.5 h-3.5" />
+                  <span>
+                    {masterArchiveState?.status === 'building'
+                      ? 'Preparing ZIP'
+                      : masterArchiveState?.status === 'failed'
+                        ? 'Retry Master ZIP'
+                        : 'Download Master ZIP'}
+                  </span>
                 </button>
-              )}
-              <button
-                type="button"
-                disabled={
-                  busy ||
-                  masterArchiveState?.status === 'building' ||
-                  (masterArchiveState?.status !== 'ready' && !masterConsent)
-                }
-                onClick={() => handleDownloadMasterArchive(false)}
-                className="h-8 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-              >
-                <Download className="w-3.5 h-3.5" />
-                <span>
-                  {masterArchiveState?.status === 'building'
-                    ? 'Preparing ZIP...'
-                    : masterArchiveState?.status === 'failed'
-                      ? 'Retry Master ZIP'
-                      : 'Download Master ZIP'}
-                </span>
-              </button>
-            </div>
+              </div>
+            )}
           </div>
 
           <WeddingTahoeToggle
             checked={masterConsent}
             onChange={setMasterConsent}
+            disabled={isReadOnly}
             compact
             label="Guest Privacy Consent Confirmed"
             description="Required before compiling guest Moments photos/videos into a bulk Master Keepsake ZIP for the host family."
           />
 
+          {ceremonies.length === 0 ? (
+            <div className="salon-tahoe-inset-well rounded-xl p-5 text-center text-xs text-slate-500 dark:text-zinc-400">
+              No ceremonies added yet — ceremony keepsake ZIP builders will appear here automatically.
+            </div>
+          ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
             {ceremonies.map((c) => {
               const cid = String(c._id);
               const zipMeta = ceremonyZipState[cid] || c.zipArchive || { status: 'idle' };
               const zipStatus = zipMeta?.status || 'idle';
+              const fCount = zipMeta?.fileCount ?? 0;
               return (
                 <div
                   key={cid}
@@ -868,9 +888,9 @@ export function WeddingRetentionArchiveView({
                     <p className="text-xs font-semibold text-slate-900 dark:text-white">{c.title}</p>
                     <p className="text-[11px] text-slate-500 dark:text-zinc-400 capitalize tabular-nums">
                       {zipStatus === 'building'
-                        ? 'Building ZIP...'
+                        ? 'Building ZIP'
                         : zipStatus === 'ready'
-                          ? `Ready · ${zipMeta?.fileCount ?? 0} files`
+                          ? `Ready · ${fCount} ${pluralize(fCount, 'file')}`
                           : zipStatus === 'failed'
                             ? 'Build failed'
                             : c.phaseKey}
@@ -879,26 +899,28 @@ export function WeddingRetentionArchiveView({
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
-                      disabled={busy || zipStatus === 'building'}
+                      data-wedding-mutating="true"
+                      disabled={busy || isReadOnly || zipStatus === 'building'}
                       onClick={() => handleBuildZip(cid, c.title, false)}
-                      className="flex-1 h-8 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white dark:bg-white/[0.06] text-xs font-semibold text-slate-800 dark:text-zinc-100 hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer disabled:opacity-50"
+                      className="flex-1 h-8 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-800 dark:text-zinc-100 cursor-pointer disabled:opacity-50"
                     >
                       {zipStatus === 'building'
-                        ? 'Preparing...'
+                        ? 'Preparing'
                         : zipStatus === 'ready'
                           ? 'Download ZIP'
                           : zipStatus === 'failed'
                             ? 'Retry ZIP'
                             : 'Build Ceremony ZIP'}
                     </button>
-                    {zipStatus === 'ready' && (
+                    {zipStatus === 'ready' && !isReadOnly && (
                       <button
                         type="button"
+                        data-wedding-mutating="true"
                         disabled={busy}
                         onClick={() => handleBuildZip(cid, c.title, true)}
                         aria-label={`Rebuild ${c.title} ZIP`}
                         data-tahoe-tooltip="Rebuild ZIP"
-                        className="h-8 w-8 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white dark:bg-white/[0.06] text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-white/10 inline-flex items-center justify-center cursor-pointer"
+                        className="h-8 w-8 rounded-xl salon-tahoe-control-pill text-slate-700 dark:text-zinc-200 inline-flex items-center justify-center cursor-pointer"
                       >
                         <RefreshCw className="w-3.5 h-3.5" />
                       </button>
@@ -908,6 +930,7 @@ export function WeddingRetentionArchiveView({
               );
             })}
           </div>
+          )}
         </section>
       </div>
     </div>

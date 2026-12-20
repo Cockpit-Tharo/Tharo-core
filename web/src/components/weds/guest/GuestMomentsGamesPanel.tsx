@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
+import { useWeddingLocale } from '../WeddingLocaleProvider';
 import {
   Camera,
   Check,
@@ -54,6 +55,7 @@ export function GuestMomentsGamesPanel({
   isReadOnlyPreview = false,
   reload,
 }: GuestMomentsGamesPanelProps) {
+  const { t } = useWeddingLocale();
   const [leaderboard, setLeaderboard] = useState<LeaderboardRow[]>([]);
   const [loadingBoard, setLoadingBoard] = useState(true);
 
@@ -201,9 +203,9 @@ export function GuestMomentsGamesPanel({
         {games.length === 0 ? (
           <div className="weds-ornamental-card rounded-[26px] p-8 text-center space-y-2">
             <Gamepad2 className="w-7 h-7 mx-auto text-[color:var(--wed-accent)]" />
-            <p className="weds-editorial-heading text-xl font-semibold">Games Opening Soon</p>
+            <p className="weds-editorial-heading text-xl font-semibold">{t('label_games_empty_title')}</p>
             <p className="text-sm text-[color:var(--wed-muted-ink)]">
-              Couple trivia, wedding bingo, and fun predictions will unlock here during the festivities.
+              {t('msg_games_empty')}
             </p>
           </div>
         ) : (
@@ -233,7 +235,7 @@ export function GuestMomentsGamesPanel({
                   {g.isPaused ? (
                     <span className="inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-semibold bg-[color:var(--wed-badge-warn-bg)] text-[color:var(--wed-badge-warn-ink)]">
                       <Lock className="w-3.5 h-3.5 shrink-0" />
-                      <span>Paused</span>
+                      <span>{t('badge_paused')}</span>
                     </span>
                   ) : hasAnswered ? (
                     <span className="inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-semibold bg-[color:var(--wed-badge-ok-bg)] text-[color:var(--wed-badge-ok-ink)] weds-tabular">
@@ -245,13 +247,13 @@ export function GuestMomentsGamesPanel({
 
                 {g.isPaused ? (
                   <p className="text-sm text-[color:var(--wed-muted-ink)] leading-relaxed">
-                    Paused during the ongoing sacred ceremony. Check back right after!
+                    {t('badge_paused_ceremony')}
                   </p>
                 ) : g.type === 'bingo' ? (
                   /* 3x3 Interactive Wedding Bingo Board */
                   <div className="space-y-3">
                     <p className="text-xs text-[color:var(--wed-muted-ink)]">
-                      Tap squares you&apos;ve spotted (+10 pts each, +25 bonus per completed row/column).
+                      {t('label_bingo_hint')}
                     </p>
                     <div className="grid grid-cols-3 gap-2">
                       {(g.bingoTiles || []).slice(0, 9).map((tile: any) => {
@@ -392,13 +394,13 @@ export function GuestMomentsGamesPanel({
                       className="min-h-[44px] px-5 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-xs sm:text-sm font-semibold cursor-pointer disabled:opacity-50"
                     >
                       {submittingGameId === gid
-                        ? 'Saving...'
+                        ? t('label_saving')
                         : hasAnswered
-                        ? 'Update Entry'
-                        : 'Submit Entry'}
+                        ? t('cta_update_entry')
+                        : t('cta_submit_entry')}
                     </button>
                     <span className="text-xs text-[color:var(--wed-muted-ink)] weds-tabular">
-                      {g.responseCount || 0} {(g.responseCount || 0) === 1 ? 'family' : 'families'} played
+                      {g.responseCount || 0} {t('label_families')} {t('label_played')}
                     </span>
                   </div>
                 )}
@@ -427,17 +429,17 @@ export function GuestMomentsGamesPanel({
             <div className="space-y-0.5">
               <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-[color:var(--wed-accent)]">
                 <Trophy className="w-3.5 h-3.5 text-[color:var(--wed-primary)] shrink-0" />
-                <span>Unified Leaderboard</span>
+                <span>{t('label_unified_leaderboard')}</span>
               </div>
-              <h2 className="weds-editorial-heading text-xl font-semibold">Top Families</h2>
+              <h2 className="weds-editorial-heading text-xl font-semibold">{t('label_top_families')}</h2>
             </div>
             <span className="rounded-full px-2.5 py-1 text-[11px] font-semibold bg-[color:var(--wed-badge-neutral-bg)] text-[color:var(--wed-badge-neutral-ink)]">
-              Games + RSVP + Stay
+              {t('badge_games_rsvp_stay')}
             </span>
           </div>
 
           <p className="text-xs text-[color:var(--wed-muted-ink)] leading-relaxed">
-            Earn points from wedding games plus early milestones: RSVP (+20), Travel (+15), and Check-in ID (+15).
+            {t('msg_leaderboard_hint')}
           </p>
 
           {loadingBoard ? (
@@ -448,7 +450,7 @@ export function GuestMomentsGamesPanel({
             </div>
           ) : leaderboard.length === 0 ? (
             <div className="rounded-2xl bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/20 p-5 text-center text-sm text-[color:var(--wed-muted-ink)]">
-              Be the first family on the board by playing a game or completing your RSVP!
+              {t('msg_leaderboard_empty')}
             </div>
           ) : (
             <div className="space-y-2">

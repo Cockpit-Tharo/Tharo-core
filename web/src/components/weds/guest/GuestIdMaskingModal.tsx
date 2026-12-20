@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, Eraser, RotateCcw, ShieldCheck, Sparkles, Undo2, X } from 'lucide-react';
+import { useWeddingLocale } from '../WeddingLocaleProvider';
 
 interface MaskRect {
   /** Normalized coordinates (0..1) relative to canvas logical width/height */
@@ -37,6 +38,7 @@ export function GuestIdMaskingModal({
   onCancel,
   onConfirmMasked,
 }: GuestIdMaskingModalProps) {
+  const { t } = useWeddingLocale();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const sourceBitmapRef = useRef<HTMLCanvasElement | null>(null);
   const [sourceDims, setSourceDims] = useState<{ w: number; h: number } | null>(null);
@@ -173,11 +175,16 @@ export function GuestIdMaskingModal({
   }, [redraw]);
 
   useEffect(() => {
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onCancel();
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKey);
+    };
   }, [onCancel]);
 
   const getNormalizedPoint = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -279,15 +286,15 @@ export function GuestIdMaskingModal({
         {/* Header */}
         <div className="shrink-0 flex items-start justify-between gap-3 px-4 sm:px-5 pt-4 pb-3 border-b border-[color:var(--wed-accent)]/20">
           <div className="min-w-0 space-y-0.5">
-            <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-emerald-700 dark:text-emerald-400">
+            <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-[color:var(--wed-badge-ok-ink)]">
               <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-              <span>Mask Sensitive Digits On Your Device</span>
+              <span>{t('label_mask_digits_local')}</span>
             </div>
             <h3 className="text-base sm:text-lg font-semibold leading-snug">
               {memberName} · {documentTypeLabel}
             </h3>
             <p className="text-xs text-[color:var(--wed-muted-ink)] leading-snug">
-              Drag your finger or mouse to black out the first 8 Aadhaar digits (or tap Auto-Mask). Your original file never leaves your phone.
+              {t('msg_mask_digits_hint')}
             </p>
           </div>
           <button
@@ -309,7 +316,7 @@ export function GuestIdMaskingModal({
             className="min-h-[44px] px-3.5 rounded-xl bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-45"
           >
             <Sparkles className="w-4 h-4 shrink-0" />
-            <span>Auto-Mask Sensitive Zone</span>
+            <span>{t('cta_auto_mask')}</span>
           </button>
 
           <button
@@ -319,7 +326,7 @@ export function GuestIdMaskingModal({
             className="min-h-[44px] px-3 rounded-xl border border-[color:var(--wed-accent)]/35 bg-[color:var(--wed-surface)] text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
           >
             <Undo2 className="w-4 h-4 shrink-0" />
-            <span>Undo</span>
+            <span>{t('cta_undo')}</span>
           </button>
 
           <button
@@ -329,12 +336,12 @@ export function GuestIdMaskingModal({
             className="min-h-[44px] px-3 rounded-xl border border-[color:var(--wed-accent)]/35 bg-[color:var(--wed-surface)] text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
           >
             <RotateCcw className="w-4 h-4 shrink-0" />
-            <span>Reset</span>
+            <span>{t('cta_reset')}</span>
           </button>
 
           {isPdfSource && (
             <span className="text-[11px] font-medium text-[color:var(--wed-muted-ink)] ml-auto">
-              PDF Page 1 rendered locally
+              {t('label_pdf_page1_local')}
             </span>
           )}
         </div>
@@ -380,7 +387,7 @@ export function GuestIdMaskingModal({
             onClick={onCancel}
             className="min-h-[44px] px-4 rounded-full border border-[color:var(--wed-accent)]/35 text-xs sm:text-sm font-semibold cursor-pointer"
           >
-            Cancel
+            {t('cta_cancel')}
           </button>
           <button
             type="button"
@@ -389,7 +396,7 @@ export function GuestIdMaskingModal({
             className="flex-1 sm:flex-initial min-h-[46px] px-6 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-45"
           >
             <Check className="w-4 h-4 shrink-0" />
-            <span>{exporting ? 'Saving Masked Copy...' : 'Upload Masked ID Securely'}</span>
+            <span>{exporting ? t('label_saving_masked') : t('cta_upload_masked_id')}</span>
           </button>
         </div>
       </div>

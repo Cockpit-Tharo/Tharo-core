@@ -1,12 +1,13 @@
 'use client';
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronDown, ChevronUp, LayoutGrid, List, ListChecks, PanelLeftClose, Pencil, Plus, Trash2, Users, X } from 'lucide-react';
+import { Check, ChevronDown, ChevronUp, LayoutGrid, List, PanelLeftClose, Pencil, Plus, Trash2, Users, X } from 'lucide-react';
 import { weddingApiFetch } from '@/weds/lib/apiClient';
 import { SalonKpiCard, SalonKpiStrip } from '@/components/salon/shared/SalonKpiStrip';
 import { MicroGradientRing, MicroProportionalTrack } from '@/components/widgets/SalonBentoCharts';
 import {
   paginateSalonItems,
+  SALON_MOBILE_CARD_GRID_CLASS,
   SalonAdaptiveFilterDrawer,
   SalonFilterDisclosureSection,
   SalonFiltersToggleButton,
@@ -18,6 +19,13 @@ import {
   useSalonDynamicPageSize,
   useSalonFilterController,
 } from '@/components/salon/shared/SalonToolbarPrimitives';
+import {
+  getSalonTableIconBtnClass,
+  SalonDrawerActionsMenu,
+  SalonInspectorKvRow,
+  SalonInspectorOverviewCard,
+  SalonViewActionButton,
+} from '@/components/salon/shared/SalonInspectorPrimitives';
 import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
 import { SalonSplitInspector } from '@/components/salon/shared/SalonSplitInspector';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
@@ -32,6 +40,7 @@ import {
   WEDDING_SLATE_TEXTAREA_CLASS,
   WeddingDressSwatchesEditor,
   WeddingTahoeToggle,
+  pluralize,
 } from './WeddingFormControls';
 
 interface WeddingCeremoniesViewProps {
@@ -63,12 +72,10 @@ export function WeddingCeremoniesView({
 }: WeddingCeremoniesViewProps) {
   const [search, setSearch] = useState('');
   const [privacyFilter, setPrivacyFilter] = useState<'all' | 'public' | 'private'>('all');
-  const [phaseFilter, setPhaseFilter] = useState<string>('all');
   const [sortBy, setSortBy] = useState<'chronological' | 'title' | 'attendance'>('chronological');
   const [viewMode, setViewMode] = useState<'table' | 'grid'>('table');
   const [currentPage, setCurrentPage] = useState(1);
   const [privacyOpen, setPrivacyOpen] = useState(true);
-  const [phaseOpen, setPhaseOpen] = useState(false);
   const [sortOpen, setSortOpen] = useState(true);
 
   const [drawerMode, setDrawerMode] = useState<'view' | 'create' | 'edit' | null>(null);
@@ -140,7 +147,6 @@ export function WeddingCeremoniesView({
     const list = ceremonies.filter((c) => {
       if (privacyFilter === 'private' && !c.isPrivate) return false;
       if (privacyFilter === 'public' && c.isPrivate) return false;
-      if (phaseFilter !== 'all' && String(c.phaseKey || 'custom') !== phaseFilter) return false;
       if (!q) return true;
       return (
         String(c.title || '').toLowerCase().includes(q) ||
@@ -157,18 +163,18 @@ export function WeddingCeremoniesView({
       }
       return new Date(a.startTime || 0).getTime() - new Date(b.startTime || 0).getTime();
     });
-  }, [ceremonies, search, privacyFilter, phaseFilter, sortBy, catering]);
+  }, [ceremonies, search, privacyFilter, sortBy, catering]);
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [search, privacyFilter, phaseFilter, sortBy]);
+  }, [search, privacyFilter, sortBy]);
 
   useEffect(() => {
     const applySearchSelection = (detail?: { type?: string; id?: string; query?: string }) => {
       if (!detail || detail.type !== 'ceremony') return;
       const match = ceremonies.find((c) => String(c._id) === String(detail.id));
       if (match) {
-        openEdit(match);
+        openView(match);
       } else if (detail.query) {
         setSearch(detail.query);
       }
@@ -393,12 +399,10 @@ export function WeddingCeremoniesView({
 
   const activeFiltersCount =
     (privacyFilter !== 'all' ? 1 : 0) +
-    (phaseFilter !== 'all' ? 1 : 0) +
     (sortBy !== 'chronological' ? 1 : 0);
 
   const resetAllFilters = () => {
     setPrivacyFilter('all');
-    setPhaseFilter('all');
     setSortBy('chronological');
     setSearch('');
   };
@@ -447,15 +451,16 @@ export function WeddingCeremoniesView({
                     const t = startTimeInput.slice(11, 16) || '16:00';
                     setStartTimeInput(`${e.target.value}T${t}`);
                   }}
-                  className="h-9 w-full rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2 text-xs tabular-nums"
+                  className="h-9 w-full rounded-xl bg-white/95 dark:bg-[#1a1e28] border border-slate-200/85 dark:border-white/12 px-2 text-xs tabular-nums"
                 />
                 <SalonTimePicker
                   value={startTimeInput.slice(11, 16) || '16:00'}
-                  onChange={(val) => {
+                  onChange={(e) => {
+                    const val = e.target.value;
                     const d = startTimeInput.slice(0, 10) || new Date().toISOString().slice(0, 10);
                     setStartTimeInput(`${d}T${val}`);
                   }}
-                  className="h-9 w-full rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2 text-xs tabular-nums"
+                  className="h-9 w-full rounded-xl bg-white/95 dark:bg-[#1a1e28] border border-slate-200/85 dark:border-white/12 px-2 text-xs tabular-nums"
                 />
               </div>
             </div>
@@ -468,18 +473,19 @@ export function WeddingCeremoniesView({
                     const t = endTimeInput.slice(11, 16) || '20:00';
                     setEndTimeInput(`${e.target.value}T${t}`);
                   }}
-                  className="h-9 w-full rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2 text-xs tabular-nums"
+                  className="h-9 w-full rounded-xl bg-white/95 dark:bg-[#1a1e28] border border-slate-200/85 dark:border-white/12 px-2 text-xs tabular-nums"
                 />
                 <SalonTimePicker
                   value={endTimeInput.slice(11, 16) || '20:00'}
-                  onChange={(val) => {
+                  onChange={(e) => {
+                    const val = e.target.value;
                     const d =
                       endTimeInput.slice(0, 10) ||
                       startTimeInput.slice(0, 10) ||
                       new Date().toISOString().slice(0, 10);
                     setEndTimeInput(`${d}T${val}`);
                   }}
-                  className="h-9 w-full rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2 text-xs tabular-nums"
+                  className="h-9 w-full rounded-xl bg-white/95 dark:bg-[#1a1e28] border border-slate-200/85 dark:border-white/12 px-2 text-xs tabular-nums"
                 />
               </div>
             </div>
@@ -544,7 +550,7 @@ export function WeddingCeremoniesView({
                 type="url"
                 value={venueMapUrl}
                 onChange={(e) => setVenueMapUrl(e.target.value)}
-                placeholder="https://maps.google.com/..."
+                placeholder="https://maps.google.com"
                 className={WEDDING_SLATE_INPUT_CLASS}
               />
             </label>
@@ -761,12 +767,24 @@ export function WeddingCeremoniesView({
           subtext={`${ceremonies.length - privateCount} public · ${privateCount} private`}
           tone="teal"
           bottomVisual={
-            <MicroProportionalTrack
-              segments={[
-                { label: 'Public', pct: Math.max(0, ceremonies.length - privateCount) || 1, tone: 'teal' },
-                { label: 'Private', pct: privateCount, tone: 'purple' },
-              ]}
-            />
+            ceremonies.length > 0 ? (
+              <MicroProportionalTrack
+                segments={[
+                  {
+                    label: 'Public',
+                    pct: Math.round(((ceremonies.length - privateCount) / ceremonies.length) * 100),
+                    tone: 'teal',
+                  },
+                  {
+                    label: 'Private',
+                    pct: Math.round((privateCount / ceremonies.length) * 100),
+                    tone: 'purple',
+                  },
+                ]}
+              />
+            ) : (
+              <div className="h-1.5 w-full rounded-full bg-slate-200/80 dark:bg-white/10" />
+            )
           }
         />
         <SalonKpiCard
@@ -800,21 +818,22 @@ export function WeddingCeremoniesView({
               : 'Updated from guest RSVPs'
           }
           tone="blue"
-          bottomVisual={
-            <MicroProportionalTrack
-              segments={
-                Object.keys(catering?.dietaryTotals || {}).length > 0
-                  ? Object.entries(catering.dietaryTotals)
-                      .slice(0, 4)
-                      .map(([k, v], i) => ({
-                        label: k,
-                        pct: Number(v) || 0,
-                        tone: (['teal', 'amber', 'blue', 'purple'] as const)[i % 4],
-                      }))
-                  : [{ label: 'Awaiting RSVP', pct: 1, tone: 'blue' }]
-              }
-            />
-          }
+          bottomVisual={(() => {
+            const entries = Object.entries(catering?.dietaryTotals || {}).filter(([, v]) => Number(v) > 0);
+            const sum = entries.reduce((acc, [, v]) => acc + Number(v), 0);
+            if (sum <= 0) {
+              return <div className="h-1.5 w-full rounded-full bg-slate-200/80 dark:bg-white/10" />;
+            }
+            return (
+              <MicroProportionalTrack
+                segments={entries.slice(0, 4).map(([k, v], i) => ({
+                  label: k,
+                  pct: Math.round((Number(v) / sum) * 100),
+                  tone: (['teal', 'amber', 'blue', 'purple'] as const)[i % 4],
+                }))}
+              />
+            );
+          })()}
         />
       </SalonKpiStrip>
 
@@ -936,20 +955,21 @@ export function WeddingCeremoniesView({
                   activeCount={activeFiltersCount}
                 />
               )}
-              <SalonSegmentedControl
-                layoutId="wedding-ceremonies-privacy"
-                ariaLabel="Filter ceremonies by privacy"
-                equalWidth={false}
-                value={privacyFilter}
-                onChange={(v) => setPrivacyFilter(v as 'all' | 'public' | 'private')}
-                options={[
-                  { value: 'all', label: 'All Events' },
-                  { value: 'public', label: 'All Guests' },
-                  { value: 'private', label: 'Selected Families' },
-                ]}
-              />
+              {privacyFilter !== 'all' && (
+                <span className="inline-flex items-center gap-1 h-8 px-2.5 rounded-xl bg-teal-500/12 text-teal-800 dark:text-teal-200 text-xs font-semibold">
+                  <span>{privacyFilter === 'public' ? 'All Guests' : 'Selected Families'}</span>
+                  <button
+                    type="button"
+                    onClick={() => setPrivacyFilter('all')}
+                    aria-label="Clear privacy filter"
+                    className="w-4 h-4 rounded-full hover:bg-teal-500/20 inline-flex items-center justify-center cursor-pointer"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </span>
+              )}
             </div>
-            <div className="flex items-center gap-1.5 min-w-0 shrink-0">
+            <div className="flex items-center gap-1.5 min-w-0 shrink-0 ml-auto">
               <SalonToolbarSearch
                 value={search}
                 onChange={setSearch}
@@ -995,8 +1015,8 @@ export function WeddingCeremoniesView({
             </div>
           )}
 
-          {viewMode === 'table' ? (
-            <div ref={listContainerRef} className="@container flex-1 min-h-0 overflow-x-auto lg:overflow-auto salon-tahoe-table-shell scrollbar-none">
+          {viewMode === 'table' && (
+            <div ref={listContainerRef} className="@container hidden lg:flex flex-col flex-1 min-h-0 overflow-auto salon-tahoe-table-shell rounded-2xl scrollbar-none">
               <table data-tahoe-grid-table="true" className="w-full border-collapse text-xs">
                 <thead className="sticky top-0 z-10">
                   <tr>
@@ -1013,7 +1033,7 @@ export function WeddingCeremoniesView({
                       Access / State
                     </th>
                     <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
-                      Action
+                      Actions
                     </th>
                   </tr>
                 </thead>
@@ -1029,8 +1049,8 @@ export function WeddingCeremoniesView({
                         onClick={() => openView(c)}
                         className={`cursor-pointer transition ${
                           isSelected
-                            ? 'bg-teal-50/60 dark:bg-teal-500/10'
-                            : 'hover:bg-slate-50/80 dark:hover:bg-white/[0.03]'
+                            ? 'bg-teal-50/60 dark:bg-teal-500/12'
+                            : 'hover:bg-slate-50/80 dark:hover:bg-[#1c202a]'
                         }`}
                       >
                         <td className="py-3 px-3 align-middle text-left">
@@ -1047,12 +1067,6 @@ export function WeddingCeremoniesView({
                             })}
                             {headcount ? ` · ${headcount.attendingCount ?? headcount.confirmedPax ?? 0} confirmed` : ''}
                           </p>
-                          <div className="@[740px]:hidden text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">
-                            Venue: {c.usingBackupVenue && c.backupVenueName ? c.backupVenueName : c.venueName}
-                          </div>
-                          <div className="@[920px]:hidden text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">
-                            Dress Code: {c.dressCode || 'Festive Traditional'}
-                          </div>
                         </td>
                         <td className="hidden @[740px]:table-cell py-3 px-3 align-middle text-center">
                           <p className="font-medium text-slate-800 dark:text-zinc-200 whitespace-normal break-words">
@@ -1100,19 +1114,13 @@ export function WeddingCeremoniesView({
                           </p>
                         </td>
                         <td className="py-3 px-3 align-middle text-center">
-                          <div className="inline-flex items-center justify-center gap-1">
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                openView(c);
-                              }}
-                              data-tahoe-tooltip="View Ceremony"
-                              aria-label={`View ${c.title}`}
-                              className="relative w-7 h-7 rounded-lg border border-slate-200/80 dark:border-white/10 bg-white dark:bg-[#1a1e28] hover:bg-slate-50 dark:hover:bg-white/10 inline-flex items-center justify-center text-slate-600 dark:text-zinc-300 cursor-pointer"
-                            >
-                              <ListChecks className="w-3.5 h-3.5" />
-                            </button>
+                          <div className="inline-flex items-center justify-center gap-1.5">
+                            <SalonViewActionButton
+                              isSelected={isSelected}
+                              label={`View ${c.title}`}
+                              tooltip="View Ceremony"
+                              onClick={() => openView(c)}
+                            />
                             {!isReadOnly && (
                               <button
                                 type="button"
@@ -1122,7 +1130,7 @@ export function WeddingCeremoniesView({
                                 }}
                                 data-tahoe-tooltip="Delete Ceremony"
                                 aria-label={`Delete ${c.title}`}
-                                className="w-7 h-7 rounded-lg border border-slate-200/80 dark:border-white/10 bg-white dark:bg-[#1a1e28] hover:bg-rose-50 dark:hover:bg-rose-500/15 inline-flex items-center justify-center text-slate-400 hover:text-rose-600 cursor-pointer"
+                                className={getSalonTableIconBtnClass('rose')}
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
                               </button>
@@ -1142,107 +1150,112 @@ export function WeddingCeremoniesView({
                 </tbody>
               </table>
             </div>
-          ) : (
-            <div ref={listContainerRef} className="@container flex-1 min-h-0 lg:overflow-y-auto scrollbar-none pb-24 lg:pb-2">
-              <div className="grid grid-cols-1 @[560px]:grid-cols-2 @[900px]:grid-cols-3 gap-3 pb-2">
-                {pagedCeremonies.map((c) => {
-                  const headcount = (catering?.perCeremony || []).find(
-                    (pc: any) => String(pc.ceremonyId) === String(c._id)
-                  );
-                  const isSelected = (drawerMode === 'view' || drawerMode === 'edit') && String(c._id) === editingId;
-                  return (
-                    <div
-                      key={String(c._id)}
-                      onClick={() => openView(c)}
-                      className={`h-full flex flex-col justify-between salon-tahoe-grid-card rounded-2xl p-4 cursor-pointer ${
-                        isSelected
-                          ? 'ring-1 ring-[#0f766e]/45 dark:ring-teal-400/45'
-                          : ''
-                      }`}
-                    >
-                      <div className="space-y-2">
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <h3 className="text-sm font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
-                              {c.title}
-                            </h3>
-                            <p className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5">
-                              {new Date(c.startTime).toLocaleString('en-IN', {
-                                day: 'numeric',
-                                month: 'short',
-                                hour: 'numeric',
-                                minute: '2-digit',
-                                hour12: true,
-                              })}
-                            </p>
-                          </div>
-                          <span className="text-[11px] font-semibold capitalize text-teal-700 dark:text-teal-300 shrink-0">
-                            {c.state}
-                          </span>
-                        </div>
-                        <p className="text-xs text-slate-600 dark:text-zinc-300 whitespace-normal break-words">
-                          {c.usingBackupVenue && c.backupVenueName ? c.backupVenueName : c.venueName}
-                        </p>
-                        <div className="pt-0.5">
-                          <p className="text-[11px] text-slate-500 dark:text-zinc-400 mb-1">
-                            {c.dressCode || 'Festive Traditional'}
-                          </p>
-                          {Array.isArray(c.dressColorSwatches) && c.dressColorSwatches.length > 0 ? (
-                            <div className="flex items-center gap-1">
-                              {c.dressColorSwatches.slice(0, 5).map((sw: any, sIdx: number) => (
-                                <span
-                                  key={`${sw.hex}-${sIdx}`}
-                                  data-tahoe-tooltip={sw.label || sw.hex}
-                                  className="w-3.5 h-3.5 rounded-full border border-black/15"
-                                  style={{ backgroundColor: sw.hex }}
-                                />
-                              ))}
-                            </div>
-                          ) : (
-                            <CeremonyAttireSwatches dressCode={c.dressCode} phaseKey={c.phaseKey} />
-                          )}
-                        </div>
-                      </div>
+          )}
 
-                      <div className="mt-auto pt-2.5 border-t border-slate-200/70 dark:border-white/[0.07] flex items-center justify-between gap-2 text-xs">
-                        <span className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
-                          {c.isPrivate ? 'Selected Families' : 'All Guests'}
-                          {headcount ? ` · ${headcount.attendingCount ?? headcount.confirmedPax ?? 0} confirmed` : ''}
+          <div
+            ref={viewMode === 'grid' ? listContainerRef : undefined}
+            className={`@container flex-1 min-h-0 lg:overflow-y-auto scrollbar-none pb-24 lg:pb-2 ${
+              viewMode === 'table' ? 'lg:hidden' : ''
+            }`}
+          >
+            <div className={viewMode === 'grid' ? 'grid grid-cols-1 @[560px]:grid-cols-2 @[900px]:grid-cols-3 gap-3 pb-2' : SALON_MOBILE_CARD_GRID_CLASS}>
+              {pagedCeremonies.map((c) => {
+                const headcount = (catering?.perCeremony || []).find(
+                  (pc: any) => String(pc.ceremonyId) === String(c._id)
+                );
+                const isSelected = (drawerMode === 'view' || drawerMode === 'edit') && String(c._id) === editingId;
+                return (
+                  <div
+                    key={String(c._id)}
+                    onClick={() => openView(c)}
+                    className={`h-full flex flex-col justify-between salon-tahoe-grid-card rounded-2xl p-4 cursor-pointer ${
+                      isSelected
+                        ? 'ring-1 ring-[#0f766e]/45 dark:ring-teal-400/45'
+                        : ''
+                    }`}
+                  >
+                    <div className="space-y-2">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <h3 className="text-sm font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
+                            {c.title}
+                          </h3>
+                          <p className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5">
+                            {new Date(c.startTime).toLocaleString('en-IN', {
+                              day: 'numeric',
+                              month: 'short',
+                              hour: 'numeric',
+                              minute: '2-digit',
+                              hour12: true,
+                            })}
+                          </p>
+                        </div>
+                        <span className="text-[11px] font-semibold capitalize text-teal-700 dark:text-teal-300 shrink-0">
+                          {c.state}
                         </span>
-                        <div className="flex items-center gap-1 shrink-0">
-                          {!isReadOnly && (
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                void requestDeleteCeremony(c, e.currentTarget);
-                              }}
-                              aria-label={`Delete ${c.title}`}
-                              data-tahoe-tooltip="Delete Ceremony"
-                              className="w-7 h-7 rounded-lg border border-slate-200/80 dark:border-white/10 bg-white dark:bg-[#1a1e28] hover:bg-rose-50 dark:hover:bg-rose-500/15 inline-flex items-center justify-center text-slate-400 hover:text-rose-600 cursor-pointer"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          )}
+                      </div>
+                      <p className="text-xs text-slate-600 dark:text-zinc-300 whitespace-normal break-words">
+                        {c.usingBackupVenue && c.backupVenueName ? c.backupVenueName : c.venueName}
+                      </p>
+                      <div className="pt-0.5">
+                        <p className="text-[11px] text-slate-500 dark:text-zinc-400 mb-1">
+                          {c.dressCode || 'Festive Traditional'}
+                        </p>
+                        {Array.isArray(c.dressColorSwatches) && c.dressColorSwatches.length > 0 ? (
+                          <div className="flex items-center gap-1">
+                            {c.dressColorSwatches.slice(0, 5).map((sw: any, sIdx: number) => (
+                              <span
+                                key={`${sw.hex}-${sIdx}`}
+                                data-tahoe-tooltip={sw.label || sw.hex}
+                                className="w-3.5 h-3.5 rounded-full border border-black/15"
+                                style={{ backgroundColor: sw.hex }}
+                              />
+                            ))}
+                          </div>
+                        ) : (
+                          <CeremonyAttireSwatches dressCode={c.dressCode} phaseKey={c.phaseKey} />
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="mt-auto pt-2.5 border-t border-slate-200/70 dark:border-white/[0.07] flex items-center justify-between gap-2 text-xs">
+                      <span className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
+                        {c.isPrivate ? 'Selected Families' : 'All Guests'}
+                        {headcount ? ` · ${headcount.attendingCount ?? headcount.confirmedPax ?? 0} confirmed` : ''}
+                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <SalonViewActionButton
+                          isSelected={isSelected}
+                          label={`View ${c.title}`}
+                          tooltip="View Ceremony"
+                          onClick={() => openView(c)}
+                        />
+                        {!isReadOnly && (
                           <button
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              openView(c);
+                              void requestDeleteCeremony(c, e.currentTarget);
                             }}
-                            className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-lg border border-slate-200/80 dark:border-white/10 bg-white dark:bg-[#1a1e28] hover:bg-slate-50 dark:hover:bg-white/10 text-[11px] font-semibold text-slate-700 dark:text-zinc-200 cursor-pointer"
+                            aria-label={`Delete ${c.title}`}
+                            data-tahoe-tooltip="Delete Ceremony"
+                            className={getSalonTableIconBtnClass('rose')}
                           >
-                            <ListChecks className="w-3.5 h-3.5" />
-                            <span>View</span>
+                            <Trash2 className="w-3.5 h-3.5" />
                           </button>
-                        </div>
+                        )}
                       </div>
                     </div>
-                  );
-                })}
-              </div>
+                  </div>
+                );
+              })}
+              {pagedCeremonies.length === 0 && (
+                <div className="col-span-full rounded-2xl salon-tahoe-grid-card p-6 text-center text-xs text-slate-500 dark:text-zinc-400">
+                  No ceremonies match the current filters
+                </div>
+              )}
             </div>
-          )}
+          </div>
         </div>
 
         <SalonSplitInspector
@@ -1270,7 +1283,7 @@ export function WeddingCeremoniesView({
             );
             return (
               <div className="flex flex-col flex-1 min-h-0">
-                <div className="px-4 pt-4 pb-2 flex items-start justify-between gap-2 shrink-0">
+                <div className="px-4 py-3 border-b border-slate-200/70 dark:border-white/[0.08] flex items-start justify-between gap-2 shrink-0">
                   <div className="min-w-0">
                     <h3 className="text-sm font-semibold text-slate-950 dark:text-white whitespace-normal break-words">
                       {viewCer.title}
@@ -1286,70 +1299,87 @@ export function WeddingCeremoniesView({
                       })}
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setDrawerMode(null)}
-                    aria-label="Close"
-                    data-tahoe-tooltip="Close"
-                    className="w-7 h-7 rounded-lg hover:bg-slate-900/5 dark:hover:bg-white/10 flex items-center justify-center text-slate-500 dark:text-zinc-400 cursor-pointer shrink-0"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
+                  <div className="flex items-center gap-1 shrink-0">
+                    {!isReadOnly && (
+                      <SalonDrawerActionsMenu
+                        ariaLabel="Ceremony actions"
+                        actions={[
+                          {
+                            id: 'edit-ceremony',
+                            label: 'Edit Ceremony',
+                            icon: <Pencil className="w-3.5 h-3.5" />,
+                            onSelect: () => openEdit(viewCer),
+                          },
+                          {
+                            id: 'delete-ceremony',
+                            label: 'Delete Ceremony',
+                            icon: <Trash2 className="w-3.5 h-3.5" />,
+                            tone: 'danger',
+                            onSelect: () => {
+                              const el = document.activeElement as HTMLElement | null;
+                              void requestDeleteCeremony(viewCer, el || document.body);
+                            },
+                          },
+                        ]}
+                      />
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setDrawerMode(null)}
+                      aria-label="Close"
+                      data-tahoe-tooltip="Close"
+                      className="w-7 h-7 rounded-lg hover:bg-slate-900/5 dark:hover:bg-white/10 flex items-center justify-center text-slate-500 dark:text-zinc-400 cursor-pointer shrink-0"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
 
-                <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none px-4 py-2 space-y-3 text-xs">
-                  <div className="rounded-xl bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 p-3 space-y-1.5">
-                    <span className="text-[10.5px] font-semibold uppercase tracking-wide text-slate-400">
-                      Venue &amp; Directions
-                    </span>
-                    <div className="font-semibold text-slate-900 dark:text-white">{viewCer.venueName}</div>
-                    {viewCer.wayfindingNote && (
-                      <div className="text-[11px] text-slate-600 dark:text-zinc-300">{viewCer.wayfindingNote}</div>
-                    )}
-                    {viewCer.backupVenueName && (
-                      <div className="text-[11px] text-slate-500 dark:text-zinc-400">
-                        Backup Venue: {viewCer.backupVenueName}
-                      </div>
-                    )}
-                  </div>
+                <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none px-4 py-3 space-y-3 text-xs">
+                  <SalonInspectorOverviewCard title="Ceremony Overview" className="dark:!bg-[#1a1e28]">
+                    <SalonInspectorKvRow label="State" value={String(viewCer.state || 'scheduled')} emphasis />
+                    <SalonInspectorKvRow label="Venue" value={viewCer.usingBackupVenue && viewCer.backupVenueName ? `${viewCer.backupVenueName} (Backup)` : viewCer.venueName} />
+                    <SalonInspectorKvRow label="Wayfinding" value={viewCer.wayfindingNote} />
+                    <SalonInspectorKvRow label="Backup Venue" value={viewCer.backupVenueName} />
+                    <SalonInspectorKvRow label="Access" value={viewCer.isPrivate ? 'Selected Families Only' : 'All Guests'} />
+                    <SalonInspectorKvRow label="Dress Code" value={viewCer.dressCode || 'Festive Traditional'} />
+                    <SalonInspectorKvRow
+                      label="Confirmed"
+                      tabular
+                      value={`${headcount ? headcount.attendingCount ?? headcount.confirmedPax ?? 0 : 0} ${pluralize(headcount ? headcount.attendingCount ?? headcount.confirmedPax ?? 0 : 0, 'guest')}`}
+                    />
+                    <SalonInspectorKvRow
+                      label="Invited"
+                      tabular
+                      value={`${invitedFams.length} ${pluralize(invitedFams.length, 'family', 'families')} (${invitedMembersCount} ${pluralize(invitedMembersCount, 'guest')})`}
+                    />
+                  </SalonInspectorOverviewCard>
 
-                  <div className="rounded-xl bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 p-3 space-y-1.5">
-                    <span className="text-[10.5px] font-semibold uppercase tracking-wide text-slate-400">
-                      Dress Code &amp; Palette
-                    </span>
-                    <div className="font-semibold text-slate-900 dark:text-white">
-                      {viewCer.dressCode || 'Festive Traditional'}
-                    </div>
-                    {Array.isArray(viewCer.dressColorSwatches) && viewCer.dressColorSwatches.length > 0 && (
-                      <div className="flex flex-wrap gap-1.5 pt-1">
+                  {Array.isArray(viewCer.dressColorSwatches) && viewCer.dressColorSwatches.length > 0 && (
+                    <div className="rounded-2xl bg-white/90 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 p-3 space-y-1.5">
+                      <span className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
+                        Attire Color Swatches
+                      </span>
+                      <div className="flex flex-wrap gap-1.5">
                         {viewCer.dressColorSwatches.map((sw: any, idx: number) => (
                           <span
                             key={`${sw.hex}-${idx}`}
-                            className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-slate-100 dark:bg-white/10 text-[11px] font-medium text-slate-700 dark:text-zinc-200"
+                            className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-slate-100 dark:bg-[#14171f] text-[11px] font-medium text-slate-700 dark:text-zinc-200"
                           >
                             <span className="w-2.5 h-2.5 rounded-full border border-black/15" style={{ backgroundColor: sw.hex }} />
                             <span>{sw.label || sw.hex}</span>
                           </span>
                         ))}
                       </div>
-                    )}
-                  </div>
+                    </div>
+                  )}
 
-                  <div className="rounded-xl bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 p-3 space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[10.5px] font-semibold uppercase tracking-wide text-slate-400 inline-flex items-center gap-1">
+                  {matchingTiers.length > 0 && (
+                    <div className="rounded-2xl bg-white/90 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 p-3 space-y-1.5">
+                      <span className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400 inline-flex items-center gap-1">
                         <Users className="w-3 h-3" />
-                        Invited Guests &amp; Tiers
+                        Linked Invite Tiers
                       </span>
-                      <span className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 tabular-nums">
-                        {headcount ? `${headcount.attendingCount ?? headcount.confirmedPax ?? 0} confirmed` : '0 confirmed'}
-                      </span>
-                    </div>
-                    <div className="text-slate-700 dark:text-zinc-200 tabular-nums">
-                      <strong>{invitedFams.length}</strong> invited families ({invitedMembersCount} guests) ·{' '}
-                      {viewCer.isPrivate ? 'Selected Families Only' : 'All Guests'}
-                    </div>
-                    {matchingTiers.length > 0 && (
                       <div className="flex flex-wrap gap-1">
                         {matchingTiers.map((t: any) => (
                           <span
@@ -1360,12 +1390,12 @@ export function WeddingCeremoniesView({
                           </span>
                         ))}
                       </div>
-                    )}
-                  </div>
+                    </div>
+                  )}
 
                   {viewCer.programNotes && (
-                    <div className="rounded-xl bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 p-3 space-y-1">
-                      <span className="text-[10.5px] font-semibold uppercase tracking-wide text-slate-400">
+                    <div className="rounded-2xl bg-white/90 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 p-3 space-y-1">
+                      <span className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
                         Program Notes
                       </span>
                       <p className="text-[11.5px] text-slate-700 dark:text-zinc-300 whitespace-normal break-words">
@@ -1376,20 +1406,11 @@ export function WeddingCeremoniesView({
                 </div>
 
                 {!isReadOnly && (
-                  <div className="px-4 py-3 flex items-center justify-between gap-2 shrink-0">
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={(e) => void requestDeleteCeremony(viewCer, e.currentTarget)}
-                      className="h-8 px-3 rounded-xl border border-rose-200 dark:border-rose-500/30 bg-rose-50/80 dark:bg-rose-950/35 text-rose-700 dark:text-rose-300 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      <span>Delete</span>
-                    </button>
+                  <div className="px-4 py-3 border-t border-slate-200/70 dark:border-white/[0.08] flex items-center justify-end gap-2 shrink-0">
                     <button
                       type="button"
                       onClick={() => openEdit(viewCer)}
-                      className="h-8 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                      className="flex-1 h-9 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                     >
                       <Pencil className="w-3.5 h-3.5" />
                       <span>Edit Ceremony</span>

@@ -4,6 +4,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Camera, CheckCircle2, Clock, PauseCircle, Sparkles, Upload } from 'lucide-react';
 import { weddingApiFetch } from '@/weds/lib/apiClient';
 import { useWeddingTheme } from '../WeddingThemeProvider';
+import { useWeddingLocale } from '../WeddingLocaleProvider';
+import { LocalePillSwitcher } from '../LocalePillSwitcher';
 
 interface TableQrUploadViewProps {
   slug: string;
@@ -36,6 +38,7 @@ async function compressPhotoIfNeeded(file: File): Promise<File> {
 
 export function TableQrUploadView({ slug, token }: TableQrUploadViewProps) {
   const { setThemeTokens } = useWeddingTheme();
+  const { t } = useWeddingLocale();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [loading, setLoading] = useState(true);
@@ -164,33 +167,36 @@ export function TableQrUploadView({ slug, token }: TableQrUploadViewProps) {
   return (
     <div className="min-h-[100dvh] bg-[color:var(--wed-bg)] text-[color:var(--wed-ink)] px-4 py-8 flex items-center justify-center">
       <div className="w-full max-w-md rounded-[28px] bg-[color:var(--wed-surface)] border border-[color:var(--wed-accent)]/30 p-6 shadow-xl space-y-5">
+        <div className="flex justify-end">
+          <LocalePillSwitcher />
+        </div>
         <div className="text-center space-y-1.5">
           <div className="w-12 h-12 rounded-2xl bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] inline-flex items-center justify-center mx-auto shadow-sm">
             <Camera className="w-6 h-6" />
           </div>
           <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[color:var(--wed-accent)]">
-            Table Moments Camera
+            {t('label_table_moments_camera')}
           </p>
           <h1 className="weds-editorial-heading text-2xl font-semibold text-[color:var(--wed-ink)]">
             {coupleTitle}
           </h1>
           <p className="text-xs text-[color:var(--wed-muted-ink)]">
-            No login needed — share your candid photos &amp; short clips straight to the wedding keepsake album.
+            {t('msg_table_qr_sub')}
           </p>
         </div>
 
         {loading ? (
           <div className="py-10 text-center text-sm text-[color:var(--wed-muted-ink)]">
-            Checking Table QR access...
+            {t('msg_checking_table_qr')}
           </div>
         ) : statusData && !statusData.enabled ? (
           <div className="rounded-2xl bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/25 p-5 text-center space-y-2">
             <PauseCircle className="w-8 h-8 text-[color:var(--wed-primary)] mx-auto" />
             <p className="text-sm font-semibold text-[color:var(--wed-ink)]">
-              Table QR uploads are paused right now
+              {t('label_table_qr_paused')}
             </p>
             <p className="text-xs text-[color:var(--wed-muted-ink)]">
-              The hosts have temporarily paused public table uploads. Please check back later or use your wedding invite pass.
+              {t('msg_table_qr_paused')}
             </p>
           </div>
         ) : errorMsg && !statusData ? (
@@ -220,13 +226,13 @@ export function TableQrUploadView({ slug, token }: TableQrUploadViewProps) {
             )}
 
             <label className="block space-y-1.5">
-              <span className="text-xs font-semibold text-[color:var(--wed-ink)]">Your Name *</span>
+              <span className="text-xs font-semibold text-[color:var(--wed-ink)]">{t('label_your_name_req')}</span>
               <input
                 type="text"
                 required
                 value={guestName}
                 onChange={(e) => setGuestName(e.target.value)}
-                placeholder="e.g. Riya Sharma"
+                placeholder={t('ph_your_name_family')}
                 className="w-full min-h-[46px] px-3.5 rounded-2xl bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/30 text-sm text-[color:var(--wed-ink)] focus:outline-none focus:border-[color:var(--wed-primary)]"
               />
             </label>
@@ -234,14 +240,14 @@ export function TableQrUploadView({ slug, token }: TableQrUploadViewProps) {
             {Array.isArray(statusData?.ceremonies) && statusData.ceremonies.length > 0 && (
               <label className="block space-y-1.5">
                 <span className="text-xs font-semibold text-[color:var(--wed-ink)]">
-                  Celebration (Optional)
+                  {t('label_celebration_opt')}
                 </span>
                 <select
                   value={ceremonyId}
                   onChange={(e) => setCeremonyId(e.target.value)}
                   className="w-full min-h-[46px] px-3.5 rounded-2xl bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/30 text-sm text-[color:var(--wed-ink)] focus:outline-none focus:border-[color:var(--wed-primary)]"
                 >
-                  <option value="">General Celebration Moment</option>
+                  <option value="">{t('label_general_moment')}</option>
                   {statusData.ceremonies.map((c: any) => (
                     <option key={c._id} value={c._id}>
                       {c.title}
@@ -251,9 +257,9 @@ export function TableQrUploadView({ slug, token }: TableQrUploadViewProps) {
               </label>
             )}
 
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               <span className="text-xs font-semibold text-[color:var(--wed-ink)] block">
-                Photo or Short Video *
+                {t('label_photo_video_req')}
               </span>
               <input
                 ref={fileInputRef}
@@ -262,13 +268,9 @@ export function TableQrUploadView({ slug, token }: TableQrUploadViewProps) {
                 onChange={(e) => setSelectedFile(e.target.files?.[0] || null)}
                 className="hidden"
               />
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                className="w-full min-h-[112px] rounded-2xl border-2 border-dashed border-[color:var(--wed-accent)]/45 bg-[color:var(--wed-bg)] p-4 flex flex-col items-center justify-center gap-2 text-center cursor-pointer hover:border-[color:var(--wed-primary)] transition"
-              >
-                {previewUrl && selectedFile ? (
-                  selectedFile.type.startsWith('video/') ? (
+              {previewUrl && selectedFile ? (
+                <div className="w-full rounded-2xl border-2 border-dashed border-[color:var(--wed-accent)]/45 bg-[color:var(--wed-bg)] p-4 flex flex-col items-center justify-center gap-3 text-center">
+                  {selectedFile.type.startsWith('video/') ? (
                     <video
                       src={previewUrl}
                       controls
@@ -282,31 +284,43 @@ export function TableQrUploadView({ slug, token }: TableQrUploadViewProps) {
                       alt="Selected preview"
                       className="max-h-44 rounded-xl object-contain mx-auto"
                     />
-                  )
-                ) : (
-                  <>
-                    <Upload className="w-6 h-6 text-[color:var(--wed-primary)]" />
-                    <span className="text-sm font-semibold text-[color:var(--wed-ink)]">
-                      Tap to Take Photo or Choose from Gallery
-                    </span>
-                    <span className="text-[11px] text-[color:var(--wed-muted-ink)]">
-                      Auto-compressed for fast upload · Reviewed by Hosts before going live
-                    </span>
-                  </>
-                )}
-              </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="min-h-[44px] px-4 rounded-full border border-[color:var(--wed-accent)]/40 bg-[color:var(--wed-surface)] text-xs font-semibold text-[color:var(--wed-ink)] inline-flex items-center gap-1.5 cursor-pointer hover:border-[color:var(--wed-primary)]"
+                  >
+                    <Upload className="w-3.5 h-3.5 text-[color:var(--wed-primary)]" />
+                    <span>{t('label_replace')}</span>
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="w-full min-h-[112px] rounded-2xl border-2 border-dashed border-[color:var(--wed-accent)]/45 bg-[color:var(--wed-bg)] p-4 flex flex-col items-center justify-center gap-2 text-center cursor-pointer hover:border-[color:var(--wed-primary)] transition"
+                >
+                  <Upload className="w-6 h-6 text-[color:var(--wed-primary)]" />
+                  <span className="text-sm font-semibold text-[color:var(--wed-ink)]">
+                    {t('cta_tap_photo_gallery')}
+                  </span>
+                  <span className="text-[11px] text-[color:var(--wed-muted-ink)]">
+                    {t('msg_table_qr_auto_compress')}
+                  </span>
+                </button>
+              )}
             </div>
 
             <label className="block space-y-1.5">
               <span className="text-xs font-semibold text-[color:var(--wed-ink)]">
-                Short Wish or Caption (Optional)
+                {t('label_wish_caption_opt')}
               </span>
               <input
                 type="text"
                 maxLength={240}
                 value={caption}
                 onChange={(e) => setCaption(e.target.value)}
-                placeholder="Best night ever!"
+                placeholder={t('ph_best_night')}
                 className="w-full min-h-[44px] px-3.5 rounded-2xl bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/30 text-sm text-[color:var(--wed-ink)] focus:outline-none focus:border-[color:var(--wed-primary)]"
               />
             </label>
@@ -319,12 +333,12 @@ export function TableQrUploadView({ slug, token }: TableQrUploadViewProps) {
               {uploading ? (
                 <>
                   <Clock className="w-4 h-4 animate-spin" />
-                  <span>Uploading Moment...</span>
+                  <span>{t('label_uploading_moment')}</span>
                 </>
               ) : (
                 <>
                   <Sparkles className="w-4 h-4" />
-                  <span>Share to Wedding Album</span>
+                  <span>{t('cta_share_wedding_album')}</span>
                 </>
               )}
             </button>

@@ -44,7 +44,9 @@ function RoyalRajasthaniInviteCover({
   personalizedSlot,
   footerActionSlot,
 }: WeddingCoverThemeProps) {
-  const crest = cover.sacredCrest || resolvedBlessing || entry.defaultSacredCrest;
+  const crest = (
+    cover.sacredCrest !== undefined ? cover.sacredCrest : resolvedBlessing || entry.defaultSacredCrest
+  ).trim();
   return (
     <div
       className="min-h-[100dvh] w-full flex flex-col items-center px-3 py-5 sm:px-6 sm:py-8"
@@ -61,7 +63,7 @@ function RoyalRajasthaniInviteCover({
           <svg
             aria-hidden="true"
             viewBox="0 0 360 70"
-            className="mx-auto w-68 sm:w-84 h-auto mb-3 text-[color:var(--wed-accent)]"
+            className="mx-auto w-68 sm:w-84 max-w-full h-auto mb-3 text-[color:var(--wed-accent)]"
             fill="none"
           >
             <path
@@ -108,17 +110,13 @@ function RoyalRajasthaniInviteCover({
             customCrestUrl={cover.crestWebpUrl || cover.customCrestUrl}
           />
 
-          <div className="my-3 space-y-1">
-            <h1 className="weds-editorial-heading text-4xl sm:text-5xl font-semibold tracking-tight leading-[1.08] text-[color:var(--wed-ink)]">
-              {cover.coupleNames.partner1}
-            </h1>
-            <p className="weds-editorial-heading text-xl sm:text-2xl italic text-[color:var(--wed-accent)]">
+          <h1 className="my-3 space-y-1 weds-editorial-heading text-4xl sm:text-5xl font-semibold tracking-tight leading-[1.08] text-[color:var(--wed-ink)]">
+            <span className="block">{cover.coupleNames.partner1}</span>
+            <span className="block text-xl sm:text-2xl italic font-normal text-[color:var(--wed-accent)]">
               weds
-            </p>
-            <h1 className="weds-editorial-heading text-4xl sm:text-5xl font-semibold tracking-tight leading-[1.08] text-[color:var(--wed-ink)]">
-              {cover.coupleNames.partner2}
-            </h1>
-          </div>
+            </span>
+            <span className="block">{cover.coupleNames.partner2}</span>
+          </h1>
 
           <DesignerBannerMedia
             customCoverBannerUrl={cover.customCoverBannerUrl}

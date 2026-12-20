@@ -1,32 +1,48 @@
 /* ==========================================================================
    Tharo Wedding OS — Scoped Dark Mode Opaque Surface Hygiene
-   Strictly scoped to `.dark #wedding-os-workspace` (zero impact on Salon,
-   Clinic/Dental, Broker, Developer OS, or shared `globals.css` `.salon-*`).
+   Strictly scoped to Wedding OS roots (`#wedding-os-workspace`,
+   `#wedding-chats-workspace`, and `[data-wedding-surface="true"]`).
+   Zero impact on Salon OS, Clinic/Dental, Broker, Developer OS, or shared
+   `globals.css` `.salon-*` rules.
    Eliminates micro-dot canvas bleed-through across Wedding cards, tables,
-   toolbars, and drawers in Dark Mode.
+   toolbars, headers, and drawers in Dark Mode.
    ========================================================================== */
 
 .dark #wedding-os-workspace .salon-tahoe-grid-card,
 .dark #wedding-os-workspace .salon-tahoe-table-shell,
-.dark #wedding-os-workspace .salon-tahoe-toolbar {
+.dark #wedding-os-workspace .salon-tahoe-toolbar,
+.dark #wedding-chats-workspace .salon-tahoe-grid-card,
+.dark #wedding-chats-workspace .salon-tahoe-table-shell,
+.dark #wedding-chats-workspace .salon-tahoe-toolbar,
+.dark [data-wedding-surface="true"] .salon-tahoe-grid-card,
+.dark [data-wedding-surface="true"] .salon-tahoe-table-shell,
+.dark [data-wedding-surface="true"] .salon-tahoe-toolbar {
   background-color: #14171f;
   border-color: rgba(255, 255, 255, 0.11);
 }
 
-.dark #wedding-os-workspace .salon-tahoe-grid-card:hover {
+.dark #wedding-os-workspace .salon-tahoe-grid-card:hover,
+.dark #wedding-chats-workspace .salon-tahoe-grid-card:hover,
+.dark [data-wedding-surface="true"] .salon-tahoe-grid-card:hover {
   background-color: #181c26;
 }
 
-.dark #wedding-os-workspace .salon-tahoe-inset-well {
+.dark #wedding-os-workspace .salon-tahoe-inset-well,
+.dark #wedding-chats-workspace .salon-tahoe-inset-well,
+.dark [data-wedding-surface="true"] .salon-tahoe-inset-well {
   background-color: #1a1e28;
   border-color: rgba(255, 255, 255, 0.1);
 }
 
-.dark #wedding-os-workspace .salon-tahoe-control-pill {
+.dark #wedding-os-workspace .salon-tahoe-control-pill,
+.dark #wedding-chats-workspace .salon-tahoe-control-pill,
+.dark [data-wedding-surface="true"] .salon-tahoe-control-pill {
   background-color: #1b202b;
   border-color: rgba(255, 255, 255, 0.12);
 }
 
-.dark #wedding-os-workspace .salon-tahoe-control-pill:hover {
+.dark #wedding-os-workspace .salon-tahoe-control-pill:hover,
+.dark #wedding-chats-workspace .salon-tahoe-control-pill:hover,
+.dark [data-wedding-surface="true"] .salon-tahoe-control-pill:hover {
   background-color: #232938;
 }

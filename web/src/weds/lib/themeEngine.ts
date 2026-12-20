@@ -392,13 +392,23 @@ export function computeHexContrastRatio(hexA?: string | null, hexB?: string | nu
  */
 export function buildWeddingThemeCssVars(tokens: WeddingThemeTokens): CSSProperties {
   const dark = isDarkHexColor(tokens.background);
-  const primaryIsDark = isDarkHexColor(tokens.primary);
+  const pickReadableInk = (bgHex?: string | null): string => {
+    const lightContrast = computeHexContrastRatio(bgHex, '#FFFDF9');
+    const darkContrast = computeHexContrastRatio(bgHex, '#16110D');
+    if (lightContrast !== null && darkContrast !== null) {
+      return lightContrast >= darkContrast ? '#FFFDF9' : '#16110D';
+    }
+    return isDarkHexColor(bgHex) ? '#FFFDF9' : '#16110D';
+  };
+  const primaryInk = pickReadableInk(tokens.primary);
+  const accentInk = pickReadableInk(tokens.accent);
   return {
     ['--wed-bg' as string]: tokens.background,
     ['--wed-surface' as string]: tokens.surface,
     ['--wed-primary' as string]: tokens.primary,
-    ['--wed-primary-ink' as string]: primaryIsDark ? '#FFFDF9' : '#16110D',
+    ['--wed-primary-ink' as string]: primaryInk,
     ['--wed-accent' as string]: tokens.accent,
+    ['--wed-accent-ink' as string]: accentInk,
     ['--wed-ink' as string]: tokens.ink,
     ['--wed-muted-ink' as string]: tokens.mutedInk,
     ['--wed-motif' as string]: tokens.motifAsset,

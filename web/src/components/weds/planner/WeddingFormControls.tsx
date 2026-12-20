@@ -4,10 +4,14 @@ import React, { useState } from 'react';
 import { Plus, X } from 'lucide-react';
 
 export const WEDDING_SLATE_INPUT_CLASS =
-  'w-full h-9 rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-3 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none focus:ring-1 focus:ring-slate-400/50 dark:focus:ring-white/20 transition';
+  'w-full h-9 rounded-xl bg-white/95 dark:bg-[#1a1e28] border border-slate-200/85 dark:border-white/12 px-3 text-[16px] md:text-xs text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-teal-500/35 focus:border-teal-500/60 dark:focus:border-teal-400/50 transition';
 
 export const WEDDING_SLATE_TEXTAREA_CLASS =
-  'w-full rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 p-2.5 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none focus:ring-1 focus:ring-slate-400/50 dark:focus:ring-white/20 transition';
+  'w-full rounded-xl bg-white/95 dark:bg-[#1a1e28] border border-slate-200/85 dark:border-white/12 p-2.5 text-[16px] md:text-xs text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-teal-500/35 focus:border-teal-500/60 dark:focus:border-teal-400/50 transition';
+
+export function pluralize(count: number, singular: string, plural?: string): string {
+  return count === 1 ? singular : plural || `${singular}s`;
+}
 
 /**
  * Isolated Wedding OS wrapper for `view`-only Planner admins.
@@ -37,14 +41,22 @@ export function WeddingReadOnlyGuard({
         const target = e.target as HTMLElement | null;
         if (!target) return;
         const blocked = target.closest(
-          'button[type="submit"], button[role="switch"], [data-wedding-mutating="true"]'
+          'button[type="submit"], button[role="switch"], input[type="file"], [data-wedding-mutating="true"]'
         );
         if (blocked) {
           e.preventDefault();
           e.stopPropagation();
         }
       }}
-      className={`${className} [&_button[type="submit"]]:opacity-45 [&_button[type="submit"]]:pointer-events-none [&_button[role="switch"]]:opacity-50 [&_button[role="switch"]]:pointer-events-none [&_[data-wedding-mutating="true"]]:opacity-45 [&_[data-wedding-mutating="true"]]:pointer-events-none`}
+      onChangeCapture={(e) => {
+        const target = e.target as HTMLElement | null;
+        if (!target) return;
+        if (target.closest('input[type="file"], [data-wedding-mutating="true"]')) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+      }}
+      className={`${className} [&_button[type="submit"]]:opacity-45 [&_button[type="submit"]]:pointer-events-none [&_button[role="switch"]]:opacity-50 [&_button[role="switch"]]:pointer-events-none [&_input[type="file"]]:pointer-events-none [&_[data-wedding-mutating="true"]]:opacity-45 [&_[data-wedding-mutating="true"]]:pointer-events-none`}
     >
       {children}
     </div>
@@ -85,8 +97,8 @@ export function WeddingTahoeToggle({
       }}
       className={`w-full text-left flex items-center justify-between gap-3 rounded-xl transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
         compact
-          ? 'px-2.5 py-2 bg-white/75 dark:bg-white/[0.05] border border-slate-200/75 dark:border-white/10 hover:bg-white dark:hover:bg-white/[0.08]'
-          : 'px-3 py-2.5 bg-white/82 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10 hover:bg-white dark:hover:bg-white/[0.08]'
+          ? 'px-2.5 py-2 bg-white/95 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 hover:bg-white dark:hover:bg-[#202533]'
+          : 'px-3 py-2.5 bg-white/95 dark:bg-[#1a1e28] border border-slate-200/85 dark:border-white/10 hover:bg-white dark:hover:bg-[#202533]'
       } ${className}`}
     >
       <span className="min-w-0 flex-1">
@@ -214,25 +226,26 @@ export function WeddingDressSwatchesEditor({
             value={customHex}
             onChange={(e) => setCustomHex(e.target.value)}
             aria-label="Pick custom dress code color"
-            className="w-8 h-8 rounded-lg border border-slate-200/80 dark:border-white/10 bg-white/85 dark:bg-white/[0.06] p-0.5 cursor-pointer shrink-0"
+            className="w-9 h-9 rounded-xl border border-slate-200/85 dark:border-white/12 bg-white/95 dark:bg-[#1a1e28] p-0.5 cursor-pointer shrink-0"
           />
           <input
             type="text"
             value={customLabel}
             onChange={(e) => setCustomLabel(e.target.value)}
             placeholder="Custom shade (e.g. Pastel Peach)"
-            className="flex-1 h-8 rounded-lg bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs text-slate-900 dark:text-white"
+            className={`${WEDDING_SLATE_INPUT_CLASS} flex-1`}
           />
           <button
             type="button"
+            data-wedding-mutating="true"
             onClick={() => {
               const label = customLabel.trim() || customHex.toUpperCase();
               addSwatch({ label, hex: customHex });
               setCustomLabel('');
             }}
-            className="h-8 px-2.5 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer shrink-0"
+            className="h-9 px-3 rounded-xl salon-tahoe-control-pill text-slate-800 dark:text-zinc-100 text-xs font-semibold inline-flex items-center gap-1 cursor-pointer shrink-0"
           >
-            <Plus className="w-3 h-3" />
+            <Plus className="w-3.5 h-3.5" />
             <span>Add</span>
           </button>
         </div>

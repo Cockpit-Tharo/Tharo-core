@@ -44,7 +44,9 @@ function SouthIndianGoldInviteCover({
   personalizedSlot,
   footerActionSlot,
 }: WeddingCoverThemeProps) {
-  const crest = cover.sacredCrest || resolvedBlessing || entry.defaultSacredCrest;
+  const crest = (
+    cover.sacredCrest !== undefined ? cover.sacredCrest : resolvedBlessing || entry.defaultSacredCrest
+  ).trim();
   return (
     <div
       className="min-h-[100dvh] w-full flex flex-col items-center px-3 py-5 sm:px-6 sm:py-8"
@@ -61,7 +63,7 @@ function SouthIndianGoldInviteCover({
           <svg
             aria-hidden="true"
             viewBox="0 0 340 72"
-            className="mx-auto w-72 sm:w-80 h-auto mb-3 text-[color:var(--wed-primary)]"
+            className="mx-auto w-72 sm:w-80 max-w-full h-auto mb-3 text-[color:var(--wed-primary)]"
             fill="none"
           >
             <path d="M10 10 Q170 30 330 10" stroke="var(--wed-accent)" strokeWidth="1.8" />
@@ -84,16 +86,16 @@ function SouthIndianGoldInviteCover({
             />
           </svg>
 
-          <div className="space-y-0.5 mb-3">
-            <p className="text-xs sm:text-sm font-semibold tracking-[0.14em] text-[color:var(--wed-primary)]">
-              || शुभ मुहूर्तम् ||
-            </p>
-            {crest && (
+          {crest && (
+            <div className="space-y-0.5 mb-3">
+              <p className="text-xs sm:text-sm font-semibold tracking-[0.14em] text-[color:var(--wed-primary)]">
+                || शुभ मुहूर्तम् ||
+              </p>
               <p className="text-[11px] uppercase tracking-[0.2em] font-bold text-[color:var(--wed-accent)]">
                 {crest}
               </p>
-            )}
-          </div>
+            </div>
+          )}
 
           <p className="text-xs sm:text-sm font-medium text-[color:var(--wed-muted-ink)] max-w-sm mx-auto">
             {resolvedGreeting}

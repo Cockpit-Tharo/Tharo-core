@@ -12,6 +12,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { GuestBottomSheet } from './GuestBottomSheet';
+import { useWeddingLocale } from '../WeddingLocaleProvider';
 import {
   formatCeremonyTimeRange,
   resolveCeremonyDressSwatches,
@@ -34,6 +35,7 @@ export function GuestCeremonyDetailSheet({
   activeLocale = 'en',
   onOpenMyInfo,
 }: GuestCeremonyDetailSheetProps) {
+  const { t } = useWeddingLocale();
   if (!ceremony) return null;
 
   const venueTz = wedding?.venueTimezone || 'Asia/Kolkata';
@@ -49,7 +51,7 @@ export function GuestCeremonyDetailSheet({
   const activeVenueName =
     ceremony.usingBackupVenue && ceremony.backupVenueName
       ? ceremony.backupVenueName
-      : ceremony.venueName || wedding?.venueName || 'Celebration Venue';
+      : ceremony.venueName || wedding?.venueName || t('label_celebration_venue');
   const activeMapUrl =
     ceremony.usingBackupVenue && ceremony.backupVenueMapUrl
       ? ceremony.backupVenueMapUrl
@@ -72,8 +74,8 @@ export function GuestCeremonyDetailSheet({
           <div className="space-y-0.5 leading-snug">
             <p className="font-semibold">
               {ceremony.usingBackupVenue
-                ? `Venue shifted to ${activeVenueName}`
-                : `Schedule running ${ceremony.delayMinutes} mins later`}
+                ? `${t('msg_venue_shifted_to')} ${activeVenueName}`
+                : `${t('msg_schedule_delayed_prefix')} ${ceremony.delayMinutes} ${t('label_minutes')}`}
             </p>
             {ceremony.activeNoticeReason && (
               <p className="text-xs opacity-90">{ceremony.activeNoticeReason}</p>
@@ -87,7 +89,7 @@ export function GuestCeremonyDetailSheet({
         <section className="rounded-2xl bg-[color:var(--wed-surface)] border border-[color:var(--wed-accent)]/25 p-4 space-y-1.5">
           <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[color:var(--wed-accent)] inline-flex items-center gap-1.5">
             <Sparkles className="w-3.5 h-3.5 shrink-0" />
-            <span>Highlights</span>
+            <span>{t('label_highlights')}</span>
           </p>
           <p className="text-sm text-[color:var(--wed-ink)] leading-relaxed">
             {ceremony.programNotes}
@@ -99,10 +101,10 @@ export function GuestCeremonyDetailSheet({
       <section className="rounded-2xl bg-[color:var(--wed-surface)] border border-[color:var(--wed-accent)]/25 p-4 space-y-3">
         <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-[color:var(--wed-primary)]">
           <Shirt className="w-4 h-4 shrink-0" />
-          <span>Dress Code &amp; Palette</span>
+          <span>{t('label_dress_palette')}</span>
         </div>
         <p className="text-sm font-semibold text-[color:var(--wed-ink)] leading-snug">
-          {ceremony.dressCode || 'Festive Indian Traditional'}
+          {ceremony.dressCode || t('label_festival_trad')}
         </p>
         <div className="flex flex-wrap items-center gap-2.5 pt-0.5">
           {swatches.map((sw, idx) => (
@@ -128,20 +130,19 @@ export function GuestCeremonyDetailSheet({
           ) : (
             <MapPin className="w-4 h-4 shrink-0" />
           )}
-          <span>{isInProperty ? 'Inside the Property' : 'Venue & Directions'}</span>
+          <span>{isInProperty ? t('label_inside_property') : t('title_venue_directions')}</span>
         </div>
 
         <div className="space-y-1">
           <p className="text-base font-semibold text-[color:var(--wed-ink)]">{activeVenueName}</p>
           {isInProperty ? (
             <p className="text-sm text-[color:var(--wed-muted-ink)] leading-relaxed">
-              {ceremony.wayfindingNote ||
-                `Follow property celebration signage inside ${wedding?.venueName || 'the resort'} to ${activeVenueName}.`}
+              {ceremony.wayfindingNote || t('msg_wayfinding_default')}
             </p>
           ) : (
             <p className="text-xs text-[color:var(--wed-muted-ink)] inline-flex items-center gap-1.5 weds-tabular">
               <Clock className="w-3.5 h-3.5 shrink-0" />
-              <span>Allow ~{transitBuffer} min transit buffer from hotel / city</span>
+              <span>{t('msg_transit_buffer_prefix')}{transitBuffer} {t('msg_transit_buffer_suffix')}</span>
             </p>
           )}
         </div>
@@ -154,7 +155,7 @@ export function GuestCeremonyDetailSheet({
             className="w-full min-h-[46px] px-4 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-sm font-semibold inline-flex items-center justify-center gap-2"
           >
             <MapPin className="w-4 h-4 shrink-0" />
-            <span>Open in Google Maps</span>
+            <span>{t('cta_open_google_maps')}</span>
             <ExternalLink className="w-3.5 h-3.5 shrink-0" />
           </a>
         )}
@@ -167,7 +168,7 @@ export function GuestCeremonyDetailSheet({
           className="min-h-[44px] px-4 rounded-full border border-[color:var(--wed-accent)]/35 bg-[color:var(--wed-bg)] text-xs font-semibold text-[color:var(--wed-ink)] inline-flex items-center gap-1.5"
         >
           <CalendarPlus className="w-3.5 h-3.5 shrink-0" />
-          <span>Add to Calendar</span>
+          <span>{t('cta_add_calendar_short')}</span>
         </a>
         {onOpenMyInfo && (
           <button
@@ -178,7 +179,7 @@ export function GuestCeremonyDetailSheet({
             }}
             className="min-h-[44px] px-4 rounded-full bg-[color:var(--wed-primary)]/12 text-[color:var(--wed-primary)] text-xs font-semibold cursor-pointer"
           >
-            Update Family RSVP
+            {t('cta_update_rsvp')}
           </button>
         )}
       </div>

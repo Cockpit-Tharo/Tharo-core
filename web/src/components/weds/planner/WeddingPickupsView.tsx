@@ -12,7 +12,8 @@ import {
   Download,
   ExternalLink,
   KeyRound,
-  ListChecks,
+  LayoutGrid,
+  List,
   MessageCircle,
   PanelLeftClose,
   Pencil,
@@ -32,6 +33,7 @@ import { SalonKpiCard, SalonKpiStrip } from '@/components/salon/shared/SalonKpiS
 import { MicroProportionalTrack } from '@/components/widgets/SalonBentoCharts';
 import {
   paginateSalonItems,
+  SALON_MOBILE_CARD_GRID_CLASS,
   SalonAdaptiveFilterDrawer,
   SalonFilterDisclosureSection,
   SalonFiltersToggleButton,
@@ -43,12 +45,22 @@ import {
   useSalonDynamicPageSize,
   useSalonFilterController,
 } from '@/components/salon/shared/SalonToolbarPrimitives';
+import {
+  getSalonTableIconBtnClass,
+  SalonDrawerActionsMenu,
+  SalonInspectorKvRow,
+  SalonInspectorOverviewCard,
+  SalonViewActionButton,
+} from '@/components/salon/shared/SalonInspectorPrimitives';
 import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
 import { SalonSplitInspector } from '@/components/salon/shared/SalonSplitInspector';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
+import { SalonDatePicker } from '@/components/salon/shared/SalonDatePicker';
+import { SalonTimePicker } from '@/components/salon/shared/SalonTimePicker';
 import { SalonPagedForm, type SalonPagedFormBlock } from '@/components/salon/shared/SalonPagedForm';
 import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
 import {
+  pluralize,
   WEDDING_SLATE_INPUT_CLASS,
   WEDDING_SLATE_TEXTAREA_CLASS,
 } from './WeddingFormControls';
@@ -165,6 +177,16 @@ function normalizeWaPhone(phone?: string): string {
   return digits.length === 10 ? `91${digits}` : digits;
 }
 
+function formatCoupleTitle(wedding: any): string {
+  const cn = wedding?.coupleNames;
+  if (typeof cn === 'string' && cn.trim()) return cn.trim();
+  if (cn && typeof cn === 'object') {
+    const joined = [cn.partner1, cn.partner2].filter((s) => typeof s === 'string' && s.trim()).join(' & ');
+    if (joined) return joined;
+  }
+  return wedding?.title || 'the wedding';
+}
+
 export function WeddingPickupsView({
   wedding,
   host,
@@ -176,12 +198,13 @@ export function WeddingPickupsView({
   isReadOnly = false,
   onRefresh,
 }: WeddingPickupsViewProps) {
-  const venueTimezone = wedding?.timezone || 'Asia/Kolkata';
+  const venueTimezone = wedding?.venueTimezone || wedding?.timezone || 'Asia/Kolkata';
 
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
   const [activeTab, setActiveTab] = useState<'arrivals' | 'departures' | 'crew'>('arrivals');
+  const [viewMode, setViewMode] = useState<'table' | 'grid'>('table');
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | BatchStatus>('all');
   const [vehicleTypeFilter, setVehicleTypeFilter] = useState<'all' | VehicleType>('all');
@@ -412,10 +435,11 @@ export function WeddingPickupsView({
   }, [crewPasses, crewRoleFilter, search]);
 
   const pageSize = useSalonDynamicPageSize({
-    viewMode: 'grid',
+    viewMode,
     isFilterRailDocked: filterController.isInlineDocked,
     isRightInspectorOpen: isInspectorOpen,
     hasKpiRow: showKpiWidgets,
+    tableRowHeight: 62,
     gridCardHeight: 210,
     maxGridCols: 3,
     containerRef: listContainerRef,
@@ -655,7 +679,7 @@ export function WeddingPickupsView({
 
   const openWhatsAppFlightReminder = (item: PickupQueueItem) => {
     const waPhone = normalizeWaPhone(item.primaryPhoneE164);
-    const coupleTitle = wedding?.coupleNames || wedding?.title || 'the wedding';
+    const coupleTitle = formatCoupleTitle(wedding);
     const portalUrl = buildGuestPortalUrl();
     const text = [
       `Namaste ${item.householdName},`,
@@ -672,7 +696,7 @@ export function WeddingPickupsView({
   const openWhatsAppDriverCard = (batch: any, stop: any) => {
     const hh = stop?.householdId ? hhMap.get(String(stop.householdId)) : null;
     const waPhone = normalizeWaPhone(stop?.phoneE164 || hh?.primaryPhoneE164);
-    const coupleTitle = wedding?.coupleNames || wedding?.title || 'the wedding';
+    const coupleTitle = formatCoupleTitle(wedding);
     const driverLabel =
       batch.driverName && String(batch.driverName).toLowerCase() !== 'unassigned driver'
         ? batch.driverName
@@ -792,7 +816,7 @@ export function WeddingPickupsView({
                 aria-label="Trip direction"
                 value={vehDirection}
                 onChange={(e) => setVehDirection(e.target.value as 'arrival' | 'departure')}
-                className="w-full h-9 rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
+                className="w-full h-9 rounded-xl bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
               >
                 <option value="arrival">Arrival Pickup</option>
                 <option value="departure">Departure Drop</option>
@@ -808,7 +832,7 @@ export function WeddingPickupsView({
                   setVehType(next);
                   setVehCapacity(String(VEHICLE_DEFAULT_CAPACITY[next] || 6));
                 }}
-                className="w-full h-9 rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
+                className="w-full h-9 rounded-xl bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
               >
                 <option value="sedan">Sedan (4 pax)</option>
                 <option value="suv">SUV / Innova (6 pax)</option>
@@ -874,17 +898,40 @@ export function WeddingPickupsView({
                 className={WEDDING_SLATE_INPUT_CLASS}
               />
             </label>
-            <label className="block space-y-1">
-              <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                Scheduled Time
+            <div className="block space-y-1">
+              <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300 block">
+                Scheduled Date &amp; Time
               </span>
-              <input
-                type="datetime-local"
-                value={vehWindowStart}
-                onChange={(e) => setVehWindowStart(e.target.value)}
-                className={`${WEDDING_SLATE_INPUT_CLASS} tabular-nums`}
-              />
-            </label>
+              <div className="grid grid-cols-2 gap-1.5">
+                <SalonDatePicker
+                  aria-label="Scheduled Pickup Date"
+                  value={vehWindowStart ? vehWindowStart.slice(0, 10) : ''}
+                  onChange={(e) => {
+                    const nextDate = e.target.value;
+                    if (!nextDate) {
+                      setVehWindowStart('');
+                      return;
+                    }
+                    const currentTime = vehWindowStart && vehWindowStart.length >= 16 ? vehWindowStart.slice(11, 16) : '12:00';
+                    setVehWindowStart(`${nextDate}T${currentTime}`);
+                  }}
+                  className={WEDDING_SLATE_INPUT_CLASS}
+                />
+                <SalonTimePicker
+                  aria-label="Scheduled Pickup Time"
+                  value={vehWindowStart && vehWindowStart.length >= 16 ? vehWindowStart.slice(11, 16) : ''}
+                  onChange={(e) => {
+                    const nextTime = e.target.value;
+                    const fallbackDate =
+                      (vehWindowStart && vehWindowStart.slice(0, 10)) ||
+                      (wedding?.weddingStartDate ? toDatetimeLocalValue(wedding.weddingStartDate).slice(0, 10) : '') ||
+                      new Date().toISOString().slice(0, 10);
+                    setVehWindowStart(nextTime ? `${fallbackDate}T${nextTime}` : '');
+                  }}
+                  className={WEDDING_SLATE_INPUT_CLASS}
+                />
+              </div>
+            </div>
           </div>
         </div>
       ),
@@ -925,7 +972,7 @@ export function WeddingPickupsView({
                 aria-label="Dispatch status"
                 value={vehStatus}
                 onChange={(e) => setVehStatus(e.target.value as BatchStatus)}
-                className="w-full h-9 rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
+                className="w-full h-9 rounded-xl bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
               >
                 <option value="scheduled">Scheduled</option>
                 <option value="en_route">En Route</option>
@@ -953,7 +1000,7 @@ export function WeddingPickupsView({
                 Assign Guest Families ({vehSelectedHouseholdIds.length} selected)
               </span>
             </div>
-            <div className="max-h-36 overflow-y-auto scrollbar-none space-y-1 rounded-xl bg-white/70 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/10 p-1.5">
+            <div className="max-h-36 overflow-y-auto scrollbar-none space-y-1 rounded-xl bg-white/85 dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 p-1.5">
               {assignableHouseholds.map((hh) => {
                 const hhId = String(hh._id);
                 const selected = vehSelectedHouseholdIds.includes(hhId);
@@ -968,8 +1015,8 @@ export function WeddingPickupsView({
                     }
                     className={`w-full px-2.5 py-1.5 rounded-lg text-left text-[11.5px] font-medium flex items-center justify-between gap-2 transition cursor-pointer ${
                       selected
-                        ? 'bg-teal-600 text-white'
-                        : 'hover:bg-slate-100/90 dark:hover:bg-white/[0.06] text-slate-800 dark:text-zinc-200'
+                        ? 'bg-teal-700 dark:bg-teal-600 text-white'
+                        : 'hover:bg-slate-100/90 dark:hover:bg-[#1a1e28] text-slate-800 dark:text-zinc-200'
                     }`}
                   >
                     <span className="truncate">
@@ -996,7 +1043,7 @@ export function WeddingPickupsView({
               rows={2}
               value={vehNotes}
               onChange={(e) => setVehNotes(e.target.value)}
-              placeholder="Placard text, luggage rack, VIP instructions..."
+              placeholder="Placard text, luggage rack, VIP instructions"
               className={WEDDING_SLATE_TEXTAREA_CLASS}
             />
           </label>
@@ -1018,7 +1065,7 @@ export function WeddingPickupsView({
               aria-label="Crew Desk Role"
               value={crewRole}
               onChange={(e) => setCrewRole(e.target.value as any)}
-              className="w-full h-9 rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
+              className="w-full h-9 rounded-xl bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
             >
               <option value="airport_desk">Airport &amp; Station Runner Desk</option>
               <option value="hotel_desk">Hotel Check-In &amp; Hamper Desk</option>
@@ -1100,8 +1147,8 @@ export function WeddingPickupsView({
                             }
                             className={`w-full px-3 py-2 rounded-xl text-left text-xs font-medium flex items-center justify-between border transition cursor-pointer ${
                               on
-                                ? 'bg-teal-600 text-white border-teal-600'
-                                : 'bg-white/80 dark:bg-white/[0.06] text-slate-800 dark:text-zinc-200 border-slate-200/80 dark:border-white/10'
+                                ? 'bg-teal-700 dark:bg-teal-600 text-white border-teal-700 dark:border-teal-600'
+                                : 'bg-white/85 dark:bg-[#1a1e28] text-slate-800 dark:text-zinc-200 border-slate-200/80 dark:border-white/10'
                             }`}
                           >
                             <span>{h}</span>
@@ -1141,8 +1188,8 @@ export function WeddingPickupsView({
                             }
                             className={`w-full px-3 py-2 rounded-xl text-left text-xs font-medium flex items-center justify-between border transition cursor-pointer ${
                               on
-                                ? 'bg-teal-600 text-white border-teal-600'
-                                : 'bg-white/80 dark:bg-white/[0.06] text-slate-800 dark:text-zinc-200 border-slate-200/80 dark:border-white/10'
+                                ? 'bg-teal-700 dark:bg-teal-600 text-white border-teal-700 dark:border-teal-600'
+                                : 'bg-white/85 dark:bg-[#1a1e28] text-slate-800 dark:text-zinc-200 border-slate-200/80 dark:border-white/10'
                             }`}
                           >
                             <span className="truncate">{b.vehicleLabel || b.batchLabel}</span>
@@ -1228,10 +1275,10 @@ export function WeddingPickupsView({
                   key={opt.value}
                   type="button"
                   onClick={() => setCrewRoleFilter(opt.value)}
-                  className={`w-full px-2.5 py-1.5 rounded-lg text-left text-xs font-medium transition cursor-pointer ${
+                  className={`w-full px-2.5 py-1.5 rounded-lg text-left text-xs transition cursor-pointer ${
                     crewRoleFilter === opt.value
-                      ? 'bg-teal-600 text-white'
-                      : 'text-slate-700 dark:text-zinc-300 hover:bg-slate-200/60 dark:hover:bg-white/[0.06]'
+                      ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
+                      : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
                   }`}
                 >
                   {opt.label}
@@ -1260,10 +1307,10 @@ export function WeddingPickupsView({
                     key={opt.value}
                     type="button"
                     onClick={() => setStatusFilter(opt.value)}
-                    className={`w-full px-2.5 py-1.5 rounded-lg text-left text-xs font-medium transition cursor-pointer ${
+                    className={`w-full px-2.5 py-1.5 rounded-lg text-left text-xs transition cursor-pointer ${
                       statusFilter === opt.value
-                        ? 'bg-teal-600 text-white'
-                        : 'text-slate-700 dark:text-zinc-300 hover:bg-slate-200/60 dark:hover:bg-white/[0.06]'
+                        ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
+                        : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
                     }`}
                   >
                     {opt.label}
@@ -1292,10 +1339,10 @@ export function WeddingPickupsView({
                     key={opt.value}
                     type="button"
                     onClick={() => setVehicleTypeFilter(opt.value)}
-                    className={`w-full px-2.5 py-1.5 rounded-lg text-left text-xs font-medium transition cursor-pointer ${
+                    className={`w-full px-2.5 py-1.5 rounded-lg text-left text-xs transition cursor-pointer ${
                       vehicleTypeFilter === opt.value
-                        ? 'bg-teal-600 text-white'
-                        : 'text-slate-700 dark:text-zinc-300 hover:bg-slate-200/60 dark:hover:bg-white/[0.06]'
+                        ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
+                        : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
                     }`}
                   >
                     {opt.label}
@@ -1321,10 +1368,10 @@ export function WeddingPickupsView({
                     key={opt.value}
                     type="button"
                     onClick={() => setDriverFilter(opt.value)}
-                    className={`w-full px-2.5 py-1.5 rounded-lg text-left text-xs font-medium transition cursor-pointer ${
+                    className={`w-full px-2.5 py-1.5 rounded-lg text-left text-xs transition cursor-pointer ${
                       driverFilter === opt.value
-                        ? 'bg-teal-600 text-white'
-                        : 'text-slate-700 dark:text-zinc-300 hover:bg-slate-200/60 dark:hover:bg-white/[0.06]'
+                        ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
+                        : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
                     }`}
                   >
                     {opt.label}
@@ -1365,14 +1412,18 @@ export function WeddingPickupsView({
         <SalonKpiCard
           label="Picked Up / Dropped"
           value={`${completedCount} / ${batches.length}`}
-          subtext={`${completedPct}% live dispatch progress`}
+          subtext={batches.length > 0 ? `${completedPct}% live dispatch progress` : 'No vehicles dispatched yet'}
           tone="purple"
           bottomVisual={
             <MicroProportionalTrack
-              segments={[
-                { label: 'Completed', pct: completedPct, tone: 'teal' },
-                { label: 'Remaining', pct: Math.max(0, 100 - completedPct), tone: 'amber' },
-              ]}
+              segments={
+                batches.length > 0
+                  ? [
+                      { label: 'Completed', pct: completedPct, tone: 'teal' },
+                      { label: 'Remaining', pct: Math.max(0, 100 - completedPct), tone: 'amber' },
+                    ]
+                  : [{ label: 'Empty', pct: 0, tone: 'teal' }]
+              }
             />
           }
         />
@@ -1447,12 +1498,22 @@ export function WeddingPickupsView({
               <SalonToolbarOverflowMenu
                 compact
                 label="Pickup actions"
+                viewToggle={{
+                  layoutId: 'wedding-pickups-view',
+                  ariaLabel: 'Pickups layout',
+                  value: viewMode,
+                  onChange: (next) => setViewMode(next as 'table' | 'grid'),
+                  options: [
+                    { value: 'table', label: 'Table View', icon: <List className="w-3.5 h-3.5 shrink-0" /> },
+                    { value: 'grid', label: 'Card Grid', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
+                  ],
+                }}
                 items={[
                   ...(!isReadOnly && activeTab !== 'crew'
                     ? [
                         {
                           id: 'auto-cluster',
-                          label: 'Auto-Cluster Arrivals',
+                          label: `Auto-Cluster ${activeTab === 'departures' ? 'Departures' : 'Arrivals'}`,
                           icon: <Wand2 className="w-3.5 h-3.5" />,
                           onClick: () => void handleAutoCluster(),
                         },
@@ -1508,7 +1569,7 @@ export function WeddingPickupsView({
           )}
 
           {lastIssuedPass && activeTab === 'crew' && (
-            <div className="shrink-0 rounded-2xl bg-white/95 dark:bg-[#14151a] border border-teal-500/30 p-3 text-xs flex flex-wrap items-center justify-between gap-2">
+            <div className="shrink-0 rounded-2xl bg-white/95 dark:bg-[#14171f] border border-teal-500/30 p-3 text-xs flex flex-wrap items-center justify-between gap-2">
               <p className="font-semibold text-slate-900 dark:text-white">
                 Issued Pass: {lastIssuedPass.label} (PIN:{' '}
                 <span className="font-mono text-teal-700 dark:text-teal-300 tabular-nums">
@@ -1529,7 +1590,7 @@ export function WeddingPickupsView({
                 <button
                   type="button"
                   onClick={() => copyCrewUrl(lastIssuedPass.passToken)}
-                  className="h-7 px-2.5 rounded-lg bg-white dark:bg-white/10 border border-slate-200/80 dark:border-white/15 font-semibold text-slate-800 dark:text-white inline-flex items-center gap-1 cursor-pointer"
+                  className="h-7 px-2.5 rounded-lg bg-white dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/15 font-semibold text-slate-800 dark:text-white inline-flex items-center gap-1 cursor-pointer"
                 >
                   {copiedUrl === lastIssuedPass.passToken ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
                   <span>Copy Link</span>
@@ -1573,9 +1634,9 @@ export function WeddingPickupsView({
                       type="button"
                       disabled={busy}
                       onClick={handleAutoCluster}
-                      className="h-8 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                      className="h-8 px-3 rounded-xl salon-tahoe-control-pill text-slate-800 dark:text-zinc-100 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap"
                     >
-                      <Wand2 className="w-3.5 h-3.5 shrink-0" />
+                      <Wand2 className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
                       <span>Auto-Cluster All ({queues.readyToCluster.length})</span>
                     </button>
                   )}
@@ -1591,7 +1652,7 @@ export function WeddingPickupsView({
                       return (
                         <div
                           key={`${item.householdId}-${item.travelLegId || idx}`}
-                          className="min-w-0 rounded-xl bg-white/90 dark:bg-[#1a1c22] border border-slate-200/80 dark:border-white/10 p-2.5 flex flex-col justify-between gap-2"
+                          className="min-w-0 rounded-xl bg-white/90 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 p-2.5 flex flex-col justify-between gap-2"
                         >
                           <div className="space-y-0.5 min-w-0">
                             <div className="flex items-center justify-between gap-2">
@@ -1599,7 +1660,7 @@ export function WeddingPickupsView({
                                 {item.householdName}
                               </p>
                               <span className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 tabular-nums shrink-0 whitespace-nowrap">
-                                {guestCount} {guestCount === 1 ? 'guest' : 'guests'}
+                                {pluralize(guestCount, 'guest')}
                               </span>
                             </div>
                             <p className="text-[11px] text-slate-600 dark:text-zinc-300 tabular-nums truncate">
@@ -1627,7 +1688,7 @@ export function WeddingPickupsView({
                                       `Assigned ${item.householdName} to vehicle.`
                                     );
                                   }}
-                                  className="w-full h-8 rounded-lg bg-white dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2.5 text-[11.5px] font-medium whitespace-nowrap"
+                                  className="w-full h-8 rounded-lg bg-white dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 px-2.5 text-[11.5px] font-medium whitespace-nowrap"
                                 >
                                   <option value="">Assign vehicle</option>
                                   {directionBatches.map((b) => (
@@ -1663,7 +1724,7 @@ export function WeddingPickupsView({
                     return (
                       <div
                         key={`${item.householdId}-pending-${idx}`}
-                        className="min-w-0 rounded-xl bg-amber-50/75 dark:bg-[#221d16] border border-amber-200/80 dark:border-amber-500/20 p-2.5 flex flex-col justify-between gap-2"
+                        className="min-w-0 rounded-xl bg-amber-50/85 dark:bg-[#1f1a14] border border-amber-200/80 dark:border-amber-500/25 p-2.5 flex flex-col justify-between gap-2"
                       >
                         <div className="space-y-0.5 min-w-0">
                           <div className="flex items-center justify-between gap-2">
@@ -1671,10 +1732,10 @@ export function WeddingPickupsView({
                               {item.householdName}
                             </p>
                             <span className="text-[11px] font-semibold text-amber-800 dark:text-amber-300 tabular-nums shrink-0 whitespace-nowrap">
-                              {guestCount} {guestCount === 1 ? 'guest' : 'guests'}
+                              {pluralize(guestCount, 'guest')}
                             </span>
                           </div>
-                          <p className="text-[11px] text-amber-900/80 dark:text-amber-200/80 inline-flex items-center gap-1">
+                          <p className="text-[11px] text-amber-900/85 dark:text-amber-200/85 inline-flex items-center gap-1">
                             <AlertCircle className="w-3 h-3 shrink-0" />
                             <span>Needs pickup · flight/train time missing</span>
                           </p>
@@ -1683,7 +1744,7 @@ export function WeddingPickupsView({
                           <button
                             type="button"
                             onClick={() => openWhatsAppFlightReminder(item)}
-                            className="flex-1 h-8 px-2.5 rounded-lg bg-[#25D366] hover:bg-[#1ebe5d] text-white text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer"
+                            className="flex-1 h-8 px-2.5 rounded-lg bg-[#008069] hover:bg-[#006b57] text-white text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer"
                           >
                             <MessageCircle className="w-3 h-3 shrink-0" />
                             <span>WhatsApp Reminder</span>
@@ -1694,7 +1755,7 @@ export function WeddingPickupsView({
                               onClick={() => openCreateVehicle([item.householdId])}
                               aria-label={`Assign ${item.householdName} manually`}
                               data-tahoe-tooltip="Assign to new vehicle"
-                              className="h-8 w-8 rounded-lg bg-white dark:bg-white/10 border border-slate-200/80 dark:border-white/15 inline-flex items-center justify-center text-slate-700 dark:text-zinc-200 cursor-pointer shrink-0"
+                              className="h-8 w-8 rounded-lg bg-white dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/15 inline-flex items-center justify-center text-slate-700 dark:text-zinc-200 cursor-pointer shrink-0"
                             >
                               <Plus className="w-3.5 h-3.5" />
                             </button>
@@ -1712,95 +1773,223 @@ export function WeddingPickupsView({
             </section>
           )}
 
-          {/* Main Grid Area */}
-          <div ref={listContainerRef} className="@container flex-1 min-h-0 lg:overflow-y-auto scrollbar-none pb-24 lg:pb-4">
-            {activeTab === 'crew' ? (
-              <div className="grid grid-cols-1 @[680px]:grid-cols-2 @[1060px]:grid-cols-3 gap-3">
-                {paginated.pagedItems.map((p: any) => {
-                  const hotelScope = Array.isArray(p.assignedHotelNames) ? p.assignedHotelNames : [];
-                  const batchScope = Array.isArray(p.assignedBatchIds) ? p.assignedBatchIds : [];
-                  return (
-                    <article
-                      key={String(p._id)}
-                      className="h-full salon-tahoe-grid-card rounded-2xl p-4 flex flex-col justify-between gap-3"
-                    >
-                      <div className="space-y-1.5">
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <h4 className="text-sm font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
-                              {p.label}
-                            </h4>
-                            <p className="text-[11px] text-slate-500 dark:text-zinc-400 capitalize">
+          {/* Main Area: Desktop Table Default + Auto-Cards & Grid */}
+          {activeTab === 'crew' ? (
+            <>
+              {viewMode === 'table' && (
+                <div
+                  ref={listContainerRef}
+                  className="@container hidden lg:flex flex-col flex-1 min-h-0 salon-tahoe-table-shell overflow-x-auto lg:overflow-auto scrollbar-none"
+                >
+                  <table data-tahoe-grid-table="true" className="w-full text-xs border-collapse">
+                    <thead className="sticky top-0 z-10">
+                      <tr>
+                        <th className="py-2.5 px-3 text-left align-middle whitespace-nowrap text-[11px] font-semibold">
+                          Crew Pass &amp; Phone
+                        </th>
+                        <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
+                          Role
+                        </th>
+                        <th className="hidden @[740px]:table-cell py-2.5 px-3 text-left align-middle whitespace-nowrap text-[11px] font-semibold">
+                          Assigned Scope
+                        </th>
+                        <th className="hidden @[640px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
+                          Expires
+                        </th>
+                        <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
+                          Action
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {paginated.pagedItems.map((p: any) => {
+                        const hotelScope = Array.isArray(p.assignedHotelNames) ? p.assignedHotelNames : [];
+                        const batchScope = Array.isArray(p.assignedBatchIds) ? p.assignedBatchIds : [];
+                        return (
+                          <tr
+                            key={String(p._id)}
+                            className="hover:bg-slate-50/80 dark:hover:bg-white/[0.03] transition"
+                          >
+                            <td className="py-2.5 px-3 align-middle text-left">
+                              <p className="font-semibold text-slate-900 dark:text-white">{p.label}</p>
+                              <p className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
+                                {p.phone || 'No phone saved'}
+                              </p>
+                              {resetPinResult?.passId === String(p._id) && (
+                                <span className="mt-1 inline-block px-2 py-0.5 rounded bg-amber-100 dark:bg-amber-900/50 text-amber-900 dark:text-amber-100 text-[10.5px] font-mono font-bold tabular-nums">
+                                  New PIN: {resetPinResult.pin}
+                                </span>
+                              )}
+                            </td>
+                            <td className="py-2.5 px-3 align-middle text-center capitalize text-slate-700 dark:text-zinc-200 font-medium">
                               {String(p.role || 'crew').replace(/_/g, ' ')}
-                              {p.phone ? ` · ${p.phone}` : ''}
-                            </p>
-                          </div>
-                          <span className="px-2 py-0.5 rounded-lg bg-teal-50 dark:bg-teal-950/40 text-teal-700 dark:text-teal-300 text-[10.5px] font-semibold shrink-0 tabular-nums">
-                            Exp{' '}
-                            {new Date(p.expiresAt).toLocaleDateString('en-IN', {
-                              day: 'numeric',
-                              month: 'short',
-                            })}
-                          </span>
-                        </div>
-                        <p className="text-[11px] text-slate-600 dark:text-zinc-300 inline-flex items-center gap-1">
-                          <ShieldCheck className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
-                          <span>
-                            {hotelScope.length > 0
-                              ? `Scoped Hotels: ${hotelScope.join(', ')}`
-                              : batchScope.length > 0
-                              ? `Scoped to ${batchScope.length} vehicle${batchScope.length === 1 ? '' : 's'}`
-                              : 'Full wedding desk scope'}
-                          </span>
-                        </p>
-                        {resetPinResult?.passId === String(p._id) && (
-                          <div className="px-2.5 py-1 rounded-lg bg-amber-100 dark:bg-amber-900/50 text-amber-900 dark:text-amber-100 text-[11px] font-mono font-bold tabular-nums inline-block">
-                            New PIN: {resetPinResult.pin}
-                          </div>
-                        )}
-                      </div>
+                            </td>
+                            <td className="hidden @[740px]:table-cell py-2.5 px-3 align-middle text-left text-[11px] text-slate-600 dark:text-zinc-300">
+                              {hotelScope.length > 0
+                                ? `Hotels: ${hotelScope.join(', ')}`
+                                : batchScope.length > 0
+                                ? `Scoped to ${pluralize(batchScope.length, 'vehicle')}`
+                                : 'Full wedding desk scope'}
+                            </td>
+                            <td className="hidden @[640px]:table-cell py-2.5 px-3 align-middle text-center tabular-nums text-[11px] font-semibold text-teal-700 dark:text-teal-300">
+                              {new Date(p.expiresAt).toLocaleDateString('en-IN', {
+                                day: 'numeric',
+                                month: 'short',
+                              })}
+                            </td>
+                            <td className="py-2.5 px-3 align-middle text-center">
+                              <div className="inline-flex items-center justify-center gap-1.5 whitespace-nowrap">
+                                {!isReadOnly && (
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => handleResetCrewPin(String(p._id), p.label)}
+                                    aria-label={`Reset PIN for ${p.label}`}
+                                    data-tahoe-tooltip="Reset PIN"
+                                    className={getSalonTableIconBtnClass('amber')}
+                                  >
+                                    <KeyRound className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => copyCrewUrl(p.passToken)}
+                                  aria-label={`Copy link for ${p.label}`}
+                                  data-tahoe-tooltip={copiedUrl === p.passToken ? 'Copied' : 'Copy Link'}
+                                  className={getSalonTableIconBtnClass('default')}
+                                >
+                                  {copiedUrl === p.passToken ? (
+                                    <Check className="w-3.5 h-3.5 text-teal-600" />
+                                  ) : (
+                                    <Copy className="w-3.5 h-3.5" />
+                                  )}
+                                </button>
+                                <a
+                                  href={buildWeddingHref(
+                                    host,
+                                    wedding.subdomainSlug,
+                                    `crew/${encodeURIComponent(p.passToken)}`
+                                  )}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  aria-label={`Open ${p.label}`}
+                                  data-tahoe-tooltip="Open Crew PWA"
+                                  className={getSalonTableIconBtnClass('teal')}
+                                >
+                                  <ExternalLink className="w-3.5 h-3.5" />
+                                </a>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                      {paginated.pagedItems.length === 0 && (
+                        <tr>
+                          <td colSpan={5} className="py-12 text-center text-xs text-slate-500 dark:text-zinc-400">
+                            No ground crew passes match the current filters — click Issue Crew Pass to generate a 72h runner link.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              )}
 
-                      <div className="mt-auto pt-2.5 border-t border-slate-200/70 dark:border-white/[0.07] flex flex-wrap items-center gap-1.5">
-                        {!isReadOnly && (
+              <div
+                ref={viewMode === 'grid' ? listContainerRef : undefined}
+                className={`@container flex-1 min-h-0 lg:overflow-y-auto scrollbar-none pb-24 lg:pb-4 ${
+                  viewMode === 'table' ? 'lg:hidden' : ''
+                }`}
+              >
+                <div className={SALON_MOBILE_CARD_GRID_CLASS}>
+                  {paginated.pagedItems.map((p: any) => {
+                    const hotelScope = Array.isArray(p.assignedHotelNames) ? p.assignedHotelNames : [];
+                    const batchScope = Array.isArray(p.assignedBatchIds) ? p.assignedBatchIds : [];
+                    return (
+                      <article
+                        key={String(p._id)}
+                        className="h-full salon-tahoe-grid-card rounded-2xl p-4 flex flex-col justify-between gap-3"
+                      >
+                        <div className="space-y-1.5">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <h4 className="text-sm font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
+                                {p.label}
+                              </h4>
+                              <p className="text-[11px] text-slate-500 dark:text-zinc-400 capitalize">
+                                {String(p.role || 'crew').replace(/_/g, ' ')}
+                                {p.phone ? ` · ${p.phone}` : ''}
+                              </p>
+                            </div>
+                            <span className="px-2 py-0.5 rounded-lg bg-teal-50 dark:bg-teal-950/40 text-teal-700 dark:text-teal-300 text-[10.5px] font-semibold shrink-0 tabular-nums">
+                              Exp{' '}
+                              {new Date(p.expiresAt).toLocaleDateString('en-IN', {
+                                day: 'numeric',
+                                month: 'short',
+                              })}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-slate-600 dark:text-zinc-300 inline-flex items-center gap-1">
+                            <ShieldCheck className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+                            <span>
+                              {hotelScope.length > 0
+                                ? `Scoped Hotels: ${hotelScope.join(', ')}`
+                                : batchScope.length > 0
+                                ? `Scoped to ${pluralize(batchScope.length, 'vehicle')}`
+                                : 'Full wedding desk scope'}
+                            </span>
+                          </p>
+                          {resetPinResult?.passId === String(p._id) && (
+                            <div className="px-2.5 py-1 rounded-lg bg-amber-100 dark:bg-amber-900/50 text-amber-900 dark:text-amber-100 text-[11px] font-mono font-bold tabular-nums inline-block">
+                              New PIN: {resetPinResult.pin}
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="mt-auto pt-2.5 border-t border-slate-200/70 dark:border-white/[0.07] flex flex-wrap items-center gap-1.5">
+                          {!isReadOnly && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => handleResetCrewPin(String(p._id), p.label)}
+                              className="h-7 px-2.5 rounded-lg border border-slate-200/85 dark:border-white/10 bg-white dark:bg-[#1a1e28] text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <KeyRound className="w-3 h-3" />
+                              <span>Reset PIN</span>
+                            </button>
+                          )}
                           <button
                             type="button"
-                            disabled={busy}
-                            onClick={() => handleResetCrewPin(String(p._id), p.label)}
-                            className="h-7 px-2.5 rounded-lg border border-slate-200/85 dark:border-white/10 bg-white dark:bg-white/[0.06] text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
+                            onClick={() => copyCrewUrl(p.passToken)}
+                            className="h-7 px-2.5 rounded-lg border border-slate-200/85 dark:border-white/10 bg-white dark:bg-[#1a1e28] text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
                           >
-                            <KeyRound className="w-3 h-3" />
-                            <span>Reset PIN</span>
+                            {copiedUrl === p.passToken ? <Check className="w-3 h-3 text-teal-600" /> : <Copy className="w-3 h-3" />}
+                            <span>Copy Link</span>
                           </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => copyCrewUrl(p.passToken)}
-                          className="h-7 px-2.5 rounded-lg border border-slate-200/85 dark:border-white/10 bg-white dark:bg-white/[0.06] text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
-                        >
-                          {copiedUrl === p.passToken ? <Check className="w-3 h-3 text-teal-600" /> : <Copy className="w-3 h-3" />}
-                          <span>Copy Link</span>
-                        </button>
-                        <a
-                          href={buildWeddingHref(host, wedding.subdomainSlug, `crew/${encodeURIComponent(p.passToken)}`)}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="ml-auto h-7 px-2.5 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-[11px] font-semibold inline-flex items-center gap-1"
-                        >
-                          <span>Open</span>
-                          <ExternalLink className="w-3 h-3" />
-                        </a>
-                      </div>
-                    </article>
-                  );
-                })}
-                {paginated.pagedItems.length === 0 && (
-                  <div className="col-span-full py-12 text-center text-xs text-slate-500 dark:text-zinc-400 salon-tahoe-grid-card rounded-2xl">
-                    No ground crew passes match the current filters — click Issue Crew Pass to generate a 72h runner link.
-                  </div>
-                )}
+                          <a
+                            href={buildWeddingHref(host, wedding.subdomainSlug, `crew/${encodeURIComponent(p.passToken)}`)}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="ml-auto h-7 px-2.5 rounded-lg bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-[11px] font-semibold inline-flex items-center gap-1"
+                          >
+                            <span>Open</span>
+                            <ExternalLink className="w-3 h-3" />
+                          </a>
+                        </div>
+                      </article>
+                    );
+                  })}
+                  {paginated.pagedItems.length === 0 && (
+                    <div className="col-span-full py-12 text-center text-xs text-slate-500 dark:text-zinc-400 salon-tahoe-grid-card rounded-2xl">
+                      No ground crew passes match the current filters — click Issue Crew Pass to generate a 72h runner link.
+                    </div>
+                  )}
+                </div>
               </div>
-            ) : directionBatches.length === 0 ? (
-              /* Calm Zero-State Onboarding Card */
+            </>
+          ) : directionBatches.length === 0 ? (
+            /* Calm Zero-State Onboarding Card */
+            <div ref={listContainerRef} className="@container flex-1 min-h-0 lg:overflow-y-auto scrollbar-none pb-24 lg:pb-4">
               <div className="salon-tahoe-grid-card rounded-2xl p-8 max-w-xl mx-auto my-6 text-center space-y-4">
                 <div className="w-12 h-12 rounded-2xl bg-teal-50 dark:bg-teal-950/50 border border-teal-500/20 mx-auto flex items-center justify-center text-teal-700 dark:text-teal-300">
                   <Car className="w-6 h-6" />
@@ -1818,7 +2007,7 @@ export function WeddingPickupsView({
                     <button
                       type="button"
                       onClick={() => openCreateVehicle()}
-                      className="h-9 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                      className="h-9 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                     >
                       <Plus className="w-4 h-4" />
                       <span>Add Vehicle &amp; Driver</span>
@@ -1827,7 +2016,7 @@ export function WeddingPickupsView({
                       type="button"
                       disabled={busy}
                       onClick={handleAutoCluster}
-                      className="h-9 px-4 rounded-xl bg-white dark:bg-white/[0.08] border border-slate-200/85 dark:border-white/15 text-xs font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      className="h-9 px-4 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                     >
                       <Wand2 className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
                       <span>Auto-Cluster Flights</span>
@@ -1835,112 +2024,249 @@ export function WeddingPickupsView({
                   </div>
                 )}
               </div>
-            ) : (
-              <div className="grid grid-cols-1 @[720px]:grid-cols-2 @[1120px]:grid-cols-3 gap-3">
-                {paginated.pagedItems.map((b: any) => {
-                  const statusKey = (b.status || 'scheduled') as BatchStatus;
-                  const meta = STATUS_META[statusKey] || STATUS_META.scheduled;
-                  const stops = Array.isArray(b.memberStops) ? b.memberStops : [];
-                  const hasDriver =
-                    Boolean(b.driverName) &&
-                    String(b.driverName).toLowerCase() !== 'unassigned driver' &&
-                    String(b.driverName).toLowerCase() !== 'unassigned';
-                  const isSelected = String(selectedBatchId) === String(b._id) && isInspectorOpen;
+            </div>
+          ) : (
+            <>
+              {viewMode === 'table' && (
+                <div
+                  ref={listContainerRef}
+                  className="@container hidden lg:flex flex-col flex-1 min-h-0 salon-tahoe-table-shell overflow-x-auto lg:overflow-auto scrollbar-none"
+                >
+                  <table data-tahoe-grid-table="true" className="w-full text-xs border-collapse">
+                    <thead className="sticky top-0 z-10">
+                      <tr>
+                        <th className="py-2.5 px-3 text-left align-middle whitespace-nowrap text-[11px] font-semibold">
+                          Vehicle &amp; Pickup Point
+                        </th>
+                        <th className="hidden @[740px]:table-cell py-2.5 px-3 text-left align-middle whitespace-nowrap text-[11px] font-semibold">
+                          Driver &amp; Time
+                        </th>
+                        <th className="hidden @[620px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
+                          Seats &amp; Families
+                        </th>
+                        <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
+                          Status
+                        </th>
+                        <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
+                          Action
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {paginated.pagedItems.map((b: any) => {
+                        const statusKey = (b.status || 'scheduled') as BatchStatus;
+                        const meta = STATUS_META[statusKey] || STATUS_META.scheduled;
+                        const stops = Array.isArray(b.memberStops) ? b.memberStops : [];
+                        const paxCount = stops.reduce(
+                          (sum: number, st: any) =>
+                            sum + (Number(st.paxCount) || hhMemberCountById.get(String(st.householdId)) || 1),
+                          0
+                        );
+                        const hasDriver =
+                          Boolean(b.driverName) &&
+                          String(b.driverName).toLowerCase() !== 'unassigned driver' &&
+                          String(b.driverName).toLowerCase() !== 'unassigned';
+                        const isSelected = String(selectedBatchId) === String(b._id) && isInspectorOpen;
 
-                  return (
-                    <article
-                      key={String(b._id)}
-                      onClick={() => openViewVehicle(b)}
-                      className={`h-full salon-tahoe-grid-card rounded-2xl p-4 flex flex-col justify-between gap-3 cursor-pointer transition ${
-                        isSelected ? 'ring-2 ring-teal-600 dark:ring-teal-400' : ''
-                      }`}
-                    >
-                      <div className="space-y-2">
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <h4 className="text-sm font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
-                              {b.vehicleLabel || b.batchLabel}
-                            </h4>
-                            <p className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
-                              {formatVehicleType(b.vehicleType)}
-                              {b.vehiclePlate ? ` · ${b.vehiclePlate}` : ''}
-                              {b.capacity ? ` · ${stops.length}/${b.capacity} seats` : ''}
-                            </p>
-                          </div>
-                          <span className={`px-2 py-0.5 rounded-lg text-[10.5px] font-semibold shrink-0 ${meta.badgeClass}`}>
-                            {meta.label}
-                          </span>
-                        </div>
-
-                        <p className="text-[11.5px] text-slate-600 dark:text-zinc-300 inline-flex items-center gap-1.5 tabular-nums">
-                          <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                          <span>
-                            {formatDateTime(b.windowStart, venueTimezone)} · {b.pickupGate || 'Main Arrival Gate'}
-                          </span>
-                        </p>
-
-                        <div className="text-xs text-slate-700 dark:text-zinc-200">
-                          Driver:{' '}
-                          <span className={hasDriver ? 'font-semibold' : 'text-amber-700 dark:text-amber-300 font-medium'}>
-                            {hasDriver ? b.driverName : 'Not assigned yet'}
-                          </span>
-                          {b.driverPhoneE164 ? (
-                            <span className="text-slate-500 dark:text-zinc-400 tabular-nums"> · {b.driverPhoneE164}</span>
-                          ) : null}
-                        </div>
-
-                        <p className="text-[11px] text-slate-500 dark:text-zinc-400 inline-flex items-start gap-1.5">
-                          <Users className="w-3.5 h-3.5 mt-0.5 shrink-0 opacity-75" />
-                          <span className="whitespace-normal break-words max-h-14 overflow-y-auto scrollbar-none">
-                            {stops.length > 0
-                              ? stops.map((s: any) => s.householdName || s.memberName).join(', ')
-                              : 'No guest families assigned yet'}
-                          </span>
-                        </p>
-                      </div>
-
-                      <div className="mt-auto pt-2.5 border-t border-slate-200/70 dark:border-white/[0.07] flex items-center justify-between gap-2">
-                        <span className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
-                          {stops.length} stop{stops.length === 1 ? '' : 's'}
-                        </span>
-                        <div className="flex items-center gap-1.5">
-                          {b.driverPhoneE164 && (
-                            <a
-                              href={`tel:${b.driverPhoneE164}`}
-                              onClick={(e) => e.stopPropagation()}
-                              aria-label={`Call driver ${b.driverName || ''}`}
-                              data-tahoe-tooltip="Call Driver"
-                              className="h-7 w-7 rounded-lg border border-slate-200/80 dark:border-white/10 bg-white dark:bg-white/[0.06] inline-flex items-center justify-center text-teal-700 dark:text-teal-300"
-                            >
-                              <Phone className="w-3.5 h-3.5" />
-                            </a>
-                          )}
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              openViewVehicle(b);
-                            }}
-                            aria-label={`Inspect ${b.vehicleLabel || b.batchLabel}`}
-                            data-tahoe-tooltip="Inspect Vehicle & Dispatch"
-                            className="h-7 px-2.5 rounded-lg border border-slate-200/80 dark:border-white/10 bg-white dark:bg-white/[0.06] text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
+                        return (
+                          <tr
+                            key={String(b._id)}
+                            onClick={() => openViewVehicle(b)}
+                            className={`cursor-pointer transition ${
+                              isSelected
+                                ? 'bg-teal-50/60 dark:bg-teal-500/10'
+                                : 'hover:bg-slate-50/80 dark:hover:bg-white/[0.03]'
+                            }`}
                           >
-                            <ListChecks className="w-3 h-3" />
-                            <span>Inspect</span>
-                          </button>
+                            <td className="py-2.5 px-3 align-middle text-left">
+                              <p className="font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
+                                {b.vehicleLabel || b.batchLabel}
+                              </p>
+                              <p className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
+                                {formatVehicleType(b.vehicleType)}
+                                {b.vehiclePlate ? ` · ${b.vehiclePlate}` : ''} · {b.pickupGate || 'Main Arrival Gate'}
+                              </p>
+                            </td>
+                            <td className="hidden @[740px]:table-cell py-2.5 px-3 align-middle text-left">
+                              <p
+                                className={`font-medium ${
+                                  hasDriver
+                                    ? 'text-slate-800 dark:text-zinc-100'
+                                    : 'text-amber-700 dark:text-amber-300'
+                                }`}
+                              >
+                                {hasDriver ? b.driverName : 'Not assigned yet'}
+                                {b.driverPhoneE164 ? ` · ${b.driverPhoneE164}` : ''}
+                              </p>
+                              <p className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
+                                {formatDateTime(b.windowStart, venueTimezone)}
+                              </p>
+                            </td>
+                            <td className="hidden @[620px]:table-cell py-2.5 px-3 align-middle text-center tabular-nums">
+                              <p className="font-semibold text-slate-800 dark:text-zinc-200">
+                                {b.capacity ? `${paxCount}/${b.capacity} seats` : pluralize(paxCount, 'guest')}
+                              </p>
+                              <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                                {pluralize(stops.length, 'stop')}
+                              </p>
+                            </td>
+                            <td className="py-2.5 px-3 align-middle text-center">
+                              <span className={`px-2 py-0.5 rounded-lg text-[10.5px] font-semibold whitespace-nowrap ${meta.badgeClass}`}>
+                                {meta.label}
+                              </span>
+                            </td>
+                            <td className="py-2.5 px-3 align-middle text-center">
+                              <div className="inline-flex items-center justify-center gap-1.5 whitespace-nowrap">
+                                {b.driverPhoneE164 && (
+                                  <a
+                                    href={`tel:${b.driverPhoneE164}`}
+                                    onClick={(e) => e.stopPropagation()}
+                                    aria-label={`Call driver ${b.driverName || ''}`}
+                                    data-tahoe-tooltip="Call Driver"
+                                    className={getSalonTableIconBtnClass('teal')}
+                                  >
+                                    <Phone className="w-3.5 h-3.5" />
+                                  </a>
+                                )}
+                                <SalonViewActionButton
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    openViewVehicle(b);
+                                  }}
+                                  isSelected={isSelected}
+                                  tooltip="View vehicle details"
+                                  label={`View ${b.vehicleLabel || b.batchLabel}`}
+                                />
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                      {paginated.pagedItems.length === 0 && (
+                        <tr>
+                          <td colSpan={5} className="py-10 text-center text-xs text-slate-500 dark:text-zinc-400">
+                            No vehicles match the active search or filters.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+
+              <div
+                ref={viewMode === 'grid' ? listContainerRef : undefined}
+                className={`@container flex-1 min-h-0 lg:overflow-y-auto scrollbar-none pb-24 lg:pb-4 ${
+                  viewMode === 'table' ? 'lg:hidden' : ''
+                }`}
+              >
+                <div className={SALON_MOBILE_CARD_GRID_CLASS}>
+                  {paginated.pagedItems.map((b: any) => {
+                    const statusKey = (b.status || 'scheduled') as BatchStatus;
+                    const meta = STATUS_META[statusKey] || STATUS_META.scheduled;
+                    const stops = Array.isArray(b.memberStops) ? b.memberStops : [];
+                    const paxCount = stops.reduce(
+                      (sum: number, st: any) =>
+                        sum + (Number(st.paxCount) || hhMemberCountById.get(String(st.householdId)) || 1),
+                      0
+                    );
+                    const hasDriver =
+                      Boolean(b.driverName) &&
+                      String(b.driverName).toLowerCase() !== 'unassigned driver' &&
+                      String(b.driverName).toLowerCase() !== 'unassigned';
+                    const isSelected = String(selectedBatchId) === String(b._id) && isInspectorOpen;
+
+                    return (
+                      <article
+                        key={String(b._id)}
+                        onClick={() => openViewVehicle(b)}
+                        className={`h-full salon-tahoe-grid-card rounded-2xl p-4 flex flex-col justify-between gap-3 cursor-pointer transition ${
+                          isSelected ? 'ring-1 ring-[#0f766e]/45 dark:ring-teal-400/45' : ''
+                        }`}
+                      >
+                        <div className="space-y-2">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <h4 className="text-sm font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
+                                {b.vehicleLabel || b.batchLabel}
+                              </h4>
+                              <p className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
+                                {formatVehicleType(b.vehicleType)}
+                                {b.vehiclePlate ? ` · ${b.vehiclePlate}` : ''}
+                                {b.capacity ? ` · ${paxCount}/${b.capacity} seats` : ''}
+                              </p>
+                            </div>
+                            <span className={`px-2 py-0.5 rounded-lg text-[10.5px] font-semibold shrink-0 ${meta.badgeClass}`}>
+                              {meta.label}
+                            </span>
+                          </div>
+
+                          <p className="text-[11.5px] text-slate-600 dark:text-zinc-300 inline-flex items-center gap-1.5 tabular-nums">
+                            <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                            <span>
+                              {formatDateTime(b.windowStart, venueTimezone)} · {b.pickupGate || 'Main Arrival Gate'}
+                            </span>
+                          </p>
+
+                          <div className="text-xs text-slate-700 dark:text-zinc-200">
+                            Driver:{' '}
+                            <span className={hasDriver ? 'font-semibold' : 'text-amber-700 dark:text-amber-300 font-medium'}>
+                              {hasDriver ? b.driverName : 'Not assigned yet'}
+                            </span>
+                            {b.driverPhoneE164 ? (
+                              <span className="text-slate-500 dark:text-zinc-400 tabular-nums"> · {b.driverPhoneE164}</span>
+                            ) : null}
+                          </div>
+
+                          <p className="text-[11px] text-slate-500 dark:text-zinc-400 inline-flex items-start gap-1.5">
+                            <Users className="w-3.5 h-3.5 mt-0.5 shrink-0 opacity-75" />
+                            <span className="whitespace-normal break-words max-h-14 overflow-y-auto scrollbar-none">
+                              {stops.length > 0
+                                ? stops.map((s: any) => s.householdName || s.memberName).join(', ')
+                                : 'No guest families assigned yet'}
+                            </span>
+                          </p>
                         </div>
-                      </div>
-                    </article>
-                  );
-                })}
-                {paginated.pagedItems.length === 0 && (
-                  <div className="col-span-full py-10 text-center text-xs text-slate-500 dark:text-zinc-400 salon-tahoe-grid-card rounded-2xl">
-                    No vehicles match the active search or filters.
-                  </div>
-                )}
+
+                        <div className="mt-auto pt-2.5 border-t border-slate-200/70 dark:border-white/[0.07] flex items-center justify-between gap-2">
+                          <span className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
+                            {pluralize(stops.length, 'stop')} · {pluralize(paxCount, 'guest')}
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            {b.driverPhoneE164 && (
+                              <a
+                                href={`tel:${b.driverPhoneE164}`}
+                                onClick={(e) => e.stopPropagation()}
+                                aria-label={`Call driver ${b.driverName || ''}`}
+                                data-tahoe-tooltip="Call Driver"
+                                className={getSalonTableIconBtnClass('teal')}
+                              >
+                                <Phone className="w-3.5 h-3.5" />
+                              </a>
+                            )}
+                            <SalonViewActionButton
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openViewVehicle(b);
+                              }}
+                              isSelected={isSelected}
+                              tooltip="View vehicle details"
+                              label={`View ${b.vehicleLabel || b.batchLabel}`}
+                            />
+                          </div>
+                        </div>
+                      </article>
+                    );
+                  })}
+                  {paginated.pagedItems.length === 0 && (
+                    <div className="col-span-full py-10 text-center text-xs text-slate-500 dark:text-zinc-400 salon-tahoe-grid-card rounded-2xl">
+                      No vehicles match the active search or filters.
+                    </div>
+                  )}
+                </div>
               </div>
-            )}
-          </div>
+            </>
+          )}
         </div>
 
         {/* Right Split Inspector (`surface="slate"`) */}
@@ -1974,7 +2300,7 @@ export function WeddingPickupsView({
         >
           {inspectorMode === 'view_batch' && selectedBatch ? (
             <div className="flex flex-col flex-1 min-h-0">
-              <div className="px-4 pt-4 pb-2 flex items-start justify-between gap-2 shrink-0">
+              <div className="px-4 pt-4 pb-2.5 border-b border-slate-200/75 dark:border-white/[0.08] flex items-start justify-between gap-2 shrink-0">
                 <div className="min-w-0">
                   <h3 className="text-sm font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
                     {selectedBatch.vehicleLabel || selectedBatch.batchLabel}
@@ -1985,20 +2311,42 @@ export function WeddingPickupsView({
                     {selectedBatch.capacity ? ` · ${selectedBatch.capacity} seats` : ''}
                   </p>
                 </div>
-                <button
-                  type="button"
-                  aria-label="Close vehicle inspector"
-                  data-tahoe-tooltip="Close"
-                  onClick={() => setInspectorMode(null)}
-                  className="w-7 h-7 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer shrink-0"
-                >
-                  <X className="w-4 h-4 text-slate-600 dark:text-zinc-300" />
-                </button>
+                <div className="flex items-center gap-1 shrink-0">
+                  {!isReadOnly && (
+                    <SalonDrawerActionsMenu
+                      ariaLabel="Vehicle actions"
+                      actions={[
+                        {
+                          id: 'edit-vehicle',
+                          label: 'Edit Vehicle & Driver',
+                          icon: <Pencil className="w-3.5 h-3.5" />,
+                          onSelect: () => openEditVehicle(selectedBatch),
+                        },
+                        {
+                          id: 'delete-vehicle',
+                          label: 'Delete Vehicle',
+                          icon: <Trash2 className="w-3.5 h-3.5" />,
+                          tone: 'danger',
+                          onSelect: () => setConfirmDeleteOpen(true),
+                        },
+                      ]}
+                    />
+                  )}
+                  <button
+                    type="button"
+                    aria-label="Close vehicle inspector"
+                    data-tahoe-tooltip="Close"
+                    onClick={() => setInspectorMode(null)}
+                    className="w-7 h-7 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer shrink-0"
+                  >
+                    <X className="w-4 h-4 text-slate-600 dark:text-zinc-300" />
+                  </button>
+                </div>
               </div>
 
-              <div className="flex-1 overflow-y-auto px-4 py-2 space-y-3 scrollbar-none">
+              <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3 scrollbar-none">
                 {/* Live Dispatch Status Switcher */}
-                <div className="rounded-xl bg-white/85 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10 p-3 space-y-2">
+                <div className="rounded-xl bg-white/90 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 p-3 space-y-2">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
                       Live Dispatch Status
@@ -2018,7 +2366,7 @@ export function WeddingPickupsView({
                         `Vehicle status updated to ${e.target.value.replace(/_/g, ' ')}.`
                       )
                     }
-                    className="w-full h-9 rounded-xl bg-white dark:bg-white/[0.08] border border-slate-200/80 dark:border-white/15 px-2.5 text-xs font-semibold"
+                    className="w-full h-9 rounded-xl bg-white dark:bg-[#14171f] border border-slate-200/80 dark:border-white/15 px-2.5 text-xs font-semibold"
                   >
                     <option value="scheduled">Scheduled</option>
                     <option value="en_route">En Route</option>
@@ -2027,38 +2375,55 @@ export function WeddingPickupsView({
                   </SalonSelect>
                 </div>
 
-                {/* Driver & Schedule Card */}
-                <div className="rounded-xl bg-white/85 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10 p-3 space-y-1.5 text-xs">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
-                      Driver &amp; Pickup Point
-                    </span>
-                    {selectedBatch.driverPhoneE164 && (
-                      <a
-                        href={`tel:${selectedBatch.driverPhoneE164}`}
-                        className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 inline-flex items-center gap-1 hover:underline"
-                      >
-                        <Phone className="w-3 h-3" />
-                        <span>Call Driver</span>
-                      </a>
-                    )}
-                  </div>
-                  <p className="font-semibold text-slate-900 dark:text-white">
-                    {selectedBatch.driverName && String(selectedBatch.driverName).toLowerCase() !== 'unassigned driver'
-                      ? selectedBatch.driverName
-                      : 'Driver not assigned yet'}
-                    {selectedBatch.driverPhoneE164 ? ` · ${selectedBatch.driverPhoneE164}` : ''}
-                  </p>
-                  <p className="text-[11px] text-slate-600 dark:text-zinc-300 tabular-nums">
-                    {formatDateTime(selectedBatch.windowStart, venueTimezone)} ·{' '}
-                    {selectedBatch.pickupGate || 'Main Arrival Gate'}
-                  </p>
-                  {selectedBatch.notes && (
-                    <p className="text-[11px] text-slate-500 dark:text-zinc-400 pt-1 border-t border-slate-200/60 dark:border-white/[0.08]">
-                      {selectedBatch.notes}
-                    </p>
+                {/* Structured Driver & Schedule Overview */}
+                <SalonInspectorOverviewCard
+                  title="Driver & Schedule Overview"
+                  className="dark:!bg-[#1a1e28]"
+                >
+                  <SalonInspectorKvRow
+                    label="Driver"
+                    emphasis
+                    value={
+                      selectedBatch.driverName &&
+                      String(selectedBatch.driverName).toLowerCase() !== 'unassigned driver'
+                        ? selectedBatch.driverName
+                        : 'Not assigned yet'
+                    }
+                  />
+                  {selectedBatch.driverPhoneE164 && (
+                    <SalonInspectorKvRow
+                      label="Driver Phone"
+                      tabular
+                      value={
+                        <a
+                          href={`tel:${selectedBatch.driverPhoneE164}`}
+                          className="text-teal-700 dark:text-teal-300 inline-flex items-center gap-1 hover:underline"
+                        >
+                          <Phone className="w-3 h-3" />
+                          <span>{selectedBatch.driverPhoneE164}</span>
+                        </a>
+                      }
+                    />
                   )}
-                </div>
+                  <SalonInspectorKvRow
+                    label="Scheduled Time"
+                    tabular
+                    value={formatDateTime(selectedBatch.windowStart, venueTimezone)}
+                  />
+                  <SalonInspectorKvRow
+                    label="Pickup Point"
+                    value={selectedBatch.pickupGate || 'Main Arrival Gate'}
+                  />
+                  <SalonInspectorKvRow
+                    label="Passenger Load"
+                    tabular
+                    value={`${(selectedBatch.memberStops || []).reduce(
+                      (s: number, st: any) => s + (Number(st.paxCount) || hhMemberCountById.get(String(st.householdId)) || 1),
+                      0
+                    )}${selectedBatch.capacity ? ` / ${selectedBatch.capacity}` : ''} guests`}
+                  />
+                  {selectedBatch.notes && <SalonInspectorKvRow label="Notes" value={selectedBatch.notes} />}
+                </SalonInspectorOverviewCard>
 
                 {/* Assigned Guest Stops + 1-Tap WhatsApp Driver Share */}
                 <div className="space-y-2">
@@ -2072,7 +2437,7 @@ export function WeddingPickupsView({
                       {(selectedBatch.memberStops || []).map((stop: any, idx: number) => (
                         <div
                           key={`${stop.householdId || idx}-${idx}`}
-                          className="rounded-xl bg-white/85 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10 p-2.5 flex items-center justify-between gap-2"
+                          className="rounded-xl bg-white/90 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 p-2.5 flex items-center justify-between gap-2"
                         >
                           <div className="min-w-0">
                             <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
@@ -2089,7 +2454,7 @@ export function WeddingPickupsView({
                               onClick={() => openWhatsAppDriverCard(selectedBatch, stop)}
                               aria-label={`Send driver details to ${stop.householdName || stop.memberName}`}
                               data-tahoe-tooltip="Send Driver & Cab Details on WhatsApp"
-                              className="h-7 px-2 rounded-lg bg-[#25D366] hover:bg-[#1ebe5d] text-white text-[10.5px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                              className="h-7 px-2 rounded-lg bg-[#008069] hover:bg-[#006b57] text-white text-[10.5px] font-semibold inline-flex items-center gap-1 cursor-pointer"
                             >
                               <MessageCircle className="w-3 h-3" />
                               <span>Share</span>
@@ -2107,7 +2472,7 @@ export function WeddingPickupsView({
                                 }
                                 aria-label={`Remove ${stop.householdName || 'family'}`}
                                 data-tahoe-tooltip="Remove from vehicle"
-                                className="h-7 w-7 rounded-lg bg-white dark:bg-white/[0.08] border border-slate-200/80 dark:border-white/10 text-slate-600 dark:text-zinc-300 hover:text-red-600 inline-flex items-center justify-center cursor-pointer"
+                                className="h-7 w-7 rounded-lg bg-white dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 text-slate-600 dark:text-zinc-300 hover:text-rose-600 inline-flex items-center justify-center cursor-pointer"
                               >
                                 <UserMinus className="w-3.5 h-3.5" />
                               </button>
@@ -2117,7 +2482,7 @@ export function WeddingPickupsView({
                       ))}
                     </div>
                   ) : (
-                    <p className="text-xs text-slate-500 dark:text-zinc-400 rounded-xl bg-white/60 dark:bg-white/[0.04] p-3 text-center">
+                    <p className="text-xs text-slate-500 dark:text-zinc-400 rounded-xl bg-white/80 dark:bg-[#1a1e28] border border-slate-200/75 dark:border-white/10 p-3 text-center">
                       No guest families assigned to this vehicle yet.
                     </p>
                   )}
@@ -2128,9 +2493,9 @@ export function WeddingPickupsView({
                         aria-label="Add family to vehicle"
                         value={quickAssignHhId}
                         onChange={(e) => setQuickAssignHhId(e.target.value)}
-                        className="flex-1 h-8 rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
+                        className="flex-1 h-8 rounded-xl bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
                       >
-                        <option value="">Add a family to this vehicle...</option>
+                        <option value="">Add a family to this vehicle</option>
                         {assignableHouseholds
                           .filter(
                             (h) =>
@@ -2157,7 +2522,7 @@ export function WeddingPickupsView({
                             'Added family to vehicle.'
                           );
                         }}
-                        className="h-8 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-45 shrink-0"
+                        className="h-8 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-45 shrink-0"
                       >
                         Add
                       </button>
@@ -2167,20 +2532,12 @@ export function WeddingPickupsView({
               </div>
 
               {!isReadOnly && (
-                <div className="px-4 py-3 flex items-center justify-between gap-2 shrink-0">
+                <div className="px-4 py-3 border-t border-slate-200/75 dark:border-white/[0.08] flex items-center justify-end gap-2 shrink-0">
                   <button
                     ref={deleteAnchorRef}
                     type="button"
-                    onClick={() => setConfirmDeleteOpen(true)}
-                    className="h-9 px-3 rounded-xl bg-white/80 dark:bg-white/[0.08] border border-red-200/80 dark:border-red-500/25 text-xs font-semibold text-red-600 dark:text-red-400 inline-flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    <span>Delete</span>
-                  </button>
-                  <button
-                    type="button"
                     onClick={() => openEditVehicle(selectedBatch)}
-                    className="h-9 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                    className="w-full h-9 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     <Pencil className="w-3.5 h-3.5" />
                     <span>Edit Vehicle</span>

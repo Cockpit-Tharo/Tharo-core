@@ -1543,7 +1543,7 @@ export const WIDGET_REGISTRY: Record<string, WidgetDefinition> = {
   },
   wedding_reply_triage: {
     id: 'wedding_reply_triage',
-    title: 'Zero-Audio Reply Triage',
+    title: 'WhatsApp Inbox',
     sublabel: 'Inbound voice metadata & text RSVPs',
     category: 'compliance',
     vertical: 'wedding_os',
@@ -1552,23 +1552,23 @@ export const WIDGET_REGISTRY: Record<string, WidgetDefinition> = {
     defaultSize: 'md',
     isStaffDefault: true,
     isSuperAdminOnly: false,
-    targetSubTab: 'triage',
+    targetSubTab: 'chats',
     description: 'Review unreviewed WhatsApp voice-note metadata (zero audio download), text replies, and unlinked numbers.',
     sizeSummaries: {
       sm: 'Pending unreviewed inbound reply count',
       md: 'Audio, text, and unlinked number triage breakdown',
-      lg: 'Live triage queue with 1-click Apply RSVP jump'
+      lg: 'Live WhatsApp inbox summary with 1-click Chats jump'
     }
   },
   wedding_ceremony_pulse: {
     id: 'wedding_ceremony_pulse',
-    title: 'Live Ceremony Control',
+    title: 'Ceremony & Venue Pulse',
     sublabel: 'Schedule state, delays & rain backup',
     category: 'operations',
     vertical: 'wedding_os',
     iconName: 'Calendar',
     supportedSizes: ['sm', 'md', 'lg'],
-    defaultSize: 'lg',
+    defaultSize: 'md',
     isStaffDefault: true,
     isSuperAdminOnly: false,
     targetSubTab: 'live_control',
@@ -1656,13 +1656,17 @@ export const WIDGET_REGISTRY: Record<string, WidgetDefinition> = {
   }
 };
 
+// Exact 4×4 flush Bento rectangle matching Salon OS grid geometry (16 cells, zero trailing gaps)
 const WEDDING_DEFAULT_LAYOUT: UserWidgetConfig[] = [
+  // Row 1 (4×1): Confirmed Guests (1×1) + Rooms & Visibility (1×1) + WhatsApp Inbox (2×1)
   { id: 'wedding_confirmed_guests', size: 'sm' },
   { id: 'wedding_room_readiness', size: 'sm' },
   { id: 'wedding_reply_triage', size: 'md' },
-  { id: 'wedding_ceremony_pulse', size: 'lg' },
+  // Row 2–3 (4×2): Readiness Radar Hero Spotlight (2×2 left) + Ceremony Pulse & Catering Counts (2×1 stacked right)
   { id: 'wedding_readiness_radar', size: 'lg' },
+  { id: 'wedding_ceremony_pulse', size: 'md' },
   { id: 'wedding_catering_dietary', size: 'md' },
+  // Row 4 (4×1): Pickups & Crew PWA (2×1 left) + Host Sign-Off & Theme (2×1 right)
   { id: 'wedding_pickup_batches', size: 'md' },
   { id: 'wedding_host_approvals', size: 'md' }
 ];

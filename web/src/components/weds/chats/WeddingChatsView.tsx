@@ -28,6 +28,7 @@ import { TahoeAnchoredPopover } from '@/components/shared/TahoeAnchoredPopover';
 import { TahoeDelegatedTooltips } from '@/components/shared/TahoeHoverPill';
 import { SalonNoticeToast } from '@/components/salon/shared/SalonConfirmPopover';
 import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
+import { SalonSplitInspector } from '@/components/salon/shared/SalonSplitInspector';
 import {
   paginateSalonItems,
   SalonListPagination,
@@ -299,6 +300,8 @@ export function WeddingChatsView({
     ? `https://wa.me/${activeThread.phone.replace(/\D/g, '')}`
     : '';
 
+  const venueTimezone = wedding?.venueTimezone || 'Asia/Kolkata';
+
   // Contextual RSVP bar shown ONLY when an unreviewed inbound reply arrived from a Pending family
   const showContextualRsvpStrip = Boolean(
     activeThread &&
@@ -309,7 +312,8 @@ export function WeddingChatsView({
 
   return (
     <div
-      id="wedding-chats-workspace"
+      id="wedding-os-workspace"
+      data-wedding-surface="true"
       className="flex-1 min-w-0 min-h-0 flex h-full overflow-hidden bg-transparent relative"
     >
       <TahoeDelegatedTooltips />
@@ -319,7 +323,7 @@ export function WeddingChatsView({
       <section
         className={`${
           mobileOpen ? 'hidden md:flex' : 'flex'
-        } w-full md:w-[296px] xl:w-[340px] shrink-0 h-full flex-col border-r border-slate-200/80 dark:border-white/[0.08] bg-white/88 dark:bg-[#111318]/92 overflow-hidden`}
+        } w-full md:w-[320px] xl:w-[344px] shrink-0 h-full flex-col border-r border-slate-200/80 dark:border-white/[0.08] bg-white/92 dark:bg-[#14171f] overflow-hidden`}
       >
         <div className="p-3 space-y-2 border-b border-slate-200/70 dark:border-white/[0.06] shrink-0">
           {/* Row 1: Monochrome Search Well + Filter Popover + Refresh */}
@@ -381,14 +385,14 @@ export function WeddingChatsView({
             compact={false}
             equalWidth
             className="w-full [@media(pointer:coarse)]:!h-[40px]"
-            buttonClassName="px-1 text-[11px] whitespace-nowrap"
+            buttonClassName="px-0.5 text-[10.5px] sm:text-[11px] whitespace-nowrap"
             value={queueTab}
             onChange={(val) => setQueueTab(val)}
             options={[
               { value: 'all', label: `All (${counts.all})` },
               { value: 'unread', label: counts.unread > 0 ? `Unread (${counts.unread})` : 'Unread' },
               { value: 'unlinked', label: counts.unlinked > 0 ? `Unlisted (${counts.unlinked})` : 'Unlisted' },
-              { value: 'resolved', label: counts.resolved > 0 ? `Resolved (${counts.resolved})` : 'Resolved' },
+              { value: 'resolved', label: counts.resolved > 0 ? `Done (${counts.resolved})` : 'Done' },
             ]}
           />
         </div>
@@ -512,7 +516,7 @@ export function WeddingChatsView({
                         {t.title}
                       </span>
                       <span className="text-[10px] text-slate-400 dark:text-zinc-500 tabular-nums shrink-0">
-                        {formatChatClock(t.lastActivityAt)}
+                        {formatChatClock(t.lastActivityAt, venueTimezone)}
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-1.5 mt-0.5">
@@ -526,7 +530,7 @@ export function WeddingChatsView({
                             Unlisted
                           </span>
                         ) : t.unreadCount > 0 ? (
-                          <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#25D366] text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
+                          <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#008069] text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
                             {t.unreadCount}
                           </span>
                         ) : null}
@@ -805,8 +809,8 @@ export function WeddingChatsView({
                 </div>
               ) : (
                 displayedMessages.map((m, idx) => {
-                  const prevDay = idx > 0 ? formatChatDayChip(displayedMessages[idx - 1].createdAt) : '';
-                  const currDay = formatChatDayChip(m.createdAt);
+                  const prevDay = idx > 0 ? formatChatDayChip(displayedMessages[idx - 1].createdAt, venueTimezone) : '';
+                  const currDay = formatChatDayChip(m.createdAt, venueTimezone);
                   const showDay = currDay !== prevDay;
                   const reactionOpenHere = reactionTargetId === m.id;
 
@@ -828,15 +832,15 @@ export function WeddingChatsView({
                                 <Lock className="w-3 h-3" />
                                 Private Note · {m.authorName || 'Planner'}
                               </span>
-                              <span className="tabular-nums">{formatChatClock(m.createdAt)}</span>
+                              <span className="tabular-nums">{formatChatClock(m.createdAt, venueTimezone)}</span>
                             </div>
                             <p className="whitespace-pre-wrap break-words leading-relaxed">{m.text}</p>
                           </div>
                         </div>
                       ) : m.direction === 'inbound' ? (
                         <div className={`group flex items-center justify-start gap-1.5 ${m.plannerReaction ? 'mb-2.5' : ''}`}>
-                          <div className="relative max-w-[82%] sm:max-w-[70%] rounded-2xl rounded-tl-md bg-white dark:bg-[#1f242d] border border-slate-200/75 dark:border-white/[0.08] px-3.5 py-2 shadow-2xs space-y-1.5">
-                            {/* WhatsApp-style top-right hover chevron menu */}
+                          <div className="relative max-w-[82%] sm:max-w-[70%] rounded-2xl rounded-tl-md bg-white dark:bg-[#1a1e28] border border-slate-200/75 dark:border-white/[0.08] px-3.5 py-2 shadow-2xs space-y-1.5">
+                            {/* WhatsApp-style top-right hover/touch chevron menu */}
                             <button
                               type="button"
                               onClick={(e) => {
@@ -845,7 +849,7 @@ export function WeddingChatsView({
                                 setMsgMenuState({ message: m, anchorEl: e.currentTarget });
                               }}
                               aria-label="Message actions"
-                              className="opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity absolute top-1 right-1 w-6 h-6 rounded-full bg-white/90 dark:bg-[#1f242d]/95 text-slate-500 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white inline-flex items-center justify-center cursor-pointer"
+                              className="opacity-0 [@media(pointer:coarse)]:opacity-90 group-hover:opacity-100 focus:opacity-100 transition-opacity absolute top-1 right-1 w-6 h-6 rounded-full bg-white/95 dark:bg-[#1a1e28] text-slate-500 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white inline-flex items-center justify-center cursor-pointer"
                             >
                               <ChevronDown className="w-3.5 h-3.5" />
                             </button>
@@ -863,7 +867,7 @@ export function WeddingChatsView({
                                     href={m.whatsappOpenLink}
                                     target="_blank"
                                     rel="noopener noreferrer"
-                                    className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-lg bg-[#25D366]/15 text-emerald-800 dark:text-emerald-200 text-[11px] font-semibold hover:bg-[#25D366]/25 transition"
+                                    className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-lg bg-[#008069] hover:bg-[#006b57] text-white text-[11px] font-semibold transition"
                                   >
                                     <span>Listen in WhatsApp</span>
                                     <ExternalLink className="w-3 h-3" />
@@ -876,7 +880,7 @@ export function WeddingChatsView({
                               </p>
                             )}
                             <div className="flex items-center justify-end gap-1.5 text-[10px] text-slate-400 dark:text-zinc-500 tabular-nums">
-                              <span>{formatChatClock(m.createdAt)}</span>
+                              <span>{formatChatClock(m.createdAt, venueTimezone)}</span>
                             </div>
 
                             {m.plannerReaction && (
@@ -884,7 +888,7 @@ export function WeddingChatsView({
                                 type="button"
                                 onClick={() => void handleToggleReaction(m, m.plannerReaction!)}
                                 title="Click to remove reaction"
-                                className="absolute -bottom-3 left-2.5 h-5 px-1.5 rounded-full bg-white dark:bg-[#242a34] border border-slate-200/90 dark:border-white/15 shadow-xs text-[11px] leading-none inline-flex items-center justify-center cursor-pointer"
+                                className="absolute -bottom-3 left-2.5 h-5 px-1.5 rounded-full bg-white dark:bg-[#1a1e28] border border-slate-200/90 dark:border-white/15 shadow-xs text-[11px] leading-none inline-flex items-center justify-center cursor-pointer"
                               >
                                 {m.plannerReaction}
                               </button>
@@ -901,14 +905,14 @@ export function WeddingChatsView({
                                 setReactionTargetId((prev) => (prev === m.id ? null : m.id));
                               }}
                               aria-label="React to message"
-                              className={`w-7 h-7 rounded-full bg-white/85 dark:bg-[#1f242d]/90 border border-slate-200/80 dark:border-white/10 text-slate-500 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white inline-flex items-center justify-center shadow-2xs cursor-pointer transition-opacity ${
-                                reactionOpenHere ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus:opacity-100'
+                              className={`w-7 h-7 rounded-full bg-white/90 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 text-slate-500 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white inline-flex items-center justify-center shadow-2xs cursor-pointer transition-opacity ${
+                                reactionOpenHere ? 'opacity-100' : 'opacity-0 [@media(pointer:coarse)]:opacity-85 group-hover:opacity-100 focus:opacity-100'
                               }`}
                             >
                               <Smile className="w-3.5 h-3.5" />
                             </button>
                             {reactionOpenHere && (
-                              <div className="absolute left-0 bottom-8 z-30 flex items-center gap-0.5 px-1.5 py-1 rounded-full bg-white dark:bg-[#1e232d] border border-slate-200/90 dark:border-white/15 shadow-lg">
+                              <div className="absolute left-0 bottom-8 z-30 flex items-center gap-0.5 px-1.5 py-1 rounded-full bg-white dark:bg-[#1a1e28] border border-slate-200/90 dark:border-white/15 shadow-lg">
                                 {QUICK_REACTIONS.map((emoji) => (
                                   <button
                                     key={emoji}
@@ -937,14 +941,14 @@ export function WeddingChatsView({
                                 setReactionTargetId((prev) => (prev === m.id ? null : m.id));
                               }}
                               aria-label="React to message"
-                              className={`w-7 h-7 rounded-full bg-white/85 dark:bg-[#1f242d]/90 border border-slate-200/80 dark:border-white/10 text-slate-500 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white inline-flex items-center justify-center shadow-2xs cursor-pointer transition-opacity ${
-                                reactionOpenHere ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus:opacity-100'
+                              className={`w-7 h-7 rounded-full bg-white/90 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 text-slate-500 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white inline-flex items-center justify-center shadow-2xs cursor-pointer transition-opacity ${
+                                reactionOpenHere ? 'opacity-100' : 'opacity-0 [@media(pointer:coarse)]:opacity-85 group-hover:opacity-100 focus:opacity-100'
                               }`}
                             >
                               <Smile className="w-3.5 h-3.5" />
                             </button>
                             {reactionOpenHere && (
-                              <div className="absolute right-0 bottom-8 z-30 flex items-center gap-0.5 px-1.5 py-1 rounded-full bg-white dark:bg-[#1e232d] border border-slate-200/90 dark:border-white/15 shadow-lg">
+                              <div className="absolute right-0 bottom-8 z-30 flex items-center gap-0.5 px-1.5 py-1 rounded-full bg-white dark:bg-[#1a1e28] border border-slate-200/90 dark:border-white/15 shadow-lg">
                                 {QUICK_REACTIONS.map((emoji) => (
                                   <button
                                     key={emoji}
@@ -962,7 +966,7 @@ export function WeddingChatsView({
                           </div>
 
                           <div className="relative max-w-[82%] sm:max-w-[70%] rounded-2xl rounded-tr-md bg-[#dcf8c6] dark:bg-[#0d4d42] border border-emerald-600/15 dark:border-teal-400/20 px-3.5 py-2 shadow-2xs space-y-1">
-                            {/* WhatsApp-style top-right hover chevron menu */}
+                            {/* WhatsApp-style top-right hover/touch chevron menu */}
                             <button
                               type="button"
                               onClick={(e) => {
@@ -971,7 +975,7 @@ export function WeddingChatsView({
                                 setMsgMenuState({ message: m, anchorEl: e.currentTarget });
                               }}
                               aria-label="Message actions"
-                              className="opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity absolute top-1 right-1 w-6 h-6 rounded-full bg-[#dcf8c6]/95 dark:bg-[#0d4d42]/95 text-slate-600 dark:text-teal-100 hover:text-slate-950 dark:hover:text-white inline-flex items-center justify-center cursor-pointer"
+                              className="opacity-0 [@media(pointer:coarse)]:opacity-90 group-hover:opacity-100 focus:opacity-100 transition-opacity absolute top-1 right-1 w-6 h-6 rounded-full bg-[#dcf8c6]/95 dark:bg-[#0d4d42]/95 text-slate-600 dark:text-teal-100 hover:text-slate-950 dark:hover:text-white inline-flex items-center justify-center cursor-pointer"
                             >
                               <ChevronDown className="w-3.5 h-3.5" />
                             </button>
@@ -994,7 +998,7 @@ export function WeddingChatsView({
                             </p>
                             <div className="flex items-center justify-end gap-1 text-[10px] text-slate-600/80 dark:text-teal-100/75 tabular-nums">
                               {m.isScheduled && <span>Scheduled ·</span>}
-                              <span>{formatChatClock(m.scheduledFor || m.createdAt)}</span>
+                              <span>{formatChatClock(m.scheduledFor || m.createdAt, venueTimezone)}</span>
                               {m.deliveryStatus === 'read' || m.deliveryStatus === 'delivered' ? (
                                 <CheckCheck
                                   className={`w-3.5 h-3.5 ${
@@ -1119,6 +1123,7 @@ export function WeddingChatsView({
             <div className="relative z-10 shrink-0">
               <WeddingComposerQuickBar
                 thread={activeThread}
+                weddingTitle={wedding?.title || 'Wedding Celebration'}
                 templates={templates || []}
                 sending={sending}
                 replyingTo={replyingTo}
@@ -1146,37 +1151,39 @@ export function WeddingChatsView({
         )}
       </section>
 
-      {/* ── COLUMN 3: CLOSED-BY-DEFAULT FAMILY DRAWER (Docked >= xl, Slide-over < xl) ── */}
-      {drawerOpen && activeThread && (
-        <>
-          <div
-            className="xl:hidden fixed inset-0 z-40 bg-black/[0.08]"
-            onClick={() => setDrawerOpen(false)}
+      {/* ── COLUMN 3: CLOSED-BY-DEFAULT FAMILY DRAWER (SalonSplitInspector Parity) ── */}
+      <SalonSplitInspector
+        isOpen={drawerOpen && Boolean(activeThread)}
+        panelKey={activeThread ? `chat-family-${activeThread.key}` : 'closed'}
+        onClose={() => setDrawerOpen(false)}
+        surface="slate"
+        size="standard"
+        workspaceId="wedding-os-workspace"
+        ariaLabel="Family chat details and RSVP drawer"
+      >
+        {activeThread && (
+          <WeddingFamilyDrawer
+            thread={activeThread}
+            households={households || []}
+            onClose={() => setDrawerOpen(false)}
+            onApplyRsvp={async (mode) => {
+              await applyRsvpStatus(activeThread, mode, activeThread.latestUnreviewedReplyId);
+            }}
+            onSaveMeta={async (patch) => {
+              if (!activeThread.householdId) return;
+              await updateThreadMeta(activeThread.householdId, patch);
+            }}
+            onLinkOrCreate={async (payload) => {
+              const createdOrLinked = await linkOrCreateHousehold(payload);
+              if (createdOrLinked?._id) {
+                setSelectedKey(`hh:${String(createdOrLinked._id)}`);
+              }
+            }}
+            onNavigateWeddingSubTab={onNavigateWeddingSubTab}
+            onToast={showNotice}
           />
-          <div className="fixed right-0 top-0 bottom-0 z-50 xl:static xl:z-auto h-full">
-            <WeddingFamilyDrawer
-              thread={activeThread}
-              households={households || []}
-              onClose={() => setDrawerOpen(false)}
-              onApplyRsvp={async (mode) => {
-                await applyRsvpStatus(activeThread, mode, activeThread.latestUnreviewedReplyId);
-              }}
-              onSaveMeta={async (patch) => {
-                if (!activeThread.householdId) return;
-                await updateThreadMeta(activeThread.householdId, patch);
-              }}
-              onLinkOrCreate={async (payload) => {
-                const createdOrLinked = await linkOrCreateHousehold(payload);
-                if (createdOrLinked?._id) {
-                  setSelectedKey(`hh:${String(createdOrLinked._id)}`);
-                }
-              }}
-              onNavigateWeddingSubTab={onNavigateWeddingSubTab}
-              onToast={showNotice}
-            />
-          </div>
-        </>
-      )}
+        )}
+      </SalonSplitInspector>
     </div>
   );
 }

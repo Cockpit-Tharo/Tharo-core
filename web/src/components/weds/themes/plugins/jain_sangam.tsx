@@ -44,7 +44,9 @@ function JainSangamInviteCover({
   personalizedSlot,
   footerActionSlot,
 }: WeddingCoverThemeProps) {
-  const crest = cover.sacredCrest || resolvedBlessing || entry.defaultSacredCrest;
+  const crest = (
+    cover.sacredCrest !== undefined ? cover.sacredCrest : resolvedBlessing || entry.defaultSacredCrest
+  ).trim();
   return (
     <div
       className="min-h-[100dvh] w-full flex flex-col items-center px-3 py-5 sm:px-6 sm:py-8"
@@ -61,7 +63,7 @@ function JainSangamInviteCover({
           <svg
             aria-hidden="true"
             viewBox="0 0 140 76"
-            className="mx-auto w-32 h-auto mb-3 text-[color:var(--wed-accent)]"
+            className="mx-auto w-32 max-w-full h-auto mb-3 text-[color:var(--wed-accent)]"
             fill="none"
           >
             <circle cx="70" cy="38" r="26" stroke="currentColor" strokeWidth="1" strokeDasharray="3 3" opacity="0.7" />
@@ -74,16 +76,16 @@ function JainSangamInviteCover({
             <path d="M12 38 H34 M106 38 H128" stroke="currentColor" strokeWidth="0.9" opacity="0.65" />
           </svg>
 
-          <div className="space-y-0.5 mb-3">
-            <p className="text-xs sm:text-sm font-semibold tracking-[0.16em] text-[color:var(--wed-primary)]">
-              || जय जिनेन्द्र ||
-            </p>
-            {crest && (
+          {crest && (
+            <div className="space-y-0.5 mb-3">
+              <p className="text-xs sm:text-sm font-semibold tracking-[0.16em] text-[color:var(--wed-primary)]">
+                || जय जिनेन्द्र ||
+              </p>
               <p className="text-[11px] font-semibold tracking-[0.22em] uppercase text-[color:var(--wed-accent)]">
                 {crest}
               </p>
-            )}
-          </div>
+            </div>
+          )}
 
           <p className="text-xs sm:text-sm font-medium text-[color:var(--wed-muted-ink)] max-w-sm mx-auto">
             {resolvedGreeting}
@@ -98,13 +100,11 @@ function JainSangamInviteCover({
 
           <div className="rounded-2xl bg-[color:var(--wed-bg)]/85 border border-[color:var(--wed-accent)]/30 py-5 px-4 my-3">
             <h1 className="weds-editorial-heading text-4xl sm:text-5xl font-semibold tracking-tight leading-[1.1] text-[color:var(--wed-ink)]">
-              {cover.coupleNames.partner1}
-            </h1>
-            <p className="weds-editorial-heading text-lg italic text-[color:var(--wed-accent)] my-1">
-              with
-            </p>
-            <h1 className="weds-editorial-heading text-4xl sm:text-5xl font-semibold tracking-tight leading-[1.1] text-[color:var(--wed-ink)]">
-              {cover.coupleNames.partner2}
+              <span className="block">{cover.coupleNames.partner1}</span>
+              <span className="block text-lg italic font-normal text-[color:var(--wed-accent)] my-1">
+                with
+              </span>
+              <span className="block">{cover.coupleNames.partner2}</span>
             </h1>
           </div>
 

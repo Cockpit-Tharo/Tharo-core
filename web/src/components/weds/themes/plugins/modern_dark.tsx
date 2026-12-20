@@ -44,7 +44,9 @@ function ModernDarkInviteCover({
   personalizedSlot,
   footerActionSlot,
 }: WeddingCoverThemeProps) {
-  const crest = cover.sacredCrest || resolvedBlessing || entry.defaultSacredCrest;
+  const crest = (
+    cover.sacredCrest !== undefined ? cover.sacredCrest : resolvedBlessing || entry.defaultSacredCrest
+  ).trim();
   return (
     <div
       className="min-h-[100dvh] w-full flex flex-col items-center px-3 py-5 sm:px-6 sm:py-8"
@@ -61,7 +63,7 @@ function ModernDarkInviteCover({
           <svg
             aria-hidden="true"
             viewBox="0 0 300 48"
-            className="mx-auto w-64 h-12 mb-4 text-[color:var(--wed-primary)]"
+            className="mx-auto w-64 max-w-full h-12 mb-4 text-[color:var(--wed-primary)]"
             fill="none"
           >
             <path d="M12 40 L92 40 L150 6 L208 40 L288 40" stroke="currentColor" strokeWidth="1.25" />

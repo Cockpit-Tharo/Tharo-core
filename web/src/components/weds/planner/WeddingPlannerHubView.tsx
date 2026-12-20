@@ -37,7 +37,7 @@ import { PlannerThemeDesignTab } from './PlannerThemeDesignTab';
 import { PlannerLogisticsTab } from './PlannerLogisticsTab';
 import { WeddingInviteConfigPanel } from './WeddingInviteConfigPanel';
 import { WeddingShareLinksDrawer } from './WeddingShareLinksDrawer';
-import { WeddingReadOnlyGuard } from './WeddingFormControls';
+import { WeddingReadOnlyGuard, WEDDING_SLATE_INPUT_CLASS, pluralize } from './WeddingFormControls';
 import { WeddingTemplatesView } from './WeddingTopBarViews';
 import { WeddingTeamHostsPanel } from './WeddingTeamHostsPanel';
 import { WeddingSetupProgressStrip } from './WeddingSetupProgressStrip';
@@ -67,6 +67,7 @@ interface WeddingPlannerHubViewProps {
   onWeddingSlugChange?: (slug: string | null) => void;
   onSubTabChange?: (subTab: string) => void;
   onNavigateToChats?: () => void;
+  onNavigateToBroadcast?: (templateBody?: string) => void;
   onActiveWeddingLifecycleResolved?: (wedding: any | null) => void;
   initialSlug?: string;
   standaloneMode?: boolean;
@@ -159,6 +160,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
   onWeddingSlugChange,
   onSubTabChange,
   onNavigateToChats,
+  onNavigateToBroadcast,
   onActiveWeddingLifecycleResolved,
   initialSlug,
   standaloneMode = false,
@@ -252,7 +254,11 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
   const [batches, setBatches] = useState<any[]>([]);
   const [crewPasses, setCrewPasses] = useState<any[]>([]);
   const [guestRequests, setGuestRequests] = useState<any[]>([]);
-  const [liveToastNotice, setLiveToastNotice] = useState<string | null>(null);
+  const [liveToastNotice, setLiveToastNotice] = useState<{
+    message: string;
+    actionLabel?: string;
+    targetTab?: string;
+  } | null>(null);
   const [sseConnected, setSseConnected] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -537,13 +543,21 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
       try {
         const parsed = JSON.parse(ev.data || '{}');
         const hName = parsed?.data?.householdName || 'a new family';
-        setLiveToastNotice(`Host suggested adding "${hName}" — ready for tier review.`);
+        setLiveToastNotice({
+          message: `Host suggested adding "${hName}" — ready for tier review.`,
+          actionLabel: 'Review in Households',
+          targetTab: 'households',
+        });
         dispatchBell('Host Guest Suggestion', `Host suggested adding "${hName}" for tier review.`, 'households', {
           priority: 'high',
           id: parsed?.eventId ? `wed_sse_${parsed.eventId}` : undefined,
         });
       } catch {
-        setLiveToastNotice('Host suggested a new family for guest review.');
+        setLiveToastNotice({
+          message: 'Host suggested a new family for guest review.',
+          actionLabel: 'Review in Households',
+          targetTab: 'households',
+        });
       }
       refresh();
     });
@@ -661,9 +675,15 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
       setEditReqSentWeddingIds((prev) => ({ ...prev, [activeWeddingId]: true }));
       setEditReqModalOpen(false);
       setEditReqNote('');
-      setLiveToastNotice(`Edit access request sent to your Super Admin for ${activeWedding?.title || 'this wedding'}.`);
+      setLiveToastNotice({
+        message: `Edit access request sent to your Super Admin for ${activeWedding?.title || 'this wedding'}.`,
+        actionLabel: 'View Team & Hosts',
+        targetTab: 'team_hosts',
+      });
     } catch (err: any) {
-      setLiveToastNotice(err?.message || 'Unable to submit edit access request.');
+      setLiveToastNotice({
+        message: err?.message || 'Unable to submit edit access request.',
+      });
     } finally {
       setEditReqBusy(false);
     }
@@ -705,6 +725,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
     const assignedRooms = rooms.filter((r) => Boolean(r.assignedHouseholdId)).length;
     const revealedRooms = rooms.filter((r) => r.visibility === 'published' || r.visibility === 'checked_in').length;
     const draftLockedRooms = rooms.filter((r) => r.visibility === 'draft_assigned').length;
+    const maintenanceRooms = rooms.filter((r) => r.visibility === 'maintenance').length;
     const availableRoomsCount = rooms.filter(
       (r) => !r.assignedHouseholdId && r.visibility !== 'maintenance'
     ).length;
@@ -783,7 +804,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
     ).length;
     const hostApprovalsPending = pendingHostDesign + pendingESign + pendingDrafts;
     const fmtCeremonyTime = (iso?: string) => {
-      if (!iso) return 'On time';
+      if (!iso) return 'Time TBD';
       try {
         return new Date(iso).toLocaleTimeString('en-IN', {
           hour: 'numeric',
@@ -792,14 +813,14 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
           timeZone: activeWedding?.venueTimezone || 'Asia/Kolkata',
         });
       } catch {
-        return 'On time';
+        return 'Time TBD';
       }
     };
 
     return {
       wedding_confirmed_guests: {
-        formatted: `${confirmedPax} Guests`,
-        status: `${confirmedHh}/${totalHouseholds} families confirmed · ${scopeLabel}`,
+        formatted: `${confirmedPax} ${pluralize(confirmedPax, 'Guest')}`,
+        status: `${confirmedHh}/${totalHouseholds} ${pluralize(totalHouseholds, 'family', 'families')} confirmed`,
         percentage: rsvpPct,
         change: `${rsvpPct}% RSVP`,
         confirmedHh,
@@ -807,7 +828,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
         declinedHh,
         items: households.slice(0, 4).map((h) => ({
           name: h.householdName,
-          category: `${h.side || 'common'} · ${h.members?.length || 0} guests`,
+          category: `${h.side || 'common'} · ${h.members?.length || 0} ${pluralize(h.members?.length || 0, 'guest')}`,
           status: h.rsvpStatus || 'pending',
           time: h.familyInviteCode || '',
         })),
@@ -816,9 +837,11 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
         formatted: `${assignedRooms}/${rooms.length}`,
         status: `${revealedRooms} visible to guests`,
         percentage: roomPct,
+        totalRooms: rooms.length,
         publishedRooms: revealedRooms,
         draftRooms: draftLockedRooms,
         availableRooms: availableRoomsCount,
+        maintenanceRooms,
         items: rooms.slice(0, 4).map((r) => ({
           name: `${r.hotelName} · ${r.roomNumber}`,
           category: r.roomType || 'suite',
@@ -827,6 +850,8 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
               ? 'Visible'
               : r.visibility === 'draft_assigned'
               ? 'Hidden'
+              : r.visibility === 'maintenance'
+              ? 'Maintenance'
               : 'Open',
           time: (r.assignedHouseholdId && hhNameById.get(String(r.assignedHouseholdId))) || 'Unassigned',
         })),
@@ -862,8 +887,11 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
               ].slice(0, 2),
       },
       wedding_ceremony_pulse: {
-        formatted: liveCeremony ? liveCeremony.title : nextCeremony?.title || 'Scheduled',
-        status: activeDelay > 0 ? `+${activeDelay}m delay` : `${displayCeremonies.length} ${scopeLabel}`,
+        formatted: liveCeremony ? liveCeremony.title : nextCeremony?.title || 'No Ceremonies Yet',
+        status:
+          activeDelay > 0
+            ? `+${activeDelay}m delay`
+            : `${displayCeremonies.length} ${pluralize(displayCeremonies.length, 'ceremony', 'ceremonies')}`,
         nextTime: nextCeremony ? fmtCeremonyTime(nextCeremony.startTime) : '',
         isLiveNow: Boolean(liveCeremony),
         upcomingNext: nextCeremony?.venueName || activeWedding?.venueCity || 'Venue ready',
@@ -878,7 +906,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
         })),
       },
       wedding_readiness_radar: {
-        formatted: `${blockersCount} Blockers`,
+        formatted: `${blockersCount} ${pluralize(blockersCount, 'Blocker')}`,
         status: blockersCount === 0 ? 'All systems ready' : 'Action needed before ceremony',
         blockersCount,
         unassignedConfirmed,
@@ -896,7 +924,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
           {
             name: 'Confirmed Families Needing Rooms',
             category: 'Hospitality & Room Visibility',
-            status: unassignedConfirmed > 0 ? `${unassignedConfirmed} families` : 'Clear',
+            status: unassignedConfirmed > 0 ? `${unassignedConfirmed} ${pluralize(unassignedConfirmed, 'family', 'families')}` : 'Clear',
           },
           {
             name: 'Host E-Sign Verification',
@@ -916,11 +944,11 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
         ],
       },
       wedding_catering_dietary: {
-        formatted: `${confirmedPax} Plates`,
+        formatted: `${confirmedPax} ${pluralize(confirmedPax, 'Plate')}`,
         status:
           dietaryEntries.length > 0
             ? dietaryEntries.map((e) => `${e.label} ${e.count}`).join(' · ')
-            : `No confirmed plates yet`,
+            : 'No confirmed plates yet',
         dietaryEntries,
         chauviharCount,
         jainPlates,
@@ -938,8 +966,8 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
               ],
       },
       wedding_pickup_batches: {
-        formatted: `${displayBatches.length} Vehicles`,
-        status: `${activePasses} active 72h crew passes`,
+        formatted: `${displayBatches.length} ${pluralize(displayBatches.length, 'Vehicle')}`,
+        status: `${activePasses} active 72h crew ${pluralize(activePasses, 'pass', 'passes')}`,
         activePasses,
         batchesCount: displayBatches.length,
         completedBatches: completedBatchesCount,
@@ -954,12 +982,15 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
               .filter(Boolean)
               .join(' · ')
           : '',
-        items: displayBatches.slice(0, 4).map((b: any) => ({
-          name: b.vehicleLabel || b.batchLabel || `${b.mode || 'flight'} Transfer`,
-          category: `${b.driverName || 'Assign driver'} · ${b.vehiclePlate || 'No plate'}`,
-          status: String(b.status || 'scheduled').replace(/_/g, ' '),
-          time: `${b.memberStops?.length || 0} stops`,
-        })),
+        items: displayBatches.slice(0, 4).map((b: any) => {
+          const stopCount = b.memberStops?.length || 0;
+          return {
+            name: b.vehicleLabel || b.batchLabel || `${b.mode || 'flight'} Transfer`,
+            category: `${b.driverName || 'Assign driver'} · ${b.vehiclePlate || 'No plate'}`,
+            status: String(b.status || 'scheduled').replace(/_/g, ' '),
+            time: `${stopCount} ${pluralize(stopCount, 'stop')}`,
+          };
+        }),
       },
       wedding_host_approvals: {
         formatted: `${hostApprovalsPending} Pending`,
@@ -1016,9 +1047,10 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
     return (
       <div
         id="wedding-os-workspace"
+        data-wedding-surface="true"
         className="@container relative flex-1 min-h-0 min-w-0 flex items-center justify-center p-6 overflow-auto"
       >
-        <div className="w-full max-w-md rounded-2xl border border-slate-200/85 dark:border-white/[0.08] bg-white/95 dark:bg-[#121216] p-6 shadow-sm space-y-5">
+        <div className="w-full max-w-md rounded-2xl border border-slate-200/85 dark:border-white/[0.11] bg-white/95 dark:bg-[#14171f] p-6 shadow-sm space-y-5">
           <div className="space-y-1">
             <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-teal-700 dark:text-teal-400">
               <ShieldCheck className="w-4 h-4" />
@@ -1049,15 +1081,15 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                   value={otpIdentifier}
                   onChange={(e) => setOtpIdentifier(e.target.value)}
                   placeholder="planner@studio.in or +919800000001"
-                  className="w-full h-9 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#181a22] px-3 text-xs text-slate-900 dark:text-white"
+                  className={WEDDING_SLATE_INPUT_CLASS}
                 />
               </div>
               <button
                 type="submit"
                 disabled={otpBusy}
-                className="w-full h-9 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                className="w-full h-9 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
               >
-                {otpBusy ? 'Sending OTP...' : 'Send Verification Code'}
+                {otpBusy ? 'Sending OTP' : 'Send Verification Code'}
               </button>
             </form>
           ) : (
@@ -1071,7 +1103,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                   value={otpCode}
                   onChange={(e) => setOtpCode(e.target.value)}
                   placeholder="123456"
-                  className="w-full h-9 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#181a22] px-3 text-xs font-mono tracking-widest text-slate-900 dark:text-white"
+                  className={`${WEDDING_SLATE_INPUT_CLASS} font-mono tracking-widest`}
                 />
                 {otpDevHint && (
                   <p className="mt-1 text-[11px] text-teal-700 dark:text-teal-400 tabular-nums">
@@ -1086,16 +1118,16 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                     setOtpRequested(false);
                     setOtpCode('');
                   }}
-                  className="h-9 px-3 rounded-xl border border-slate-200 dark:border-white/10 text-xs font-semibold text-slate-700 dark:text-zinc-200 cursor-pointer"
+                  className="h-9 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 cursor-pointer"
                 >
                   Back
                 </button>
                 <button
                   type="submit"
                   disabled={otpBusy}
-                  className="flex-1 h-9 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                  className="flex-1 h-9 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
                 >
-                  {otpBusy ? 'Verifying...' : 'Verify & Open Studio'}
+                  {otpBusy ? 'Verifying' : 'Verify & Open Studio'}
                 </button>
               </div>
             </form>
@@ -1108,6 +1140,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
   return (
     <div
       data-tahoe-tooltip-scope="true"
+      data-wedding-surface="true"
       className="relative flex-1 flex flex-col h-full min-w-0 overflow-hidden salon-tahoe-canvas text-slate-900 dark:text-zinc-100 font-sans"
     >
       <TahoeDelegatedTooltips />
@@ -1240,9 +1273,10 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
               <button
                 type="button"
                 onClick={() => navigateSubTab('live_control')}
-                className="hidden md:inline-flex h-8 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 text-white text-xs font-semibold items-center gap-1.5 transition cursor-pointer shrink-0 whitespace-nowrap"
+                data-tahoe-tooltip="Open Live Event Control & On-Ground Hub"
+                className="hidden md:inline-flex h-8 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 items-center gap-1.5 transition cursor-pointer shrink-0 whitespace-nowrap"
               >
-                <Radio className="w-3.5 h-3.5 shrink-0" />
+                <Radio className="w-3.5 h-3.5 text-teal-700 dark:text-teal-300 shrink-0" />
                 <span>On-Ground Hub</span>
               </button>
             )}
@@ -1358,6 +1392,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
             {(() => {
               const tabHasKpiWidgets = [
                 'weddings',
+                'contacts',
                 'setup_templates',
                 'live_control',
                 'ceremonies',
@@ -1452,35 +1487,44 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
               </div>
             )}
 
-            {activeWedding && currentWeddingAccess === 'view' && (
+            {activeWedding && (currentWeddingAccess === 'view' || editReqModalOpen) && (
               <div className="shrink-0 mb-2.5 rounded-xl bg-amber-50/90 dark:bg-amber-950/35 border border-amber-200/85 dark:border-amber-500/30 px-3.5 py-2 text-xs text-amber-950 dark:text-amber-100 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
                   <ShieldCheck className="w-4 h-4 text-amber-700 dark:text-amber-300 shrink-0" />
                   <span className="font-medium">
-                    <strong>View-Only Access:</strong> You can inspect all guests, rooms, and chats for{' '}
-                    {activeWedding.title}. Only your Super Admin can authorize edits.
+                    {currentWeddingAccess === 'view' ? (
+                      <>
+                        <strong>View-Only Access:</strong> You can inspect all guests, rooms, and chats for{' '}
+                        {activeWedding.title}. Only your Super Admin can authorize edits.
+                      </>
+                    ) : (
+                      <>
+                        <strong>Request Lead Control:</strong> Ask your Super Admin to assign Lead Planner permissions for{' '}
+                        {activeWedding.title}.
+                      </>
+                    )}
                   </span>
                 </div>
                 {editReqSentWeddingIds[String(activeWeddingId)] ? (
                   <span className="h-7 px-2.5 rounded-lg bg-amber-200/70 dark:bg-amber-500/20 text-amber-900 dark:text-amber-200 text-[11px] font-semibold inline-flex items-center">
-                    Edit Request Pending
+                    Request Pending
                   </span>
                 ) : editReqModalOpen ? (
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <input
                       type="text"
                       value={editReqNote}
                       onChange={(e) => setEditReqNote(e.target.value)}
-                      placeholder="Optional note for Super Admin..."
-                      className="h-7 w-48 px-2.5 rounded-lg bg-white dark:bg-[#14151a] border border-amber-300 dark:border-amber-500/30 text-[11px] text-slate-900 dark:text-white focus:outline-none"
+                      placeholder="Optional note for Super Admin"
+                      className="h-7 w-48 px-2.5 rounded-lg bg-white dark:bg-[#1a1e28] border border-amber-300 dark:border-amber-500/30 text-[11px] text-slate-900 dark:text-white focus:outline-none"
                     />
                     <button
                       type="button"
                       disabled={editReqBusy}
                       onClick={handleRequestEditAccess}
-                      className="h-7 px-2.5 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-[11px] font-semibold cursor-pointer"
+                      className="h-7 px-2.5 rounded-lg bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-[11px] font-semibold cursor-pointer"
                     >
-                      {editReqBusy ? 'Sending...' : 'Send Request'}
+                      {editReqBusy ? 'Sending' : 'Send Request'}
                     </button>
                     <button
                       type="button"
@@ -1494,7 +1538,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setEditReqModalOpen(true)}
-                    className="h-7 px-3 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-[11px] font-semibold cursor-pointer shrink-0"
+                    className="h-7 px-3 rounded-lg bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-[11px] font-semibold cursor-pointer shrink-0"
                   >
                     Request Edit Access
                   </button>
@@ -1504,18 +1548,21 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
 
             {liveToastNotice && (
               <div className="shrink-0 mb-2.5 rounded-xl bg-amber-50/95 dark:bg-amber-950/40 border border-amber-200/80 dark:border-amber-500/30 px-3.5 py-2 text-xs font-medium text-amber-950 dark:text-amber-100 flex items-center justify-between gap-2">
-                <span>{liveToastNotice}</span>
+                <span>{liveToastNotice.message}</span>
                 <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setLiveToastNotice(null);
-                      navigateSubTab('households');
-                    }}
-                    className="h-7 px-2.5 rounded-lg bg-teal-700 text-white text-[11px] font-semibold cursor-pointer"
-                  >
-                    Review in Households
-                  </button>
+                  {liveToastNotice.actionLabel && liveToastNotice.targetTab && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const target = liveToastNotice.targetTab!;
+                        setLiveToastNotice(null);
+                        navigateSubTab(target);
+                      }}
+                      className="h-7 px-2.5 rounded-lg bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-[11px] font-semibold cursor-pointer"
+                    >
+                      {liveToastNotice.actionLabel}
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => setLiveToastNotice(null)}
@@ -1530,7 +1577,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
             {/* Loading State */}
             {bootstrapping ? (
               <div className="flex-1 flex items-center justify-center">
-                <div className="rounded-2xl border border-slate-200/80 dark:border-white/[0.08] bg-white/90 dark:bg-[#14151a] px-6 py-5 text-center space-y-2 shadow-2xs">
+                <div className="rounded-2xl border border-slate-200/80 dark:border-white/[0.11] bg-white/95 dark:bg-[#14171f] px-6 py-5 text-center space-y-2 shadow-2xs">
                   <RefreshCw className="w-5 h-5 mx-auto animate-spin text-teal-600 dark:text-teal-400" />
                   <p className="text-xs font-semibold text-slate-800 dark:text-zinc-100">
                     Loading Event Planner Workspace
@@ -1551,7 +1598,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
               >
                 {currentSubTab === 'dashboard' && !activeWedding && (
                   <div className="flex-1 flex items-center justify-center py-8">
-                    <div className="w-full max-w-lg rounded-3xl border border-slate-200/80 dark:border-white/[0.08] bg-white/90 dark:bg-[#14151a] p-6 sm:p-8 text-center space-y-4 shadow-sm">
+                    <div className="w-full max-w-lg rounded-3xl border border-slate-200/80 dark:border-white/[0.11] bg-white/95 dark:bg-[#14171f] p-6 sm:p-8 text-center space-y-4 shadow-sm">
                       <div className="w-12 h-12 rounded-2xl bg-teal-500/12 text-teal-700 dark:text-teal-300 flex items-center justify-center mx-auto">
                         <LayoutGrid className="w-6 h-6" />
                       </div>
@@ -1712,7 +1759,13 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                 externalShowKpiWidgets={showKpiWidgets}
                 isDarkMode={isDarkMode}
                 onNavigateWeddingSubTab={navigateSubTab}
-                onSelectForBroadcast={() => navigateSubTab('live_control')}
+                onSelectForBroadcast={(tplBody) => {
+                  if (onNavigateToBroadcast) {
+                    onNavigateToBroadcast(tplBody);
+                  } else {
+                    navigateSubTab('live_control');
+                  }
+                }}
               />
             )}
 
@@ -1866,6 +1919,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                   wedding={activeWedding}
                   ceremonies={ceremonies}
                   showKpiWidgets={showKpiWidgets}
+                  isReadOnly={currentWeddingAccess === 'view'}
                   onRefresh={() => loadActiveWeddingDetails(activeWeddingId)}
                 />
               </WeddingReadOnlyGuard>
@@ -1877,7 +1931,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
               currentSubTab !== 'contacts' &&
               !activeWedding && (
               <div className="flex-1 flex items-center justify-center">
-                <div className="rounded-2xl border border-slate-200/80 dark:border-white/[0.08] bg-white/90 dark:bg-[#14151a] p-6 text-center space-y-3 max-w-sm shadow-2xs">
+                <div className="rounded-2xl border border-slate-200/80 dark:border-white/[0.11] bg-white/95 dark:bg-[#14171f] p-6 text-center space-y-3 max-w-sm shadow-2xs">
                   <p className="text-sm font-semibold text-slate-900 dark:text-white">
                     No Active Wedding Selected
                   </p>
@@ -1887,7 +1941,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                   <button
                     type="button"
                     onClick={() => navigateSubTab('weddings')}
-                    className="h-8 px-4 rounded-xl bg-teal-700 text-white text-xs font-semibold cursor-pointer"
+                    className="h-8 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold cursor-pointer"
                   >
                     Open Weddings Hub
                   </button>

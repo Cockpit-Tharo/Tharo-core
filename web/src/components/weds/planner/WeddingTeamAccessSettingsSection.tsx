@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { weddingApiFetch } from '@/weds/lib/apiClient';
 import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
+import { WEDDING_SLATE_INPUT_CLASS } from './WeddingFormControls';
 
 interface TeamAdminUser {
   userId: string;
@@ -196,13 +197,13 @@ export function WeddingTeamAccessSettingsSection() {
     return (
       <div className="p-6 flex items-center justify-center gap-2 text-xs text-slate-500 dark:text-zinc-400">
         <RefreshCw className="w-4 h-4 animate-spin text-teal-600" />
-        <span>Loading Agency Team &amp; Wedding Access...</span>
+        <span>Loading Agency Team &amp; Wedding Access</span>
       </div>
     );
   }
 
   return (
-    <div className="space-y-4">
+    <div data-wedding-surface="true" className="space-y-4">
       {notice && (
         <div
           className={`rounded-xl px-3.5 py-2.5 text-xs font-medium flex items-center justify-between gap-2 border ${
@@ -223,7 +224,7 @@ export function WeddingTeamAccessSettingsSection() {
       )}
 
       {/* Active Role & Plan Seat Quota */}
-      <div className="rounded-2xl border border-slate-200/85 dark:border-white/[0.08] bg-white/85 dark:bg-white/[0.04] p-4 flex flex-wrap items-center justify-between gap-3">
+      <div className="rounded-2xl border border-slate-200/85 dark:border-white/12 bg-white/95 dark:bg-[#14171f] p-4 flex flex-wrap items-center justify-between gap-3">
         <div className="space-y-0.5 min-w-0">
           <div className="flex items-center gap-2">
             <span className="text-sm font-semibold text-slate-900 dark:text-white">
@@ -252,7 +253,7 @@ export function WeddingTeamAccessSettingsSection() {
             className={`h-8 px-3.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer ${
               usedAdminSeats >= maxAdminSeats
                 ? 'bg-slate-100 dark:bg-white/5 text-slate-400 cursor-not-allowed'
-                : 'bg-teal-700 hover:bg-teal-800 text-white'
+                : 'bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white'
             }`}
           >
             <UserPlus className="w-3.5 h-3.5" />
@@ -299,10 +300,10 @@ export function WeddingTeamAccessSettingsSection() {
 
       {/* Pending Edit Access Requests (Super Admin Queue) */}
       {isSuperAdmin && pendingRequests.length > 0 && (
-        <div className="rounded-2xl border border-slate-200/85 dark:border-white/[0.08] bg-white/90 dark:bg-white/[0.05] p-4 space-y-2.5">
+        <div className="rounded-2xl border border-slate-200/85 dark:border-white/12 bg-white/95 dark:bg-[#14171f] p-4 space-y-2.5">
           <div className="flex items-center gap-2">
             <ShieldAlert className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-            <h4 className="text-xs font-semibold text-slate-900 dark:text-white">
+            <h4 className="text-xs font-semibold text-slate-900 dark:text-white tabular-nums">
               Pending Edit Access Requests ({pendingRequests.length})
             </h4>
           </div>
@@ -310,7 +311,7 @@ export function WeddingTeamAccessSettingsSection() {
             {pendingRequests.map((req) => (
               <div
                 key={req._id}
-                className="rounded-xl border border-slate-200/80 dark:border-white/[0.08] bg-slate-50/80 dark:bg-white/[0.03] p-3 flex flex-wrap items-center justify-between gap-3"
+                className="rounded-xl border border-slate-200/80 dark:border-white/10 bg-slate-50/90 dark:bg-[#1a1e28] p-3 flex flex-wrap items-center justify-between gap-3"
               >
                 <div className="min-w-0 space-y-0.5">
                   <div className="text-xs font-semibold text-slate-900 dark:text-white">
@@ -326,7 +327,7 @@ export function WeddingTeamAccessSettingsSection() {
                     type="button"
                     disabled={busyId === req._id}
                     onClick={() => handleResolveRequest(req._id, 'declined')}
-                    className="h-7.5 px-2.5 rounded-lg border border-slate-200 dark:border-white/10 text-xs font-medium text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer"
+                    className="h-7.5 px-2.5 rounded-lg salon-tahoe-control-pill text-xs font-medium text-slate-600 dark:text-zinc-300 cursor-pointer"
                   >
                     Decline
                   </button>
@@ -334,7 +335,7 @@ export function WeddingTeamAccessSettingsSection() {
                     type="button"
                     disabled={busyId === req._id}
                     onClick={() => handleResolveRequest(req._id, 'approved')}
-                    className="h-7.5 px-3 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                    className="h-7.5 px-3 rounded-lg bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
                   >
                     <Check className="w-3.5 h-3.5" />
                     <span>Approve Edit</span>
@@ -350,7 +351,7 @@ export function WeddingTeamAccessSettingsSection() {
       {isSuperAdmin && showInviteForm && (
         <form
           onSubmit={handleInviteAdmin}
-          className="rounded-2xl border border-slate-200/85 dark:border-white/[0.08] bg-slate-50/90 dark:bg-white/[0.04] p-4 space-y-3"
+          className="rounded-2xl border border-slate-200/85 dark:border-white/12 bg-slate-50/95 dark:bg-[#14171f] p-4 space-y-3"
         >
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-slate-900 dark:text-white">
@@ -365,28 +366,37 @@ export function WeddingTeamAccessSettingsSection() {
             </button>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-            <input
-              required
-              type="text"
-              value={inviteName}
-              onChange={(e) => setInviteName(e.target.value)}
-              placeholder="Full Name (e.g., Priya Nair)"
-              className="h-9 px-3 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#14151a] text-xs text-slate-900 dark:text-white focus:outline-none"
-            />
-            <input
-              type="tel"
-              value={invitePhone}
-              onChange={(e) => setInvitePhone(e.target.value)}
-              placeholder="+91 Mobile Number"
-              className="h-9 px-3 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#14151a] text-xs text-slate-900 dark:text-white focus:outline-none"
-            />
-            <input
-              type="email"
-              value={inviteEmail}
-              onChange={(e) => setInviteEmail(e.target.value)}
-              placeholder="Email (optional)"
-              className="h-9 px-3 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#14151a] text-xs text-slate-900 dark:text-white focus:outline-none"
-            />
+            <label className="flex flex-col gap-1">
+              <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">Full Name</span>
+              <input
+                required
+                type="text"
+                value={inviteName}
+                onChange={(e) => setInviteName(e.target.value)}
+                placeholder="e.g. Priya Nair"
+                className={WEDDING_SLATE_INPUT_CLASS}
+              />
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">Mobile Number</span>
+              <input
+                type="tel"
+                value={invitePhone}
+                onChange={(e) => setInvitePhone(e.target.value)}
+                placeholder="+91 98201 11222"
+                className={`${WEDDING_SLATE_INPUT_CLASS} tabular-nums`}
+              />
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">Email (Optional)</span>
+              <input
+                type="email"
+                value={inviteEmail}
+                onChange={(e) => setInviteEmail(e.target.value)}
+                placeholder="priya@agency.in"
+                className={WEDDING_SLATE_INPUT_CLASS}
+              />
+            </label>
           </div>
           {weddings.length > 0 && (
             <div className="space-y-1.5">
@@ -399,7 +409,7 @@ export function WeddingTeamAccessSettingsSection() {
                   return (
                     <div
                       key={w._id}
-                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white/80 dark:bg-white/[0.03] border border-slate-200/75 dark:border-white/[0.08] px-3 py-2"
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white dark:bg-[#1a1e28] border border-slate-200/75 dark:border-white/10 px-3 py-2"
                     >
                       <span className="text-xs font-medium text-slate-800 dark:text-zinc-200">
                         {w.title}
@@ -430,10 +440,10 @@ export function WeddingTeamAccessSettingsSection() {
             <button
               type="submit"
               disabled={busyId === 'invite'}
-              className="h-8 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+              className="h-8 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
-              <span>{busyId === 'invite' ? 'Inviting...' : 'Create Event Lead'}</span>
+              <span>{busyId === 'invite' ? 'Inviting' : 'Create Event Lead'}</span>
             </button>
           </div>
         </form>
@@ -441,7 +451,7 @@ export function WeddingTeamAccessSettingsSection() {
 
       {/* Super Admin Card */}
       {superAdmin && (
-        <div className="rounded-2xl border border-slate-200/85 dark:border-white/[0.08] bg-white/85 dark:bg-white/[0.04] p-3.5 flex items-center justify-between gap-3">
+        <div className="rounded-2xl border border-slate-200/85 dark:border-white/12 bg-white/95 dark:bg-[#14171f] p-3.5 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-8 h-8 rounded-xl bg-teal-600/12 text-teal-700 dark:text-teal-300 flex items-center justify-center shrink-0">
               <Crown className="w-4 h-4" />

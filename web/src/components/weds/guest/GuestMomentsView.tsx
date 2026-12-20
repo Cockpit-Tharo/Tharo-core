@@ -205,6 +205,8 @@ export function GuestMomentsView({ slug, host, weddingId, coupleLabel }: GuestMo
   // Escape & arrow keys for Story Viewer
   useEffect(() => {
     if (activeStoryIndex === null) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setActiveStoryIndex(null);
       if (e.key === 'ArrowRight') {
@@ -217,7 +219,10 @@ export function GuestMomentsView({ slug, host, weddingId, coupleLabel }: GuestMo
       }
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKey);
+    };
   }, [activeStoryIndex, stories.length]);
 
   const handleToggleHeart = async (post: any) => {
@@ -868,7 +873,7 @@ export function GuestMomentsView({ slug, host, weddingId, coupleLabel }: GuestMo
                               disabled={isReadOnlyPreview}
                               onClick={() => handleToggleHeart(post)}
                               aria-pressed={heartState.liked}
-                              className={`min-h-[40px] px-4 rounded-full border text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 weds-tabular transition cursor-pointer disabled:opacity-65 ${
+                              className={`min-h-[44px] px-4 rounded-full border text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 weds-tabular transition cursor-pointer disabled:opacity-65 ${
                                 heartState.liked
                                   ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] border-transparent'
                                   : 'bg-[color:var(--wed-bg)] text-[color:var(--wed-ink)] border-[color:var(--wed-accent)]/30'

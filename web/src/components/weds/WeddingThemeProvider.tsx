@@ -4,6 +4,7 @@ import React, { createContext, useCallback, useContext, useMemo, useState } from
 import {
   buildWeddingThemeCssVars,
   DEFAULT_WEDDING_THEME_TOKENS,
+  isDarkHexColor,
   resolveThemeTokens,
   WeddingThemeTokens,
 } from '@/weds/lib/themeEngine';
@@ -71,6 +72,7 @@ export function WeddingThemeProvider({
       <div
         className="weds-theme-root min-h-[100dvh] w-full transition-colors duration-300"
         data-wed-motif={tokens.motifAsset}
+        data-wed-dark={isDarkHexColor(tokens.background) ? 'true' : 'false'}
         style={cssVars}
       >
         {children}

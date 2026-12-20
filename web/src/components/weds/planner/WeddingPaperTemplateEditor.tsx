@@ -1,18 +1,22 @@
 'use client';
 
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeft,
   CheckCheck,
   ExternalLink,
   ImagePlus,
   Send,
   Sparkles,
   Trash2,
-  X,
 } from 'lucide-react';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { weddingApiFetch } from '@/weds/lib/apiClient';
-import { WEDDING_SLATE_INPUT_CLASS, WeddingTahoeToggle } from './WeddingFormControls';
+import {
+  WEDDING_SLATE_INPUT_CLASS,
+  WEDDING_SLATE_TEXTAREA_CLASS,
+  WeddingTahoeToggle,
+} from './WeddingFormControls';
 import type { WeddingTemplateItem } from './weddingTopBarShared';
 
 interface WeddingPaperTemplateEditorProps {
@@ -61,6 +65,16 @@ export function WeddingPaperTemplateEditor({
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const blobUrlRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (blobUrlRef.current) {
+        URL.revokeObjectURL(blobUrlRef.current);
+        blobUrlRef.current = null;
+      }
+    };
+  }, []);
 
   const insertToken = (token: string) => {
     const el = textareaRef.current;
@@ -98,8 +112,13 @@ export function WeddingPaperTemplateEditor({
         body: file,
       });
       if (!putRes.ok) throw new Error('Could not upload header photo.');
+      if (blobUrlRef.current) {
+        URL.revokeObjectURL(blobUrlRef.current);
+      }
+      const nextBlob = URL.createObjectURL(file);
+      blobUrlRef.current = nextBlob;
       setHeaderMediaKey(meta.storageKey);
-      setHeaderMediaUrl(URL.createObjectURL(file));
+      setHeaderMediaUrl(nextBlob);
     } catch (err: any) {
       setError(err?.message || 'Header photo upload failed.');
     } finally {
@@ -166,32 +185,53 @@ export function WeddingPaperTemplateEditor({
   };
 
   return (
-    <div className="flex flex-col h-full overflow-hidden">
-      {/* Header */}
-      <div className="px-4 py-3 flex items-center justify-between gap-2 shrink-0">
-        <div>
-          <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
-            {initialTemplate?.isCustom ? 'Edit Paper Template' : 'New Paper Template'}
-          </h3>
-          <p className="text-[11px] text-slate-500 dark:text-zinc-400">
-            Write your wedding message on the left and preview the WhatsApp bubble on the right
-          </p>
+    <div data-wedding-surface="true" className="flex-1 min-h-0 flex flex-col overflow-hidden">
+      {/* Full-Width Studio Header Bar */}
+      <div className="shrink-0 pb-3 flex flex-wrap items-center justify-between gap-2.5 border-b border-slate-200/75 dark:border-white/[0.08]">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <button
+            type="button"
+            onClick={onClose}
+            className="h-9 min-h-[44px] sm:min-h-0 sm:h-8 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Back to Templates</span>
+          </button>
+          <div className="min-w-0">
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-white truncate">
+              {initialTemplate?.isCustom ? 'Edit Paper Template' : 'New Paper Template'}
+            </h2>
+            <p className="text-[11px] text-slate-500 dark:text-zinc-400 truncate">
+              Write your wedding message on the left and preview the WhatsApp bubble on the right
+            </p>
+          </div>
         </div>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close template editor"
-          className="w-7 h-7 rounded-lg hover:bg-black/[0.06] dark:hover:bg-white/[0.08] text-slate-600 dark:text-zinc-300 inline-flex items-center justify-center cursor-pointer"
-        >
-          <X className="w-4 h-4" />
-        </button>
+        <div className="hidden sm:flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => void handleSave(false)}
+            className="h-8 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-900 dark:text-white cursor-pointer disabled:opacity-50"
+          >
+            {saving ? 'Saving' : 'Save Draft'}
+          </button>
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => void handleSave(true)}
+            className="h-8 px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+          >
+            <Send className="w-3.5 h-3.5" />
+            <span>{saving ? 'Submitting' : 'Submit for Approval'}</span>
+          </button>
+        </div>
       </div>
 
       {/* 2-Pane Body: Editable Paper Sheet (Left) + Live WhatsApp Preview (Right) */}
-      <div className="flex-1 min-h-0 overflow-y-auto px-4 pb-4 scrollbar-none">
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+      <div className="flex-1 min-h-0 overflow-y-auto pt-3 pb-24 lg:pb-4 scrollbar-none">
+        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)] gap-4 items-start">
           {/* Left Pane: Paper Sheet */}
-          <div className="rounded-2xl bg-white/95 dark:bg-[#1a1d26] border border-slate-200/85 dark:border-white/10 p-4 space-y-3 shadow-xs">
+          <div className="rounded-2xl bg-white/95 dark:bg-[#14171f] border border-slate-200/85 dark:border-white/10 p-4 sm:p-5 space-y-3.5 shadow-xs">
             <label className="block space-y-1">
               <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
                 Template Name
@@ -205,7 +245,7 @@ export function WeddingPaperTemplateEditor({
               />
             </label>
 
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <label className="block space-y-1">
                 <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
                   Purpose
@@ -213,7 +253,7 @@ export function WeddingPaperTemplateEditor({
                 <SalonSelect
                   value={category}
                   onChange={(e) => setCategory(e.target.value as any)}
-                  className="w-full h-9 rounded-xl bg-white/90 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 px-2.5 text-xs"
+                  className="w-full h-9 rounded-xl bg-white/90 dark:bg-[#1a1e28] border border-slate-200/85 dark:border-white/10 px-2.5 text-xs"
                 >
                   <option value="MARKETING">Invitation &amp; Memories</option>
                   <option value="UTILITY">Schedule &amp; Hospitality</option>
@@ -227,7 +267,7 @@ export function WeddingPaperTemplateEditor({
                 <SalonSelect
                   value={language}
                   onChange={(e) => setLanguage(e.target.value)}
-                  className="w-full h-9 rounded-xl bg-white/90 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 px-2.5 text-xs"
+                  className="w-full h-9 rounded-xl bg-white/90 dark:bg-[#1a1e28] border border-slate-200/85 dark:border-white/10 px-2.5 text-xs"
                 >
                   <option value="en">English</option>
                   <option value="hi">Hindi</option>
@@ -239,7 +279,7 @@ export function WeddingPaperTemplateEditor({
             </div>
 
             {/* Direct R2 Header Photo Uploader */}
-            <div className="rounded-xl bg-slate-50/90 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/10 p-3 space-y-2">
+            <div className="rounded-xl bg-slate-50/90 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 p-3 space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200">
                   Header Photo (Optional)
@@ -248,6 +288,10 @@ export function WeddingPaperTemplateEditor({
                   <button
                     type="button"
                     onClick={() => {
+                      if (blobUrlRef.current) {
+                        URL.revokeObjectURL(blobUrlRef.current);
+                        blobUrlRef.current = null;
+                      }
                       setHeaderMediaKey('');
                       setHeaderMediaUrl('');
                     }}
@@ -273,12 +317,12 @@ export function WeddingPaperTemplateEditor({
                 type="button"
                 disabled={uploading}
                 onClick={() => fileInputRef.current?.click()}
-                className="h-8 px-3 rounded-xl bg-white dark:bg-white/[0.08] border border-slate-200/90 dark:border-white/15 text-xs font-semibold text-slate-800 dark:text-white inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                className="min-h-[44px] sm:min-h-[36px] px-3 rounded-xl bg-white dark:bg-[#14171f] border border-slate-200/90 dark:border-white/15 text-xs font-semibold text-slate-800 dark:text-white inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
               >
                 <ImagePlus className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
                 <span>
                   {uploading
-                    ? 'Uploading...'
+                    ? 'Uploading'
                     : headerMediaUrl
                     ? 'Change Header Photo'
                     : 'Upload Invite Photo'}
@@ -297,7 +341,7 @@ export function WeddingPaperTemplateEditor({
                     key={chip.token}
                     type="button"
                     onClick={() => insertToken(chip.token)}
-                    className="px-2 py-1 rounded-lg bg-teal-500/10 hover:bg-teal-500/20 text-teal-800 dark:text-teal-200 text-[11px] font-semibold cursor-pointer transition"
+                    className="min-h-[36px] px-2.5 py-1 rounded-lg bg-teal-500/12 hover:bg-teal-500/20 text-teal-800 dark:text-teal-200 text-[11px] font-semibold cursor-pointer transition"
                   >
                     + {chip.label}
                   </button>
@@ -313,10 +357,10 @@ export function WeddingPaperTemplateEditor({
               </div>
               <textarea
                 ref={textareaRef}
-                rows={5}
+                rows={6}
                 value={body}
                 onChange={(e) => setBody(e.target.value)}
-                className="w-full rounded-xl bg-slate-50/70 dark:bg-white/[0.05] border border-slate-200/85 dark:border-white/10 p-3 text-xs text-slate-900 dark:text-white leading-relaxed focus:outline-none focus:border-slate-400"
+                className={WEDDING_SLATE_TEXTAREA_CLASS}
               />
             </label>
 
@@ -350,26 +394,26 @@ export function WeddingPaperTemplateEditor({
           </div>
 
           {/* Right Pane: Live WhatsApp Bubble Preview */}
-          <div className="rounded-2xl bg-[#ece5dd] dark:bg-[#0d1418] border border-slate-200/85 dark:border-white/10 p-4 space-y-3">
-            <div className="flex items-center justify-between text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+          <div className="rounded-2xl bg-[#ece5dd] dark:bg-[#0d1418] border border-slate-200/85 dark:border-white/10 p-4 sm:p-5 space-y-3 lg:sticky lg:top-0">
+            <div className="flex items-center justify-between text-[11px] font-semibold text-slate-700 dark:text-zinc-300">
               <span className="inline-flex items-center gap-1.5">
                 <Sparkles className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400" />
                 <span>WhatsApp Guest Preview</span>
               </span>
-              <span className="text-[10.5px] opacity-75">Sample: Sharma Parivar</span>
+              <span className="text-[10.5px] opacity-80">Sample: Sharma Parivar</span>
             </div>
 
-            <div className="max-w-[300px] mx-auto rounded-2xl rounded-tl-md bg-white dark:bg-[#1f2c34] shadow-sm overflow-hidden border border-black/[0.06] dark:border-white/[0.08]">
+            <div className="max-w-[320px] mx-auto rounded-2xl rounded-tl-md bg-white dark:bg-[#1f2c34] shadow-sm overflow-hidden border border-black/[0.06] dark:border-white/[0.08]">
               {headerMediaUrl && (
                 <img
                   src={headerMediaUrl}
                   alt="Template header preview"
-                  className="w-full max-h-[168px] object-cover block"
+                  className="w-full max-h-[180px] object-cover block"
                 />
               )}
-              <div className="p-3 space-y-1.5">
+              <div className="p-3.5 space-y-1.5">
                 <p className="text-[12.5px] text-slate-900 dark:text-zinc-100 whitespace-pre-wrap break-words leading-relaxed">
-                  {renderedPreview || 'Your message preview appears here...'}
+                  {renderedPreview || 'Your message preview appears here'}
                 </p>
                 {footerText.trim() && (
                   <p className="text-[11px] text-slate-500 dark:text-zinc-400 pt-0.5">
@@ -394,12 +438,12 @@ export function WeddingPaperTemplateEditor({
         </div>
       </div>
 
-      {/* Borderless Footer Actions */}
-      <div className="px-4 py-3 flex flex-wrap items-center justify-end gap-2 shrink-0">
+      {/* Mobile / Sticky Footer Actions */}
+      <div className="shrink-0 pt-2.5 sm:hidden flex items-center justify-end gap-2 border-t border-slate-200/75 dark:border-white/[0.08]">
         <button
           type="button"
           onClick={onClose}
-          className="h-8 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 cursor-pointer"
+          className="min-h-[44px] px-3.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 cursor-pointer"
         >
           Cancel
         </button>
@@ -407,18 +451,18 @@ export function WeddingPaperTemplateEditor({
           type="button"
           disabled={saving}
           onClick={() => void handleSave(false)}
-          className="h-8 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-900 dark:text-white cursor-pointer disabled:opacity-50"
+          className="min-h-[44px] px-3.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-900 dark:text-white cursor-pointer disabled:opacity-50"
         >
-          {saving ? 'Saving...' : 'Save Draft'}
+          {saving ? 'Saving' : 'Save Draft'}
         </button>
         <button
           type="button"
           disabled={saving}
           onClick={() => void handleSave(true)}
-          className="h-8 px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+          className="flex-1 min-h-[44px] px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
         >
           <Send className="w-3.5 h-3.5" />
-          <span>{saving ? 'Submitting...' : 'Submit for Approval'}</span>
+          <span>{saving ? 'Submitting' : 'Submit'}</span>
         </button>
       </div>
     </div>

@@ -10,10 +10,11 @@ import {
   ExternalLink,
   LayoutGrid,
   List,
-  ListChecks,
   MapPin,
   Minus,
   Palette,
+  PanelLeftClose,
+  Pencil,
   Plus,
   RefreshCw,
   Sparkles,
@@ -41,19 +42,30 @@ import { SalonKpiCard, SalonKpiStrip } from '@/components/salon/shared/SalonKpiS
 import { MicroGradientRing, MicroProportionalTrack } from '@/components/widgets/SalonBentoCharts';
 import {
   paginateSalonItems,
+  SALON_MOBILE_CARD_GRID_CLASS,
+  SalonAdaptiveFilterDrawer,
+  SalonEmptyState,
+  SalonFiltersToggleButton,
   SalonListPagination,
   SalonToolbarBar,
   SalonToolbarOverflowMenu,
   SalonToolbarPrimaryButton,
   SalonToolbarSearch,
   useSalonDynamicPageSize,
+  useSalonFilterController,
 } from '@/components/salon/shared/SalonToolbarPrimitives';
+import {
+  SalonDrawerActionsMenu,
+  SalonInspectorKvRow,
+  SalonInspectorOverviewCard,
+  SalonViewActionButton,
+} from '@/components/salon/shared/SalonInspectorPrimitives';
 import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
 import { SalonSplitInspector } from '@/components/salon/shared/SalonSplitInspector';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { SalonDatePicker } from '@/components/salon/shared/SalonDatePicker';
 import { SalonPagedForm, type SalonPagedFormBlock } from '@/components/salon/shared/SalonPagedForm';
-import { WEDDING_SLATE_INPUT_CLASS, WeddingTahoeToggle } from './WeddingFormControls';
+import { WEDDING_SLATE_INPUT_CLASS, WeddingTahoeToggle, pluralize } from './WeddingFormControls';
 
 type WeddingCommunityKey =
   | 'hindu'
@@ -177,9 +189,10 @@ export function WeddingPortfolioView({
     !currentUser || (currentUser.agencyRole || 'super_admin') === 'super_admin';
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | WeddingLifecycleStage>('all');
-  const [viewMode, setViewMode] = useState<'table' | 'grid'>('grid');
+  const [viewMode, setViewMode] = useState<'table' | 'grid'>('table');
   const [currentPage, setCurrentPage] = useState(1);
-  const [rightDrawer, setRightDrawer] = useState<'create' | 'plan' | 'edit' | 'demo' | null>(null);
+  const [rightDrawer, setRightDrawer] = useState<'view' | 'create' | 'plan' | 'edit' | 'demo' | null>(null);
+  const [viewingWedding, setViewingWedding] = useState<any | null>(null);
   const [localDemoWedding, setLocalDemoWedding] = useState<any | null>(demoWeddingProp);
   const [demoLoading, setDemoLoading] = useState(false);
   const [editingWedding, setEditingWedding] = useState<any | null>(null);
@@ -189,6 +202,14 @@ export function WeddingPortfolioView({
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const listContainerRef = useRef<HTMLDivElement | null>(null);
+
+  const filterCtrl = useSalonFilterController(
+    'wedding_portfolio_filters',
+    false,
+    rightDrawer !== null,
+    'wedding-os-workspace'
+  );
+  const activeFilterCount = statusFilter === 'all' ? 0 : 1;
 
   // Create / Edit Wedding drawer fields (SalonPagedForm — zero long scroll)
   const [partner1, setPartner1] = useState('');
@@ -219,7 +240,8 @@ export function WeddingPortfolioView({
   const [editStatus, setEditStatus] = useState<'draft' | 'active' | 'live' | 'post_wedding' | 'archived'>('active');
 
   // Plan & Customized Events Builder state
-  const [customEventsCount, setCustomEventsCount] = useState<number>(3);
+  const [customEventsInput, setCustomEventsInput] = useState<string>('3');
+  const customEventsCount = Math.min(100, Math.max(1, Number(customEventsInput) || 1));
   const [customGuestCap, setCustomGuestCap] = useState<number>(500);
   const [startDate, setStartDate] = useState(() =>
     new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10)
@@ -278,7 +300,7 @@ export function WeddingPortfolioView({
 
   const pageSize = useSalonDynamicPageSize({
     viewMode,
-    isFilterRailDocked: false,
+    isFilterRailDocked: filterCtrl.isInlineDocked,
     isRightInspectorOpen: rightDrawer !== null,
     hasKpiRow: showKpiWidgets,
     tableRowHeight: 60,
@@ -385,6 +407,12 @@ export function WeddingPortfolioView({
     setInitialHostPhone('');
     setNotice(null);
     setRightDrawer('create');
+  };
+
+  const openViewDrawer = (w: any) => {
+    setViewingWedding(w);
+    setNotice(null);
+    setRightDrawer('view');
   };
 
   const openEditDrawer = (w: any) => {
@@ -512,8 +540,9 @@ export function WeddingPortfolioView({
           }),
         }).catch(() => {});
       }
-      setCreatedWeddingResult(created || null);
-      setNotice(`Created "${created?.title}" — workspace is ready!`);
+      setCreatedWeddingResult(null);
+      setRightDrawer(null);
+      setNotice(`Created "${created?.title}" — workspace is ready.`);
       await onRefresh();
       if (created?._id) {
         if (onWeddingCreated) onWeddingCreated(created);
@@ -681,7 +710,7 @@ export function WeddingPortfolioView({
                   type="url"
                   value={venueMapUrl}
                   onChange={(e) => setVenueMapUrl(e.target.value)}
-                  placeholder="https://maps.google.com/..."
+                  placeholder="https://maps.google.com"
                   className={WEDDING_SLATE_INPUT_CLASS}
                 />
               </label>
@@ -692,7 +721,7 @@ export function WeddingPortfolioView({
           id: 'edit-lead-partner',
           pageGroup: 1,
           content: (
-            <div className="rounded-xl bg-white/82 dark:bg-white/[0.05] border border-slate-200/85 dark:border-white/10 p-3 space-y-2.5">
+            <div className="rounded-xl bg-white/95 dark:bg-[#1a1e28] border border-slate-200/85 dark:border-white/10 p-3 space-y-2.5">
               <p className="text-xs font-semibold text-slate-900 dark:text-white">
                 Lead Partner Assignment
               </p>
@@ -704,7 +733,7 @@ export function WeddingPortfolioView({
                     value={leadPartnerName}
                     onChange={(e) => setLeadPartnerName(e.target.value)}
                     placeholder="e.g. Riya Kapoor"
-                    className="h-8 rounded-xl bg-white dark:bg-white/[0.06] border border-slate-200/90 dark:border-white/10 px-2.5 text-xs text-slate-900 dark:text-white"
+                    className={WEDDING_SLATE_INPUT_CLASS}
                   />
                 </label>
                 <label className="flex flex-col gap-1">
@@ -714,7 +743,7 @@ export function WeddingPortfolioView({
                     value={leadPartnerPhone}
                     onChange={(e) => setLeadPartnerPhone(e.target.value)}
                     placeholder="+91 98201 11222"
-                    className="h-8 rounded-xl bg-white dark:bg-white/[0.06] border border-slate-200/90 dark:border-white/10 px-2.5 text-xs tabular-nums text-slate-900 dark:text-white"
+                    className={`${WEDDING_SLATE_INPUT_CLASS} tabular-nums`}
                   />
                 </label>
               </div>
@@ -893,7 +922,7 @@ export function WeddingPortfolioView({
               type="url"
               value={venueMapUrl}
               onChange={(e) => setVenueMapUrl(e.target.value)}
-              placeholder="https://maps.google.com/..."
+              placeholder="https://maps.google.com"
               className={WEDDING_SLATE_INPUT_CLASS}
             />
           </label>
@@ -972,7 +1001,7 @@ export function WeddingPortfolioView({
       strictPageBreak: true,
       content: (
         <div className="space-y-2.5">
-          <div className="rounded-xl bg-white/85 dark:bg-white/[0.05] border border-slate-200/85 dark:border-white/10 p-3 space-y-2">
+          <div className="rounded-xl bg-white/95 dark:bg-[#1a1e28] border border-slate-200/85 dark:border-white/10 p-3 space-y-2">
             <div>
               <h4 className="text-xs font-semibold text-slate-900 dark:text-white">
                 Lead Partner / Coordinator (Optional)
@@ -994,9 +1023,9 @@ export function WeddingPortfolioView({
                     setLeadPartnerPhone(String(chosen.phoneE164 || ''));
                   }
                 }}
-                className="h-8 w-full rounded-xl bg-white dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
+                className="h-9 w-full rounded-xl bg-white dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
               >
-                <option value="">Quick-pick from Agency Team…</option>
+                <option value="">Quick-pick from Agency Team</option>
                 {agencyTeamAdmins.map((adm) => {
                   const id = String(adm.userId || adm._id);
                   return (
@@ -1013,19 +1042,19 @@ export function WeddingPortfolioView({
                 value={leadPartnerName}
                 onChange={(e) => setLeadPartnerName(e.target.value)}
                 placeholder="Name (e.g. Riya Kapoor)"
-                className="h-8 rounded-xl bg-white dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs text-slate-900 dark:text-white"
+                className={WEDDING_SLATE_INPUT_CLASS}
               />
               <input
                 type="tel"
                 value={leadPartnerPhone}
                 onChange={(e) => setLeadPartnerPhone(e.target.value)}
                 placeholder="+91 98201 11222"
-                className="h-8 rounded-xl bg-white dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs tabular-nums text-slate-900 dark:text-white"
+                className={`${WEDDING_SLATE_INPUT_CLASS} tabular-nums`}
               />
             </div>
           </div>
 
-          <div className="rounded-xl bg-white/85 dark:bg-white/[0.05] border border-slate-200/85 dark:border-white/10 p-3 space-y-2">
+          <div className="rounded-xl bg-white/95 dark:bg-[#1a1e28] border border-slate-200/85 dark:border-white/10 p-3 space-y-2">
             <div>
               <h4 className="text-xs font-semibold text-slate-900 dark:text-white">
                 First Family Host (Optional)
@@ -1040,20 +1069,20 @@ export function WeddingPortfolioView({
                 value={initialHostName}
                 onChange={(e) => setInitialHostName(e.target.value)}
                 placeholder="e.g. Rajesh Verma"
-                className="h-8 rounded-xl bg-white dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs text-slate-900 dark:text-white"
+                className={WEDDING_SLATE_INPUT_CLASS}
               />
               <input
                 type="tel"
                 value={initialHostPhone}
                 onChange={(e) => setInitialHostPhone(e.target.value)}
                 placeholder="+91 98201 00001"
-                className="h-8 rounded-xl bg-white dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs tabular-nums text-slate-900 dark:text-white"
+                className={`${WEDDING_SLATE_INPUT_CLASS} tabular-nums`}
               />
             </div>
           </div>
 
           {/* Advanced collapsible section: Custom URL Slug + Sacred Crest */}
-          <div className="rounded-xl bg-white/75 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/10 overflow-hidden">
+          <div className="rounded-xl bg-white/95 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 overflow-hidden">
             <button
               type="button"
               onClick={() => setShowAdvancedSlug((v) => !v)}
@@ -1153,6 +1182,13 @@ export function WeddingPortfolioView({
     },
   ];
 
+  const activeOrLiveCount = realWeddings.filter((w) => {
+    const st = resolveWeddingLifecycleStage(w);
+    return st === 'live' || st === 'active' || st === 'upcoming';
+  }).length;
+  const draftCount = realWeddings.filter((w) => resolveWeddingLifecycleStage(w) === 'draft').length;
+  const completedCount = Math.max(0, realCount - activeOrLiveCount - draftCount);
+
   return (
     <div className="flex-1 min-h-0 flex flex-col">
       <SalonKpiStrip visible={showKpiWidgets} columns={4}>
@@ -1164,7 +1200,7 @@ export function WeddingPortfolioView({
           onClick={() => setRightDrawer('plan')}
           microVisual={
             <MicroGradientRing
-              pct={credits > 0 ? Math.min(100, credits * 10) : 8}
+              pct={credits > 0 ? Math.min(100, credits * 10) : 0}
               tone={credits > 0 ? 'teal' : 'amber'}
               sizePx={36}
             />
@@ -1173,15 +1209,36 @@ export function WeddingPortfolioView({
         <SalonKpiCard
           label="Client Weddings"
           value={realCount}
-          subtext={`${realCount} real client ${realCount === 1 ? 'workspace' : 'workspaces'}`}
+          subtext={`${realCount} real client ${pluralize(realCount, 'workspace')}`}
           tone="blue"
           bottomVisual={
-            <MicroProportionalTrack
-              segments={[
-                { label: 'Active / Live', pct: realWeddings.filter((w) => w.status === 'active' || w.status === 'live').length || 0, tone: 'blue' },
-                { label: 'Draft', pct: realWeddings.filter((w) => w.status === 'draft').length || 0, tone: 'amber' },
-              ]}
-            />
+            realCount > 0 ? (
+              <MicroProportionalTrack
+                segments={[
+                  {
+                    label: 'Active / Live',
+                    pct: Math.round((activeOrLiveCount / realCount) * 100),
+                    tone: 'blue',
+                  },
+                  {
+                    label: 'Draft',
+                    pct: Math.round((draftCount / realCount) * 100),
+                    tone: 'amber',
+                  },
+                  ...(completedCount > 0
+                    ? [
+                        {
+                          label: 'Completed',
+                          pct: Math.max(1, 100 - Math.round((activeOrLiveCount / realCount) * 100) - Math.round((draftCount / realCount) * 100)),
+                          tone: 'slate' as const,
+                        },
+                      ]
+                    : []),
+                ]}
+              />
+            ) : (
+              <div className="h-1.5 w-full rounded-full bg-slate-200/80 dark:bg-white/10" />
+            )
           }
         />
         <SalonKpiCard
@@ -1205,26 +1262,114 @@ export function WeddingPortfolioView({
       </SalonKpiStrip>
 
       <div className="flex-1 min-h-0 flex items-stretch lg:overflow-hidden">
-        <div className="@container flex-1 min-w-0 min-h-0 flex flex-col gap-3 lg:overflow-hidden">
-          <SalonToolbarBar workspaceId="wedding-os-workspace" compactThreshold={920}>
-            <div className="flex items-center gap-2 min-w-0 shrink-0">
-              <SalonSegmentedControl
-                layoutId="wedding-portfolio-filter"
-                ariaLabel="Filter real weddings by lifecycle"
-                equalWidth={false}
-                value={statusFilter}
-                onChange={(v) => setStatusFilter(v as 'all' | WeddingLifecycleStage)}
-                options={[
-                  { value: 'all', label: 'All' },
-                  { value: 'live', label: 'Live' },
-                  { value: 'active', label: 'Active' },
-                  { value: 'upcoming', label: 'Upcoming' },
-                  { value: 'draft', label: 'Draft' },
-                  { value: 'completed', label: 'Completed' },
-                ]}
-              />
+        {/* Strict Salon OS Left Filter Drawer — Lifecycle Stage Slicing */}
+        <SalonAdaptiveFilterDrawer
+          mode={filterCtrl.mode}
+          isDockedOpen={filterCtrl.isDockedOpen}
+          isOverlayOpen={filterCtrl.isOverlayOpen}
+          onCloseOverlay={filterCtrl.closeOverlay}
+          ariaLabel="Filter weddings by lifecycle"
+        >
+          <div className="flex flex-col h-full">
+            <div className="px-4 py-3 border-b border-slate-200/70 dark:border-white/[0.08] flex items-center justify-between gap-2 shrink-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <h3 className="text-xs font-semibold text-slate-900 dark:text-white">Filters</h3>
+                {activeFilterCount > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-md bg-teal-500/15 text-teal-700 dark:text-teal-300 text-[10.5px] font-semibold tabular-nums">
+                    {activeFilterCount}
+                  </span>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={filterCtrl.toggleFilters}
+                aria-label="Hide Filters Panel"
+                className="w-7 h-7 rounded-lg hover:bg-slate-200/60 dark:hover:bg-white/10 flex items-center justify-center text-slate-500 dark:text-zinc-400 cursor-pointer"
+              >
+                {filterCtrl.mode === 'docked' ? (
+                  <PanelLeftClose className="w-4 h-4" />
+                ) : (
+                  <X className="w-4 h-4" />
+                )}
+              </button>
             </div>
-            <div className="flex items-center gap-1.5 min-w-0 shrink-0">
+
+            <div className="flex-1 overflow-y-auto p-3.5 space-y-4 scrollbar-none">
+              <div className="space-y-1.5">
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-zinc-400">
+                  Lifecycle Stage
+                </p>
+                <div className="space-y-1">
+                  {(
+                    [
+                      { key: 'all', label: 'All Weddings', count: realWeddings.length },
+                      { key: 'live', label: 'Live Now', count: realWeddings.filter((w) => resolveWeddingLifecycleStage(w) === 'live').length },
+                      { key: 'active', label: 'Active', count: realWeddings.filter((w) => resolveWeddingLifecycleStage(w) === 'active').length },
+                      { key: 'upcoming', label: 'Upcoming', count: realWeddings.filter((w) => resolveWeddingLifecycleStage(w) === 'upcoming').length },
+                      { key: 'draft', label: 'Draft', count: realWeddings.filter((w) => resolveWeddingLifecycleStage(w) === 'draft').length },
+                      { key: 'completed', label: 'Completed', count: realWeddings.filter((w) => resolveWeddingLifecycleStage(w) === 'completed').length },
+                    ] as Array<{ key: 'all' | WeddingLifecycleStage; label: string; count: number }>
+                  ).map((opt) => {
+                    const active = statusFilter === opt.key;
+                    return (
+                      <button
+                        key={opt.key}
+                        type="button"
+                        onClick={() => setStatusFilter(opt.key)}
+                        className={`w-full min-h-[36px] px-2.5 py-1.5 rounded-xl text-xs font-medium flex items-center justify-between gap-2 cursor-pointer transition ${
+                          active
+                            ? 'bg-teal-600/12 dark:bg-teal-500/20 text-teal-800 dark:text-teal-200 font-semibold border border-teal-500/30'
+                            : 'text-slate-700 dark:text-zinc-300 hover:bg-slate-100/80 dark:hover:bg-white/[0.06] border border-transparent'
+                        }`}
+                      >
+                        <span>{opt.label}</span>
+                        <span className="text-[11px] tabular-nums opacity-75">{opt.count}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            {activeFilterCount > 0 && (
+              <div className="p-3 border-t border-slate-200/70 dark:border-white/[0.08] shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setStatusFilter('all')}
+                  className="w-full h-8 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 cursor-pointer"
+                >
+                  Reset Filters
+                </button>
+              </div>
+            )}
+          </div>
+        </SalonAdaptiveFilterDrawer>
+
+        <div className="@container flex-1 min-w-0 min-h-0 flex flex-col gap-3 lg:overflow-hidden">
+          <SalonToolbarBar workspaceId="wedding-os-workspace" compactThreshold={840}>
+            <div className="flex items-center gap-2 min-w-0 shrink-0">
+              {!filterCtrl.isInlineDocked && (
+                <SalonFiltersToggleButton
+                  isOpen={filterCtrl.mode !== 'docked' && filterCtrl.isOverlayOpen}
+                  onClick={filterCtrl.toggleFilters}
+                  activeCount={activeFilterCount}
+                />
+              )}
+              {statusFilter !== 'all' && (
+                <span className="inline-flex items-center gap-1 h-8 px-2.5 rounded-xl bg-teal-500/12 text-teal-800 dark:text-teal-200 text-xs font-semibold">
+                  <span>{WEDDING_LIFECYCLE_META[statusFilter].label}</span>
+                  <button
+                    type="button"
+                    onClick={() => setStatusFilter('all')}
+                    aria-label="Clear lifecycle filter"
+                    className="w-4 h-4 rounded-full hover:bg-teal-500/20 inline-flex items-center justify-center cursor-pointer"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </span>
+              )}
+            </div>
+            <div className="flex items-center gap-1.5 min-w-0 shrink-0 ml-auto">
               <SalonToolbarSearch
                 value={search}
                 onChange={setSearch}
@@ -1252,7 +1397,7 @@ export function WeddingPortfolioView({
                     ? [
                         {
                           id: 'manage-plan-credits',
-                          label: 'Plan & Custom Credits',
+                          label: `Plan & Credits (${credits})`,
                           title: 'Select plan or add custom wedding credits',
                           icon: <CreditCard className="w-3.5 h-3.5 shrink-0" />,
                           isActive: rightDrawer === 'plan',
@@ -1264,7 +1409,7 @@ export function WeddingPortfolioView({
                     ? [
                         {
                           id: 'open-presale-demo',
-                          label: 'Pre-Sale Demo Mode',
+                          label: isDemoWorkspaceActive ? 'Demo Mode (Active)' : 'Pre-Sale Demo Mode',
                           title: 'Open isolated 40-family Udaipur Pitch Sandbox',
                           icon: <Sparkles className="w-3.5 h-3.5 shrink-0" />,
                           isActive: rightDrawer === 'demo',
@@ -1274,35 +1419,6 @@ export function WeddingPortfolioView({
                     : []),
                 ]}
               />
-              {isAgencySuperAdmin && demoModeAvailable && (
-                <button
-                  type="button"
-                  onClick={() => (rightDrawer === 'demo' ? setRightDrawer(null) : void openDemoModeDrawer())}
-                  data-tahoe-tooltip="Pre-Sale Demo Mode (Udaipur Pitch Sandbox)"
-                  className={`h-8 px-2.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition ${
-                    rightDrawer === 'demo' || isDemoWorkspaceActive
-                      ? 'bg-amber-600 text-white'
-                      : 'salon-tahoe-control-pill text-slate-700 dark:text-zinc-200'
-                  }`}
-                >
-                  <Sparkles className={`w-3.5 h-3.5 ${rightDrawer === 'demo' || isDemoWorkspaceActive ? 'text-white' : 'text-amber-600 dark:text-amber-400'}`} />
-                  <span className="hidden @[820px]:inline">
-                    {isDemoWorkspaceActive ? 'Demo Active' : 'Demo Mode'}
-                  </span>
-                </button>
-              )}
-              {isAgencySuperAdmin && (
-                <button
-                  type="button"
-                  onClick={() => setRightDrawer(rightDrawer === 'plan' ? null : 'plan')}
-                  className="h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer shrink-0 tabular-nums"
-                >
-                  <CreditCard className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-                  <span className="hidden @[720px]:inline">
-                    {credits} {credits === 1 ? 'Credit' : 'Credits'}
-                  </span>
-                </button>
-              )}
               {isAgencySuperAdmin && rightDrawer !== 'create' && (
                 <SalonToolbarPrimaryButton
                   label="New Wedding"
@@ -1313,17 +1429,52 @@ export function WeddingPortfolioView({
             </div>
           </SalonToolbarBar>
 
-          {notice && (
+          {notice && rightDrawer !== 'create' && rightDrawer !== 'edit' && (
             <div className="rounded-xl bg-amber-50/90 dark:bg-amber-950/35 border border-amber-200/80 dark:border-amber-500/25 px-3.5 py-2 text-xs font-medium text-amber-950 dark:text-amber-200 flex items-center justify-between gap-2 shrink-0">
               <span>{notice}</span>
-              <button type="button" onClick={() => setNotice(null)} className="cursor-pointer">
+              <button type="button" onClick={() => setNotice(null)} aria-label="Dismiss notice" className="cursor-pointer">
                 <X className="w-3.5 h-3.5" />
               </button>
             </div>
           )}
 
-          {viewMode === 'table' ? (
-            <div ref={listContainerRef} className="@container flex-1 min-h-0 salon-tahoe-table-shell overflow-x-auto lg:overflow-auto scrollbar-none">
+          {viewMode === 'table' && (
+            <div ref={listContainerRef} className="@container hidden lg:flex flex-col flex-1 min-h-0 salon-tahoe-table-shell rounded-2xl overflow-auto scrollbar-none">
+              {pagedWeddings.length === 0 ? (
+                <div className="flex-1 flex items-center justify-center p-6">
+                  <SalonEmptyState
+                    icon={<Sparkles className="w-5 h-5 text-teal-600 dark:text-teal-400" />}
+                    title={statusFilter !== 'all' || search.trim() ? 'No matching weddings' : 'No real client weddings yet'}
+                    hint={
+                      statusFilter !== 'all' || search.trim()
+                        ? 'Try clearing your search or lifecycle filter.'
+                        : 'Create your first client wedding workspace, or open Pre-Sale Demo Mode from the menu.'
+                    }
+                    actionLabel={
+                      statusFilter !== 'all' || search.trim()
+                        ? 'Clear Filters'
+                        : isAgencySuperAdmin
+                          ? 'New Wedding'
+                          : undefined
+                    }
+                    actionIcon={
+                      !(statusFilter !== 'all' || search.trim()) && isAgencySuperAdmin ? (
+                        <Plus className="w-3.5 h-3.5" />
+                      ) : undefined
+                    }
+                    onAction={
+                      statusFilter !== 'all' || search.trim()
+                        ? () => {
+                            setStatusFilter('all');
+                            setSearch('');
+                          }
+                        : isAgencySuperAdmin
+                          ? () => openCreateDrawer()
+                          : undefined
+                    }
+                  />
+                </div>
+              ) : (
               <table data-tahoe-grid-table="true" className="w-full text-xs border-collapse">
                 <thead className="sticky top-0 z-10">
                   <tr>
@@ -1337,42 +1488,39 @@ export function WeddingPortfolioView({
                       Status
                     </th>
                     <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
-                      Action
+                      Actions
                     </th>
                   </tr>
                 </thead>
                 <tbody>
                   {pagedWeddings.map((w) => {
                     const isSelected = String(w._id) === activeWeddingId;
+                    const isViewing = rightDrawer === 'view' && String(viewingWedding?._id) === String(w._id);
                     const lifecycle = WEDDING_LIFECYCLE_META[resolveWeddingLifecycleStage(w)];
                     return (
                       <tr
                         key={String(w._id)}
-                        onClick={() => {
-                          onSelectWedding(String(w._id));
-                          onNavigateSubTab('dashboard');
-                        }}
+                        onClick={() => openViewDrawer(w)}
                         className={`cursor-pointer transition ${
-                          isSelected
+                          isSelected || isViewing
                             ? 'bg-teal-50/60 dark:bg-teal-500/12'
                             : 'hover:bg-slate-50/80 dark:hover:bg-[#1c202a]'
                         }`}
                       >
                         <td className="py-2.5 px-3 align-middle text-left">
-                          <p className="font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
-                            {w.coupleNames?.partner1} &amp; {w.coupleNames?.partner2}
-                          </p>
+                          <div className="flex items-center gap-2">
+                            <p className="font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
+                              {w.coupleNames?.partner1} &amp; {w.coupleNames?.partner2}
+                            </p>
+                            {isSelected && (
+                              <span className="px-1.5 py-0.5 rounded-md bg-teal-500/15 text-teal-700 dark:text-teal-300 text-[10px] font-semibold shrink-0">
+                                Active
+                              </span>
+                            )}
+                          </div>
                           <p className="text-[11px] font-mono text-slate-500 dark:text-zinc-400">
                             weds.tharo.tech/{w.subdomainSlug}
                           </p>
-                          <div className="@[700px]:hidden text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 tabular-nums">
-                            {w.venueCity} ·{' '}
-                            {new Date(w.startDate).toLocaleDateString('en-IN', {
-                              day: 'numeric',
-                              month: 'short',
-                              year: 'numeric',
-                            })}
-                          </div>
                         </td>
                         <td className="hidden @[700px]:table-cell py-2.5 px-3 align-middle text-center tabular-nums text-slate-700 dark:text-zinc-300">
                           {w.venueCity} ·{' '}
@@ -1393,47 +1541,24 @@ export function WeddingPortfolioView({
                           </div>
                         </td>
                         <td className="py-2.5 px-3 align-middle text-center">
-                          <div className="inline-flex items-center justify-center gap-1">
+                          <div className="inline-flex items-center justify-center gap-1.5">
                             <button
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                void openWeddingPreviewTab(w, host, 'guest');
+                                onSelectWedding(String(w._id));
+                                onNavigateSubTab('dashboard');
                               }}
-                              data-tahoe-tooltip="Preview as Guest"
-                              aria-label={`Preview as Guest for ${w.title}`}
-                              className="h-7 px-2 rounded-lg border border-slate-200/80 dark:border-white/12 bg-white dark:bg-[#1a1e28] text-[10.5px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
+                              className="h-7 px-2.5 rounded-lg border border-slate-200/80 dark:border-white/12 bg-white dark:bg-[#1a1e28] hover:border-teal-300 hover:bg-teal-50/80 dark:hover:bg-teal-500/15 text-[11px] font-semibold text-slate-700 dark:text-zinc-200 cursor-pointer"
                             >
-                              <span>Guest</span>
-                              <ExternalLink className="w-3 h-3 opacity-70" />
+                              {isSelected ? 'Open' : 'Switch'}
                             </button>
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                void openWeddingPreviewTab(w, host, 'host');
-                              }}
-                              data-tahoe-tooltip="Preview as Host"
-                              aria-label={`Preview as Host for ${w.title}`}
-                              className="h-7 px-2 rounded-lg border border-slate-200/80 dark:border-white/12 bg-white dark:bg-[#1a1e28] text-[10.5px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
-                            >
-                              <span>Host</span>
-                              <ExternalLink className="w-3 h-3 opacity-70" />
-                            </button>
-                            {(isAgencySuperAdmin || w.myAccess === 'edit') && (
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                openEditDrawer(w);
-                              }}
-                              aria-label={`Edit ${w.title}`}
-                              data-tahoe-tooltip="Edit Wedding & Lead Partner"
-                              className="relative w-7 h-7 rounded-lg border border-slate-200/80 dark:border-white/12 bg-white dark:bg-[#1a1e28] hover:bg-slate-50 dark:hover:bg-[#232836] inline-flex items-center justify-center text-slate-600 dark:text-zinc-300 cursor-pointer"
-                            >
-                              <ListChecks className="w-3.5 h-3.5" />
-                            </button>
-                            )}
+                            <SalonViewActionButton
+                              isSelected={isViewing}
+                              label={`Inspect ${w.title}`}
+                              tooltip="Inspect Wedding"
+                              onClick={() => openViewDrawer(w)}
+                            />
                           </div>
                         </td>
                       </tr>
@@ -1441,152 +1566,154 @@ export function WeddingPortfolioView({
                   })}
                 </tbody>
               </table>
-            </div>
-          ) : (
-            <div ref={listContainerRef} className="@container flex-1 min-h-0 lg:overflow-y-auto scrollbar-none pb-24 lg:pb-2">
-              <div className="grid grid-cols-1 @[580px]:grid-cols-2 @[980px]:grid-cols-3 gap-3">
-                {pagedWeddings.map((w) => {
-                  const isSelected = String(w._id) === activeWeddingId;
-                  const lifecycle = WEDDING_LIFECYCLE_META[resolveWeddingLifecycleStage(w)];
-                  return (
-                    <article
-                      key={String(w._id)}
-                      className={`h-full rounded-2xl salon-tahoe-grid-card dark:!bg-[#14171f] p-4 flex flex-col justify-between gap-3.5 ${
-                        isSelected
-                          ? 'ring-1 ring-[#0f766e]/45 dark:ring-teal-400/45'
-                          : ''
-                      }`}
-                    >
-                      <div className="space-y-2">
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <h3 className="text-sm font-semibold text-slate-950 dark:text-white leading-snug whitespace-normal break-words">
-                              {w.coupleNames?.partner1} &amp; {w.coupleNames?.partner2}
-                            </h3>
-                            <p className="text-[11px] font-mono text-slate-500 dark:text-zinc-400 mt-0.5 break-all">
-                              weds.tharo.tech/{w.subdomainSlug}
-                            </p>
-                          </div>
-                          <div className="text-right shrink-0 space-y-0.5">
-                            <span className={`inline-block px-2 py-0.5 rounded-md text-[10.5px] font-semibold ${lifecycle.badgeClass}`}>
-                              {lifecycle.label}
-                            </span>
-                            <span className="block text-[10.5px] font-medium text-slate-500 dark:text-zinc-400">
-                              {w.myAccess === 'view' ? 'View Only' : 'Full Edit'}
-                            </span>
-                          </div>
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600 dark:text-zinc-400">
-                          <span className="inline-flex items-center gap-1">
-                            <MapPin className="w-3.5 h-3.5 opacity-70" />
-                            {w.venueCity}
-                          </span>
-                          <span className="inline-flex items-center gap-1 tabular-nums">
-                            <CalendarDays className="w-3.5 h-3.5 opacity-70" />
-                            {new Date(w.startDate).toLocaleDateString('en-IN', {
-                              day: 'numeric',
-                              month: 'short',
-                              year: 'numeric',
-                            })}
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="mt-auto pt-2.5 border-t border-slate-200/70 dark:border-white/[0.08] space-y-2">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onSelectWedding(String(w._id));
-                            onNavigateSubTab('dashboard');
-                          }}
-                          className={`w-full h-8 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition cursor-pointer ${
-                            isSelected
-                              ? 'bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 text-white'
-                              : 'salon-tahoe-control-pill text-slate-800 dark:text-zinc-100'
-                          }`}
-                        >
-                          {isSelected && <Check className="w-3.5 h-3.5" />}
-                          <span>{isSelected ? 'Active Workspace' : 'Open Workspace'}</span>
-                        </button>
-
-                        <div className="flex items-center justify-between gap-1.5">
-                          <div className="grid grid-cols-2 gap-1.5 flex-1">
-                            <button
-                              type="button"
-                              onClick={() => void openWeddingPreviewTab(w, host, 'guest')}
-                              className="h-8 rounded-xl border border-slate-200/80 dark:border-white/12 bg-slate-50/80 dark:bg-[#1a1e28] hover:bg-slate-100 dark:hover:bg-[#232836] text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center justify-center gap-1 cursor-pointer"
-                            >
-                              <span>Preview as Guest</span>
-                              <ExternalLink className="w-3 h-3 opacity-70" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => void openWeddingPreviewTab(w, host, 'host')}
-                              className="h-8 rounded-xl border border-slate-200/80 dark:border-white/12 bg-slate-50/80 dark:bg-[#1a1e28] hover:bg-slate-100 dark:hover:bg-[#232836] text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center justify-center gap-1 cursor-pointer"
-                            >
-                              <span>Preview as Host</span>
-                              <ExternalLink className="w-3 h-3 opacity-70" />
-                            </button>
-                          </div>
-                          {(isAgencySuperAdmin || w.myAccess === 'edit') && (
-                          <button
-                            type="button"
-                            onClick={() => openEditDrawer(w)}
-                            aria-label={`Edit ${w.title}`}
-                            data-tahoe-tooltip="Edit details & Lead Partner"
-                            className="h-8 w-8 rounded-xl border border-slate-200/80 dark:border-white/12 bg-white dark:bg-[#1a1e28] text-slate-600 dark:text-zinc-300 inline-flex items-center justify-center cursor-pointer shrink-0"
-                          >
-                            <ListChecks className="w-3.5 h-3.5" />
-                          </button>
-                          )}
-                        </div>
-                      </div>
-                    </article>
-                  );
-                })}
-                {pagedWeddings.length === 0 && (
-                  <div className="col-span-full rounded-2xl salon-tahoe-grid-card p-6 text-center space-y-3">
-                    <p className="text-sm font-semibold text-slate-900 dark:text-white">
-                      No real client weddings yet
-                    </p>
-                    <p className="text-xs text-slate-500 dark:text-zinc-400 max-w-md mx-auto">
-                      Create your first client wedding workspace, or open Pre-Sale Demo Mode to pitch clients with the 40-family Udaipur sandbox.
-                    </p>
-                    <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-                      {isAgencySuperAdmin && (
-                        <button
-                          type="button"
-                          onClick={() => openCreateDrawer()}
-                          className="h-8 px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-                        >
-                          <Plus className="w-3.5 h-3.5" />
-                          <span>New Wedding</span>
-                        </button>
-                      )}
-                      {isAgencySuperAdmin && demoModeAvailable && (
-                        <button
-                          type="button"
-                          onClick={() => void openDemoModeDrawer()}
-                          className="h-8 px-3.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center gap-1.5 cursor-pointer"
-                        >
-                          <Sparkles className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-                          <span>Open Pre-Sale Demo Mode</span>
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                )}
-              </div>
+              )}
             </div>
           )}
+
+          <div
+            ref={viewMode === 'grid' ? listContainerRef : undefined}
+            className={`@container flex-1 min-h-0 lg:overflow-y-auto scrollbar-none pb-24 lg:pb-2 ${
+              viewMode === 'table' ? 'lg:hidden' : ''
+            }`}
+          >
+            <div className={viewMode === 'grid' ? 'grid grid-cols-1 @[580px]:grid-cols-2 @[980px]:grid-cols-3 gap-3' : SALON_MOBILE_CARD_GRID_CLASS}>
+              {pagedWeddings.map((w) => {
+                const isSelected = String(w._id) === activeWeddingId;
+                const isViewing = rightDrawer === 'view' && String(viewingWedding?._id) === String(w._id);
+                const lifecycle = WEDDING_LIFECYCLE_META[resolveWeddingLifecycleStage(w)];
+                return (
+                  <article
+                    key={String(w._id)}
+                    onClick={() => openViewDrawer(w)}
+                    className={`h-full rounded-2xl salon-tahoe-grid-card dark:!bg-[#14171f] p-4 flex flex-col justify-between gap-3.5 cursor-pointer ${
+                      isSelected || isViewing
+                        ? 'ring-1 ring-[#0f766e]/45 dark:ring-teal-400/45'
+                        : ''
+                    }`}
+                  >
+                    <div className="space-y-2">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <h3 className="text-sm font-semibold text-slate-950 dark:text-white leading-snug whitespace-normal break-words">
+                            {w.coupleNames?.partner1} &amp; {w.coupleNames?.partner2}
+                          </h3>
+                          <p className="text-[11px] font-mono text-slate-500 dark:text-zinc-400 mt-0.5 break-all">
+                            weds.tharo.tech/{w.subdomainSlug}
+                          </p>
+                        </div>
+                        <div className="text-right shrink-0 space-y-0.5">
+                          <span className={`inline-block px-2 py-0.5 rounded-md text-[10.5px] font-semibold ${lifecycle.badgeClass}`}>
+                            {lifecycle.label}
+                          </span>
+                          <span className="block text-[10.5px] font-medium text-slate-500 dark:text-zinc-400">
+                            {w.myAccess === 'view' ? 'View Only' : 'Full Edit'}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600 dark:text-zinc-400">
+                        <span className="inline-flex items-center gap-1">
+                          <MapPin className="w-3.5 h-3.5 opacity-70" />
+                          {w.venueCity}
+                        </span>
+                        <span className="inline-flex items-center gap-1 tabular-nums">
+                          <CalendarDays className="w-3.5 h-3.5 opacity-70" />
+                          {new Date(w.startDate).toLocaleDateString('en-IN', {
+                            day: 'numeric',
+                            month: 'short',
+                            year: 'numeric',
+                          })}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="mt-auto pt-2.5 border-t border-slate-200/70 dark:border-white/[0.08] flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onSelectWedding(String(w._id));
+                          onNavigateSubTab('dashboard');
+                        }}
+                        className={`flex-1 h-8 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                          isSelected
+                            ? 'bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white'
+                            : 'salon-tahoe-control-pill text-slate-800 dark:text-zinc-100'
+                        }`}
+                      >
+                        {isSelected && <Check className="w-3.5 h-3.5" />}
+                        <span>{isSelected ? 'Active Workspace' : 'Open Workspace'}</span>
+                      </button>
+                      <SalonViewActionButton
+                        isSelected={isViewing}
+                        label={`Inspect ${w.title}`}
+                        tooltip="Inspect Wedding"
+                        onClick={() => openViewDrawer(w)}
+                      />
+                    </div>
+                  </article>
+                );
+              })}
+              {pagedWeddings.length === 0 && (
+                <div className="col-span-full rounded-2xl salon-tahoe-grid-card p-6 text-center space-y-3">
+                  <p className="text-sm font-semibold text-slate-900 dark:text-white">
+                    {statusFilter !== 'all' || search.trim() ? 'No matching weddings' : 'No real client weddings yet'}
+                  </p>
+                  <p className="text-xs text-slate-500 dark:text-zinc-400 max-w-md mx-auto">
+                    {statusFilter !== 'all' || search.trim()
+                      ? 'Try clearing your search or lifecycle filter.'
+                      : 'Create your first client wedding workspace, or open Pre-Sale Demo Mode to pitch clients with the 40-family Udaipur sandbox.'}
+                  </p>
+                  <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                    {statusFilter !== 'all' || search.trim() ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setStatusFilter('all');
+                          setSearch('');
+                        }}
+                        className="h-8 px-3.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-800 dark:text-zinc-100 cursor-pointer"
+                      >
+                        Clear Filters
+                      </button>
+                    ) : (
+                      <>
+                        {isAgencySuperAdmin && (
+                          <button
+                            type="button"
+                            onClick={() => openCreateDrawer()}
+                            className="h-8 px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                            <span>New Wedding</span>
+                          </button>
+                        )}
+                        {isAgencySuperAdmin && demoModeAvailable && (
+                          <button
+                            type="button"
+                            onClick={() => void openDemoModeDrawer()}
+                            className="h-8 px-3.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <Sparkles className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                            <span>Open Pre-Sale Demo Mode</span>
+                          </button>
+                        )}
+                      </>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
         </div>
 
-        {/* Non-Blocking Tahoe Right Split Inspector: 3-Step Launchpad, Edit Wedding, Plan & Credits, OR Pre-Sale Demo Mode */}
+        {/* Non-Blocking Tahoe Right Split Inspector: View Inspector, 3-Step Launchpad, Edit Wedding, Plan & Credits, OR Pre-Sale Demo Mode */}
         <SalonSplitInspector
           isOpen={rightDrawer !== null}
           panelKey={
-            rightDrawer === 'plan'
+            rightDrawer === 'view'
+              ? `wedding-view-${viewingWedding?._id || 'none'}`
+              : rightDrawer === 'plan'
               ? 'wedding-plan-credits'
               : rightDrawer === 'demo'
               ? 'wedding-presale-demo'
@@ -1602,7 +1729,9 @@ export function WeddingPortfolioView({
           size="standard"
           workspaceId="wedding-os-workspace"
           ariaLabel={
-            rightDrawer === 'plan'
+            rightDrawer === 'view'
+              ? 'Wedding Overview'
+              : rightDrawer === 'plan'
               ? 'Plan and event credits'
               : rightDrawer === 'demo'
               ? 'Pre-Sale Demo Mode'
@@ -1611,7 +1740,123 @@ export function WeddingPortfolioView({
               : 'New Wedding Launchpad'
           }
         >
-          {rightDrawer === 'demo' ? (
+          {rightDrawer === 'view' && viewingWedding ? (
+            <div className="flex flex-col flex-1 min-h-0">
+              <div className="px-4 py-3 border-b border-slate-200/70 dark:border-white/[0.08] flex items-start justify-between gap-2 shrink-0">
+                <div className="min-w-0">
+                  <h3 className="text-sm font-semibold text-slate-950 dark:text-white truncate">
+                    {viewingWedding.coupleNames?.partner1} &amp; {viewingWedding.coupleNames?.partner2}
+                  </h3>
+                  <p className="text-[11px] font-mono text-slate-500 dark:text-zinc-400 truncate">
+                    weds.tharo.tech/{viewingWedding.subdomainSlug}
+                  </p>
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  <SalonDrawerActionsMenu
+                    ariaLabel="Wedding actions"
+                    actions={[
+                      ...((isAgencySuperAdmin || viewingWedding.myAccess === 'edit')
+                        ? [
+                            {
+                              id: 'edit-wedding',
+                              label: 'Edit Details & Lead Partner',
+                              icon: <Pencil className="w-3.5 h-3.5" />,
+                              onSelect: () => openEditDrawer(viewingWedding),
+                            },
+                          ]
+                        : []),
+                      {
+                        id: 'preview-guest',
+                        label: 'Preview as Guest',
+                        icon: <ExternalLink className="w-3.5 h-3.5" />,
+                        onSelect: () => void openWeddingPreviewTab(viewingWedding, host, 'guest'),
+                      },
+                      {
+                        id: 'preview-host',
+                        label: 'Preview as Host',
+                        icon: <ExternalLink className="w-3.5 h-3.5" />,
+                        onSelect: () => void openWeddingPreviewTab(viewingWedding, host, 'host'),
+                      },
+                    ]}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setRightDrawer(null)}
+                    aria-label="Close"
+                    data-tahoe-tooltip="Close"
+                    className="w-7 h-7 rounded-lg hover:bg-slate-900/5 dark:hover:bg-white/10 flex items-center justify-center text-slate-500 dark:text-zinc-400 cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex-1 overflow-y-auto p-4 space-y-3 scrollbar-none">
+                <SalonInspectorOverviewCard title="Wedding Overview" className="dark:!bg-[#1a1e28]">
+                  <SalonInspectorKvRow
+                    label="Lifecycle"
+                    value={WEDDING_LIFECYCLE_META[resolveWeddingLifecycleStage(viewingWedding)].label}
+                    emphasis
+                  />
+                  <SalonInspectorKvRow
+                    label="Access"
+                    value={viewingWedding.myAccess === 'view' ? 'View Only' : 'Full Edit'}
+                  />
+                  <SalonInspectorKvRow
+                    label="Format"
+                    value={viewingWedding.weddingMode === 'local' ? 'Local / City' : 'Destination'}
+                  />
+                  <SalonInspectorKvRow label="City" value={viewingWedding.venueCity} />
+                  <SalonInspectorKvRow label="Primary Venue" value={viewingWedding.venueName} />
+                  <SalonInspectorKvRow
+                    label="Dates"
+                    tabular
+                    value={`${new Date(viewingWedding.startDate).toLocaleDateString('en-IN', {
+                      day: 'numeric',
+                      month: 'short',
+                      year: 'numeric',
+                    })} – ${new Date(viewingWedding.endDate || viewingWedding.startDate).toLocaleDateString('en-IN', {
+                      day: 'numeric',
+                      month: 'short',
+                      year: 'numeric',
+                    })}`}
+                  />
+                  <SalonInspectorKvRow label="Timezone" value={viewingWedding.venueTimezone || 'Asia/Kolkata'} />
+                  <SalonInspectorKvRow label="Lead Partner" value={viewingWedding.leadPartnerName} />
+                  <SalonInspectorKvRow label="Lead Phone" value={viewingWedding.leadPartnerPhoneE164} tabular />
+                </SalonInspectorOverviewCard>
+
+                {(viewingWedding.parentsNames?.brideParents || viewingWedding.parentsNames?.groomParents) && (
+                  <SalonInspectorOverviewCard title="Families" className="dark:!bg-[#1a1e28]">
+                    <SalonInspectorKvRow label="Bride's Parents" value={viewingWedding.parentsNames?.brideParents} />
+                    <SalonInspectorKvRow label="Groom's Parents" value={viewingWedding.parentsNames?.groomParents} />
+                  </SalonInspectorOverviewCard>
+                )}
+              </div>
+
+              <div className="px-4 py-3 border-t border-slate-200/70 dark:border-white/[0.08] flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onSelectWedding(String(viewingWedding._id));
+                    onNavigateSubTab('dashboard');
+                  }}
+                  className="flex-1 h-9 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold cursor-pointer"
+                >
+                  Open Wedding Cockpit
+                </button>
+                {(isAgencySuperAdmin || viewingWedding.myAccess === 'edit') && (
+                  <button
+                    type="button"
+                    onClick={() => openEditDrawer(viewingWedding)}
+                    className="h-9 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-800 dark:text-zinc-100 cursor-pointer"
+                  >
+                    Edit
+                  </button>
+                )}
+              </div>
+            </div>
+          ) : rightDrawer === 'demo' ? (
             <div className="flex flex-col flex-1 min-h-0 p-4 gap-3.5 overflow-y-auto scrollbar-none">
               <div className="flex items-start justify-between gap-2">
                 <div>
@@ -1857,7 +2102,7 @@ export function WeddingPortfolioView({
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => setCustomEventsCount((v) => Math.max(1, v - 1))}
+                    onClick={() => setCustomEventsInput(String(Math.max(1, customEventsCount - 1)))}
                     aria-label="Decrease custom events"
                     className="w-8 h-8 rounded-lg salon-tahoe-control-pill flex items-center justify-center cursor-pointer"
                   >
@@ -1867,15 +2112,14 @@ export function WeddingPortfolioView({
                     type="number"
                     min={1}
                     max={100}
-                    value={customEventsCount}
-                    onChange={(e) =>
-                      setCustomEventsCount(Math.min(100, Math.max(1, Number(e.target.value) || 1)))
-                    }
-                    className="w-20 h-8 text-center rounded-lg bg-white dark:bg-white/[0.08] border border-slate-200/85 dark:border-white/15 text-xs font-semibold tabular-nums text-slate-900 dark:text-white"
+                    value={customEventsInput}
+                    onChange={(e) => setCustomEventsInput(e.target.value)}
+                    onBlur={() => setCustomEventsInput(String(customEventsCount))}
+                    className="w-20 h-8 text-center rounded-lg bg-white dark:bg-[#1a1e28] border border-slate-200/85 dark:border-white/15 text-xs font-semibold tabular-nums text-slate-900 dark:text-white"
                   />
                   <button
                     type="button"
-                    onClick={() => setCustomEventsCount((v) => Math.min(100, v + 1))}
+                    onClick={() => setCustomEventsInput(String(Math.min(100, customEventsCount + 1)))}
                     aria-label="Increase custom events"
                     className="w-8 h-8 rounded-lg salon-tahoe-control-pill flex items-center justify-center cursor-pointer"
                   >
@@ -1886,11 +2130,11 @@ export function WeddingPortfolioView({
                       <button
                         key={presetQty}
                         type="button"
-                        onClick={() => setCustomEventsCount(presetQty)}
+                        onClick={() => setCustomEventsInput(String(presetQty))}
                         className={`px-2 py-1 rounded-md text-[11px] font-semibold tabular-nums cursor-pointer ${
                           customEventsCount === presetQty
-                            ? 'bg-teal-700 text-white'
-                            : 'bg-slate-100 dark:bg-white/[0.08] text-slate-700 dark:text-zinc-200'
+                            ? 'bg-teal-700 dark:bg-teal-600 text-white'
+                            : 'bg-slate-100 dark:bg-[#1b202b] text-slate-700 dark:text-zinc-200'
                         }`}
                       >
                         +{presetQty}

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   CalendarClock,
   FileText,
@@ -18,6 +18,7 @@ import type { WeddingChatMessageItem, WeddingChatThread } from './useWeddingChat
 
 interface WeddingComposerQuickBarProps {
   thread: WeddingChatThread;
+  weddingTitle?: string;
   templates: any[];
   sending: boolean;
   replyingTo?: WeddingChatMessageItem | null;
@@ -56,6 +57,7 @@ const QUICK_SNIPPETS = [
 
 export function WeddingComposerQuickBar({
   thread,
+  weddingTitle = 'Wedding Celebration',
   templates,
   sending,
   replyingTo,
@@ -70,6 +72,16 @@ export function WeddingComposerQuickBar({
   const [scheduleOpen, setScheduleOpen] = useState(false);
   const [scheduleDate, setScheduleDate] = useState('');
   const [scheduleTime, setScheduleTime] = useState('10:00');
+
+  useEffect(() => {
+    setText('');
+    setSelectedTemplate(null);
+    setIsPrivateNote(false);
+    setScheduleDate('');
+    setQuickOpen(false);
+    setEmojiOpen(false);
+    setScheduleOpen(false);
+  }, [thread.key]);
 
   const plusBtnRef = useRef<HTMLButtonElement | null>(null);
   const emojiBtnRef = useRef<HTMLButtonElement | null>(null);
@@ -117,9 +129,15 @@ export function WeddingComposerQuickBar({
   };
 
   const applyTemplate = (tpl: any) => {
+    const primaryMember = thread.household?.members?.[0]?.fullName || thread.title;
     const rendered = String(tpl.body || '')
       .replaceAll('{{salutation}}', thread.household?.salutation || 'Dear')
       .replaceAll('{{household_name}}', thread.household?.householdName || thread.title)
+      .replaceAll('{{member_name}}', primaryMember)
+      .replaceAll('{{wedding_title}}', weddingTitle)
+      .replaceAll('{{ceremony_title}}', 'Wedding Ceremony')
+      .replaceAll('{{venue}}', 'Wedding Venue')
+      .replaceAll('{{start_time}}', 'Evening')
       .replaceAll('{{portal_link}}', thread.portalUrl || '');
     setSelectedTemplate(tpl);
     setIsPrivateNote(false);
@@ -130,7 +148,7 @@ export function WeddingComposerQuickBar({
   // Strict 24h Closed-Window / First-Message Gate (mirrors Salon OS WhatsApp policy)
   if (windowClosed && !selectedTemplate) {
     return (
-      <div className="shrink-0 px-3 sm:px-4 py-2.5 bg-white/92 dark:bg-[#14161c]/95 border-t border-slate-200/80 dark:border-white/[0.08]">
+      <div className="shrink-0 px-3 sm:px-4 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] bg-white/95 dark:bg-[#14171f] border-t border-slate-200/80 dark:border-white/[0.08]">
         <div className="rounded-2xl bg-amber-50/90 dark:bg-amber-950/35 border border-amber-300/75 dark:border-amber-500/30 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
           <div className="min-w-0">
             <p className="text-xs font-semibold text-amber-950 dark:text-amber-100">
@@ -204,7 +222,7 @@ export function WeddingComposerQuickBar({
   }
 
   return (
-    <div className="shrink-0 px-3 sm:px-4 py-2.5 bg-transparent">
+    <div className="shrink-0 px-3 sm:px-4 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] bg-transparent">
       {replyingTo && !isPrivateNote && (
         <div className="mb-1.5 rounded-xl bg-white/92 dark:bg-[#1a1d24]/95 border border-slate-200/85 dark:border-white/10 border-l-4 border-l-teal-600 px-3 py-1.5 flex items-center justify-between gap-2 shadow-2xs">
           <div className="min-w-0">
@@ -316,7 +334,7 @@ export function WeddingComposerQuickBar({
             onClick={() => setScheduleOpen((v) => !v)}
             data-tahoe-tooltip="Schedule message"
             aria-label="Schedule message"
-            className="hidden sm:inline-flex w-8 h-8 rounded-full hover:bg-slate-900/[0.06] dark:hover:bg-white/[0.08] text-slate-600 dark:text-zinc-300 items-center justify-center shrink-0 cursor-pointer"
+            className="inline-flex w-8 h-8 [@media(pointer:coarse)]:w-10 [@media(pointer:coarse)]:h-10 rounded-full hover:bg-slate-900/[0.06] dark:hover:bg-white/[0.08] text-slate-600 dark:text-zinc-300 items-center justify-center shrink-0 cursor-pointer"
           >
             <CalendarClock className="w-3.5 h-3.5" />
           </button>
@@ -331,7 +349,7 @@ export function WeddingComposerQuickBar({
               ? `Add private desk note for ${thread.title}`
               : `Message ${thread.title}`
           }
-          className="flex-1 min-w-0 bg-transparent px-2 text-xs sm:text-[13px] text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none"
+          className="flex-1 min-w-0 bg-transparent px-2 text-[16px] md:text-[13px] text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none"
         />
 
         <button
@@ -339,7 +357,7 @@ export function WeddingComposerQuickBar({
           type="button"
           onClick={() => setEmojiOpen((v) => !v)}
           aria-label="Insert emoji"
-          className="w-8 h-8 rounded-full hover:bg-slate-900/[0.06] dark:hover:bg-white/[0.08] text-slate-600 dark:text-zinc-300 inline-flex items-center justify-center shrink-0 cursor-pointer"
+          className="w-8 h-8 [@media(pointer:coarse)]:w-10 [@media(pointer:coarse)]:h-10 rounded-full hover:bg-slate-900/[0.06] dark:hover:bg-white/[0.08] text-slate-600 dark:text-zinc-300 inline-flex items-center justify-center shrink-0 cursor-pointer"
         >
           <Smile className="w-4 h-4" />
         </button>
@@ -347,15 +365,15 @@ export function WeddingComposerQuickBar({
         <button
           type="submit"
           disabled={!text.trim() || sending}
-          className={`h-8 px-3.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition disabled:opacity-45 ${
+          className={`h-8 [@media(pointer:coarse)]:h-10 px-3.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition disabled:opacity-45 ${
             isPrivateNote
               ? 'bg-amber-600 hover:bg-amber-700 text-white'
-              : 'bg-teal-700 hover:bg-teal-800 text-white'
+              : 'bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white'
           }`}
         >
           <Send className="w-3.5 h-3.5" />
           <span className="hidden sm:inline">
-            {sending ? 'Sending...' : isPrivateNote ? 'Save Note' : scheduleDate ? 'Schedule' : 'Send'}
+            {sending ? 'Sending' : isPrivateNote ? 'Save Note' : scheduleDate ? 'Schedule' : 'Send'}
           </span>
         </button>
       </form>

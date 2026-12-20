@@ -3,9 +3,6 @@
 import './WeddingPlannerDarkSurfaces.css';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertTriangle,
-  ArrowRight,
-  CalendarDays,
   Check,
   CheckCircle2,
   Clock,
@@ -14,7 +11,6 @@ import {
   Eye,
   EyeOff,
   FileText,
-  Globe,
   HelpCircle,
   Info,
   Key,
@@ -22,7 +18,6 @@ import {
   LayoutGrid,
   Link2,
   List,
-  ListChecks,
   Lock,
   MailPlus,
   Megaphone,
@@ -31,7 +26,6 @@ import {
   Pencil,
   Phone,
   Play,
-  Plug,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -44,6 +38,8 @@ import {
   Workflow,
   X,
   Zap,
+  ArrowRight,
+  CalendarDays,
 } from 'lucide-react';
 import type { Tenant } from '@/types';
 import { launchMetaEmbeddedSignupV5 } from '@/lib/metaEmbeddedSignup';
@@ -64,6 +60,7 @@ import {
 } from '@/components/salon/shared/SalonValidationPopover';
 import {
   paginateSalonItems,
+  SALON_MOBILE_CARD_GRID_CLASS,
   SalonAdaptiveFilterDrawer,
   SalonFilterDisclosureSection,
   SalonFiltersToggleButton,
@@ -77,6 +74,13 @@ import {
   useSalonFilterController,
 } from '@/components/salon/shared/SalonToolbarPrimitives';
 import {
+  getSalonTableIconBtnClass,
+  SalonDrawerActionsMenu,
+  SalonInspectorKvRow,
+  SalonInspectorOverviewCard,
+  SalonViewActionButton,
+} from '@/components/salon/shared/SalonInspectorPrimitives';
+import {
   useSuggestionsEngine,
   type SuggestionItem,
   type SuggestionsEngineResult,
@@ -86,21 +90,19 @@ import type { PageGuideEntry } from '@/components/suggestions/pageGuidanceCatalo
 import { weddingApiFetch } from '@/weds/lib/apiClient';
 import {
   getWeddingMetaCategoryRate,
+  normalizeApiTemplate,
   useActiveWeddingBundle,
   WEDDING_SENDER_EVENT,
-  type WeddingSenderConfig,
-  type WeddingTemplateButton,
   type WeddingTemplateItem,
 } from './weddingTopBarShared';
+import {
+  pluralize,
+  WEDDING_SLATE_INPUT_CLASS,
+} from './WeddingFormControls';
 
 function extractTemplateVars(body: string): string[] {
   const matches = body.match(/\{\{[a-zA-Z0-9_]+\}\}/g) || [];
   return Array.from(new Set(matches));
-}
-
-function estimateWeddingTemplateFee(category: WeddingTemplateItem['category']): string {
-  const { exGst, inclGst } = getWeddingMetaCategoryRate(category);
-  return `₹${exGst.toFixed(4)} (+18% GST ₹${inclGst.toFixed(2)})`;
 }
 
 function highlightTemplateTokens(body: string): React.ReactNode {
@@ -149,7 +151,7 @@ export function WeddingTemplatesView({
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'APPROVED' | 'PENDING_META' | 'DRAFT' | 'REJECTED'>('ALL');
   const [langFilter, setLangFilter] = useState<string>('ALL');
   const [sortBy, setSortBy] = useState<'featured' | 'title'>('featured');
-  const [viewMode, setViewMode] = useState<'grid' | 'table'>('grid');
+  const [viewMode, setViewMode] = useState<'grid' | 'table'>('table');
   const [page, setPage] = useState(1);
 
   const [catOpen, setCatOpen] = useState(true);
@@ -175,20 +177,7 @@ export function WeddingTemplatesView({
     anchorEl: HTMLElement | null;
   } | null>(null);
 
-  // Authoring form fields
-  const [newTitle, setNewTitle] = useState('');
-  const [newCodeName, setNewCodeName] = useState('');
-  const [newCategory, setNewCategory] = useState<'UTILITY' | 'MARKETING' | 'AUTHENTICATION'>('UTILITY');
-  const [newLanguage, setNewLanguage] = useState('en');
-  const [newHeaderType, setNewHeaderType] = useState<'NONE' | 'TEXT' | 'IMAGE'>('NONE');
-  const [newHeaderText, setNewHeaderText] = useState('');
-  const [newBody, setNewBody] = useState(
-    'Namaste {{salutation}} {{household_name}}! Quick update for {{member_name}}: {{portal_link}}'
-  );
-  const [newFooterText, setNewFooterText] = useState('');
-  const [newButtons, setNewButtons] = useState<WeddingTemplateButton[]>([]);
-
-  const inspectorOpen = Boolean(selectedTemplate) || isCreateOpen;
+  const inspectorOpen = !isCreateOpen && Boolean(selectedTemplate);
   const filterController = useSalonFilterController(
     'tharo_wedding_templates_filters_open',
     true,
@@ -250,66 +239,14 @@ export function WeddingTemplatesView({
     (langFilter !== 'ALL' ? 1 : 0) +
     (sortBy !== 'featured' ? 1 : 0);
 
-  const templateLintWarnings = useMemo(() => {
-    const warns: string[] = [];
-    if (newHeaderType === 'TEXT' && newHeaderText.trim().length > 60) {
-      warns.push(`Header text exceeds Meta 60-char cap (${newHeaderText.trim().length}/60)`);
-    }
-    if (newBody.length > 1024) {
-      warns.push(`Message body exceeds Meta 1024-char cap (${newBody.length}/1024)`);
-    }
-    if (newFooterText.trim().length > 60) {
-      warns.push(`Footer exceeds Meta 60-char cap (${newFooterText.trim().length}/60)`);
-    }
-    if (newButtons.some((b) => !b.text.trim() || b.text.trim().length > 25)) {
-      warns.push('Every interactive button label must be 1–25 characters');
-    }
-    if (/\{\{[^a-z0-9_]+\}\}/.test(newBody)) {
-      warns.push('Template variables should use lowercase alphanumeric/underscore tokens (e.g. {{salutation}})');
-    }
-    return warns;
-  }, [newHeaderType, newHeaderText, newBody, newFooterText, newButtons]);
-
-  const resetTemplateForm = () => {
-    setEditingTemplateId(null);
-    setNewTitle('');
-    setNewCodeName('');
-    setNewCategory('UTILITY');
-    setNewLanguage('en');
-    setNewHeaderType('NONE');
-    setNewHeaderText('');
-    setNewBody('Namaste {{salutation}} {{household_name}}! Quick update for {{member_name}}: {{portal_link}}');
-    setNewFooterText('');
-    setNewButtons([]);
-  };
-
   const openEditTemplate = (tpl: WeddingTemplateItem) => {
     setSelectedTemplate(null);
     setEditingTemplateId(tpl.id);
-    setNewTitle(tpl.title);
-    setNewCodeName(tpl.name);
-    setNewCategory(tpl.category);
-    setNewLanguage(tpl.language || 'en');
-    setNewHeaderType(tpl.headerType || (tpl.headerText ? 'TEXT' : 'NONE'));
-    setNewHeaderText(tpl.headerText || '');
-    setNewBody(tpl.body);
-    setNewFooterText(tpl.footerText || '');
-    setNewButtons(Array.isArray(tpl.buttons) ? tpl.buttons.map((b) => ({ ...b })) : []);
     setIsCreateOpen(true);
   };
 
   const mapServerTemplate = (t: any): WeddingTemplateItem => ({
-    id: String(t._id || t.name),
-    name: t.name,
-    title: t.title,
-    category: t.category,
-    status: t.status || 'APPROVED',
-    language: t.language || 'en',
-    headerType: t.headerType || (t.headerText ? 'TEXT' : 'NONE'),
-    headerText: t.headerText || '',
-    body: t.body,
-    footerText: t.footerText || '',
-    buttons: Array.isArray(t.buttons) ? t.buttons : [],
+    ...normalizeApiTemplate(t),
     isCustom: true,
   });
 
@@ -378,62 +315,6 @@ export function WeddingTemplatesView({
     }
   };
 
-  const handleSaveCustomTemplate = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newTitle.trim() || !newBody.trim()) return;
-    setSavingTpl(true);
-    const codeName =
-      newCodeName.trim().toLowerCase().replace(/[^a-z0-9_]/g, '_') ||
-      newTitle.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_');
-    try {
-      const cleanButtons = newButtons
-        .map((b) => ({
-          type: b.type,
-          text: b.text.trim(),
-          url: b.type === 'URL' ? b.url?.trim() : undefined,
-          phoneNumber: b.type === 'PHONE_NUMBER' ? b.phoneNumber?.trim() : undefined,
-        }))
-        .filter((b) => b.text)
-        .slice(0, 3);
-      const res = await weddingApiFetch('/planner/templates', {
-        method: 'POST',
-        body: JSON.stringify({
-          id: editingTemplateId || undefined,
-          name: codeName,
-          title: newTitle.trim(),
-          category: newCategory,
-          language: newLanguage.trim() || 'en',
-          headerType: newHeaderType,
-          headerText: newHeaderType === 'TEXT' ? newHeaderText.trim() : '',
-          body: newBody.trim(),
-          footerText: newFooterText.trim(),
-          buttons: cleanButtons,
-        }),
-      });
-      await silentReload();
-      setIsCreateOpen(false);
-      if (res?.template) {
-        setSelectedTemplate(mapServerTemplate(res.template));
-      }
-      resetTemplateForm();
-      setTplNotice({
-        id: String(Date.now()),
-        message: editingTemplateId
-          ? 'Updated template synced across all studio devices'
-          : 'Template saved and synced across all studio devices',
-        tone: 'success',
-      });
-    } catch (err: any) {
-      setTplNotice({
-        id: String(Date.now()),
-        message: err?.message || 'Failed to save template',
-        tone: 'error',
-      });
-    } finally {
-      setSavingTpl(false);
-    }
-  };
-
   const defaultSampleFor = (token: string): string => {
     if (sampleOverrides[token] !== undefined) return sampleOverrides[token];
     switch (token) {
@@ -461,6 +342,7 @@ export function WeddingTemplatesView({
   return (
     <div
       data-tahoe-tooltip-scope={embedded ? undefined : 'true'}
+      data-wedding-surface="true"
       className={
         embedded
           ? '@container relative flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden text-slate-900 dark:text-zinc-100 font-sans select-none'
@@ -482,21 +364,42 @@ export function WeddingTemplatesView({
 
       <div
         id={embedded ? undefined : 'wedding-os-workspace'}
+        data-wedding-surface="true"
         className={
           embedded
             ? '@container flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden'
-            : '@container flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden px-3 sm:px-5 pt-2.5 sm:pt-3 pb-28 lg:pb-4'
+            : '@container flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden px-3 sm:px-5 pt-2.5 sm:pt-3 pb-24 lg:pb-4'
         }
       >
+        {isCreateOpen ? (
+          <WeddingPaperTemplateEditor
+            initialTemplate={
+              editingTemplateId ? templates.find((t) => t.id === editingTemplateId) || null : null
+            }
+            weddingTitle={wedding?.title || 'Wedding Celebration'}
+            onSaved={async (saved, msg) => {
+              setIsCreateOpen(false);
+              setEditingTemplateId(null);
+              setSelectedTemplate(saved);
+              setTplNotice({ message: msg, tone: 'success' });
+              await silentReload();
+            }}
+            onClose={() => {
+              setIsCreateOpen(false);
+              setEditingTemplateId(null);
+            }}
+          />
+        ) : (
+        <>
         <SalonKpiStrip visible={showKpiRow} columns={4}>
           <SalonKpiCard
             label="Meta Approved"
             value={approvedCount}
-            subtext={`${templates.length} wedding templates synced`}
+            subtext={`${pluralize(templates.length, 'wedding template')} synced`}
             tone="teal"
             microVisual={
               <MicroGradientRing
-                pct={templates.length > 0 ? Math.round((approvedCount / templates.length) * 100) : 100}
+                pct={templates.length > 0 ? Math.round((approvedCount / templates.length) * 100) : 0}
                 tone="teal"
                 sizePx={36}
               />
@@ -509,10 +412,14 @@ export function WeddingTemplatesView({
             tone="blue"
             bottomVisual={
               <MicroProportionalTrack
-                segments={[
-                  { label: 'Hospitality', pct: utilityCount + authCount || 1, tone: 'blue' },
-                  { label: 'Invite', pct: marketingCount || 1, tone: 'purple' },
-                ]}
+                segments={
+                  templates.length > 0
+                    ? [
+                        { label: 'Hospitality', pct: utilityCount + authCount, tone: 'blue' },
+                        { label: 'Invite', pct: marketingCount, tone: 'purple' },
+                      ]
+                    : [{ label: 'Empty', pct: 0, tone: 'blue' }]
+                }
               />
             }
           />
@@ -557,7 +464,7 @@ export function WeddingTemplatesView({
                     Reset
                   </button>
                 )}
-                {filterController.isInlineDocked && (
+                {filterController.mode === 'docked' && (
                   <button
                     type="button"
                     onClick={filterController.toggleFilters}
@@ -566,6 +473,16 @@ export function WeddingTemplatesView({
                     className="w-6 h-6 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 inline-flex items-center justify-center text-slate-500 dark:text-zinc-400 cursor-pointer"
                   >
                     <PanelLeftClose className="w-3.5 h-3.5" />
+                  </button>
+                )}
+                {filterController.mode === 'mobile' && (
+                  <button
+                    type="button"
+                    onClick={filterController.closeOverlay}
+                    aria-label="Close filters panel"
+                    className="w-6 h-6 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 inline-flex items-center justify-center text-slate-500 dark:text-zinc-400 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
                   </button>
                 )}
               </div>
@@ -627,7 +544,7 @@ export function WeddingTemplatesView({
                   setPage(1);
                 }}
                 aria-label="Filter templates by language"
-                className="w-full h-8 rounded-lg bg-white/90 dark:bg-white/[0.07] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
+                className="w-full h-8 rounded-lg bg-white/90 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
               >
                 <option value="ALL">All Languages ({templates.length})</option>
                 {availableLanguages.map((lang) => (
@@ -642,9 +559,9 @@ export function WeddingTemplatesView({
               title="Approval Status"
               isOpen={statusOpen}
               onToggle={() => setStatusOpen((v) => !v)}
-              summary={statusFilter === 'ALL' ? 'All' : statusFilter}
+              summary={statusFilter === 'ALL' ? 'All' : statusFilter.replace(/_/g, ' ')}
             >
-              {['ALL', 'APPROVED', 'DRAFT'].map((st) => (
+              {['ALL', 'APPROVED', 'PENDING_META', 'DRAFT', 'REJECTED'].map((st) => (
                 <button
                   key={st}
                   type="button"
@@ -658,7 +575,7 @@ export function WeddingTemplatesView({
                       : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
                   }`}
                 >
-                  <span>{st === 'ALL' ? 'All Statuses' : st.toLowerCase()}</span>
+                  <span>{st === 'ALL' ? 'All Statuses' : st.replace(/_/g, ' ').toLowerCase()}</span>
                 </button>
               ))}
             </SalonFilterDisclosureSection>
@@ -700,22 +617,6 @@ export function WeddingTemplatesView({
                   activeCount={activeFiltersCount}
                 />
               )}
-              <SalonSegmentedControl
-                layoutId="wedding-templates-cat"
-                ariaLabel="Filter templates"
-                equalWidth={false}
-                value={category}
-                onChange={(v) => {
-                  setCategory(v as any);
-                  setPage(1);
-                }}
-                options={[
-                  { value: 'ALL', label: 'All' },
-                  { value: 'UTILITY', label: 'Utility' },
-                  { value: 'MARKETING', label: 'Invites' },
-                  { value: 'AUTHENTICATION', label: 'Auth' },
-                ]}
-              />
             </div>
 
             <div className="flex items-center gap-1.5 min-w-0 shrink-0">
@@ -748,27 +649,25 @@ export function WeddingTemplatesView({
                 }}
                 items={[]}
               />
-              {!isCreateOpen && (
-                <SalonToolbarPrimaryButton
-                  label="Create Template"
-                  mobileLabel="Create"
-                  icon={<Plus className="w-3.5 h-3.5" />}
-                  onClick={() => {
-                    resetTemplateForm();
-                    setSelectedTemplate(null);
-                    setIsCreateOpen(true);
-                  }}
-                />
-              )}
+              <SalonToolbarPrimaryButton
+                label="Create Template"
+                mobileLabel="Create"
+                icon={<Plus className="w-3.5 h-3.5" />}
+                onClick={() => {
+                  setEditingTemplateId(null);
+                  setSelectedTemplate(null);
+                  setIsCreateOpen(true);
+                }}
+              />
             </div>
           </SalonToolbarBar>
 
-          {viewMode === 'table' ? (
-            <div className="@container flex-1 min-h-0 salon-tahoe-table-shell overflow-x-auto lg:overflow-auto scrollbar-none">
+          {viewMode === 'table' && (
+            <div className="@container hidden lg:flex flex-col flex-1 min-h-0 salon-tahoe-table-shell overflow-x-auto lg:overflow-auto scrollbar-none">
               <table data-tahoe-grid-table="true" className="w-full text-xs border-collapse">
                 <thead className="sticky top-0 z-10">
                   <tr>
-                    <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
+                    <th className="py-2.5 px-3 text-left align-middle whitespace-nowrap text-[11px] font-semibold">
                       Template
                     </th>
                     <th className="hidden @[700px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
@@ -792,7 +691,6 @@ export function WeddingTemplatesView({
                   {pagedTemplates.map((tpl) => {
                     const isSelected = selectedTemplate?.id === tpl.id;
                     const vars = extractTemplateVars(tpl.body);
-                    const estFee = estimateWeddingTemplateFee(tpl.category);
                     return (
                       <tr
                         key={tpl.id}
@@ -832,12 +730,6 @@ export function WeddingTemplatesView({
                               <p className="text-[11px] font-mono text-slate-500 dark:text-zinc-400 whitespace-normal break-all">
                                 {tpl.name}
                               </p>
-                              <div className="@[700px]:hidden text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">
-                                Category: {tpl.category === 'AUTHENTICATION' ? 'Auth OTP' : tpl.category === 'UTILITY' ? 'Utility' : 'Invite'} · Lang: {tpl.language.toUpperCase()}
-                              </div>
-                              <div className="@[980px]:hidden text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5">
-                                {vars.length} fields{tpl.attachPortalLink !== false ? ' · Invite Link' : ''}
-                              </div>
                             </div>
                           </div>
                         </td>
@@ -857,23 +749,19 @@ export function WeddingTemplatesView({
                           </span>
                         </td>
                         <td className="hidden @[980px]:table-cell py-2.5 px-3 align-middle text-center tabular-nums text-slate-600 dark:text-zinc-300">
-                          {vars.length} fields{tpl.attachPortalLink !== false ? ' · Link' : ''}
+                          {pluralize(vars.length, 'field')}{tpl.attachPortalLink !== false ? ' · Link' : ''}
                         </td>
                         <td className="py-2.5 px-3 align-middle text-center">
                           <div className="inline-flex items-center justify-center gap-1">
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
+                            <SalonViewActionButton
+                              onClick={() => {
                                 setIsCreateOpen(false);
                                 setSelectedTemplate(tpl);
                               }}
-                              aria-label={`Inspect ${tpl.title}`}
-                              data-tahoe-tooltip="Preview & Simulator"
-                              className="relative w-7 h-7 rounded-lg border border-slate-200/80 dark:border-white/10 bg-white dark:bg-white/[0.05] hover:bg-slate-50 dark:hover:bg-white/10 inline-flex items-center justify-center text-slate-600 dark:text-zinc-300 cursor-pointer"
-                            >
-                              <ListChecks className="w-3.5 h-3.5" />
-                            </button>
+                              isSelected={isSelected}
+                              tooltip="Preview & Simulator"
+                              label={`Preview ${tpl.title}`}
+                            />
                             {tpl.isCustom && (
                               <button
                                 type="button"
@@ -883,7 +771,7 @@ export function WeddingTemplatesView({
                                 }}
                                 aria-label={`Edit ${tpl.title}`}
                                 data-tahoe-tooltip="Edit Template"
-                                className="relative w-7 h-7 rounded-lg border border-slate-200/80 dark:border-white/10 bg-white dark:bg-white/[0.05] hover:bg-slate-50 dark:hover:bg-white/10 inline-flex items-center justify-center text-slate-600 dark:text-zinc-300 cursor-pointer"
+                                className={getSalonTableIconBtnClass('default')}
                               >
                                 <Pencil className="w-3.5 h-3.5" />
                               </button>
@@ -896,7 +784,7 @@ export function WeddingTemplatesView({
                               }}
                               aria-label={`Duplicate ${tpl.title}`}
                               data-tahoe-tooltip="Duplicate Template"
-                              className="relative w-7 h-7 rounded-lg border border-slate-200/80 dark:border-white/10 bg-white dark:bg-white/[0.05] hover:bg-slate-50 dark:hover:bg-white/10 inline-flex items-center justify-center text-slate-600 dark:text-zinc-300 cursor-pointer"
+                              className={getSalonTableIconBtnClass('default')}
                             >
                               <Copy className="w-3.5 h-3.5" />
                             </button>
@@ -913,7 +801,7 @@ export function WeddingTemplatesView({
                                 }}
                                 aria-label={`Delete ${tpl.title}`}
                                 data-tahoe-tooltip="Delete Custom Template"
-                                className="relative w-7 h-7 rounded-lg border border-rose-200/80 dark:border-rose-500/20 bg-white dark:bg-white/[0.05] hover:bg-rose-50 dark:hover:bg-rose-500/10 inline-flex items-center justify-center text-rose-600 dark:text-rose-400 cursor-pointer"
+                                className={getSalonTableIconBtnClass('rose')}
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
                               </button>
@@ -923,251 +811,273 @@ export function WeddingTemplatesView({
                       </tr>
                     );
                   })}
+                  {pagedTemplates.length === 0 && (
+                    <tr>
+                      <td colSpan={6} className="py-10 text-center text-xs text-slate-500 dark:text-zinc-400">
+                        No templates match the current filters
+                      </td>
+                    </tr>
+                  )}
                 </tbody>
               </table>
             </div>
-          ) : (
-            <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none pb-2">
-              <div className="grid grid-cols-1 @[560px]:grid-cols-2 @[900px]:grid-cols-3 gap-3">
-                {pagedTemplates.map((tpl) => {
-                  const isSelected = selectedTemplate?.id === tpl.id;
-                  const vars = extractTemplateVars(tpl.body);
-                  const estFee = estimateWeddingTemplateFee(tpl.category);
-                  return (
-                    <div
-                      key={tpl.id}
-                      onClick={() => {
-                        setIsCreateOpen(false);
-                        setSelectedTemplate(tpl);
-                      }}
-                      className={`h-full salon-tahoe-grid-card rounded-2xl p-4 flex flex-col justify-between gap-3 cursor-pointer ${
-                        isSelected ? 'ring-1 ring-[#0f766e]/45 dark:ring-teal-400/45' : ''
-                      }`}
-                    >
-                      <div className="space-y-2.5">
-                        <div className="flex items-start justify-between gap-2.5">
-                          <div className="flex items-start gap-2.5 min-w-0">
-                            <div
-                              className={`w-9 h-9 rounded-[9px] shrink-0 flex items-center justify-center ${
-                                tpl.category === 'AUTHENTICATION'
-                                  ? 'bg-amber-500/12 text-amber-700 dark:text-amber-300'
-                                  : tpl.category === 'UTILITY'
-                                  ? 'bg-blue-500/12 text-blue-700 dark:text-blue-300'
-                                  : 'bg-teal-500/12 text-teal-700 dark:text-teal-300'
-                              }`}
-                            >
-                              {tpl.category === 'AUTHENTICATION' ? (
-                                <ShieldCheck className="w-4 h-4" />
-                              ) : tpl.category === 'UTILITY' ? (
-                                <FileText className="w-4 h-4" />
-                              ) : (
-                                <Sparkles className="w-4 h-4" />
-                              )}
-                            </div>
-                            <div className="min-w-0">
-                              <h3 className="text-sm font-semibold text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
-                                {tpl.title}
-                              </h3>
-                              <p className="text-[11px] font-mono text-slate-500 dark:text-zinc-400 whitespace-normal break-all">
-                                {tpl.name} · {tpl.language.toUpperCase()}
-                              </p>
-                            </div>
-                          </div>
-                          <span className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 capitalize shrink-0">
-                            {tpl.category === 'AUTHENTICATION'
-                              ? 'Auth'
-                              : tpl.category === 'UTILITY'
-                              ? 'Utility'
-                              : 'Invite'}
-                          </span>
-                        </div>
+          )}
 
-                        <div className="salon-tahoe-inset-well rounded-xl p-3 space-y-1.5">
-                          <div className="flex items-center justify-between gap-2">
-                            <p className="text-[11px] font-semibold text-teal-700 dark:text-teal-300">
-                              Sender:{' '}
-                              {senderCfg.mode === 'platform_shared'
-                                ? 'Wedding Invite'
-                                : senderCfg.brandName}
-                            </p>
-                            {(tpl.buttons?.length || 0) > 0 && (
-                              <span className="text-[10.5px] font-semibold text-slate-500 dark:text-zinc-400 tabular-nums">
-                                {tpl.buttons?.length} button{(tpl.buttons?.length || 0) === 1 ? '' : 's'}
-                              </span>
+          <div
+            className={`@container flex-1 min-h-0 lg:overflow-y-auto scrollbar-none pb-24 lg:pb-2 ${
+              viewMode === 'table' ? 'lg:hidden' : ''
+            }`}
+          >
+            <div className={SALON_MOBILE_CARD_GRID_CLASS}>
+              {pagedTemplates.map((tpl) => {
+                const isSelected = selectedTemplate?.id === tpl.id;
+                const vars = extractTemplateVars(tpl.body);
+                return (
+                  <div
+                    key={tpl.id}
+                    onClick={() => {
+                      setIsCreateOpen(false);
+                      setSelectedTemplate(tpl);
+                    }}
+                    className={`h-full salon-tahoe-grid-card rounded-2xl p-4 flex flex-col justify-between gap-3 cursor-pointer ${
+                      isSelected ? 'ring-1 ring-[#0f766e]/45 dark:ring-teal-400/45' : ''
+                    }`}
+                  >
+                    <div className="space-y-2.5">
+                      <div className="flex items-start justify-between gap-2.5">
+                        <div className="flex items-start gap-2.5 min-w-0">
+                          <div
+                            className={`w-9 h-9 rounded-[9px] shrink-0 flex items-center justify-center ${
+                              tpl.category === 'AUTHENTICATION'
+                                ? 'bg-amber-500/12 text-amber-700 dark:text-amber-300'
+                                : tpl.category === 'UTILITY'
+                                ? 'bg-blue-500/12 text-blue-700 dark:text-blue-300'
+                                : 'bg-teal-500/12 text-teal-700 dark:text-teal-300'
+                            }`}
+                          >
+                            {tpl.category === 'AUTHENTICATION' ? (
+                              <ShieldCheck className="w-4 h-4" />
+                            ) : tpl.category === 'UTILITY' ? (
+                              <FileText className="w-4 h-4" />
+                            ) : (
+                              <Sparkles className="w-4 h-4" />
                             )}
                           </div>
-                          {tpl.headerType === 'TEXT' && tpl.headerText && (
-                            <p className="text-xs font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
-                              {tpl.headerText}
+                          <div className="min-w-0">
+                            <h3 className="text-sm font-semibold text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
+                              {tpl.title}
+                            </h3>
+                            <p className="text-[11px] font-mono text-slate-500 dark:text-zinc-400 whitespace-normal break-all">
+                              {tpl.name} · {tpl.language.toUpperCase()}
                             </p>
-                          )}
-                          <p className="text-xs text-slate-700 dark:text-zinc-300 leading-relaxed max-h-14 overflow-y-auto scrollbar-none whitespace-normal break-words">
-                            {highlightTemplateTokens(tpl.body)}
-                          </p>
-                          {tpl.footerText && (
-                            <p className="text-[10.5px] text-slate-500 dark:text-zinc-400 whitespace-normal break-words">
-                              {tpl.footerText}
-                            </p>
-                          )}
+                          </div>
                         </div>
+                        <span className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 capitalize shrink-0">
+                          {tpl.category === 'AUTHENTICATION'
+                            ? 'Auth'
+                            : tpl.category === 'UTILITY'
+                            ? 'Utility'
+                            : 'Invite'}
+                        </span>
                       </div>
 
-                      <div className="mt-auto pt-2.5 border-t border-slate-200/70 dark:border-white/[0.07] space-y-2">
-                        <div className="flex items-center justify-between gap-2 text-[11px] tabular-nums text-slate-500 dark:text-zinc-400">
-                          <span className="whitespace-normal break-words">
-                            {vars.length} fields{tpl.attachPortalLink !== false ? ' · Invite Link' : ''}
-                          </span>
-                          <span className="font-semibold text-slate-700 dark:text-zinc-300 capitalize shrink-0">
-                            {tpl.status.replace(/_/g, ' ').toLowerCase()}
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setIsCreateOpen(false);
-                              setSelectedTemplate(tpl);
-                            }}
-                            className="flex-1 h-8 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center justify-center gap-1 cursor-pointer"
-                          >
-                            <ListChecks className="w-3.5 h-3.5" />
-                            <span>Preview</span>
-                          </button>
-                          {tpl.isCustom && (
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                openEditTemplate(tpl);
-                              }}
-                              aria-label={`Edit ${tpl.title}`}
-                              data-tahoe-tooltip="Edit Template"
-                              className="w-8 h-8 rounded-xl salon-tahoe-control-pill text-slate-600 dark:text-zinc-300 inline-flex items-center justify-center shrink-0 cursor-pointer"
-                            >
-                              <Pencil className="w-3.5 h-3.5" />
-                            </button>
+                      <div className="salon-tahoe-inset-well rounded-xl p-3 space-y-1.5">
+                        {tpl.headerType === 'IMAGE' && tpl.headerMediaUrl && (
+                          <img
+                            src={tpl.headerMediaUrl}
+                            alt={tpl.title}
+                            className="w-full max-h-24 object-cover rounded-lg mb-1"
+                          />
+                        )}
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-[11px] font-semibold text-teal-700 dark:text-teal-300">
+                            Sender:{' '}
+                            {senderCfg.mode === 'platform_shared'
+                              ? 'Wedding Invite'
+                              : senderCfg.brandName}
+                          </p>
+                          {(tpl.buttons?.length || 0) > 0 && (
+                            <span className="text-[10.5px] font-semibold text-slate-500 dark:text-zinc-400 tabular-nums">
+                              {pluralize(tpl.buttons?.length || 0, 'button')}
+                            </span>
                           )}
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              void handleDuplicateTemplate(tpl);
-                            }}
-                            aria-label={`Duplicate ${tpl.title}`}
-                            data-tahoe-tooltip="Duplicate Template"
-                            className="w-8 h-8 rounded-xl salon-tahoe-control-pill text-slate-600 dark:text-zinc-300 inline-flex items-center justify-center shrink-0 cursor-pointer"
-                          >
-                            <Copy className="w-3.5 h-3.5" />
-                          </button>
-                          {tpl.isCustom && (
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setDeleteTarget({
-                                  id: tpl.id,
-                                  title: tpl.title,
-                                  anchorEl: e.currentTarget,
-                                });
-                              }}
-                              aria-label={`Delete ${tpl.title}`}
-                              data-tahoe-tooltip="Delete Template"
-                              className="w-8 h-8 rounded-xl border border-rose-200/80 dark:border-rose-500/25 text-rose-600 dark:text-rose-400 inline-flex items-center justify-center shrink-0 cursor-pointer"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              if (onSelectForBroadcast) onSelectForBroadcast(tpl.body);
-                              else onNavigateWeddingSubTab('live_control');
-                            }}
-                            className="flex-1 h-8 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 text-white text-xs font-semibold inline-flex items-center justify-center gap-1 cursor-pointer"
-                          >
-                            <Send className="w-3.5 h-3.5" />
-                            <span>Use Now</span>
-                          </button>
                         </div>
+                        {tpl.headerType === 'TEXT' && tpl.headerText && (
+                          <p className="text-xs font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
+                            {tpl.headerText}
+                          </p>
+                        )}
+                        <p className="text-xs text-slate-700 dark:text-zinc-300 leading-relaxed max-h-14 overflow-y-auto scrollbar-none whitespace-normal break-words">
+                          {highlightTemplateTokens(tpl.body)}
+                        </p>
+                        {tpl.footerText && (
+                          <p className="text-[10.5px] text-slate-500 dark:text-zinc-400 whitespace-normal break-words">
+                            {tpl.footerText}
+                          </p>
+                        )}
                       </div>
                     </div>
-                  );
-                })}
-              </div>
+
+                    <div className="mt-auto pt-2.5 border-t border-slate-200/70 dark:border-white/[0.07] space-y-2">
+                      <div className="flex items-center justify-between gap-2 text-[11px] tabular-nums text-slate-500 dark:text-zinc-400">
+                        <span className="whitespace-normal break-words">
+                          {pluralize(vars.length, 'field')}{tpl.attachPortalLink !== false ? ' · Invite Link' : ''}
+                        </span>
+                        <span className="font-semibold text-slate-700 dark:text-zinc-300 capitalize shrink-0">
+                          {tpl.status.replace(/_/g, ' ').toLowerCase()}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <SalonViewActionButton
+                          onClick={() => {
+                            setIsCreateOpen(false);
+                            setSelectedTemplate(tpl);
+                          }}
+                          isSelected={isSelected}
+                          tooltip="Preview template"
+                          label={`Preview ${tpl.title}`}
+                        />
+                        {tpl.isCustom && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openEditTemplate(tpl);
+                            }}
+                            aria-label={`Edit ${tpl.title}`}
+                            data-tahoe-tooltip="Edit Template"
+                            className={getSalonTableIconBtnClass('default')}
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void handleDuplicateTemplate(tpl);
+                          }}
+                          aria-label={`Duplicate ${tpl.title}`}
+                          data-tahoe-tooltip="Duplicate Template"
+                          className={getSalonTableIconBtnClass('default')}
+                        >
+                          <Copy className="w-3.5 h-3.5" />
+                        </button>
+                        {tpl.isCustom && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setDeleteTarget({
+                                id: tpl.id,
+                                title: tpl.title,
+                                anchorEl: e.currentTarget,
+                              });
+                            }}
+                            aria-label={`Delete ${tpl.title}`}
+                            data-tahoe-tooltip="Delete Template"
+                            className={getSalonTableIconBtnClass('rose')}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (onSelectForBroadcast) onSelectForBroadcast(tpl.body);
+                            else onNavigateWeddingSubTab('broadcast');
+                          }}
+                          className="ml-auto flex-1 h-8 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1 cursor-pointer"
+                        >
+                          <Send className="w-3.5 h-3.5" />
+                          <span>Use Now</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+              {pagedTemplates.length === 0 && (
+                <div className="col-span-full py-10 text-center text-xs text-slate-500 dark:text-zinc-400 salon-tahoe-grid-card rounded-2xl">
+                  No templates match the current filters
+                </div>
+              )}
             </div>
-          )}
+          </div>
         </div>
 
-        {/* Right Split Inspector: Preview Phone OR 2-Pane Paper-Style Template Editor */}
+        {/* Right Split Inspector: Live Phone Preview & Simulator */}
         <SalonSplitInspector
           isOpen={inspectorOpen}
-          panelKey={isCreateOpen ? `form-${editingTemplateId || 'create'}` : selectedTemplate?.id || null}
-          onClose={() => {
-            setIsCreateOpen(false);
-            setEditingTemplateId(null);
-            setSelectedTemplate(null);
-          }}
+          panelKey={selectedTemplate?.id || null}
+          onClose={() => setSelectedTemplate(null)}
           surface="slate"
-          size={isCreateOpen ? 'wide' : 'standard'}
+          size="standard"
           workspaceId="wedding-os-workspace"
           ariaLabel="Template details and preview"
         >
-          {isCreateOpen ? (
-            <WeddingPaperTemplateEditor
-              initialTemplate={
-                editingTemplateId ? templates.find((t) => t.id === editingTemplateId) || null : null
-              }
-              weddingTitle={wedding?.title || 'Wedding Celebration'}
-              onSaved={async (saved, msg) => {
-                setIsCreateOpen(false);
-                setEditingTemplateId(null);
-                setSelectedTemplate(saved);
-                setTplNotice({ message: msg, tone: 'success' });
-                await silentReload();
-              }}
-              onClose={() => {
-                setIsCreateOpen(false);
-                setEditingTemplateId(null);
-                resetTemplateForm();
-              }}
-            />
-          ) : (
-            selectedTemplate && (
-              <div className="p-4 flex flex-col gap-3.5 h-full overflow-y-auto scrollbar-none">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <h3 className="text-sm font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
-                      {selectedTemplate.title}
-                    </h3>
-                    <p className="text-[11px] font-mono text-slate-500 dark:text-zinc-400 whitespace-normal break-all">
-                      {selectedTemplate.name} · {selectedTemplate.language.toUpperCase()}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-1 shrink-0">
-                    {selectedTemplate.isCustom && (
-                      <button
-                        type="button"
-                        onClick={() => openEditTemplate(selectedTemplate)}
-                        aria-label="Edit template"
-                        data-tahoe-tooltip="Edit Template"
-                        className="w-7 h-7 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer"
-                      >
-                        <Pencil className="w-3.5 h-3.5 text-slate-600 dark:text-zinc-300" />
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => setSelectedTemplate(null)}
-                      aria-label="Close inspector"
-                      className="w-7 h-7 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer"
-                    >
-                      <X className="w-4 h-4 text-slate-600 dark:text-zinc-300" />
-                    </button>
-                  </div>
+          {selectedTemplate && (
+            <div className="flex flex-col h-full min-h-0">
+              <div className="shrink-0 px-4 pt-4 pb-2.5 border-b border-slate-200/75 dark:border-white/[0.08] flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <h3 className="text-sm font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
+                    {selectedTemplate.title}
+                  </h3>
+                  <p className="text-[11px] font-mono text-slate-500 dark:text-zinc-400 whitespace-normal break-all">
+                    {selectedTemplate.name} · {selectedTemplate.language.toUpperCase()}
+                  </p>
                 </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  <SalonDrawerActionsMenu
+                    ariaLabel="Template actions"
+                    actions={[
+                      ...(selectedTemplate.isCustom
+                        ? [
+                            {
+                              id: 'edit-tpl',
+                              label: 'Edit Template',
+                              icon: <Pencil className="w-3.5 h-3.5" />,
+                              onSelect: () => openEditTemplate(selectedTemplate),
+                            },
+                          ]
+                        : []),
+                      {
+                        id: 'dup-tpl',
+                        label: 'Duplicate Template',
+                        icon: <Copy className="w-3.5 h-3.5" />,
+                        onSelect: () => void handleDuplicateTemplate(selectedTemplate),
+                      },
+                      ...(selectedTemplate.isCustom
+                        ? [
+                            {
+                              id: 'del-tpl',
+                              label: 'Delete Template',
+                              icon: <Trash2 className="w-3.5 h-3.5" />,
+                              tone: 'danger' as const,
+                              onSelect: () =>
+                                setDeleteTarget({
+                                  id: selectedTemplate.id,
+                                  title: selectedTemplate.title,
+                                  anchorEl: null,
+                                }),
+                            },
+                          ]
+                        : []),
+                    ]}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setSelectedTemplate(null)}
+                    aria-label="Close inspector"
+                    className="w-7 h-7 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer"
+                  >
+                    <X className="w-4 h-4 text-slate-600 dark:text-zinc-300" />
+                  </button>
+                </div>
+              </div>
 
+              <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none p-4 space-y-3.5">
                 <SalonSegmentedControl
                   layoutId="wedding-tpl-preview-mode"
                   ariaLabel="Message preview mode"
@@ -1206,6 +1116,13 @@ export function WeddingTemplatesView({
                   <div className="p-3 flex-1 space-y-2">
                     {previewTab === 'template' ? (
                       <div className="rounded-xl rounded-tl-sm bg-white dark:bg-[#202c33] text-slate-900 dark:text-zinc-100 p-3 text-xs leading-relaxed shadow-2xs space-y-1.5 break-words">
+                        {selectedTemplate.headerType === 'IMAGE' && selectedTemplate.headerMediaUrl && (
+                          <img
+                            src={selectedTemplate.headerMediaUrl}
+                            alt={selectedTemplate.title}
+                            className="w-full max-h-28 object-cover rounded-lg mb-1"
+                          />
+                        )}
                         {selectedTemplate.headerType === 'TEXT' && selectedTemplate.headerText && (
                           <div className="font-bold text-slate-900 dark:text-white">
                             {selectedTemplate.headerText}
@@ -1250,7 +1167,7 @@ export function WeddingTemplatesView({
                 {(() => {
                   const rate = getWeddingMetaCategoryRate(selectedTemplate.category);
                   return (
-                    <div className="salon-tahoe-inset-well rounded-xl p-3 text-[11px] space-y-1 tabular-nums">
+                    <div className="rounded-xl bg-white/90 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 p-3 text-[11px] space-y-1 tabular-nums">
                       <div className="flex items-center justify-between font-semibold text-slate-800 dark:text-zinc-100">
                         <span>Meta Oct 2026 India ({rate.label})</span>
                         <span>{previewTab === 'open_window' ? '₹0.00 (Free Window)' : `₹${rate.inclGst.toFixed(4)} incl. GST`}</span>
@@ -1264,7 +1181,7 @@ export function WeddingTemplatesView({
 
                 {/* Interactive Variable Simulator matching Salon TemplatesView */}
                 {extractTemplateVars(selectedTemplate.body).length > 0 && (
-                  <div className="salon-tahoe-inset-well rounded-xl p-3 space-y-2">
+                  <div className="rounded-xl bg-white/90 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 p-3 space-y-2">
                     <p className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200">
                       Live Token Simulator ({extractTemplateVars(selectedTemplate.body).length} variables)
                     </p>
@@ -1280,49 +1197,50 @@ export function WeddingTemplatesView({
                             onChange={(e) =>
                               setSampleOverrides((prev) => ({ ...prev, [token]: e.target.value }))
                             }
-                            className="w-full h-8 rounded-lg bg-white/82 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 px-2.5 text-xs text-slate-900 dark:text-white"
+                            className={WEDDING_SLATE_INPUT_CLASS}
                           />
                         </label>
                       ))}
                     </div>
                   </div>
                 )}
-
-                <div className="mt-auto pt-3 flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      void copyTextSafe(selectedTemplate.body);
-                      setCopiedId(selectedTemplate.id);
-                      setTimeout(() => setCopiedId(null), 1600);
-                    }}
-                    className="h-9 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer"
-                  >
-                    {copiedId === selectedTemplate.id ? (
-                      <Check className="w-3.5 h-3.5 text-teal-600" />
-                    ) : (
-                      <Copy className="w-3.5 h-3.5" />
-                    )}
-                    <span>{copiedId === selectedTemplate.id ? 'Copied' : 'Copy'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const rendered = renderSampleText(selectedTemplate.body);
-                      if (onSelectForBroadcast) onSelectForBroadcast(rendered);
-                      else onNavigateWeddingSubTab('live_control');
-                    }}
-                    className="flex-1 h-9 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
-                    <Send className="w-3.5 h-3.5" />
-                    <span>Use in New Broadcast</span>
-                  </button>
-                </div>
               </div>
-            )
+
+              <div className="shrink-0 px-4 py-3 border-t border-slate-200/75 dark:border-white/[0.08] flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    void copyTextSafe(selectedTemplate.body);
+                    setCopiedId(selectedTemplate.id);
+                    setTimeout(() => setCopiedId(null), 1600);
+                  }}
+                  className="h-9 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  {copiedId === selectedTemplate.id ? (
+                    <Check className="w-3.5 h-3.5 text-teal-600" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" />
+                  )}
+                  <span>{copiedId === selectedTemplate.id ? 'Copied' : 'Copy'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (onSelectForBroadcast) onSelectForBroadcast(selectedTemplate.body);
+                    else onNavigateWeddingSubTab('broadcast');
+                  }}
+                  className="flex-1 h-9 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  <span>Use in New Broadcast</span>
+                </button>
+              </div>
+            </div>
           )}
         </SalonSplitInspector>
         </div>
+        </>
+        )}
       </div>
 
       <TahoeConfirmPopover
@@ -1365,6 +1283,13 @@ export function WeddingConnectorsView({
   const [category, setCategory] = useState<'all' | 'senders' | 'sync' | 'security'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [activePanel, setActivePanel] = useState<ConnectorPanelKey>(null);
+  const [catSectionOpen, setCatSectionOpen] = useState(true);
+  const connectorFilterController = useSalonFilterController(
+    'tharo_wedding_connectors_filters_open',
+    true,
+    activePanel !== null,
+    'wedding-os-workspace'
+  );
 
   const [brandName, setBrandName] = useState('Ananya Weds Kabir');
   const [ownPhone, setOwnPhone] = useState('+91 90123 45678');
@@ -1709,6 +1634,7 @@ export function WeddingConnectorsView({
   return (
     <div
       data-tahoe-tooltip-scope="true"
+      data-wedding-surface="true"
       className="@container relative flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden salon-tahoe-canvas text-slate-900 dark:text-zinc-100 font-sans"
     >
       <TahoeDelegatedTooltips />
@@ -1726,7 +1652,7 @@ export function WeddingConnectorsView({
           type="button"
           disabled={!wedding}
           onClick={() => {
-            if (wedding) onNavigateWeddingSubTab('live_control');
+            if (wedding) onNavigateWeddingSubTab('broadcast');
           }}
           data-tahoe-tooltip={
             !wedding ? 'Select a wedding from All Weddings to compose broadcasts' : undefined
@@ -1734,7 +1660,7 @@ export function WeddingConnectorsView({
           className={`h-8 px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 self-start md:self-auto shrink-0 ${
             !wedding
               ? 'bg-slate-200 dark:bg-white/10 text-slate-400 cursor-not-allowed opacity-60'
-              : 'bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 text-white cursor-pointer'
+              : 'bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white cursor-pointer'
           }`}
         >
           <Send className="w-3.5 h-3.5" />
@@ -1744,24 +1670,93 @@ export function WeddingConnectorsView({
 
       <div
         id="wedding-os-workspace"
-        className="@container flex-1 min-h-0 flex items-stretch overflow-hidden px-3 sm:px-5 pt-2.5 sm:pt-3 pb-28 lg:pb-4"
+        data-wedding-surface="true"
+        className="@container flex-1 min-h-0 flex items-stretch overflow-hidden px-3 sm:px-5 pt-2.5 sm:pt-3 pb-24 lg:pb-4"
       >
+        <SalonAdaptiveFilterDrawer
+          mode={connectorFilterController.mode}
+          isDockedOpen={connectorFilterController.isDockedOpen}
+          isOverlayOpen={connectorFilterController.isOverlayOpen}
+          onCloseOverlay={connectorFilterController.closeOverlay}
+          width={248}
+        >
+          <div className="p-3.5 space-y-3">
+            <div className="flex items-center justify-between gap-2 px-1">
+              <span className="text-xs font-semibold text-slate-800 dark:text-zinc-100">Filters</span>
+              <div className="flex items-center gap-1.5">
+                {category !== 'all' && (
+                  <button
+                    type="button"
+                    onClick={() => setCategory('all')}
+                    className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 hover:underline cursor-pointer"
+                  >
+                    Reset
+                  </button>
+                )}
+                {connectorFilterController.isInlineDocked && (
+                  <button
+                    type="button"
+                    onClick={connectorFilterController.toggleFilters}
+                    aria-label="Hide filters panel"
+                    data-tahoe-tooltip="Hide Filters Panel"
+                    className="w-6 h-6 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 inline-flex items-center justify-center text-slate-500 dark:text-zinc-400 cursor-pointer"
+                  >
+                    <PanelLeftClose className="w-3.5 h-3.5" />
+                  </button>
+                )}
+                {connectorFilterController.mode === 'mobile' && (
+                  <button
+                    type="button"
+                    onClick={connectorFilterController.closeOverlay}
+                    aria-label="Close filters panel"
+                    className="w-6 h-6 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 inline-flex items-center justify-center text-slate-500 dark:text-zinc-400 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <SalonFilterDisclosureSection
+              title="Connector Category"
+              isOpen={catSectionOpen}
+              onToggle={() => setCatSectionOpen((v) => !v)}
+              summary={category === 'all' ? 'All' : category}
+            >
+              {[
+                { value: 'all', label: 'All Connectors', count: 6 },
+                { value: 'senders', label: 'WhatsApp Senders', count: 2 },
+                { value: 'sync', label: 'Guest Sync & .ics', count: 2 },
+                { value: 'security', label: 'Privacy Vault & Audio', count: 2 },
+              ].map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => setCategory(opt.value as any)}
+                  className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
+                    category === opt.value
+                      ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
+                      : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
+                  }`}
+                >
+                  <span>{opt.label}</span>
+                  <span className="text-[11px] tabular-nums opacity-75">{opt.count}</span>
+                </button>
+              ))}
+            </SalonFilterDisclosureSection>
+          </div>
+        </SalonAdaptiveFilterDrawer>
+
         <div className="@container flex-1 min-w-0 flex flex-col min-h-0 lg:overflow-hidden gap-3">
           <SalonToolbarBar workspaceId="wedding-os-workspace" compactThreshold={880} className="shrink-0">
             <div className="flex items-center gap-2 min-w-0 shrink-0">
-              <SalonSegmentedControl
-                layoutId="wedding-connectors-cat"
-                ariaLabel="Filter wedding connectors"
-                equalWidth={false}
-                value={category}
-                onChange={(v) => setCategory(v as any)}
-                options={[
-                  { value: 'all', label: 'All' },
-                  { value: 'senders', label: 'WhatsApp Senders' },
-                  { value: 'sync', label: 'Guest Sync' },
-                  { value: 'security', label: 'Privacy Vault' },
-                ]}
-              />
+              {!connectorFilterController.isInlineDocked && (
+                <SalonFiltersToggleButton
+                  isOpen={connectorFilterController.mode !== 'docked' && connectorFilterController.isOverlayOpen}
+                  onClick={connectorFilterController.toggleFilters}
+                  activeCount={category !== 'all' ? 1 : 0}
+                />
+              )}
             </div>
 
             <div className="flex items-center gap-1.5 min-w-0 ml-auto">
@@ -1819,7 +1814,12 @@ export function WeddingConnectorsView({
               </div>
             ) : (
             <div className="grid grid-cols-1 @[560px]:grid-cols-2 @[900px]:grid-cols-3 gap-3">
-              {connectorCards.map((c) => {
+              {connectorCards.length === 0 ? (
+                <div className="col-span-full salon-tahoe-grid-card rounded-2xl p-8 text-center text-xs text-slate-500 dark:text-zinc-400">
+                  No connectors match your search or selected category.
+                </div>
+              ) : (
+                connectorCards.map((c) => {
                 const isSelected = activePanel === c.id;
                 return (
                   <article
@@ -1866,7 +1866,7 @@ export function WeddingConnectorsView({
                         onClick={() => setActivePanel(c.id)}
                         className={`h-8 px-2.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition cursor-pointer ${
                           isSelected
-                            ? 'bg-teal-700 text-white'
+                            ? 'bg-teal-700 dark:bg-teal-600 text-white'
                             : 'salon-tahoe-control-pill text-slate-800 dark:text-zinc-100'
                         }`}
                       >
@@ -1879,7 +1879,7 @@ export function WeddingConnectorsView({
                           type="button"
                           disabled={savingSender}
                           onClick={() => void selectSharedNumber()}
-                          className="h-8 px-2.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1 border border-slate-200/80 dark:border-white/10 bg-white/80 dark:bg-white/[0.04] text-slate-700 dark:text-zinc-200 cursor-pointer disabled:opacity-50"
+                          className="h-8 px-2.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1 border border-slate-200/80 dark:border-white/10 bg-white/85 dark:bg-[#1a1e28] text-slate-700 dark:text-zinc-200 cursor-pointer disabled:opacity-50"
                         >
                           {senderCfg.mode === 'platform_shared' ? 'Active' : 'Use Shared'}
                         </button>
@@ -1887,7 +1887,7 @@ export function WeddingConnectorsView({
                         <button
                           type="button"
                           onClick={() => setActivePanel('own_number')}
-                          className="h-8 px-2.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1 border border-slate-200/80 dark:border-white/10 bg-white/80 dark:bg-white/[0.04] text-slate-700 dark:text-zinc-200 cursor-pointer"
+                          className="h-8 px-2.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1 border border-slate-200/80 dark:border-white/10 bg-white/85 dark:bg-[#1a1e28] text-slate-700 dark:text-zinc-200 cursor-pointer"
                         >
                           {senderCfg.mode === 'agency_waba' ? 'Active' : 'Setup Brand'}
                         </button>
@@ -1898,7 +1898,7 @@ export function WeddingConnectorsView({
                             await copyTextSafe(webhookCallbackUrl);
                             notifyConnector('Copied Meta Cloud API Webhook URL', 'info');
                           }}
-                          className="h-8 px-2.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1 border border-slate-200/80 dark:border-white/10 bg-white/80 dark:bg-white/[0.04] text-slate-700 dark:text-zinc-200 cursor-pointer"
+                          className="h-8 px-2.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1 border border-slate-200/80 dark:border-white/10 bg-white/85 dark:bg-[#1a1e28] text-slate-700 dark:text-zinc-200 cursor-pointer"
                         >
                           <Copy className="w-3 h-3 shrink-0" />
                           <span>Copy URL</span>
@@ -1911,7 +1911,7 @@ export function WeddingConnectorsView({
                               c.id === 'ics_feed' ? 'live_control' : c.id === 'vault' ? 'retention' : 'triage'
                             )
                           }
-                          className="h-8 px-2.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1 border border-slate-200/80 dark:border-white/10 bg-white/80 dark:bg-white/[0.04] text-slate-700 dark:text-zinc-200 cursor-pointer"
+                          className="h-8 px-2.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1 border border-slate-200/80 dark:border-white/10 bg-white/85 dark:bg-[#1a1e28] text-slate-700 dark:text-zinc-200 cursor-pointer"
                         >
                           <span>Open Module</span>
                         </button>
@@ -1919,7 +1919,7 @@ export function WeddingConnectorsView({
                     </div>
                   </article>
                 );
-              })}
+              }))}
             </div>
             )}
 
@@ -1945,7 +1945,7 @@ export function WeddingConnectorsView({
                 </div>
 
                 {poolFormOpen && (
-                  <div className="rounded-xl border border-slate-200/80 dark:border-white/10 bg-white/80 dark:bg-white/[0.04] p-3 space-y-2.5">
+                  <div className="rounded-xl border border-slate-200/80 dark:border-white/10 bg-white/90 dark:bg-[#1a1e28] p-3 space-y-2.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="min-w-0">
                         <div className="text-xs font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
@@ -1960,9 +1960,9 @@ export function WeddingConnectorsView({
                         type="button"
                         disabled={launchingMetaCoex || !senderCfg.metaAppId || !senderCfg.metaConfigId}
                         onClick={() => void handleLaunchWeddingMetaCoex(wedding ? 'wedding_override' : 'pool', poolLabel || wedding?.title)}
-                        className="h-8 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-[11px] font-semibold disabled:opacity-45 cursor-pointer shrink-0"
+                        className="h-8 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-[11px] font-semibold disabled:opacity-45 cursor-pointer shrink-0"
                       >
-                        {launchingMetaCoex ? 'Connecting...' : 'Connect via Meta v5'}
+                        {launchingMetaCoex ? 'Connecting' : 'Connect via Meta v5'}
                       </button>
                     </div>
 
@@ -1971,7 +1971,7 @@ export function WeddingConnectorsView({
                       value={poolLabel}
                       onChange={(e) => setPoolLabel(e.target.value)}
                       placeholder="Sender Label (e.g., VIP Concierge or Sharma Family Phone)"
-                      className="w-full h-8 px-2.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#14151a] text-xs"
+                      className={WEDDING_SLATE_INPUT_CLASS}
                     />
 
                     <div className="pt-1 border-t border-slate-200/70 dark:border-white/10 space-y-2">
@@ -1991,21 +1991,21 @@ export function WeddingConnectorsView({
                               value={poolPhone}
                               onChange={(e) => setPoolPhone(e.target.value)}
                               placeholder="+91 98201 00000"
-                              className="h-8 px-2.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#14151a] text-xs"
+                              className={WEDDING_SLATE_INPUT_CLASS}
                             />
                             <input
                               type="text"
                               value={poolPid}
                               onChange={(e) => setPoolPid(e.target.value)}
                               placeholder="Phone Number ID"
-                              className="h-8 px-2.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#14151a] text-xs font-mono"
+                              className={`${WEDDING_SLATE_INPUT_CLASS} font-mono`}
                             />
                             <input
                               type="text"
                               value={poolWabaId}
                               onChange={(e) => setPoolWabaId(e.target.value)}
                               placeholder="WABA ID"
-                              className="h-8 px-2.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#14151a] text-xs font-mono col-span-2"
+                              className={`${WEDDING_SLATE_INPUT_CLASS} font-mono col-span-2`}
                             />
                           </div>
                           <input
@@ -2013,7 +2013,7 @@ export function WeddingConnectorsView({
                             value={poolToken}
                             onChange={(e) => setPoolToken(e.target.value)}
                             placeholder="Meta Permanent Access Token"
-                            className="w-full h-8 px-2.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#14151a] text-xs font-mono"
+                            className={`${WEDDING_SLATE_INPUT_CLASS} font-mono`}
                           />
                           <button
                             type="button"
@@ -2045,7 +2045,7 @@ export function WeddingConnectorsView({
                                 setSavingSender(false);
                               }
                             }}
-                            className="h-8 px-3 rounded-lg bg-teal-700 text-white text-xs font-semibold cursor-pointer"
+                            className="h-8 px-3 rounded-lg bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold cursor-pointer"
                           >
                             Save Manual WABA Number
                           </button>
@@ -2064,7 +2064,7 @@ export function WeddingConnectorsView({
                     (senderCfg.wabaPool || []).map((entry) => (
                       <div
                         key={entry.entryId}
-                        className="rounded-xl border border-slate-200/75 dark:border-white/10 bg-white/80 dark:bg-white/[0.04] px-3 py-2 flex items-center justify-between gap-2"
+                        className="rounded-xl border border-slate-200/75 dark:border-white/10 bg-white/90 dark:bg-[#1a1e28] px-3 py-2 flex items-center justify-between gap-2"
                       >
                         <div className="min-w-0">
                           <div className="text-xs font-semibold text-slate-900 dark:text-white truncate">
@@ -2165,7 +2165,7 @@ export function WeddingConnectorsView({
                         value={hostInviteName}
                         onChange={(e) => setHostInviteName(e.target.value)}
                         placeholder="Host Name (e.g. Kabir)"
-                        className="h-8 px-2.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#14151a] text-xs sm:w-36"
+                        className={`${WEDDING_SLATE_INPUT_CLASS} sm:w-36 !h-8`}
                       />
                       <input
                         type="email"
@@ -2173,15 +2173,15 @@ export function WeddingConnectorsView({
                         value={hostInviteEmail}
                         onChange={(e) => setHostInviteEmail(e.target.value)}
                         placeholder="host@family.com"
-                        className="flex-1 h-8 px-2.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#14151a] text-xs"
+                        className={`${WEDDING_SLATE_INPUT_CLASS} flex-1 !h-8`}
                       />
                       <button
                         type="submit"
                         disabled={invitingHost}
-                        className="h-8 px-3 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center justify-center gap-1 disabled:opacity-50 cursor-pointer shrink-0"
+                        className="h-8 px-3 rounded-lg bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1 disabled:opacity-50 cursor-pointer shrink-0"
                       >
                         <MailPlus className="w-3.5 h-3.5" />
-                        <span>{invitingHost ? 'Inviting...' : 'Invite Host'}</span>
+                        <span>{invitingHost ? 'Inviting' : 'Invite Host'}</span>
                       </button>
                     </form>
                     {hostInviteUrl && (
@@ -2442,28 +2442,28 @@ export function WeddingConnectorsView({
                     </div>
                   </label>
 
-                  <div className="rounded-xl bg-white/82 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/10 px-3 py-2.5">
-                    <TahoeSwitchRow
-                      checked={coEx}
-                      onChange={setCoEx}
-                      title="Sync mobile WhatsApp replies (CoEx Echo)"
-                      description="Mirrors hand-typed WhatsApp Business app replies directly into Wedding Chats"
-                      size="mini"
-                      accent="teal"
-                    />
-                  </div>
+              <div className="rounded-xl bg-white/90 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-3 py-2.5">
+                <TahoeSwitchRow
+                  checked={coEx}
+                  onChange={setCoEx}
+                  title="Sync mobile WhatsApp replies (CoEx Echo)"
+                  description="Mirrors hand-typed WhatsApp Business app replies directly into Wedding Chats"
+                  size="mini"
+                  accent="teal"
+                />
+              </div>
 
-                  <button
-                    type="submit"
-                    disabled={savingSender}
-                    className="mt-auto w-full h-9 rounded-xl bg-slate-800 hover:bg-slate-900 dark:bg-white/15 dark:hover:bg-white/25 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
-                  >
-                    {savingSender
-                      ? 'Saving...'
-                      : senderCfg.mode === 'agency_waba'
-                      ? 'Save Manual Number Changes'
-                      : 'Save Manual Number Setup'}
-                  </button>
+              <button
+                type="submit"
+                disabled={savingSender}
+                className="mt-auto w-full h-9 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+              >
+                {savingSender
+                  ? 'Saving'
+                  : senderCfg.mode === 'agency_waba'
+                  ? 'Save Manual Number Changes'
+                  : 'Save Manual Number Setup'}
+              </button>
                 </>
               )}
             </form>
@@ -2931,6 +2931,7 @@ export function WeddingAutomationsView({
   return (
     <div
       data-tahoe-tooltip-scope="true"
+      data-wedding-surface="true"
       className="@container relative flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden salon-tahoe-canvas text-slate-900 dark:text-zinc-100 font-sans"
     >
       <TahoeDelegatedTooltips />
@@ -2955,7 +2956,7 @@ export function WeddingAutomationsView({
             }}
             className="h-8 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer"
           >
-            <ListChecks className="w-3.5 h-3.5" />
+            <Eye className="w-3.5 h-3.5" />
             <span>Run Logs &amp; Dry Test</span>
           </button>
           <button
@@ -2965,7 +2966,7 @@ export function WeddingAutomationsView({
             className="h-8 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
           >
             <Play className="w-3.5 h-3.5" />
-            <span>{savingAuto ? 'Syncing...' : 'Sync Queue'}</span>
+            <span>{savingAuto ? 'Syncing' : 'Sync Queue'}</span>
           </button>
           <button
             type="button"
@@ -2988,7 +2989,7 @@ export function WeddingAutomationsView({
                 setSavingAuto(false);
               }
             }}
-            className="h-8 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            className="h-8 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
           >
             <Send className="w-3.5 h-3.5" />
             <span>{wedding?.isDemo ? 'Test Dispatch (Demo)' : 'Dispatch Due Now'}</span>
@@ -2998,7 +2999,8 @@ export function WeddingAutomationsView({
 
       <div
         id="wedding-os-workspace"
-        className="@container flex-1 min-h-0 flex items-stretch overflow-hidden px-3 sm:px-5 pt-2.5 sm:pt-3 pb-28 lg:pb-4"
+        data-wedding-surface="true"
+        className="@container flex-1 min-h-0 flex items-stretch overflow-hidden px-3 sm:px-5 pt-2.5 sm:pt-3 pb-24 lg:pb-4"
       >
         <SalonAdaptiveFilterDrawer
           mode={filterController.mode}
@@ -3012,17 +3014,41 @@ export function WeddingAutomationsView({
               <span className="text-xs font-semibold text-slate-800 dark:text-zinc-100">
                 Playbook Library
               </span>
-              {filterController.isInlineDocked && (
-                <button
-                  type="button"
-                  onClick={filterController.toggleFilters}
-                  aria-label="Hide playbook library"
-                  data-tahoe-tooltip="Hide Filters Panel"
-                  className="w-6 h-6 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 inline-flex items-center justify-center text-slate-500 dark:text-zinc-400 cursor-pointer"
-                >
-                  <PanelLeftClose className="w-3.5 h-3.5" />
-                </button>
-              )}
+              <div className="flex items-center gap-1.5">
+                {(catFilter !== 'all' || stateFilter !== 'all') && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCatFilter('all');
+                      setStateFilter('all');
+                    }}
+                    className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 hover:underline cursor-pointer"
+                  >
+                    Reset
+                  </button>
+                )}
+                {filterController.isInlineDocked && (
+                  <button
+                    type="button"
+                    onClick={filterController.toggleFilters}
+                    aria-label="Hide playbook library"
+                    data-tahoe-tooltip="Hide Filters Panel"
+                    className="w-6 h-6 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 inline-flex items-center justify-center text-slate-500 dark:text-zinc-400 cursor-pointer"
+                  >
+                    <PanelLeftClose className="w-3.5 h-3.5" />
+                  </button>
+                )}
+                {filterController.mode === 'mobile' && (
+                  <button
+                    type="button"
+                    onClick={filterController.closeOverlay}
+                    aria-label="Close playbook library"
+                    className="w-6 h-6 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 inline-flex items-center justify-center text-slate-500 dark:text-zinc-400 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
             </div>
             <SalonFilterDisclosureSection
               title="Workflow Category"
@@ -3108,9 +3134,15 @@ export function WeddingAutomationsView({
           </SalonToolbarBar>
 
           {/* Dotted Visual Pipeline Canvas (Responsive Vertical Stack on Mobile -> Horizontal Steps on Tablet/Desktop) */}
-          <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none rounded-2xl border border-slate-200/80 dark:border-white/[0.08] bg-white/65 dark:bg-[#111217]/75 bg-[radial-gradient(#cbd5e1_1px,transparent_1px)] dark:bg-[radial-gradient(rgba(255,255,255,0.08)_1px,transparent_1px)] [background-size:18px_18px] p-3 sm:p-4 space-y-3">
-            {filteredRules.map((r) => {
+          <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none rounded-2xl border border-slate-200/80 dark:border-white/[0.08] bg-white/65 dark:bg-[#14171f]/85 bg-[radial-gradient(#cbd5e1_1px,transparent_1px)] dark:bg-[radial-gradient(rgba(255,255,255,0.08)_1px,transparent_1px)] [background-size:18px_18px] p-3 sm:p-4 space-y-3">
+            {filteredRules.length === 0 ? (
+              <div className="rounded-2xl salon-tahoe-grid-card p-8 text-center text-xs text-slate-500 dark:text-zinc-400">
+                No automation workflows match the current filters.
+              </div>
+            ) : (
+            filteredRules.map((r) => {
               const isSelected = selectedRuleId === r.id;
+              const isToggleable = r.id === 'auto_prep' || r.id === 'auto_pickup';
               return (
                 <article
                   key={r.id}
@@ -3134,37 +3166,43 @@ export function WeddingAutomationsView({
                       <span className="text-[11px] font-medium text-slate-500 dark:text-zinc-400 tabular-nums">
                         {r.timingValue}
                       </span>
-                      <button
-                        type="button"
-                        disabled={savingAuto}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          void toggleRuleEnabled(r);
-                        }}
-                        className={`h-7 px-2.5 rounded-lg text-[11px] font-semibold cursor-pointer disabled:opacity-50 ${
-                          r.enabled
-                            ? 'bg-teal-700/12 dark:bg-teal-400/15 text-teal-800 dark:text-teal-200'
-                            : 'bg-slate-100 dark:bg-white/[0.06] text-slate-500 dark:text-zinc-400'
-                        }`}
-                      >
-                        {r.enabled ? 'Active' : 'Paused'}
-                      </button>
+                      {isToggleable ? (
+                        <button
+                          type="button"
+                          disabled={savingAuto}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void toggleRuleEnabled(r);
+                          }}
+                          className={`h-7 px-2.5 rounded-lg text-[11px] font-semibold cursor-pointer disabled:opacity-50 ${
+                            r.enabled
+                              ? 'bg-teal-700/12 dark:bg-teal-400/15 text-teal-800 dark:text-teal-200'
+                              : 'bg-slate-100 dark:bg-[#1a1e28] text-slate-500 dark:text-zinc-400'
+                          }`}
+                        >
+                          {r.enabled ? 'Active · Pause' : 'Paused · Enable'}
+                        </button>
+                      ) : (
+                        <span className="h-7 px-2.5 rounded-lg text-[11px] font-semibold bg-teal-700/12 dark:bg-teal-400/15 text-teal-800 dark:text-teal-200 inline-flex items-center">
+                          Always Active
+                        </span>
+                      )}
                     </div>
                   </div>
 
                   {/* Responsive Node Pipeline: Stacked on Phone -> Horizontal on md+ */}
                   <div className="flex flex-col md:flex-row md:items-center gap-2">
-                    <div className="flex-1 rounded-xl bg-slate-50/90 dark:bg-white/[0.04] border border-slate-200/75 dark:border-white/[0.08] px-3 py-2 text-xs">
+                    <div className="flex-1 rounded-xl bg-slate-50/90 dark:bg-[#1a1e28] border border-slate-200/75 dark:border-white/[0.08] px-3 py-2 text-xs">
                       <span className="text-[10.5px] font-semibold text-slate-400 block">Trigger</span>
                       <span className="font-semibold text-slate-800 dark:text-zinc-100">{r.triggerLabel}</span>
                     </div>
                     <ArrowRight className="w-4 h-4 text-slate-400 hidden md:block shrink-0" />
-                    <div className="flex-1 rounded-xl bg-slate-50/90 dark:bg-white/[0.04] border border-slate-200/75 dark:border-white/[0.08] px-3 py-2 text-xs">
+                    <div className="flex-1 rounded-xl bg-slate-50/90 dark:bg-[#1a1e28] border border-slate-200/75 dark:border-white/[0.08] px-3 py-2 text-xs">
                       <span className="text-[10.5px] font-semibold text-slate-400 block">Guardrail</span>
                       <span className="font-semibold text-slate-800 dark:text-zinc-100">{r.gateLabel}</span>
                     </div>
                     <ArrowRight className="w-4 h-4 text-slate-400 hidden md:block shrink-0" />
-                    <div className="flex-1 rounded-xl bg-teal-50/70 dark:bg-teal-500/10 border border-teal-500/20 px-3 py-2 text-xs">
+                    <div className="flex-1 rounded-xl bg-teal-50/70 dark:bg-teal-950/35 border border-teal-500/20 px-3 py-2 text-xs">
                       <span className="text-[10.5px] font-semibold text-teal-700 dark:text-teal-300 block">Action</span>
                       <span className="font-semibold text-slate-900 dark:text-white">{r.actionLabel}</span>
                     </div>
@@ -3172,23 +3210,20 @@ export function WeddingAutomationsView({
 
                   <div className="flex items-center justify-between gap-2 pt-1 text-xs">
                     <p className="text-slate-500 dark:text-zinc-400">{r.desc}</p>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
+                    <SalonViewActionButton
+                      onClick={() => {
                         setLogsPanelOpen(false);
                         setSelectedRuleId(r.id);
                         setInspectorTab('config');
                       }}
-                      className="h-7 px-2.5 rounded-lg salon-tahoe-control-pill text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 shrink-0 cursor-pointer"
-                    >
-                      <ListChecks className="w-3 h-3" />
-                      <span>Configure</span>
-                    </button>
+                      isSelected={isSelected}
+                      tooltip="Configure & Dry Run"
+                      label={`Configure ${r.title}`}
+                    />
                   </div>
                 </article>
               );
-            })}
+            }))}
           </div>
         </div>
 
@@ -3634,6 +3669,8 @@ export function WeddingSuggestionsView({
 
   return (
     <div
+      id="wedding-os-workspace"
+      data-wedding-surface="true"
       data-tahoe-tooltip-scope="true"
       className="flex-1 flex flex-col h-full salon-tahoe-canvas overflow-y-auto px-4 sm:px-8 pt-6 pb-24 lg:pb-10 space-y-7 select-none font-sans"
     >
@@ -3641,7 +3678,7 @@ export function WeddingSuggestionsView({
 
       <header className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-[10px] bg-teal-700 text-white flex items-center justify-center shrink-0">
+          <div className="w-9 h-9 rounded-[10px] bg-teal-700 dark:bg-teal-600 text-white flex items-center justify-center shrink-0">
             <Compass className="w-4 h-4" />
           </div>
           <div>
@@ -3659,9 +3696,9 @@ export function WeddingSuggestionsView({
             <button
               type="button"
               onClick={() => onSetPopupDismissed(!isPopupDismissed)}
-              className={`h-9 px-3.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer border ${
+              className={`h-8 px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer border ${
                 isPopupDismissed
-                  ? 'bg-teal-700 hover:bg-teal-800 text-white border-transparent'
+                  ? 'bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white border-transparent'
                   : 'salon-tahoe-control-pill text-slate-700 dark:text-zinc-200 border-slate-200/90 dark:border-white/[0.08]'
               }`}
             >
@@ -3680,18 +3717,28 @@ export function WeddingSuggestionsView({
           )}
 
           <div
+            role="button"
+            tabIndex={0}
             onClick={toggleAutoSurfaceAfterActions}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                toggleAutoSurfaceAfterActions();
+              }
+            }}
             data-tahoe-tooltip="Automatically show next-step guide after completing wedding studio actions"
-            className="h-9 px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-2.5 salon-tahoe-control-pill text-slate-700 dark:text-zinc-200 border border-slate-200/90 dark:border-white/[0.08] cursor-pointer"
+            className="h-8 px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-2.5 salon-tahoe-control-pill text-slate-700 dark:text-zinc-200 border border-slate-200/90 dark:border-white/[0.08] cursor-pointer"
           >
             <span>Auto-Surface</span>
-            <TahoeSwitch
-              checked={autoSurfaceAfterActions}
-              onChange={toggleAutoSurfaceAfterActions}
-              label="Auto-Surface After Actions"
-              size="mini"
-              accent="teal"
-            />
+            <span
+              className={`w-7 h-4 rounded-full p-0.5 transition-colors inline-flex items-center ${
+                autoSurfaceAfterActions
+                  ? 'bg-teal-700 dark:bg-teal-600 justify-end'
+                  : 'bg-slate-300 dark:bg-white/20 justify-start'
+              }`}
+            >
+              <span className="w-3 h-3 rounded-full bg-white shadow-2xs" />
+            </span>
           </div>
 
           <button
@@ -3701,7 +3748,7 @@ export function WeddingSuggestionsView({
               void refreshTelemetry();
             }}
             disabled={isRefreshing}
-            className="h-9 px-3.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 salon-tahoe-control-pill text-slate-700 dark:text-zinc-200 cursor-pointer disabled:opacity-50"
+            className="h-8 px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 salon-tahoe-control-pill text-slate-700 dark:text-zinc-200 cursor-pointer disabled:opacity-50"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
             <span>Refresh</span>

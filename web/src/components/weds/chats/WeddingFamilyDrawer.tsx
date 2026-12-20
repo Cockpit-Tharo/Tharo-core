@@ -17,7 +17,15 @@ import {
 } from 'lucide-react';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
-import { WEDDING_SLATE_INPUT_CLASS } from '../planner/WeddingFormControls';
+import {
+  SalonInspectorKvRow,
+  SalonInspectorOverviewCard,
+} from '@/components/salon/shared/SalonInspectorPrimitives';
+import {
+  pluralize,
+  WEDDING_SLATE_INPUT_CLASS,
+  WEDDING_SLATE_TEXTAREA_CLASS,
+} from '../planner/WeddingFormControls';
 import type { WeddingChatThread } from './useWeddingChats';
 
 interface WeddingFamilyDrawerProps {
@@ -154,11 +162,11 @@ export function WeddingFamilyDrawer({
   const members: any[] = Array.isArray(thread.household?.members) ? thread.household.members : [];
 
   return (
-    <aside className="w-[320px] max-w-[92vw] h-full shrink-0 bg-[#eef1f6]/95 dark:bg-[#14161c]/95 border-l border-slate-200/80 dark:border-white/[0.08] flex flex-col overflow-hidden">
-      <div className="px-4 py-3 flex items-center justify-between gap-2 shrink-0">
+    <div className="h-full flex flex-col overflow-hidden">
+      <div className="px-4 pt-4 pb-2.5 border-b border-slate-200/75 dark:border-white/[0.08] flex items-center justify-between gap-2 shrink-0">
         <div className="min-w-0">
-          <h3 className="text-xs font-semibold text-slate-900 dark:text-white truncate">
-            {thread.isUnlinked ? 'Unlisted WhatsApp Number' : 'Family Details'}
+          <h3 className="text-sm font-semibold text-slate-900 dark:text-white truncate">
+            {thread.isUnlinked ? 'Unlisted WhatsApp Number' : thread.title || 'Family Details'}
           </h3>
           <p className="text-[11px] text-slate-500 dark:text-zinc-400 truncate tabular-nums">
             {thread.phone}
@@ -168,13 +176,14 @@ export function WeddingFamilyDrawer({
           type="button"
           onClick={onClose}
           aria-label="Close family drawer"
+          data-tahoe-tooltip="Close"
           className="w-7 h-7 rounded-lg hover:bg-black/[0.06] dark:hover:bg-white/[0.08] text-slate-600 dark:text-zinc-300 inline-flex items-center justify-center cursor-pointer"
         >
           <X className="w-4 h-4" />
         </button>
       </div>
 
-      <div className="flex-1 overflow-y-auto px-3.5 pb-4 space-y-3 scrollbar-none">
+      <div className="flex-1 min-h-0 overflow-y-auto px-4 py-3 space-y-3 scrollbar-none">
         {thread.needsWeddingTag && (
           <div className="rounded-xl bg-amber-50/90 dark:bg-amber-950/40 border border-amber-300/70 dark:border-amber-500/30 p-2.5 text-[11px] text-amber-950 dark:text-amber-200 leading-snug">
             This guest number appears in multiple active agency weddings. Verify the family details below before applying RSVP.
@@ -183,7 +192,7 @@ export function WeddingFamilyDrawer({
 
         {thread.isUnlinked ? (
           <form onSubmit={handleResolveUnlinked} className="space-y-3">
-            <div className="rounded-xl bg-white/85 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10 p-3 space-y-2.5">
+            <div className="rounded-xl bg-white/90 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 p-3 space-y-2.5">
               <p className="text-[11.5px] text-slate-600 dark:text-zinc-300 leading-snug">
                 Create a new Household for this sender or attach their alternate WhatsApp number to an existing family.
               </p>
@@ -227,7 +236,7 @@ export function WeddingFamilyDrawer({
                       <SalonSelect
                         value={newSide}
                         onChange={(e) => setNewSide(e.target.value)}
-                        className="w-full h-8 rounded-xl bg-white/90 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
+                        className="w-full h-8 rounded-xl bg-white/90 dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
                       >
                         <option value="bride">Bride Side</option>
                         <option value="groom">Groom Side</option>
@@ -240,7 +249,7 @@ export function WeddingFamilyDrawer({
                       <SalonSelect
                         value={newOrigin}
                         onChange={(e) => setNewOrigin(e.target.value)}
-                        className="w-full h-8 rounded-xl bg-white/90 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
+                        className="w-full h-8 rounded-xl bg-white/90 dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
                       >
                         <option value="outstation">Outstation</option>
                         <option value="local">Local</option>
@@ -257,9 +266,9 @@ export function WeddingFamilyDrawer({
                   <SalonSelect
                     value={linkTargetId}
                     onChange={(e) => setLinkTargetId(e.target.value)}
-                    className="w-full h-9 rounded-xl bg-white/90 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
+                    className="w-full h-9 rounded-xl bg-white/90 dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
                   >
-                    <option value="">Select household...</option>
+                    <option value="">Select household</option>
                     {households.map((h) => (
                       <option key={String(h._id)} value={String(h._id)}>
                         {h.householdName} ({h.primaryPhoneE164})
@@ -272,12 +281,12 @@ export function WeddingFamilyDrawer({
               <button
                 type="submit"
                 disabled={busy}
-                className="w-full h-8 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                className="w-full h-8 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
               >
                 {unlinkedMode === 'create' ? <UserPlus className="w-3.5 h-3.5" /> : <Link2 className="w-3.5 h-3.5" />}
                 <span>
                   {busy
-                    ? 'Saving...'
+                    ? 'Saving'
                     : unlinkedMode === 'create'
                     ? 'Create Household & Link'
                     : 'Link to Family'}
@@ -287,20 +296,37 @@ export function WeddingFamilyDrawer({
           </form>
         ) : (
           <>
-            {/* 1. Family Overview & Manual RSVP Override (for elderly / voice-note guests) */}
-            <div className="rounded-xl bg-white/85 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10 p-3 space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
-                  RSVP Status
-                </span>
-                <span className="text-[11px] font-semibold capitalize text-teal-700 dark:text-teal-300">
-                  {thread.rsvpStatus === 'confirmed'
-                    ? 'Attending'
-                    : thread.rsvpStatus === 'maybe'
-                    ? 'Maybe'
-                    : thread.rsvpStatus}
-                </span>
-              </div>
+            {/* 1. Overview & Quick RSVP Controls */}
+            <SalonInspectorOverviewCard title="Family Overview" className="dark:!bg-[#1a1e28]">
+              <SalonInspectorKvRow
+                label="RSVP Status"
+                emphasis
+                value={
+                  <span className="capitalize text-teal-700 dark:text-teal-300">
+                    {thread.rsvpStatus === 'confirmed'
+                      ? 'Attending'
+                      : thread.rsvpStatus === 'maybe'
+                      ? 'Maybe'
+                      : thread.rsvpStatus}
+                  </span>
+                }
+              />
+              <SalonInspectorKvRow
+                label="Side & Origin"
+                value={<span className="capitalize">{thread.side} side · {thread.origin}</span>}
+              />
+              <SalonInspectorKvRow
+                label="24h Service Window"
+                tabular
+                value={thread.is24hOpen ? `Open (${thread.hoursLeft24h}h left)` : 'Template required'}
+              />
+              <SalonInspectorKvRow label="Family Code" value={thread.inviteCode || '—'} />
+            </SalonInspectorOverviewCard>
+
+            <div className="rounded-xl bg-white/90 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 p-3 space-y-2.5">
+              <span className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400 block">
+                Quick RSVP Override
+              </span>
               <div className="grid grid-cols-3 gap-1.5">
                 <button
                   type="button"
@@ -308,8 +334,8 @@ export function WeddingFamilyDrawer({
                   onClick={() => void handleRsvp('attending')}
                   className={`h-8 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer transition ${
                     thread.rsvpStatus === 'confirmed'
-                      ? 'bg-teal-700 text-white'
-                      : 'bg-slate-100 dark:bg-white/[0.07] text-slate-700 dark:text-zinc-200 hover:bg-teal-50 dark:hover:bg-teal-500/15'
+                      ? 'bg-teal-700 dark:bg-teal-600 text-white'
+                      : 'bg-slate-100 dark:bg-[#14171f] text-slate-700 dark:text-zinc-200 hover:bg-teal-50 dark:hover:bg-teal-500/15'
                   }`}
                 >
                   <CheckCircle2 className="w-3 h-3" />
@@ -322,7 +348,7 @@ export function WeddingFamilyDrawer({
                   className={`h-8 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer transition ${
                     thread.rsvpStatus === 'maybe'
                       ? 'bg-amber-600 text-white'
-                      : 'bg-slate-100 dark:bg-white/[0.07] text-slate-700 dark:text-zinc-200 hover:bg-amber-50 dark:hover:bg-amber-500/15'
+                      : 'bg-slate-100 dark:bg-[#14171f] text-slate-700 dark:text-zinc-200 hover:bg-amber-50 dark:hover:bg-amber-500/15'
                   }`}
                 >
                   <HelpCircle className="w-3 h-3" />
@@ -335,37 +361,18 @@ export function WeddingFamilyDrawer({
                   className={`h-8 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer transition ${
                     thread.rsvpStatus === 'declined'
                       ? 'bg-rose-600 text-white'
-                      : 'bg-slate-100 dark:bg-white/[0.07] text-slate-700 dark:text-zinc-200 hover:bg-rose-50 dark:hover:bg-rose-500/15'
+                      : 'bg-slate-100 dark:bg-[#14171f] text-slate-700 dark:text-zinc-200 hover:bg-rose-50 dark:hover:bg-rose-500/15'
                   }`}
                 >
                   <XCircle className="w-3 h-3" />
                   <span>Declined</span>
                 </button>
               </div>
-              <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-zinc-400 pt-0.5">
-                <span className="capitalize">{thread.side} side · {thread.origin}</span>
-                <span className="inline-flex items-center gap-1 tabular-nums">
-                  <Clock className="w-3 h-3" />
-                  {thread.is24hOpen ? `24h open (${thread.hoursLeft24h}h left)` : 'Template required'}
-                </span>
-              </div>
-            </div>
-
-            {/* 2. Invite Link & Code */}
-            <div className="rounded-xl bg-white/85 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10 p-3 space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                  Family Invite Code
-                </span>
-                <span className="font-mono text-xs font-semibold text-slate-900 dark:text-white">
-                  {thread.inviteCode || '—'}
-                </span>
-              </div>
-              <div className="grid grid-cols-2 gap-1.5">
+              <div className="grid grid-cols-2 gap-1.5 pt-1 border-t border-slate-200/60 dark:border-white/[0.08]">
                 <button
                   type="button"
                   onClick={() => copyText(thread.portalUrl, 'Invite link')}
-                  className="h-8 rounded-lg border border-slate-200/80 dark:border-white/10 bg-white dark:bg-white/[0.04] text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center justify-center gap-1 cursor-pointer"
+                  className="h-8 rounded-lg border border-slate-200/80 dark:border-white/10 bg-white dark:bg-[#14171f] text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center justify-center gap-1 cursor-pointer"
                 >
                   <Copy className="w-3 h-3" />
                   <span>Copy Link</span>
@@ -373,7 +380,7 @@ export function WeddingFamilyDrawer({
                 <button
                   type="button"
                   onClick={() => copyText(thread.inviteCode, 'Family code')}
-                  className="h-8 rounded-lg border border-slate-200/80 dark:border-white/10 bg-white dark:bg-white/[0.04] text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center justify-center gap-1 cursor-pointer"
+                  className="h-8 rounded-lg border border-slate-200/80 dark:border-white/10 bg-white dark:bg-[#14171f] text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center justify-center gap-1 cursor-pointer"
                 >
                   <Check className="w-3 h-3" />
                   <span>Copy Code</span>
@@ -381,7 +388,7 @@ export function WeddingFamilyDrawer({
               </div>
             </div>
 
-            {/* 3. Members & Dietary */}
+            {/* 2. Members & Dietary */}
             {(() => {
               const notifyAll = Boolean(thread.household?.notifyAllMemberPhones);
               const billablePhones = new Set<string>();
@@ -393,11 +400,11 @@ export function WeddingFamilyDrawer({
               }
               const billableCount = Math.min(8, billablePhones.size);
               return (
-                <div className="rounded-xl bg-white/85 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10 p-3 space-y-2">
+                <div className="rounded-xl bg-white/90 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 p-3 space-y-2">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5">
                       <Users className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-                      Members ({members.length}) · {billableCount} {billableCount === 1 ? 'phone' : 'phones'}
+                      {pluralize(members.length, 'Member')} · {pluralize(billableCount, 'phone')}
                     </span>
                     <button
                       type="button"
@@ -425,7 +432,7 @@ export function WeddingFamilyDrawer({
                       return (
                         <div
                           key={String(m._id || idx)}
-                          className="rounded-lg bg-slate-50/80 dark:bg-white/[0.03] px-2.5 py-1.5 space-y-0.5 text-xs"
+                          className="rounded-lg bg-slate-50/90 dark:bg-[#14171f] px-2.5 py-1.5 space-y-0.5 text-xs"
                         >
                           <div className="flex items-center justify-between gap-2">
                             <span className="font-medium text-slate-900 dark:text-zinc-100 whitespace-normal break-words">
@@ -469,8 +476,8 @@ export function WeddingFamilyDrawer({
               );
             })()}
 
-            {/* 4. Room & Pickup Glance */}
-            <div className="rounded-xl bg-white/85 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10 p-3 space-y-2">
+            {/* 3. Room & Pickup Glance */}
+            <div className="rounded-xl bg-white/90 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 p-3 space-y-2">
               <div className="flex items-center justify-between gap-2 text-xs">
                 <span className="inline-flex items-center gap-1.5 text-slate-600 dark:text-zinc-300">
                   <BedDouble className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
@@ -501,14 +508,14 @@ export function WeddingFamilyDrawer({
               </div>
             </div>
 
-            {/* 5. Desk Assignment & Coordinator Notes */}
-            <div className="rounded-xl bg-white/85 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10 p-3 space-y-2">
+            {/* 4. Desk Assignment & Coordinator Notes */}
+            <div className="rounded-xl bg-white/90 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 p-3 space-y-2">
               <label className="block space-y-1">
                 <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">Assigned Desk</span>
                 <SalonSelect
                   value={deskTag}
                   onChange={(e) => setDeskTag(e.target.value)}
-                  className="w-full h-8 rounded-lg bg-white dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
+                  className="w-full h-8 rounded-lg bg-white dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
                 >
                   {DESK_TAGS.map((d) => (
                     <option key={d.value} value={d.value}>
@@ -523,22 +530,22 @@ export function WeddingFamilyDrawer({
                   rows={3}
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
-                  placeholder="VIP hamper, elder wheelchair, early check-in note..."
-                  className="w-full rounded-xl bg-white/90 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2.5 py-2 text-xs text-slate-900 dark:text-white resize-none focus:outline-none focus:border-slate-400"
+                  placeholder="VIP hamper, elder wheelchair, early check-in note"
+                  className={`${WEDDING_SLATE_TEXTAREA_CLASS} !min-h-[72px]`}
                 />
               </label>
               <button
                 type="button"
                 disabled={busy}
                 onClick={() => void handleSaveNotes()}
-                className="w-full h-8 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-950 text-xs font-semibold cursor-pointer disabled:opacity-50"
+                className="w-full h-8 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
               >
-                {busy ? 'Saving...' : 'Save Desk Notes'}
+                {busy ? 'Saving' : 'Save Desk Notes'}
               </button>
             </div>
           </>
         )}
       </div>
-    </aside>
+    </div>
   );
 }

@@ -310,7 +310,7 @@ export function PublicInviteExperience({
   const personalizedSlot = personalized ? (
     <div className="space-y-3 pt-4 border-t border-[color:var(--wed-accent)]/25">
       <p className="text-xs uppercase tracking-[0.18em] font-semibold text-[color:var(--wed-accent)]">
-        Personal Invitation for {personalizedScopeLabel}
+        {t('label_personal_invite_for')} {personalizedScopeLabel}
       </p>
 
       {declineSaved ? (
@@ -330,7 +330,7 @@ export function PublicInviteExperience({
               className="w-full sm:w-auto min-h-[44px] px-5 rounded-full border border-[color:var(--wed-primary)]/40 bg-[color:var(--wed-bg)] text-sm font-semibold text-[color:var(--wed-primary)] inline-flex items-center justify-center gap-2 cursor-pointer"
             >
               <Sparkles className="w-4 h-4" />
-              <span>Watch BTS Moments From Afar</span>
+              <span>{t('cta_watch_bts_afar')}</span>
             </button>
           )}
         </div>
@@ -354,7 +354,7 @@ export function PublicInviteExperience({
               className="w-full sm:w-auto min-h-[48px] px-6 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] font-semibold text-base inline-flex items-center justify-center gap-2 cursor-pointer"
             >
               <CheckCircle2 className="w-4 h-4" />
-              <span>Confirm Your Availability</span>
+              <span>{t('cta_confirm_availability')}</span>
             </button>
           )}
 
@@ -387,13 +387,17 @@ export function PublicInviteExperience({
               className="w-full rounded-xl p-3 text-base bg-[color:var(--wed-surface)] border border-[color:var(--wed-accent)]/30 text-[color:var(--wed-ink)] focus:outline-none"
             />
           </label>
-          {declineError && <p className="text-xs text-red-700 font-medium">{declineError}</p>}
+          {declineError && (
+            <p className="text-xs rounded-xl px-3 py-2 bg-[color:var(--wed-badge-danger-bg)] text-[color:var(--wed-badge-danger-ink)] font-medium">
+              {declineError}
+            </p>
+          )}
           <button
             type="submit"
             disabled={declining}
             className="w-full min-h-[44px] rounded-full bg-[color:var(--wed-ink)] text-[color:var(--wed-bg)] text-sm font-semibold cursor-pointer"
           >
-            {declining ? 'Saving…' : t('cta_confirm_decline')}
+            {declining ? t('label_saving') : t('cta_confirm_decline')}
           </button>
         </form>
       )}
@@ -411,7 +415,7 @@ export function PublicInviteExperience({
         className="w-full sm:w-auto min-h-[48px] px-7 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] font-semibold text-base inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer"
       >
         <CalendarCheck2 className="w-4 h-4" />
-        <span>Confirm Your Availability</span>
+        <span>{t('cta_confirm_availability')}</span>
       </button>
       <p className="text-xs sm:text-sm text-[color:var(--wed-muted-ink)]">
         RSVP, view ceremony timetable, or join using your Family Invite Code
@@ -466,7 +470,7 @@ export function PublicInviteExperience({
         className="w-full sm:w-auto min-h-[48px] px-7 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] font-semibold text-base inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer"
       >
         <CalendarCheck2 className="w-4 h-4" />
-        <span>Confirm Your Availability</span>
+        <span>{t('cta_confirm_availability')}</span>
       </button>
     </div>
   );
@@ -481,10 +485,10 @@ export function PublicInviteExperience({
           dateRangeLabel={dateRangeLabel}
           recipientLine={
             personalized
-              ? `Personal Invitation for ${personalizedScopeLabel}`
+              ? `${t('label_personal_invite_for')} ${personalizedScopeLabel}`
               : resolvedGreeting
           }
-          sacredCrest={cover.sacredCrest || resolvedBlessing}
+          sacredCrest={cover.sacredCrest !== undefined ? cover.sacredCrest : resolvedBlessing}
           onOpen={handleOpenEnvelope}
         />
       </div>
@@ -508,7 +512,7 @@ export function PublicInviteExperience({
       <GuestBottomSheet
         open={showShareModal}
         onClose={() => setShowShareModal(false)}
-        title="Digital Invite Pass"
+        title={t('title_digital_invite_pass')}
         subtitle={`${cover.coupleNames.partner1} & ${cover.coupleNames.partner2} · ${cover.venueCity}`}
         maxWidth="md"
       >
@@ -531,8 +535,8 @@ export function PublicInviteExperience({
               }}
               className="min-h-[44px] rounded-full border border-[color:var(--wed-accent)]/40 text-sm font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
             >
-              {copiedInviteUrl ? <Check className="w-4 h-4 text-teal-600" /> : <Copy className="w-4 h-4" />}
-              <span>{copiedInviteUrl ? 'Copied' : 'Copy Link'}</span>
+              {copiedInviteUrl ? <Check className="w-4 h-4 text-[color:var(--wed-badge-ok-ink)]" /> : <Copy className="w-4 h-4" />}
+              <span>{copiedInviteUrl ? t('cta_copied') : t('cta_copy_link')}</span>
             </button>
             <a
               href={`https://wa.me/?text=${encodeURIComponent(
@@ -542,7 +546,7 @@ export function PublicInviteExperience({
               rel="noreferrer"
               className="min-h-[44px] rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-sm font-semibold inline-flex items-center justify-center gap-1.5"
             >
-              <span>WhatsApp</span>
+              <span>{t('cta_whatsapp')}</span>
               <ArrowRight className="w-4 h-4" />
             </a>
           </div>
@@ -552,8 +556,8 @@ export function PublicInviteExperience({
       <GuestBottomSheet
         open={showAvailabilitySheet && (!isSignedIn || isPlannerPreview)}
         onClose={() => setShowAvailabilitySheet(false)}
-        title="Confirm Your Availability"
-        subtitle="Enter with your WhatsApp number, Family Invite Code, or Moments Pass."
+        title={t('cta_confirm_availability')}
+        subtitle={t('msg_otp_hint')}
         maxWidth="lg"
       >
         <EnterCelebrationLoginCard

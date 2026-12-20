@@ -9,6 +9,7 @@
   --wed-primary: #8b1e2b;
   --wed-primary-ink: #fffdf9;
   --wed-accent: #c68b2c;
+  --wed-accent-ink: #16110d;
   --wed-ink: #2b1115;
   --wed-muted-ink: #6b4e4f;
   --wed-border-subtle: rgba(24, 24, 27, 0.1);
@@ -19,14 +20,10 @@
 }
 
 .weds-viewport-shell {
-  position: fixed;
-  inset: 0;
+  position: relative;
   width: 100%;
-  height: 100dvh;
-  overflow-y: auto;
-  overflow-x: hidden;
-  -webkit-overflow-scrolling: touch;
-  overscroll-behavior-y: contain;
+  min-height: 100dvh;
+  overflow-x: clip;
   background-color: var(--wed-bg);
   color: var(--wed-ink);
   font-family: var(--wed-font-active);
@@ -69,6 +66,8 @@
 }
 
 .weds-large-text .text-xs,
+.weds-large-text .text-\[10px\],
+.weds-large-text .text-\[10\.5px\],
 .weds-large-text .text-\[11px\],
 .weds-large-text .text-\[11\.5px\] {
   font-size: 0.92rem !important;
@@ -84,6 +83,21 @@
   font-size: 1.18rem !important;
 }
 
+/* iOS / Android < 1024px Safari input anti-zoom */
+@media (max-width: 1023px) {
+  .weds-theme-root input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  .weds-theme-root select,
+  .weds-theme-root textarea {
+    font-size: max(16px, 1em);
+  }
+}
+
+/* Scoped keyboard focus visibility for consumer Luxury & Host views */
+.weds-theme-root :focus-visible {
+  outline: 2px solid var(--wed-primary);
+  outline-offset: 2px;
+}
+
 /* Floating iOS 26 Capsule Pill Dock strictly on Guest & Host Mobile Chrome */
 .weds-floating-pill-dock {
   background-color: var(--wed-glass-bg);
@@ -93,4 +107,50 @@
   box-shadow:
     0 16px 38px -12px color-mix(in srgb, var(--wed-ink) 28%, transparent),
     inset 0 1px 0 rgba(255, 255, 255, 0.55);
+}
+
+[data-wed-dark="true"] .weds-floating-pill-dock {
+  border-color: color-mix(in srgb, var(--wed-accent) 34%, rgba(255, 255, 255, 0.14));
+  box-shadow:
+    0 18px 42px -12px rgba(0, 0, 0, 0.65),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+
+@supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+  .weds-floating-pill-dock {
+    background-color: var(--wed-surface);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .weds-floating-pill-dock {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background-color: var(--wed-surface);
+  }
+}
+
+@keyframes wedsSheetSlideUp {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 20px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.weds-sheet-panel {
+  animation: wedsSheetSlideUp 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .weds-theme-root *,
+  .weds-sheet-panel {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

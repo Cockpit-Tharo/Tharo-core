@@ -26,11 +26,16 @@ import {
 } from 'lucide-react';
 import { weddingApiFetch } from '@/weds/lib/apiClient';
 import { SalonKpiCard, SalonKpiStrip } from '@/components/salon/shared/SalonKpiStrip';
-import { SalonToolbarBar } from '@/components/salon/shared/SalonToolbarPrimitives';
+import { SalonToolbarBar, SalonToolbarOverflowMenu, SalonToolbarPrimaryButton } from '@/components/salon/shared/SalonToolbarPrimitives';
 import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { SalonSplitInspector } from '@/components/salon/shared/SalonSplitInspector';
-import { WeddingTahoeToggle } from './WeddingFormControls';
+import {
+  WEDDING_SLATE_INPUT_CLASS,
+  WEDDING_SLATE_TEXTAREA_CLASS,
+  WeddingTahoeToggle,
+  pluralize,
+} from './WeddingFormControls';
 
 interface WeddingLiveControlViewProps {
   wedding: any;
@@ -81,7 +86,8 @@ export function WeddingLiveControlView({
   const [customReason, setCustomReason] = useState('');
   const [customVenueName, setCustomVenueName] = useState('');
   const [customVenueMapUrl, setCustomVenueMapUrl] = useState('');
-  const [customDelayMins, setCustomDelayMins] = useState(15);
+  const [customDelayInput, setCustomDelayInput] = useState('15');
+  const customDelayMins = Math.min(360, Math.max(5, Number(customDelayInput) || 15));
   const [customWaMessage, setCustomWaMessage] = useState('');
 
   // Live Response Overview (SSE-backed via refresh)
@@ -220,7 +226,7 @@ export function WeddingLiveControlView({
     // NEVER pre-fill customVenueName with backupVenueName unless backup venue is actively in use!
     setCustomVenueName(target.usingBackupVenue ? target.backupVenueName || '' : '');
     setCustomVenueMapUrl(target.usingBackupVenue ? target.backupVenueMapUrl || '' : '');
-    setCustomDelayMins(15);
+    setCustomDelayInput('15');
     setShiftLaterCeremonies(false);
     setCustomWaMessage('');
     setDrawerMode('adjust');
@@ -279,7 +285,7 @@ export function WeddingLiveControlView({
       );
       const alertInfo =
         res?.queuedAlerts > 0
-          ? ` · WhatsApp queued for ${res.queuedAlerts} recipient phone(s)`
+          ? ` · WhatsApp queued for ${res.queuedAlerts} recipient ${pluralize(res.queuedAlerts, 'phone')}`
           : '';
       setNotice({
         tone: 'success',
@@ -470,7 +476,7 @@ export function WeddingLiveControlView({
       setChainStep(4);
       setNotice({
         tone: 'success',
-        text: `Sent 1 consolidated WhatsApp update to ${res?.billablePhoneCount || 0} phone(s) across ${chainCeremonyIds.length} event(s).`,
+        text: `Sent 1 consolidated WhatsApp update to ${res?.billablePhoneCount || 0} ${pluralize(res?.billablePhoneCount || 0, 'phone')} across ${chainCeremonyIds.length} ${pluralize(chainCeremonyIds.length, 'event')}.`,
       });
       await Promise.all([onRefresh(), loadLiveOverview(chainCeremonyIds)]);
     } catch (err: any) {
@@ -518,15 +524,14 @@ export function WeddingLiveControlView({
         />
       </SalonKpiStrip>
 
-      {/* Signature On-Ground "Outer Layer" 5-Module Command Strip */}
-      <div className="rounded-2xl bg-white/90 dark:bg-[#14171f] border border-slate-200/80 dark:border-white/12 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 shrink-0">
+      {/* Signature On-Ground "Outer Layer" 4-Module Command Strip */}
+      <div className="rounded-2xl bg-white/95 dark:bg-[#14171f] border border-slate-200/80 dark:border-white/12 px-3 py-2 flex flex-wrap items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none min-w-0">
           {[
             { id: 'live_control', label: 'Events', count: ceremonies.length, icon: Radio, active: true },
-            { id: 'pickups', label: 'Travel', count: batches.length, icon: Plane, active: false },
             { id: 'households', label: 'Guests', count: households.length, icon: Users, active: false },
             { id: 'rooms', label: 'Rooms', count: rooms.length, icon: Hotel, active: false },
-            { id: 'pickups_alt', label: 'Pickup & Drop', count: batches.length, icon: Car, active: false, target: 'pickups' },
+            { id: 'pickups', label: 'Pickups', count: batches.length, icon: Car, active: false },
           ].map((mod) => {
             const Icon = mod.icon;
             return (
@@ -535,12 +540,12 @@ export function WeddingLiveControlView({
                 type="button"
                 onClick={() => {
                   if (mod.active) setWorkspaceMode('controls');
-                  else onNavigateSubTab?.(mod.target || mod.id);
+                  else onNavigateSubTab?.(mod.id);
                 }}
-                className={`h-9 min-h-[36px] px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap transition cursor-pointer ${
+                className={`h-8 px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap transition cursor-pointer ${
                   mod.active
-                    ? 'bg-teal-700 text-white shadow-xs'
-                    : 'bg-slate-100/90 dark:bg-[#1a1e28] hover:bg-slate-200/80 dark:hover:bg-white/12 text-slate-700 dark:text-zinc-200'
+                    ? 'bg-teal-700 dark:bg-teal-600 text-white shadow-xs'
+                    : 'bg-slate-100/90 dark:bg-[#1a1e28] hover:bg-slate-200/80 dark:hover:bg-[#232938] text-slate-700 dark:text-zinc-200'
                 }`}
               >
                 <Icon className="w-3.5 h-3.5 shrink-0" />
@@ -560,24 +565,17 @@ export function WeddingLiveControlView({
         <div className="flex flex-wrap items-center gap-1.5 shrink-0">
           <button
             type="button"
-            onClick={openWalkInDrawer}
-            className="h-9 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
-          >
-            <UserPlus className="w-3.5 h-3.5" />
-            <span>Walk-In / +1</span>
-          </button>
-          <button
-            type="button"
             onClick={() => setDrawerMode('caterer')}
-            className="h-9 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+            className="h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer shrink-0"
           >
             <UtensilsCrossed className="w-3.5 h-3.5 text-teal-700 dark:text-teal-300" />
             <span>Caterer Link</span>
           </button>
           <button
             type="button"
+            data-wedding-mutating="true"
             onClick={() => void openLeadHandoffDrawer()}
-            className="h-9 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+            className="h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer shrink-0"
           >
             <Link2 className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-300" />
             <span>Hand Off Lead</span>
@@ -585,8 +583,8 @@ export function WeddingLiveControlView({
         </div>
       </div>
 
-      {/* Mode Switch + Action Toolbar (Explicit 1-2 click buttons across ALL 4 viewports) */}
-      <SalonToolbarBar className="shrink-0 flex-wrap">
+      {/* Mode Switch + Action Toolbar (Single Primary CTA discipline + 1-2 click Live Controls on every card) */}
+      <SalonToolbarBar workspaceId="wedding-os-workspace" compactThreshold={840} className="shrink-0">
         <div className="flex flex-wrap items-center gap-2 min-w-0">
           <SalonSegmentedControl
             layoutId="wedding-live-workspace-mode"
@@ -606,11 +604,12 @@ export function WeddingLiveControlView({
               { value: 'chained', label: 'Chained Event Send' },
             ]}
           />
-          {workspaceMode === 'controls' && (
+          {workspaceMode === 'controls' && ceremonies.length > 0 && (
             <SalonSelect
+              aria-label="Select active ceremony"
               value={selectedCeremonyId}
               onChange={(e) => setSelectedCeremonyId(e.target.value)}
-              className="h-9 rounded-xl salon-tahoe-control-pill px-3 text-xs font-semibold min-w-[180px]"
+              className="h-8 rounded-xl salon-tahoe-control-pill px-3 text-xs font-semibold min-w-[170px]"
             >
               {ceremonies.map((c) => (
                 <option key={String(c._id)} value={String(c._id)}>
@@ -621,43 +620,56 @@ export function WeddingLiveControlView({
           )}
         </div>
 
-        {workspaceMode === 'controls' && activeCeremony && (
-          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() =>
-                void runOverride(activeCeremony.state === 'live' ? 'mark_ended' : 'live_now', undefined, String(activeCeremony._id))
-              }
-              className={`h-9 px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition shrink-0 ${
-                activeCeremony.state === 'live'
-                  ? 'bg-slate-800 hover:bg-slate-900 dark:bg-zinc-200 dark:text-slate-950 text-white'
-                  : 'bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 text-white'
-              }`}
-            >
-              <Radio className="w-3.5 h-3.5" />
-              <span>{activeCeremony.state === 'live' ? 'Mark Ended' : 'Start Live'}</span>
-            </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => openAdjustDrawer(activeCeremony, 'delay')}
-              className="h-9 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-amber-800 dark:text-amber-300 inline-flex items-center gap-1.5 cursor-pointer shrink-0"
-            >
-              <Clock className="w-3.5 h-3.5" />
-              <span>Delay</span>
-            </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => openAdjustDrawer(activeCeremony, 'venue')}
-              className="h-9 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center gap-1.5 cursor-pointer shrink-0"
-            >
-              <MapPin className="w-3.5 h-3.5 text-teal-700 dark:text-teal-300" />
-              <span>Switch Venue</span>
-            </button>
-          </div>
-        )}
+        <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+          {workspaceMode === 'controls' && activeCeremony && (
+            <>
+              <button
+                type="button"
+                disabled={busy}
+                data-wedding-mutating="true"
+                onClick={() => openAdjustDrawer(activeCeremony, 'delay')}
+                className="h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-amber-800 dark:text-amber-300 inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+              >
+                <Clock className="w-3.5 h-3.5" />
+                <span>Delay</span>
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                data-wedding-mutating="true"
+                onClick={() => openAdjustDrawer(activeCeremony, 'venue')}
+                className="h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+              >
+                <MapPin className="w-3.5 h-3.5 text-teal-700 dark:text-teal-300" />
+                <span>Switch Venue</span>
+              </button>
+            </>
+          )}
+          <SalonToolbarOverflowMenu
+            items={[
+              {
+                id: 'live-caterer-link',
+                label: 'Live Caterer Link',
+                icon: <UtensilsCrossed className="w-3.5 h-3.5 shrink-0" />,
+                isActive: drawerMode === 'caterer',
+                onClick: () => setDrawerMode('caterer'),
+              },
+              {
+                id: 'live-handoff-lead',
+                label: 'Hand Off Lead Control',
+                icon: <Link2 className="w-3.5 h-3.5 shrink-0" />,
+                isActive: drawerMode === 'handoff',
+                onClick: () => void openLeadHandoffDrawer(),
+              },
+            ]}
+          />
+          <SalonToolbarPrimaryButton
+            label="Walk-In / +1"
+            icon={<UserPlus className="w-3.5 h-3.5" />}
+            onClick={openWalkInDrawer}
+            data-wedding-mutating="true"
+          />
+        </div>
       </SalonToolbarBar>
 
       {notice && (
@@ -679,6 +691,24 @@ export function WeddingLiveControlView({
       <div className="flex-1 min-h-0 flex items-stretch gap-3 overflow-hidden">
         <div className="flex-1 min-w-0 overflow-y-auto scrollbar-none pb-4">
           {workspaceMode === 'controls' ? (
+            ceremonies.length === 0 ? (
+              <div className="rounded-2xl bg-white dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 p-8 text-center space-y-2.5">
+                <Radio className="w-6 h-6 text-teal-600 dark:text-teal-400 mx-auto" />
+                <h3 className="text-sm font-semibold text-slate-900 dark:text-white">No ceremonies scheduled yet</h3>
+                <p className="text-xs text-slate-500 dark:text-zinc-400 max-w-sm mx-auto">
+                  Add ceremonies in Ceremonies &amp; Timetable to trigger Live Now, post timing delays, or activate rain backup venues.
+                </p>
+                {onNavigateSubTab && (
+                  <button
+                    type="button"
+                    onClick={() => onNavigateSubTab('ceremonies')}
+                    className="h-8 px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold cursor-pointer"
+                  >
+                    Open Ceremonies
+                  </button>
+                )}
+              </div>
+            ) : (
             <div className="grid grid-cols-1 @[560px]:grid-cols-2 @[920px]:grid-cols-3 gap-3">
               {ceremonies.map((c) => {
                 const isSelected = String(c._id) === selectedCeremonyId;
@@ -737,6 +767,7 @@ export function WeddingLiveControlView({
                       <button
                         type="button"
                         disabled={busy}
+                        data-wedding-mutating="true"
                         onClick={(e) => {
                           e.stopPropagation();
                           void runOverride(isLive ? 'mark_ended' : 'live_now', undefined, String(c._id));
@@ -744,7 +775,7 @@ export function WeddingLiveControlView({
                         className={`min-h-[36px] px-3 rounded-lg text-[11px] font-semibold cursor-pointer transition ${
                           isLive
                             ? 'bg-slate-800 dark:bg-zinc-200 text-white dark:text-slate-950'
-                            : 'bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 text-white'
+                            : 'bg-teal-50 hover:bg-teal-100 dark:bg-teal-500/18 dark:hover:bg-teal-500/28 text-teal-800 dark:text-teal-200 border border-teal-500/35'
                         }`}
                       >
                         {isLive ? 'Mark Ended' : 'Start Live'}
@@ -752,6 +783,7 @@ export function WeddingLiveControlView({
                       <button
                         type="button"
                         disabled={busy}
+                        data-wedding-mutating="true"
                         onClick={(e) => {
                           e.stopPropagation();
                           openAdjustDrawer(c, 'delay');
@@ -764,6 +796,7 @@ export function WeddingLiveControlView({
                       <button
                         type="button"
                         disabled={busy}
+                        data-wedding-mutating="true"
                         onClick={(e) => {
                           e.stopPropagation();
                           openAdjustDrawer(c, 'venue');
@@ -778,6 +811,7 @@ export function WeddingLiveControlView({
                 );
               })}
             </div>
+            )
           ) : (
             /* 4-Step Chained Event Send Flow */
             <div className="rounded-2xl bg-white dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 p-4 space-y-4">
@@ -792,22 +826,26 @@ export function WeddingLiveControlView({
                   </p>
                 </div>
                 <div className="flex items-center gap-1 text-[11px] font-semibold tabular-nums">
-                  {[1, 2, 3, 4].map((s) => (
-                    <button
-                      key={s}
-                      type="button"
-                      onClick={() => setChainStep(s as 1 | 2 | 3 | 4)}
-                      className={`h-7 px-2.5 rounded-lg cursor-pointer transition ${
-                        chainStep === s
-                          ? 'bg-teal-700 text-white'
-                          : s < chainStep
-                          ? 'bg-teal-100 dark:bg-teal-950/60 text-teal-800 dark:text-teal-300'
-                          : 'bg-slate-100 dark:bg-[#1a1e28] text-slate-500 dark:text-zinc-400'
-                      }`}
-                    >
-                      Step {s}
-                    </button>
-                  ))}
+                  {[1, 2, 3, 4].map((s) => {
+                    const locked = s > 1 && chainCeremonyIds.length === 0;
+                    return (
+                      <button
+                        key={s}
+                        type="button"
+                        disabled={locked}
+                        onClick={() => !locked && setChainStep(s as 1 | 2 | 3 | 4)}
+                        className={`h-7 px-2.5 rounded-lg cursor-pointer transition disabled:opacity-40 disabled:cursor-not-allowed ${
+                          chainStep === s
+                            ? 'bg-teal-700 dark:bg-teal-600 text-white'
+                            : s < chainStep
+                            ? 'bg-teal-100 dark:bg-teal-950/60 text-teal-800 dark:text-teal-300'
+                            : 'bg-slate-100 dark:bg-[#1a1e28] text-slate-500 dark:text-zinc-400'
+                        }`}
+                      >
+                        Step {s}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
@@ -821,33 +859,23 @@ export function WeddingLiveControlView({
                       const id = String(c._id);
                       const checked = chainCeremonyIds.includes(id);
                       return (
-                        <label
+                        <WeddingTahoeToggle
                           key={id}
-                          className={`rounded-xl border p-3 flex items-start gap-2.5 cursor-pointer transition min-h-[44px] ${
+                          compact
+                          checked={checked}
+                          onChange={() =>
+                            setChainCeremonyIds((prev) =>
+                              prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+                            )
+                          }
+                          label={c.title}
+                          description={`${formatVenueTime(c.startTime, c.delayMinutes || 0)} · ${c.usingBackupVenue && c.backupVenueName ? c.backupVenueName : c.venueName}`}
+                          className={
                             checked
-                              ? 'border-teal-600 bg-teal-50/70 dark:bg-teal-950/35 dark:border-teal-500/60'
-                              : 'border-slate-200 dark:border-white/10 bg-slate-50/60 dark:bg-[#1a1e28]'
-                          }`}
-                        >
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={() =>
-                              setChainCeremonyIds((prev) =>
-                                prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
-                              )
-                            }
-                            className="mt-0.5 accent-teal-700 w-4 h-4 shrink-0"
-                          />
-                          <div className="min-w-0">
-                            <div className="text-xs font-semibold text-slate-900 dark:text-white break-words">
-                              {c.title}
-                            </div>
-                            <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
-                              {formatVenueTime(c.startTime, c.delayMinutes || 0)} · {c.usingBackupVenue && c.backupVenueName ? c.backupVenueName : c.venueName}
-                            </div>
-                          </div>
-                        </label>
+                              ? '!border-teal-600/60 !bg-teal-50/70 dark:!bg-teal-950/35 dark:!border-teal-500/60'
+                              : ''
+                          }
+                        />
                       );
                     })}
                   </div>
@@ -922,8 +950,8 @@ export function WeddingLiveControlView({
                     type="text"
                     value={chainHhSearch}
                     onChange={(e) => setChainHhSearch(e.target.value)}
-                    placeholder="Search family to uncheck / exclude..."
-                    className="w-full h-9 rounded-xl border border-slate-200 dark:border-white/12 bg-white dark:bg-[#1a1e28] px-3 text-xs text-slate-900 dark:text-white"
+                    placeholder="Search family to uncheck or exclude"
+                    className={WEDDING_SLATE_INPUT_CLASS}
                   />
 
                   <div className="max-h-60 overflow-y-auto scrollbar-none grid grid-cols-1 sm:grid-cols-2 gap-1.5">
@@ -931,30 +959,26 @@ export function WeddingLiveControlView({
                       const id = String(hh._id);
                       const included = !chainExcludeHhIds.includes(id);
                       return (
-                        <label
+                        <WeddingTahoeToggle
                           key={id}
-                          className="rounded-lg border border-slate-200/80 dark:border-white/10 bg-slate-50/70 dark:bg-[#1a1e28] px-2.5 py-2 flex items-center gap-2 text-xs cursor-pointer min-h-[40px]"
-                        >
-                          <input
-                            type="checkbox"
-                            checked={included}
-                            onChange={() =>
-                              setChainExcludeHhIds((prev) =>
-                                prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
-                              )
-                            }
-                            className="accent-teal-700 shrink-0"
-                          />
-                          <span className="truncate font-medium text-slate-800 dark:text-zinc-100">
-                            {hh.householdName}
-                          </span>
-                          <span className="ml-auto text-[10.5px] text-slate-500 dark:text-zinc-400 capitalize shrink-0">
-                            {hh.rsvpStatus}
-                          </span>
-                        </label>
+                          compact
+                          checked={included}
+                          onChange={() =>
+                            setChainExcludeHhIds((prev) =>
+                              prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+                            )
+                          }
+                          label={hh.householdName}
+                          description={String(hh.rsvpStatus || 'pending')}
+                        />
                       );
                     })}
                   </div>
+                  {matchingHouseholdsForStep2.length > 80 && (
+                    <p className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
+                      Showing first 80 of {matchingHouseholdsForStep2.length} matching families — refine search to exclude specific households.
+                    </p>
+                  )}
                 </div>
               )}
 
@@ -992,11 +1016,11 @@ export function WeddingLiveControlView({
                       </span>
                       <div className="text-lg font-bold text-teal-950 dark:text-white tabular-nums">
                         {chainPreviewBusy
-                          ? 'Calculating...'
-                          : `${chainPreview?.billablePhoneCount ?? 0} phones`}
+                          ? 'Calculating'
+                          : `${chainPreview?.billablePhoneCount ?? 0} ${pluralize(chainPreview?.billablePhoneCount ?? 0, 'phone')}`}
                       </div>
                       <span className="text-[11px] text-teal-800/80 dark:text-teal-200/80 tabular-nums">
-                        {chainPreview?.householdCount ?? 0} families · 1 consolidated msg per phone across {chainCeremonyIds.length} event(s)
+                        {chainPreview?.householdCount ?? 0} {pluralize(chainPreview?.householdCount ?? 0, 'family', 'families')} · 1 consolidated msg per phone across {chainCeremonyIds.length} {pluralize(chainCeremonyIds.length, 'event')}
                       </span>
                     </div>
                   </div>
@@ -1009,8 +1033,8 @@ export function WeddingLiveControlView({
                       rows={2}
                       value={chainCustomMessage}
                       onChange={(e) => setChainCustomMessage(e.target.value)}
-                      placeholder="Namaste {{salutation}} {{household_name}}, quick update for tonight..."
-                      className="w-full rounded-xl border border-slate-200 dark:border-white/12 bg-white dark:bg-[#1a1e28] p-2.5 text-xs text-slate-900 dark:text-white"
+                      placeholder="Namaste {{salutation}} {{household_name}}, quick update for tonight"
+                      className={WEDDING_SLATE_TEXTAREA_CLASS}
                     />
                   </label>
 
@@ -1071,9 +1095,9 @@ export function WeddingLiveControlView({
                 </div>
               )}
 
-              {/* Sticky Floating Next / Done Action Pill inside Chained Flow */}
+              {/* Sticky Floating Next / Done Action Pill inside Chained Flow (clears mobile dock) */}
               {chainStep < 4 && (
-                <div className="sticky bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-20 flex items-center justify-between gap-2 pt-2">
+                <div className="sticky bottom-[max(5.5rem,calc(env(safe-area-inset-bottom)+4.5rem))] lg:bottom-3 z-20 flex items-center justify-between gap-2 pt-2">
                   <button
                     type="button"
                     disabled={chainStep === 1}
@@ -1087,11 +1111,11 @@ export function WeddingLiveControlView({
                       type="button"
                       disabled={chainCeremonyIds.length === 0}
                       onClick={() => setChainStep((s) => Math.min(3, s + 1) as 1 | 2 | 3 | 4)}
-                      className="h-10 px-5 rounded-full bg-teal-700 hover:bg-teal-800 text-white shadow-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      className="h-10 px-5 rounded-full bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white shadow-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                     >
                       <span>
                         {chainStep === 1
-                          ? `Next: Audience (${chainCeremonyIds.length} event${chainCeremonyIds.length === 1 ? '' : 's'})`
+                          ? `Next: Audience (${chainCeremonyIds.length} ${pluralize(chainCeremonyIds.length, 'event')})`
                           : 'Next: Verify Phones'}
                       </span>
                       <ArrowRight className="w-3.5 h-3.5" />
@@ -1197,21 +1221,27 @@ export function WeddingLiveControlView({
           ariaLabel="Live Operations Drawer"
         >
           {drawerMode === 'adjust' && activeCeremony && (
-            <form onSubmit={handleApplyAdjustForm} className="p-4 flex flex-col gap-3 h-full overflow-y-auto scrollbar-none">
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+            <form onSubmit={handleApplyAdjustForm} className="flex flex-col h-full min-h-0">
+              <div className="px-4 py-3 border-b border-slate-200/70 dark:border-white/[0.08] flex items-start justify-between gap-2 shrink-0">
+                <div className="min-w-0">
+                  <h3 className="text-sm font-semibold text-slate-900 dark:text-white truncate">
                     {adjustTab === 'delay' ? 'Delay Ceremony' : 'Switch Venue'} · {activeCeremony.title}
                   </h3>
                   <p className="text-[11px] text-slate-500 dark:text-zinc-400">
                     Syncs Guest Portal, Host Lounge, Ground Crew Schedule &amp; calendars
                   </p>
                 </div>
-                <button type="button" onClick={() => setDrawerMode(null)} className="w-8 h-8 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer">
+                <button
+                  type="button"
+                  onClick={() => setDrawerMode(null)}
+                  aria-label="Close"
+                  className="w-7 h-7 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer shrink-0"
+                >
                   <X className="w-4 h-4 text-slate-600 dark:text-zinc-300" />
                 </button>
               </div>
 
+              <div className="flex-1 overflow-y-auto p-4 space-y-3 scrollbar-none">
               <SalonSegmentedControl
                 layoutId="wedding-live-adjust-tab"
                 ariaLabel="Adjustment type"
@@ -1231,7 +1261,7 @@ export function WeddingLiveControlView({
                       <button
                         key={mins}
                         type="button"
-                        onClick={() => setCustomDelayMins(mins)}
+                        onClick={() => setCustomDelayInput(String(mins))}
                         className={`h-9 px-3 rounded-xl text-xs font-semibold tabular-nums border cursor-pointer ${
                           customDelayMins === mins
                             ? 'bg-amber-600 text-white border-amber-600'
@@ -1250,9 +1280,10 @@ export function WeddingLiveControlView({
                       type="number"
                       min={5}
                       max={360}
-                      value={customDelayMins}
-                      onChange={(e) => setCustomDelayMins(Number(e.target.value || 15))}
-                      className="w-full h-9 rounded-xl bg-white dark:bg-[#1a1e28] border border-slate-200 dark:border-white/12 px-3 text-xs tabular-nums"
+                      value={customDelayInput}
+                      onChange={(e) => setCustomDelayInput(e.target.value)}
+                      onBlur={() => setCustomDelayInput(String(customDelayMins))}
+                      className={`${WEDDING_SLATE_INPUT_CLASS} tabular-nums`}
                     />
                   </label>
                   <WeddingTahoeToggle
@@ -1299,7 +1330,7 @@ export function WeddingLiveControlView({
                       value={customVenueName}
                       onChange={(e) => setCustomVenueName(e.target.value)}
                       placeholder={activeCeremony.backupVenueName || 'e.g. Grand Ballroom Indoor Hall'}
-                      className="w-full h-9 rounded-xl bg-white dark:bg-[#1a1e28] border border-slate-200 dark:border-white/12 px-3 text-xs"
+                      className={WEDDING_SLATE_INPUT_CLASS}
                     />
                   </label>
                   <label className="block space-y-1">
@@ -1308,8 +1339,8 @@ export function WeddingLiveControlView({
                       type="url"
                       value={customVenueMapUrl}
                       onChange={(e) => setCustomVenueMapUrl(e.target.value)}
-                      placeholder="https://maps.google.com/..."
-                      className="w-full h-9 rounded-xl bg-white dark:bg-[#1a1e28] border border-slate-200 dark:border-white/12 px-3 text-xs"
+                      placeholder="https://maps.google.com"
+                      className={WEDDING_SLATE_INPUT_CLASS}
                     />
                   </label>
                   <WeddingTahoeToggle
@@ -1329,7 +1360,7 @@ export function WeddingLiveControlView({
                   value={customReason}
                   onChange={(e) => setCustomReason(e.target.value)}
                   placeholder={adjustTab === 'delay' ? 'e.g. Baraat running behind' : 'e.g. Sudden rain shower'}
-                  className="w-full h-9 rounded-xl bg-white dark:bg-[#1a1e28] border border-slate-200 dark:border-white/12 px-3 text-xs"
+                  className={WEDDING_SLATE_INPUT_CLASS}
                 />
               </label>
 
@@ -1341,11 +1372,28 @@ export function WeddingLiveControlView({
                 description={wedding?.isDemo ? 'Demo mode simulated only' : 'Dispatches scoped live alert to billable phones'}
               />
 
-              <div className="mt-auto pt-3 flex items-center justify-between gap-2">
+              {notifyWhatsApp && (
+                <label className="block space-y-1">
+                  <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                    Custom WhatsApp Note (Optional)
+                  </span>
+                  <textarea
+                    rows={2}
+                    value={customWaMessage}
+                    onChange={(e) => setCustomWaMessage(e.target.value)}
+                    placeholder="Leave blank to use automatic ceremony update wording"
+                    className={WEDDING_SLATE_TEXTAREA_CLASS}
+                  />
+                </label>
+              )}
+              </div>
+
+              <div className="px-4 py-3 border-t border-slate-200/70 dark:border-white/[0.08] flex items-center justify-between gap-2 shrink-0">
                 {activeCeremony.usingBackupVenue && adjustTab === 'venue' ? (
                   <button
                     type="button"
                     disabled={busy}
+                    data-wedding-mutating="true"
                     onClick={async () => {
                       await runOverride('restore_primary', undefined, String(activeCeremony._id));
                       setDrawerMode(null);
@@ -1355,31 +1403,38 @@ export function WeddingLiveControlView({
                     Restore Primary
                   </button>
                 ) : (
-                  <span />
+                  <button
+                    type="button"
+                    onClick={() => setDrawerMode(null)}
+                    className="h-9 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold cursor-pointer"
+                  >
+                    Cancel
+                  </button>
                 )}
                 <button
                   type="submit"
                   disabled={busy}
-                  className="h-9 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                  className="h-9 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
                 >
-                  {busy ? 'Applying...' : adjustTab === 'delay' ? `Apply +${customDelayMins}m Delay` : 'Switch Venue'}
+                  {busy ? 'Applying' : adjustTab === 'delay' ? `Apply +${customDelayMins}m Delay` : 'Switch Venue'}
                 </button>
               </div>
             </form>
           )}
 
           {drawerMode === 'walk_in' && (
-            <form onSubmit={handleWalkInSubmit} className="p-4 flex flex-col gap-3 h-full overflow-y-auto scrollbar-none">
-              <div className="flex items-start justify-between gap-2">
+            <form onSubmit={handleWalkInSubmit} className="flex flex-col h-full min-h-0">
+              <div className="px-4 py-3 border-b border-slate-200/70 dark:border-white/[0.08] flex items-start justify-between gap-2 shrink-0">
                 <div>
                   <h3 className="text-sm font-semibold text-slate-900 dark:text-white">Quick Walk-In / +1</h3>
                   <p className="text-[11px] text-slate-500 dark:text-zinc-400">Updates roster, catering count &amp; Host Lounge live</p>
                 </div>
-                <button type="button" onClick={() => setDrawerMode(null)} className="w-8 h-8 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer">
+                <button type="button" onClick={() => setDrawerMode(null)} aria-label="Close" className="w-7 h-7 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer shrink-0">
                   <X className="w-4 h-4 text-slate-600 dark:text-zinc-300" />
                 </button>
               </div>
 
+              <div className="flex-1 overflow-y-auto p-4 space-y-3 scrollbar-none">
               <SalonSegmentedControl
                 layoutId="wedding-walkin-mode"
                 ariaLabel="Walk-in mode"
@@ -1417,7 +1472,7 @@ export function WeddingLiveControlView({
                   value={walkInName}
                   onChange={(e) => setWalkInName(e.target.value)}
                   placeholder="e.g. Rohan Sharma"
-                  className="w-full h-9 rounded-xl bg-white dark:bg-[#1a1e28] border border-slate-200 dark:border-white/12 px-3 text-xs"
+                  className={WEDDING_SLATE_INPUT_CLASS}
                 />
               </label>
 
@@ -1427,8 +1482,8 @@ export function WeddingLiveControlView({
                   type="tel"
                   value={walkInPhone}
                   onChange={(e) => setWalkInPhone(e.target.value)}
-                  placeholder="+91 98200 XXXXX"
-                  className="w-full h-9 rounded-xl bg-white dark:bg-[#1a1e28] border border-slate-200 dark:border-white/12 px-3 text-xs"
+                  placeholder="+91 98200 11223"
+                  className={`${WEDDING_SLATE_INPUT_CLASS} tabular-nums`}
                 />
               </label>
 
@@ -1464,7 +1519,7 @@ export function WeddingLiveControlView({
                         }
                         className={`h-8 px-2.5 rounded-lg text-[11px] font-semibold border cursor-pointer ${
                           active
-                            ? 'bg-teal-700 text-white border-teal-700'
+                            ? 'bg-teal-700 dark:bg-teal-600 text-white border-teal-700 dark:border-teal-600'
                             : 'bg-white dark:bg-[#1a1e28] border-slate-200 dark:border-white/12 text-slate-700 dark:text-zinc-200'
                         }`}
                       >
@@ -1474,32 +1529,34 @@ export function WeddingLiveControlView({
                   })}
                 </div>
               </div>
+              </div>
 
-              <div className="mt-auto pt-3 flex justify-end gap-2">
+              <div className="px-4 py-3 border-t border-slate-200/70 dark:border-white/[0.08] flex justify-end gap-2 shrink-0">
                 <button type="button" onClick={() => setDrawerMode(null)} className="h-9 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold cursor-pointer">
                   Cancel
                 </button>
-                <button type="submit" disabled={busy} className="h-9 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-50">
-                  {busy ? 'Adding...' : 'Add Guest Live'}
+                <button type="submit" disabled={busy} className="h-9 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-50">
+                  {busy ? 'Adding' : 'Add Guest Live'}
                 </button>
               </div>
             </form>
           )}
 
           {drawerMode === 'caterer' && (
-            <div className="p-4 flex flex-col gap-3 h-full overflow-y-auto scrollbar-none">
-              <div className="flex items-start justify-between gap-2">
+            <div className="flex flex-col h-full min-h-0">
+              <div className="px-4 py-3 border-b border-slate-200/70 dark:border-white/[0.08] flex items-start justify-between gap-2 shrink-0">
                 <div>
                   <h3 className="text-sm font-semibold text-slate-900 dark:text-white">Read-Only Live Caterer Link</h3>
                   <p className="text-[11px] text-slate-500 dark:text-zinc-400">
                     Share live Confirmed / Maybe / Veg / Jain / Non-Veg / Kids / Bar counts — strictly zero guest phones or IDs.
                   </p>
                 </div>
-                <button type="button" onClick={() => setDrawerMode(null)} className="w-8 h-8 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer">
+                <button type="button" onClick={() => setDrawerMode(null)} aria-label="Close" className="w-7 h-7 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer shrink-0">
                   <X className="w-4 h-4 text-slate-600 dark:text-zinc-300" />
                 </button>
               </div>
 
+              <div className="flex-1 overflow-y-auto p-4 space-y-3 scrollbar-none">
               <WeddingTahoeToggle
                 compact
                 checked={Boolean(catererLinkState?.enabled)}
@@ -1520,7 +1577,7 @@ export function WeddingLiveControlView({
                         navigator.clipboard?.writeText(fullCatererUrl).catch(() => {});
                         setNotice({ tone: 'success', text: 'Caterer Link copied to clipboard.' });
                       }}
-                      className="h-9 px-3 rounded-xl bg-teal-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                      className="h-9 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                     >
                       <Copy className="w-3.5 h-3.5" /> Copy Link
                     </button>
@@ -1535,6 +1592,7 @@ export function WeddingLiveControlView({
                     <button
                       type="button"
                       disabled={busy}
+                      data-wedding-mutating="true"
                       onClick={() => void handleToggleCatererLink(true, true)}
                       className="h-9 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold cursor-pointer"
                     >
@@ -1543,22 +1601,24 @@ export function WeddingLiveControlView({
                   </div>
                 </div>
               )}
+              </div>
             </div>
           )}
 
           {drawerMode === 'handoff' && (
-            <form onSubmit={handleDelegateLead} className="p-4 flex flex-col gap-3 h-full overflow-y-auto scrollbar-none">
-              <div className="flex items-start justify-between gap-2">
+            <form onSubmit={handleDelegateLead} className="flex flex-col h-full min-h-0">
+              <div className="px-4 py-3 border-b border-slate-200/70 dark:border-white/[0.08] flex items-start justify-between gap-2 shrink-0">
                 <div>
                   <h3 className="text-sm font-semibold text-slate-900 dark:text-white">Hand Off Lead Control</h3>
                   <p className="text-[11px] text-slate-500 dark:text-zinc-400">
                     Delegate Acting Lead control cleanly to another planner on your agency team.
                   </p>
                 </div>
-                <button type="button" onClick={() => setDrawerMode(null)} className="w-8 h-8 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer">
+                <button type="button" onClick={() => setDrawerMode(null)} aria-label="Close" className="w-7 h-7 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer shrink-0">
                   <X className="w-4 h-4 text-slate-600 dark:text-zinc-300" />
                 </button>
               </div>
+              <div className="flex-1 overflow-y-auto p-4 space-y-3 scrollbar-none">
               <label className="block space-y-1">
                 <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">Select Next Acting Lead</span>
                 <SalonSelect
@@ -1573,11 +1633,12 @@ export function WeddingLiveControlView({
                   ))}
                 </SalonSelect>
               </label>
-              <div className="mt-auto pt-3 flex justify-end gap-2">
+              </div>
+              <div className="px-4 py-3 border-t border-slate-200/70 dark:border-white/[0.08] flex justify-end gap-2 shrink-0">
                 <button type="button" onClick={() => setDrawerMode(null)} className="h-9 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold cursor-pointer">
                   Cancel
                 </button>
-                <button type="submit" disabled={busy || !selectedLeadUserId} className="h-9 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50">
+                <button type="submit" disabled={busy || !selectedLeadUserId} className="h-9 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50">
                   <Check className="w-3.5 h-3.5" /> Hand Off Control
                 </button>
               </div>

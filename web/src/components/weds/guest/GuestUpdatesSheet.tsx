@@ -12,6 +12,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { GuestBottomSheet } from './GuestBottomSheet';
+import { useWeddingLocale } from '../WeddingLocaleProvider';
 import { weddingApiFetch } from '@/weds/lib/apiClient';
 import { formatShortVenueTime } from '../shared/consumerHelpers';
 
@@ -49,6 +50,7 @@ export function GuestUpdatesSheet({
   venueTimezone = 'Asia/Kolkata',
   initialUpdates = [],
 }: GuestUpdatesSheetProps) {
+  const { t } = useWeddingLocale();
   const [updates, setUpdates] = useState<GuestUpdateItem[]>(initialUpdates);
   const [loading, setLoading] = useState(false);
 
@@ -82,22 +84,22 @@ export function GuestUpdatesSheet({
     <GuestBottomSheet
       open={open}
       onClose={onClose}
-      title="Celebration Updates"
-      subtitle="Live schedule notices, venue changes, room & pickup alerts"
+      title={t('title_updates')}
+      subtitle={t('sub_updates')}
     >
       <div className="space-y-3">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-medium text-[color:var(--wed-muted-ink)]">
-            {updates.length} update{updates.length === 1 ? '' : 's'} for your family
+          <span className="text-xs font-medium text-[color:var(--wed-muted-ink)] weds-tabular">
+            {updates.length} {t('label_updates_for_family')}
           </span>
           <button
             type="button"
             disabled={loading}
             onClick={() => void refreshUpdates()}
-            className="min-h-[36px] px-3 rounded-full border border-[color:var(--wed-accent)]/30 bg-[color:var(--wed-surface)] text-xs font-semibold text-[color:var(--wed-ink)] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            className="min-h-[44px] px-3.5 rounded-full border border-[color:var(--wed-accent)]/30 bg-[color:var(--wed-surface)] text-xs font-semibold text-[color:var(--wed-ink)] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-            <span>{loading ? 'Refreshing...' : 'Refresh'}</span>
+            <span>{loading ? t('label_refreshing') : t('cta_refresh')}</span>
           </button>
         </div>
 
@@ -107,10 +109,10 @@ export function GuestUpdatesSheet({
               <Bell className="w-5 h-5" />
             </div>
             <p className="text-sm font-semibold text-[color:var(--wed-ink)]">
-              All celebrations are right on schedule
+              {t('label_on_schedule')}
             </p>
             <p className="text-xs text-[color:var(--wed-muted-ink)] leading-relaxed">
-              Any timing updates, venue notes, room assignments, or chauffeur details will appear here automatically.
+              {t('msg_updates_empty')}
             </p>
           </div>
         ) : (

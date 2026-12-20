@@ -22,6 +22,7 @@ import {
   UserPlus,
 } from 'lucide-react';
 import { GuestBottomSheet } from '../guest/GuestBottomSheet';
+import { useWeddingLocale } from '../WeddingLocaleProvider';
 import { launchMetaEmbeddedSignupV5 } from '@/lib/metaEmbeddedSignup';
 import { weddingApiFetch } from '@/weds/lib/apiClient';
 import { WeddingQrCode } from '@/weds/lib/qrSvg';
@@ -194,6 +195,7 @@ export function HostMyPassSheet({
   isPlannerPreview,
   onSignOut,
 }: HostMyPassSheetProps) {
+  const { t } = useWeddingLocale();
   const [signingOut, setSigningOut] = useState(false);
   const [connectingWa, setConnectingWa] = useState(false);
   const [waNotice, setWaNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -248,8 +250,8 @@ export function HostMyPassSheet({
     <GuestBottomSheet
       open={open}
       onClose={onClose}
-      title="My Pass & Info"
-      subtitle="Host VIP Gate Pass & personal overview"
+      title={t('label_my_pass_info')}
+      subtitle={`${coupleTitle || wedding?.title} · ${t('label_family_host_lounge')}`}
       maxWidth="md"
     >
       {/* VIP QR Pass */}
@@ -312,7 +314,7 @@ export function HostMyPassSheet({
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-[color:var(--wed-primary)]">
             <Smartphone className="w-4 h-4 shrink-0" />
-            <span>WhatsApp Sender (Own Name &amp; DP)</span>
+            <span>{t('label_wa_sender_title')}</span>
           </div>
           {senderStatus?.displayPhoneNumber && (
             <span className="text-[11px] font-mono text-[color:var(--wed-muted-ink)] weds-tabular">
@@ -331,8 +333,8 @@ export function HostMyPassSheet({
           <div
             className={`px-3 py-2 rounded-xl text-xs border ${
               waNotice.type === 'success'
-                ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-                : 'bg-rose-50 border-rose-200 text-rose-800'
+                ? 'bg-[color:var(--wed-badge-ok-bg)] border-[color:var(--wed-badge-ok-ink)]/25 text-[color:var(--wed-badge-ok-ink)]'
+                : 'bg-[color:var(--wed-badge-danger-bg)] border-[color:var(--wed-badge-danger-ink)]/25 text-[color:var(--wed-badge-danger-ink)]'
             }`}
           >
             {waNotice.text}
@@ -357,16 +359,16 @@ export function HostMyPassSheet({
               value={senderLabel}
               onChange={(e) => setSenderLabel(e.target.value)}
               placeholder="Display Label (e.g. Ananya & Kabir)"
-              className="w-full h-9 px-3 rounded-xl border border-[color:var(--wed-accent)]/30 bg-[color:var(--wed-bg)] text-xs text-[color:var(--wed-ink)]"
+              className="w-full min-h-[44px] px-3.5 rounded-xl border border-[color:var(--wed-accent)]/30 bg-[color:var(--wed-bg)] text-xs sm:text-sm text-[color:var(--wed-ink)]"
             />
             <button
               type="button"
               disabled={connectingWa || !senderStatus?.metaAppId || !senderStatus?.metaConfigId}
               onClick={() => void handleConnectHostWhatsapp()}
-              className="w-full min-h-[42px] px-4 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-xs font-semibold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+              className="w-full min-h-[44px] px-4 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-xs font-semibold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
             >
               <Smartphone className="w-3.5 h-3.5 shrink-0" />
-              <span>{connectingWa ? 'Connecting WhatsApp...' : senderStatus?.displayPhoneNumber ? 'Switch / Re-link Own WhatsApp (QR)' : 'Connect Own WhatsApp (QR)'}</span>
+              <span>{connectingWa ? t('label_sending') : senderStatus?.displayPhoneNumber ? 'Switch / Re-link Own WhatsApp (QR)' : t('cta_connect_whatsapp')}</span>
             </button>
           </div>
         )}
@@ -437,6 +439,7 @@ export function HostRequestVipSheet({
   submitting,
   error,
 }: HostRequestVipSheetProps) {
+  const { t } = useWeddingLocale();
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [side, setSide] = useState<'bride' | 'groom' | 'both' | 'vip'>('vip');
@@ -451,6 +454,8 @@ export function HostRequestVipSheet({
     setSeats(2);
     setNotes('');
   }, [open]);
+
+  const hasUnsavedChanges = Boolean(name.trim() || phone.trim() || notes.trim());
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -467,14 +472,15 @@ export function HostRequestVipSheet({
     <GuestBottomSheet
       open={open}
       onClose={onClose}
-      title="Request VIP / Special Note"
-      subtitle="Sent directly to your Wedding Planner's Host Requests queue"
+      hasUnsavedChanges={hasUnsavedChanges}
+      title={t('title_vip_request')}
+      subtitle={t('sub_vip_request')}
       maxWidth="md"
     >
       <form onSubmit={handleSubmit} className="space-y-3.5">
         <label className="block space-y-1">
           <span className="text-xs font-semibold text-[color:var(--wed-muted-ink)]">
-            Family / VIP Guest Name *
+            {t('label_vip_guest_name')}
           </span>
           <input
             type="text"
@@ -489,7 +495,7 @@ export function HostRequestVipSheet({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <label className="block space-y-1">
             <span className="text-xs font-semibold text-[color:var(--wed-muted-ink)]">
-              WhatsApp Number *
+              {t('label_whatsapp_number')}
             </span>
             <input
               type="tel"
@@ -503,7 +509,7 @@ export function HostRequestVipSheet({
 
           <label className="block space-y-1">
             <span className="text-xs font-semibold text-[color:var(--wed-muted-ink)]">
-              Guests Count
+              {t('label_guests_count')}
             </span>
             <input
               type="number"
@@ -517,7 +523,7 @@ export function HostRequestVipSheet({
         </div>
 
         <div className="space-y-1.5">
-          <span className="text-xs font-semibold text-[color:var(--wed-muted-ink)] block">Side / Priority</span>
+          <span className="text-xs font-semibold text-[color:var(--wed-muted-ink)] block">{t('label_side_priority')}</span>
           <div className="flex flex-wrap gap-2">
             {(
               [
@@ -531,7 +537,7 @@ export function HostRequestVipSheet({
                 key={opt.key}
                 type="button"
                 onClick={() => setSide(opt.key)}
-                className={`min-h-[38px] px-3.5 rounded-full text-xs font-semibold border cursor-pointer ${side === opt.key
+                className={`min-h-[44px] px-4 rounded-full text-xs font-semibold border cursor-pointer ${side === opt.key
                   ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] border-transparent'
                   : 'bg-[color:var(--wed-surface)] text-[color:var(--wed-ink)] border-[color:var(--wed-accent)]/30'
                   }`}
@@ -544,13 +550,13 @@ export function HostRequestVipSheet({
 
         <label className="block space-y-1">
           <span className="text-xs font-semibold text-[color:var(--wed-muted-ink)]">
-            Special Note for Planner (Room, Elder Care, VIP Protocol)
+            {t('label_note_for_planner')}
           </span>
           <textarea
             rows={3}
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
-            placeholder="e.g. Ground-floor suite near lift, early check-in around 10 AM..."
+            placeholder="e.g. Ground-floor suite near lift, early check-in around 10 AM"
             className="w-full rounded-xl p-3.5 text-base bg-[color:var(--wed-surface)] border border-[color:var(--wed-accent)]/30 text-[color:var(--wed-ink)]"
           />
         </label>
@@ -567,7 +573,7 @@ export function HostRequestVipSheet({
           className="w-full min-h-[46px] rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
         >
           <UserPlus className="w-4 h-4 shrink-0" />
-          <span>{submitting ? 'Sending to Planner...' : 'Send Request to Planner'}</span>
+          <span>{submitting ? t('label_sending') : t('cta_send_vip_planner')}</span>
         </button>
       </form>
     </GuestBottomSheet>
@@ -590,7 +596,9 @@ interface HostRoomNoteSheetProps {
 }
 
 export function HostRoomNoteSheet({ target, onClose, onSave, saving }: HostRoomNoteSheetProps) {
+  const { t } = useWeddingLocale();
   const [note, setNote] = useState('');
+  const defaultNote = target?.existingNote || 'Early check-in requested for this family';
 
   useEffect(() => {
     if (!target) return;
@@ -599,11 +607,14 @@ export function HostRoomNoteSheet({ target, onClose, onSave, saving }: HostRoomN
 
   if (!target) return null;
 
+  const hasUnsavedChanges = note.trim() !== defaultNote.trim();
+
   return (
     <GuestBottomSheet
       open={Boolean(target)}
       onClose={onClose}
-      title="Early Check-in / Room Note"
+      hasUnsavedChanges={hasUnsavedChanges}
+      title={t('title_room_note')}
       subtitle={`${target.householdName}${target.roomLabel ? ` · ${target.roomLabel}` : ''}`}
       maxWidth="md"
     >
@@ -619,7 +630,7 @@ export function HostRoomNoteSheet({ target, onClose, onSave, saving }: HostRoomN
               key={preset}
               type="button"
               onClick={() => setNote(preset)}
-              className="min-h-[36px] px-3 rounded-full text-xs font-semibold bg-[color:var(--wed-surface)] border border-[color:var(--wed-accent)]/30 text-[color:var(--wed-ink)] cursor-pointer"
+              className="min-h-[44px] px-3.5 rounded-full text-xs font-semibold bg-[color:var(--wed-surface)] border border-[color:var(--wed-accent)]/30 text-[color:var(--wed-ink)] cursor-pointer"
             >
               {preset}
             </button>
@@ -628,14 +639,14 @@ export function HostRoomNoteSheet({ target, onClose, onSave, saving }: HostRoomN
 
         <label className="block space-y-1">
           <span className="text-xs font-semibold text-[color:var(--wed-muted-ink)]">
-            Note for Wedding Planner
+            {t('label_note_for_planner')}
           </span>
           <textarea
             rows={3}
             maxLength={240}
             value={note}
             onChange={(e) => setNote(e.target.value)}
-            placeholder="Write a calm note for the hospitality team..."
+            placeholder="Write a calm note for the hospitality team"
             className="w-full rounded-xl p-3.5 text-base bg-[color:var(--wed-surface)] border border-[color:var(--wed-accent)]/30 text-[color:var(--wed-ink)]"
           />
         </label>
@@ -647,7 +658,7 @@ export function HostRoomNoteSheet({ target, onClose, onSave, saving }: HostRoomN
           className="w-full min-h-[46px] rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
         >
           <BedDouble className="w-4 h-4 shrink-0" />
-          <span>{saving ? 'Sending to Planner...' : 'Send Room Note to Planner'}</span>
+          <span>{saving ? t('label_sending') : t('cta_send_room_note')}</span>
         </button>
       </div>
     </GuestBottomSheet>

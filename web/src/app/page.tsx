@@ -1698,6 +1698,10 @@ function HomeContent() {
                 onWeddingSlugChange={handleSelectWeddingSlug}
                 onSubTabChange={handleNavigateWeddingSubTab}
                 onNavigateToChats={() => handleNavigateTab('chats')}
+                onNavigateToBroadcast={(tplBody) => {
+                  if (tplBody) setWeddingBroadcastDraftBody(tplBody);
+                  handleNavigateTab('broadcast');
+                }}
               />
             ) : (
               <ContactsView
@@ -1920,6 +1924,10 @@ function HomeContent() {
               onWeddingSlugChange={handleSelectWeddingSlug}
               onSubTabChange={handleNavigateWeddingSubTab}
               onNavigateToChats={() => handleNavigateTab('chats')}
+              onNavigateToBroadcast={(tplBody) => {
+                if (tplBody) setWeddingBroadcastDraftBody(tplBody);
+                handleNavigateTab('broadcast');
+              }}
               onActiveWeddingLifecycleResolved={(resolvedWedding) => {
                 if (activeVertical !== 'wedding_os' || !resolvedWedding?._id) return;
                 if (typeof window === 'undefined' || window.innerWidth >= 1024) return;

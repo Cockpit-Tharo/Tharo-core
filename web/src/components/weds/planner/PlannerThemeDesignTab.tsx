@@ -28,6 +28,7 @@ import { ThemeMobilePreviewFrame } from '../themes/ThemeMobilePreviewFrame';
 import { SalonKpiCard, SalonKpiStrip } from '@/components/salon/shared/SalonKpiStrip';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
+import { WEDDING_SLATE_INPUT_CLASS } from './WeddingFormControls';
 
 interface PlannerThemeDesignTabProps {
   wedding: any;
@@ -98,6 +99,20 @@ export function PlannerThemeDesignTab({
   const backdropFileRef = useRef<HTMLInputElement | null>(null);
   const archFrameFileRef = useRef<HTMLInputElement | null>(null);
   const crestFileRef = useRef<HTMLInputElement | null>(null);
+  const objectUrlsRef = useRef<Record<'backdrop' | 'arch_frame' | 'crest', string | null>>({
+    backdrop: null,
+    arch_frame: null,
+    crest: null,
+  });
+
+  useEffect(() => {
+    const urls = objectUrlsRef.current;
+    return () => {
+      Object.values(urls).forEach((u) => {
+        if (u) URL.revokeObjectURL(u);
+      });
+    };
+  }, []);
 
   useEffect(() => {
     setTonePackKey(wedding.tonePackKey || 'pack_marwari_roman');
@@ -187,7 +202,11 @@ export function PlannerThemeDesignTab({
       if (!putRes.ok) {
         throw new Error('Could not upload artwork to secure storage.');
       }
+      if (objectUrlsRef.current[slot]) {
+        URL.revokeObjectURL(objectUrlsRef.current[slot]!);
+      }
       const localUrl = URL.createObjectURL(file);
+      objectUrlsRef.current[slot] = localUrl;
       if (slot === 'backdrop') {
         setBackdropWebpKey(uploadMeta.storageKey);
         setBackdropPreviewUrl(localUrl);
@@ -330,7 +349,7 @@ export function PlannerThemeDesignTab({
         />
       </SalonKpiStrip>
 
-      <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none space-y-3 pb-2">
+      <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none space-y-3 pb-24 lg:pb-2">
         {pendingHostReq && (
           <div className="rounded-2xl border border-amber-300/80 dark:border-amber-500/30 bg-amber-50/90 dark:bg-amber-950/35 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-start gap-2.5">
@@ -361,6 +380,7 @@ export function PlannerThemeDesignTab({
               </button>
               <button
                 type="button"
+                data-wedding-mutating="true"
                 disabled={saving}
                 onClick={() =>
                   handlePublish({
@@ -370,7 +390,7 @@ export function PlannerThemeDesignTab({
                     approveHostRequest: true,
                   })
                 }
-                className="h-8 px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold cursor-pointer"
+                className="h-8 px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold cursor-pointer"
               >
                 Approve &amp; Publish
               </button>
@@ -400,7 +420,7 @@ export function PlannerThemeDesignTab({
                   <SalonSelect
                     value={tonePackKey}
                     onChange={(e) => handleToneChange(e.target.value)}
-                    className="w-full h-9 rounded-xl border border-slate-200/85 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.05] px-3 text-xs font-medium text-slate-900 dark:text-white"
+                    className="w-full h-9 rounded-xl border border-slate-200/85 dark:border-white/12 bg-white/95 dark:bg-[#1a1e28] px-3 text-xs font-medium text-slate-900 dark:text-white"
                   >
                     {(tonePacks.length > 0
                       ? tonePacks
@@ -425,19 +445,19 @@ export function PlannerThemeDesignTab({
                     value={sacredCrest}
                     onChange={(e) => setSacredCrest(e.target.value)}
                     placeholder="e.g. || Shree Ganeshay Namah || or leave blank"
-                    className="w-full h-9 rounded-xl border border-slate-200/85 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.05] px-3 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-slate-400"
+                    className={WEDDING_SLATE_INPUT_CLASS}
                   />
                 </label>
               </div>
             </section>
 
-            {/* 9 Religion & Tradition Themes Grid */}
+            {/* Religion & Tradition Themes Grid */}
             <section className="salon-tahoe-grid-card rounded-2xl p-4 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <div>
                   <h3 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
                     <Palette className="w-4 h-4 text-teal-600 dark:text-teal-400" />
-                    9 Craft-Engineered Shaadi Themes
+                    {WEDDING_THEME_CATALOG.length + customDbThemes.length} Craft-Engineered Shaadi Themes
                   </h3>
                   <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
                     Guests download 0 KB of unused themes while ceremony colors shift across Haldi, Mehendi, Sangeet, and Pheras
@@ -572,7 +592,7 @@ export function PlannerThemeDesignTab({
 
               <div className={`grid grid-cols-1 gap-3 ${inviteCardMode === 'layered_theme' ? 'sm:grid-cols-2 lg:grid-cols-3' : 'sm:grid-cols-2'}`}>
                 {/* Direct R2 Upload 1: Backdrop or Full Custom Designer Card */}
-                <div className="rounded-xl border border-slate-200/85 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.03] p-3 space-y-2">
+                <div className="rounded-xl border border-slate-200/85 dark:border-white/10 bg-slate-50/80 dark:bg-[#1a1e28] p-3 space-y-2">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200">
                       {inviteCardMode === 'full_custom_designer'
@@ -582,6 +602,7 @@ export function PlannerThemeDesignTab({
                     {(backdropWebpKey || backdropPreviewUrl || customCoverBannerUrl) && (
                       <button
                         type="button"
+                        data-wedding-mutating="true"
                         onClick={() => {
                           setBackdropWebpKey('');
                           setBackdropPreviewUrl('');
@@ -613,14 +634,15 @@ export function PlannerThemeDesignTab({
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
+                      data-wedding-mutating="true"
                       disabled={uploadingSlot !== null}
                       onClick={() => backdropFileRef.current?.click()}
-                      className="h-8 px-3 rounded-xl bg-white dark:bg-white/[0.08] border border-slate-200/90 dark:border-white/15 text-xs font-semibold text-slate-800 dark:text-white inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      className="h-8 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-800 dark:text-white inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                     >
                       <ImagePlus className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
                       <span>
                         {uploadingSlot === 'backdrop'
-                          ? 'Uploading...'
+                          ? 'Uploading'
                           : backdropWebpKey
                           ? 'Replace Image'
                           : 'Upload Artwork'}
@@ -637,7 +659,7 @@ export function PlannerThemeDesignTab({
 
                 {/* Direct R2 Upload 2: Optional Arch / Ornamental Frame Overlay (Layered Mode Only) */}
                 {inviteCardMode === 'layered_theme' && (
-                  <div className="rounded-xl border border-slate-200/85 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.03] p-3 space-y-2">
+                  <div className="rounded-xl border border-slate-200/85 dark:border-white/10 bg-slate-50/80 dark:bg-[#1a1e28] p-3 space-y-2">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200">
                         Layer 2 · Arch Frame Overlay
@@ -645,6 +667,7 @@ export function PlannerThemeDesignTab({
                       {(archFrameWebpKey || archFramePreviewUrl) && (
                         <button
                           type="button"
+                          data-wedding-mutating="true"
                           onClick={() => {
                             setArchFrameWebpKey('');
                             setArchFramePreviewUrl('');
@@ -673,14 +696,15 @@ export function PlannerThemeDesignTab({
                     <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
+                        data-wedding-mutating="true"
                         disabled={uploadingSlot !== null}
                         onClick={() => archFrameFileRef.current?.click()}
-                        className="h-8 px-3 rounded-xl bg-white dark:bg-white/[0.08] border border-slate-200/90 dark:border-white/15 text-xs font-semibold text-slate-800 dark:text-white inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                        className="h-8 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-800 dark:text-white inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                       >
                         <ImagePlus className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
                         <span>
                           {uploadingSlot === 'arch_frame'
-                            ? 'Uploading...'
+                            ? 'Uploading'
                             : archFrameWebpKey
                             ? 'Replace Frame'
                             : 'Upload Frame'}
@@ -697,7 +721,7 @@ export function PlannerThemeDesignTab({
                 )}
 
                 {/* Direct R2 Upload 3: Couple Monogram Crest */}
-                <div className="rounded-xl border border-slate-200/85 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.03] p-3 space-y-2">
+                <div className="rounded-xl border border-slate-200/85 dark:border-white/10 bg-slate-50/80 dark:bg-[#1a1e28] p-3 space-y-2">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200">
                       {inviteCardMode === 'layered_theme'
@@ -707,6 +731,7 @@ export function PlannerThemeDesignTab({
                     {(crestWebpKey || crestPreviewUrl || customCrestUrl) && (
                       <button
                         type="button"
+                        data-wedding-mutating="true"
                         onClick={() => {
                           setCrestWebpKey('');
                           setCrestPreviewUrl('');
@@ -736,14 +761,15 @@ export function PlannerThemeDesignTab({
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
+                      data-wedding-mutating="true"
                       disabled={uploadingSlot !== null}
                       onClick={() => crestFileRef.current?.click()}
-                      className="h-8 px-3 rounded-xl bg-white dark:bg-white/[0.08] border border-slate-200/90 dark:border-white/15 text-xs font-semibold text-slate-800 dark:text-white inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      className="h-8 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-800 dark:text-white inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                     >
                       <ImagePlus className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
                       <span>
                         {uploadingSlot === 'crest'
-                          ? 'Uploading...'
+                          ? 'Uploading'
                           : crestWebpKey
                           ? 'Replace Crest'
                           : 'Upload Crest'}
@@ -793,7 +819,7 @@ export function PlannerThemeDesignTab({
                       value={overridePrimary}
                       onChange={(e) => setOverridePrimary(e.target.value)}
                       placeholder="e.g. #8B1E2B"
-                      className="w-full h-9 rounded-xl border border-slate-200/85 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.05] px-3 text-xs font-mono text-slate-900 dark:text-white"
+                      className={`${WEDDING_SLATE_INPUT_CLASS} font-mono`}
                     />
                   </label>
                   <label className="block space-y-1">
@@ -805,7 +831,7 @@ export function PlannerThemeDesignTab({
                       value={overrideAccent}
                       onChange={(e) => setOverrideAccent(e.target.value)}
                       placeholder="e.g. #C68B2C"
-                      className="w-full h-9 rounded-xl border border-slate-200/85 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.05] px-3 text-xs font-mono text-slate-900 dark:text-white"
+                      className={`${WEDDING_SLATE_INPUT_CLASS} font-mono`}
                     />
                   </label>
                   <label className="block space-y-1">
@@ -817,7 +843,7 @@ export function PlannerThemeDesignTab({
                       value={overrideBackground}
                       onChange={(e) => setOverrideBackground(e.target.value)}
                       placeholder="e.g. #FAF5EC"
-                      className="w-full h-9 rounded-xl border border-slate-200/85 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.05] px-3 text-xs font-mono text-slate-900 dark:text-white"
+                      className={`${WEDDING_SLATE_INPUT_CLASS} font-mono`}
                     />
                   </label>
                   <label className="block space-y-1">
@@ -829,7 +855,7 @@ export function PlannerThemeDesignTab({
                       value={overrideInk}
                       onChange={(e) => setOverrideInk(e.target.value)}
                       placeholder="e.g. #1E1412"
-                      className="w-full h-9 rounded-xl border border-slate-200/85 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.05] px-3 text-xs font-mono text-slate-900 dark:text-white"
+                      className={`${WEDDING_SLATE_INPUT_CLASS} font-mono`}
                     />
                   </label>
                 </div>
@@ -858,7 +884,7 @@ export function PlannerThemeDesignTab({
                     value={venueCity}
                     onChange={(e) => setVenueCity(e.target.value)}
                     placeholder="e.g. Udaipur, Goa, Jaipur, Rishikesh"
-                    className="w-full h-9 rounded-xl border border-slate-200/85 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.05] px-3 text-xs text-slate-900 dark:text-white"
+                    className={WEDDING_SLATE_INPUT_CLASS}
                   />
                 </label>
                 <label className="block space-y-1">
@@ -868,7 +894,7 @@ export function PlannerThemeDesignTab({
                   <SalonSelect
                     value={venueSetting}
                     onChange={(e) => setVenueSetting(e.target.value as WeddingVenueSetting)}
-                    className="w-full h-9 rounded-xl border border-slate-200/85 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.05] px-3 text-xs font-medium text-slate-900 dark:text-white"
+                    className="w-full h-9 rounded-xl border border-slate-200/85 dark:border-white/12 bg-white/95 dark:bg-[#1a1e28] px-3 text-xs font-medium text-slate-900 dark:text-white"
                   >
                     {VENUE_SETTING_OPTIONS.map((opt) => (
                       <option key={opt.key} value={opt.key}>
@@ -893,19 +919,20 @@ export function PlannerThemeDesignTab({
               <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
                 <button
                   type="button"
+                  data-wedding-mutating="true"
                   disabled={saving}
                   onClick={() => handlePublish()}
-                  className="h-9 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center gap-2 disabled:opacity-60 cursor-pointer"
+                  className="h-9 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center gap-2 disabled:opacity-60 cursor-pointer"
                 >
                   <Send className="w-3.5 h-3.5" />
-                  <span>{saving ? 'Publishing...' : 'Publish Theme'}</span>
+                  <span>{saving ? 'Publishing' : 'Publish Theme'}</span>
                 </button>
               </div>
             </section>
           </div>
 
           {/* Right Live Mobile Phone Preview Slate Panel */}
-          <aside className="rounded-2xl bg-[#eef1f6]/95 dark:bg-[#14161c]/95 border border-slate-200/85 dark:border-white/[0.08] p-4 space-y-3 xl:sticky xl:top-0 xl:max-h-[calc(100vh-116px)] xl:overflow-y-auto scrollbar-none">
+          <aside className="rounded-2xl bg-[#eef1f6]/95 dark:bg-[#14171f] border border-slate-200/85 dark:border-white/12 p-4 space-y-3 xl:sticky xl:top-0 xl:max-h-[calc(100vh-116px)] xl:overflow-y-auto scrollbar-none">
             <div className="space-y-0.5">
               <h4 className="text-xs font-semibold text-slate-900 dark:text-white">
                 Guest Phone Preview

@@ -318,7 +318,7 @@ export function GuestHomeView({
                     <button
                       type="button"
                       onClick={() => setOpenInfoSection('stay')}
-                      className="min-h-[36px] px-2 text-xs font-semibold text-[color:var(--wed-primary)] inline-flex items-center gap-0.5 cursor-pointer"
+                      className="min-h-[44px] px-2.5 text-xs font-semibold text-[color:var(--wed-primary)] inline-flex items-center gap-0.5 cursor-pointer"
                     >
                       <span>{t('cta_manage')}</span>
                       <ChevronRight className="w-3.5 h-3.5" />

@@ -44,7 +44,9 @@ function HeritageCourtyardInviteCover({
   personalizedSlot,
   footerActionSlot,
 }: WeddingCoverThemeProps) {
-  const crest = cover.sacredCrest || resolvedBlessing || entry.defaultSacredCrest;
+  const crest = (
+    cover.sacredCrest !== undefined ? cover.sacredCrest : resolvedBlessing || entry.defaultSacredCrest
+  ).trim();
   return (
     <div
       className="min-h-[100dvh] w-full flex flex-col items-center px-3 py-5 sm:px-6 sm:py-8"
@@ -61,7 +63,7 @@ function HeritageCourtyardInviteCover({
           <svg
             aria-hidden="true"
             viewBox="0 0 280 62"
-            className="mx-auto w-56 sm:w-72 h-auto mb-3 text-[color:var(--wed-primary)]"
+            className="mx-auto w-56 sm:w-72 max-w-full h-auto mb-3 text-[color:var(--wed-primary)]"
             fill="none"
           >
             <path d="M140 8 C149 20, 154 31, 140 44 C126 31, 131 20, 140 8 Z" stroke="currentColor" strokeWidth="1.4" />
@@ -77,16 +79,16 @@ function HeritageCourtyardInviteCover({
             <circle cx="140" cy="52" r="3" fill="currentColor" />
           </svg>
 
-          <div className="space-y-0.5 mb-3">
-            <p className="text-xs sm:text-sm font-semibold tracking-[0.14em] text-[color:var(--wed-primary)]">
-              || शुभ विवाह ||
-            </p>
-            {crest && (
+          {crest && (
+            <div className="space-y-0.5 mb-3">
+              <p className="text-xs sm:text-sm font-semibold tracking-[0.14em] text-[color:var(--wed-primary)]">
+                || शुभ विवाह ||
+              </p>
               <p className="text-[11px] font-semibold tracking-[0.18em] uppercase text-[color:var(--wed-accent)]">
                 {crest}
               </p>
-            )}
-          </div>
+            </div>
+          )}
 
           <p className="text-xs sm:text-sm font-medium text-[color:var(--wed-muted-ink)] max-w-sm mx-auto">
             {resolvedGreeting}
@@ -99,19 +101,15 @@ function HeritageCourtyardInviteCover({
             customCrestUrl={cover.crestWebpUrl || cover.customCrestUrl}
           />
 
-          <div className="my-4 flex flex-col items-center gap-1">
-            <h1 className="weds-editorial-heading text-4xl sm:text-5xl font-semibold tracking-tight leading-[1.08] text-[color:var(--wed-ink)]">
-              {cover.coupleNames.partner1}
-            </h1>
+          <h1 className="my-4 flex flex-col items-center gap-1 weds-editorial-heading text-4xl sm:text-5xl font-semibold tracking-tight leading-[1.08] text-[color:var(--wed-ink)]">
+            <span className="block">{cover.coupleNames.partner1}</span>
             <span className="inline-flex items-center gap-3 text-[color:var(--wed-accent)] my-1">
               <span className="w-8 h-px bg-[color:var(--wed-accent)]/60" />
-              <span className="weds-editorial-heading text-xl italic">&amp;</span>
+              <span className="weds-editorial-heading text-xl italic font-normal">&amp;</span>
               <span className="w-8 h-px bg-[color:var(--wed-accent)]/60" />
             </span>
-            <h1 className="weds-editorial-heading text-4xl sm:text-5xl font-semibold tracking-tight leading-[1.08] text-[color:var(--wed-ink)]">
-              {cover.coupleNames.partner2}
-            </h1>
-          </div>
+            <span className="block">{cover.coupleNames.partner2}</span>
+          </h1>
 
           <DesignerBannerMedia
             customCoverBannerUrl={cover.customCoverBannerUrl}

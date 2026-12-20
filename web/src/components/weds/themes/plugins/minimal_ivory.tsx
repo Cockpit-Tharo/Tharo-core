@@ -44,7 +44,7 @@ function MinimalIvoryInviteCover({
   personalizedSlot,
   footerActionSlot,
 }: WeddingCoverThemeProps) {
-  const crest = cover.sacredCrest !== undefined ? cover.sacredCrest : resolvedBlessing;
+  const crest = (cover.sacredCrest !== undefined ? cover.sacredCrest : resolvedBlessing || '').trim();
   const start = new Date(cover.startDate);
   const dd = Number.isFinite(start.getTime()) ? String(start.getDate()).padStart(2, '0') : '14';
   const mm = Number.isFinite(start.getTime()) ? String(start.getMonth() + 1).padStart(2, '0') : '11';
@@ -85,19 +85,15 @@ function MinimalIvoryInviteCover({
             {resolvedGreeting}
           </p>
 
-          <div className="space-y-2 py-5">
-            <h1 className="weds-editorial-heading text-4xl sm:text-5xl font-normal tracking-wide uppercase">
-              {cover.coupleNames.partner1}
-            </h1>
-            <div className="flex items-center justify-center gap-3">
+          <h1 className="weds-editorial-heading text-4xl sm:text-5xl font-normal tracking-wide uppercase py-5">
+            <span className="block">{cover.coupleNames.partner1}</span>
+            <span className="my-2 flex items-center justify-center gap-3 text-base normal-case tracking-normal">
               <span className="h-px w-12 bg-[color:var(--wed-accent)]/60" />
               <span className="weds-editorial-heading text-base italic text-[color:var(--wed-accent)]">and</span>
               <span className="h-px w-12 bg-[color:var(--wed-accent)]/60" />
-            </div>
-            <h1 className="weds-editorial-heading text-4xl sm:text-5xl font-normal tracking-wide uppercase">
-              {cover.coupleNames.partner2}
-            </h1>
-          </div>
+            </span>
+            <span className="block">{cover.coupleNames.partner2}</span>
+          </h1>
 
           <DesignerBannerMedia
             customCoverBannerUrl={cover.customCoverBannerUrl}

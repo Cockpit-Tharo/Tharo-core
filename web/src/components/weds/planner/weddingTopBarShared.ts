@@ -197,6 +197,44 @@ export const BUILTIN_WEDDING_TEMPLATES: WeddingTemplateItem[] = [
   },
 ];
 
+export function normalizeApiTemplate(t: any): WeddingTemplateItem {
+  const rawCategory = String(t?.category || '').toUpperCase();
+  const rawStatus = String(t?.status || '').toUpperCase();
+  const rawHeader = String(t?.headerType || '').toUpperCase();
+  const headerType: 'NONE' | 'TEXT' | 'IMAGE' =
+    rawHeader === 'IMAGE' ? 'IMAGE' : rawHeader === 'TEXT' || t?.headerText ? 'TEXT' : 'NONE';
+  return {
+    id: String(t?._id || t?.id || t?.name || ''),
+    name: String(t?.name || ''),
+    title: String(t?.title || t?.name || 'Template'),
+    category:
+      rawCategory === 'MARKETING'
+        ? 'MARKETING'
+        : rawCategory === 'AUTHENTICATION'
+        ? 'AUTHENTICATION'
+        : 'UTILITY',
+    status:
+      rawStatus === 'DRAFT'
+        ? 'DRAFT'
+        : rawStatus === 'PENDING_META'
+        ? 'PENDING_META'
+        : rawStatus === 'REJECTED'
+        ? 'REJECTED'
+        : 'APPROVED',
+    language: String(t?.language || 'en'),
+    headerType,
+    headerText: String(t?.headerText || ''),
+    headerMediaKey: t?.headerMediaKey ? String(t.headerMediaKey) : undefined,
+    headerMediaUrl: t?.headerMediaUrl ? String(t.headerMediaUrl) : undefined,
+    attachPortalLink: t?.attachPortalLink !== undefined ? Boolean(t.attachPortalLink) : true,
+    metaTemplateId: t?.metaTemplateId ? String(t.metaTemplateId) : undefined,
+    body: String(t?.body || ''),
+    footerText: String(t?.footerText || ''),
+    buttons: Array.isArray(t?.buttons) ? t.buttons : [],
+    isCustom: t?.isSystemPreset === false || Boolean(t?.isCustom),
+  };
+}
+
 export function useActiveWeddingBundle(options?: { skipCoreData?: boolean }) {
   const skipCoreData = Boolean(options?.skipCoreData);
   const [wedding, setWedding] = useState<any>(null);
@@ -264,27 +302,7 @@ export function useActiveWeddingBundle(options?: { skipCoreData?: boolean }) {
           const [wb, tpl] = agencySettled;
           if (wb.status === 'fulfilled') setWabaConfig(mapApiWabaConfig(wb.value));
           if (tpl.status === 'fulfilled' && Array.isArray(tpl.value?.templates)) {
-            setTemplates(
-              tpl.value.templates.map((t: any) => ({
-                id: String(t._id || t.id || t.name),
-                name: String(t.name || ''),
-                title: String(t.title || t.name || 'Template'),
-                category:
-                  t.category === 'MARKETING'
-                    ? 'MARKETING'
-                    : t.category === 'AUTHENTICATION'
-                    ? 'AUTHENTICATION'
-                    : 'UTILITY',
-                status: t.status === 'DRAFT' ? 'DRAFT' : 'APPROVED',
-                language: String(t.language || 'en'),
-                headerType: t.headerType === 'TEXT' ? 'TEXT' : 'NONE',
-                headerText: t.headerText || '',
-                body: String(t.body || ''),
-                footerText: t.footerText || '',
-                buttons: Array.isArray(t.buttons) ? t.buttons : [],
-                isCustom: Boolean(t.isCustom),
-              }))
-            );
+            setTemplates(tpl.value.templates.map(normalizeApiTemplate));
           }
         } else {
         const [ov, hh, tr, rm, gr, pk, ct, cmp, agencySettled] = await Promise.all([
@@ -319,27 +337,7 @@ export function useActiveWeddingBundle(options?: { skipCoreData?: boolean }) {
           setWabaConfig(mapApiWabaConfig(wb.value));
         }
         if (tpl.status === 'fulfilled' && Array.isArray(tpl.value?.templates)) {
-          setTemplates(
-            tpl.value.templates.map((t: any) => ({
-              id: String(t._id || t.id || t.name),
-              name: String(t.name || ''),
-              title: String(t.title || t.name || 'Template'),
-              category:
-                t.category === 'MARKETING'
-                  ? 'MARKETING'
-                  : t.category === 'AUTHENTICATION'
-                  ? 'AUTHENTICATION'
-                  : 'UTILITY',
-              status: t.status === 'DRAFT' ? 'DRAFT' : 'APPROVED',
-              language: String(t.language || 'en'),
-              headerType: t.headerType === 'TEXT' ? 'TEXT' : 'NONE',
-              headerText: String(t.headerText || ''),
-              body: String(t.body || ''),
-              footerText: String(t.footerText || ''),
-              buttons: Array.isArray(t.buttons) ? t.buttons : [],
-              isCustom: t.isSystemPreset === false || Boolean(t.isCustom),
-            }))
-          );
+          setTemplates(tpl.value.templates.map(normalizeApiTemplate));
         }
         }
       } else {
@@ -348,27 +346,7 @@ export function useActiveWeddingBundle(options?: { skipCoreData?: boolean }) {
           setWabaConfig(mapApiWabaConfig(wb.value));
         }
         if (tpl.status === 'fulfilled' && Array.isArray(tpl.value?.templates)) {
-          setTemplates(
-            tpl.value.templates.map((t: any) => ({
-              id: String(t._id || t.id || t.name),
-              name: String(t.name || ''),
-              title: String(t.title || t.name || 'Template'),
-              category:
-                t.category === 'MARKETING'
-                  ? 'MARKETING'
-                  : t.category === 'AUTHENTICATION'
-                  ? 'AUTHENTICATION'
-                  : 'UTILITY',
-              status: t.status === 'DRAFT' ? 'DRAFT' : 'APPROVED',
-              language: String(t.language || 'en'),
-              headerType: t.headerType === 'TEXT' ? 'TEXT' : 'NONE',
-              headerText: String(t.headerText || ''),
-              body: String(t.body || ''),
-              footerText: String(t.footerText || ''),
-              buttons: Array.isArray(t.buttons) ? t.buttons : [],
-              isCustom: t.isSystemPreset === false || Boolean(t.isCustom),
-            }))
-          );
+          setTemplates(tpl.value.templates.map(normalizeApiTemplate));
         }
       }
     } catch {

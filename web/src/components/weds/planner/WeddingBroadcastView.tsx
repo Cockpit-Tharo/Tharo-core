@@ -12,7 +12,6 @@ import {
   Eye,
   LayoutGrid,
   List,
-  ListChecks,
   Megaphone,
   PanelLeftClose,
   Phone,
@@ -21,7 +20,6 @@ import {
   RotateCcw,
   Send,
   ShieldAlert,
-  Sparkles,
   Users,
   X,
 } from 'lucide-react';
@@ -38,6 +36,7 @@ import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { SalonSplitInspector } from '@/components/salon/shared/SalonSplitInspector';
 import {
   paginateSalonItems,
+  SALON_MOBILE_CARD_GRID_CLASS,
   SalonAdaptiveFilterDrawer,
   SalonFilterDisclosureSection,
   SalonFiltersToggleButton,
@@ -49,8 +48,19 @@ import {
   useSalonDynamicPageSize,
   useSalonFilterController,
 } from '@/components/salon/shared/SalonToolbarPrimitives';
+import {
+  SalonDrawerActionsMenu,
+  SalonInspectorKvRow,
+  SalonInspectorOverviewCard,
+  SalonViewActionButton,
+} from '@/components/salon/shared/SalonInspectorPrimitives';
 import { weddingApiFetch } from '@/weds/lib/apiClient';
 import { buildWeddingAbsoluteUrl, copyTextSafe } from '@/weds/lib/routing';
+import {
+  pluralize,
+  WEDDING_SLATE_INPUT_CLASS,
+  WEDDING_SLATE_TEXTAREA_CLASS,
+} from './WeddingFormControls';
 import {
   getWeddingMetaCategoryRate,
   useActiveWeddingBundle,
@@ -159,9 +169,8 @@ export function WeddingBroadcastView({
     initialTemplateBody ? 'composer' : 'pipeline'
   );
   const [pipelineTab, setPipelineTab] = useState<'all' | 'groups' | 'sent'>('all');
-  const [pipelineLayout, setPipelineLayout] = useState<'table' | 'grid'>(() =>
-    typeof window !== 'undefined' && window.innerWidth < 768 ? 'grid' : 'table'
-  );
+  const [audienceFilter, setAudienceFilter] = useState<'all' | 'household' | 'individual_member'>('all');
+  const [pipelineLayout, setPipelineLayout] = useState<'table' | 'grid'>('table');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [selectedPipelineItem, setSelectedPipelineItem] = useState<any | null>(null);
@@ -171,7 +180,7 @@ export function WeddingBroadcastView({
 
   // Filter Drawer disclosure
   const [typeSectionOpen, setTypeSectionOpen] = useState(true);
-  const [senderSectionOpen, setSenderSectionOpen] = useState(false);
+  const [audienceSectionOpen, setAudienceSectionOpen] = useState(true);
 
   // Studio Composer State
   const [campaignTitle, setCampaignTitle] = useState('Ceremony & Hospitality Update');
@@ -238,7 +247,7 @@ export function WeddingBroadcastView({
 
   useEffect(() => {
     setPage(1);
-  }, [pipelineTab, search]);
+  }, [pipelineTab, audienceFilter, search]);
 
   const inspectorOpen = viewMode === 'pipeline' && Boolean(selectedPipelineItem);
 
@@ -255,6 +264,7 @@ export function WeddingBroadcastView({
       kind: 'group' as const,
       title: g.name,
       subtitle: g.description || 'Saved dynamic household segment',
+      audienceMode: g.audienceMode === 'individual_member' ? 'individual_member' : 'household',
       audienceLabel: g.audienceMode === 'individual_member' ? 'Individual Members' : '1 / Household',
       count:
         typeof g.householdCount === 'number'
@@ -271,6 +281,7 @@ export function WeddingBroadcastView({
       kind: 'sent' as const,
       title: log.name,
       subtitle: log.messagePreview,
+      audienceMode: log.audienceMode === 'individual_member' ? 'individual_member' : 'household',
       audienceLabel: `${log.groupName || 'Wedding Broadcast'} · ${
         senderCfg.mode === 'platform_shared'
           ? 'Our Number · Wedding Invite'
@@ -289,9 +300,12 @@ export function WeddingBroadcastView({
         ? sentRows
         : [...sentRows, ...savedRows];
 
+    const audienceScoped =
+      audienceFilter === 'all' ? combined : combined.filter((r) => r.audienceMode === audienceFilter);
+
     const q = search.trim().toLowerCase();
-    if (!q) return combined;
-    return combined.filter(
+    if (!q) return audienceScoped;
+    return audienceScoped.filter(
       (r) =>
         r.title.toLowerCase().includes(q) ||
         r.subtitle.toLowerCase().includes(q) ||
@@ -302,6 +316,7 @@ export function WeddingBroadcastView({
     households.length,
     campaignLogs,
     pipelineTab,
+    audienceFilter,
     search,
     wedding?.isDemo,
     senderCfg.mode,
@@ -628,10 +643,14 @@ export function WeddingBroadcastView({
               tone="amber"
               bottomVisual={
                 <MicroProportionalTrack
-                  segments={[
-                    { label: 'Delivered', pct: campaignLogs.length || 1, tone: 'teal' },
-                    { label: 'Segments', pct: groups.length || 1, tone: 'blue' },
-                  ]}
+                  segments={
+                    campaignLogs.length + groups.length > 0
+                      ? [
+                          { label: 'Delivered', pct: campaignLogs.length, tone: 'teal' },
+                          { label: 'Segments', pct: groups.length, tone: 'blue' },
+                        ]
+                      : [{ label: 'Empty', pct: 0, tone: 'teal' }]
+                  }
                 />
               }
             />
@@ -655,16 +674,19 @@ export function WeddingBroadcastView({
                 <div className="flex items-center justify-between gap-2 px-1">
                   <span className="text-xs font-semibold text-slate-800 dark:text-zinc-100">Filters</span>
                   <div className="flex items-center gap-1.5">
-                    {pipelineTab !== 'all' && (
+                    {(pipelineTab !== 'all' || audienceFilter !== 'all') && (
                       <button
                         type="button"
-                        onClick={() => setPipelineTab('all')}
+                        onClick={() => {
+                          setPipelineTab('all');
+                          setAudienceFilter('all');
+                        }}
                         className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 hover:underline cursor-pointer"
                       >
                         Reset
                       </button>
                     )}
-                    {filterController.isInlineDocked && (
+                    {filterController.mode === 'docked' && (
                       <button
                         type="button"
                         onClick={filterController.toggleFilters}
@@ -675,6 +697,16 @@ export function WeddingBroadcastView({
                         <PanelLeftClose className="w-3.5 h-3.5" />
                       </button>
                     )}
+                    {filterController.mode === 'mobile' && (
+                      <button
+                        type="button"
+                        onClick={filterController.closeOverlay}
+                        aria-label="Close filters panel"
+                        className="w-6 h-6 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 inline-flex items-center justify-center text-slate-500 dark:text-zinc-400 cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -682,7 +714,7 @@ export function WeddingBroadcastView({
                   title="Pipeline Scope"
                   isOpen={typeSectionOpen}
                   onToggle={() => setTypeSectionOpen((v) => !v)}
-                  summary={pipelineTab === 'all' ? 'All Items' : pipelineTab}
+                  summary={pipelineTab === 'all' ? 'All Items' : pipelineTab === 'groups' ? 'Groups' : 'Dispatched'}
                 >
                   {[
                     { value: 'all', label: 'All Broadcasts & Groups' },
@@ -704,6 +736,37 @@ export function WeddingBroadcastView({
                   ))}
                 </SalonFilterDisclosureSection>
 
+                <SalonFilterDisclosureSection
+                  title="Audience Granularity"
+                  isOpen={audienceSectionOpen}
+                  onToggle={() => setAudienceSectionOpen((v) => !v)}
+                  summary={
+                    audienceFilter === 'all'
+                      ? 'All'
+                      : audienceFilter === 'household'
+                      ? 'Household Primary'
+                      : 'Individual Members'
+                  }
+                >
+                  {[
+                    { value: 'all', label: 'All Audiences' },
+                    { value: 'household', label: 'Household Primary (1/Family)' },
+                    { value: 'individual_member', label: 'Individual Members' },
+                  ].map((opt) => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => setAudienceFilter(opt.value as any)}
+                      className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
+                        audienceFilter === opt.value
+                          ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
+                          : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
+                      }`}
+                    >
+                      <span>{opt.label}</span>
+                    </button>
+                  ))}
+                </SalonFilterDisclosureSection>
               </div>
             </SalonAdaptiveFilterDrawer>
 
@@ -714,21 +777,9 @@ export function WeddingBroadcastView({
                     <SalonFiltersToggleButton
                       isOpen={filterController.mode !== 'docked' && filterController.isOverlayOpen}
                       onClick={filterController.toggleFilters}
-                      activeCount={pipelineTab !== 'all' ? 1 : 0}
+                      activeCount={(pipelineTab !== 'all' ? 1 : 0) + (audienceFilter !== 'all' ? 1 : 0)}
                     />
                   )}
-                  <SalonSegmentedControl
-                    layoutId="wedding-broadcast-pipeline-tabs"
-                    ariaLabel="Filter broadcast pipeline"
-                    equalWidth={false}
-                    value={pipelineTab}
-                    onChange={(v) => setPipelineTab(v as any)}
-                    options={[
-                      { value: 'all', label: 'All' },
-                      { value: 'groups', label: 'Saved Groups' },
-                      { value: 'sent', label: 'Dispatched' },
-                    ]}
-                  />
                 </div>
 
                 <div className="flex items-center gap-1.5 min-w-0 shrink-0">
@@ -776,12 +827,12 @@ export function WeddingBroadcastView({
                 </div>
               </SalonToolbarBar>
 
-              {pipelineLayout === 'table' ? (
-                <div className="@container flex-1 min-h-0 salon-tahoe-table-shell overflow-x-auto lg:overflow-auto scrollbar-none">
+              {pipelineLayout === 'table' && (
+                <div className="@container hidden lg:flex flex-col flex-1 min-h-0 salon-tahoe-table-shell overflow-x-auto lg:overflow-auto scrollbar-none">
                   <table data-tahoe-grid-table="true" className="w-full text-xs border-collapse">
                     <thead className="sticky top-0 z-10">
                       <tr>
-                        <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
+                        <th className="py-2.5 px-3 text-left align-middle whitespace-nowrap text-[11px] font-semibold">
                           Campaign / Segment
                         </th>
                         <th className="hidden @[740px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
@@ -818,12 +869,6 @@ export function WeddingBroadcastView({
                               <p className="text-[11px] text-slate-500 dark:text-zinc-400 max-h-14 overflow-y-auto scrollbar-none whitespace-normal break-words">
                                 {row.subtitle}
                               </p>
-                              <div className="@[740px]:hidden text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">
-                                Audience: {row.audienceLabel}
-                              </div>
-                              <div className="@[620px]:hidden text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 tabular-nums">
-                                Reach: {row.count} recipients
-                              </div>
                             </td>
                             <td className="hidden @[740px]:table-cell py-2.5 px-3 align-middle text-center text-slate-700 dark:text-zinc-300">
                               {row.audienceLabel}
@@ -837,18 +882,12 @@ export function WeddingBroadcastView({
                               </span>
                             </td>
                             <td className="py-2.5 px-3 align-middle text-center">
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setSelectedPipelineItem(row);
-                                }}
-                                aria-label={`Inspect ${row.title}`}
-                                data-tahoe-tooltip="Inspect & Funnel Audit"
-                                className="relative w-7 h-7 rounded-lg border border-slate-200/80 dark:border-white/10 bg-white dark:bg-white/[0.05] hover:bg-slate-50 dark:hover:bg-white/10 inline-flex items-center justify-center text-slate-600 dark:text-zinc-300 cursor-pointer"
-                              >
-                                <ListChecks className="w-3.5 h-3.5" />
-                              </button>
+                              <SalonViewActionButton
+                                onClick={() => setSelectedPipelineItem(row)}
+                                isSelected={isSelected}
+                                tooltip="Inspect & Funnel Audit"
+                                label={`Inspect ${row.title}`}
+                              />
                             </td>
                           </tr>
                         );
@@ -863,14 +902,23 @@ export function WeddingBroadcastView({
                     </tbody>
                   </table>
                 </div>
-              ) : (
-                <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none pb-2">
-                  <div className="grid grid-cols-1 @[560px]:grid-cols-2 @[900px]:grid-cols-3 gap-3">
-                    {pagedRows.map((row) => (
+              )}
+
+              <div
+                className={`@container flex-1 min-h-0 lg:overflow-y-auto scrollbar-none pb-24 lg:pb-2 ${
+                  pipelineLayout === 'table' ? 'lg:hidden' : ''
+                }`}
+              >
+                <div className={SALON_MOBILE_CARD_GRID_CLASS}>
+                  {pagedRows.map((row) => {
+                    const isSelected = selectedPipelineItem?.id === row.id;
+                    return (
                       <div
                         key={row.id}
                         onClick={() => setSelectedPipelineItem(row)}
-                        className="h-full rounded-2xl p-4 salon-tahoe-grid-card flex flex-col justify-between gap-2.5 cursor-pointer"
+                        className={`h-full rounded-2xl p-4 salon-tahoe-grid-card flex flex-col justify-between gap-2.5 cursor-pointer ${
+                          isSelected ? 'ring-1 ring-[#0f766e]/45 dark:ring-teal-400/45' : ''
+                        }`}
                       >
                         <div className="space-y-1.5">
                           <div className="flex items-start justify-between gap-2">
@@ -887,26 +935,40 @@ export function WeddingBroadcastView({
                         </div>
                         <div className="mt-auto pt-2.5 border-t border-slate-200/70 dark:border-white/[0.07] flex items-center justify-between gap-2">
                           <span className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
-                            {row.count} recipients
+                            {pluralize(row.count, 'recipient')}
                           </span>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              if (row.kind === 'group') launchGroupInStudio(row.rawGroup);
-                              else setSelectedPipelineItem(row);
-                            }}
-                            className="h-7 px-2.5 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
-                          >
-                            <ListChecks className="w-3 h-3" />
-                            <span>{row.kind === 'group' ? 'Use Segment' : 'Inspect'}</span>
-                          </button>
+                          <div className="flex items-center gap-1.5">
+                            {row.kind === 'group' && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  launchGroupInStudio(row.rawGroup);
+                                }}
+                                className="h-7 px-2.5 rounded-lg bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                <Send className="w-3 h-3" />
+                                <span>Use</span>
+                              </button>
+                            )}
+                            <SalonViewActionButton
+                              onClick={() => setSelectedPipelineItem(row)}
+                              isSelected={isSelected}
+                              tooltip="Inspect & Funnel Audit"
+                              label={`Inspect ${row.title}`}
+                            />
+                          </div>
                         </div>
                       </div>
-                    ))}
-                  </div>
+                    );
+                  })}
+                  {pagedRows.length === 0 && (
+                    <div className="col-span-full py-10 text-center text-xs text-slate-500 dark:text-zinc-400 salon-tahoe-grid-card rounded-2xl">
+                      No saved segments or broadcasts match
+                    </div>
+                  )}
                 </div>
-              )}
+              </div>
             </div>
 
             {/* Right Split Inspector: Delivery Funnel + Audit Table + Smart Retargeting */}
@@ -920,8 +982,8 @@ export function WeddingBroadcastView({
               ariaLabel="Broadcast delivery audit and details"
             >
               {selectedPipelineItem && (
-                <div className="p-4 flex flex-col gap-3 h-full overflow-y-auto scrollbar-none">
-                  <div className="flex items-start justify-between gap-2">
+                <div className="flex flex-col h-full min-h-0">
+                  <div className="shrink-0 px-4 pt-4 pb-2.5 border-b border-slate-200/75 dark:border-white/[0.08] flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <h3 className="text-sm font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
                         {selectedPipelineItem.title}
@@ -930,24 +992,71 @@ export function WeddingBroadcastView({
                         {selectedPipelineItem.status} · {selectedPipelineItem.count} targeted
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedPipelineItem(null)}
-                      aria-label="Close inspector"
-                      className="w-7 h-7 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer"
-                    >
-                      <X className="w-4 h-4 text-slate-600 dark:text-zinc-300" />
-                    </button>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <SalonDrawerActionsMenu
+                        ariaLabel="Campaign actions"
+                        actions={[
+                          ...(campaignAudit && campaignAudit.jobs.length > 0
+                            ? [
+                                {
+                                  id: 'export-csv',
+                                  label: 'Export Audit CSV',
+                                  icon: <Download className="w-3.5 h-3.5" />,
+                                  onSelect: exportAuditCsv,
+                                },
+                              ]
+                            : []),
+                          {
+                            id: 'open-studio',
+                            label: 'Open in Broadcast Studio',
+                            icon: <Send className="w-3.5 h-3.5" />,
+                            onSelect: () => {
+                              if (selectedPipelineItem.rawGroup) {
+                                launchGroupInStudio(selectedPipelineItem.rawGroup);
+                              } else if (selectedPipelineItem.rawLog) {
+                                setMessageTemplate(selectedPipelineItem.rawLog.messagePreview);
+                                setCampaignTitle(selectedPipelineItem.title);
+                                setRetargetHouseholdIds(null);
+                                setSelectedPipelineItem(null);
+                                setViewMode('composer');
+                              }
+                            },
+                          },
+                        ]}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setSelectedPipelineItem(null)}
+                        aria-label="Close inspector"
+                        data-tahoe-tooltip="Close"
+                        className="w-7 h-7 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer shrink-0"
+                      >
+                        <X className="w-4 h-4 text-slate-600 dark:text-zinc-300" />
+                      </button>
+                    </div>
                   </div>
 
-                  <div className="rounded-xl bg-white/82 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10 p-3 space-y-1.5 text-xs">
-                    <p className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
-                      Audience / Message
-                    </p>
-                    <p className="text-slate-800 dark:text-zinc-200 leading-relaxed whitespace-normal break-words">
-                      {selectedPipelineItem.subtitle}
-                    </p>
-                  </div>
+                  <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none p-4 space-y-3">
+                    <SalonInspectorOverviewCard
+                      title={selectedPipelineItem.kind === 'group' ? 'Segment Overview' : 'Campaign Overview'}
+                      className="dark:!bg-[#1a1e28]"
+                    >
+                      <SalonInspectorKvRow label="Status" emphasis value={selectedPipelineItem.status} />
+                      <SalonInspectorKvRow
+                        label="Audience"
+                        value={
+                          selectedPipelineItem.audienceMode === 'individual_member'
+                            ? 'Individual Members'
+                            : 'Household Primary (1/Family)'
+                        }
+                      />
+                      <SalonInspectorKvRow
+                        label="Estimated Reach"
+                        tabular
+                        value={pluralize(selectedPipelineItem.count, 'recipient')}
+                      />
+                      <SalonInspectorKvRow label="Message / Criteria" value={selectedPipelineItem.subtitle} />
+                    </SalonInspectorOverviewCard>
 
                   {selectedPipelineItem.kind === 'sent' && (
                     <div className="space-y-2.5">
@@ -968,8 +1077,8 @@ export function WeddingBroadcastView({
                       </div>
 
                       {loadingAudit ? (
-                        <div className="rounded-xl bg-white/75 dark:bg-white/[0.04] p-4 text-center text-xs text-slate-500 dark:text-zinc-400">
-                          Loading recipient delivery funnel...
+                        <div className="rounded-xl bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 p-4 text-center text-xs text-slate-500 dark:text-zinc-400">
+                          Loading recipient delivery funnel
                         </div>
                       ) : campaignAudit ? (
                         <>
@@ -983,7 +1092,7 @@ export function WeddingBroadcastView({
                             ].map((m) => (
                               <div
                                 key={m.label}
-                                className="rounded-lg bg-white/82 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/10 p-1.5"
+                                className="rounded-lg bg-white/90 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 p-1.5"
                               >
                                 <div className="text-[10px] text-slate-500 dark:text-zinc-400">{m.label}</div>
                                 <div className={`font-bold text-xs ${m.cls}`}>{m.val}</div>
@@ -995,7 +1104,7 @@ export function WeddingBroadcastView({
                             {campaignAudit.jobs.map((job) => (
                               <div
                                 key={job.id}
-                                className="rounded-xl bg-white/82 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/10 px-2.5 py-2 text-[11px] flex items-center justify-between gap-2"
+                                className="rounded-xl bg-white/90 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2.5 py-2 text-[11px] flex items-center justify-between gap-2"
                               >
                                 <div className="min-w-0">
                                   <p className="font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
@@ -1044,7 +1153,7 @@ export function WeddingBroadcastView({
                                     'info'
                                   );
                                 }}
-                                className="w-full h-8 rounded-xl border border-amber-400/50 bg-amber-50/90 dark:bg-amber-500/10 text-amber-800 dark:text-amber-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                                className="w-full h-8 rounded-xl border border-amber-400/50 bg-amber-50/90 dark:bg-amber-950/35 text-amber-800 dark:text-amber-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                               >
                                 <RotateCcw className="w-3.5 h-3.5" />
                                 <span>Smart Retarget {retargetIds.length} Pending/Failed</span>
@@ -1055,8 +1164,9 @@ export function WeddingBroadcastView({
                       ) : null}
                     </div>
                   )}
+                  </div>
 
-                  <div className="mt-auto pt-3 flex items-center justify-end gap-2">
+                  <div className="shrink-0 px-4 py-3 border-t border-slate-200/75 dark:border-white/[0.08] flex items-center justify-end gap-2">
                     <button
                       type="button"
                       onClick={() => {
@@ -1070,7 +1180,7 @@ export function WeddingBroadcastView({
                           setViewMode('composer');
                         }
                       }}
-                      className="w-full h-9 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                      className="w-full h-9 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                     >
                       <Send className="w-3.5 h-3.5" />
                       <span>Open in Broadcast Studio</span>
@@ -1140,7 +1250,7 @@ export function WeddingBroadcastView({
                     type="text"
                     value={campaignTitle}
                     onChange={(e) => setCampaignTitle(e.target.value)}
-                    className="w-full h-9 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 dark:bg-white/[0.06] px-2.5 text-xs font-medium text-slate-900 dark:text-white"
+                    className={WEDDING_SLATE_INPUT_CLASS}
                   />
                 </label>
 
@@ -1151,7 +1261,7 @@ export function WeddingBroadcastView({
                   <SalonSelect
                     value={audienceMode}
                     onChange={(e) => setAudienceMode(e.target.value as any)}
-                    className="w-full h-9 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 dark:bg-white/[0.06] px-2.5 text-xs font-semibold text-slate-900 dark:text-white"
+                    className="w-full h-9 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/85 dark:bg-[#1a1e28] px-2.5 text-xs font-semibold text-slate-900 dark:text-white"
                   >
                     <option value="household">Household Primary (1/Family)</option>
                     <option value="individual_member">Individual Members</option>
@@ -1174,7 +1284,7 @@ export function WeddingBroadcastView({
                   <SalonSelect
                     value={selectedGroupId}
                     onChange={(e) => setSelectedGroupId(e.target.value)}
-                    className="w-full h-9 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 dark:bg-white/[0.06] px-2.5 text-xs text-slate-900 dark:text-white"
+                    className="w-full h-9 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/85 dark:bg-[#1a1e28] px-2.5 text-xs text-slate-900 dark:text-white"
                   >
                     <option value="">Dynamic Filter (All Matching)</option>
                     {groups.map((g) => (
@@ -1196,7 +1306,7 @@ export function WeddingBroadcastView({
                       setFilterSide(s || '');
                       setFilterRsvp(r || '');
                     }}
-                    className="w-full h-9 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 dark:bg-white/[0.06] px-2.5 text-xs text-slate-900 dark:text-white"
+                    className="w-full h-9 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/85 dark:bg-[#1a1e28] px-2.5 text-xs text-slate-900 dark:text-white"
                   >
                     <option value=":">Any Side · Any RSVP</option>
                     <option value="bride:">Bride Side</option>
@@ -1214,7 +1324,7 @@ export function WeddingBroadcastView({
                     <SalonSelect
                       value={filterCustomTag}
                       onChange={(e) => setFilterCustomTag(e.target.value)}
-                      className="w-full h-9 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 dark:bg-white/[0.06] px-2.5 text-xs text-slate-900 dark:text-white"
+                      className="w-full h-9 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/85 dark:bg-[#1a1e28] px-2.5 text-xs text-slate-900 dark:text-white"
                     >
                       <option value="">All Sub-Tags</option>
                       {distinctCustomTags.map((tag) => (
@@ -1235,7 +1345,7 @@ export function WeddingBroadcastView({
                       <SalonSelect
                         value={filterCeremonyId}
                         onChange={(e) => setFilterCeremonyId(e.target.value)}
-                        className="w-full h-9 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 dark:bg-white/[0.06] px-2.5 text-xs text-slate-900 dark:text-white"
+                        className="w-full h-9 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/85 dark:bg-[#1a1e28] px-2.5 text-xs text-slate-900 dark:text-white"
                       >
                         <option value="">All Ceremonies (No Gate Filter)</option>
                         {ceremonies.map((c: any) => (
@@ -1253,7 +1363,7 @@ export function WeddingBroadcastView({
                         <SalonSelect
                           value={ceremonyGateMode}
                           onChange={(e) => setCeremonyGateMode(e.target.value as any)}
-                          className="w-full h-9 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 dark:bg-white/[0.06] px-2.5 text-xs text-slate-900 dark:text-white"
+                          className="w-full h-9 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/85 dark:bg-[#1a1e28] px-2.5 text-xs text-slate-900 dark:text-white"
                         >
                           <option value="full_3_gate">Full 3-Gate (Invited + Attending + Arrival Ready)</option>
                           <option value="gate2_attending">Gate 2 (Invited + Attending Only)</option>
@@ -1269,7 +1379,7 @@ export function WeddingBroadcastView({
               {saveGroupOpen && (
                 <form
                   onSubmit={handleCreateInlineGroup}
-                  className="rounded-xl bg-slate-50/90 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/10 p-3 flex flex-wrap items-center gap-2"
+                  className="rounded-xl bg-slate-50/90 dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 p-3 flex flex-wrap items-center gap-2"
                 >
                   <input
                     type="text"
@@ -1277,14 +1387,14 @@ export function WeddingBroadcastView({
                     value={newGroupName}
                     onChange={(e) => setNewGroupName(e.target.value)}
                     placeholder="e.g. Bride Side Confirmed VIP"
-                    className="flex-1 min-w-[180px] h-8 rounded-lg bg-white/90 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 px-2.5 text-xs text-slate-900 dark:text-white"
+                    className={`${WEDDING_SLATE_INPUT_CLASS} flex-1 min-w-[180px] !h-8`}
                   />
                   <button
                     type="submit"
                     disabled={savingGroup}
-                    className="h-8 px-3 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                    className="h-8 px-3 rounded-lg bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
                   >
-                    {savingGroup ? 'Saving...' : 'Save Segment'}
+                    {savingGroup ? 'Saving' : 'Save Segment'}
                   </button>
                 </form>
               )}
@@ -1304,7 +1414,7 @@ export function WeddingBroadcastView({
                         setMessageTemplate(tpl.body);
                         setPricingCategory(tpl.category);
                       }}
-                      className="h-7 px-2.5 rounded-lg border border-slate-200/80 dark:border-white/10 bg-slate-50/90 dark:bg-white/[0.05] hover:bg-slate-100 dark:hover:bg-white/10 text-[11px] font-medium text-slate-700 dark:text-zinc-200 cursor-pointer"
+                      className="h-7 px-2.5 rounded-lg border border-slate-200/80 dark:border-white/10 bg-slate-50/90 dark:bg-[#1a1e28] hover:bg-slate-100 dark:hover:bg-[#14171f] text-[11px] font-medium text-slate-700 dark:text-zinc-200 cursor-pointer"
                     >
                       {tpl.title}
                     </button>
@@ -1324,7 +1434,7 @@ export function WeddingBroadcastView({
                         key={chip}
                         type="button"
                         onClick={() => setMessageTemplate((prev) => `${prev} ${chip}`)}
-                        className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-white/[0.08] hover:bg-slate-200 dark:hover:bg-white/[0.14] text-[11px] font-mono text-slate-700 dark:text-zinc-200 cursor-pointer"
+                        className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-[#1a1e28] hover:bg-slate-200 dark:hover:bg-white/[0.12] text-[11px] font-mono text-slate-700 dark:text-zinc-200 cursor-pointer"
                       >
                         {chip}
                       </button>
@@ -1335,12 +1445,12 @@ export function WeddingBroadcastView({
                   rows={4}
                   value={messageTemplate}
                   onChange={(e) => setMessageTemplate(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 dark:bg-white/[0.06] p-3 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-slate-400"
+                  className={WEDDING_SLATE_TEXTAREA_CLASS}
                 />
               </div>
 
               {/* Schedule Dispatch & Meta Oct 2026 India Pricing Forecast */}
-              <div className="rounded-xl bg-slate-50/90 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/10 p-3 space-y-2.5">
+              <div className="rounded-xl bg-slate-50/90 dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 p-3 space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <SalonSegmentedControl
                     layoutId="wedding-broadcast-sched-mode"
@@ -1353,6 +1463,15 @@ export function WeddingBroadcastView({
                       { value: 'later', label: 'Schedule Date & Time' },
                     ]}
                   />
+                  <SalonSelect
+                    aria-label="Message billing category"
+                    value={pricingCategory}
+                    onChange={(e) => setPricingCategory(e.target.value as any)}
+                    className="h-8 rounded-lg border border-slate-200/85 dark:border-white/10 bg-white dark:bg-[#1a1e28] px-2 text-[11px] font-semibold"
+                  >
+                    <option value="MARKETING">Marketing Rate</option>
+                    <option value="UTILITY">Hospitality Utility Rate</option>
+                  </SalonSelect>
                 </div>
 
                 {scheduleMode === 'later' && (
@@ -1381,7 +1500,13 @@ export function WeddingBroadcastView({
                 )}
 
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-zinc-300 tabular-nums pt-1 border-t border-slate-200/60 dark:border-white/[0.06]">
-                  <span>Estimated audience: {estimatedRecipientCount} household(s)</span>
+                  <span>
+                    Estimated billable: {pluralize(estimatedRecipientCount, 'phone')} · ₹
+                    {costForecast.exGstTotal.toFixed(2)} + 18% GST ={' '}
+                    <strong className="text-slate-900 dark:text-white">
+                      ₹{costForecast.inclGstTotal.toFixed(2)}
+                    </strong>
+                  </span>
                   <span className="font-semibold text-teal-700 dark:text-teal-300">
                     Personalized links included
                   </span>
@@ -1394,7 +1519,7 @@ export function WeddingBroadcastView({
                   <SalonSelect
                     value={filterVip}
                     onChange={(e) => setFilterVip(e.target.value)}
-                    className="h-8 min-w-[100px] rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 dark:bg-white/[0.06] px-2.5 text-xs text-slate-900 dark:text-white"
+                    className="h-8 min-w-[100px] rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/85 dark:bg-[#1a1e28] px-2.5 text-xs text-slate-900 dark:text-white"
                   >
                     <option value="">All</option>
                     <option value="vvip">VVIP</option>
@@ -1417,7 +1542,7 @@ export function WeddingBroadcastView({
                     type="button"
                     disabled={sending}
                     onClick={(e) => setConfirmDispatch({ mode: 'custom', anchorEl: e.currentTarget })}
-                    className="h-9 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                    className="h-9 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                   >
                     {scheduleMode === 'later' ? <Clock className="w-3.5 h-3.5" /> : <Send className="w-3.5 h-3.5" />}
                     <span>{scheduleMode === 'later' ? 'Schedule Broadcast' : 'Queue Broadcast'}</span>
@@ -1427,7 +1552,7 @@ export function WeddingBroadcastView({
             </section>
 
             {/* Right Pane: Live WhatsApp Mobile Frame Preview + Matched Dry-Run Recipients */}
-            <aside className="rounded-2xl bg-[#eef1f6]/95 dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.08] p-4 space-y-3">
+            <aside className="rounded-2xl bg-[#eef1f6]/95 dark:bg-[#14171f] border border-slate-200/80 dark:border-white/[0.08] p-4 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <h4 className="text-xs font-semibold text-slate-900 dark:text-white">
                   WhatsApp Preview
@@ -1503,7 +1628,7 @@ export function WeddingBroadcastView({
                     {(dryRunPreview.samplePreviews || dryRunPreview.targets || dryRunPreview.samples || dryRunPreview.preview || []).slice(0, 4).map((s: any, i: number) => (
                       <div
                         key={i}
-                        className="rounded-xl bg-white/85 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10 p-2.5 text-[11px] space-y-0.5"
+                        className="rounded-xl bg-white/90 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 p-2.5 text-[11px] space-y-0.5"
                       >
                         <p className="font-semibold text-slate-900 dark:text-white">
                           {s.recipientName || s.householdName}
@@ -1594,6 +1719,7 @@ export function WeddingBroadcastView({
   return (
     <div
       data-tahoe-tooltip-scope="true"
+      data-wedding-surface="true"
       className="relative flex-1 flex flex-col h-full min-w-0 overflow-hidden salon-tahoe-canvas text-slate-900 dark:text-zinc-100 font-sans"
     >
       <TahoeDelegatedTooltips />
@@ -1659,6 +1785,7 @@ export function WeddingBroadcastView({
 
       <div
         id="wedding-os-workspace"
+        data-wedding-surface="true"
         className={`@container flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden px-3 sm:px-5 pt-2.5 sm:pt-3 ${
           !embedded ? 'pb-24 lg:pb-4' : 'pb-3 sm:pb-4'
         }`}

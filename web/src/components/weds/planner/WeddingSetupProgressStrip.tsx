@@ -81,10 +81,10 @@ export function WeddingSetupProgressStrip({
     {
       id: 'privacy',
       num: 4,
-      title: 'Privacy & Templates',
-      hint: step4Done ? 'Helpdesk & ID privacy configured' : 'Set helpdesk phones, ID privacy & WhatsApp copy',
+      title: 'Helpdesk & Privacy',
+      hint: step4Done ? 'Helpdesk & Guest ID Proof privacy ready' : 'Set helpdesk phones & Guest ID Proof privacy',
       done: step4Done,
-      targetTab: 'setup_templates',
+      targetTab: 'wedding_setup',
       Icon: ShieldCheck,
     },
   ];
@@ -150,7 +150,7 @@ export function WeddingSetupProgressStrip({
       <div className="h-1.5 w-full rounded-full bg-slate-200/80 dark:bg-[#232836] overflow-hidden">
         <div
           className="h-full rounded-full bg-teal-600 dark:bg-teal-500 transition-all duration-300"
-          style={{ width: `${Math.max(8, pct)}%` }}
+          style={{ width: `${pct}%` }}
         />
       </div>
 

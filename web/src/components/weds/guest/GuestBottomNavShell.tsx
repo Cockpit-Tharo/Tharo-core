@@ -138,7 +138,7 @@ export function GuestBottomNavShell({
                     className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold bg-[color:var(--wed-badge-warn-bg)] text-[color:var(--wed-badge-warn-ink)] shrink-0"
                   >
                     <WifiOff className="w-3 h-3" />
-                    <span className="hidden sm:inline">Offline</span>
+                    <span className="hidden sm:inline">{t('pill_offline')}</span>
                   </span>
                 )}
               </div>
@@ -161,7 +161,7 @@ export function GuestBottomNavShell({
                   }`}
               >
                 <Home className="w-4 h-4" />
-                <span>{isHindi ? 'होम' : 'Home'}</span>
+                <span>{t('nav_home')}</span>
               </Link>
               <Link
                 href={scheduleHref}
@@ -179,7 +179,7 @@ export function GuestBottomNavShell({
                 className="px-3.5 py-2 rounded-full text-sm font-semibold inline-flex items-center gap-1.5 text-[color:var(--wed-primary)] bg-[color:var(--wed-primary)]/10 hover:bg-[color:var(--wed-primary)]/18 transition-colors cursor-pointer"
               >
                 <Headphones className="w-4 h-4" />
-                <span>{isHindi ? 'हेल्पडेस्क' : 'Helpdesk'}</span>
+                <span>{t('nav_helpdesk')}</span>
               </button>
               <Link
                 href={venueHref}
@@ -189,7 +189,7 @@ export function GuestBottomNavShell({
                   }`}
               >
                 <MapPin className="w-4 h-4" />
-                <span>{isHindi ? 'वेन्यू' : 'Venue'}</span>
+                <span>{t('nav_venue')}</span>
               </Link>
               <Link
                 href={momentsHref}
@@ -212,7 +212,7 @@ export function GuestBottomNavShell({
               aria-pressed={largeText}
               aria-label={largeText ? 'Switch to standard text size' : 'Switch to larger easy-read text'}
               title={largeText ? 'Standard text size' : 'Larger text for easy reading'}
-              className={`min-h-[38px] min-w-[38px] px-2 rounded-full border text-xs font-bold transition-colors cursor-pointer ${
+              className={`min-h-[44px] min-w-[44px] px-2.5 rounded-full border text-xs font-bold transition-colors cursor-pointer ${
                 largeText
                   ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] border-transparent'
                   : 'border-[color:var(--wed-accent)]/35 bg-[color:var(--wed-surface)] text-[color:var(--wed-ink)] hover:bg-[color:var(--wed-accent)]/12'
@@ -233,13 +233,13 @@ export function GuestBottomNavShell({
                   setInfoOpen(false);
                   setUpdatesOpen(true);
                 }}
-                aria-label="Celebration updates and announcements"
-                className="relative min-h-[38px] min-w-[38px] rounded-full border border-[color:var(--wed-accent)]/35 bg-[color:var(--wed-surface)] text-[color:var(--wed-ink)] inline-flex items-center justify-center cursor-pointer hover:bg-[color:var(--wed-accent)]/12 transition-colors"
+                aria-label={t('title_updates')}
+                className="relative min-h-[44px] min-w-[44px] rounded-full border border-[color:var(--wed-accent)]/35 bg-[color:var(--wed-surface)] text-[color:var(--wed-ink)] inline-flex items-center justify-center cursor-pointer hover:bg-[color:var(--wed-accent)]/12 transition-colors"
               >
                 <Bell className="w-4 h-4 text-[color:var(--wed-primary)]" />
                 {guestUpdates.length > 0 && (
                   <span
-                    aria-label={`${guestUpdates.length} updates`}
+                    aria-label={`${guestUpdates.length} ${t('label_updates_for_family')}`}
                     className={`absolute -top-0.5 -right-0.5 min-w-[16px] h-[16px] px-1 rounded-full text-[9.5px] font-bold flex items-center justify-center weds-tabular ${
                       hasUrgentUpdate
                         ? 'bg-rose-600 text-white'
@@ -256,11 +256,11 @@ export function GuestBottomNavShell({
               <button
                 type="button"
                 onClick={openInfoDefault}
-                className="relative min-h-[40px] px-3 sm:px-3.5 rounded-full border border-[color:var(--wed-accent)]/35 bg-[color:var(--wed-surface)] text-[color:var(--wed-ink)] text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer hover:bg-[color:var(--wed-accent)]/12 transition-colors"
+                className="relative min-h-[44px] px-3 sm:px-3.5 rounded-full border border-[color:var(--wed-accent)]/35 bg-[color:var(--wed-surface)] text-[color:var(--wed-ink)] text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer hover:bg-[color:var(--wed-accent)]/12 transition-colors"
               >
                 <UserRound className="w-4 h-4 text-[color:var(--wed-primary)] shrink-0" />
-                <span className="hidden sm:inline">{isHindi ? 'मेरी जानकारी' : 'My Info & Pass'}</span>
-                <span className="sm:hidden">{isHindi ? 'पास' : 'Pass'}</span>
+                <span className="hidden sm:inline">{t('btn_my_info_pass')}</span>
+                <span className="sm:hidden">{t('btn_pass_short')}</span>
                 {attentionDot && (
                   <span
                     aria-label="Action pending"
@@ -295,7 +295,7 @@ export function GuestBottomNavShell({
               }`}
             >
               <Home className="w-[19px] h-[19px]" />
-              <span>{isHindi ? 'होम' : 'Home'}</span>
+              <span>{t('nav_home')}</span>
             </Link>
 
             {/* Slot 2: Schedule */}
@@ -308,7 +308,7 @@ export function GuestBottomNavShell({
               }`}
             >
               <CalendarDays className="w-[19px] h-[19px]" />
-              <span>{isHindi ? 'कार्यक्रम' : 'Schedule'}</span>
+              <span>{t('title_schedule')}</span>
             </Link>
 
             {/* Slot 3: Center Elevated [Helpdesk] Concierge Capsule */}
@@ -320,7 +320,7 @@ export function GuestBottomNavShell({
                 className="w-full min-h-[48px] px-2 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] shadow-md flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold cursor-pointer active:scale-95 transition-transform"
               >
                 <Headphones className="w-4 h-4" />
-                <span>{isHindi ? 'मदद' : 'Helpdesk'}</span>
+                <span>{t('nav_helpdesk')}</span>
               </button>
             </div>
 
@@ -334,7 +334,7 @@ export function GuestBottomNavShell({
               }`}
             >
               <MapPin className="w-[19px] h-[19px]" />
-              <span>{isHindi ? 'वेन्यू' : 'Venue'}</span>
+              <span>{t('nav_venue')}</span>
             </Link>
 
             {/* Slot 5: Moments */}
@@ -347,7 +347,7 @@ export function GuestBottomNavShell({
               }`}
             >
               <Camera className="w-[19px] h-[19px]" />
-              <span>{isHindi ? 'यादें' : 'Moments'}</span>
+              <span>{t('nav_moments')}</span>
             </Link>
           </div>
         </nav>

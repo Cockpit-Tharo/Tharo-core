@@ -235,7 +235,7 @@ export function EnterCelebrationLoginCard({
           {t('cta_enter_portal')}
         </p>
         <h2 className="weds-editorial-heading text-2xl sm:text-3xl font-semibold">
-          Enter the Celebration
+          {t('label_enter_celebration')}
         </h2>
         <p className="text-xs sm:text-sm text-[color:var(--wed-muted-ink)]">
           {t('msg_otp_hint')}
@@ -255,7 +255,7 @@ export function EnterCelebrationLoginCard({
             setChallengeId(null);
             setError(null);
           }}
-          className={`min-h-[40px] px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+          className={`min-h-[44px] px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
             tab === 'invited'
               ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)]'
               : 'text-[color:var(--wed-ink)]/75 hover:text-[color:var(--wed-ink)]'
@@ -271,7 +271,7 @@ export function EnterCelebrationLoginCard({
             setChallengeId(null);
             setError(null);
           }}
-          className={`min-h-[40px] px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+          className={`min-h-[44px] px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
             tab === 'family_code'
               ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)]'
               : 'text-[color:var(--wed-ink)]/75 hover:text-[color:var(--wed-ink)]'
@@ -288,7 +288,7 @@ export function EnterCelebrationLoginCard({
               setChallengeId(null);
               setError(null);
             }}
-            className={`min-h-[40px] px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+            className={`min-h-[44px] px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
               tab === 'moments'
                 ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)]'
                 : 'text-[color:var(--wed-ink)]/75 hover:text-[color:var(--wed-ink)]'
@@ -339,7 +339,7 @@ export function EnterCelebrationLoginCard({
           </div>
 
           {error && (
-            <p className="text-xs sm:text-sm rounded-xl px-3.5 py-2.5 bg-red-500/10 border border-red-500/30 text-red-700 dark:text-red-300">
+            <p className="text-xs sm:text-sm rounded-xl px-3.5 py-2.5 bg-[color:var(--wed-badge-danger-bg)] border border-[color:var(--wed-badge-danger-ink)]/30 text-[color:var(--wed-badge-danger-ink)]">
               {error}
             </p>
           )}
@@ -484,7 +484,7 @@ export function EnterCelebrationLoginCard({
 
           {error && (
             <div className="space-y-2">
-              <p className="text-xs sm:text-sm rounded-xl px-3.5 py-2.5 bg-red-500/10 border border-red-500/30 text-red-700 dark:text-red-300">
+              <p className="text-xs sm:text-sm rounded-xl px-3.5 py-2.5 bg-[color:var(--wed-badge-danger-bg)] border border-[color:var(--wed-badge-danger-ink)]/30 text-[color:var(--wed-badge-danger-ink)]">
                 {error}
               </p>
               {canSwitchToMoments && allowMomentsViewerSharing && (
@@ -508,14 +508,14 @@ export function EnterCelebrationLoginCard({
             disabled={busy}
             className="w-full min-h-[48px] rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] font-semibold text-sm sm:text-base inline-flex items-center justify-center gap-2 transition-opacity hover:opacity-90 disabled:opacity-50 cursor-pointer"
           >
-            <span>{busy ? 'Sending...' : t('cta_send_otp')}</span>
+            <span>{busy ? t('label_sending_short') : t('cta_send_otp')}</span>
             <ArrowRight className="w-4 h-4" />
           </button>
         </form>
       ) : (
         <form onSubmit={handleVerifyOtp} className="space-y-4">
           {devPreviewCode && (
-            <div className="rounded-xl px-3.5 py-2.5 bg-amber-500/15 border border-amber-500/35 text-xs font-medium text-[color:var(--wed-ink)]">
+            <div className="rounded-xl px-3.5 py-2.5 bg-[color:var(--wed-badge-warn-bg)] border border-[color:var(--wed-badge-warn-ink)]/35 text-xs font-medium text-[color:var(--wed-badge-warn-ink)]">
               Dev Mode OTP Preview: <strong className="weds-tabular tracking-widest">{devPreviewCode}</strong>
             </div>
           )}
@@ -538,7 +538,7 @@ export function EnterCelebrationLoginCard({
 
           {error && (
             <div className="space-y-2">
-              <p className="text-xs sm:text-sm rounded-xl px-3.5 py-2.5 bg-red-500/10 border border-red-500/30 text-red-700 dark:text-red-300">
+              <p className="text-xs sm:text-sm rounded-xl px-3.5 py-2.5 bg-[color:var(--wed-badge-danger-bg)] border border-[color:var(--wed-badge-danger-ink)]/30 text-[color:var(--wed-badge-danger-ink)]">
                 {error}
               </p>
               {canSwitchToMoments && allowMomentsViewerSharing && (
@@ -563,7 +563,7 @@ export function EnterCelebrationLoginCard({
               disabled={busy || otpCode.length !== 6}
               className="flex-1 min-h-[48px] rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] font-semibold text-sm sm:text-base inline-flex items-center justify-center gap-2 transition-opacity hover:opacity-90 disabled:opacity-50 cursor-pointer"
             >
-              <span>{busy ? 'Verifying...' : t('cta_verify_enter')}</span>
+              <span>{busy ? t('label_verifying') : t('cta_verify_enter')}</span>
               <ArrowRight className="w-4 h-4" />
             </button>
             <button
@@ -575,7 +575,7 @@ export function EnterCelebrationLoginCard({
               }}
               className="min-h-[48px] px-4 rounded-full border border-[color:var(--wed-accent)]/40 text-xs font-semibold text-[color:var(--wed-ink)] cursor-pointer"
             >
-              Change Contact
+              {t('cta_change_contact')}
             </button>
           </div>
         </form>

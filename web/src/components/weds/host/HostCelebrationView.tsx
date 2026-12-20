@@ -694,7 +694,7 @@ export function HostCelebrationView({
               onClick={toggleLargeText}
               aria-pressed={largeText}
               aria-label={largeText ? 'Standard text size' : 'Larger easy-read text'}
-              className={`min-h-[38px] min-w-[38px] px-2 rounded-full border text-xs font-bold transition-colors cursor-pointer ${largeText
+              className={`min-h-[44px] min-w-[44px] px-2.5 rounded-full border text-xs font-bold transition-colors cursor-pointer ${largeText
                 ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] border-transparent'
                 : 'border-[color:var(--wed-accent)]/35 bg-[color:var(--wed-surface)] text-[color:var(--wed-ink)] hover:bg-[color:var(--wed-accent)]/12'
                 }`}
@@ -709,11 +709,11 @@ export function HostCelebrationView({
             <button
               type="button"
               onClick={() => setMyPassOpen(true)}
-              className="min-h-[40px] px-3 sm:px-3.5 rounded-full border border-[color:var(--wed-accent)]/35 bg-[color:var(--wed-surface)] text-[color:var(--wed-ink)] text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer hover:bg-[color:var(--wed-accent)]/12 transition-colors"
+              className="min-h-[44px] px-3 sm:px-3.5 rounded-full border border-[color:var(--wed-accent)]/35 bg-[color:var(--wed-surface)] text-[color:var(--wed-ink)] text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer hover:bg-[color:var(--wed-accent)]/12 transition-colors"
             >
               <UserRound className="w-4 h-4 text-[color:var(--wed-primary)] shrink-0" />
-              <span className="hidden sm:inline">{isHindi ? 'मेरा पास' : 'My Pass & Info'}</span>
-              <span className="sm:hidden">{isHindi ? 'पास' : 'Pass'}</span>
+              <span className="hidden sm:inline">{t('label_my_pass_info')}</span>
+              <span className="sm:hidden">{t('btn_pass_short')}</span>
             </button>
           </div>
         </div>
@@ -1082,7 +1082,7 @@ export function HostCelebrationView({
                   <button
                     type="button"
                     onClick={() => setGuestTagFilter('')}
-                    className={`min-h-[36px] px-3 rounded-full text-xs font-semibold shrink-0 cursor-pointer border ${
+                    className={`min-h-[44px] px-3.5 rounded-full text-xs font-semibold shrink-0 cursor-pointer border ${
                       !guestTagFilter
                         ? 'bg-[color:var(--wed-ink)] text-[color:var(--wed-bg)] border-transparent'
                         : 'bg-[color:var(--wed-surface)] text-[color:var(--wed-muted-ink)] border-[color:var(--wed-accent)]/25'
@@ -1095,9 +1095,9 @@ export function HostCelebrationView({
                       key={tag}
                       type="button"
                       onClick={() => setGuestTagFilter((prev) => (prev === tag ? '' : tag))}
-                      className={`min-h-[36px] px-3 rounded-full text-xs font-semibold shrink-0 cursor-pointer border ${
+                      className={`min-h-[44px] px-3.5 rounded-full text-xs font-semibold shrink-0 cursor-pointer border ${
                         guestTagFilter === tag
-                          ? 'bg-[color:var(--wed-accent)] text-[color:var(--wed-bg)] border-transparent'
+                          ? 'bg-[color:var(--wed-accent)] text-[color:var(--wed-accent-ink)] border-transparent'
                           : 'bg-[color:var(--wed-surface)] text-[color:var(--wed-ink)] border-[color:var(--wed-accent)]/25'
                       }`}
                     >
@@ -1124,7 +1124,15 @@ export function HostCelebrationView({
                 return (
                   <article
                     key={String(hh._id)}
+                    role="button"
+                    tabIndex={0}
                     onClick={() => setSelectedFamily(hh)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setSelectedFamily(hh);
+                      }
+                    }}
                     className="weds-ornamental-card rounded-[24px] p-4 flex flex-col gap-3 cursor-pointer hover:border-[color:var(--wed-primary)]/45 transition-colors"
                   >
                     <div className="flex items-start justify-between gap-2">
@@ -1788,7 +1796,7 @@ export function HostCelebrationView({
                                   b.status === 'hidden' ? 'published' : 'hidden'
                                 )
                               }
-                              className="min-h-[36px] px-3 rounded-full border border-[color:var(--wed-accent)]/30 bg-[color:var(--wed-bg)] text-[color:var(--wed-ink)] text-[11px] font-semibold cursor-pointer"
+                              className="min-h-[44px] px-3.5 rounded-full border border-[color:var(--wed-accent)]/30 bg-[color:var(--wed-bg)] text-[color:var(--wed-ink)] text-[11px] font-semibold cursor-pointer"
                             >
                               {b.status === 'hidden' ? t('cta_restore') : t('cta_hide')}
                             </button>
@@ -1901,8 +1909,11 @@ export function HostCelebrationView({
         onClose={() => setMyPassOpen(false)}
         slug={slug}
         host={host}
+        weddingId={weddingId}
         wedding={wedding}
         ceremonies={ceremonies}
+        senderStatus={dashboard?.senderStatus || null}
+        onRefreshDashboard={loadHostDashboard}
         isPlannerPreview={isPlannerPreview}
         onSignOut={handleSignOut}
       />

@@ -384,17 +384,18 @@ export function WeddingTeamHostsPanel({
                 Quick-Pick from Agency Planners
               </label>
               <SalonSelect
+                disabled={isSetupReadOnly}
                 value={String(wedding?.leadPartnerUserId || '')}
                 onChange={(e) => {
-                  if (e.target.value) void handleAssignExistingPlanner(e.target.value);
+                  if (!isSetupReadOnly && e.target.value) void handleAssignExistingPlanner(e.target.value);
                 }}
                 aria-label="Select agency planner as Lead Planner"
-                className="w-full h-9 rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-3 text-xs text-slate-900 dark:text-white"
+                className="w-full h-9 rounded-xl bg-white/95 dark:bg-[#1a1e28] border border-slate-200/85 dark:border-white/12 px-3 text-xs text-slate-900 dark:text-white disabled:opacity-50"
               >
                 <option value="">
                   {wedding?.leadPartnerName
                     ? `Current: ${wedding.leadPartnerName}`
-                    : 'Choose an agency team member…'}
+                    : 'Choose an agency team member'}
                 </option>
                 {teamAdmins.map((adm) => {
                   const id = getAdminId(adm);
@@ -513,7 +514,7 @@ export function WeddingTeamHostsPanel({
               <button
                 type="submit"
                 disabled={busyKey === 'lead'}
-                className="h-8 px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                className="h-8 px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
               >
                 {busyKey === 'lead' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <UserCheck className="w-3.5 h-3.5" />}
                 <span>Save Lead Planner</span>
@@ -523,7 +524,7 @@ export function WeddingTeamHostsPanel({
 
           {editRequests.length > 0 && (
             <div className="pt-3 border-t border-slate-200/70 dark:border-white/[0.07] space-y-2">
-              <p className="text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+              <p className="text-[11px] font-semibold text-amber-700 dark:text-amber-300 tabular-nums">
                 Pending Lead Control Requests ({editRequests.length})
               </p>
               {editRequests.map((req) => (
@@ -535,9 +536,9 @@ export function WeddingTeamHostsPanel({
                     <div className="text-xs font-semibold text-slate-900 dark:text-white truncate">
                       {req.requesterName || 'Co-Planner'}
                     </div>
-                    {req.reason && (
+                    {(req.note || req.reason) && (
                       <div className="text-[11px] text-slate-600 dark:text-zinc-300 whitespace-normal break-words">
-                        {req.reason}
+                        {req.note || req.reason}
                       </div>
                     )}
                   </div>
@@ -557,7 +558,7 @@ export function WeddingTeamHostsPanel({
                         data-wedding-mutating="true"
                         disabled={busyKey === `req-${req._id}`}
                         onClick={() => void handleResolveEditRequest(String(req._id), 'approved')}
-                        className="h-7 px-2.5 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-[11px] font-semibold cursor-pointer"
+                        className="h-7 px-2.5 rounded-lg bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-[11px] font-semibold cursor-pointer"
                       >
                         Approve
                       </button>
@@ -601,9 +602,9 @@ export function WeddingTeamHostsPanel({
                 data-wedding-mutating="true"
                 disabled={busyKey === 'apply-intake'}
                 onClick={() => void handleApplyHostIntake()}
-                className="h-7.5 px-3 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-[11px] font-semibold cursor-pointer shrink-0 disabled:opacity-50"
+                className="h-7.5 px-3 rounded-lg bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-[11px] font-semibold cursor-pointer shrink-0 disabled:opacity-50"
               >
-                {busyKey === 'apply-intake' ? 'Applying...' : 'Apply to Setup'}
+                {busyKey === 'apply-intake' ? 'Applying' : 'Apply to Setup'}
               </button>
             </div>
           )}
@@ -700,18 +701,20 @@ export function WeddingTeamHostsPanel({
                               <Copy className="w-3.5 h-3.5" />
                             )}
                           </button>
-                          <a
-                            href={`https://wa.me/${String(h.phoneE164 || '').replace(/\D/g, '')}?text=${encodeURIComponent(
-                              `Namaste ${h.name} ji! Here is your Family Host Lounge link for ${wedding?.title || 'the wedding'}: ${hostPortalUrl}`
-                            )}`}
-                            target="_blank"
-                            rel="noreferrer"
-                            aria-label={`WhatsApp Host link to ${h.name}`}
-                            data-tahoe-tooltip="Send on WhatsApp"
-                            className="w-7 h-7 rounded-lg hover:bg-emerald-50 dark:hover:bg-emerald-500/15 text-emerald-600 flex items-center justify-center"
-                          >
-                            <MessageCircle className="w-3.5 h-3.5" />
-                          </a>
+                          {String(h.phoneE164 || '').replace(/\D/g, '').length > 0 && (
+                            <a
+                              href={`https://wa.me/${String(h.phoneE164 || '').replace(/\D/g, '')}?text=${encodeURIComponent(
+                                `Namaste ${h.name} ji! Here is your Family Host Lounge link for ${wedding?.title || 'the wedding'}: ${hostPortalUrl}`
+                              )}`}
+                              target="_blank"
+                              rel="noreferrer"
+                              aria-label={`WhatsApp Host link to ${h.name}`}
+                              data-tahoe-tooltip="Send on WhatsApp"
+                              className="w-7 h-7 rounded-lg hover:bg-emerald-50 dark:hover:bg-emerald-500/15 text-emerald-600 flex items-center justify-center"
+                            >
+                              <MessageCircle className="w-3.5 h-3.5" />
+                            </a>
+                          )}
                         </>
                       )}
                       <button
@@ -740,42 +743,64 @@ export function WeddingTeamHostsPanel({
               </p>
             )}
 
-            <form onSubmit={handleInviteHost} className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
-              <input
-                type="text"
-                value={hostName}
-                onChange={(e) => setHostName(e.target.value)}
-                placeholder="Parent / Host Name"
-                className={WEDDING_SLATE_INPUT_CLASS}
-              />
-              <div className="relative">
-                <Phone className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <form onSubmit={handleInviteHost} className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+              <label className="flex flex-col gap-1">
+                <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">Parent / Host Name</span>
                 <input
-                  type="tel"
-                  value={hostPhone}
-                  onChange={(e) => setHostPhone(e.target.value)}
-                  placeholder="+91 Phone"
-                  className={`${WEDDING_SLATE_INPUT_CLASS} pl-8 font-mono`}
+                  type="text"
+                  required
+                  value={hostName}
+                  onChange={(e) => setHostName(e.target.value)}
+                  placeholder="e.g. Rajesh Sharma"
+                  className={WEDDING_SLATE_INPUT_CLASS}
                 />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">WhatsApp Phone</span>
+                <div className="relative">
+                  <Phone className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="tel"
+                    value={hostPhone}
+                    onChange={(e) => setHostPhone(e.target.value)}
+                    placeholder="+91 98201 00001"
+                    className={`${WEDDING_SLATE_INPUT_CLASS} pl-8 font-mono tabular-nums`}
+                  />
+                </div>
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">Email (Optional)</span>
+                <input
+                  type="email"
+                  value={hostEmail}
+                  onChange={(e) => setHostEmail(e.target.value)}
+                  placeholder="host@family.in"
+                  className={WEDDING_SLATE_INPUT_CLASS}
+                />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">Family Side</span>
+                <SalonSelect
+                  aria-label="Family Side"
+                  value={hostSide}
+                  onChange={(e) => setHostSide(e.target.value as 'bride' | 'groom' | 'both')}
+                  className="h-9 rounded-xl bg-white/95 dark:bg-[#1a1e28] border border-slate-200/85 dark:border-white/12 px-2.5 text-xs text-slate-900 dark:text-white"
+                >
+                  <option value="both">Both Families</option>
+                  <option value="bride">Bride Side</option>
+                  <option value="groom">Groom Side</option>
+                </SalonSelect>
+              </label>
+              <div className="sm:col-span-2 flex justify-end pt-0.5">
+                <button
+                  type="submit"
+                  disabled={busyKey === 'invite-host'}
+                  className="h-9 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  {busyKey === 'invite-host' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <UserPlus className="w-3.5 h-3.5" />}
+                  <span>Invite Host</span>
+                </button>
               </div>
-              <SalonSelect
-                aria-label="Family Side"
-                value={hostSide}
-                onChange={(e) => setHostSide(e.target.value as 'bride' | 'groom' | 'both')}
-                className="h-9 rounded-xl bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs text-slate-900 dark:text-white"
-              >
-                <option value="both">Both Families</option>
-                <option value="bride">Bride Side</option>
-                <option value="groom">Groom Side</option>
-              </SalonSelect>
-              <button
-                type="submit"
-                disabled={busyKey === 'invite-host'}
-                className="h-9 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
-              >
-                {busyKey === 'invite-host' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <UserPlus className="w-3.5 h-3.5" />}
-                <span>Invite Host</span>
-              </button>
             </form>
           </div>
         </section>

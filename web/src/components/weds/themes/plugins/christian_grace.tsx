@@ -44,7 +44,9 @@ function ChristianGraceInviteCover({
   personalizedSlot,
   footerActionSlot,
 }: WeddingCoverThemeProps) {
-  const crest = cover.sacredCrest || resolvedBlessing || entry.defaultSacredCrest;
+  const crest = (
+    cover.sacredCrest !== undefined ? cover.sacredCrest : resolvedBlessing || entry.defaultSacredCrest
+  ).trim();
   return (
     <div
       className="min-h-[100dvh] w-full flex flex-col items-center px-3 py-5 sm:px-6 sm:py-8"
@@ -61,10 +63,12 @@ function ChristianGraceInviteCover({
           <svg
             aria-hidden="true"
             viewBox="0 0 200 68"
-            className="mx-auto w-48 h-auto mt-3 mb-3 text-[color:var(--wed-primary)]"
+            className="mx-auto w-48 max-w-full h-auto mt-3 mb-3 text-[color:var(--wed-primary)]"
             fill="none"
           >
-            <path d="M100 8 V34 M90 18 H110" stroke="var(--wed-accent)" strokeWidth="1.4" strokeLinecap="round" />
+            {crest && (
+              <path d="M100 8 V34 M90 18 H110" stroke="var(--wed-accent)" strokeWidth="1.4" strokeLinecap="round" />
+            )}
             <circle cx="94" cy="48" r="8.5" stroke="currentColor" strokeWidth="1.2" opacity="0.9" />
             <circle cx="106" cy="48" r="8.5" stroke="var(--wed-accent)" strokeWidth="1.2" opacity="0.9" />
             <path d="M20 46 C42 30, 60 30, 74 42 M180 46 C158 30, 140 30, 126 42" stroke="currentColor" strokeWidth="1.1" strokeLinecap="round" opacity="0.7" />
@@ -87,15 +91,11 @@ function ChristianGraceInviteCover({
             customCrestUrl={cover.crestWebpUrl || cover.customCrestUrl}
           />
 
-          <div className="my-3 space-y-1">
-            <h1 className="weds-editorial-heading text-4xl sm:text-5xl font-medium tracking-tight leading-[1.1] text-[color:var(--wed-ink)]">
-              {cover.coupleNames.partner1}
-            </h1>
-            <p className="weds-editorial-heading text-xl italic text-[color:var(--wed-accent)]">&amp;</p>
-            <h1 className="weds-editorial-heading text-4xl sm:text-5xl font-medium tracking-tight leading-[1.1] text-[color:var(--wed-ink)]">
-              {cover.coupleNames.partner2}
-            </h1>
-          </div>
+          <h1 className="my-3 space-y-1 weds-editorial-heading text-4xl sm:text-5xl font-medium tracking-tight leading-[1.1] text-[color:var(--wed-ink)]">
+            <span className="block">{cover.coupleNames.partner1}</span>
+            <span className="block text-xl italic font-normal text-[color:var(--wed-accent)]">&amp;</span>
+            <span className="block">{cover.coupleNames.partner2}</span>
+          </h1>
 
           <DesignerBannerMedia
             customCoverBannerUrl={cover.customCoverBannerUrl}

@@ -61,10 +61,11 @@ export interface WeddingChatThread {
   pickupBatch?: any;
 }
 
-export function formatChatClock(iso?: string): string {
+export function formatChatClock(iso?: string, venueTimezone = 'Asia/Kolkata'): string {
   if (!iso) return '';
   try {
     return new Date(iso).toLocaleTimeString('en-IN', {
+      timeZone: venueTimezone,
       hour: 'numeric',
       minute: '2-digit',
       hour12: true,
@@ -74,26 +75,26 @@ export function formatChatClock(iso?: string): string {
   }
 }
 
-export function formatChatDayChip(iso?: string): string {
+export function formatChatDayChip(iso?: string, venueTimezone = 'Asia/Kolkata'): string {
   if (!iso) return 'Recent';
   try {
-    const d = new Date(iso);
-    const now = new Date();
-    const sameDay =
-      d.getFullYear() === now.getFullYear() &&
-      d.getMonth() === now.getMonth() &&
-      d.getDate() === now.getDate();
-    if (sameDay) return 'Today';
-    const yest = new Date(now);
-    yest.setDate(now.getDate() - 1);
-    if (
-      d.getFullYear() === yest.getFullYear() &&
-      d.getMonth() === yest.getMonth() &&
-      d.getDate() === yest.getDate()
-    ) {
-      return 'Yesterday';
-    }
-    return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+    const fmt = (d: Date) =>
+      new Intl.DateTimeFormat('en-CA', {
+        timeZone: venueTimezone,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).format(d);
+    const dKey = fmt(new Date(iso));
+    const todayKey = fmt(new Date());
+    if (dKey === todayKey) return 'Today';
+    const yestKey = fmt(new Date(Date.now() - 86400000));
+    if (dKey === yestKey) return 'Yesterday';
+    return new Date(iso).toLocaleDateString('en-IN', {
+      timeZone: venueTimezone,
+      day: 'numeric',
+      month: 'short',
+    });
   } catch {
     return 'Recent';
   }
@@ -109,86 +110,25 @@ export function useWeddingChats(_controlledWeddingSlug?: string | null) {
     batches,
     wabaConfig,
     templates,
+    chatTimeline,
     loading,
     reload,
+    silentReload,
   } = bundle;
 
-  const [timelineJobs, setTimelineJobs] = useState<any[]>([]);
-  const [timelineReplies, setTimelineReplies] = useState<any[]>([]);
-  const [threadMetaMap, setThreadMetaMap] = useState<
-    Record<
-      string,
-      {
-        deskTag?: string;
-        resolved?: boolean;
-        notes?: string;
-        internalChatNotes?: Array<{ id: string; text: string; authorName?: string; createdAt: string }>;
-      }
-    >
-  >({});
-  const [timelineLoading, setTimelineLoading] = useState(false);
+  const [optimisticReactions, setOptimisticReactions] = useState<Record<string, string>>({});
 
-  const loadTimeline = useCallback(async () => {
-    if (!wedding?._id) {
-      setTimelineJobs([]);
-      setTimelineReplies([]);
-      setThreadMetaMap({});
-      return;
+  const timelineJobs = chatTimeline?.outboundMessages || [];
+  const timelineReplies = chatTimeline?.inboundMessages || [];
+  const threadMetaMap: Record<
+    string,
+    {
+      deskTag?: string;
+      resolved?: boolean;
+      notes?: string;
+      internalChatNotes?: Array<{ id: string; text: string; authorName?: string; createdAt: string }>;
     }
-    setTimelineLoading(true);
-    try {
-      const res = await weddingApiFetch(
-        `/planner/weddings/${encodeURIComponent(wedding._id)}/chats/timeline`
-      );
-      setTimelineJobs(
-        Array.isArray(res?.outboundMessages)
-          ? res.outboundMessages
-          : Array.isArray(res?.jobs)
-          ? res.jobs
-          : []
-      );
-      setTimelineReplies(
-        Array.isArray(res?.inboundMessages)
-          ? res.inboundMessages
-          : Array.isArray(res?.replies)
-          ? res.replies
-          : []
-      );
-      setThreadMetaMap(res?.threadMeta && typeof res.threadMeta === 'object' ? res.threadMeta : {});
-    } catch {
-      // Keep last synced state on transient error
-    } finally {
-      setTimelineLoading(false);
-    }
-  }, [wedding?._id]);
-
-  useEffect(() => {
-    void loadTimeline();
-  }, [loadTimeline]);
-
-  // Real-time SSE sync for inbound guest replies & delivery receipts
-  useEffect(() => {
-    if (!wedding?._id || typeof EventSource === 'undefined') return;
-    const sseBase = (process.env.NEXT_PUBLIC_API_URL || '').trim().replace(/\/+$/, '');
-    const streamUrl = `${sseBase}/api/wedding/planner/weddings/${encodeURIComponent(wedding._id)}/events/stream`;
-    let es: EventSource | null = null;
-    try {
-      es = new EventSource(streamUrl, { withCredentials: true });
-      const refresh = () => {
-        void loadTimeline();
-        void reload();
-      };
-      es.addEventListener('chat.message_updated', refresh);
-      es.addEventListener('chat.status_updated', refresh);
-      es.addEventListener('inbound.reply_received', refresh);
-      es.addEventListener('rsvp.updated', refresh);
-    } catch {
-      // Ignore SSE errors
-    }
-    return () => {
-      es?.close();
-    };
-  }, [wedding?._id, loadTimeline, reload]);
+  > = chatTimeline?.threadMeta && typeof chatTimeline.threadMeta === 'object' ? chatTimeline.threadMeta : {};
 
   const roomByHouseholdId = useMemo(() => {
     const map = new Map<string, any>();
@@ -364,7 +304,7 @@ export function useWeddingChats(_controlledWeddingSlug?: string | null) {
         deskTag: '',
         resolved: false,
         notes: '',
-        unreadCount: Math.max(1, unreviewed.length),
+        unreadCount: unreviewed.length,
         hasVoiceReply: sorted.some((r) => r.replyType === 'audio'),
         hasUnreviewedInboundReply: unreviewed.length > 0,
         latestUnreviewedReplyId: unreviewed[0] ? String(unreviewed[0]._id || unreviewed[0].id) : null,
@@ -397,9 +337,11 @@ export function useWeddingChats(_controlledWeddingSlug?: string | null) {
         const hhId = thread.householdId;
         for (const j of timelineJobs) {
           if (String(j.householdId || '') !== hhId) continue;
+          const rawId = String(j._id);
+          const optKey = `outbound:${rawId}`;
           items.push({
-            id: `job:${String(j._id)}`,
-            rawId: String(j._id),
+            id: `job:${rawId}`,
+            rawId,
             wamid: j.wamid || undefined,
             direction: 'outbound',
             text: String(j.resolvedBody || ''),
@@ -408,7 +350,7 @@ export function useWeddingChats(_controlledWeddingSlug?: string | null) {
             templateName: j.templateName,
             isScheduled: j.status === 'queued',
             scheduledFor: j.scheduledFor,
-            plannerReaction: j.plannerReaction || '',
+            plannerReaction: optimisticReactions[optKey] !== undefined ? optimisticReactions[optKey] : j.plannerReaction || '',
             quotedText: j.quotedText || undefined,
             quotedSender: j.quotedSender || undefined,
           });
@@ -439,6 +381,7 @@ export function useWeddingChats(_controlledWeddingSlug?: string | null) {
           : !r.householdId && String(r.fromPhoneE164 || '') === thread.phone;
         if (!matchesThread) continue;
 
+        const optKey = rid ? `inbound:${rid}` : '';
         items.push({
           id: `reply:${rid || wKey}`,
           rawId: rid || undefined,
@@ -455,7 +398,8 @@ export function useWeddingChats(_controlledWeddingSlug?: string | null) {
           replyId: rid,
           reviewStatus: r.reviewStatus,
           needsWeddingTag: Boolean(r.needsWeddingTag),
-          plannerReaction: r.plannerReaction || '',
+          plannerReaction:
+            optKey && optimisticReactions[optKey] !== undefined ? optimisticReactions[optKey] : r.plannerReaction || '',
         });
       }
 
@@ -463,7 +407,7 @@ export function useWeddingChats(_controlledWeddingSlug?: string | null) {
         (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
       );
     },
-    [timelineJobs, timelineReplies, triage, threadMetaMap]
+    [timelineJobs, timelineReplies, triage, threadMetaMap, optimisticReactions]
   );
 
   const sendMessage = useCallback(
@@ -492,31 +436,22 @@ export function useWeddingChats(_controlledWeddingSlug?: string | null) {
           quotedSender: payload.quotedSender || undefined,
         }),
       });
-      await loadTimeline();
+      await silentReload();
     },
-    [wedding?._id, loadTimeline]
+    [wedding?._id, silentReload]
   );
 
   const reactToMessage = useCallback(
     async (targetType: 'inbound' | 'outbound', targetId: string, emoji: string) => {
       if (!wedding?._id || !targetId) return;
-      // Optimistic local update for instant WhatsApp feel
-      if (targetType === 'inbound') {
-        setTimelineReplies((prev) =>
-          prev.map((r) => (String(r._id || r.id) === targetId ? { ...r, plannerReaction: emoji } : r))
-        );
-      } else {
-        setTimelineJobs((prev) =>
-          prev.map((j) => (String(j._id) === targetId ? { ...j, plannerReaction: emoji } : j))
-        );
-      }
+      setOptimisticReactions((prev) => ({ ...prev, [`${targetType}:${targetId}`]: emoji }));
       await weddingApiFetch(`/planner/weddings/${encodeURIComponent(wedding._id)}/chats/react`, {
         method: 'POST',
         body: JSON.stringify({ targetType, targetId, emoji }),
       });
-      await loadTimeline();
+      await silentReload();
     },
-    [wedding?._id, loadTimeline]
+    [wedding?._id, silentReload]
   );
 
   const markThreadRead = useCallback(
@@ -526,9 +461,9 @@ export function useWeddingChats(_controlledWeddingSlug?: string | null) {
         `/planner/weddings/${encodeURIComponent(wedding._id)}/households/${encodeURIComponent(householdId)}/mark-read`,
         { method: 'POST', body: JSON.stringify({}) }
       );
-      await Promise.all([loadTimeline(), reload()]);
+      await silentReload();
     },
-    [wedding?._id, loadTimeline, reload]
+    [wedding?._id, silentReload]
   );
 
   const updateThreadMeta = useCallback(
@@ -541,10 +476,9 @@ export function useWeddingChats(_controlledWeddingSlug?: string | null) {
           body: JSON.stringify(patch),
         }
       );
-      await loadTimeline();
-      await reload();
+      await silentReload();
     },
-    [wedding?._id, loadTimeline, reload]
+    [wedding?._id, silentReload]
   );
 
   const applyRsvpStatus = useCallback(
@@ -572,9 +506,9 @@ export function useWeddingChats(_controlledWeddingSlug?: string | null) {
           }
         );
       }
-      await Promise.all([loadTimeline(), reload()]);
+      await silentReload();
     },
-    [wedding?._id, loadTimeline, reload]
+    [wedding?._id, silentReload]
   );
 
   const linkOrCreateHousehold = useCallback(
@@ -595,10 +529,10 @@ export function useWeddingChats(_controlledWeddingSlug?: string | null) {
           body: JSON.stringify(payload),
         }
       );
-      await Promise.all([loadTimeline(), reload()]);
+      await silentReload();
       return res?.household || null;
     },
-    [wedding?._id, loadTimeline, reload]
+    [wedding?._id, silentReload]
   );
 
   return {
@@ -606,7 +540,7 @@ export function useWeddingChats(_controlledWeddingSlug?: string | null) {
     households,
     templates,
     wabaConfig,
-    loading: loading || timelineLoading,
+    loading,
     threads,
     getThreadMessages,
     sendMessage,
@@ -616,7 +550,7 @@ export function useWeddingChats(_controlledWeddingSlug?: string | null) {
     applyRsvpStatus,
     linkOrCreateHousehold,
     refresh: async () => {
-      await Promise.all([reload(), loadTimeline()]);
+      await reload();
     },
   };
 }
