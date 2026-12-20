@@ -61,7 +61,9 @@ import {
 import {
   paginateSalonItems,
   SALON_MOBILE_CARD_GRID_CLASS,
+  SALON_STANDARD_GRID_COLS_CLASS,
   SalonAdaptiveFilterDrawer,
+  SalonEmptyState,
   SalonFilterDisclosureSection,
   SalonFiltersToggleButton,
   SalonListPagination,
@@ -73,6 +75,20 @@ import {
   useSalonDynamicPageSize,
   useSalonFilterController,
 } from '@/components/salon/shared/SalonToolbarPrimitives';
+import {
+  SalonAtlasFilterSection,
+  SalonSemanticAtlas,
+  SalonZoomCanvas,
+  appendAtlasViewOption,
+  useSalonAnchorPage,
+  useSalonAtlasReturnPulse,
+  useSalonGridZoomGesture,
+  useSalonScrollSelectedIntoView,
+} from '@/components/salon/shared/SalonSemanticAtlas';
+import {
+  SALON_BENTO_STATUS_SURFACES,
+  SALON_STATUS_BADGE_BASE,
+} from '@/components/salon/shared/SalonStatusTheme';
 import {
   getSalonTableIconBtnClass,
   SalonDrawerActionsMenu,
@@ -151,8 +167,10 @@ export function WeddingTemplatesView({
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'APPROVED' | 'PENDING_META' | 'DRAFT' | 'REJECTED'>('ALL');
   const [langFilter, setLangFilter] = useState<string>('ALL');
   const [sortBy, setSortBy] = useState<'featured' | 'title'>('featured');
-  const [viewMode, setViewMode] = useState<'grid' | 'table'>('table');
+  const [viewMode, setViewMode] = useState<'grid' | 'table' | 'atlas'>('grid');
   const [page, setPage] = useState(1);
+  const listContainerRef = useRef<HTMLDivElement | null>(null);
+  const [highlightedTplId, triggerTplPulse] = useSalonAtlasReturnPulse();
 
   const [catOpen, setCatOpen] = useState(true);
   const [langOpen, setLangOpen] = useState(true);
@@ -211,21 +229,87 @@ export function WeddingTemplatesView({
     return list;
   }, [templates, search, category, statusFilter, langFilter, sortBy]);
 
+  useSalonGridZoomGesture({
+    containerRef: listContainerRef,
+    isGrid: viewMode === 'grid',
+    isAtlas: viewMode === 'atlas',
+    onZoomOut: () => setViewMode('atlas'),
+    onZoomIn: () => setViewMode('grid'),
+  });
+
   const showKpiRow = externalShowKpiWidgets !== undefined ? externalShowKpiWidgets : true;
   const pageSize = useSalonDynamicPageSize({
-    viewMode,
+    layoutKey: 'wedding-templates',
+    viewMode: viewMode === 'table' ? 'table' : 'grid',
     isFilterRailDocked: filterController.isInlineDocked,
-    isRightInspectorOpen: inspectorOpen,
+    isRightInspectorOpen: filterController.isRightDocked,
     hasKpiRow: showKpiRow,
     tableRowHeight: 60,
     gridCardHeight: 248,
+    mobileCardHeight: 210,
     maxGridCols: 3,
+    containerRef: listContainerRef,
   });
 
   const { pagedItems: pagedTemplates, safePage } = useMemo(
     () => paginateSalonItems(filtered, page, pageSize),
     [filtered, page, pageSize]
   );
+
+  useSalonAnchorPage({
+    items: filtered,
+    getItemId: (t) => t.id,
+    activeId: selectedTemplate?.id || null,
+    pageSize,
+    currentPage: safePage,
+    onPageChange: setPage,
+    isActive: viewMode !== 'atlas',
+  });
+
+  useSalonScrollSelectedIntoView(
+    listContainerRef,
+    selectedTemplate?.id || null,
+    inspectorOpen && viewMode !== 'atlas'
+  );
+
+  const atlasTemplateItems = useMemo(
+    () =>
+      filtered.map((tpl, index) => {
+        const statusSurface =
+          tpl.status === 'APPROVED'
+            ? SALON_BENTO_STATUS_SURFACES.teal
+            : tpl.status === 'PENDING_META'
+            ? SALON_BENTO_STATUS_SURFACES.pastelYellow
+            : SALON_BENTO_STATUS_SURFACES.slate;
+        const catLabel =
+          tpl.category === 'AUTHENTICATION'
+            ? 'Auth OTP'
+            : tpl.category === 'UTILITY'
+            ? 'Hospitality Utility'
+            : 'Invites & Memories';
+        return {
+          id: tpl.id,
+          index,
+          title: tpl.title,
+          subtitle: tpl.name,
+          metric: `${tpl.language.toUpperCase()} · ${pluralize(extractTemplateVars(tpl.body).length, 'field')}`,
+          statusLabel: tpl.status.replace(/_/g, ' ').toLowerCase(),
+          statusBadgeClass: `${SALON_STATUS_BADGE_BASE} ${statusSurface}`,
+          domainGroup: catLabel,
+          isSelected: selectedTemplate?.id === tpl.id,
+        };
+      }),
+    [filtered, selectedTemplate]
+  );
+
+  const resetAllTemplateFilters = () => {
+    setCategory('ALL');
+    setStatusFilter('ALL');
+    setLangFilter('ALL');
+    setSortBy('featured');
+    setSearch('');
+    setPage(1);
+  };
 
   const approvedCount = templates.filter((t) => t.status === 'APPROVED').length;
   const utilityCount = templates.filter((t) => t.category === 'UTILITY').length;
@@ -397,6 +481,11 @@ export function WeddingTemplatesView({
             value={approvedCount}
             subtext={`${pluralize(templates.length, 'wedding template')} synced`}
             tone="teal"
+            isActive={statusFilter === 'APPROVED'}
+            onClick={() => {
+              setStatusFilter((prev) => (prev === 'APPROVED' ? 'ALL' : 'APPROVED'));
+              setPage(1);
+            }}
             microVisual={
               <MicroGradientRing
                 pct={templates.length > 0 ? Math.round((approvedCount / templates.length) * 100) : 0}
@@ -410,6 +499,11 @@ export function WeddingTemplatesView({
             value={`${utilityCount + authCount} / ${marketingCount}`}
             subtext="Hospitality updates vs. Invites"
             tone="blue"
+            isActive={category !== 'ALL'}
+            onClick={() => {
+              setCategory((prev) => (prev === 'UTILITY' ? 'MARKETING' : prev === 'MARKETING' ? 'ALL' : 'UTILITY'));
+              setPage(1);
+            }}
             bottomVisual={
               <MicroProportionalTrack
                 segments={
@@ -428,6 +522,11 @@ export function WeddingTemplatesView({
             value={customCount}
             subtext="Studio customized message copy"
             tone="purple"
+            isActive={statusFilter === 'DRAFT'}
+            onClick={() => {
+              setStatusFilter((prev) => (prev === 'DRAFT' ? 'ALL' : 'DRAFT'));
+              setPage(1);
+            }}
           />
           <SalonKpiCard
             label="Active Sender"
@@ -437,7 +536,7 @@ export function WeddingTemplatesView({
           />
         </SalonKpiStrip>
 
-        <div className="flex-1 min-h-0 min-w-0 flex items-stretch overflow-hidden">
+        <div className="relative flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible min-w-0">
         <SalonAdaptiveFilterDrawer
           mode={filterController.mode}
           isDockedOpen={filterController.isDockedOpen}
@@ -445,181 +544,179 @@ export function WeddingTemplatesView({
           onCloseOverlay={filterController.closeOverlay}
           width={252}
         >
-          <div className="p-3.5 space-y-3">
-            <div className="flex items-center justify-between gap-2 px-1">
-              <span className="text-xs font-semibold text-slate-800 dark:text-zinc-100">Filters</span>
-              <div className="flex items-center gap-1.5">
-                {activeFiltersCount > 0 && (
+          <div className="flex flex-col h-full min-h-0 overflow-hidden">
+            <div className="p-3 pb-2.5 flex items-center justify-between gap-2 shrink-0 border-b border-slate-200/70 dark:border-white/[0.08]">
+              <span className="text-[13.5px] font-semibold tracking-tight text-slate-900 dark:text-white truncate">Filters</span>
+              <div className="flex items-center gap-1 shrink-0">
+                {(activeFiltersCount > 0 || search.trim() !== '') && (
                   <button
                     type="button"
-                    onClick={() => {
-                      setCategory('ALL');
-                      setStatusFilter('ALL');
-                      setLangFilter('ALL');
-                      setSortBy('featured');
-                      setSearch('');
-                    }}
-                    className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 hover:underline cursor-pointer"
+                    onClick={resetAllTemplateFilters}
+                    className="tahoe-touch-target relative text-[11px] font-semibold text-teal-700 dark:text-teal-300 hover:underline px-1.5 py-0.5 rounded-lg cursor-pointer"
                   >
                     Reset
                   </button>
                 )}
-                {filterController.mode === 'docked' && (
+                {filterController.mode !== 'overlay' && (
                   <button
                     type="button"
-                    onClick={filterController.toggleFilters}
+                    onClick={filterController.mode === 'docked' ? filterController.toggleFilters : filterController.closeOverlay}
                     aria-label="Hide filters panel"
-                    data-tahoe-tooltip="Hide Filters Panel"
-                    className="w-6 h-6 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 inline-flex items-center justify-center text-slate-500 dark:text-zinc-400 cursor-pointer"
+                    data-tahoe-tooltip={filterController.mode === 'docked' ? 'Hide Filters Panel' : 'Close Filters'}
+                    className="tahoe-touch-target relative w-8 h-8 lg:w-7 lg:h-7 rounded-xl text-slate-500 hover:text-slate-800 dark:text-zinc-400 dark:hover:text-white hover:bg-black/[0.05] dark:hover:bg-white/[0.08] flex items-center justify-center cursor-pointer"
                   >
-                    <PanelLeftClose className="w-3.5 h-3.5" />
-                  </button>
-                )}
-                {filterController.mode === 'mobile' && (
-                  <button
-                    type="button"
-                    onClick={filterController.closeOverlay}
-                    aria-label="Close filters panel"
-                    className="w-6 h-6 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 inline-flex items-center justify-center text-slate-500 dark:text-zinc-400 cursor-pointer"
-                  >
-                    <X className="w-3.5 h-3.5" />
+                    {filterController.mode === 'docked' ? (
+                      <PanelLeftClose className="w-3.5 h-3.5" />
+                    ) : (
+                      <X className="w-3.5 h-3.5" />
+                    )}
                   </button>
                 )}
               </div>
             </div>
 
-            <SalonFilterDisclosureSection
-              title="Template Category"
-              isOpen={catOpen}
-              onToggle={() => setCatOpen((v) => !v)}
-              summary={category === 'ALL' ? 'All Categories' : category}
-            >
-              {[
-                { value: 'ALL', label: 'All Categories', count: templates.length },
-                {
-                  value: 'UTILITY',
-                  label: 'Hospitality Utility',
-                  count: utilityCount,
-                },
-                {
-                  value: 'MARKETING',
-                  label: 'Invites & Memories',
-                  count: marketingCount,
-                },
-                {
-                  value: 'AUTHENTICATION',
-                  label: 'Auth & OTP Check-In',
-                  count: authCount,
-                },
-              ].map((opt) => (
-                <button
-                  key={opt.value}
-                  type="button"
-                  onClick={() => {
-                    setCategory(opt.value as any);
-                    setPage(1);
-                  }}
-                  className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
-                    category === opt.value
-                      ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
-                      : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
-                  }`}
-                >
-                  <span>{opt.label}</span>
-                  <span className="text-[11px] tabular-nums opacity-75">{opt.count}</span>
-                </button>
-              ))}
-            </SalonFilterDisclosureSection>
+            <div className="px-3 pt-2 pb-3 space-y-2.5 min-h-0 overflow-y-auto overscroll-contain scrollbar-none">
+              <SalonAtlasFilterSection
+                layoutId="wedding-templates-atlas"
+                domainLabel="Category"
+                hasDateValues={false}
+                isVisible={viewMode === 'atlas'}
+              />
 
-            <SalonFilterDisclosureSection
-              title="Language"
-              isOpen={langOpen}
-              onToggle={() => setLangOpen((v) => !v)}
-              summary={langFilter === 'ALL' ? 'All Languages' : langFilter.toUpperCase()}
-            >
-              <SalonSelect
-                value={langFilter}
-                onChange={(e) => {
-                  setLangFilter(e.target.value);
-                  setPage(1);
-                }}
-                aria-label="Filter templates by language"
-                className="w-full h-8 rounded-lg bg-white/90 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
+              <SalonFilterDisclosureSection
+                title="Template Category"
+                isOpen={catOpen}
+                onToggle={() => setCatOpen((v) => !v)}
+                summary={category === 'ALL' ? 'All Categories' : category}
               >
-                <option value="ALL">All Languages ({templates.length})</option>
-                {availableLanguages.map((lang) => (
-                  <option key={lang} value={lang}>
-                    {lang.toUpperCase()} ({templates.filter((t) => (t.language || 'en').toLowerCase() === lang).length})
-                  </option>
+                {[
+                  { value: 'ALL', label: 'All Categories', count: templates.length },
+                  {
+                    value: 'UTILITY',
+                    label: 'Hospitality Utility',
+                    count: utilityCount,
+                  },
+                  {
+                    value: 'MARKETING',
+                    label: 'Invites & Memories',
+                    count: marketingCount,
+                  },
+                  {
+                    value: 'AUTHENTICATION',
+                    label: 'Auth & OTP Check-In',
+                    count: authCount,
+                  },
+                ].map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => {
+                      setCategory(opt.value as any);
+                      setPage(1);
+                    }}
+                    className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
+                      category === opt.value
+                        ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
+                        : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
+                    }`}
+                  >
+                    <span>{opt.label}</span>
+                    <span className="text-[11px] tabular-nums opacity-75">{opt.count}</span>
+                  </button>
                 ))}
-              </SalonSelect>
-            </SalonFilterDisclosureSection>
+              </SalonFilterDisclosureSection>
 
-            <SalonFilterDisclosureSection
-              title="Approval Status"
-              isOpen={statusOpen}
-              onToggle={() => setStatusOpen((v) => !v)}
-              summary={statusFilter === 'ALL' ? 'All' : statusFilter.replace(/_/g, ' ')}
-            >
-              {['ALL', 'APPROVED', 'PENDING_META', 'DRAFT', 'REJECTED'].map((st) => (
-                <button
-                  key={st}
-                  type="button"
-                  onClick={() => {
-                    setStatusFilter(st as any);
+              <SalonFilterDisclosureSection
+                title="Language"
+                isOpen={langOpen}
+                onToggle={() => setLangOpen((v) => !v)}
+                summary={langFilter === 'ALL' ? 'All Languages' : langFilter.toUpperCase()}
+              >
+                <SalonSelect
+                  value={langFilter}
+                  onChange={(e) => {
+                    setLangFilter(e.target.value);
                     setPage(1);
                   }}
-                  className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs capitalize transition cursor-pointer ${
-                    statusFilter === st
-                      ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
-                      : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
-                  }`}
+                  aria-label="Filter templates by language"
+                  className="w-full h-8 rounded-lg bg-white/90 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
                 >
-                  <span>{st === 'ALL' ? 'All Statuses' : st.replace(/_/g, ' ').toLowerCase()}</span>
-                </button>
-              ))}
-            </SalonFilterDisclosureSection>
+                  <option value="ALL">All Languages ({templates.length})</option>
+                  {availableLanguages.map((lang) => (
+                    <option key={lang} value={lang}>
+                      {lang.toUpperCase()} ({templates.filter((t) => (t.language || 'en').toLowerCase() === lang).length})
+                    </option>
+                  ))}
+                </SalonSelect>
+              </SalonFilterDisclosureSection>
 
-            <SalonFilterDisclosureSection
-              title="Sort By"
-              isOpen={sortOpen}
-              onToggle={() => setSortOpen((v) => !v)}
-              summary={sortBy === 'featured' ? 'Curated' : 'Title A–Z'}
-            >
-              {[
-                { value: 'featured', label: 'Curated Wedding Flow' },
-                { value: 'title', label: 'Title (A–Z)' },
-              ].map((opt) => (
-                <button
-                  key={opt.value}
-                  type="button"
-                  onClick={() => setSortBy(opt.value as any)}
-                  className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
-                    sortBy === opt.value
-                      ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
-                      : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
-                  }`}
-                >
-                  <span>{opt.label}</span>
-                </button>
-              ))}
-            </SalonFilterDisclosureSection>
+              <SalonFilterDisclosureSection
+                title="Approval Status"
+                isOpen={statusOpen}
+                onToggle={() => setStatusOpen((v) => !v)}
+                summary={statusFilter === 'ALL' ? 'All' : statusFilter.replace(/_/g, ' ')}
+              >
+                {['ALL', 'APPROVED', 'PENDING_META', 'DRAFT', 'REJECTED'].map((st) => (
+                  <button
+                    key={st}
+                    type="button"
+                    onClick={() => {
+                      setStatusFilter(st as any);
+                      setPage(1);
+                    }}
+                    className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs capitalize transition cursor-pointer ${
+                      statusFilter === st
+                        ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
+                        : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
+                    }`}
+                  >
+                    <span>{st === 'ALL' ? 'All Statuses' : st.replace(/_/g, ' ').toLowerCase()}</span>
+                  </button>
+                ))}
+              </SalonFilterDisclosureSection>
+
+              <SalonFilterDisclosureSection
+                title="Sort By"
+                isOpen={sortOpen}
+                onToggle={() => setSortOpen((v) => !v)}
+                summary={sortBy === 'featured' ? 'Curated' : 'Title A–Z'}
+              >
+                {[
+                  { value: 'featured', label: 'Curated Wedding Flow' },
+                  { value: 'title', label: 'Title (A–Z)' },
+                ].map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setSortBy(opt.value as any)}
+                    className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
+                      sortBy === opt.value
+                        ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
+                        : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
+                    }`}
+                  >
+                    <span>{opt.label}</span>
+                  </button>
+                ))}
+              </SalonFilterDisclosureSection>
+            </div>
           </div>
         </SalonAdaptiveFilterDrawer>
 
-        <div className="@container flex-1 min-w-0 min-h-0 flex flex-col gap-3 lg:overflow-hidden">
+        <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible lg:gap-3">
           <SalonToolbarBar workspaceId="wedding-os-workspace" compactThreshold={880}>
             <div className="flex items-center gap-2 min-w-0 shrink-0">
               {!filterController.isInlineDocked && (
                 <SalonFiltersToggleButton
                   isOpen={filterController.mode !== 'docked' && filterController.isOverlayOpen}
+                  compact={filterController.isToolbarCompact}
                   onClick={filterController.toggleFilters}
                   activeCount={activeFiltersCount}
                 />
               )}
             </div>
 
-            <div className="flex items-center gap-1.5 min-w-0 shrink-0">
+            <div className="flex flex-wrap sm:flex-nowrap items-center justify-end gap-1.5 min-w-0 max-w-full shrink-0 ml-auto">
               <SalonToolbarSearch
                 value={search}
                 onChange={(val) => {
@@ -634,24 +731,26 @@ export function WeddingTemplatesView({
                 currentPage={safePage}
                 pageSize={pageSize}
                 onPageChange={setPage}
-                compact={filterController.isToolbarCompact}
+                onOpenAtlas={() => setViewMode('atlas')}
               />
               <SalonToolbarOverflowMenu
+                compact={filterController.isToolbarCompact || filterController.isRightDocked ? true : undefined}
                 viewToggle={{
                   layoutId: 'wedding-templates-layout',
                   ariaLabel: 'Templates layout',
                   value: viewMode,
-                  onChange: (next) => setViewMode(next as 'grid' | 'table'),
-                  options: [
+                  onChange: (next) => setViewMode(next as 'grid' | 'table' | 'atlas'),
+                  options: appendAtlasViewOption([
                     { value: 'table', label: 'Table View', icon: <List className="w-3.5 h-3.5 shrink-0" /> },
                     { value: 'grid', label: 'Grid View', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
-                  ],
+                  ]),
                 }}
                 items={[]}
               />
               <SalonToolbarPrimaryButton
                 label="Create Template"
                 mobileLabel="Create"
+                compact={filterController.isToolbarCompact || filterController.isRightDocked}
                 icon={<Plus className="w-3.5 h-3.5" />}
                 onClick={() => {
                   setEditingTemplateId(null);
@@ -662,348 +761,394 @@ export function WeddingTemplatesView({
             </div>
           </SalonToolbarBar>
 
-          {viewMode === 'table' && (
-            <div className="@container hidden lg:flex flex-col flex-1 min-h-0 salon-tahoe-table-shell overflow-x-auto lg:overflow-auto scrollbar-none">
-              <table data-tahoe-grid-table="true" className="w-full text-xs border-collapse">
-                <thead className="sticky top-0 z-10">
-                  <tr>
-                    <th className="py-2.5 px-3 text-left align-middle whitespace-nowrap text-[11px] font-semibold">
-                      Template
-                    </th>
-                    <th className="hidden @[700px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
-                      Category
-                    </th>
-                    <th className="hidden @[860px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
-                      Lang
-                    </th>
-                    <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
-                      Status
-                    </th>
-                    <th className="hidden @[980px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
-                      Personalization
-                    </th>
-                    <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
-                      Actions
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {pagedTemplates.map((tpl) => {
-                    const isSelected = selectedTemplate?.id === tpl.id;
-                    const vars = extractTemplateVars(tpl.body);
-                    return (
-                      <tr
-                        key={tpl.id}
-                        onClick={() => {
-                          setIsCreateOpen(false);
-                          setSelectedTemplate(tpl);
-                        }}
-                        className={`cursor-pointer transition ${
-                          isSelected
-                            ? 'bg-teal-50/60 dark:bg-teal-500/10'
-                            : 'hover:bg-slate-50/80 dark:hover:bg-white/[0.03]'
-                        }`}
-                      >
-                        <td className="py-2.5 px-3 align-middle text-left">
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <div
-                              className={`w-7 h-7 rounded-[7px] shrink-0 flex items-center justify-center ${
-                                tpl.category === 'AUTHENTICATION'
-                                  ? 'bg-amber-500/12 text-amber-700 dark:text-amber-300'
-                                  : tpl.category === 'UTILITY'
-                                  ? 'bg-blue-500/12 text-blue-700 dark:text-blue-300'
-                                  : 'bg-teal-500/12 text-teal-700 dark:text-teal-300'
-                              }`}
-                            >
-                              {tpl.category === 'AUTHENTICATION' ? (
-                                <ShieldCheck className="w-3.5 h-3.5" />
-                              ) : tpl.category === 'UTILITY' ? (
-                                <FileText className="w-3.5 h-3.5" />
-                              ) : (
-                                <Sparkles className="w-3.5 h-3.5" />
-                              )}
-                            </div>
-                            <div className="min-w-0">
-                              <p className="font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
-                                {tpl.title}
-                              </p>
-                              <p className="text-[11px] font-mono text-slate-500 dark:text-zinc-400 whitespace-normal break-all">
-                                {tpl.name}
-                              </p>
-                            </div>
-                          </div>
-                        </td>
-                        <td className="hidden @[700px]:table-cell py-2.5 px-3 align-middle text-center capitalize text-slate-700 dark:text-zinc-300">
-                          {tpl.category === 'AUTHENTICATION'
-                            ? 'Auth OTP'
-                            : tpl.category === 'UTILITY'
-                            ? 'Utility'
-                            : 'Invite'}
-                        </td>
-                        <td className="hidden @[860px]:table-cell py-2.5 px-3 align-middle text-center uppercase text-[11px] font-semibold tabular-nums text-slate-600 dark:text-zinc-300">
-                          {tpl.language}
-                        </td>
-                        <td className="py-2.5 px-3 align-middle text-center">
-                          <span className="text-xs font-semibold text-teal-700 dark:text-teal-300 capitalize">
-                            {tpl.status.replace(/_/g, ' ').toLowerCase()}
-                          </span>
-                        </td>
-                        <td className="hidden @[980px]:table-cell py-2.5 px-3 align-middle text-center tabular-nums text-slate-600 dark:text-zinc-300">
-                          {pluralize(vars.length, 'field')}{tpl.attachPortalLink !== false ? ' · Link' : ''}
-                        </td>
-                        <td className="py-2.5 px-3 align-middle text-center">
-                          <div className="inline-flex items-center justify-center gap-1">
-                            <SalonViewActionButton
-                              onClick={() => {
-                                setIsCreateOpen(false);
-                                setSelectedTemplate(tpl);
-                              }}
-                              isSelected={isSelected}
-                              tooltip="Preview & Simulator"
-                              label={`Preview ${tpl.title}`}
-                            />
-                            {tpl.isCustom && (
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  openEditTemplate(tpl);
-                                }}
-                                aria-label={`Edit ${tpl.title}`}
-                                data-tahoe-tooltip="Edit Template"
-                                className={getSalonTableIconBtnClass('default')}
-                              >
-                                <Pencil className="w-3.5 h-3.5" />
-                              </button>
-                            )}
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                void handleDuplicateTemplate(tpl);
-                              }}
-                              aria-label={`Duplicate ${tpl.title}`}
-                              data-tahoe-tooltip="Duplicate Template"
-                              className={getSalonTableIconBtnClass('default')}
-                            >
-                              <Copy className="w-3.5 h-3.5" />
-                            </button>
-                            {tpl.isCustom && (
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setDeleteTarget({
-                                    id: tpl.id,
-                                    title: tpl.title,
-                                    anchorEl: e.currentTarget,
-                                  });
-                                }}
-                                aria-label={`Delete ${tpl.title}`}
-                                data-tahoe-tooltip="Delete Custom Template"
-                                className={getSalonTableIconBtnClass('rose')}
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                  {pagedTemplates.length === 0 && (
-                    <tr>
-                      <td colSpan={6} className="py-10 text-center text-xs text-slate-500 dark:text-zinc-400">
-                        No templates match the current filters
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          )}
-
           <div
-            className={`@container flex-1 min-h-0 lg:overflow-y-auto scrollbar-none pb-24 lg:pb-2 ${
-              viewMode === 'table' ? 'lg:hidden' : ''
+            ref={listContainerRef}
+            data-salon-scroll-canvas="true"
+            className={`flex-1 min-w-0 lg:min-h-0 pb-24 lg:pb-2 @container ${
+              filtered.length > 0 && viewMode === 'table'
+                ? 'lg:flex lg:flex-col lg:overflow-hidden'
+                : `lg:overflow-y-auto overscroll-contain scrollbar-none ${
+                    filtered.length > 0 && (viewMode === 'grid' || viewMode === 'atlas')
+                      ? 'salon-grid-shadow-canvas'
+                      : ''
+                  }`
             }`}
           >
-            <div className={SALON_MOBILE_CARD_GRID_CLASS}>
-              {pagedTemplates.map((tpl) => {
-                const isSelected = selectedTemplate?.id === tpl.id;
-                const vars = extractTemplateVars(tpl.body);
-                return (
-                  <div
-                    key={tpl.id}
-                    onClick={() => {
-                      setIsCreateOpen(false);
-                      setSelectedTemplate(tpl);
-                    }}
-                    className={`h-full salon-tahoe-grid-card rounded-2xl p-4 flex flex-col justify-between gap-3 cursor-pointer ${
-                      isSelected ? 'ring-1 ring-[#0f766e]/45 dark:ring-teal-400/45' : ''
-                    }`}
-                  >
-                    <div className="space-y-2.5">
-                      <div className="flex items-start justify-between gap-2.5">
-                        <div className="flex items-start gap-2.5 min-w-0">
-                          <div
-                            className={`w-9 h-9 rounded-[9px] shrink-0 flex items-center justify-center ${
-                              tpl.category === 'AUTHENTICATION'
-                                ? 'bg-amber-500/12 text-amber-700 dark:text-amber-300'
-                                : tpl.category === 'UTILITY'
-                                ? 'bg-blue-500/12 text-blue-700 dark:text-blue-300'
-                                : 'bg-teal-500/12 text-teal-700 dark:text-teal-300'
-                            }`}
-                          >
-                            {tpl.category === 'AUTHENTICATION' ? (
-                              <ShieldCheck className="w-4 h-4" />
-                            ) : tpl.category === 'UTILITY' ? (
-                              <FileText className="w-4 h-4" />
-                            ) : (
-                              <Sparkles className="w-4 h-4" />
-                            )}
-                          </div>
-                          <div className="min-w-0">
-                            <h3 className="text-sm font-semibold text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
-                              {tpl.title}
-                            </h3>
-                            <p className="text-[11px] font-mono text-slate-500 dark:text-zinc-400 whitespace-normal break-all">
-                              {tpl.name} · {tpl.language.toUpperCase()}
-                            </p>
-                          </div>
-                        </div>
-                        <span className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 capitalize shrink-0">
-                          {tpl.category === 'AUTHENTICATION'
-                            ? 'Auth'
-                            : tpl.category === 'UTILITY'
-                            ? 'Utility'
-                            : 'Invite'}
-                        </span>
-                      </div>
-
-                      <div className="salon-tahoe-inset-well rounded-xl p-3 space-y-1.5">
-                        {tpl.headerType === 'IMAGE' && tpl.headerMediaUrl && (
-                          <img
-                            src={tpl.headerMediaUrl}
-                            alt={tpl.title}
-                            className="w-full max-h-24 object-cover rounded-lg mb-1"
-                          />
-                        )}
-                        <div className="flex items-center justify-between gap-2">
-                          <p className="text-[11px] font-semibold text-teal-700 dark:text-teal-300">
-                            Sender:{' '}
-                            {senderCfg.mode === 'platform_shared'
-                              ? 'Wedding Invite'
-                              : senderCfg.brandName}
-                          </p>
-                          {(tpl.buttons?.length || 0) > 0 && (
-                            <span className="text-[10.5px] font-semibold text-slate-500 dark:text-zinc-400 tabular-nums">
-                              {pluralize(tpl.buttons?.length || 0, 'button')}
-                            </span>
-                          )}
-                        </div>
-                        {tpl.headerType === 'TEXT' && tpl.headerText && (
-                          <p className="text-xs font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
-                            {tpl.headerText}
-                          </p>
-                        )}
-                        <p className="text-xs text-slate-700 dark:text-zinc-300 leading-relaxed max-h-14 overflow-y-auto scrollbar-none whitespace-normal break-words">
-                          {highlightTemplateTokens(tpl.body)}
-                        </p>
-                        {tpl.footerText && (
-                          <p className="text-[10.5px] text-slate-500 dark:text-zinc-400 whitespace-normal break-words">
-                            {tpl.footerText}
-                          </p>
-                        )}
-                      </div>
+            {filtered.length === 0 ? (
+              <SalonEmptyState
+                icon={<FileText className="w-5 h-5" />}
+                title="No templates match current filters"
+                hint="Clear search or reset Category, Language, and Approval Status filters."
+                actionLabel="Create Template"
+                onAction={() => {
+                  setEditingTemplateId(null);
+                  setSelectedTemplate(null);
+                  setIsCreateOpen(true);
+                }}
+                secondaryLabel={activeFiltersCount > 0 || search.trim() !== '' ? 'Reset Filters' : undefined}
+                onSecondaryAction={activeFiltersCount > 0 || search.trim() !== '' ? resetAllTemplateFilters : undefined}
+              />
+            ) : viewMode === 'atlas' ? (
+              <SalonSemanticAtlas
+                layoutId="wedding-templates-atlas"
+                domainLabel="Category"
+                gridPageSize={pageSize}
+                items={atlasTemplateItems}
+                onSelectItem={(item, targetPage) => {
+                  const target = filtered[item.index];
+                  setPage(targetPage);
+                  setViewMode('grid');
+                  triggerTplPulse(item.id);
+                  if (target) {
+                    setIsCreateOpen(false);
+                    setSelectedTemplate(target);
+                  }
+                }}
+                onFocusGroup={(groupKey) => {
+                  if (groupKey.includes('Auth')) setCategory('AUTHENTICATION');
+                  else if (groupKey.includes('Utility')) setCategory('UTILITY');
+                  else if (groupKey.includes('Invite')) setCategory('MARKETING');
+                  setPage(1);
+                  setViewMode('grid');
+                }}
+                onExitAtlas={() => setViewMode('grid')}
+              />
+            ) : (
+              <>
+                {viewMode === 'table' && (
+                  <div className="@container hidden lg:flex h-fit max-h-full flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
+                    <div className="overflow-x-auto overscroll-x-contain flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+                      <table data-tahoe-grid-table="true" className="w-full text-xs border-collapse">
+                        <thead className="sticky top-0 z-10">
+                          <tr>
+                            <th className="py-2.5 px-3 text-left align-middle whitespace-nowrap text-[11px] font-semibold">
+                              Template
+                            </th>
+                            <th className="hidden @[700px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
+                              Category
+                            </th>
+                            <th className="hidden @[860px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
+                              Lang
+                            </th>
+                            <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
+                              Status
+                            </th>
+                            <th className="hidden @[980px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
+                              Personalization
+                            </th>
+                            <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
+                              Actions
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {pagedTemplates.map((tpl) => {
+                            const isSelected = selectedTemplate?.id === tpl.id;
+                            const vars = extractTemplateVars(tpl.body);
+                            return (
+                              <tr
+                                key={tpl.id}
+                                data-salon-selected={isSelected ? 'true' : undefined}
+                                onClick={() => {
+                                  setIsCreateOpen(false);
+                                  setSelectedTemplate(tpl);
+                                }}
+                                className={`cursor-pointer ${
+                                  isSelected ? 'salon-row-selected' : ''
+                                } ${highlightedTplId === tpl.id ? 'salon-atlas-target-ring' : ''}`}
+                              >
+                                <td className="py-2.5 px-3 align-middle text-left">
+                                  <div className="flex items-center gap-2.5 min-w-0">
+                                    <div
+                                      className={`w-7 h-7 rounded-[7px] shrink-0 flex items-center justify-center ${
+                                        tpl.category === 'AUTHENTICATION'
+                                          ? 'bg-amber-500/12 text-amber-700 dark:text-amber-300'
+                                          : tpl.category === 'UTILITY'
+                                          ? 'bg-blue-500/12 text-blue-700 dark:text-blue-300'
+                                          : 'bg-teal-500/12 text-teal-700 dark:text-teal-300'
+                                      }`}
+                                    >
+                                      {tpl.category === 'AUTHENTICATION' ? (
+                                        <ShieldCheck className="w-3.5 h-3.5" />
+                                      ) : tpl.category === 'UTILITY' ? (
+                                        <FileText className="w-3.5 h-3.5" />
+                                      ) : (
+                                        <Sparkles className="w-3.5 h-3.5" />
+                                      )}
+                                    </div>
+                                    <div className="min-w-0">
+                                      <p className="font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
+                                        {tpl.title}
+                                      </p>
+                                      <p className="text-[11px] font-mono text-slate-500 dark:text-zinc-400 whitespace-normal break-all">
+                                        {tpl.name}
+                                      </p>
+                                    </div>
+                                  </div>
+                                </td>
+                                <td className="hidden @[700px]:table-cell py-2.5 px-3 align-middle text-center capitalize text-slate-700 dark:text-zinc-300">
+                                  {tpl.category === 'AUTHENTICATION'
+                                    ? 'Auth OTP'
+                                    : tpl.category === 'UTILITY'
+                                    ? 'Utility'
+                                    : 'Invite'}
+                                </td>
+                                <td className="hidden @[860px]:table-cell py-2.5 px-3 align-middle text-center uppercase text-[11px] font-semibold tabular-nums text-slate-600 dark:text-zinc-300">
+                                  {tpl.language}
+                                </td>
+                                <td className="py-2.5 px-3 align-middle text-center">
+                                  <span className="text-xs font-semibold text-teal-700 dark:text-teal-300 capitalize">
+                                    {tpl.status.replace(/_/g, ' ').toLowerCase()}
+                                  </span>
+                                </td>
+                                <td className="hidden @[980px]:table-cell py-2.5 px-3 align-middle text-center tabular-nums text-slate-600 dark:text-zinc-300">
+                                  {pluralize(vars.length, 'field')}{tpl.attachPortalLink !== false ? ' · Link' : ''}
+                                </td>
+                                <td className="py-2.5 px-3 align-middle text-center">
+                                  <div className="inline-flex items-center justify-center gap-1">
+                                    <SalonViewActionButton
+                                      onClick={() => {
+                                        setIsCreateOpen(false);
+                                        setSelectedTemplate(tpl);
+                                      }}
+                                      isSelected={isSelected}
+                                      tooltip="Preview & Simulator"
+                                      label={`Preview ${tpl.title}`}
+                                    />
+                                    {tpl.isCustom && (
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          openEditTemplate(tpl);
+                                        }}
+                                        aria-label={`Edit ${tpl.title}`}
+                                        data-tahoe-tooltip="Edit Template"
+                                        className={getSalonTableIconBtnClass('default')}
+                                      >
+                                        <Pencil className="w-3.5 h-3.5" />
+                                      </button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        void handleDuplicateTemplate(tpl);
+                                      }}
+                                      aria-label={`Duplicate ${tpl.title}`}
+                                      data-tahoe-tooltip="Duplicate Template"
+                                      className={getSalonTableIconBtnClass('default')}
+                                    >
+                                      <Copy className="w-3.5 h-3.5" />
+                                    </button>
+                                    {tpl.isCustom && (
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          setDeleteTarget({
+                                            id: tpl.id,
+                                            title: tpl.title,
+                                            anchorEl: e.currentTarget,
+                                          });
+                                        }}
+                                        aria-label={`Delete ${tpl.title}`}
+                                        data-tahoe-tooltip="Delete Custom Template"
+                                        className={getSalonTableIconBtnClass('rose')}
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                      </button>
+                                    )}
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
                     </div>
+                  </div>
+                )}
 
-                    <div className="mt-auto pt-2.5 border-t border-slate-200/70 dark:border-white/[0.07] space-y-2">
-                      <div className="flex items-center justify-between gap-2 text-[11px] tabular-nums text-slate-500 dark:text-zinc-400">
-                        <span className="whitespace-normal break-words">
-                          {pluralize(vars.length, 'field')}{tpl.attachPortalLink !== false ? ' · Invite Link' : ''}
-                        </span>
-                        <span className="font-semibold text-slate-700 dark:text-zinc-300 capitalize shrink-0">
-                          {tpl.status.replace(/_/g, ' ').toLowerCase()}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        <SalonViewActionButton
+                <SalonZoomCanvas
+                  modeKey="wedding-templates-grid"
+                  className={viewMode === 'table' ? 'lg:hidden' : ''}
+                >
+                  <div className={viewMode === 'grid' ? SALON_STANDARD_GRID_COLS_CLASS : SALON_MOBILE_CARD_GRID_CLASS}>
+                    {pagedTemplates.map((tpl) => {
+                      const isSelected = selectedTemplate?.id === tpl.id;
+                      const vars = extractTemplateVars(tpl.body);
+                      return (
+                        <div
+                          key={tpl.id}
+                          data-salon-selected={isSelected ? 'true' : undefined}
                           onClick={() => {
                             setIsCreateOpen(false);
                             setSelectedTemplate(tpl);
                           }}
-                          isSelected={isSelected}
-                          tooltip="Preview template"
-                          label={`Preview ${tpl.title}`}
-                        />
-                        {tpl.isCustom && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              openEditTemplate(tpl);
-                            }}
-                            aria-label={`Edit ${tpl.title}`}
-                            data-tahoe-tooltip="Edit Template"
-                            className={getSalonTableIconBtnClass('default')}
-                          >
-                            <Pencil className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            void handleDuplicateTemplate(tpl);
-                          }}
-                          aria-label={`Duplicate ${tpl.title}`}
-                          data-tahoe-tooltip="Duplicate Template"
-                          className={getSalonTableIconBtnClass('default')}
+                          className={`h-full salon-tahoe-grid-card rounded-2xl p-4 flex flex-col justify-between gap-3 cursor-pointer ${
+                            isSelected ? 'salon-card-selected' : ''
+                          } ${highlightedTplId === tpl.id ? 'salon-atlas-target-ring' : ''}`}
                         >
-                          <Copy className="w-3.5 h-3.5" />
-                        </button>
-                        {tpl.isCustom && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setDeleteTarget({
-                                id: tpl.id,
-                                title: tpl.title,
-                                anchorEl: e.currentTarget,
-                              });
-                            }}
-                            aria-label={`Delete ${tpl.title}`}
-                            data-tahoe-tooltip="Delete Template"
-                            className={getSalonTableIconBtnClass('rose')}
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            if (onSelectForBroadcast) onSelectForBroadcast(tpl.body);
-                            else onNavigateWeddingSubTab('broadcast');
-                          }}
-                          className="ml-auto flex-1 h-8 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1 cursor-pointer"
-                        >
-                          <Send className="w-3.5 h-3.5" />
-                          <span>Use Now</span>
-                        </button>
-                      </div>
-                    </div>
+                          <div className="space-y-2.5">
+                            <div className="flex items-start justify-between gap-2.5">
+                              <div className="flex items-start gap-2.5 min-w-0">
+                                <div
+                                  className={`w-9 h-9 rounded-[9px] shrink-0 flex items-center justify-center ${
+                                    tpl.category === 'AUTHENTICATION'
+                                      ? 'bg-amber-500/12 text-amber-700 dark:text-amber-300'
+                                      : tpl.category === 'UTILITY'
+                                      ? 'bg-blue-500/12 text-blue-700 dark:text-blue-300'
+                                      : 'bg-teal-500/12 text-teal-700 dark:text-teal-300'
+                                  }`}
+                                >
+                                  {tpl.category === 'AUTHENTICATION' ? (
+                                    <ShieldCheck className="w-4 h-4" />
+                                  ) : tpl.category === 'UTILITY' ? (
+                                    <FileText className="w-4 h-4" />
+                                  ) : (
+                                    <Sparkles className="w-4 h-4" />
+                                  )}
+                                </div>
+                                <div className="min-w-0">
+                                  <h3 className="text-sm font-semibold text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
+                                    {tpl.title}
+                                  </h3>
+                                  <p className="text-[11px] font-mono text-slate-500 dark:text-zinc-400 whitespace-normal break-all">
+                                    {tpl.name} · {tpl.language.toUpperCase()}
+                                  </p>
+                                </div>
+                              </div>
+                              <span className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 capitalize shrink-0">
+                                {tpl.category === 'AUTHENTICATION'
+                                  ? 'Auth'
+                                  : tpl.category === 'UTILITY'
+                                  ? 'Utility'
+                                  : 'Invite'}
+                              </span>
+                            </div>
+
+                            <div className="salon-tahoe-inset-well rounded-xl p-3 space-y-1.5">
+                              {tpl.headerType === 'IMAGE' && tpl.headerMediaUrl && (
+                                <img
+                                  src={tpl.headerMediaUrl}
+                                  alt={tpl.title}
+                                  className="w-full max-h-24 object-cover rounded-lg mb-1"
+                                />
+                              )}
+                              <div className="flex items-center justify-between gap-2">
+                                <p className="text-[11px] font-semibold text-teal-700 dark:text-teal-300">
+                                  Sender:{' '}
+                                  {senderCfg.mode === 'platform_shared'
+                                    ? 'Wedding Invite'
+                                    : senderCfg.brandName}
+                                </p>
+                                {(tpl.buttons?.length || 0) > 0 && (
+                                  <span className="text-[10.5px] font-semibold text-slate-500 dark:text-zinc-400 tabular-nums">
+                                    {pluralize(tpl.buttons?.length || 0, 'button')}
+                                  </span>
+                                )}
+                              </div>
+                              {tpl.headerType === 'TEXT' && tpl.headerText && (
+                                <p className="text-xs font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
+                                  {tpl.headerText}
+                                </p>
+                              )}
+                              <p className="text-xs text-slate-700 dark:text-zinc-300 leading-relaxed max-h-14 overflow-y-auto scrollbar-none whitespace-normal break-words">
+                                {highlightTemplateTokens(tpl.body)}
+                              </p>
+                              {tpl.footerText && (
+                                <p className="text-[10.5px] text-slate-500 dark:text-zinc-400 whitespace-normal break-words">
+                                  {tpl.footerText}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="mt-auto pt-2.5 border-t border-slate-200/70 dark:border-white/[0.07] space-y-2">
+                            <div className="flex items-center justify-between gap-2 text-[11px] tabular-nums text-slate-500 dark:text-zinc-400">
+                              <span className="whitespace-normal break-words">
+                                {pluralize(vars.length, 'field')}{tpl.attachPortalLink !== false ? ' · Invite Link' : ''}
+                              </span>
+                              <span className="font-semibold text-slate-700 dark:text-zinc-300 capitalize shrink-0">
+                                {tpl.status.replace(/_/g, ' ').toLowerCase()}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                              <SalonViewActionButton
+                                onClick={() => {
+                                  setIsCreateOpen(false);
+                                  setSelectedTemplate(tpl);
+                                }}
+                                isSelected={isSelected}
+                                tooltip="Preview template"
+                                label={`Preview ${tpl.title}`}
+                              />
+                              {tpl.isCustom && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    openEditTemplate(tpl);
+                                  }}
+                                  aria-label={`Edit ${tpl.title}`}
+                                  data-tahoe-tooltip="Edit Template"
+                                  className={getSalonTableIconBtnClass('default')}
+                                >
+                                  <Pencil className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  void handleDuplicateTemplate(tpl);
+                                }}
+                                aria-label={`Duplicate ${tpl.title}`}
+                                data-tahoe-tooltip="Duplicate Template"
+                                className={getSalonTableIconBtnClass('default')}
+                              >
+                                <Copy className="w-3.5 h-3.5" />
+                              </button>
+                              {tpl.isCustom && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setDeleteTarget({
+                                      id: tpl.id,
+                                      title: tpl.title,
+                                      anchorEl: e.currentTarget,
+                                    });
+                                  }}
+                                  aria-label={`Delete ${tpl.title}`}
+                                  data-tahoe-tooltip="Delete Template"
+                                  className={getSalonTableIconBtnClass('rose')}
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  if (onSelectForBroadcast) onSelectForBroadcast(tpl.body);
+                                  else onNavigateWeddingSubTab('broadcast');
+                                }}
+                                className="ml-auto flex-1 h-8 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1 cursor-pointer"
+                              >
+                                <Send className="w-3.5 h-3.5" />
+                                <span>Use Now</span>
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
-                );
-              })}
-              {pagedTemplates.length === 0 && (
-                <div className="col-span-full py-10 text-center text-xs text-slate-500 dark:text-zinc-400 salon-tahoe-grid-card rounded-2xl">
-                  No templates match the current filters
-                </div>
-              )}
-            </div>
+                </SalonZoomCanvas>
+              </>
+            )}
           </div>
         </div>
 
@@ -1282,6 +1427,7 @@ export function WeddingConnectorsView({
   const { wedding, wabaConfig: senderCfg, reload, silentReload, loading, loadFailed } = useActiveWeddingBundle();
   const [category, setCategory] = useState<'all' | 'senders' | 'sync' | 'security'>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [viewMode, setViewMode] = useState<'grid' | 'table' | 'atlas'>('grid');
   const [activePanel, setActivePanel] = useState<ConnectorPanelKey>(null);
   const [catSectionOpen, setCatSectionOpen] = useState(true);
   const connectorFilterController = useSalonFilterController(
@@ -1289,6 +1435,22 @@ export function WeddingConnectorsView({
     true,
     activePanel !== null,
     'wedding-os-workspace'
+  );
+  const connectorsScrollRef = useRef<HTMLDivElement | null>(null);
+  const [highlightedConnectorId, triggerConnectorPulse] = useSalonAtlasReturnPulse();
+
+  useSalonGridZoomGesture({
+    containerRef: connectorsScrollRef,
+    isGrid: viewMode === 'grid',
+    isAtlas: viewMode === 'atlas',
+    onZoomOut: () => setViewMode('atlas'),
+    onZoomIn: () => setViewMode('grid'),
+  });
+
+  useSalonScrollSelectedIntoView(
+    connectorsScrollRef,
+    activePanel,
+    activePanel !== null && viewMode !== 'atlas'
   );
 
   const [brandName, setBrandName] = useState('Ananya Weds Kabir');
@@ -1671,8 +1833,45 @@ export function WeddingConnectorsView({
       <div
         id="wedding-os-workspace"
         data-wedding-surface="true"
-        className="@container flex-1 min-h-0 flex items-stretch overflow-hidden px-3 sm:px-5 pt-2.5 sm:pt-3 pb-24 lg:pb-4"
+        className="@container flex-1 min-h-0 flex flex-col gap-3 overflow-hidden px-3 sm:px-5 pt-2.5 sm:pt-3 pb-24 lg:pb-4"
       >
+        <SalonKpiStrip visible columns={4}>
+          <SalonKpiCard
+            label="Connectors Ready"
+            value={6}
+            subtext="WhatsApp, Webhooks, .ics & Vault"
+            tone="teal"
+            isActive={category === 'all'}
+            onClick={() => setCategory('all')}
+            microVisual={<MicroGradientRing pct={100} tone="teal" sizePx={36} />}
+          />
+          <SalonKpiCard
+            label="Active Sender"
+            value={senderCfg.mode === 'platform_shared' ? 'Wedding Invite' : senderCfg.brandName}
+            subtext={senderCfg.mode === 'platform_shared' ? 'Shared instant line' : ownPhone}
+            tone="blue"
+            isActive={category === 'senders'}
+            onClick={() => setCategory((prev) => (prev === 'senders' ? 'all' : 'senders'))}
+          />
+          <SalonKpiCard
+            label="Live Sync Endpoints"
+            value="2 / 2"
+            subtext="Meta Webhook & Apple/Google .ics"
+            tone="amber"
+            isActive={category === 'sync'}
+            onClick={() => setCategory((prev) => (prev === 'sync' ? 'all' : 'sync'))}
+          />
+          <SalonKpiCard
+            label="Vault & Audio Policy"
+            value={`${wedding?.idRetentionDays || 10}d ID`}
+            subtext="Zero-audio + auto-purge active"
+            tone="purple"
+            isActive={category === 'security'}
+            onClick={() => setCategory((prev) => (prev === 'security' ? 'all' : 'security'))}
+          />
+        </SalonKpiStrip>
+
+        <div className="relative flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible min-w-0">
         <SalonAdaptiveFilterDrawer
           mode={connectorFilterController.mode}
           isDockedOpen={connectorFilterController.isDockedOpen}
@@ -1680,91 +1879,112 @@ export function WeddingConnectorsView({
           onCloseOverlay={connectorFilterController.closeOverlay}
           width={248}
         >
-          <div className="p-3.5 space-y-3">
-            <div className="flex items-center justify-between gap-2 px-1">
-              <span className="text-xs font-semibold text-slate-800 dark:text-zinc-100">Filters</span>
-              <div className="flex items-center gap-1.5">
-                {category !== 'all' && (
+          <div className="flex flex-col h-full min-h-0 overflow-hidden">
+            <div className="p-3 pb-2.5 flex items-center justify-between gap-2 shrink-0 border-b border-slate-200/70 dark:border-white/[0.08]">
+              <span className="text-[13.5px] font-semibold tracking-tight text-slate-900 dark:text-white truncate">Filters</span>
+              <div className="flex items-center gap-1 shrink-0">
+                {(category !== 'all' || searchQuery.trim() !== '') && (
                   <button
                     type="button"
-                    onClick={() => setCategory('all')}
-                    className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 hover:underline cursor-pointer"
+                    onClick={() => {
+                      setCategory('all');
+                      setSearchQuery('');
+                    }}
+                    className="tahoe-touch-target relative text-[11px] font-semibold text-teal-700 dark:text-teal-300 hover:underline px-1.5 py-0.5 rounded-lg cursor-pointer"
                   >
                     Reset
                   </button>
                 )}
-                {connectorFilterController.isInlineDocked && (
+                {connectorFilterController.mode !== 'overlay' && (
                   <button
                     type="button"
-                    onClick={connectorFilterController.toggleFilters}
+                    onClick={connectorFilterController.mode === 'docked' ? connectorFilterController.toggleFilters : connectorFilterController.closeOverlay}
                     aria-label="Hide filters panel"
-                    data-tahoe-tooltip="Hide Filters Panel"
-                    className="w-6 h-6 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 inline-flex items-center justify-center text-slate-500 dark:text-zinc-400 cursor-pointer"
+                    data-tahoe-tooltip={connectorFilterController.mode === 'docked' ? 'Hide Filters Panel' : 'Close Filters'}
+                    className="tahoe-touch-target relative w-8 h-8 lg:w-7 lg:h-7 rounded-xl text-slate-500 hover:text-slate-800 dark:text-zinc-400 dark:hover:text-white hover:bg-black/[0.05] dark:hover:bg-white/[0.08] flex items-center justify-center cursor-pointer"
                   >
-                    <PanelLeftClose className="w-3.5 h-3.5" />
-                  </button>
-                )}
-                {connectorFilterController.mode === 'mobile' && (
-                  <button
-                    type="button"
-                    onClick={connectorFilterController.closeOverlay}
-                    aria-label="Close filters panel"
-                    className="w-6 h-6 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 inline-flex items-center justify-center text-slate-500 dark:text-zinc-400 cursor-pointer"
-                  >
-                    <X className="w-3.5 h-3.5" />
+                    {connectorFilterController.mode === 'docked' ? (
+                      <PanelLeftClose className="w-3.5 h-3.5" />
+                    ) : (
+                      <X className="w-3.5 h-3.5" />
+                    )}
                   </button>
                 )}
               </div>
             </div>
 
-            <SalonFilterDisclosureSection
-              title="Connector Category"
-              isOpen={catSectionOpen}
-              onToggle={() => setCatSectionOpen((v) => !v)}
-              summary={category === 'all' ? 'All' : category}
-            >
-              {[
-                { value: 'all', label: 'All Connectors', count: 6 },
-                { value: 'senders', label: 'WhatsApp Senders', count: 2 },
-                { value: 'sync', label: 'Guest Sync & .ics', count: 2 },
-                { value: 'security', label: 'Privacy Vault & Audio', count: 2 },
-              ].map((opt) => (
-                <button
-                  key={opt.value}
-                  type="button"
-                  onClick={() => setCategory(opt.value as any)}
-                  className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
-                    category === opt.value
-                      ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
-                      : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
-                  }`}
-                >
-                  <span>{opt.label}</span>
-                  <span className="text-[11px] tabular-nums opacity-75">{opt.count}</span>
-                </button>
-              ))}
-            </SalonFilterDisclosureSection>
+            <div className="px-3 pt-2 pb-3 space-y-2.5 min-h-0 overflow-y-auto overscroll-contain scrollbar-none">
+              <SalonAtlasFilterSection
+                layoutId="wedding-connectors-atlas"
+                domainLabel="Category"
+                hasDateValues={false}
+                isVisible={viewMode === 'atlas'}
+              />
+
+              <SalonFilterDisclosureSection
+                title="Connector Category"
+                isOpen={catSectionOpen}
+                onToggle={() => setCatSectionOpen((v) => !v)}
+                summary={category === 'all' ? 'All' : category}
+              >
+                {[
+                  { value: 'all', label: 'All Connectors', count: 6 },
+                  { value: 'senders', label: 'WhatsApp Senders', count: 2 },
+                  { value: 'sync', label: 'Guest Sync & .ics', count: 2 },
+                  { value: 'security', label: 'Privacy Vault & Audio', count: 2 },
+                ].map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setCategory(opt.value as any)}
+                    className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
+                      category === opt.value
+                        ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
+                        : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
+                    }`}
+                  >
+                    <span>{opt.label}</span>
+                    <span className="text-[11px] tabular-nums opacity-75">{opt.count}</span>
+                  </button>
+                ))}
+              </SalonFilterDisclosureSection>
+            </div>
           </div>
         </SalonAdaptiveFilterDrawer>
 
-        <div className="@container flex-1 min-w-0 flex flex-col min-h-0 lg:overflow-hidden gap-3">
+        <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible lg:gap-3">
           <SalonToolbarBar workspaceId="wedding-os-workspace" compactThreshold={880} className="shrink-0">
             <div className="flex items-center gap-2 min-w-0 shrink-0">
               {!connectorFilterController.isInlineDocked && (
                 <SalonFiltersToggleButton
                   isOpen={connectorFilterController.mode !== 'docked' && connectorFilterController.isOverlayOpen}
+                  compact={connectorFilterController.isToolbarCompact}
                   onClick={connectorFilterController.toggleFilters}
                   activeCount={category !== 'all' ? 1 : 0}
                 />
               )}
             </div>
 
-            <div className="flex items-center gap-1.5 min-w-0 ml-auto">
+            <div className="flex flex-wrap sm:flex-nowrap items-center justify-end gap-1.5 min-w-0 max-w-full shrink-0 ml-auto">
               <SalonToolbarSearch
                 value={searchQuery}
                 onChange={setSearchQuery}
                 placeholder="Search connectors"
-                className="w-40 sm:w-56 min-w-0"
+                compact={connectorFilterController.isSearchCompact}
+              />
+              <SalonToolbarOverflowMenu
+                compact={connectorFilterController.isToolbarCompact || connectorFilterController.isRightDocked ? true : undefined}
+                viewToggle={{
+                  layoutId: 'wedding-connectors-view',
+                  ariaLabel: 'Connectors view layout',
+                  value: viewMode,
+                  onChange: (next) => setViewMode(next as 'grid' | 'table' | 'atlas'),
+                  options: appendAtlasViewOption([
+                    { value: 'table', label: 'Table View', icon: <List className="w-3.5 h-3.5 shrink-0" /> },
+                    { value: 'grid', label: 'Card Grid', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
+                  ]),
+                }}
+                items={[]}
               />
               <SalonToolbarIconButton
                 icon={<RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />}
@@ -1775,9 +1995,13 @@ export function WeddingConnectorsView({
             </div>
           </SalonToolbarBar>
 
-          <div className="@container flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none pb-6">
+          <div
+            ref={connectorsScrollRef}
+            data-salon-scroll-canvas="true"
+            className="@container flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none pb-6 salon-grid-shadow-canvas"
+          >
             {loading && !wedding && !loadFailed ? (
-              <div className="grid grid-cols-1 @[560px]:grid-cols-2 @[900px]:grid-cols-3 gap-3">
+              <div className={SALON_STANDARD_GRID_COLS_CLASS}>
                 {[0, 1, 2, 3, 4, 5].map((i) => (
                   <div
                     key={i}
@@ -1812,115 +2036,222 @@ export function WeddingConnectorsView({
                   <span>Retry Connector Sync</span>
                 </button>
               </div>
+            ) : connectorCards.length === 0 ? (
+              <SalonEmptyState
+                icon={<Link2 className="w-5 h-5" />}
+                title="No connectors match your search"
+                hint="Clear search or reset Category filter."
+                secondaryLabel="Reset Filters"
+                onSecondaryAction={() => {
+                  setCategory('all');
+                  setSearchQuery('');
+                }}
+              />
+            ) : viewMode === 'atlas' ? (
+              <SalonSemanticAtlas
+                layoutId="wedding-connectors-atlas"
+                domainLabel="Category"
+                gridPageSize={6}
+                items={connectorCards.map((c, index) => ({
+                  id: c.id,
+                  index,
+                  title: c.name,
+                  subtitle: c.tagline,
+                  metric: c.detail,
+                  statusLabel: c.statusLabel,
+                  statusBadgeClass: `${SALON_STATUS_BADGE_BASE} ${
+                    c.isActiveSender
+                      ? SALON_BENTO_STATUS_SURFACES.teal
+                      : SALON_BENTO_STATUS_SURFACES.slate
+                  }`,
+                  domainGroup:
+                    c.category === 'senders'
+                      ? 'WhatsApp Senders'
+                      : c.category === 'sync'
+                      ? 'Guest Sync & .ics'
+                      : 'Privacy Vault & Audio',
+                  isSelected: activePanel === c.id,
+                }))}
+                onSelectItem={(item) => {
+                  const target = connectorCards[item.index];
+                  setViewMode('grid');
+                  triggerConnectorPulse(item.id);
+                  if (target) setActivePanel(target.id);
+                }}
+                onFocusGroup={(groupKey) => {
+                  if (groupKey.includes('Sender')) setCategory('senders');
+                  else if (groupKey.includes('Sync')) setCategory('sync');
+                  else if (groupKey.includes('Vault')) setCategory('security');
+                  setViewMode('grid');
+                }}
+                onExitAtlas={() => setViewMode('grid')}
+              />
             ) : (
-            <div className="grid grid-cols-1 @[560px]:grid-cols-2 @[900px]:grid-cols-3 gap-3">
-              {connectorCards.length === 0 ? (
-                <div className="col-span-full salon-tahoe-grid-card rounded-2xl p-8 text-center text-xs text-slate-500 dark:text-zinc-400">
-                  No connectors match your search or selected category.
-                </div>
-              ) : (
-                connectorCards.map((c) => {
-                const isSelected = activePanel === c.id;
-                return (
-                  <article
-                    key={c.id}
-                    className={`salon-tahoe-grid-card rounded-2xl p-4 flex flex-col justify-between gap-3 min-w-0 ${
-                      isSelected ? 'ring-1 ring-[#0f766e]/45 dark:ring-teal-400/45' : ''
-                    }`}
-                  >
-                    <div className="space-y-3">
-                      <div className="flex items-start gap-3 min-w-0">
-                        <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${c.iconBg}`}>
-                          {c.icon}
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <h2 className="font-semibold text-sm text-slate-900 dark:text-zinc-100 leading-snug whitespace-normal break-words">
-                            {c.name}
-                          </h2>
-                          <span
-                            className={`text-[11px] font-semibold inline-block mt-0.5 ${
-                              c.isActiveSender
-                                ? 'text-teal-700 dark:text-teal-300'
-                                : 'text-slate-500 dark:text-zinc-400'
-                            }`}
+              <>
+                {viewMode === 'table' && (
+                  <div className="@container hidden lg:flex h-fit max-h-full flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
+                    <div className="overflow-x-auto overscroll-x-contain flex-initial min-h-0 scrollbar-none">
+                      <table data-tahoe-grid-table="true" className="w-full text-xs border-collapse">
+                        <thead className="sticky top-0 z-10">
+                          <tr>
+                            <th className="py-2.5 px-3 text-left align-middle whitespace-nowrap text-[11px] font-semibold">Connector</th>
+                            <th className="hidden @[700px]:table-cell py-2.5 px-3 text-left align-middle whitespace-nowrap text-[11px] font-semibold">Endpoint / Detail</th>
+                            <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">Status</th>
+                            <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">Action</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {connectorCards.map((c) => {
+                            const isSelected = activePanel === c.id;
+                            return (
+                              <tr
+                                key={c.id}
+                                data-salon-selected={isSelected ? 'true' : undefined}
+                                onClick={() => setActivePanel(c.id)}
+                                className={`cursor-pointer ${
+                                  isSelected ? 'salon-row-selected' : ''
+                                } ${highlightedConnectorId === c.id ? 'salon-atlas-target-ring' : ''}`}
+                              >
+                                <td className="py-2.5 px-3 align-middle text-left">
+                                  <p className="font-semibold text-slate-900 dark:text-white">{c.name}</p>
+                                  <p className="text-[11px] text-slate-500 dark:text-zinc-400">{c.specs.join(' · ')}</p>
+                                </td>
+                                <td className="hidden @[700px]:table-cell py-2.5 px-3 align-middle text-left font-mono text-[11px] text-slate-600 dark:text-zinc-300 break-all">
+                                  {c.detail}
+                                </td>
+                                <td className="py-2.5 px-3 align-middle text-center">
+                                  <span className={`text-xs font-semibold ${c.isActiveSender ? 'text-teal-700 dark:text-teal-300' : 'text-slate-500 dark:text-zinc-400'}`}>
+                                    {c.statusLabel}
+                                  </span>
+                                </td>
+                                <td className="py-2.5 px-3 align-middle text-center">
+                                  <SalonViewActionButton
+                                    onClick={() => setActivePanel(c.id)}
+                                    isSelected={isSelected}
+                                    tooltip={`Configure ${c.name}`}
+                                    label={`Configure ${c.name}`}
+                                  />
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+
+                <SalonZoomCanvas modeKey="wedding-connectors-grid" className={viewMode === 'table' ? 'lg:hidden' : ''}>
+                  <div className={viewMode === 'grid' ? SALON_STANDARD_GRID_COLS_CLASS : SALON_MOBILE_CARD_GRID_CLASS}>
+                    {connectorCards.map((c) => {
+                      const isSelected = activePanel === c.id;
+                      return (
+                        <article
+                          key={c.id}
+                          data-salon-selected={isSelected ? 'true' : undefined}
+                          onClick={() => setActivePanel(c.id)}
+                          className={`salon-tahoe-grid-card rounded-2xl p-4 flex flex-col justify-between gap-3 min-w-0 cursor-pointer ${
+                            isSelected ? 'salon-card-selected' : ''
+                          } ${highlightedConnectorId === c.id ? 'salon-atlas-target-ring' : ''}`}
+                        >
+                          <div className="space-y-3">
+                            <div className="flex items-start gap-3 min-w-0">
+                              <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${c.iconBg}`}>
+                                {c.icon}
+                              </div>
+                              <div className="min-w-0 flex-1">
+                                <h2 className="font-semibold text-sm text-slate-900 dark:text-zinc-100 leading-snug whitespace-normal break-words">
+                                  {c.name}
+                                </h2>
+                                <span
+                                  className={`text-[11px] font-semibold inline-block mt-0.5 ${
+                                    c.isActiveSender
+                                      ? 'text-teal-700 dark:text-teal-300'
+                                      : 'text-slate-500 dark:text-zinc-400'
+                                  }`}
+                                >
+                                  {c.statusLabel}
+                                </span>
+                              </div>
+                            </div>
+
+                            <p className="text-xs text-slate-600 dark:text-zinc-400 leading-relaxed">{c.tagline}</p>
+
+                            <div className="salon-tahoe-inset-well rounded-xl px-2.5 py-1.5 text-[11px] font-mono text-slate-700 dark:text-zinc-300 whitespace-normal break-all tabular-nums">
+                              {c.detail}
+                            </div>
+
+                            <div className="text-[11px] font-medium text-slate-500 dark:text-zinc-400">
+                              {c.specs.join(' · ')}
+                            </div>
+                          </div>
+
+                          <div
+                            onClick={(e) => e.stopPropagation()}
+                            className="mt-auto pt-3 border-t border-slate-200/70 dark:border-white/[0.08] grid grid-cols-2 gap-2"
                           >
-                            {c.statusLabel}
-                          </span>
-                        </div>
-                      </div>
+                            <button
+                              type="button"
+                              onClick={() => setActivePanel(c.id)}
+                              className={`h-8 px-2.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                                isSelected
+                                  ? 'bg-teal-700 dark:bg-teal-600 text-white'
+                                  : 'salon-tahoe-control-pill text-slate-800 dark:text-zinc-100'
+                              }`}
+                            >
+                              <Key className="w-3.5 h-3.5 shrink-0" />
+                              <span>Configure</span>
+                            </button>
 
-                      <p className="text-xs text-slate-600 dark:text-zinc-400 leading-relaxed">{c.tagline}</p>
-
-                      <div className="salon-tahoe-inset-well rounded-xl px-2.5 py-1.5 text-[11px] font-mono text-slate-700 dark:text-zinc-300 whitespace-normal break-all tabular-nums">
-                        {c.detail}
-                      </div>
-
-                      <div className="text-[11px] font-medium text-slate-500 dark:text-zinc-400">
-                        {c.specs.join(' · ')}
-                      </div>
-                    </div>
-
-                    <div className="mt-auto pt-3 border-t border-slate-200/70 dark:border-white/[0.08] grid grid-cols-2 gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setActivePanel(c.id)}
-                        className={`h-8 px-2.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition cursor-pointer ${
-                          isSelected
-                            ? 'bg-teal-700 dark:bg-teal-600 text-white'
-                            : 'salon-tahoe-control-pill text-slate-800 dark:text-zinc-100'
-                        }`}
-                      >
-                        <Key className="w-3.5 h-3.5 shrink-0" />
-                        <span>Configure</span>
-                      </button>
-
-                      {c.id === 'our_number' ? (
-                        <button
-                          type="button"
-                          disabled={savingSender}
-                          onClick={() => void selectSharedNumber()}
-                          className="h-8 px-2.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1 border border-slate-200/80 dark:border-white/10 bg-white/85 dark:bg-[#1a1e28] text-slate-700 dark:text-zinc-200 cursor-pointer disabled:opacity-50"
-                        >
-                          {senderCfg.mode === 'platform_shared' ? 'Active' : 'Use Shared'}
-                        </button>
-                      ) : c.id === 'own_number' ? (
-                        <button
-                          type="button"
-                          onClick={() => setActivePanel('own_number')}
-                          className="h-8 px-2.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1 border border-slate-200/80 dark:border-white/10 bg-white/85 dark:bg-[#1a1e28] text-slate-700 dark:text-zinc-200 cursor-pointer"
-                        >
-                          {senderCfg.mode === 'agency_waba' ? 'Active' : 'Setup Brand'}
-                        </button>
-                      ) : c.id === 'meta_webhook' ? (
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            await copyTextSafe(webhookCallbackUrl);
-                            notifyConnector('Copied Meta Cloud API Webhook URL', 'info');
-                          }}
-                          className="h-8 px-2.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1 border border-slate-200/80 dark:border-white/10 bg-white/85 dark:bg-[#1a1e28] text-slate-700 dark:text-zinc-200 cursor-pointer"
-                        >
-                          <Copy className="w-3 h-3 shrink-0" />
-                          <span>Copy URL</span>
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onNavigateWeddingSubTab(
-                              c.id === 'ics_feed' ? 'live_control' : c.id === 'vault' ? 'retention' : 'triage'
-                            )
-                          }
-                          className="h-8 px-2.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1 border border-slate-200/80 dark:border-white/10 bg-white/85 dark:bg-[#1a1e28] text-slate-700 dark:text-zinc-200 cursor-pointer"
-                        >
-                          <span>Open Module</span>
-                        </button>
-                      )}
-                    </div>
-                  </article>
-                );
-              }))}
-            </div>
+                            {c.id === 'our_number' ? (
+                              <button
+                                type="button"
+                                disabled={savingSender}
+                                onClick={() => void selectSharedNumber()}
+                                className="h-8 px-2.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1 border border-slate-200/80 dark:border-white/10 bg-white/85 dark:bg-[#1a1e28] text-slate-700 dark:text-zinc-200 cursor-pointer disabled:opacity-50"
+                              >
+                                {senderCfg.mode === 'platform_shared' ? 'Active' : 'Use Shared'}
+                              </button>
+                            ) : c.id === 'own_number' ? (
+                              <button
+                                type="button"
+                                onClick={() => setActivePanel('own_number')}
+                                className="h-8 px-2.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1 border border-slate-200/80 dark:border-white/10 bg-white/85 dark:bg-[#1a1e28] text-slate-700 dark:text-zinc-200 cursor-pointer"
+                              >
+                                {senderCfg.mode === 'agency_waba' ? 'Active' : 'Setup Brand'}
+                              </button>
+                            ) : c.id === 'meta_webhook' ? (
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  await copyTextSafe(webhookCallbackUrl);
+                                  notifyConnector('Copied Meta Cloud API Webhook URL', 'info');
+                                }}
+                                className="h-8 px-2.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1 border border-slate-200/80 dark:border-white/10 bg-white/85 dark:bg-[#1a1e28] text-slate-700 dark:text-zinc-200 cursor-pointer"
+                              >
+                                <Copy className="w-3 h-3 shrink-0" />
+                                <span>Copy URL</span>
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onNavigateWeddingSubTab(
+                                    c.id === 'ics_feed' ? 'live_control' : c.id === 'vault' ? 'retention' : 'triage'
+                                  )
+                                }
+                                className="h-8 px-2.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1 border border-slate-200/80 dark:border-white/10 bg-white/85 dark:bg-[#1a1e28] text-slate-700 dark:text-zinc-200 cursor-pointer"
+                              >
+                                <span>Open Module</span>
+                              </button>
+                            )}
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </div>
+                </SalonZoomCanvas>
+              </>
             )}
 
             {/* Multi-WABA Agency Pool & Per-Wedding Sender Override */}
@@ -2600,6 +2931,7 @@ export function WeddingConnectorsView({
             </div>
           )}
         </SalonSplitInspector>
+        </div>
       </div>
 
       <SalonValidationPopover error={validationErr} onDismiss={() => setValidationErr(null)} />
@@ -3000,8 +3332,51 @@ export function WeddingAutomationsView({
       <div
         id="wedding-os-workspace"
         data-wedding-surface="true"
-        className="@container flex-1 min-h-0 flex items-stretch overflow-hidden px-3 sm:px-5 pt-2.5 sm:pt-3 pb-24 lg:pb-4"
+        className="@container flex-1 min-h-0 flex flex-col gap-3 overflow-hidden px-3 sm:px-5 pt-2.5 sm:pt-3 pb-24 lg:pb-4"
       >
+        <SalonKpiStrip visible columns={4}>
+          <SalonKpiCard
+            label="Active Rules"
+            value={rules.filter((r) => r.enabled).length}
+            subtext="Wedding triggers"
+            tone="teal"
+            isActive={stateFilter === 'enabled'}
+            onClick={() => setStateFilter((prev) => (prev === 'enabled' ? 'all' : 'enabled'))}
+          />
+          <SalonKpiCard
+            label="Queued Jobs"
+            value={(runLogData?.queuedPrep ?? 0) + (runLogData?.queuedNudge ?? 0) + (runLogData?.queuedLive ?? 0)}
+            subtext={`${runLogData?.completedCount ?? 0} sent/simulated`}
+            tone="purple"
+            isActive={logsPanelOpen}
+            onClick={() => {
+              setSelectedRuleId(null);
+              setLogsPanelOpen(true);
+              setInspectorTab('logs');
+              void fetchReminderLogs();
+            }}
+          />
+          <SalonKpiCard
+            label="Protected Skips"
+            value={
+              (runLogData?.gateDiagnostics?.gate1Skipped ?? 0) +
+              (runLogData?.gateDiagnostics?.gate2Skipped ?? 0) +
+              (runLogData?.gateDiagnostics?.gate3Suppressed ?? 0)
+            }
+            subtext="Opted-out or uninvited families skipped"
+            tone="amber"
+          />
+          <SalonKpiCard
+            label="Retention Vault"
+            value={`${idRetDays}d / ${galleryRetDays}d`}
+            subtext="ID purge & photo archive"
+            tone="blue"
+            isActive={catFilter === 'privacy'}
+            onClick={() => setCatFilter((prev) => (prev === 'privacy' ? 'all' : 'privacy'))}
+          />
+        </SalonKpiStrip>
+
+        <div className="relative flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible min-w-0">
         <SalonAdaptiveFilterDrawer
           mode={filterController.mode}
           isDockedOpen={filterController.isDockedOpen}
@@ -3009,106 +3384,111 @@ export function WeddingAutomationsView({
           onCloseOverlay={filterController.closeOverlay}
           width={252}
         >
-          <div className="p-3.5 space-y-3">
-            <div className="flex items-center justify-between gap-2 px-1">
-              <span className="text-xs font-semibold text-slate-800 dark:text-zinc-100">
+          <div className="flex flex-col h-full min-h-0 overflow-hidden">
+            <div className="p-3 pb-2.5 flex items-center justify-between gap-2 shrink-0 border-b border-slate-200/70 dark:border-white/[0.08]">
+              <span className="text-[13.5px] font-semibold tracking-tight text-slate-900 dark:text-white truncate">
                 Playbook Library
               </span>
-              <div className="flex items-center gap-1.5">
-                {(catFilter !== 'all' || stateFilter !== 'all') && (
+              <div className="flex items-center gap-1 shrink-0">
+                {(catFilter !== 'all' || stateFilter !== 'all' || search.trim() !== '') && (
                   <button
                     type="button"
                     onClick={() => {
                       setCatFilter('all');
                       setStateFilter('all');
+                      setSearch('');
                     }}
-                    className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 hover:underline cursor-pointer"
+                    className="tahoe-touch-target relative text-[11px] font-semibold text-teal-700 dark:text-teal-300 hover:underline px-1.5 py-0.5 rounded-lg cursor-pointer"
                   >
                     Reset
                   </button>
                 )}
-                {filterController.isInlineDocked && (
+                {filterController.mode !== 'overlay' && (
                   <button
                     type="button"
-                    onClick={filterController.toggleFilters}
+                    onClick={filterController.mode === 'docked' ? filterController.toggleFilters : filterController.closeOverlay}
                     aria-label="Hide playbook library"
-                    data-tahoe-tooltip="Hide Filters Panel"
-                    className="w-6 h-6 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 inline-flex items-center justify-center text-slate-500 dark:text-zinc-400 cursor-pointer"
+                    data-tahoe-tooltip={filterController.mode === 'docked' ? 'Hide Filters Panel' : 'Close Filters'}
+                    className="tahoe-touch-target relative w-8 h-8 lg:w-7 lg:h-7 rounded-xl text-slate-500 hover:text-slate-800 dark:text-zinc-400 dark:hover:text-white hover:bg-black/[0.05] dark:hover:bg-white/[0.08] flex items-center justify-center cursor-pointer"
                   >
-                    <PanelLeftClose className="w-3.5 h-3.5" />
-                  </button>
-                )}
-                {filterController.mode === 'mobile' && (
-                  <button
-                    type="button"
-                    onClick={filterController.closeOverlay}
-                    aria-label="Close playbook library"
-                    className="w-6 h-6 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 inline-flex items-center justify-center text-slate-500 dark:text-zinc-400 cursor-pointer"
-                  >
-                    <X className="w-3.5 h-3.5" />
+                    {filterController.mode === 'docked' ? (
+                      <PanelLeftClose className="w-3.5 h-3.5" />
+                    ) : (
+                      <X className="w-3.5 h-3.5" />
+                    )}
                   </button>
                 )}
               </div>
             </div>
-            <SalonFilterDisclosureSection
-              title="Workflow Category"
-              isOpen={libOpen}
-              onToggle={() => setLibOpen((v) => !v)}
-              summary={catFilter === 'all' ? 'All' : catFilter}
-            >
-              {[
-                { value: 'all', label: 'All Workflows', count: rules.length },
-                { value: 'rsvp', label: 'Guest RSVP Nudge', count: rules.filter((r) => r.category === 'rsvp').length },
-                { value: 'logistics', label: 'Hospitality & Rooms', count: rules.filter((r) => r.category === 'logistics').length },
-                { value: 'privacy', label: 'Guest ID Proof & Vault', count: rules.filter((r) => r.category === 'privacy').length },
-              ].map((opt) => (
-                <button
-                  key={opt.value}
-                  type="button"
-                  onClick={() => setCatFilter(opt.value as any)}
-                  className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
-                    catFilter === opt.value
-                      ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
-                      : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
-                  }`}
-                >
-                  <span>{opt.label}</span>
-                  <span className="text-[11px] tabular-nums opacity-75">{opt.count}</span>
-                </button>
-              ))}
-            </SalonFilterDisclosureSection>
+
+            <div className="px-3 pt-2 pb-3 space-y-2.5 min-h-0 overflow-y-auto overscroll-contain scrollbar-none">
+              <SalonFilterDisclosureSection
+                title="Workflow Category"
+                isOpen={libOpen}
+                onToggle={() => setLibOpen((v) => !v)}
+                summary={catFilter === 'all' ? 'All' : catFilter}
+              >
+                {[
+                  { value: 'all', label: 'All Workflows', count: rules.length },
+                  { value: 'rsvp', label: 'Guest RSVP Nudge', count: rules.filter((r) => r.category === 'rsvp').length },
+                  { value: 'logistics', label: 'Hospitality & Rooms', count: rules.filter((r) => r.category === 'logistics').length },
+                  { value: 'privacy', label: 'Guest ID Proof & Vault', count: rules.filter((r) => r.category === 'privacy').length },
+                ].map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setCatFilter(opt.value as any)}
+                    className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
+                      catFilter === opt.value
+                        ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
+                        : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
+                    }`}
+                  >
+                    <span>{opt.label}</span>
+                    <span className="text-[11px] tabular-nums opacity-75">{opt.count}</span>
+                  </button>
+                ))}
+              </SalonFilterDisclosureSection>
+
+              <SalonFilterDisclosureSection
+                title="Trigger State"
+                isOpen
+                onToggle={() => {}}
+                summary={stateFilter === 'all' ? 'All' : stateFilter === 'enabled' ? 'Active' : 'Paused'}
+              >
+                {[
+                  { value: 'all', label: 'All Rules', count: rules.length },
+                  { value: 'enabled', label: 'Active Only', count: rules.filter((r) => r.enabled).length },
+                  { value: 'paused', label: 'Paused Only', count: rules.filter((r) => !r.enabled).length },
+                ].map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setStateFilter(opt.value as any)}
+                    className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
+                      stateFilter === opt.value
+                        ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
+                        : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
+                    }`}
+                  >
+                    <span>{opt.label}</span>
+                    <span className="text-[11px] tabular-nums opacity-75">{opt.count}</span>
+                  </button>
+                ))}
+              </SalonFilterDisclosureSection>
+            </div>
           </div>
         </SalonAdaptiveFilterDrawer>
 
-        <div className="@container flex-1 min-w-0 flex flex-col min-h-0 gap-3 lg:overflow-hidden">
-          <SalonKpiStrip visible columns={4}>
-            <SalonKpiCard label="Active Rules" value={rules.filter((r) => r.enabled).length} subtext="Wedding triggers" tone="teal" />
-            <SalonKpiCard
-              label="Queued Jobs"
-              value={(runLogData?.queuedPrep ?? 0) + (runLogData?.queuedNudge ?? 0) + (runLogData?.queuedLive ?? 0)}
-              subtext={`${runLogData?.completedCount ?? 0} sent/simulated`}
-              tone="purple"
-            />
-            <SalonKpiCard
-              label="Protected Skips"
-              value={
-                (runLogData?.gateDiagnostics?.gate1Skipped ?? 0) +
-                (runLogData?.gateDiagnostics?.gate2Skipped ?? 0) +
-                (runLogData?.gateDiagnostics?.gate3Suppressed ?? 0)
-              }
-              subtext="Opted-out or uninvited families skipped"
-              tone="amber"
-            />
-            <SalonKpiCard label="Retention Vault" value={`${idRetDays}d / ${galleryRetDays}d`} subtext="ID purge & photo archive" tone="blue" />
-          </SalonKpiStrip>
-
+        <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible lg:gap-3">
           <SalonToolbarBar workspaceId="wedding-os-workspace" compactThreshold={780}>
             <div className="flex items-center gap-2 min-w-0 shrink-0">
               {!filterController.isInlineDocked && (
                 <SalonFiltersToggleButton
                   isOpen={filterController.mode !== 'docked' && filterController.isOverlayOpen}
+                  compact={filterController.isToolbarCompact}
                   onClick={filterController.toggleFilters}
-                  activeCount={catFilter !== 'all' ? 1 : 0}
+                  activeCount={(catFilter !== 'all' ? 1 : 0) + (stateFilter !== 'all' ? 1 : 0)}
                 />
               )}
               <SalonSegmentedControl
@@ -3134,11 +3514,19 @@ export function WeddingAutomationsView({
           </SalonToolbarBar>
 
           {/* Dotted Visual Pipeline Canvas (Responsive Vertical Stack on Mobile -> Horizontal Steps on Tablet/Desktop) */}
-          <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none rounded-2xl border border-slate-200/80 dark:border-white/[0.08] bg-white/65 dark:bg-[#14171f]/85 bg-[radial-gradient(#cbd5e1_1px,transparent_1px)] dark:bg-[radial-gradient(rgba(255,255,255,0.08)_1px,transparent_1px)] [background-size:18px_18px] p-3 sm:p-4 space-y-3">
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none salon-grid-shadow-canvas rounded-2xl border border-slate-200/80 dark:border-white/[0.08] bg-white/65 dark:bg-[#14171f]/85 bg-[radial-gradient(#cbd5e1_1px,transparent_1px)] dark:bg-[radial-gradient(rgba(255,255,255,0.08)_1px,transparent_1px)] [background-size:18px_18px] p-3 sm:p-4 space-y-3">
             {filteredRules.length === 0 ? (
-              <div className="rounded-2xl salon-tahoe-grid-card p-8 text-center text-xs text-slate-500 dark:text-zinc-400">
-                No automation workflows match the current filters.
-              </div>
+              <SalonEmptyState
+                icon={<Workflow className="w-5 h-5" />}
+                title="No automation workflows match current filters"
+                hint="Clear search or reset Workflow Category and Trigger State filters."
+                secondaryLabel="Reset Filters"
+                onSecondaryAction={() => {
+                  setCatFilter('all');
+                  setStateFilter('all');
+                  setSearch('');
+                }}
+              />
             ) : (
             filteredRules.map((r) => {
               const isSelected = selectedRuleId === r.id;
@@ -3146,15 +3534,14 @@ export function WeddingAutomationsView({
               return (
                 <article
                   key={r.id}
+                  data-salon-selected={isSelected ? 'true' : undefined}
                   onClick={() => {
                     setLogsPanelOpen(false);
                     setSelectedRuleId(r.id);
                     setInspectorTab('config');
                   }}
                   className={`rounded-2xl salon-tahoe-grid-card p-4 space-y-3 cursor-pointer ${
-                    isSelected
-                      ? 'ring-1 ring-[#0f766e]/45 dark:ring-teal-400/45'
-                      : ''
+                    isSelected ? 'salon-card-selected' : ''
                   }`}
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -3545,6 +3932,7 @@ export function WeddingAutomationsView({
             </div>
           )}
         </SalonSplitInspector>
+        </div>
       </div>
 
       <SalonNoticeToast notice={testNotice} onDismiss={() => setTestNotice(null)} />

@@ -25,6 +25,7 @@ import { TahoeDelegatedTooltips } from '@/components/shared/TahoeHoverPill';
 import { TahoeAnchoredPopover } from '@/components/shared/TahoeAnchoredPopover';
 import { DashboardWidgetGrid } from '@/components/widgets/DashboardWidgetGrid';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
+import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
 import { weddingApiFetch } from '@/weds/lib/apiClient';
 import { buildWeddingHref } from '@/weds/lib/routing';
 import { WEDDING_ACTIVE_CHANGED_EVENT } from './weddingTopBarShared';
@@ -210,7 +211,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
     }
   };
 
-  const [timeScope] = useState<'today' | 'week' | 'event'>('event');
+  const [timeScope, setTimeScope] = useState<'today' | 'week' | 'event'>('event');
   const [shareLinksOpen, setShareLinksOpen] = useState(false);
   const [previewMenuOpen, setPreviewMenuOpen] = useState(false);
   const previewBtnRef = useRef<HTMLButtonElement | null>(null);
@@ -1150,7 +1151,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
           ref={dashboardHeaderRef}
           className={
             currentSubTab === 'dashboard'
-              ? 'absolute top-0 left-0 right-0 z-[35] px-3 sm:px-5 lg:px-6 py-2 sm:py-3 salon-tahoe-header flex flex-col gap-2 min-w-0 shrink-0'
+              ? 'absolute top-0 left-0 right-0 z-[35] px-3 sm:px-5 lg:px-6 py-2.5 sm:py-3 salon-tahoe-header flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 sm:gap-3 min-w-0 shrink-0'
               : 'px-3 sm:px-5 lg:px-6 pt-2.5 sm:pt-3 pb-1.5 sm:pb-2 bg-transparent flex flex-col sm:flex-row sm:items-center justify-between gap-2 min-w-0 shrink-0'
           }
         >
@@ -1158,7 +1159,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
           <div
             className={
               currentSubTab === 'dashboard'
-                ? 'flex flex-col xl:flex-row xl:items-center justify-between gap-2 min-w-0 w-full'
+                ? 'flex items-start justify-between gap-2 min-w-0 flex-1 py-0.5'
                 : 'flex items-start justify-between gap-2 min-w-0 flex-1 py-0.5'
             }
           >
@@ -1266,6 +1267,37 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
             )}
 
           </div>
+
+          {currentSubTab === 'dashboard' && (
+            <div className="flex items-center flex-wrap gap-1.5 sm:gap-2 shrink-0">
+              <SalonSegmentedControl
+                layoutId="wedding-hub-time-scope"
+                ariaLabel="Dashboard time horizon"
+                compact={layout.isPipoOpen}
+                equalWidth={false}
+                className="shrink-0 max-w-full overflow-x-auto scrollbar-none"
+                buttonClassName="px-3"
+                value={timeScope}
+                onChange={(next) => setTimeScope(next as 'today' | 'week' | 'event')}
+                options={[
+                  { value: 'today', label: 'Today' },
+                  { value: 'week', label: 'Week' },
+                  { value: 'event', label: 'Event' },
+                ]}
+              />
+              {activeWedding?.subdomainSlug && (
+                <button
+                  type="button"
+                  onClick={() => setShareLinksOpen(true)}
+                  data-tahoe-tooltip="Share Guest, Host, Crew & Calendar links"
+                  className="h-8 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer shrink-0 whitespace-nowrap shadow-2xs"
+                >
+                  <Link2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>Share Links</span>
+                </button>
+              )}
+            </div>
+          )}
 
           {currentSubTab !== 'dashboard' && (
           <div className="flex items-center gap-1.5 shrink-0 pb-0.5 sm:pb-0">

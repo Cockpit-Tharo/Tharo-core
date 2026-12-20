@@ -23,7 +23,9 @@ import { MicroGradientRing, MicroProportionalTrack } from '@/components/widgets/
 import {
   paginateSalonItems,
   SALON_MOBILE_CARD_GRID_CLASS,
+  SALON_STANDARD_GRID_COLS_CLASS,
   SalonAdaptiveFilterDrawer,
+  SalonEmptyState,
   SalonFilterDisclosureSection,
   SalonFiltersToggleButton,
   SalonListPagination,
@@ -34,6 +36,20 @@ import {
   useSalonDynamicPageSize,
   useSalonFilterController,
 } from '@/components/salon/shared/SalonToolbarPrimitives';
+import {
+  SalonAtlasFilterSection,
+  SalonSemanticAtlas,
+  SalonZoomCanvas,
+  appendAtlasViewOption,
+  useSalonAnchorPage,
+  useSalonAtlasReturnPulse,
+  useSalonGridZoomGesture,
+  useSalonScrollSelectedIntoView,
+} from '@/components/salon/shared/SalonSemanticAtlas';
+import {
+  SALON_BENTO_STATUS_SURFACES,
+  SALON_STATUS_BADGE_BASE,
+} from '@/components/salon/shared/SalonStatusTheme';
 import {
   getSalonTableIconBtnClass,
   SalonDrawerActionsMenu,
@@ -77,18 +93,23 @@ export function WeddingContactsView({
   const [familyTags, setFamilyTags] = useState<string[]>([]);
   const [customTagsList, setCustomTagsList] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
-  const [viewMode, setViewMode] = useState<'table' | 'grid'>('table');
+  const [viewMode, setViewMode] = useState<'table' | 'grid' | 'atlas'>('table');
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'unpromoted' | 'promoted'>('all');
+  const [sideFilter, setSideFilter] = useState<'all' | 'bride' | 'groom' | 'both' | 'vip'>('all');
+  const [originFilter, setOriginFilter] = useState<'all' | 'local' | 'outstation' | 'nri'>('all');
   const [sourceFilter, setSourceFilter] = useState('all');
   const [tagFilter, setTagFilter] = useState('all');
   const [subTagFilter, setSubTagFilter] = useState('all');
   const [sortBy, setSortBy] = useState<'az' | 'newest'>('az');
   const [statusOpen, setStatusOpen] = useState(true);
+  const [sideOpen, setSideOpen] = useState(false);
+  const [originOpen, setOriginOpen] = useState(false);
   const [sourceOpen, setSourceOpen] = useState(true);
   const [tagOpen, setTagOpen] = useState(false);
   const [subTagOpen, setSubTagOpen] = useState(false);
   const [sortOpen, setSortOpen] = useState(true);
+  const [highlightedContactId, triggerContactPulse] = useSalonAtlasReturnPulse();
 
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [drawerMode, setDrawerMode] = useState<ContactDrawerMode>(null);
@@ -157,7 +178,7 @@ export function WeddingContactsView({
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [search, statusFilter, sourceFilter, tagFilter, subTagFilter, sortBy]);
+  }, [search, statusFilter, sideFilter, originFilter, sourceFilter, tagFilter, subTagFilter, sortBy]);
 
   const isAlreadyInActiveWedding = useCallback(
     (c: any) => Boolean(activeWeddingId && (c.linkedWeddingIds || []).map(String).includes(activeWeddingId)),
@@ -169,6 +190,8 @@ export function WeddingContactsView({
     return allContacts.filter((c) => {
       if (statusFilter === 'promoted' && !isAlreadyInActiveWedding(c)) return false;
       if (statusFilter === 'unpromoted' && isAlreadyInActiveWedding(c)) return false;
+      if (sideFilter !== 'all' && String(c.defaultSide || 'bride') !== sideFilter) return false;
+      if (originFilter !== 'all' && String(c.defaultOrigin || 'outstation') !== originFilter) return false;
       if (sourceFilter !== 'all' && String(c.sourceFile || '') !== sourceFilter) return false;
       if (tagFilter !== 'all' && String(c.familyTag || '') !== tagFilter) return false;
       if (subTagFilter !== 'all' && !(c.customTags || []).includes(subTagFilter)) return false;
@@ -181,7 +204,17 @@ export function WeddingContactsView({
         (c.customTags || []).some((t: string) => String(t || '').toLowerCase().includes(q))
       );
     });
-  }, [allContacts, statusFilter, sourceFilter, tagFilter, subTagFilter, search, isAlreadyInActiveWedding]);
+  }, [
+    allContacts,
+    statusFilter,
+    sideFilter,
+    originFilter,
+    sourceFilter,
+    tagFilter,
+    subTagFilter,
+    search,
+    isAlreadyInActiveWedding,
+  ]);
 
   const filterController = useSalonFilterController(
     'tharo_wedding_contacts_filters_open',
@@ -190,13 +223,23 @@ export function WeddingContactsView({
     'wedding-os-workspace'
   );
 
+  useSalonGridZoomGesture({
+    containerRef: listContainerRef,
+    isGrid: viewMode === 'grid',
+    isAtlas: viewMode === 'atlas',
+    onZoomOut: () => setViewMode('atlas'),
+    onZoomIn: () => setViewMode('grid'),
+  });
+
   const pageSize = useSalonDynamicPageSize({
-    viewMode,
+    layoutKey: 'wedding-contacts',
+    viewMode: viewMode === 'table' ? 'table' : 'grid',
     isFilterRailDocked: filterController.isInlineDocked,
-    isRightInspectorOpen: drawerMode !== null,
+    isRightInspectorOpen: filterController.isRightDocked,
     hasKpiRow: showKpiWidgets,
     tableRowHeight: 54,
     gridCardHeight: 196,
+    mobileCardHeight: 162,
     maxGridCols: 3,
     containerRef: listContainerRef,
   });
@@ -206,11 +249,64 @@ export function WeddingContactsView({
     [contacts, currentPage, pageSize]
   );
 
+  useSalonAnchorPage({
+    items: contacts,
+    getItemId: (c: any) => String(c._id),
+    activeId: drawerMode === 'view' || drawerMode === 'edit' ? inspectingContact?._id ? String(inspectingContact._id) : null : null,
+    pageSize,
+    currentPage: safePage,
+    onPageChange: setCurrentPage,
+    isActive: viewMode !== 'atlas',
+  });
+
+  useSalonScrollSelectedIntoView(
+    listContainerRef,
+    drawerMode === 'view' || drawerMode === 'edit' ? inspectingContact?._id ? String(inspectingContact._id) : null : null,
+    (drawerMode === 'view' || drawerMode === 'edit') && viewMode !== 'atlas'
+  );
+
   const readyCount = useMemo(
     () => allContacts.filter((c) => !isAlreadyInActiveWedding(c)).length,
     [allContacts, isAlreadyInActiveWedding]
   );
   const invitedCount = Math.max(0, allContacts.length - readyCount);
+
+  const resetAllContactFilters = () => {
+    setStatusFilter('all');
+    setSideFilter('all');
+    setOriginFilter('all');
+    setSourceFilter('all');
+    setTagFilter('all');
+    setSubTagFilter('all');
+    setSortBy('az');
+    setSearch('');
+    setCurrentPage(1);
+  };
+
+  const atlasContactItems = useMemo(
+    () =>
+      contacts.map((c: any, index) => {
+        const linked = isAlreadyInActiveWedding(c);
+        const sideLabel = String(c.defaultSide || 'bride').replace(/\b\w/g, (ch) => ch.toUpperCase());
+        const statusSurface = linked ? SALON_BENTO_STATUS_SURFACES.teal : SALON_BENTO_STATUS_SURFACES.slate;
+        const isViewing =
+          (drawerMode === 'view' || drawerMode === 'edit') &&
+          String(inspectingContact?._id || '') === String(c._id);
+        return {
+          id: String(c._id),
+          index,
+          title: c.fullName,
+          subtitle: `${c.phoneE164}${c.familyTag ? ` · ${c.familyTag}` : ''}`,
+          metric: `${sideLabel} · ${c.defaultOrigin || 'outstation'}`,
+          statusLabel: linked ? 'In Wedding' : 'Ready',
+          statusBadgeClass: `${SALON_STATUS_BADGE_BASE} ${statusSurface}`,
+          secondaryBadge: c.sourceFile || undefined,
+          domainGroup: sideLabel,
+          isSelected: isViewing,
+        };
+      }),
+    [contacts, isAlreadyInActiveWedding, drawerMode, inspectingContact]
+  );
 
   const openViewContact = (contact: any) => {
     setInspectingContact(contact);
@@ -670,6 +766,8 @@ export function WeddingContactsView({
 
   const activeFilterCount =
     (statusFilter !== 'all' ? 1 : 0) +
+    (sideFilter !== 'all' ? 1 : 0) +
+    (originFilter !== 'all' ? 1 : 0) +
     (sourceFilter !== 'all' ? 1 : 0) +
     (tagFilter !== 'all' ? 1 : 0) +
     (subTagFilter !== 'all' ? 1 : 0) +
@@ -687,6 +785,11 @@ export function WeddingContactsView({
           value={totalServerCount || allContacts.length}
           subtext={activeWedding?.isDemo ? 'Isolated sample contacts (hidden on real weddings)' : 'Normalized E.164 contacts'}
           tone="teal"
+          isActive={statusFilter === 'all'}
+          onClick={() => {
+            setStatusFilter('all');
+            setCurrentPage(1);
+          }}
           microVisual={<MicroGradientRing pct={allContacts.length > 0 ? 100 : 0} tone="teal" sizePx={36} />}
         />
         <SalonKpiCard
@@ -694,6 +797,11 @@ export function WeddingContactsView({
           value={readyCount}
           subtext={activeWedding ? `Not yet in ${activeWedding.title}` : 'Select an active wedding'}
           tone="amber"
+          isActive={statusFilter === 'unpromoted'}
+          onClick={() => {
+            setStatusFilter((prev) => (prev === 'unpromoted' ? 'all' : 'unpromoted'));
+            setCurrentPage(1);
+          }}
           bottomVisual={
             <MicroProportionalTrack
               segments={
@@ -720,6 +828,11 @@ export function WeddingContactsView({
           value={invitedCount}
           subtext="Linked to active Households"
           tone="blue"
+          isActive={statusFilter === 'promoted'}
+          onClick={() => {
+            setStatusFilter((prev) => (prev === 'promoted' ? 'all' : 'promoted'));
+            setCurrentPage(1);
+          }}
           microVisual={
             <MicroGradientRing
               pct={allContacts.length > 0 ? Math.round((invitedCount / allContacts.length) * 100) : 0}
@@ -756,7 +869,7 @@ export function WeddingContactsView({
         </div>
       )}
 
-      <div className="relative flex-1 min-h-0 flex overflow-hidden">
+      <div className="relative flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible min-w-0">
         <SalonAdaptiveFilterDrawer
           mode={filterController.mode}
           isDockedOpen={filterController.isDockedOpen}
@@ -764,165 +877,221 @@ export function WeddingContactsView({
           onCloseOverlay={filterController.closeOverlay}
           width={252}
         >
-          <div className="p-3.5 space-y-3">
-            <div className="flex items-center justify-between gap-2 px-1">
-              <span className="text-xs font-semibold text-slate-800 dark:text-zinc-100">Filters</span>
-              <div className="flex items-center gap-1.5">
-                {activeFilterCount > 0 && (
+          <div className="flex flex-col h-full min-h-0 overflow-hidden">
+            <div className="p-3 pb-2.5 flex items-center justify-between gap-2 shrink-0 border-b border-slate-200/70 dark:border-white/[0.08]">
+              <span className="text-[13.5px] font-semibold tracking-tight text-slate-900 dark:text-white truncate">Filters</span>
+              <div className="flex items-center gap-1 shrink-0">
+                {(activeFilterCount > 0 || search.trim() !== '') && (
                   <button
                     type="button"
-                    onClick={() => {
-                      setStatusFilter('all');
-                      setSourceFilter('all');
-                      setTagFilter('all');
-                      setSubTagFilter('all');
-                      setSortBy('az');
-                    }}
-                    className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 hover:underline cursor-pointer"
+                    onClick={resetAllContactFilters}
+                    className="tahoe-touch-target relative text-[11px] font-semibold text-teal-700 dark:text-teal-300 hover:underline px-1.5 py-0.5 rounded-lg cursor-pointer"
                   >
                     Reset
                   </button>
                 )}
-                {filterController.mode === 'docked' && (
+                {filterController.mode !== 'overlay' && (
                   <button
                     type="button"
-                    onClick={filterController.toggleFilters}
+                    onClick={filterController.mode === 'docked' ? filterController.toggleFilters : filterController.closeOverlay}
                     aria-label="Hide contacts filters"
-                    data-tahoe-tooltip="Hide Filters"
-                    className="w-7 h-7 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 inline-flex items-center justify-center text-slate-500 dark:text-zinc-400 cursor-pointer"
+                    data-tahoe-tooltip={filterController.mode === 'docked' ? 'Hide Filters' : 'Close Filters'}
+                    className="tahoe-touch-target relative w-8 h-8 lg:w-7 lg:h-7 rounded-xl text-slate-500 hover:text-slate-800 dark:text-zinc-400 dark:hover:text-white hover:bg-black/[0.05] dark:hover:bg-white/[0.08] flex items-center justify-center cursor-pointer"
                   >
-                    <PanelLeftClose className="w-3.5 h-3.5" />
-                  </button>
-                )}
-                {filterController.mode === 'mobile' && (
-                  <button
-                    type="button"
-                    onClick={filterController.closeOverlay}
-                    aria-label="Close contacts filters"
-                    data-tahoe-tooltip="Close Filters"
-                    className="w-7 h-7 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 inline-flex items-center justify-center text-slate-500 dark:text-zinc-400 cursor-pointer"
-                  >
-                    <X className="w-3.5 h-3.5" />
+                    {filterController.mode === 'docked' ? (
+                      <PanelLeftClose className="w-3.5 h-3.5" />
+                    ) : (
+                      <X className="w-3.5 h-3.5" />
+                    )}
                   </button>
                 )}
               </div>
             </div>
 
-          <SalonFilterDisclosureSection
-            title="Wedding Status"
-            isOpen={statusOpen}
-            onToggle={() => setStatusOpen((v) => !v)}
-            summary={statusFilter === 'all' ? 'All' : statusFilter === 'unpromoted' ? 'Ready' : 'In Wedding'}
-          >
-            <div className="space-y-1">
-              {[
-                { value: 'all', label: 'All Contacts', count: allContacts.length },
-                { value: 'unpromoted', label: 'Ready to Promote', count: readyCount },
-                { value: 'promoted', label: 'Already in Wedding', count: invitedCount },
-              ].map((opt) => (
-                <button
-                  key={opt.value}
-                  type="button"
-                  onClick={() => setStatusFilter(opt.value as any)}
-                  className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
-                    statusFilter === opt.value
-                      ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
-                      : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
-                  }`}
-                >
-                  <span>{opt.label}</span>
-                  <span className="text-[11px] tabular-nums opacity-75">{opt.count}</span>
-                </button>
-              ))}
-            </div>
-          </SalonFilterDisclosureSection>
+            <div className="px-3 pt-2 pb-3 space-y-2.5 min-h-0 overflow-y-auto overscroll-contain scrollbar-none">
+              <SalonAtlasFilterSection
+                layoutId="wedding-contacts-atlas"
+                domainLabel="Side"
+                hasDateValues={false}
+                isVisible={viewMode === 'atlas'}
+              />
 
-          <SalonFilterDisclosureSection
-            title="Source File"
-            isOpen={sourceOpen}
-            onToggle={() => setSourceOpen((v) => !v)}
-          >
-            <SalonSelect
-              aria-label="Filter by Source File"
-              value={sourceFilter}
-              onChange={(e) => setSourceFilter(e.target.value)}
-              className="w-full h-8 rounded-lg bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2 text-xs"
-            >
-              <option value="all">All Imported Lists</option>
-              {sourceFiles.map((f) => (
-                <option key={f} value={f}>
-                  {f}
-                </option>
-              ))}
-            </SalonSelect>
-          </SalonFilterDisclosureSection>
-
-          <SalonFilterDisclosureSection
-            title="Family Tag"
-            isOpen={tagOpen}
-            onToggle={() => setTagOpen((v) => !v)}
-          >
-            <SalonSelect
-              aria-label="Filter by Family Tag"
-              value={tagFilter}
-              onChange={(e) => setTagFilter(e.target.value)}
-              className="w-full h-8 rounded-lg bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2 text-xs"
-            >
-              <option value="all">All Family Tags</option>
-              {familyTags.map((t) => (
-                <option key={t} value={t}>
-                  {t}
-                </option>
-              ))}
-            </SalonSelect>
-          </SalonFilterDisclosureSection>
-
-          {customTagsList.length > 0 && (
-            <SalonFilterDisclosureSection
-              title="Sub-Tags"
-              isOpen={subTagOpen}
-              onToggle={() => setSubTagOpen((v) => !v)}
-            >
-              <SalonSelect
-                aria-label="Filter by Sub-Tag"
-                value={subTagFilter}
-                onChange={(e) => setSubTagFilter(e.target.value)}
-                className="w-full h-8 rounded-lg bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2 text-xs"
+              <SalonFilterDisclosureSection
+                title="Wedding Status"
+                isOpen={statusOpen}
+                onToggle={() => setStatusOpen((v) => !v)}
+                summary={statusFilter === 'all' ? 'All' : statusFilter === 'unpromoted' ? 'Ready' : 'In Wedding'}
               >
-                <option value="all">All Sub-Tags</option>
-                {customTagsList.map((t) => (
-                  <option key={t} value={t}>
-                    {t}
-                  </option>
-                ))}
-              </SalonSelect>
-            </SalonFilterDisclosureSection>
-          )}
+                <div className="space-y-1">
+                  {[
+                    { value: 'all', label: 'All Contacts', count: allContacts.length },
+                    { value: 'unpromoted', label: 'Ready to Promote', count: readyCount },
+                    { value: 'promoted', label: 'Already in Wedding', count: invitedCount },
+                  ].map((opt) => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => setStatusFilter(opt.value as any)}
+                      className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
+                        statusFilter === opt.value
+                          ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
+                          : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
+                      }`}
+                    >
+                      <span>{opt.label}</span>
+                      <span className="text-[11px] tabular-nums opacity-75">{opt.count}</span>
+                    </button>
+                  ))}
+                </div>
+              </SalonFilterDisclosureSection>
 
-          <SalonFilterDisclosureSection
-            title="Sort"
-            isOpen={sortOpen}
-            onToggle={() => setSortOpen((v) => !v)}
-          >
-            <SalonSelect
-              aria-label="Sort contacts"
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as 'az' | 'newest')}
-              className="w-full h-8 rounded-lg bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2 text-xs"
-            >
-              <option value="az">Name (A → Z)</option>
-              <option value="newest">Recently Imported</option>
-            </SalonSelect>
-          </SalonFilterDisclosureSection>
+              <SalonFilterDisclosureSection
+                title="Guest Side"
+                isOpen={sideOpen}
+                onToggle={() => setSideOpen((v) => !v)}
+                summary={sideFilter === 'all' ? 'All' : sideFilter.toUpperCase()}
+              >
+                <div className="space-y-1">
+                  {[
+                    { value: 'all', label: 'All Sides' },
+                    { value: 'bride', label: 'Bride Side' },
+                    { value: 'groom', label: 'Groom Side' },
+                    { value: 'both', label: 'Both / Mutual' },
+                    { value: 'vip', label: 'VIP' },
+                  ].map((opt) => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => setSideFilter(opt.value as any)}
+                      className={`w-full px-2.5 py-1.5 rounded-lg text-left text-xs transition cursor-pointer ${
+                        sideFilter === opt.value
+                          ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
+                          : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </SalonFilterDisclosureSection>
+
+              <SalonFilterDisclosureSection
+                title="Guest Origin"
+                isOpen={originOpen}
+                onToggle={() => setOriginOpen((v) => !v)}
+                summary={originFilter === 'all' ? 'All' : originFilter === 'nri' ? 'NRI' : originFilter}
+              >
+                <div className="space-y-1">
+                  {[
+                    { value: 'all', label: 'All Origins' },
+                    { value: 'local', label: 'Local City' },
+                    { value: 'outstation', label: 'Outstation' },
+                    { value: 'nri', label: 'NRI / Overseas' },
+                  ].map((opt) => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => setOriginFilter(opt.value as any)}
+                      className={`w-full px-2.5 py-1.5 rounded-lg text-left text-xs transition cursor-pointer ${
+                        originFilter === opt.value
+                          ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
+                          : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </SalonFilterDisclosureSection>
+
+              <SalonFilterDisclosureSection
+                title="Source File"
+                isOpen={sourceOpen}
+                onToggle={() => setSourceOpen((v) => !v)}
+              >
+                <SalonSelect
+                  aria-label="Filter by Source File"
+                  value={sourceFilter}
+                  onChange={(e) => setSourceFilter(e.target.value)}
+                  className="w-full h-8 rounded-lg bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2 text-xs"
+                >
+                  <option value="all">All Imported Lists</option>
+                  {sourceFiles.map((f) => (
+                    <option key={f} value={f}>
+                      {f}
+                    </option>
+                  ))}
+                </SalonSelect>
+              </SalonFilterDisclosureSection>
+
+              <SalonFilterDisclosureSection
+                title="Family Tag"
+                isOpen={tagOpen}
+                onToggle={() => setTagOpen((v) => !v)}
+              >
+                <SalonSelect
+                  aria-label="Filter by Family Tag"
+                  value={tagFilter}
+                  onChange={(e) => setTagFilter(e.target.value)}
+                  className="w-full h-8 rounded-lg bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2 text-xs"
+                >
+                  <option value="all">All Family Tags</option>
+                  {familyTags.map((t) => (
+                    <option key={t} value={t}>
+                      {t}
+                    </option>
+                  ))}
+                </SalonSelect>
+              </SalonFilterDisclosureSection>
+
+              {customTagsList.length > 0 && (
+                <SalonFilterDisclosureSection
+                  title="Sub-Tags"
+                  isOpen={subTagOpen}
+                  onToggle={() => setSubTagOpen((v) => !v)}
+                >
+                  <SalonSelect
+                    aria-label="Filter by Sub-Tag"
+                    value={subTagFilter}
+                    onChange={(e) => setSubTagFilter(e.target.value)}
+                    className="w-full h-8 rounded-lg bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2 text-xs"
+                  >
+                    <option value="all">All Sub-Tags</option>
+                    {customTagsList.map((t) => (
+                      <option key={t} value={t}>
+                        {t}
+                      </option>
+                    ))}
+                  </SalonSelect>
+                </SalonFilterDisclosureSection>
+              )}
+
+              <SalonFilterDisclosureSection
+                title="Sort"
+                isOpen={sortOpen}
+                onToggle={() => setSortOpen((v) => !v)}
+              >
+                <SalonSelect
+                  aria-label="Sort contacts"
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value as 'az' | 'newest')}
+                  className="w-full h-8 rounded-lg bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2 text-xs"
+                >
+                  <option value="az">Name (A → Z)</option>
+                  <option value="newest">Recently Imported</option>
+                </SalonSelect>
+              </SalonFilterDisclosureSection>
+            </div>
           </div>
         </SalonAdaptiveFilterDrawer>
 
-        <div className="@container flex-1 min-w-0 min-h-0 flex flex-col gap-3 lg:overflow-hidden">
+        <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible lg:gap-3">
           <SalonToolbarBar workspaceId="wedding-os-workspace" compactThreshold={920}>
             <div className="flex items-center gap-2 min-w-0 shrink-0">
               {!filterController.isInlineDocked && (
                 <SalonFiltersToggleButton
                   isOpen={filterController.mode !== 'docked' && filterController.isOverlayOpen}
+                  compact={filterController.isToolbarCompact}
                   onClick={filterController.toggleFilters}
                   activeCount={activeFilterCount}
                 />
@@ -937,7 +1106,7 @@ export function WeddingContactsView({
                 </button>
               )}
             </div>
-            <div className="flex items-center gap-1.5 min-w-0 shrink-0">
+            <div className="flex flex-wrap sm:flex-nowrap items-center justify-end gap-1.5 min-w-0 max-w-full shrink-0 ml-auto">
               <SalonToolbarSearch
                 value={search}
                 onChange={setSearch}
@@ -949,18 +1118,19 @@ export function WeddingContactsView({
                 currentPage={safePage}
                 pageSize={pageSize}
                 onPageChange={setCurrentPage}
-                compact={filterController.isToolbarCompact}
+                onOpenAtlas={() => setViewMode('atlas')}
               />
               <SalonToolbarOverflowMenu
+                compact={filterController.isToolbarCompact || filterController.isRightDocked ? true : undefined}
                 viewToggle={{
                   layoutId: 'wedding-contacts-view',
                   ariaLabel: 'Contacts layout',
                   value: viewMode,
-                  onChange: (next) => setViewMode(next as 'table' | 'grid'),
-                  options: [
+                  onChange: (next) => setViewMode(next as 'table' | 'grid' | 'atlas'),
+                  options: appendAtlasViewOption([
                     { value: 'table', label: 'Table View', icon: <List className="w-3.5 h-3.5 shrink-0" /> },
                     { value: 'grid', label: 'Card Grid', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
-                  ],
+                  ]),
                 }}
                 items={
                   !isReadOnly
@@ -976,16 +1146,12 @@ export function WeddingContactsView({
                             setDrawerMode('import');
                           },
                         },
-                        ...(selectedIds.length > 0
-                          ? [
-                              {
-                                id: 'add-single',
-                                label: 'Add Single Contact',
-                                icon: <UserPlus className="w-3.5 h-3.5 shrink-0" />,
-                                onClick: () => setDrawerMode('add'),
-                              },
-                            ]
-                          : []),
+                        {
+                          id: 'add-single',
+                          label: 'Add Single Contact',
+                          icon: <UserPlus className="w-3.5 h-3.5 shrink-0" />,
+                          onClick: () => setDrawerMode('add'),
+                        },
                       ]
                     : []
                 }
@@ -993,12 +1159,16 @@ export function WeddingContactsView({
               {!isReadOnly && (selectedIds.length > 0 && activeWedding ? (
                 <SalonToolbarPrimaryButton
                   label={`Promote (${selectedIds.length})`}
+                  mobileLabel="Promote"
+                  compact={filterController.isToolbarCompact || filterController.isRightDocked}
                   icon={<Send className="w-3.5 h-3.5" />}
                   onClick={() => setDrawerMode('promote')}
                 />
               ) : (
                 <SalonToolbarPrimaryButton
                   label="Add Contact"
+                  mobileLabel="Add"
+                  compact={filterController.isToolbarCompact || filterController.isRightDocked}
                   icon={<Plus className="w-3.5 h-3.5" />}
                   onClick={() => setDrawerMode('add')}
                 />
@@ -1008,31 +1178,36 @@ export function WeddingContactsView({
 
           <div
             ref={listContainerRef}
-            className="flex-1 min-h-0 flex flex-col lg:overflow-hidden"
+            data-salon-scroll-canvas="true"
+            className={`flex-1 min-w-0 lg:min-h-0 pb-24 lg:pb-2 @container ${
+              contacts.length > 0 && viewMode === 'table'
+                ? 'lg:flex lg:flex-col lg:overflow-hidden'
+                : `lg:overflow-y-auto overscroll-contain scrollbar-none ${
+                    contacts.length > 0 && (viewMode === 'grid' || viewMode === 'atlas')
+                      ? 'salon-grid-shadow-canvas'
+                      : ''
+                  }`
+            }`}
           >
             {loading ? (
               <div className="salon-tahoe-grid-card rounded-2xl p-8 flex items-center justify-center gap-2 text-xs text-slate-500 dark:text-zinc-400">
                 <Loader2 className="w-4 h-4 animate-spin text-teal-600" />
                 <span>Loading Agency Contacts</span>
               </div>
-            ) : contacts.length === 0 ? (
+            ) : allContacts.length === 0 ? (
               <div className="salon-tahoe-grid-card rounded-2xl p-8 text-center space-y-3 max-w-xl mx-auto mt-4">
                 <div className="w-11 h-11 rounded-2xl bg-teal-500/12 text-teal-700 dark:text-teal-300 inline-flex items-center justify-center mx-auto">
                   <Users className="w-5 h-5" />
                 </div>
                 <div className="space-y-1">
                   <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
-                    {allContacts.length === 0
-                      ? 'Import Family Phonebooks Without Cluttering Guest Lists'
-                      : 'No Contacts Match Current Filters'}
+                    Import Family Phonebooks Without Cluttering Guest Lists
                   </h3>
                   <p className="text-xs text-slate-500 dark:text-zinc-400 leading-relaxed">
-                    {allContacts.length === 0
-                      ? 'Upload iPhone/Android .vcf exports, Google Contacts CSVs, or Excel sheets. We normalize numbers, group shared-phone family members cleanly, and let you promote selected contacts into any wedding in 1 click.'
-                      : 'Try clearing search or resetting filters in the left panel.'}
+                    Upload iPhone/Android .vcf exports, Google Contacts CSVs, or Excel sheets. We normalize numbers, group shared-phone family members cleanly, and let you promote selected contacts into any wedding in 1 click.
                   </p>
                 </div>
-                {!isReadOnly && allContacts.length === 0 && (
+                {!isReadOnly && (
                   <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
                     <button
                       type="button"
@@ -1056,174 +1231,202 @@ export function WeddingContactsView({
                   </div>
                 )}
               </div>
+            ) : contacts.length === 0 ? (
+              <SalonEmptyState
+                icon={<Users className="w-5 h-5" />}
+                title="No contacts match current filters"
+                hint="Try clearing search or resetting Side, Origin, Source File, or Family Tag filters."
+                secondaryLabel="Reset Filters"
+                onSecondaryAction={resetAllContactFilters}
+              />
+            ) : viewMode === 'atlas' ? (
+              <SalonSemanticAtlas
+                layoutId="wedding-contacts-atlas"
+                domainLabel="Side"
+                gridPageSize={pageSize}
+                items={atlasContactItems}
+                onSelectItem={(item, targetPage) => {
+                  const target = contacts[item.index];
+                  setCurrentPage(targetPage);
+                  setViewMode('grid');
+                  triggerContactPulse(item.id);
+                  if (target) openViewContact(target);
+                }}
+                onFocusGroup={(groupKey) => {
+                  const low = groupKey.toLowerCase();
+                  if (low === 'bride' || low === 'groom' || low === 'both' || low === 'vip') {
+                    setSideFilter(low as any);
+                  }
+                  setCurrentPage(1);
+                  setViewMode('grid');
+                }}
+                onExitAtlas={() => setViewMode('grid')}
+              />
             ) : (
               <>
                 {viewMode === 'table' && (
-                  <div className="@container hidden lg:flex flex-col flex-1 min-h-0 salon-tahoe-table-shell overflow-x-auto lg:overflow-auto scrollbar-none">
-                    <table data-tahoe-grid-table="true" className="w-full text-xs border-collapse">
-                      <thead className="sticky top-0 z-10">
-                        <tr className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
-                          <th className="w-10 py-2.5 px-3 text-center">
-                            {!isReadOnly && pageReadyIds.length > 0 ? (
-                              <button
-                                type="button"
-                                role="checkbox"
-                                aria-checked={allPageReadySelected}
-                                aria-label="Select all ready contacts on page"
-                                data-tahoe-tooltip="Select all ready on page"
-                                onClick={() => {
-                                  if (allPageReadySelected) {
-                                    setSelectedIds((prev) => prev.filter((id) => !pageReadyIds.includes(id)));
-                                  } else {
-                                    setSelectedIds((prev) => Array.from(new Set([...prev, ...pageReadyIds])));
-                                  }
-                                }}
-                                className={`tahoe-touch-target w-4.5 h-4.5 rounded-md border inline-flex items-center justify-center cursor-pointer transition ${
-                                  allPageReadySelected
-                                    ? 'bg-teal-700 border-teal-700 text-white'
-                                    : 'bg-white dark:bg-[#1a1e28] border-slate-300 dark:border-white/20'
-                                }`}
-                              >
-                                {allPageReadySelected && <Check className="w-3 h-3" />}
-                              </button>
-                            ) : (
-                              <span>Sel</span>
-                            )}
-                          </th>
-                          <th className="py-2.5 px-3 text-left">Contact Name</th>
-                          <th className="py-2.5 px-3 text-center hidden @[480px]:table-cell">Mobile (E.164)</th>
-                          <th className="py-2.5 px-3 text-center hidden @[660px]:table-cell">Side / Origin</th>
-                          <th className="py-2.5 px-3 text-center hidden @[840px]:table-cell">Tag / Source</th>
-                          <th className="py-2.5 px-3 text-center">Wedding Status</th>
-                          <th className="w-24 py-2.5 px-3 text-center">Action</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {pagedItems.map((c) => {
-                          const cid = String(c._id);
-                          const checked = selectedIds.includes(cid);
-                          const linked = isAlreadyInActiveWedding(c);
-                          const isViewing =
-                            (drawerMode === 'view' || drawerMode === 'edit') &&
-                            String(inspectingContact?._id || '') === cid;
-                          return (
-                            <tr
-                              key={cid}
-                              onClick={() => openViewContact(c)}
-                              className={`cursor-pointer transition-colors ${
-                                isViewing
-                                  ? 'bg-teal-50/60 dark:bg-teal-500/10'
-                                  : 'hover:bg-slate-50/75 dark:hover:bg-white/[0.03]'
-                              }`}
-                            >
-                              <td className="py-2.5 px-3 text-center align-middle" onClick={(e) => e.stopPropagation()}>
-                                {!isReadOnly && (
-                                  <button
-                                    type="button"
-                                    role="checkbox"
-                                    aria-checked={checked}
-                                    aria-label={`Select ${c.fullName}`}
-                                    onClick={() => toggleSelect(cid)}
-                                    className={`tahoe-touch-target w-4.5 h-4.5 rounded-md border inline-flex items-center justify-center cursor-pointer transition ${
-                                      checked
-                                        ? 'bg-teal-700 border-teal-700 text-white'
-                                        : 'bg-white dark:bg-[#1a1e28] border-slate-300 dark:border-white/20'
-                                    }`}
-                                  >
-                                    {checked && <Check className="w-3 h-3" />}
-                                  </button>
-                                )}
-                              </td>
-                              <td className="py-2.5 px-3 text-left align-middle">
-                                <div className="font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
-                                  {c.fullName}
-                                </div>
-                                {c.email && (
-                                  <div className="text-[11px] text-slate-500 dark:text-zinc-400 break-all">{c.email}</div>
-                                )}
-                              </td>
-                              <td className="py-2.5 px-3 text-center align-middle hidden @[480px]:table-cell font-mono tabular-nums text-slate-700 dark:text-zinc-200">
-                                {c.phoneE164}
-                              </td>
-                              <td className="py-2.5 px-3 text-center align-middle hidden @[660px]:table-cell capitalize text-slate-700 dark:text-zinc-300">
-                                {c.defaultSide || 'bride'} · {c.defaultOrigin || 'outstation'}
-                              </td>
-                              <td className="py-2.5 px-3 text-center align-middle hidden @[840px]:table-cell">
-                                <div className="text-slate-700 dark:text-zinc-300">
-                                  {c.familyTag || '—'}
-                                  {c.sourceType === 'household_sync' && (
-                                    <span className="ml-1.5 px-1.5 py-0.5 rounded bg-teal-500/12 text-teal-700 dark:text-teal-300 text-[9.5px] font-semibold">
-                                      Synced
-                                    </span>
-                                  )}
-                                </div>
-                                {Array.isArray(c.customTags) && c.customTags.length > 0 && (
-                                  <div className="flex flex-wrap justify-center gap-1 mt-0.5">
-                                    {c.customTags.slice(0, 2).map((t: string) => (
-                                      <span
-                                        key={t}
-                                        className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-white/10 text-[9.5px] text-slate-600 dark:text-zinc-300"
-                                      >
-                                        {t}
-                                      </span>
-                                    ))}
-                                  </div>
-                                )}
-                                {c.sourceFile && (
-                                  <div className="text-[10.5px] text-slate-400 dark:text-zinc-500 truncate max-w-[160px] mx-auto">
-                                    {c.sourceFile}
-                                  </div>
-                                )}
-                              </td>
-                              <td className="py-2.5 px-3 text-center align-middle">
-                                <span
-                                  className={`px-2 py-0.5 rounded-md text-[10.5px] font-semibold ${
-                                    linked
-                                      ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
-                                      : 'bg-slate-200/80 dark:bg-white/10 text-slate-600 dark:text-zinc-300'
+                  <div className="@container hidden lg:flex h-fit max-h-full flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
+                    <div className="overflow-x-auto overscroll-x-contain flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+                      <table data-tahoe-grid-table="true" className="w-full text-xs border-collapse">
+                        <thead className="sticky top-0 z-10">
+                          <tr className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
+                            <th className="w-10 py-2.5 px-3 text-center">
+                              {!isReadOnly && pageReadyIds.length > 0 ? (
+                                <button
+                                  type="button"
+                                  role="checkbox"
+                                  aria-checked={allPageReadySelected}
+                                  aria-label="Select all ready contacts on page"
+                                  data-tahoe-tooltip="Select all ready on page"
+                                  onClick={() => {
+                                    if (allPageReadySelected) {
+                                      setSelectedIds((prev) => prev.filter((id) => !pageReadyIds.includes(id)));
+                                    } else {
+                                      setSelectedIds((prev) => Array.from(new Set([...prev, ...pageReadyIds])));
+                                    }
+                                  }}
+                                  className={`tahoe-touch-target w-4.5 h-4.5 rounded-md border inline-flex items-center justify-center cursor-pointer transition ${
+                                    allPageReadySelected
+                                      ? 'bg-teal-700 border-teal-700 text-white'
+                                      : 'bg-white dark:bg-[#1a1e28] border-slate-300 dark:border-white/20'
                                   }`}
                                 >
-                                  {linked ? 'In Wedding' : 'Ready'}
-                                </span>
-                              </td>
-                              <td className="py-2.5 px-3 text-center align-middle">
-                                <div className="inline-flex items-center justify-center gap-1.5 whitespace-nowrap">
-                                  <SalonViewActionButton
-                                    onClick={() => openViewContact(c)}
-                                    isSelected={isViewing}
-                                    tooltip="View contact"
-                                    label={`View ${c.fullName}`}
-                                  />
+                                  {allPageReadySelected && <Check className="w-3 h-3" />}
+                                </button>
+                              ) : (
+                                <span>Sel</span>
+                              )}
+                            </th>
+                            <th className="py-2.5 px-3 text-left">Contact Name</th>
+                            <th className="py-2.5 px-3 text-center hidden @[480px]:table-cell">Mobile (E.164)</th>
+                            <th className="py-2.5 px-3 text-center hidden @[660px]:table-cell">Side / Origin</th>
+                            <th className="py-2.5 px-3 text-center hidden @[840px]:table-cell">Tag / Source</th>
+                            <th className="py-2.5 px-3 text-center">Wedding Status</th>
+                            <th className="w-24 py-2.5 px-3 text-center">Action</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {pagedItems.map((c) => {
+                            const cid = String(c._id);
+                            const checked = selectedIds.includes(cid);
+                            const linked = isAlreadyInActiveWedding(c);
+                            const isViewing =
+                              (drawerMode === 'view' || drawerMode === 'edit') &&
+                              String(inspectingContact?._id || '') === cid;
+                            return (
+                              <tr
+                                key={cid}
+                                data-salon-selected={isViewing ? 'true' : undefined}
+                                onClick={() => openViewContact(c)}
+                                className={`cursor-pointer ${
+                                  isViewing ? 'salon-row-selected' : ''
+                                } ${highlightedContactId === cid ? 'salon-atlas-target-ring' : ''}`}
+                              >
+                                <td className="py-2.5 px-3 text-center align-middle" onClick={(e) => e.stopPropagation()}>
                                   {!isReadOnly && (
                                     <button
                                       type="button"
-                                      aria-label={`Delete ${c.fullName}`}
-                                      data-tahoe-tooltip="Delete contact"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        setDeleteTarget({ id: cid, name: c.fullName, anchorEl: e.currentTarget });
-                                      }}
-                                      className={getSalonTableIconBtnClass('rose')}
+                                      role="checkbox"
+                                      aria-checked={checked}
+                                      aria-label={`Select ${c.fullName}`}
+                                      onClick={() => toggleSelect(cid)}
+                                      className={`tahoe-touch-target w-4.5 h-4.5 rounded-md border inline-flex items-center justify-center cursor-pointer transition ${
+                                        checked
+                                          ? 'bg-teal-700 border-teal-700 text-white'
+                                          : 'bg-white dark:bg-[#1a1e28] border-slate-300 dark:border-white/20'
+                                      }`}
                                     >
-                                      <Trash2 className="w-3.5 h-3.5" />
+                                      {checked && <Check className="w-3 h-3" />}
                                     </button>
                                   )}
-                                </div>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
+                                </td>
+                                <td className="py-2.5 px-3 text-left align-middle">
+                                  <div className="font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
+                                    {c.fullName}
+                                  </div>
+                                  {c.email && (
+                                    <div className="text-[11px] text-slate-500 dark:text-zinc-400 break-all">{c.email}</div>
+                                  )}
+                                </td>
+                                <td className="py-2.5 px-3 text-center align-middle hidden @[480px]:table-cell font-mono tabular-nums text-slate-700 dark:text-zinc-200">
+                                  {c.phoneE164}
+                                </td>
+                                <td className="py-2.5 px-3 text-center align-middle hidden @[660px]:table-cell capitalize text-slate-700 dark:text-zinc-300">
+                                  {c.defaultSide || 'bride'} · {c.defaultOrigin || 'outstation'}
+                                </td>
+                                <td className="py-2.5 px-3 text-center align-middle hidden @[840px]:table-cell">
+                                  <div className="text-slate-700 dark:text-zinc-300">
+                                    {c.familyTag || '—'}
+                                    {c.sourceType === 'household_sync' && (
+                                      <span className="ml-1.5 px-1.5 py-0.5 rounded bg-teal-500/12 text-teal-700 dark:text-teal-300 text-[9.5px] font-semibold">
+                                        Synced
+                                      </span>
+                                    )}
+                                  </div>
+                                  {Array.isArray(c.customTags) && c.customTags.length > 0 && (
+                                    <div className="flex flex-wrap justify-center gap-1 mt-0.5">
+                                      {c.customTags.slice(0, 2).map((t: string) => (
+                                        <span
+                                          key={t}
+                                          className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-white/10 text-[9.5px] text-slate-600 dark:text-zinc-300"
+                                        >
+                                          {t}
+                                        </span>
+                                      ))}
+                                    </div>
+                                  )}
+                                  {c.sourceFile && (
+                                    <div className="text-[10.5px] text-slate-400 dark:text-zinc-500 truncate max-w-[160px] mx-auto">
+                                      {c.sourceFile}
+                                    </div>
+                                  )}
+                                </td>
+                                <td className="py-2.5 px-3 text-center align-middle">
+                                  <span
+                                    className={`px-2 py-0.5 rounded-md text-[10.5px] font-semibold ${
+                                      linked
+                                        ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
+                                        : 'bg-slate-200/80 dark:bg-white/10 text-slate-600 dark:text-zinc-300'
+                                    }`}
+                                  >
+                                    {linked ? 'In Wedding' : 'Ready'}
+                                  </span>
+                                </td>
+                                <td className="py-2.5 px-3 text-center align-middle">
+                                  <div className="inline-flex items-center justify-center gap-1.5 whitespace-nowrap">
+                                    <SalonViewActionButton
+                                      onClick={() => openViewContact(c)}
+                                      isSelected={isViewing}
+                                      tooltip="View contact"
+                                      label={`View ${c.fullName}`}
+                                    />
+                                    {!isReadOnly && (
+                                      <button
+                                        type="button"
+                                        aria-label={`Delete ${c.fullName}`}
+                                        data-tahoe-tooltip="Delete contact"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          setDeleteTarget({ id: cid, name: c.fullName, anchorEl: e.currentTarget });
+                                        }}
+                                        className={getSalonTableIconBtnClass('rose')}
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                      </button>
+                                    )}
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
                   </div>
                 )}
 
-                <div
-                  className={`@container flex-1 min-h-0 lg:overflow-y-auto scrollbar-none pb-24 lg:pb-2 ${
-                    viewMode === 'table' ? 'lg:hidden' : ''
-                  }`}
-                >
-                  <div className={SALON_MOBILE_CARD_GRID_CLASS}>
+                <SalonZoomCanvas modeKey="wedding-contacts-grid" className={viewMode === 'table' ? 'lg:hidden' : ''}>
+                  <div className={viewMode === 'grid' ? SALON_STANDARD_GRID_COLS_CLASS : SALON_MOBILE_CARD_GRID_CLASS}>
                     {pagedItems.map((c) => {
                       const cid = String(c._id);
                       const checked = selectedIds.includes(cid);
@@ -1234,10 +1437,11 @@ export function WeddingContactsView({
                       return (
                         <article
                           key={cid}
+                          data-salon-selected={isViewing ? 'true' : undefined}
                           onClick={() => openViewContact(c)}
                           className={`h-full salon-tahoe-grid-card rounded-2xl p-4 flex flex-col justify-between gap-2.5 cursor-pointer ${
-                            isViewing ? 'ring-1 ring-[#0f766e]/45 dark:ring-teal-400/45' : ''
-                          }`}
+                            isViewing ? 'salon-card-selected' : ''
+                          } ${highlightedContactId === cid ? 'salon-atlas-target-ring' : ''}`}
                         >
                           <div className="space-y-1.5">
                             <div className="flex items-start justify-between gap-2">
@@ -1317,7 +1521,7 @@ export function WeddingContactsView({
                       );
                     })}
                   </div>
-                </div>
+                </SalonZoomCanvas>
               </>
             )}
           </div>

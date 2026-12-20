@@ -34,7 +34,9 @@ import { MicroProportionalTrack } from '@/components/widgets/SalonBentoCharts';
 import {
   paginateSalonItems,
   SALON_MOBILE_CARD_GRID_CLASS,
+  SALON_STANDARD_GRID_COLS_CLASS,
   SalonAdaptiveFilterDrawer,
+  SalonEmptyState,
   SalonFilterDisclosureSection,
   SalonFiltersToggleButton,
   SalonListPagination,
@@ -45,6 +47,20 @@ import {
   useSalonDynamicPageSize,
   useSalonFilterController,
 } from '@/components/salon/shared/SalonToolbarPrimitives';
+import {
+  SalonAtlasFilterSection,
+  SalonSemanticAtlas,
+  SalonZoomCanvas,
+  appendAtlasViewOption,
+  useSalonAnchorPage,
+  useSalonAtlasReturnPulse,
+  useSalonGridZoomGesture,
+  useSalonScrollSelectedIntoView,
+} from '@/components/salon/shared/SalonSemanticAtlas';
+import {
+  SALON_BENTO_STATUS_SURFACES,
+  SALON_STATUS_BADGE_BASE,
+} from '@/components/salon/shared/SalonStatusTheme';
 import {
   getSalonTableIconBtnClass,
   SalonDrawerActionsMenu,
@@ -204,20 +220,24 @@ export function WeddingPickupsView({
   const [notice, setNotice] = useState<string | null>(null);
 
   const [activeTab, setActiveTab] = useState<'arrivals' | 'departures' | 'crew'>('arrivals');
-  const [viewMode, setViewMode] = useState<'table' | 'grid'>('table');
+  const [viewMode, setViewMode] = useState<'table' | 'grid' | 'atlas'>('grid');
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | BatchStatus>('all');
   const [vehicleTypeFilter, setVehicleTypeFilter] = useState<'all' | VehicleType>('all');
   const [driverFilter, setDriverFilter] = useState<'all' | 'assigned' | 'unassigned'>('all');
   const [crewRoleFilter, setCrewRoleFilter] = useState<string>('all');
+  const [crewAvailabilityFilter, setCrewAvailabilityFilter] = useState<'all' | 'free' | 'busy' | 'break'>('all');
+  const [sortBy, setSortBy] = useState<'time' | 'label' | 'stops'>('time');
   const [statusSectionOpen, setStatusSectionOpen] = useState(true);
   const [vehicleSectionOpen, setVehicleSectionOpen] = useState(true);
   const [driverSectionOpen, setDriverSectionOpen] = useState(false);
+  const [sortSectionOpen, setSortSectionOpen] = useState(false);
   const [crewRoleSectionOpen, setCrewRoleSectionOpen] = useState(true);
+  const [crewAvailSectionOpen, setCrewAvailSectionOpen] = useState(true);
   const [showQueuePanel, setShowQueuePanel] = useState(true);
   const [queueBucketTab, setQueueBucketTab] = useState<'ready' | 'pending'>('ready');
-  const [queuePage, setQueuePage] = useState(1);
   const [currentPage, setCurrentPage] = useState(1);
+  const [highlightedPickupId, triggerPickupPulse] = useSalonAtlasReturnPulse();
 
   // Live queues from backend (`GET /pickups/queues`)
   const [serverQueues, setServerQueues] = useState<{
@@ -425,6 +445,9 @@ export function WeddingPickupsView({
     const q = search.trim().toLowerCase();
     return crewPasses.filter((p) => {
       if (crewRoleFilter !== 'all' && String(p.role || '') !== crewRoleFilter) return false;
+      if (crewAvailabilityFilter !== 'all' && String(p.availabilityStatus || 'free') !== crewAvailabilityFilter) {
+        return false;
+      }
       if (!q) return true;
       return (
         String(p.label || '').toLowerCase().includes(q) ||
@@ -432,26 +455,46 @@ export function WeddingPickupsView({
         String(p.phone || '').toLowerCase().includes(q)
       );
     });
-  }, [crewPasses, crewRoleFilter, search]);
+  }, [crewPasses, crewRoleFilter, crewAvailabilityFilter, search]);
+
+  const sortedBatches = useMemo(() => {
+    return [...filteredBatches].sort((a, b) => {
+      if (sortBy === 'label') {
+        return String(a.vehicleLabel || a.batchLabel || '').localeCompare(
+          String(b.vehicleLabel || b.batchLabel || '')
+        );
+      }
+      if (sortBy === 'stops') {
+        return (b.memberStops?.length || 0) - (a.memberStops?.length || 0);
+      }
+      return new Date(a.windowStart || 0).getTime() - new Date(b.windowStart || 0).getTime();
+    });
+  }, [filteredBatches, sortBy]);
+
+  useSalonGridZoomGesture({
+    containerRef: listContainerRef,
+    isGrid: viewMode === 'grid',
+    isAtlas: viewMode === 'atlas',
+    onZoomOut: () => setViewMode('atlas'),
+    onZoomIn: () => setViewMode('grid'),
+  });
 
   const pageSize = useSalonDynamicPageSize({
-    viewMode,
+    layoutKey: `wedding-pickups-${activeTab}`,
+    viewMode: viewMode === 'table' ? 'table' : 'grid',
     isFilterRailDocked: filterController.isInlineDocked,
-    isRightInspectorOpen: isInspectorOpen,
+    isRightInspectorOpen: filterController.isRightDocked,
     hasKpiRow: showKpiWidgets,
     tableRowHeight: 62,
-    gridCardHeight: 210,
+    gridCardHeight: 224,
+    mobileCardHeight: 170,
     maxGridCols: 3,
     containerRef: listContainerRef,
   });
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [activeTab, search, statusFilter, vehicleTypeFilter, driverFilter, crewRoleFilter]);
-
-  useEffect(() => {
-    setQueuePage(1);
-  }, [activeDirection, queueBucketTab, queues.readyToCluster.length, queues.flightDetailsPending.length]);
+  }, [activeTab, search, statusFilter, vehicleTypeFilter, driverFilter, sortBy, crewRoleFilter, crewAvailabilityFilter]);
 
   const hhMemberCountById = useMemo(() => {
     const map = new Map<string, number>();
@@ -461,18 +504,88 @@ export function WeddingPickupsView({
     return map;
   }, [households]);
 
-  const activeQueueItems =
-    queueBucketTab === 'ready' ? queues.readyToCluster : queues.flightDetailsPending;
-  const pagedQueue = useMemo(
-    () => paginateSalonItems(activeQueueItems, queuePage, 3),
-    [activeQueueItems, queuePage]
-  );
-
-  const activeItems = activeTab === 'crew' ? filteredCrew : filteredBatches;
+  const activeItems = activeTab === 'crew' ? filteredCrew : sortedBatches;
   const paginated = useMemo(
     () => paginateSalonItems(activeItems, currentPage, pageSize),
     [activeItems, currentPage, pageSize]
   );
+
+  useSalonAnchorPage({
+    items: activeItems,
+    getItemId: (item: any) => String(item._id),
+    activeId: selectedBatchId,
+    pageSize,
+    currentPage: paginated.safePage,
+    onPageChange: setCurrentPage,
+    isActive: viewMode !== 'atlas',
+  });
+
+  useSalonScrollSelectedIntoView(
+    listContainerRef,
+    selectedBatchId,
+    isInspectorOpen && viewMode !== 'atlas'
+  );
+
+  const atlasPickupItems = useMemo(() => {
+    if (activeTab === 'crew') {
+      return filteredCrew.map((p: any, index) => {
+        const av = String(p.availabilityStatus || 'free');
+        const statusSurface =
+          av === 'free'
+            ? SALON_BENTO_STATUS_SURFACES.teal
+            : av === 'busy'
+            ? SALON_BENTO_STATUS_SURFACES.pastelYellow
+            : SALON_BENTO_STATUS_SURFACES.lavender;
+        return {
+          id: String(p._id),
+          index,
+          title: p.label,
+          subtitle: `${String(p.role || 'crew').replace(/_/g, ' ')}${p.phone ? ` · ${p.phone}` : ''}`,
+          metric: new Date(p.expiresAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }),
+          statusLabel: av === 'free' ? 'Available' : av === 'busy' ? 'Busy' : 'On Break',
+          statusBadgeClass: `${SALON_STATUS_BADGE_BASE} ${statusSurface}`,
+          domainGroup: String(p.role || 'crew').replace(/_/g, ' ').replace(/\b\w/g, (ch: string) => ch.toUpperCase()),
+          dateValue: p.expiresAt,
+          isSelected: false,
+        };
+      });
+    }
+    return sortedBatches.map((b: any, index) => {
+      const sk = (b.status || 'scheduled') as BatchStatus;
+      const meta = STATUS_META[sk] || STATUS_META.scheduled;
+      const statusSurface =
+        sk === 'picked_up' || sk === 'dropped'
+          ? SALON_BENTO_STATUS_SURFACES.teal
+          : sk === 'en_route'
+          ? SALON_BENTO_STATUS_SURFACES.cerulean
+          : SALON_BENTO_STATUS_SURFACES.pastelYellow;
+      const stops = Array.isArray(b.memberStops) ? b.memberStops : [];
+      return {
+        id: String(b._id),
+        index,
+        title: b.vehicleLabel || b.batchLabel,
+        subtitle: `${formatVehicleType(b.vehicleType)} · ${b.pickupGate || 'Main Arrival Gate'} · ${pluralize(stops.length, 'stop')}`,
+        metric: formatDateTime(b.windowStart, venueTimezone),
+        statusLabel: meta.label,
+        statusBadgeClass: `${SALON_STATUS_BADGE_BASE} ${statusSurface}`,
+        secondaryBadge: b.driverName || 'Needs Driver',
+        domainGroup: meta.label,
+        dateValue: b.windowStart,
+        isSelected: String(selectedBatchId) === String(b._id) && isInspectorOpen,
+      };
+    });
+  }, [activeTab, filteredCrew, sortedBatches, selectedBatchId, isInspectorOpen, venueTimezone]);
+
+  const resetAllPickupFilters = () => {
+    setStatusFilter('all');
+    setVehicleTypeFilter('all');
+    setDriverFilter('all');
+    setSortBy('time');
+    setCrewRoleFilter('all');
+    setCrewAvailabilityFilter('all');
+    setSearch('');
+    setCurrentPage(1);
+  };
 
   // KPI metrics
   const completedCount = useMemo(
@@ -480,13 +593,16 @@ export function WeddingPickupsView({
     [batches]
   );
   const activeFilterCount = useMemo(() => {
-    if (activeTab === 'crew') return crewRoleFilter !== 'all' ? 1 : 0;
+    if (activeTab === 'crew') {
+      return (crewRoleFilter !== 'all' ? 1 : 0) + (crewAvailabilityFilter !== 'all' ? 1 : 0);
+    }
     let c = 0;
     if (statusFilter !== 'all') c++;
     if (vehicleTypeFilter !== 'all') c++;
     if (driverFilter !== 'all') c++;
+    if (sortBy !== 'time') c++;
     return c;
-  }, [activeTab, crewRoleFilter, statusFilter, vehicleTypeFilter, driverFilter]);
+  }, [activeTab, crewRoleFilter, crewAvailabilityFilter, statusFilter, vehicleTypeFilter, driverFilter, sortBy]);
 
   // Households eligible for vehicle assignment (prioritize needsPickup !== 'not_needed')
   const assignableHouseholds = useMemo(() => {
@@ -1214,78 +1330,104 @@ export function WeddingPickupsView({
 
   // Filter Drawer Content
   const filterDrawerContent = (
-    <div className="flex flex-col h-full">
-      <div className="px-3.5 pt-3.5 pb-2 flex items-center justify-between gap-2 shrink-0">
-        <span className="text-xs font-semibold text-slate-900 dark:text-white">Filters</span>
-        <div className="flex items-center gap-1.5">
-          {activeFilterCount > 0 && (
+    <div className="flex flex-col h-full min-h-0 overflow-hidden">
+      <div className="p-3 pb-2.5 flex items-center justify-between gap-2 shrink-0 border-b border-slate-200/70 dark:border-white/[0.08]">
+        <span className="text-[13.5px] font-semibold tracking-tight text-slate-900 dark:text-white truncate">Filters</span>
+        <div className="flex items-center gap-1 shrink-0">
+          {(activeFilterCount > 0 || search.trim() !== '') && (
             <button
               type="button"
-              onClick={() => {
-                setStatusFilter('all');
-                setVehicleTypeFilter('all');
-                setDriverFilter('all');
-                setCrewRoleFilter('all');
-              }}
-              className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 hover:underline cursor-pointer"
+              onClick={resetAllPickupFilters}
+              className="tahoe-touch-target relative text-[11px] font-semibold text-teal-700 dark:text-teal-300 hover:underline px-1.5 py-0.5 rounded-lg cursor-pointer"
             >
               Reset
             </button>
           )}
-          {filterController.mode === 'docked' && (
+          {filterController.mode !== 'overlay' && (
             <button
               type="button"
               aria-label="Hide filters"
-              data-tahoe-tooltip="Hide Filters"
-              onClick={filterController.toggleFilters}
-              className="w-6 h-6 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer"
+              data-tahoe-tooltip={filterController.mode === 'docked' ? 'Hide Filters' : 'Close Filters'}
+              onClick={filterController.mode === 'docked' ? filterController.toggleFilters : filterController.closeOverlay}
+              className="tahoe-touch-target relative w-8 h-8 lg:w-7 lg:h-7 rounded-xl text-slate-500 hover:text-slate-800 dark:text-zinc-400 dark:hover:text-white hover:bg-black/[0.05] dark:hover:bg-white/[0.08] flex items-center justify-center cursor-pointer"
             >
-              <PanelLeftClose className="w-3.5 h-3.5 text-slate-600 dark:text-zinc-300" />
-            </button>
-          )}
-          {filterController.mode === 'mobile' && (
-            <button
-              type="button"
-              aria-label="Close filters"
-              onClick={filterController.closeOverlay}
-              className="w-6 h-6 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer"
-            >
-              <X className="w-3.5 h-3.5 text-slate-600 dark:text-zinc-300" />
+              {filterController.mode === 'docked' ? (
+                <PanelLeftClose className="w-3.5 h-3.5" />
+              ) : (
+                <X className="w-3.5 h-3.5" />
+              )}
             </button>
           )}
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto px-3.5 pb-4 space-y-3 scrollbar-none">
+      <div className="px-3 pt-2 pb-3 space-y-2.5 min-h-0 overflow-y-auto overscroll-contain scrollbar-none">
+        <SalonAtlasFilterSection
+          layoutId={`wedding-pickups-atlas-${activeTab}`}
+          domainLabel={activeTab === 'crew' ? 'Role' : 'Status'}
+          hasDateValues
+          isVisible={viewMode === 'atlas'}
+        />
+
         {activeTab === 'crew' ? (
-          <SalonFilterDisclosureSection
-            title="Crew Role"
-            isOpen={crewRoleSectionOpen}
-            onToggle={() => setCrewRoleSectionOpen((v) => !v)}
-          >
-            <div className="space-y-1">
-              {[
-                { value: 'all', label: 'All Roles' },
-                { value: 'airport_desk', label: 'Airport Runner' },
-                { value: 'hotel_desk', label: 'Hotel Desk' },
-                { value: 'bts_uploader', label: 'BTS Uploader' },
-                { value: 'family_helper', label: 'Family Helper' },
-              ].map((opt) => (
-                <button
-                  key={opt.value}
-                  type="button"
-                  onClick={() => setCrewRoleFilter(opt.value)}
-                  className={`w-full px-2.5 py-1.5 rounded-lg text-left text-xs transition cursor-pointer ${
-                    crewRoleFilter === opt.value
-                      ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
-                      : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-          </SalonFilterDisclosureSection>
+          <>
+            <SalonFilterDisclosureSection
+              title="Crew Role"
+              isOpen={crewRoleSectionOpen}
+              onToggle={() => setCrewRoleSectionOpen((v) => !v)}
+            >
+              <div className="space-y-1">
+                {[
+                  { value: 'all', label: 'All Roles' },
+                  { value: 'airport_desk', label: 'Airport Runner' },
+                  { value: 'hotel_desk', label: 'Hotel Desk' },
+                  { value: 'bts_uploader', label: 'BTS Uploader' },
+                  { value: 'family_helper', label: 'Family Helper' },
+                ].map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setCrewRoleFilter(opt.value)}
+                    className={`w-full px-2.5 py-1.5 rounded-lg text-left text-xs transition cursor-pointer ${
+                      crewRoleFilter === opt.value
+                        ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
+                        : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </SalonFilterDisclosureSection>
+
+            <SalonFilterDisclosureSection
+              title="Availability"
+              isOpen={crewAvailSectionOpen}
+              onToggle={() => setCrewAvailSectionOpen((v) => !v)}
+            >
+              <div className="space-y-1">
+                {[
+                  { value: 'all' as const, label: 'All Crew' },
+                  { value: 'free' as const, label: 'Available' },
+                  { value: 'busy' as const, label: 'Busy' },
+                  { value: 'break' as const, label: 'On Break' },
+                ].map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setCrewAvailabilityFilter(opt.value)}
+                    className={`w-full px-2.5 py-1.5 rounded-lg text-left text-xs transition cursor-pointer ${
+                      crewAvailabilityFilter === opt.value
+                        ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
+                        : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </SalonFilterDisclosureSection>
+          </>
         ) : (
           <>
             <SalonFilterDisclosureSection
@@ -1379,6 +1521,33 @@ export function WeddingPickupsView({
                 ))}
               </div>
             </SalonFilterDisclosureSection>
+
+            <SalonFilterDisclosureSection
+              title="Sort By"
+              isOpen={sortSectionOpen}
+              onToggle={() => setSortSectionOpen((v) => !v)}
+            >
+              <div className="space-y-1">
+                {[
+                  { value: 'time' as const, label: 'Pickup Window Time' },
+                  { value: 'label' as const, label: 'Vehicle Name (A–Z)' },
+                  { value: 'stops' as const, label: 'Most Families Assigned' },
+                ].map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setSortBy(opt.value)}
+                    className={`w-full px-2.5 py-1.5 rounded-lg text-left text-xs transition cursor-pointer ${
+                      sortBy === opt.value
+                        ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
+                        : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </SalonFilterDisclosureSection>
           </>
         )}
       </div>
@@ -1396,24 +1565,48 @@ export function WeddingPickupsView({
           value={batches.length}
           subtext={`${arrivalBatches.length} arrivals · ${departureBatches.length} departures`}
           tone="teal"
+          isActive={activeTab !== 'crew' && statusFilter === 'all'}
+          onClick={() => {
+            if (activeTab === 'crew') setActiveTab('arrivals');
+            setStatusFilter('all');
+            setCurrentPage(1);
+          }}
         />
         <SalonKpiCard
           label="Ready to Cluster"
           value={queues.readyToCluster.length}
           subtext="Confirmed flights needing a car"
           tone="blue"
+          isActive={activeTab !== 'crew' && showQueuePanel && queueBucketTab === 'ready'}
+          onClick={() => {
+            if (activeTab === 'crew') setActiveTab('arrivals');
+            setQueueBucketTab('ready');
+            setShowQueuePanel(true);
+          }}
         />
         <SalonKpiCard
           label="Flight Details Pending"
           value={queues.flightDetailsPending.length}
           subtext="Needs pickup · send WhatsApp nudge"
           tone="amber"
+          isActive={activeTab !== 'crew' && showQueuePanel && queueBucketTab === 'pending'}
+          onClick={() => {
+            if (activeTab === 'crew') setActiveTab('arrivals');
+            setQueueBucketTab('pending');
+            setShowQueuePanel(true);
+          }}
         />
         <SalonKpiCard
           label="Picked Up / Dropped"
           value={`${completedCount} / ${batches.length}`}
           subtext={batches.length > 0 ? `${completedPct}% live dispatch progress` : 'No vehicles dispatched yet'}
           tone="purple"
+          isActive={statusFilter === 'picked_up'}
+          onClick={() => {
+            if (activeTab === 'crew') setActiveTab('arrivals');
+            setStatusFilter((prev) => (prev === 'picked_up' ? 'all' : 'picked_up'));
+            setCurrentPage(1);
+          }}
           bottomVisual={
             <MicroProportionalTrack
               segments={
@@ -1429,7 +1622,7 @@ export function WeddingPickupsView({
         />
       </SalonKpiStrip>
 
-      <div className="relative flex-1 min-h-0 flex items-stretch lg:overflow-hidden">
+      <div className="relative flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible min-w-0">
         <SalonAdaptiveFilterDrawer
           mode={filterController.mode}
           isDockedOpen={filterController.isDockedOpen}
@@ -1440,12 +1633,13 @@ export function WeddingPickupsView({
           {filterDrawerContent}
         </SalonAdaptiveFilterDrawer>
 
-        <div className="@container flex-1 min-w-0 min-h-0 flex flex-col gap-3 lg:overflow-hidden">
+        <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible lg:gap-3">
           <SalonToolbarBar workspaceId="wedding-os-workspace" compactThreshold={920}>
             <div className="flex items-center gap-2 min-w-0 shrink-0">
               {!filterController.isInlineDocked && (
                 <SalonFiltersToggleButton
                   activeCount={activeFilterCount}
+                  compact={filterController.isToolbarCompact}
                   isOpen={filterController.mode !== 'docked' && filterController.isOverlayOpen}
                   onClick={filterController.toggleFilters}
                 />
@@ -1462,6 +1656,17 @@ export function WeddingPickupsView({
                   { value: 'crew', label: `Ground Crew (${crewPasses.length})` },
                 ]}
               />
+              {activeTab !== 'crew' && !isReadOnly && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={handleAutoCluster}
+                  className="hidden @[940px]:inline-flex h-8 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-800 dark:text-zinc-100 items-center gap-1.5 cursor-pointer shrink-0 disabled:opacity-50"
+                >
+                  <Wand2 className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+                  <span>Auto-Cluster</span>
+                </button>
+              )}
               {activeTab !== 'crew' && totalQueueCount > 0 && (
                 <button
                   type="button"
@@ -1475,7 +1680,7 @@ export function WeddingPickupsView({
               )}
             </div>
 
-            <div className="flex items-center gap-1.5 min-w-0 shrink-0">
+            <div className="flex flex-wrap sm:flex-nowrap items-center justify-end gap-1.5 min-w-0 max-w-full shrink-0 ml-auto">
               <SalonToolbarSearch
                 value={search}
                 onChange={setSearch}
@@ -1486,27 +1691,25 @@ export function WeddingPickupsView({
                     : 'Search vehicle, plate, driver, family'
                 }
               />
-              {activeItems.length > pageSize && (
-                <SalonListPagination
-                  totalItems={activeItems.length}
-                  currentPage={paginated.safePage}
-                  pageSize={pageSize}
-                  onPageChange={setCurrentPage}
-                  compact
-                />
-              )}
+              <SalonListPagination
+                totalItems={activeItems.length}
+                currentPage={paginated.safePage}
+                pageSize={pageSize}
+                onPageChange={setCurrentPage}
+                onOpenAtlas={() => setViewMode('atlas')}
+              />
               <SalonToolbarOverflowMenu
-                compact
+                compact={filterController.isToolbarCompact || filterController.isRightDocked ? true : undefined}
                 label="Pickup actions"
                 viewToggle={{
                   layoutId: 'wedding-pickups-view',
                   ariaLabel: 'Pickups layout',
                   value: viewMode,
-                  onChange: (next) => setViewMode(next as 'table' | 'grid'),
-                  options: [
+                  onChange: (next) => setViewMode(next as 'table' | 'grid' | 'atlas'),
+                  options: appendAtlasViewOption([
                     { value: 'table', label: 'Table View', icon: <List className="w-3.5 h-3.5 shrink-0" /> },
                     { value: 'grid', label: 'Card Grid', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
-                  ],
+                  ]),
                 }}
                 items={[
                   ...(!isReadOnly && activeTab !== 'crew'
@@ -1536,6 +1739,8 @@ export function WeddingPickupsView({
               {!isReadOnly && activeTab !== 'crew' && inspectorMode !== 'create_batch' && (
                 <SalonToolbarPrimaryButton
                   label="Add Vehicle"
+                  mobileLabel="Add"
+                  compact={filterController.isToolbarCompact || filterController.isRightDocked}
                   icon={<Plus className="w-3.5 h-3.5" />}
                   onClick={() => openCreateVehicle()}
                 />
@@ -1543,6 +1748,8 @@ export function WeddingPickupsView({
               {!isReadOnly && activeTab === 'crew' && inspectorMode !== 'issue_crew' && (
                 <SalonToolbarPrimaryButton
                   label="Issue Crew Pass"
+                  mobileLabel="Add"
+                  compact={filterController.isToolbarCompact || filterController.isRightDocked}
                   icon={<KeyRound className="w-3.5 h-3.5" />}
                   onClick={() => {
                     setSelectedBatchId(null);
@@ -1599,7 +1806,7 @@ export function WeddingPickupsView({
             </div>
           )}
 
-          {/* Two-Bucket Guest Queue Strip (`Ready to Cluster` vs `Flight Details Pending`) */}
+          {/* Two-Bucket Guest Queue Strip (`Ready to Cluster` vs `Flight Details Pending`) with Horizontal Scroll */}
           {activeTab !== 'crew' && showQueuePanel && totalQueueCount > 0 && (
             <section className="@container shrink-0 salon-tahoe-grid-card rounded-2xl p-3 space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1619,40 +1826,29 @@ export function WeddingPickupsView({
                     <span className="text-[11px] text-slate-400 dark:text-zinc-500">Syncing</span>
                   )}
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  {activeQueueItems.length > 3 && (
-                    <SalonListPagination
-                      totalItems={activeQueueItems.length}
-                      currentPage={pagedQueue.safePage}
-                      pageSize={3}
-                      onPageChange={setQueuePage}
-                      compact
-                    />
-                  )}
-                  {queueBucketTab === 'ready' && queues.readyToCluster.length > 0 && !isReadOnly && (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={handleAutoCluster}
-                      className="h-8 px-3 rounded-xl salon-tahoe-control-pill text-slate-800 dark:text-zinc-100 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap"
-                    >
-                      <Wand2 className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
-                      <span>Auto-Cluster All ({queues.readyToCluster.length})</span>
-                    </button>
-                  )}
-                </div>
+                {queueBucketTab === 'ready' && queues.readyToCluster.length > 0 && !isReadOnly && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={handleAutoCluster}
+                    className="h-8 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
+                  >
+                    <Wand2 className="w-3.5 h-3.5 shrink-0" />
+                    <span>Auto-Cluster All ({queues.readyToCluster.length})</span>
+                  </button>
+                )}
               </div>
 
-              <div className="grid grid-cols-1 @[540px]:grid-cols-2 @[820px]:grid-cols-3 gap-2">
+              <div className="flex gap-2 overflow-x-auto pb-1.5 scrollbar-none">
                 {queueBucketTab === 'ready' ? (
-                  pagedQueue.pagedItems.length > 0 ? (
-                    pagedQueue.pagedItems.map((item, idx) => {
+                  queues.readyToCluster.length > 0 ? (
+                    queues.readyToCluster.map((item, idx) => {
                       const guestCount =
                         Number(item.memberCount) || hhMemberCountById.get(item.householdId) || 1;
                       return (
                         <div
                           key={`${item.householdId}-${item.travelLegId || idx}`}
-                          className="min-w-0 rounded-xl bg-white/90 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 p-2.5 flex flex-col justify-between gap-2"
+                          className="w-[260px] shrink-0 rounded-xl bg-white/95 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 p-2.5 flex flex-col justify-between gap-2"
                         >
                           <div className="space-y-0.5 min-w-0">
                             <div className="flex items-center justify-between gap-2">
@@ -1713,18 +1909,18 @@ export function WeddingPickupsView({
                       );
                     })
                   ) : (
-                    <p className="col-span-full text-xs text-slate-500 dark:text-zinc-400 py-2">
+                    <p className="text-xs text-slate-500 dark:text-zinc-400 py-2">
                       No unclustered families with confirmed flight times right now
                     </p>
                   )
-                ) : pagedQueue.pagedItems.length > 0 ? (
-                  pagedQueue.pagedItems.map((item, idx) => {
+                ) : queues.flightDetailsPending.length > 0 ? (
+                  queues.flightDetailsPending.map((item, idx) => {
                     const guestCount =
                       Number(item.memberCount) || hhMemberCountById.get(item.householdId) || 1;
                     return (
                       <div
                         key={`${item.householdId}-pending-${idx}`}
-                        className="min-w-0 rounded-xl bg-amber-50/85 dark:bg-[#1f1a14] border border-amber-200/80 dark:border-amber-500/25 p-2.5 flex flex-col justify-between gap-2"
+                        className="w-[260px] shrink-0 rounded-xl bg-amber-50/85 dark:bg-[#1f1a14] border border-amber-200/80 dark:border-amber-500/25 p-2.5 flex flex-col justify-between gap-2"
                       >
                         <div className="space-y-0.5 min-w-0">
                           <div className="flex items-center justify-between gap-2">
@@ -1765,7 +1961,7 @@ export function WeddingPickupsView({
                     );
                   })
                 ) : (
-                  <p className="col-span-full text-xs text-slate-500 dark:text-zinc-400 py-2">
+                  <p className="text-xs text-slate-500 dark:text-zinc-400 py-2">
                     Every family requesting pickup has shared their arrival or departure time
                   </p>
                 )}
@@ -1773,223 +1969,21 @@ export function WeddingPickupsView({
             </section>
           )}
 
-          {/* Main Area: Desktop Table Default + Auto-Cards & Grid */}
-          {activeTab === 'crew' ? (
-            <>
-              {viewMode === 'table' && (
-                <div
-                  ref={listContainerRef}
-                  className="@container hidden lg:flex flex-col flex-1 min-h-0 salon-tahoe-table-shell overflow-x-auto lg:overflow-auto scrollbar-none"
-                >
-                  <table data-tahoe-grid-table="true" className="w-full text-xs border-collapse">
-                    <thead className="sticky top-0 z-10">
-                      <tr>
-                        <th className="py-2.5 px-3 text-left align-middle whitespace-nowrap text-[11px] font-semibold">
-                          Crew Pass &amp; Phone
-                        </th>
-                        <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
-                          Role
-                        </th>
-                        <th className="hidden @[740px]:table-cell py-2.5 px-3 text-left align-middle whitespace-nowrap text-[11px] font-semibold">
-                          Assigned Scope
-                        </th>
-                        <th className="hidden @[640px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
-                          Expires
-                        </th>
-                        <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
-                          Action
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {paginated.pagedItems.map((p: any) => {
-                        const hotelScope = Array.isArray(p.assignedHotelNames) ? p.assignedHotelNames : [];
-                        const batchScope = Array.isArray(p.assignedBatchIds) ? p.assignedBatchIds : [];
-                        return (
-                          <tr
-                            key={String(p._id)}
-                            className="hover:bg-slate-50/80 dark:hover:bg-white/[0.03] transition"
-                          >
-                            <td className="py-2.5 px-3 align-middle text-left">
-                              <p className="font-semibold text-slate-900 dark:text-white">{p.label}</p>
-                              <p className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
-                                {p.phone || 'No phone saved'}
-                              </p>
-                              {resetPinResult?.passId === String(p._id) && (
-                                <span className="mt-1 inline-block px-2 py-0.5 rounded bg-amber-100 dark:bg-amber-900/50 text-amber-900 dark:text-amber-100 text-[10.5px] font-mono font-bold tabular-nums">
-                                  New PIN: {resetPinResult.pin}
-                                </span>
-                              )}
-                            </td>
-                            <td className="py-2.5 px-3 align-middle text-center capitalize text-slate-700 dark:text-zinc-200 font-medium">
-                              {String(p.role || 'crew').replace(/_/g, ' ')}
-                            </td>
-                            <td className="hidden @[740px]:table-cell py-2.5 px-3 align-middle text-left text-[11px] text-slate-600 dark:text-zinc-300">
-                              {hotelScope.length > 0
-                                ? `Hotels: ${hotelScope.join(', ')}`
-                                : batchScope.length > 0
-                                ? `Scoped to ${pluralize(batchScope.length, 'vehicle')}`
-                                : 'Full wedding desk scope'}
-                            </td>
-                            <td className="hidden @[640px]:table-cell py-2.5 px-3 align-middle text-center tabular-nums text-[11px] font-semibold text-teal-700 dark:text-teal-300">
-                              {new Date(p.expiresAt).toLocaleDateString('en-IN', {
-                                day: 'numeric',
-                                month: 'short',
-                              })}
-                            </td>
-                            <td className="py-2.5 px-3 align-middle text-center">
-                              <div className="inline-flex items-center justify-center gap-1.5 whitespace-nowrap">
-                                {!isReadOnly && (
-                                  <button
-                                    type="button"
-                                    disabled={busy}
-                                    onClick={() => handleResetCrewPin(String(p._id), p.label)}
-                                    aria-label={`Reset PIN for ${p.label}`}
-                                    data-tahoe-tooltip="Reset PIN"
-                                    className={getSalonTableIconBtnClass('amber')}
-                                  >
-                                    <KeyRound className="w-3.5 h-3.5" />
-                                  </button>
-                                )}
-                                <button
-                                  type="button"
-                                  onClick={() => copyCrewUrl(p.passToken)}
-                                  aria-label={`Copy link for ${p.label}`}
-                                  data-tahoe-tooltip={copiedUrl === p.passToken ? 'Copied' : 'Copy Link'}
-                                  className={getSalonTableIconBtnClass('default')}
-                                >
-                                  {copiedUrl === p.passToken ? (
-                                    <Check className="w-3.5 h-3.5 text-teal-600" />
-                                  ) : (
-                                    <Copy className="w-3.5 h-3.5" />
-                                  )}
-                                </button>
-                                <a
-                                  href={buildWeddingHref(
-                                    host,
-                                    wedding.subdomainSlug,
-                                    `crew/${encodeURIComponent(p.passToken)}`
-                                  )}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  aria-label={`Open ${p.label}`}
-                                  data-tahoe-tooltip="Open Crew PWA"
-                                  className={getSalonTableIconBtnClass('teal')}
-                                >
-                                  <ExternalLink className="w-3.5 h-3.5" />
-                                </a>
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                      {paginated.pagedItems.length === 0 && (
-                        <tr>
-                          <td colSpan={5} className="py-12 text-center text-xs text-slate-500 dark:text-zinc-400">
-                            No ground crew passes match the current filters — click Issue Crew Pass to generate a 72h runner link.
-                          </td>
-                        </tr>
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-
-              <div
-                ref={viewMode === 'grid' ? listContainerRef : undefined}
-                className={`@container flex-1 min-h-0 lg:overflow-y-auto scrollbar-none pb-24 lg:pb-4 ${
-                  viewMode === 'table' ? 'lg:hidden' : ''
-                }`}
-              >
-                <div className={SALON_MOBILE_CARD_GRID_CLASS}>
-                  {paginated.pagedItems.map((p: any) => {
-                    const hotelScope = Array.isArray(p.assignedHotelNames) ? p.assignedHotelNames : [];
-                    const batchScope = Array.isArray(p.assignedBatchIds) ? p.assignedBatchIds : [];
-                    return (
-                      <article
-                        key={String(p._id)}
-                        className="h-full salon-tahoe-grid-card rounded-2xl p-4 flex flex-col justify-between gap-3"
-                      >
-                        <div className="space-y-1.5">
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="min-w-0">
-                              <h4 className="text-sm font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
-                                {p.label}
-                              </h4>
-                              <p className="text-[11px] text-slate-500 dark:text-zinc-400 capitalize">
-                                {String(p.role || 'crew').replace(/_/g, ' ')}
-                                {p.phone ? ` · ${p.phone}` : ''}
-                              </p>
-                            </div>
-                            <span className="px-2 py-0.5 rounded-lg bg-teal-50 dark:bg-teal-950/40 text-teal-700 dark:text-teal-300 text-[10.5px] font-semibold shrink-0 tabular-nums">
-                              Exp{' '}
-                              {new Date(p.expiresAt).toLocaleDateString('en-IN', {
-                                day: 'numeric',
-                                month: 'short',
-                              })}
-                            </span>
-                          </div>
-                          <p className="text-[11px] text-slate-600 dark:text-zinc-300 inline-flex items-center gap-1">
-                            <ShieldCheck className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
-                            <span>
-                              {hotelScope.length > 0
-                                ? `Scoped Hotels: ${hotelScope.join(', ')}`
-                                : batchScope.length > 0
-                                ? `Scoped to ${pluralize(batchScope.length, 'vehicle')}`
-                                : 'Full wedding desk scope'}
-                            </span>
-                          </p>
-                          {resetPinResult?.passId === String(p._id) && (
-                            <div className="px-2.5 py-1 rounded-lg bg-amber-100 dark:bg-amber-900/50 text-amber-900 dark:text-amber-100 text-[11px] font-mono font-bold tabular-nums inline-block">
-                              New PIN: {resetPinResult.pin}
-                            </div>
-                          )}
-                        </div>
-
-                        <div className="mt-auto pt-2.5 border-t border-slate-200/70 dark:border-white/[0.07] flex flex-wrap items-center gap-1.5">
-                          {!isReadOnly && (
-                            <button
-                              type="button"
-                              disabled={busy}
-                              onClick={() => handleResetCrewPin(String(p._id), p.label)}
-                              className="h-7 px-2.5 rounded-lg border border-slate-200/85 dark:border-white/10 bg-white dark:bg-[#1a1e28] text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
-                            >
-                              <KeyRound className="w-3 h-3" />
-                              <span>Reset PIN</span>
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => copyCrewUrl(p.passToken)}
-                            className="h-7 px-2.5 rounded-lg border border-slate-200/85 dark:border-white/10 bg-white dark:bg-[#1a1e28] text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
-                          >
-                            {copiedUrl === p.passToken ? <Check className="w-3 h-3 text-teal-600" /> : <Copy className="w-3 h-3" />}
-                            <span>Copy Link</span>
-                          </button>
-                          <a
-                            href={buildWeddingHref(host, wedding.subdomainSlug, `crew/${encodeURIComponent(p.passToken)}`)}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="ml-auto h-7 px-2.5 rounded-lg bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-[11px] font-semibold inline-flex items-center gap-1"
-                          >
-                            <span>Open</span>
-                            <ExternalLink className="w-3 h-3" />
-                          </a>
-                        </div>
-                      </article>
-                    );
-                  })}
-                  {paginated.pagedItems.length === 0 && (
-                    <div className="col-span-full py-12 text-center text-xs text-slate-500 dark:text-zinc-400 salon-tahoe-grid-card rounded-2xl">
-                      No ground crew passes match the current filters — click Issue Crew Pass to generate a 72h runner link.
-                    </div>
-                  )}
-                </div>
-              </div>
-            </>
-          ) : directionBatches.length === 0 ? (
-            /* Calm Zero-State Onboarding Card */
-            <div ref={listContainerRef} className="@container flex-1 min-h-0 lg:overflow-y-auto scrollbar-none pb-24 lg:pb-4">
+          {/* Main Area: Single Visible Scroll Canvas (Table, Grid & Atlas) */}
+          <div
+            ref={listContainerRef}
+            data-salon-scroll-canvas="true"
+            className={`flex-1 min-w-0 lg:min-h-0 pb-24 lg:pb-2 @container ${
+              activeItems.length > 0 && viewMode === 'table'
+                ? 'lg:flex lg:flex-col lg:overflow-hidden'
+                : `lg:overflow-y-auto overscroll-contain scrollbar-none ${
+                    activeItems.length > 0 && (viewMode === 'grid' || viewMode === 'atlas')
+                      ? 'salon-grid-shadow-canvas'
+                      : ''
+                  }`
+            }`}
+          >
+            {activeTab !== 'crew' && directionBatches.length === 0 ? (
               <div className="salon-tahoe-grid-card rounded-2xl p-8 max-w-xl mx-auto my-6 text-center space-y-4">
                 <div className="w-12 h-12 rounded-2xl bg-teal-50 dark:bg-teal-950/50 border border-teal-500/20 mx-auto flex items-center justify-center text-teal-700 dark:text-teal-300">
                   <Car className="w-6 h-6" />
@@ -2024,249 +2018,496 @@ export function WeddingPickupsView({
                   </div>
                 )}
               </div>
-            </div>
-          ) : (
-            <>
-              {viewMode === 'table' && (
-                <div
-                  ref={listContainerRef}
-                  className="@container hidden lg:flex flex-col flex-1 min-h-0 salon-tahoe-table-shell overflow-x-auto lg:overflow-auto scrollbar-none"
-                >
-                  <table data-tahoe-grid-table="true" className="w-full text-xs border-collapse">
-                    <thead className="sticky top-0 z-10">
-                      <tr>
-                        <th className="py-2.5 px-3 text-left align-middle whitespace-nowrap text-[11px] font-semibold">
-                          Vehicle &amp; Pickup Point
-                        </th>
-                        <th className="hidden @[740px]:table-cell py-2.5 px-3 text-left align-middle whitespace-nowrap text-[11px] font-semibold">
-                          Driver &amp; Time
-                        </th>
-                        <th className="hidden @[620px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
-                          Seats &amp; Families
-                        </th>
-                        <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
-                          Status
-                        </th>
-                        <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
-                          Action
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {paginated.pagedItems.map((b: any) => {
-                        const statusKey = (b.status || 'scheduled') as BatchStatus;
-                        const meta = STATUS_META[statusKey] || STATUS_META.scheduled;
-                        const stops = Array.isArray(b.memberStops) ? b.memberStops : [];
-                        const paxCount = stops.reduce(
-                          (sum: number, st: any) =>
-                            sum + (Number(st.paxCount) || hhMemberCountById.get(String(st.householdId)) || 1),
-                          0
-                        );
-                        const hasDriver =
-                          Boolean(b.driverName) &&
-                          String(b.driverName).toLowerCase() !== 'unassigned driver' &&
-                          String(b.driverName).toLowerCase() !== 'unassigned';
-                        const isSelected = String(selectedBatchId) === String(b._id) && isInspectorOpen;
-
-                        return (
-                          <tr
-                            key={String(b._id)}
-                            onClick={() => openViewVehicle(b)}
-                            className={`cursor-pointer transition ${
-                              isSelected
-                                ? 'bg-teal-50/60 dark:bg-teal-500/10'
-                                : 'hover:bg-slate-50/80 dark:hover:bg-white/[0.03]'
-                            }`}
-                          >
-                            <td className="py-2.5 px-3 align-middle text-left">
-                              <p className="font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
-                                {b.vehicleLabel || b.batchLabel}
-                              </p>
-                              <p className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
-                                {formatVehicleType(b.vehicleType)}
-                                {b.vehiclePlate ? ` · ${b.vehiclePlate}` : ''} · {b.pickupGate || 'Main Arrival Gate'}
-                              </p>
-                            </td>
-                            <td className="hidden @[740px]:table-cell py-2.5 px-3 align-middle text-left">
-                              <p
-                                className={`font-medium ${
-                                  hasDriver
-                                    ? 'text-slate-800 dark:text-zinc-100'
-                                    : 'text-amber-700 dark:text-amber-300'
-                                }`}
+            ) : activeItems.length === 0 ? (
+              <SalonEmptyState
+                icon={activeTab === 'crew' ? <ShieldCheck className="w-5 h-5" /> : <Car className="w-5 h-5" />}
+                title={activeTab === 'crew' ? 'No ground crew passes match' : 'No vehicles match the active filters'}
+                hint={
+                  activeTab === 'crew'
+                    ? 'Issue a 72h runner link or clear your crew role and availability filters.'
+                    : 'Try adjusting your status, vehicle type, or driver filters.'
+                }
+                secondaryLabel="Reset Filters"
+                onSecondaryAction={resetAllPickupFilters}
+              />
+            ) : viewMode === 'atlas' ? (
+              <SalonSemanticAtlas
+                layoutId={`wedding-pickups-atlas-${activeTab}`}
+                domainLabel={activeTab === 'crew' ? 'Role' : 'Status'}
+                gridPageSize={pageSize}
+                items={atlasPickupItems}
+                onSelectItem={(item, targetPage) => {
+                  const target = activeItems[item.index];
+                  setCurrentPage(targetPage);
+                  setViewMode('grid');
+                  triggerPickupPulse(item.id);
+                  if (activeTab !== 'crew' && target) openViewVehicle(target);
+                }}
+                onFocusGroup={(groupKey) => {
+                  if (activeTab === 'crew') {
+                    const matched = ['airport_desk', 'hotel_desk', 'bts_uploader', 'family_helper'].find(
+                      (r) => r.replace(/_/g, ' ').toLowerCase() === groupKey.toLowerCase()
+                    );
+                    if (matched) setCrewRoleFilter(matched);
+                  } else {
+                    const matchedStatus = (Object.entries(STATUS_META) as Array<[BatchStatus, any]>).find(
+                      ([, meta]) => meta.label === groupKey
+                    );
+                    if (matchedStatus) setStatusFilter(matchedStatus[0]);
+                  }
+                  setCurrentPage(1);
+                  setViewMode('grid');
+                }}
+                onExitAtlas={() => setViewMode('grid')}
+              />
+            ) : activeTab === 'crew' ? (
+              <>
+                {viewMode === 'table' && (
+                  <div className="@container hidden lg:flex h-fit max-h-full flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
+                    <div className="overflow-x-auto overscroll-x-contain flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+                      <table data-tahoe-grid-table="true" className="w-full text-xs border-collapse">
+                        <thead className="sticky top-0 z-10">
+                          <tr>
+                            <th className="py-2.5 px-3 text-left align-middle whitespace-nowrap text-[11px] font-semibold">
+                              Crew Pass &amp; Phone
+                            </th>
+                            <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
+                              Role &amp; Status
+                            </th>
+                            <th className="hidden @[740px]:table-cell py-2.5 px-3 text-left align-middle whitespace-nowrap text-[11px] font-semibold">
+                              Assigned Scope
+                            </th>
+                            <th className="hidden @[640px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
+                              Expires
+                            </th>
+                            <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
+                              Action
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {paginated.pagedItems.map((p: any) => {
+                            const hotelScope = Array.isArray(p.assignedHotelNames) ? p.assignedHotelNames : [];
+                            const batchScope = Array.isArray(p.assignedBatchIds) ? p.assignedBatchIds : [];
+                            const av = String(p.availabilityStatus || 'free');
+                            const avBadgeClass =
+                              av === 'free'
+                                ? 'bg-teal-50 text-teal-700 dark:bg-teal-950/40 dark:text-teal-300'
+                                : av === 'busy'
+                                ? 'bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300'
+                                : 'bg-purple-50 text-purple-700 dark:bg-purple-950/40 dark:text-purple-300';
+                            return (
+                              <tr
+                                key={String(p._id)}
+                                className={highlightedPickupId === String(p._id) ? 'salon-atlas-target-ring' : ''}
                               >
-                                {hasDriver ? b.driverName : 'Not assigned yet'}
-                                {b.driverPhoneE164 ? ` · ${b.driverPhoneE164}` : ''}
-                              </p>
-                              <p className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
-                                {formatDateTime(b.windowStart, venueTimezone)}
-                              </p>
-                            </td>
-                            <td className="hidden @[620px]:table-cell py-2.5 px-3 align-middle text-center tabular-nums">
-                              <p className="font-semibold text-slate-800 dark:text-zinc-200">
-                                {b.capacity ? `${paxCount}/${b.capacity} seats` : pluralize(paxCount, 'guest')}
-                              </p>
-                              <p className="text-[11px] text-slate-500 dark:text-zinc-400">
-                                {pluralize(stops.length, 'stop')}
-                              </p>
-                            </td>
-                            <td className="py-2.5 px-3 align-middle text-center">
-                              <span className={`px-2 py-0.5 rounded-lg text-[10.5px] font-semibold whitespace-nowrap ${meta.badgeClass}`}>
+                                <td className="py-2.5 px-3 align-middle text-left">
+                                  <p className="font-semibold text-slate-900 dark:text-white">{p.label}</p>
+                                  <p className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
+                                    {p.phone || 'No phone saved'}
+                                  </p>
+                                  {resetPinResult?.passId === String(p._id) && (
+                                    <span className="mt-1 inline-block px-2 py-0.5 rounded bg-amber-100 dark:bg-amber-900/50 text-amber-900 dark:text-amber-100 text-[10.5px] font-mono font-bold tabular-nums">
+                                      New PIN: {resetPinResult.pin}
+                                    </span>
+                                  )}
+                                </td>
+                                <td className="py-2.5 px-3 align-middle text-center">
+                                  <div className="inline-flex flex-col items-center gap-0.5">
+                                    <span className="capitalize text-slate-700 dark:text-zinc-200 font-medium">
+                                      {String(p.role || 'crew').replace(/_/g, ' ')}
+                                    </span>
+                                    <span className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${avBadgeClass}`}>
+                                      {av === 'free' ? 'Available' : av === 'busy' ? 'Busy' : 'On Break'}
+                                    </span>
+                                  </div>
+                                </td>
+                                <td className="hidden @[740px]:table-cell py-2.5 px-3 align-middle text-left text-[11px] text-slate-600 dark:text-zinc-300">
+                                  {hotelScope.length > 0
+                                    ? `Hotels: ${hotelScope.join(', ')}`
+                                    : batchScope.length > 0
+                                    ? `Scoped to ${pluralize(batchScope.length, 'vehicle')}`
+                                    : 'Full wedding desk scope'}
+                                </td>
+                                <td className="hidden @[640px]:table-cell py-2.5 px-3 align-middle text-center tabular-nums text-[11px] font-semibold text-teal-700 dark:text-teal-300">
+                                  {new Date(p.expiresAt).toLocaleDateString('en-IN', {
+                                    day: 'numeric',
+                                    month: 'short',
+                                  })}
+                                </td>
+                                <td className="py-2.5 px-3 align-middle text-center">
+                                  <div className="inline-flex items-center justify-center gap-1.5 whitespace-nowrap">
+                                    {!isReadOnly && (
+                                      <button
+                                        type="button"
+                                        disabled={busy}
+                                        onClick={() => handleResetCrewPin(String(p._id), p.label)}
+                                        aria-label={`Reset PIN for ${p.label}`}
+                                        data-tahoe-tooltip="Reset PIN"
+                                        className={getSalonTableIconBtnClass('amber')}
+                                      >
+                                        <KeyRound className="w-3.5 h-3.5" />
+                                      </button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      onClick={() => copyCrewUrl(p.passToken)}
+                                      aria-label={`Copy link for ${p.label}`}
+                                      data-tahoe-tooltip={copiedUrl === p.passToken ? 'Copied' : 'Copy Link'}
+                                      className={getSalonTableIconBtnClass('default')}
+                                    >
+                                      {copiedUrl === p.passToken ? (
+                                        <Check className="w-3.5 h-3.5 text-teal-600" />
+                                      ) : (
+                                        <Copy className="w-3.5 h-3.5" />
+                                      )}
+                                    </button>
+                                    <a
+                                      href={buildWeddingHref(
+                                        host,
+                                        wedding.subdomainSlug,
+                                        `crew/${encodeURIComponent(p.passToken)}`
+                                      )}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      aria-label={`Open ${p.label}`}
+                                      data-tahoe-tooltip="Open Crew PWA"
+                                      className={getSalonTableIconBtnClass('teal')}
+                                    >
+                                      <ExternalLink className="w-3.5 h-3.5" />
+                                    </a>
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+
+                <SalonZoomCanvas modeKey="wedding-pickups-crew-grid" className={viewMode === 'table' ? 'lg:hidden' : ''}>
+                  <div className={viewMode === 'grid' ? SALON_STANDARD_GRID_COLS_CLASS : SALON_MOBILE_CARD_GRID_CLASS}>
+                    {paginated.pagedItems.map((p: any) => {
+                      const hotelScope = Array.isArray(p.assignedHotelNames) ? p.assignedHotelNames : [];
+                      const batchScope = Array.isArray(p.assignedBatchIds) ? p.assignedBatchIds : [];
+                      const av = String(p.availabilityStatus || 'free');
+                      const avBadgeClass =
+                        av === 'free'
+                          ? 'bg-teal-50 text-teal-700 dark:bg-teal-950/40 dark:text-teal-300'
+                          : av === 'busy'
+                          ? 'bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300'
+                          : 'bg-purple-50 text-purple-700 dark:bg-purple-950/40 dark:text-purple-300';
+                      return (
+                        <article
+                          key={String(p._id)}
+                          className={`h-full salon-tahoe-grid-card rounded-2xl p-4 flex flex-col justify-between gap-3 ${
+                            highlightedPickupId === String(p._id) ? 'salon-atlas-target-ring' : ''
+                          }`}
+                        >
+                          <div className="space-y-1.5">
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <h4 className="text-sm font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
+                                  {p.label}
+                                </h4>
+                                <p className="text-[11px] text-slate-500 dark:text-zinc-400 capitalize">
+                                  {String(p.role || 'crew').replace(/_/g, ' ')}
+                                  {p.phone ? ` · ${p.phone}` : ''}
+                                </p>
+                              </div>
+                              <div className="flex flex-col items-end gap-1 shrink-0">
+                                <span className={`px-2 py-0.5 rounded-lg text-[10px] font-semibold ${avBadgeClass}`}>
+                                  {av === 'free' ? 'Available' : av === 'busy' ? 'Busy' : 'On Break'}
+                                </span>
+                                <span className="px-2 py-0.5 rounded-lg bg-teal-50 dark:bg-teal-950/40 text-teal-700 dark:text-teal-300 text-[10.5px] font-semibold tabular-nums">
+                                  Exp{' '}
+                                  {new Date(p.expiresAt).toLocaleDateString('en-IN', {
+                                    day: 'numeric',
+                                    month: 'short',
+                                  })}
+                                </span>
+                              </div>
+                            </div>
+                            <p className="text-[11px] text-slate-600 dark:text-zinc-300 inline-flex items-center gap-1">
+                              <ShieldCheck className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+                              <span>
+                                {hotelScope.length > 0
+                                  ? `Scoped Hotels: ${hotelScope.join(', ')}`
+                                  : batchScope.length > 0
+                                  ? `Scoped to ${pluralize(batchScope.length, 'vehicle')}`
+                                  : 'Full wedding desk scope'}
+                              </span>
+                            </p>
+                            {resetPinResult?.passId === String(p._id) && (
+                              <div className="px-2.5 py-1 rounded-lg bg-amber-100 dark:bg-amber-900/50 text-amber-900 dark:text-amber-100 text-[11px] font-mono font-bold tabular-nums inline-block">
+                                New PIN: {resetPinResult.pin}
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="mt-auto pt-2.5 border-t border-slate-200/70 dark:border-white/[0.07] flex flex-wrap items-center gap-1.5">
+                            {!isReadOnly && (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => handleResetCrewPin(String(p._id), p.label)}
+                                className="h-7 px-2.5 rounded-lg border border-slate-200/85 dark:border-white/10 bg-white dark:bg-[#1a1e28] text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                <KeyRound className="w-3 h-3" />
+                                <span>Reset PIN</span>
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => copyCrewUrl(p.passToken)}
+                              className="h-7 px-2.5 rounded-lg border border-slate-200/85 dark:border-white/10 bg-white dark:bg-[#1a1e28] text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              {copiedUrl === p.passToken ? <Check className="w-3 h-3 text-teal-600" /> : <Copy className="w-3 h-3" />}
+                              <span>Copy Link</span>
+                            </button>
+                            <a
+                              href={buildWeddingHref(host, wedding.subdomainSlug, `crew/${encodeURIComponent(p.passToken)}`)}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="ml-auto h-7 px-2.5 rounded-lg bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-[11px] font-semibold inline-flex items-center gap-1"
+                            >
+                              <span>Open</span>
+                              <ExternalLink className="w-3 h-3" />
+                            </a>
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </div>
+                </SalonZoomCanvas>
+              </>
+            ) : (
+              <>
+                {viewMode === 'table' && (
+                  <div className="@container hidden lg:flex h-fit max-h-full flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
+                    <div className="overflow-x-auto overscroll-x-contain flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+                      <table data-tahoe-grid-table="true" className="w-full text-xs border-collapse">
+                        <thead className="sticky top-0 z-10">
+                          <tr>
+                            <th className="py-2.5 px-3 text-left align-middle whitespace-nowrap text-[11px] font-semibold">
+                              Vehicle &amp; Pickup Point
+                            </th>
+                            <th className="hidden @[740px]:table-cell py-2.5 px-3 text-left align-middle whitespace-nowrap text-[11px] font-semibold">
+                              Driver &amp; Time
+                            </th>
+                            <th className="hidden @[620px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
+                              Seats &amp; Families
+                            </th>
+                            <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
+                              Status
+                            </th>
+                            <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
+                              Action
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {paginated.pagedItems.map((b: any) => {
+                            const statusKey = (b.status || 'scheduled') as BatchStatus;
+                            const meta = STATUS_META[statusKey] || STATUS_META.scheduled;
+                            const stops = Array.isArray(b.memberStops) ? b.memberStops : [];
+                            const paxCount = stops.reduce(
+                              (sum: number, st: any) =>
+                                sum + (Number(st.paxCount) || hhMemberCountById.get(String(st.householdId)) || 1),
+                              0
+                            );
+                            const hasDriver =
+                              Boolean(b.driverName) &&
+                              String(b.driverName).toLowerCase() !== 'unassigned driver' &&
+                              String(b.driverName).toLowerCase() !== 'unassigned';
+                            const isSelected = String(selectedBatchId) === String(b._id) && isInspectorOpen;
+
+                            return (
+                              <tr
+                                key={String(b._id)}
+                                data-salon-selected={isSelected ? 'true' : undefined}
+                                onClick={() => openViewVehicle(b)}
+                                className={`cursor-pointer ${
+                                  isSelected ? 'salon-row-selected' : ''
+                                } ${highlightedPickupId === String(b._id) ? 'salon-atlas-target-ring' : ''}`}
+                              >
+                                <td className="py-2.5 px-3 align-middle text-left">
+                                  <p className="font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
+                                    {b.vehicleLabel || b.batchLabel}
+                                  </p>
+                                  <p className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
+                                    {formatVehicleType(b.vehicleType)}
+                                    {b.vehiclePlate ? ` · ${b.vehiclePlate}` : ''} · {b.pickupGate || 'Main Arrival Gate'}
+                                  </p>
+                                </td>
+                                <td className="hidden @[740px]:table-cell py-2.5 px-3 align-middle text-left">
+                                  <p
+                                    className={`font-medium ${
+                                      hasDriver
+                                        ? 'text-slate-800 dark:text-zinc-100'
+                                        : 'text-amber-700 dark:text-amber-300'
+                                    }`}
+                                  >
+                                    {hasDriver ? b.driverName : 'Not assigned yet'}
+                                    {b.driverPhoneE164 ? ` · ${b.driverPhoneE164}` : ''}
+                                  </p>
+                                  <p className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
+                                    {formatDateTime(b.windowStart, venueTimezone)}
+                                  </p>
+                                </td>
+                                <td className="hidden @[620px]:table-cell py-2.5 px-3 align-middle text-center tabular-nums">
+                                  <p className="font-semibold text-slate-800 dark:text-zinc-200">
+                                    {b.capacity ? `${paxCount}/${b.capacity} seats` : pluralize(paxCount, 'guest')}
+                                  </p>
+                                  <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                                    {pluralize(stops.length, 'stop')}
+                                  </p>
+                                </td>
+                                <td className="py-2.5 px-3 align-middle text-center">
+                                  <span className={`px-2 py-0.5 rounded-lg text-[10.5px] font-semibold whitespace-nowrap ${meta.badgeClass}`}>
+                                    {meta.label}
+                                  </span>
+                                </td>
+                                <td className="py-2.5 px-3 align-middle text-center">
+                                  <div className="inline-flex items-center justify-center gap-1.5 whitespace-nowrap">
+                                    {b.driverPhoneE164 && (
+                                      <a
+                                        href={`tel:${b.driverPhoneE164}`}
+                                        onClick={(e) => e.stopPropagation()}
+                                        aria-label={`Call driver ${b.driverName || ''}`}
+                                        data-tahoe-tooltip="Call Driver"
+                                        className={getSalonTableIconBtnClass('teal')}
+                                      >
+                                        <Phone className="w-3.5 h-3.5" />
+                                      </a>
+                                    )}
+                                    <SalonViewActionButton
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        openViewVehicle(b);
+                                      }}
+                                      isSelected={isSelected}
+                                      tooltip="View vehicle details"
+                                      label={`View ${b.vehicleLabel || b.batchLabel}`}
+                                    />
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+
+                <SalonZoomCanvas modeKey="wedding-pickups-vehicles-grid" className={viewMode === 'table' ? 'lg:hidden' : ''}>
+                  <div className={viewMode === 'grid' ? SALON_STANDARD_GRID_COLS_CLASS : SALON_MOBILE_CARD_GRID_CLASS}>
+                    {paginated.pagedItems.map((b: any) => {
+                      const statusKey = (b.status || 'scheduled') as BatchStatus;
+                      const meta = STATUS_META[statusKey] || STATUS_META.scheduled;
+                      const stops = Array.isArray(b.memberStops) ? b.memberStops : [];
+                      const paxCount = stops.reduce(
+                        (sum: number, st: any) =>
+                          sum + (Number(st.paxCount) || hhMemberCountById.get(String(st.householdId)) || 1),
+                        0
+                      );
+                      const hasDriver =
+                        Boolean(b.driverName) &&
+                        String(b.driverName).toLowerCase() !== 'unassigned driver' &&
+                        String(b.driverName).toLowerCase() !== 'unassigned';
+                      const isSelected = String(selectedBatchId) === String(b._id) && isInspectorOpen;
+
+                      return (
+                        <article
+                          key={String(b._id)}
+                          data-salon-selected={isSelected ? 'true' : undefined}
+                          onClick={() => openViewVehicle(b)}
+                          className={`h-full salon-tahoe-grid-card rounded-2xl p-4 flex flex-col justify-between gap-3 cursor-pointer ${
+                            isSelected ? 'salon-card-selected' : ''
+                          } ${highlightedPickupId === String(b._id) ? 'salon-atlas-target-ring' : ''}`}
+                        >
+                          <div className="space-y-2">
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <h4 className="text-sm font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
+                                  {b.vehicleLabel || b.batchLabel}
+                                </h4>
+                                <p className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
+                                  {formatVehicleType(b.vehicleType)}
+                                  {b.vehiclePlate ? ` · ${b.vehiclePlate}` : ''}
+                                  {b.capacity ? ` · ${paxCount}/${b.capacity} seats` : ''}
+                                </p>
+                              </div>
+                              <span className={`px-2 py-0.5 rounded-lg text-[10.5px] font-semibold shrink-0 ${meta.badgeClass}`}>
                                 {meta.label}
                               </span>
-                            </td>
-                            <td className="py-2.5 px-3 align-middle text-center">
-                              <div className="inline-flex items-center justify-center gap-1.5 whitespace-nowrap">
-                                {b.driverPhoneE164 && (
-                                  <a
-                                    href={`tel:${b.driverPhoneE164}`}
-                                    onClick={(e) => e.stopPropagation()}
-                                    aria-label={`Call driver ${b.driverName || ''}`}
-                                    data-tahoe-tooltip="Call Driver"
-                                    className={getSalonTableIconBtnClass('teal')}
-                                  >
-                                    <Phone className="w-3.5 h-3.5" />
-                                  </a>
-                                )}
-                                <SalonViewActionButton
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    openViewVehicle(b);
-                                  }}
-                                  isSelected={isSelected}
-                                  tooltip="View vehicle details"
-                                  label={`View ${b.vehicleLabel || b.batchLabel}`}
-                                />
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                      {paginated.pagedItems.length === 0 && (
-                        <tr>
-                          <td colSpan={5} className="py-10 text-center text-xs text-slate-500 dark:text-zinc-400">
-                            No vehicles match the active search or filters.
-                          </td>
-                        </tr>
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-
-              <div
-                ref={viewMode === 'grid' ? listContainerRef : undefined}
-                className={`@container flex-1 min-h-0 lg:overflow-y-auto scrollbar-none pb-24 lg:pb-4 ${
-                  viewMode === 'table' ? 'lg:hidden' : ''
-                }`}
-              >
-                <div className={SALON_MOBILE_CARD_GRID_CLASS}>
-                  {paginated.pagedItems.map((b: any) => {
-                    const statusKey = (b.status || 'scheduled') as BatchStatus;
-                    const meta = STATUS_META[statusKey] || STATUS_META.scheduled;
-                    const stops = Array.isArray(b.memberStops) ? b.memberStops : [];
-                    const paxCount = stops.reduce(
-                      (sum: number, st: any) =>
-                        sum + (Number(st.paxCount) || hhMemberCountById.get(String(st.householdId)) || 1),
-                      0
-                    );
-                    const hasDriver =
-                      Boolean(b.driverName) &&
-                      String(b.driverName).toLowerCase() !== 'unassigned driver' &&
-                      String(b.driverName).toLowerCase() !== 'unassigned';
-                    const isSelected = String(selectedBatchId) === String(b._id) && isInspectorOpen;
-
-                    return (
-                      <article
-                        key={String(b._id)}
-                        onClick={() => openViewVehicle(b)}
-                        className={`h-full salon-tahoe-grid-card rounded-2xl p-4 flex flex-col justify-between gap-3 cursor-pointer transition ${
-                          isSelected ? 'ring-1 ring-[#0f766e]/45 dark:ring-teal-400/45' : ''
-                        }`}
-                      >
-                        <div className="space-y-2">
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="min-w-0">
-                              <h4 className="text-sm font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
-                                {b.vehicleLabel || b.batchLabel}
-                              </h4>
-                              <p className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
-                                {formatVehicleType(b.vehicleType)}
-                                {b.vehiclePlate ? ` · ${b.vehiclePlate}` : ''}
-                                {b.capacity ? ` · ${paxCount}/${b.capacity} seats` : ''}
-                              </p>
                             </div>
-                            <span className={`px-2 py-0.5 rounded-lg text-[10.5px] font-semibold shrink-0 ${meta.badgeClass}`}>
-                              {meta.label}
-                            </span>
+
+                            <p className="text-[11.5px] text-slate-600 dark:text-zinc-300 inline-flex items-center gap-1.5 tabular-nums">
+                              <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                              <span>
+                                {formatDateTime(b.windowStart, venueTimezone)} · {b.pickupGate || 'Main Arrival Gate'}
+                              </span>
+                            </p>
+
+                            <div className="text-xs text-slate-700 dark:text-zinc-200">
+                              Driver:{' '}
+                              <span className={hasDriver ? 'font-semibold' : 'text-amber-700 dark:text-amber-300 font-medium'}>
+                                {hasDriver ? b.driverName : 'Not assigned yet'}
+                              </span>
+                              {b.driverPhoneE164 ? (
+                                <span className="text-slate-500 dark:text-zinc-400 tabular-nums"> · {b.driverPhoneE164}</span>
+                              ) : null}
+                            </div>
+
+                            <p className="text-[11px] text-slate-500 dark:text-zinc-400 inline-flex items-start gap-1.5">
+                              <Users className="w-3.5 h-3.5 mt-0.5 shrink-0 opacity-75" />
+                              <span className="whitespace-normal break-words max-h-14 overflow-y-auto scrollbar-none">
+                                {stops.length > 0
+                                  ? stops.map((s: any) => s.householdName || s.memberName).join(', ')
+                                  : 'No guest families assigned yet'}
+                              </span>
+                            </p>
                           </div>
 
-                          <p className="text-[11.5px] text-slate-600 dark:text-zinc-300 inline-flex items-center gap-1.5 tabular-nums">
-                            <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                            <span>
-                              {formatDateTime(b.windowStart, venueTimezone)} · {b.pickupGate || 'Main Arrival Gate'}
+                          <div className="mt-auto pt-2.5 border-t border-slate-200/70 dark:border-white/[0.07] flex items-center justify-between gap-2">
+                            <span className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
+                              {pluralize(stops.length, 'stop')} · {pluralize(paxCount, 'guest')}
                             </span>
-                          </p>
-
-                          <div className="text-xs text-slate-700 dark:text-zinc-200">
-                            Driver:{' '}
-                            <span className={hasDriver ? 'font-semibold' : 'text-amber-700 dark:text-amber-300 font-medium'}>
-                              {hasDriver ? b.driverName : 'Not assigned yet'}
-                            </span>
-                            {b.driverPhoneE164 ? (
-                              <span className="text-slate-500 dark:text-zinc-400 tabular-nums"> · {b.driverPhoneE164}</span>
-                            ) : null}
+                            <div className="flex items-center gap-1.5">
+                              {b.driverPhoneE164 && (
+                                <a
+                                  href={`tel:${b.driverPhoneE164}`}
+                                  onClick={(e) => e.stopPropagation()}
+                                  aria-label={`Call driver ${b.driverName || ''}`}
+                                  data-tahoe-tooltip="Call Driver"
+                                  className={getSalonTableIconBtnClass('teal')}
+                                >
+                                  <Phone className="w-3.5 h-3.5" />
+                                </a>
+                              )}
+                              <SalonViewActionButton
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  openViewVehicle(b);
+                                }}
+                                isSelected={isSelected}
+                                tooltip="View vehicle details"
+                                label={`View ${b.vehicleLabel || b.batchLabel}`}
+                              />
+                            </div>
                           </div>
-
-                          <p className="text-[11px] text-slate-500 dark:text-zinc-400 inline-flex items-start gap-1.5">
-                            <Users className="w-3.5 h-3.5 mt-0.5 shrink-0 opacity-75" />
-                            <span className="whitespace-normal break-words max-h-14 overflow-y-auto scrollbar-none">
-                              {stops.length > 0
-                                ? stops.map((s: any) => s.householdName || s.memberName).join(', ')
-                                : 'No guest families assigned yet'}
-                            </span>
-                          </p>
-                        </div>
-
-                        <div className="mt-auto pt-2.5 border-t border-slate-200/70 dark:border-white/[0.07] flex items-center justify-between gap-2">
-                          <span className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
-                            {pluralize(stops.length, 'stop')} · {pluralize(paxCount, 'guest')}
-                          </span>
-                          <div className="flex items-center gap-1.5">
-                            {b.driverPhoneE164 && (
-                              <a
-                                href={`tel:${b.driverPhoneE164}`}
-                                onClick={(e) => e.stopPropagation()}
-                                aria-label={`Call driver ${b.driverName || ''}`}
-                                data-tahoe-tooltip="Call Driver"
-                                className={getSalonTableIconBtnClass('teal')}
-                              >
-                                <Phone className="w-3.5 h-3.5" />
-                              </a>
-                            )}
-                            <SalonViewActionButton
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                openViewVehicle(b);
-                              }}
-                              isSelected={isSelected}
-                              tooltip="View vehicle details"
-                              label={`View ${b.vehicleLabel || b.batchLabel}`}
-                            />
-                          </div>
-                        </div>
-                      </article>
-                    );
-                  })}
-                  {paginated.pagedItems.length === 0 && (
-                    <div className="col-span-full py-10 text-center text-xs text-slate-500 dark:text-zinc-400 salon-tahoe-grid-card rounded-2xl">
-                      No vehicles match the active search or filters.
-                    </div>
-                  )}
-                </div>
-              </div>
-            </>
-          )}
+                        </article>
+                      );
+                    })}
+                  </div>
+                </SalonZoomCanvas>
+              </>
+            )}
+          </div>
         </div>
 
         {/* Right Split Inspector (`surface="slate"`) */}

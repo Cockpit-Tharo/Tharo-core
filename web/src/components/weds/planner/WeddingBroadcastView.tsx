@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   ArrowLeft,
   CalendarDays,
@@ -37,7 +37,9 @@ import { SalonSplitInspector } from '@/components/salon/shared/SalonSplitInspect
 import {
   paginateSalonItems,
   SALON_MOBILE_CARD_GRID_CLASS,
+  SALON_STANDARD_GRID_COLS_CLASS,
   SalonAdaptiveFilterDrawer,
+  SalonEmptyState,
   SalonFilterDisclosureSection,
   SalonFiltersToggleButton,
   SalonListPagination,
@@ -48,6 +50,20 @@ import {
   useSalonDynamicPageSize,
   useSalonFilterController,
 } from '@/components/salon/shared/SalonToolbarPrimitives';
+import {
+  SalonAtlasFilterSection,
+  SalonSemanticAtlas,
+  SalonZoomCanvas,
+  appendAtlasViewOption,
+  useSalonAnchorPage,
+  useSalonAtlasReturnPulse,
+  useSalonGridZoomGesture,
+  useSalonScrollSelectedIntoView,
+} from '@/components/salon/shared/SalonSemanticAtlas';
+import {
+  SALON_BENTO_STATUS_SURFACES,
+  SALON_STATUS_BADGE_BASE,
+} from '@/components/salon/shared/SalonStatusTheme';
 import {
   SalonDrawerActionsMenu,
   SalonInspectorKvRow,
@@ -170,10 +186,13 @@ export function WeddingBroadcastView({
   );
   const [pipelineTab, setPipelineTab] = useState<'all' | 'groups' | 'sent'>('all');
   const [audienceFilter, setAudienceFilter] = useState<'all' | 'household' | 'individual_member'>('all');
-  const [pipelineLayout, setPipelineLayout] = useState<'table' | 'grid'>('table');
+  const [sortBy, setSortBy] = useState<'recent' | 'az' | 'reach'>('recent');
+  const [pipelineLayout, setPipelineLayout] = useState<'table' | 'grid' | 'atlas'>('table');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [selectedPipelineItem, setSelectedPipelineItem] = useState<any | null>(null);
+  const listContainerRef = useRef<HTMLDivElement | null>(null);
+  const [highlightedBroadcastId, triggerBroadcastPulse] = useSalonAtlasReturnPulse();
   const campaignLogs: WeddingCampaignLogItem[] = bundle.campaigns || [];
   const templates = bundle.templates || [];
   const senderCfg = bundle.wabaConfig;
@@ -181,6 +200,7 @@ export function WeddingBroadcastView({
   // Filter Drawer disclosure
   const [typeSectionOpen, setTypeSectionOpen] = useState(true);
   const [audienceSectionOpen, setAudienceSectionOpen] = useState(true);
+  const [sortSectionOpen, setSortSectionOpen] = useState(false);
 
   // Studio Composer State
   const [campaignTitle, setCampaignTitle] = useState('Ceremony & Hospitality Update');
@@ -247,7 +267,7 @@ export function WeddingBroadcastView({
 
   useEffect(() => {
     setPage(1);
-  }, [pipelineTab, audienceFilter, search]);
+  }, [pipelineTab, audienceFilter, sortBy, search]);
 
   const inspectorOpen = viewMode === 'pipeline' && Boolean(selectedPipelineItem);
 
@@ -273,6 +293,7 @@ export function WeddingBroadcastView({
           ? g.estimatedCount
           : households.length,
       status: 'Ready Segment',
+      createdAt: g.updatedAt || g.createdAt,
       rawGroup: g,
     }));
 
@@ -304,39 +325,106 @@ export function WeddingBroadcastView({
       audienceFilter === 'all' ? combined : combined.filter((r) => r.audienceMode === audienceFilter);
 
     const q = search.trim().toLowerCase();
-    if (!q) return audienceScoped;
-    return audienceScoped.filter(
-      (r) =>
-        r.title.toLowerCase().includes(q) ||
-        r.subtitle.toLowerCase().includes(q) ||
-        r.audienceLabel.toLowerCase().includes(q)
-    );
+    const filtered = !q
+      ? audienceScoped
+      : audienceScoped.filter(
+          (r) =>
+            r.title.toLowerCase().includes(q) ||
+            r.subtitle.toLowerCase().includes(q) ||
+            r.audienceLabel.toLowerCase().includes(q)
+        );
+
+    return [...filtered].sort((a, b) => {
+      if (sortBy === 'az') return a.title.localeCompare(b.title);
+      if (sortBy === 'reach') return (b.count || 0) - (a.count || 0);
+      return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
+    });
   }, [
     groups,
     households.length,
     campaignLogs,
     pipelineTab,
     audienceFilter,
+    sortBy,
     search,
     wedding?.isDemo,
     senderCfg.mode,
     senderCfg.brandName,
   ]);
 
+  useSalonGridZoomGesture({
+    containerRef: listContainerRef,
+    isGrid: pipelineLayout === 'grid',
+    isAtlas: pipelineLayout === 'atlas',
+    onZoomOut: () => setPipelineLayout('atlas'),
+    onZoomIn: () => setPipelineLayout('grid'),
+  });
+
   const pageSize = useSalonDynamicPageSize({
-    viewMode: pipelineLayout,
+    layoutKey: 'wedding-broadcast-pipeline',
+    viewMode: pipelineLayout === 'table' ? 'table' : 'grid',
     isFilterRailDocked: filterController.isInlineDocked,
-    isRightInspectorOpen: inspectorOpen,
+    isRightInspectorOpen: filterController.isRightDocked,
     hasKpiRow: showKpiWidgets,
     tableRowHeight: 58,
     gridCardHeight: 195,
+    mobileCardHeight: 158,
     maxGridCols: 3,
+    containerRef: listContainerRef,
   });
 
   const { pagedItems: pagedRows, safePage } = useMemo(
     () => paginateSalonItems(pipelineRows, page, pageSize),
     [pipelineRows, page, pageSize]
   );
+
+  useSalonAnchorPage({
+    items: pipelineRows,
+    getItemId: (r) => r.id,
+    activeId: selectedPipelineItem?.id || null,
+    pageSize,
+    currentPage: safePage,
+    onPageChange: setPage,
+    isActive: pipelineLayout !== 'atlas',
+  });
+
+  useSalonScrollSelectedIntoView(
+    listContainerRef,
+    selectedPipelineItem?.id || null,
+    inspectorOpen && pipelineLayout !== 'atlas'
+  );
+
+  const atlasBroadcastItems = useMemo(
+    () =>
+      pipelineRows.map((row, index) => {
+        const statusSurface =
+          row.kind === 'sent' ? SALON_BENTO_STATUS_SURFACES.teal : SALON_BENTO_STATUS_SURFACES.cerulean;
+        return {
+          id: row.id,
+          index,
+          title: row.title,
+          subtitle: row.audienceLabel,
+          metric: pluralize(row.count, 'recipient'),
+          statusLabel: row.status,
+          statusBadgeClass: `${SALON_STATUS_BADGE_BASE} ${statusSurface}`,
+          domainGroup: row.kind === 'sent' ? 'Dispatched Campaigns' : 'Saved Segments',
+          dateValue: row.createdAt,
+          isSelected: selectedPipelineItem?.id === row.id,
+        };
+      }),
+    [pipelineRows, selectedPipelineItem]
+  );
+
+  const activeBroadcastFilterCount =
+    (pipelineTab !== 'all' ? 1 : 0) + (audienceFilter !== 'all' ? 1 : 0) + (sortBy !== 'recent' ? 1 : 0);
+
+  const resetAllBroadcastFilters = () => {
+    setPipelineTab('all');
+    setAudienceFilter('all');
+    setSortBy('recent');
+    setSearch('');
+    setPage(1);
+  };
 
   useEffect(() => {
     if (!wedding?._id || !selectedPipelineItem || selectedPipelineItem.kind !== 'sent') {
@@ -622,6 +710,11 @@ export function WeddingBroadcastView({
               value={households.length}
               subtext="E.164 WhatsApp numbers"
               tone="teal"
+              isActive={pipelineTab === 'all'}
+              onClick={() => {
+                setPipelineTab('all');
+                setPage(1);
+              }}
               microVisual={
                 <MicroGradientRing
                   pct={households.length > 0 ? 100 : 0}
@@ -635,12 +728,22 @@ export function WeddingBroadcastView({
               value={groups.length}
               subtext="Wedding guest cohorts"
               tone="blue"
+              isActive={pipelineTab === 'groups'}
+              onClick={() => {
+                setPipelineTab((prev) => (prev === 'groups' ? 'all' : 'groups'));
+                setPage(1);
+              }}
             />
             <SalonKpiCard
               label="Dispatched Runs"
               value={campaignLogs.length}
               subtext={wedding?.isDemo ? 'Demo sandbox safe' : 'WhatsApp Cloud API'}
               tone="amber"
+              isActive={pipelineTab === 'sent'}
+              onClick={() => {
+                setPipelineTab((prev) => (prev === 'sent' ? 'all' : 'sent'));
+                setPage(1);
+              }}
               bottomVisual={
                 <MicroProportionalTrack
                   segments={
@@ -662,7 +765,7 @@ export function WeddingBroadcastView({
             />
           </SalonKpiStrip>
 
-          <div className="flex-1 min-h-0 flex items-stretch overflow-hidden">
+          <div className="relative flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible min-w-0">
             <SalonAdaptiveFilterDrawer
               mode={filterController.mode}
               isDockedOpen={filterController.isDockedOpen}
@@ -670,119 +773,145 @@ export function WeddingBroadcastView({
               onCloseOverlay={filterController.closeOverlay}
               width={252}
             >
-              <div className="p-3.5 space-y-3">
-                <div className="flex items-center justify-between gap-2 px-1">
-                  <span className="text-xs font-semibold text-slate-800 dark:text-zinc-100">Filters</span>
-                  <div className="flex items-center gap-1.5">
-                    {(pipelineTab !== 'all' || audienceFilter !== 'all') && (
+              <div className="flex flex-col h-full min-h-0 overflow-hidden">
+                <div className="p-3 pb-2.5 flex items-center justify-between gap-2 shrink-0 border-b border-slate-200/70 dark:border-white/[0.08]">
+                  <span className="text-[13.5px] font-semibold tracking-tight text-slate-900 dark:text-white truncate">Filters</span>
+                  <div className="flex items-center gap-1 shrink-0">
+                    {(activeBroadcastFilterCount > 0 || search.trim() !== '') && (
                       <button
                         type="button"
-                        onClick={() => {
-                          setPipelineTab('all');
-                          setAudienceFilter('all');
-                        }}
-                        className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 hover:underline cursor-pointer"
+                        onClick={resetAllBroadcastFilters}
+                        className="tahoe-touch-target relative text-[11px] font-semibold text-teal-700 dark:text-teal-300 hover:underline px-1.5 py-0.5 rounded-lg cursor-pointer"
                       >
                         Reset
                       </button>
                     )}
-                    {filterController.mode === 'docked' && (
+                    {filterController.mode !== 'overlay' && (
                       <button
                         type="button"
-                        onClick={filterController.toggleFilters}
+                        onClick={filterController.mode === 'docked' ? filterController.toggleFilters : filterController.closeOverlay}
                         aria-label="Hide filters panel"
-                        data-tahoe-tooltip="Hide Filters Panel"
-                        className="w-6 h-6 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 inline-flex items-center justify-center text-slate-500 dark:text-zinc-400 cursor-pointer"
+                        data-tahoe-tooltip={filterController.mode === 'docked' ? 'Hide Filters Panel' : 'Close Filters'}
+                        className="tahoe-touch-target relative w-8 h-8 lg:w-7 lg:h-7 rounded-xl text-slate-500 hover:text-slate-800 dark:text-zinc-400 dark:hover:text-white hover:bg-black/[0.05] dark:hover:bg-white/[0.08] flex items-center justify-center cursor-pointer"
                       >
-                        <PanelLeftClose className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                    {filterController.mode === 'mobile' && (
-                      <button
-                        type="button"
-                        onClick={filterController.closeOverlay}
-                        aria-label="Close filters panel"
-                        className="w-6 h-6 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 inline-flex items-center justify-center text-slate-500 dark:text-zinc-400 cursor-pointer"
-                      >
-                        <X className="w-3.5 h-3.5" />
+                        {filterController.mode === 'docked' ? (
+                          <PanelLeftClose className="w-3.5 h-3.5" />
+                        ) : (
+                          <X className="w-3.5 h-3.5" />
+                        )}
                       </button>
                     )}
                   </div>
                 </div>
 
-                <SalonFilterDisclosureSection
-                  title="Pipeline Scope"
-                  isOpen={typeSectionOpen}
-                  onToggle={() => setTypeSectionOpen((v) => !v)}
-                  summary={pipelineTab === 'all' ? 'All Items' : pipelineTab === 'groups' ? 'Groups' : 'Dispatched'}
-                >
-                  {[
-                    { value: 'all', label: 'All Broadcasts & Groups' },
-                    { value: 'groups', label: `Saved Groups (${groups.length})` },
-                    { value: 'sent', label: `Dispatched (${campaignLogs.length})` },
-                  ].map((opt) => (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      onClick={() => setPipelineTab(opt.value as any)}
-                      className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
-                        pipelineTab === opt.value
-                          ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
-                          : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
-                      }`}
-                    >
-                      <span>{opt.label}</span>
-                    </button>
-                  ))}
-                </SalonFilterDisclosureSection>
+                <div className="px-3 pt-2 pb-3 space-y-2.5 min-h-0 overflow-y-auto overscroll-contain scrollbar-none">
+                  <SalonAtlasFilterSection
+                    layoutId="wedding-broadcast-atlas"
+                    domainLabel="Pipeline"
+                    hasDateValues
+                    isVisible={pipelineLayout === 'atlas'}
+                  />
 
-                <SalonFilterDisclosureSection
-                  title="Audience Granularity"
-                  isOpen={audienceSectionOpen}
-                  onToggle={() => setAudienceSectionOpen((v) => !v)}
-                  summary={
-                    audienceFilter === 'all'
-                      ? 'All'
-                      : audienceFilter === 'household'
-                      ? 'Household Primary'
-                      : 'Individual Members'
-                  }
-                >
-                  {[
-                    { value: 'all', label: 'All Audiences' },
-                    { value: 'household', label: 'Household Primary (1/Family)' },
-                    { value: 'individual_member', label: 'Individual Members' },
-                  ].map((opt) => (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      onClick={() => setAudienceFilter(opt.value as any)}
-                      className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
-                        audienceFilter === opt.value
-                          ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
-                          : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
-                      }`}
-                    >
-                      <span>{opt.label}</span>
-                    </button>
-                  ))}
-                </SalonFilterDisclosureSection>
+                  <SalonFilterDisclosureSection
+                    title="Pipeline Scope"
+                    isOpen={typeSectionOpen}
+                    onToggle={() => setTypeSectionOpen((v) => !v)}
+                    summary={pipelineTab === 'all' ? 'All Items' : pipelineTab === 'groups' ? 'Groups' : 'Dispatched'}
+                  >
+                    {[
+                      { value: 'all', label: 'All Broadcasts & Groups' },
+                      { value: 'groups', label: `Saved Groups (${groups.length})` },
+                      { value: 'sent', label: `Dispatched (${campaignLogs.length})` },
+                    ].map((opt) => (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => setPipelineTab(opt.value as any)}
+                        className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
+                          pipelineTab === opt.value
+                            ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
+                            : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
+                        }`}
+                      >
+                        <span>{opt.label}</span>
+                      </button>
+                    ))}
+                  </SalonFilterDisclosureSection>
+
+                  <SalonFilterDisclosureSection
+                    title="Audience Granularity"
+                    isOpen={audienceSectionOpen}
+                    onToggle={() => setAudienceSectionOpen((v) => !v)}
+                    summary={
+                      audienceFilter === 'all'
+                        ? 'All'
+                        : audienceFilter === 'household'
+                        ? 'Household Primary'
+                        : 'Individual Members'
+                    }
+                  >
+                    {[
+                      { value: 'all', label: 'All Audiences' },
+                      { value: 'household', label: 'Household Primary (1/Family)' },
+                      { value: 'individual_member', label: 'Individual Members' },
+                    ].map((opt) => (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => setAudienceFilter(opt.value as any)}
+                        className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
+                          audienceFilter === opt.value
+                            ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
+                            : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
+                        }`}
+                      >
+                        <span>{opt.label}</span>
+                      </button>
+                    ))}
+                  </SalonFilterDisclosureSection>
+
+                  <SalonFilterDisclosureSection
+                    title="Sort By"
+                    isOpen={sortSectionOpen}
+                    onToggle={() => setSortSectionOpen((v) => !v)}
+                  >
+                    {[
+                      { value: 'recent' as const, label: 'Most Recent First' },
+                      { value: 'az' as const, label: 'Name (A–Z)' },
+                      { value: 'reach' as const, label: 'Highest Reach' },
+                    ].map((opt) => (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => setSortBy(opt.value)}
+                        className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
+                          sortBy === opt.value
+                            ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
+                            : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
+                        }`}
+                      >
+                        <span>{opt.label}</span>
+                      </button>
+                    ))}
+                  </SalonFilterDisclosureSection>
+                </div>
               </div>
             </SalonAdaptiveFilterDrawer>
 
-            <div className="@container flex-1 min-w-0 min-h-0 flex flex-col gap-3 lg:overflow-hidden">
+            <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible lg:gap-3">
               <SalonToolbarBar workspaceId="wedding-os-workspace" compactThreshold={860}>
                 <div className="flex items-center gap-2 min-w-0 shrink-0">
                   {!filterController.isInlineDocked && (
                     <SalonFiltersToggleButton
                       isOpen={filterController.mode !== 'docked' && filterController.isOverlayOpen}
+                      compact={filterController.isToolbarCompact}
                       onClick={filterController.toggleFilters}
-                      activeCount={(pipelineTab !== 'all' ? 1 : 0) + (audienceFilter !== 'all' ? 1 : 0)}
+                      activeCount={activeBroadcastFilterCount}
                     />
                   )}
                 </div>
 
-                <div className="flex items-center gap-1.5 min-w-0 shrink-0">
+                <div className="flex flex-wrap sm:flex-nowrap items-center justify-end gap-1.5 min-w-0 max-w-full shrink-0 ml-auto">
                   <SalonToolbarSearch
                     value={search}
                     onChange={setSearch}
@@ -794,18 +923,19 @@ export function WeddingBroadcastView({
                     currentPage={safePage}
                     pageSize={pageSize}
                     onPageChange={setPage}
-                    compact={filterController.isToolbarCompact}
+                    onOpenAtlas={() => setPipelineLayout('atlas')}
                   />
                   <SalonToolbarOverflowMenu
+                    compact={filterController.isToolbarCompact || filterController.isRightDocked ? true : undefined}
                     viewToggle={{
                       layoutId: 'wedding-broadcast-layout',
                       ariaLabel: 'Broadcast pipeline view',
                       value: pipelineLayout,
-                      onChange: (next) => setPipelineLayout(next as 'table' | 'grid'),
-                      options: [
+                      onChange: (next) => setPipelineLayout(next as 'table' | 'grid' | 'atlas'),
+                      options: appendAtlasViewOption([
                         { value: 'table', label: 'Table View', icon: <List className="w-3.5 h-3.5 shrink-0" /> },
                         { value: 'grid', label: 'Card Grid', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
-                      ],
+                      ]),
                     }}
                     items={[
                       {
@@ -821,153 +951,197 @@ export function WeddingBroadcastView({
                   <SalonToolbarPrimaryButton
                     label="New Broadcast"
                     mobileLabel="Studio"
+                    compact={filterController.isToolbarCompact || filterController.isRightDocked}
                     icon={<Plus className="w-3.5 h-3.5" />}
                     onClick={() => setViewMode('composer')}
                   />
                 </div>
               </SalonToolbarBar>
 
-              {pipelineLayout === 'table' && (
-                <div className="@container hidden lg:flex flex-col flex-1 min-h-0 salon-tahoe-table-shell overflow-x-auto lg:overflow-auto scrollbar-none">
-                  <table data-tahoe-grid-table="true" className="w-full text-xs border-collapse">
-                    <thead className="sticky top-0 z-10">
-                      <tr>
-                        <th className="py-2.5 px-3 text-left align-middle whitespace-nowrap text-[11px] font-semibold">
-                          Campaign / Segment
-                        </th>
-                        <th className="hidden @[740px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
-                          Audience / Sender
-                        </th>
-                        <th className="hidden @[620px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
-                          Reach
-                        </th>
-                        <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
-                          Status
-                        </th>
-                        <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
-                          Action
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {pagedRows.map((row) => {
-                        const isSelected = selectedPipelineItem?.id === row.id;
-                        return (
-                          <tr
-                            key={row.id}
-                            onClick={() => setSelectedPipelineItem(row)}
-                            className={`cursor-pointer transition ${
-                              isSelected
-                                ? 'bg-teal-50/60 dark:bg-teal-500/10'
-                                : 'hover:bg-slate-50/80 dark:hover:bg-white/[0.03]'
-                            }`}
-                          >
-                            <td className="py-2.5 px-3 align-middle text-left">
-                              <p className="font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
-                                {row.title}
-                              </p>
-                              <p className="text-[11px] text-slate-500 dark:text-zinc-400 max-h-14 overflow-y-auto scrollbar-none whitespace-normal break-words">
-                                {row.subtitle}
-                              </p>
-                            </td>
-                            <td className="hidden @[740px]:table-cell py-2.5 px-3 align-middle text-center text-slate-700 dark:text-zinc-300">
-                              {row.audienceLabel}
-                            </td>
-                            <td className="hidden @[620px]:table-cell py-2.5 px-3 align-middle text-center tabular-nums font-semibold text-slate-700 dark:text-zinc-200">
-                              {row.count}
-                            </td>
-                            <td className="py-2.5 px-3 align-middle text-center">
-                              <span className="text-xs font-semibold text-teal-700 dark:text-teal-300">
-                                {row.status}
-                              </span>
-                            </td>
-                            <td className="py-2.5 px-3 align-middle text-center">
-                              <SalonViewActionButton
-                                onClick={() => setSelectedPipelineItem(row)}
-                                isSelected={isSelected}
-                                tooltip="Inspect & Funnel Audit"
-                                label={`Inspect ${row.title}`}
-                              />
-                            </td>
-                          </tr>
-                        );
-                      })}
-                      {pagedRows.length === 0 && (
-                        <tr>
-                          <td colSpan={5} className="py-10 text-center text-slate-500 dark:text-zinc-400">
-                            No saved segments or broadcasts match
-                          </td>
-                        </tr>
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-
               <div
-                className={`@container flex-1 min-h-0 lg:overflow-y-auto scrollbar-none pb-24 lg:pb-2 ${
-                  pipelineLayout === 'table' ? 'lg:hidden' : ''
+                ref={listContainerRef}
+                data-salon-scroll-canvas="true"
+                className={`flex-1 min-w-0 lg:min-h-0 pb-24 lg:pb-2 @container ${
+                  pipelineRows.length > 0 && pipelineLayout === 'table'
+                    ? 'lg:flex lg:flex-col lg:overflow-hidden'
+                    : `lg:overflow-y-auto overscroll-contain scrollbar-none ${
+                        pipelineRows.length > 0 && (pipelineLayout === 'grid' || pipelineLayout === 'atlas')
+                          ? 'salon-grid-shadow-canvas'
+                          : ''
+                      }`
                 }`}
               >
-                <div className={SALON_MOBILE_CARD_GRID_CLASS}>
-                  {pagedRows.map((row) => {
-                    const isSelected = selectedPipelineItem?.id === row.id;
-                    return (
-                      <div
-                        key={row.id}
-                        onClick={() => setSelectedPipelineItem(row)}
-                        className={`h-full rounded-2xl p-4 salon-tahoe-grid-card flex flex-col justify-between gap-2.5 cursor-pointer ${
-                          isSelected ? 'ring-1 ring-[#0f766e]/45 dark:ring-teal-400/45' : ''
-                        }`}
-                      >
-                        <div className="space-y-1.5">
-                          <div className="flex items-start justify-between gap-2">
-                            <h3 className="text-sm font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
-                              {row.title}
-                            </h3>
-                            <span className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 shrink-0">
-                              {row.status}
-                            </span>
-                          </div>
-                          <p className="text-xs text-slate-500 dark:text-zinc-400 max-h-14 overflow-y-auto scrollbar-none whitespace-normal break-words">
-                            {row.subtitle}
-                          </p>
-                        </div>
-                        <div className="mt-auto pt-2.5 border-t border-slate-200/70 dark:border-white/[0.07] flex items-center justify-between gap-2">
-                          <span className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
-                            {pluralize(row.count, 'recipient')}
-                          </span>
-                          <div className="flex items-center gap-1.5">
-                            {row.kind === 'group' && (
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  launchGroupInStudio(row.rawGroup);
-                                }}
-                                className="h-7 px-2.5 rounded-lg bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
-                              >
-                                <Send className="w-3 h-3" />
-                                <span>Use</span>
-                              </button>
-                            )}
-                            <SalonViewActionButton
-                              onClick={() => setSelectedPipelineItem(row)}
-                              isSelected={isSelected}
-                              tooltip="Inspect & Funnel Audit"
-                              label={`Inspect ${row.title}`}
-                            />
-                          </div>
+                {pipelineRows.length === 0 ? (
+                  <SalonEmptyState
+                    icon={<Megaphone className="w-5 h-5" />}
+                    title="No saved segments or broadcasts match"
+                    hint="Clear search or reset pipeline and audience filters, or create a new broadcast."
+                    actionLabel="New Broadcast"
+                    onAction={() => setViewMode('composer')}
+                    secondaryLabel={activeBroadcastFilterCount > 0 || search.trim() !== '' ? 'Reset Filters' : undefined}
+                    onSecondaryAction={activeBroadcastFilterCount > 0 || search.trim() !== '' ? resetAllBroadcastFilters : undefined}
+                  />
+                ) : pipelineLayout === 'atlas' ? (
+                  <SalonSemanticAtlas
+                    layoutId="wedding-broadcast-atlas"
+                    domainLabel="Pipeline"
+                    gridPageSize={pageSize}
+                    items={atlasBroadcastItems}
+                    onSelectItem={(item, targetPage) => {
+                      const target = pipelineRows[item.index];
+                      setPage(targetPage);
+                      setPipelineLayout('grid');
+                      triggerBroadcastPulse(item.id);
+                      if (target) setSelectedPipelineItem(target);
+                    }}
+                    onFocusGroup={(groupKey) => {
+                      setPipelineTab(groupKey.includes('Segment') ? 'groups' : 'sent');
+                      setPage(1);
+                      setPipelineLayout('grid');
+                    }}
+                    onExitAtlas={() => setPipelineLayout('grid')}
+                  />
+                ) : (
+                  <>
+                    {pipelineLayout === 'table' && (
+                      <div className="@container hidden lg:flex h-fit max-h-full flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
+                        <div className="overflow-x-auto overscroll-x-contain flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+                          <table data-tahoe-grid-table="true" className="w-full text-xs border-collapse">
+                            <thead className="sticky top-0 z-10">
+                              <tr>
+                                <th className="py-2.5 px-3 text-left align-middle whitespace-nowrap text-[11px] font-semibold">
+                                  Campaign / Segment
+                                </th>
+                                <th className="hidden @[740px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
+                                  Audience / Sender
+                                </th>
+                                <th className="hidden @[620px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
+                                  Reach
+                                </th>
+                                <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
+                                  Status
+                                </th>
+                                <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
+                                  Action
+                                </th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {pagedRows.map((row) => {
+                                const isSelected = selectedPipelineItem?.id === row.id;
+                                return (
+                                  <tr
+                                    key={row.id}
+                                    data-salon-selected={isSelected ? 'true' : undefined}
+                                    onClick={() => setSelectedPipelineItem(row)}
+                                    className={`cursor-pointer ${
+                                      isSelected ? 'salon-row-selected' : ''
+                                    } ${highlightedBroadcastId === row.id ? 'salon-atlas-target-ring' : ''}`}
+                                  >
+                                    <td className="py-2.5 px-3 align-middle text-left">
+                                      <p className="font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
+                                        {row.title}
+                                      </p>
+                                      <p className="text-[11px] text-slate-500 dark:text-zinc-400 max-h-14 overflow-y-auto scrollbar-none whitespace-normal break-words">
+                                        {row.subtitle}
+                                      </p>
+                                    </td>
+                                    <td className="hidden @[740px]:table-cell py-2.5 px-3 align-middle text-center text-slate-700 dark:text-zinc-300">
+                                      {row.audienceLabel}
+                                    </td>
+                                    <td className="hidden @[620px]:table-cell py-2.5 px-3 align-middle text-center tabular-nums font-semibold text-slate-700 dark:text-zinc-200">
+                                      {row.count}
+                                    </td>
+                                    <td className="py-2.5 px-3 align-middle text-center">
+                                      <span className="text-xs font-semibold text-teal-700 dark:text-teal-300">
+                                        {row.status}
+                                      </span>
+                                    </td>
+                                    <td className="py-2.5 px-3 align-middle text-center">
+                                      <SalonViewActionButton
+                                        onClick={() => setSelectedPipelineItem(row)}
+                                        isSelected={isSelected}
+                                        tooltip="Inspect & Funnel Audit"
+                                        label={`Inspect ${row.title}`}
+                                      />
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
                         </div>
                       </div>
-                    );
-                  })}
-                  {pagedRows.length === 0 && (
-                    <div className="col-span-full py-10 text-center text-xs text-slate-500 dark:text-zinc-400 salon-tahoe-grid-card rounded-2xl">
-                      No saved segments or broadcasts match
-                    </div>
-                  )}
-                </div>
+                    )}
+
+                    <SalonZoomCanvas
+                      modeKey="wedding-broadcast-grid"
+                      className={pipelineLayout === 'table' ? 'lg:hidden' : ''}
+                    >
+                      <div
+                        className={
+                          pipelineLayout === 'grid'
+                            ? SALON_STANDARD_GRID_COLS_CLASS
+                            : SALON_MOBILE_CARD_GRID_CLASS
+                        }
+                      >
+                        {pagedRows.map((row) => {
+                          const isSelected = selectedPipelineItem?.id === row.id;
+                          return (
+                            <div
+                              key={row.id}
+                              data-salon-selected={isSelected ? 'true' : undefined}
+                              onClick={() => setSelectedPipelineItem(row)}
+                              className={`h-full rounded-2xl p-4 salon-tahoe-grid-card flex flex-col justify-between gap-2.5 cursor-pointer ${
+                                isSelected ? 'salon-card-selected' : ''
+                              } ${highlightedBroadcastId === row.id ? 'salon-atlas-target-ring' : ''}`}
+                            >
+                              <div className="space-y-1.5">
+                                <div className="flex items-start justify-between gap-2">
+                                  <h3 className="text-sm font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
+                                    {row.title}
+                                  </h3>
+                                  <span className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 shrink-0">
+                                    {row.status}
+                                  </span>
+                                </div>
+                                <p className="text-xs text-slate-500 dark:text-zinc-400 max-h-14 overflow-y-auto scrollbar-none whitespace-normal break-words">
+                                  {row.subtitle}
+                                </p>
+                              </div>
+                              <div className="mt-auto pt-2.5 border-t border-slate-200/70 dark:border-white/[0.07] flex items-center justify-between gap-2">
+                                <span className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
+                                  {pluralize(row.count, 'recipient')}
+                                </span>
+                                <div className="flex items-center gap-1.5">
+                                  {row.kind === 'group' && (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        launchGroupInStudio(row.rawGroup);
+                                      }}
+                                      className="h-7 px-2.5 rounded-lg bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                                    >
+                                      <Send className="w-3 h-3" />
+                                      <span>Use</span>
+                                    </button>
+                                  )}
+                                  <SalonViewActionButton
+                                    onClick={() => setSelectedPipelineItem(row)}
+                                    isSelected={isSelected}
+                                    tooltip="Inspect & Funnel Audit"
+                                    label={`Inspect ${row.title}`}
+                                  />
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </SalonZoomCanvas>
+                  </>
+                )}
               </div>
             </div>
 

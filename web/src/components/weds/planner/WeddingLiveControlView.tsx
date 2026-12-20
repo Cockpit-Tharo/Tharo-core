@@ -689,7 +689,7 @@ export function WeddingLiveControlView({
 
       {/* Main Split Workspace + Side-by-Side Live Response Overview + Action Drawer */}
       <div className="flex-1 min-h-0 flex items-stretch gap-3 overflow-hidden">
-        <div className="flex-1 min-w-0 overflow-y-auto scrollbar-none pb-4">
+        <div className="flex-1 min-w-0 overflow-y-auto scrollbar-none pb-24 lg:pb-4 salon-grid-shadow-canvas">
           {workspaceMode === 'controls' ? (
             ceremonies.length === 0 ? (
               <div className="rounded-2xl bg-white dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 p-8 text-center space-y-2.5">
@@ -718,11 +718,10 @@ export function WeddingLiveControlView({
                 return (
                   <article
                     key={String(c._id)}
+                    data-salon-selected={isSelected ? 'true' : undefined}
                     onClick={() => setSelectedCeremonyId(String(c._id))}
-                    className={`h-full flex flex-col justify-between rounded-2xl bg-white dark:bg-[#14171f] border p-4 space-y-3 cursor-pointer transition ${
-                      isSelected
-                        ? 'border-teal-600/60 dark:border-teal-400/50 ring-1 ring-teal-600/25'
-                        : 'border-slate-200/80 dark:border-white/10'
+                    className={`h-full flex flex-col justify-between rounded-2xl salon-tahoe-grid-card p-4 space-y-3 cursor-pointer transition ${
+                      isSelected ? 'salon-card-selected' : ''
                     }`}
                   >
                     <div className="space-y-2">

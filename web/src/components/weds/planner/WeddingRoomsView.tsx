@@ -25,7 +25,9 @@ import { MicroGradientRing, MicroProportionalTrack } from '@/components/widgets/
 import {
   paginateSalonItems,
   SALON_MOBILE_CARD_GRID_CLASS,
+  SALON_STANDARD_GRID_COLS_CLASS,
   SalonAdaptiveFilterDrawer,
+  SalonEmptyState,
   SalonFilterDisclosureSection,
   SalonFiltersToggleButton,
   SalonListPagination,
@@ -36,6 +38,20 @@ import {
   useSalonDynamicPageSize,
   useSalonFilterController,
 } from '@/components/salon/shared/SalonToolbarPrimitives';
+import {
+  SalonAtlasFilterSection,
+  SalonSemanticAtlas,
+  SalonZoomCanvas,
+  appendAtlasViewOption,
+  useSalonAnchorPage,
+  useSalonAtlasReturnPulse,
+  useSalonGridZoomGesture,
+  useSalonScrollSelectedIntoView,
+} from '@/components/salon/shared/SalonSemanticAtlas';
+import {
+  SALON_BENTO_STATUS_SURFACES,
+  SALON_STATUS_BADGE_BASE,
+} from '@/components/salon/shared/SalonStatusTheme';
 import {
   getSalonTableIconBtnClass,
   SalonDrawerActionsMenu,
@@ -132,13 +148,16 @@ export function WeddingRoomsView({
   const [elderOnlyFilter, setElderOnlyFilter] = useState(false);
   const [earlyOnlyFilter, setEarlyOnlyFilter] = useState(false);
   const [maintenanceOnlyFilter, setMaintenanceOnlyFilter] = useState(false);
-  const [viewMode, setViewMode] = useState<'table' | 'grid'>('table');
+  const [sortBy, setSortBy] = useState<'room' | 'hotel' | 'status'>('room');
+  const [viewMode, setViewMode] = useState<'table' | 'grid' | 'atlas'>('table');
   const [currentPage, setCurrentPage] = useState(1);
   const [statusOpen, setStatusOpen] = useState(true);
   const [hotelOpen, setHotelOpen] = useState(true);
   const [wingOpen, setWingOpen] = useState(false);
   const [unitTypeOpen, setUnitTypeOpen] = useState(true);
   const [specialOpen, setSpecialOpen] = useState(false);
+  const [sortOpen, setSortOpen] = useState(false);
+  const [highlightedRoomId, triggerRoomPulse] = useSalonAtlasReturnPulse();
   const listContainerRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -230,11 +249,11 @@ export function WeddingRoomsView({
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [search, hotelFilter, wingFilter, unitTypeFilter, elderOnlyFilter, earlyOnlyFilter, maintenanceOnlyFilter, statusFilter]);
+  }, [search, hotelFilter, wingFilter, unitTypeFilter, elderOnlyFilter, earlyOnlyFilter, maintenanceOnlyFilter, statusFilter, sortBy]);
 
   const filteredRooms = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return rooms.filter((r) => {
+    const list = rooms.filter((r) => {
       if (hotelFilter !== 'all' && String(r.hotelName || '') !== hotelFilter) return false;
       if (wingFilter !== 'all' && String(r.wing || '') !== wingFilter) return false;
       if (unitTypeFilter !== 'all' && String(r.unitType || 'room') !== unitTypeFilter) return false;
@@ -256,7 +275,17 @@ export function WeddingRoomsView({
         String(hh?.householdName || '').toLowerCase().includes(q)
       );
     });
-  }, [rooms, search, hotelFilter, wingFilter, unitTypeFilter, elderOnlyFilter, earlyOnlyFilter, maintenanceOnlyFilter, statusFilter, householdById]);
+    return [...list].sort((a, b) => {
+      if (sortBy === 'hotel') {
+        const cmp = String(a.hotelName || '').localeCompare(String(b.hotelName || ''));
+        if (cmp !== 0) return cmp;
+      } else if (sortBy === 'status') {
+        const cmp = String(a.visibility || '').localeCompare(String(b.visibility || ''));
+        if (cmp !== 0) return cmp;
+      }
+      return String(a.roomNumber || '').localeCompare(String(b.roomNumber || ''), undefined, { numeric: true });
+    });
+  }, [rooms, search, hotelFilter, wingFilter, unitTypeFilter, elderOnlyFilter, earlyOnlyFilter, maintenanceOnlyFilter, statusFilter, sortBy, householdById]);
 
   const filterController = useSalonFilterController(
     'tharo_wedding_rooms_filters_open',
@@ -265,13 +294,23 @@ export function WeddingRoomsView({
     'wedding-os-workspace'
   );
 
+  useSalonGridZoomGesture({
+    containerRef: listContainerRef,
+    isGrid: viewMode === 'grid',
+    isAtlas: viewMode === 'atlas',
+    onZoomOut: () => setViewMode('atlas'),
+    onZoomIn: () => setViewMode('grid'),
+  });
+
   const pageSize = useSalonDynamicPageSize({
-    viewMode,
+    layoutKey: 'wedding-rooms',
+    viewMode: viewMode === 'table' ? 'table' : 'grid',
     isFilterRailDocked: filterController.isInlineDocked,
-    isRightInspectorOpen: drawerMode !== null,
+    isRightInspectorOpen: filterController.isRightDocked,
     hasKpiRow: showKpiWidgets,
     tableRowHeight: 58,
-    gridCardHeight: 190,
+    gridCardHeight: 196,
+    mobileCardHeight: 150,
     maxGridCols: 3,
     containerRef: listContainerRef,
   });
@@ -279,6 +318,51 @@ export function WeddingRoomsView({
   const { pagedItems: pagedRooms, safePage } = useMemo(
     () => paginateSalonItems(filteredRooms, currentPage, pageSize),
     [filteredRooms, currentPage, pageSize]
+  );
+
+  useSalonAnchorPage({
+    items: filteredRooms,
+    getItemId: (item) => String(item._id),
+    activeId: selectedRoomId,
+    pageSize,
+    currentPage: safePage,
+    onPageChange: setCurrentPage,
+    isActive: viewMode !== 'atlas',
+  });
+
+  useSalonScrollSelectedIntoView(
+    listContainerRef,
+    selectedRoomId,
+    drawerMode !== null && viewMode !== 'atlas'
+  );
+
+  const atlasRoomItems = useMemo(
+    () =>
+      filteredRooms.map((r, index) => {
+        const hh = r.assignedHouseholdId ? householdById.get(String(r.assignedHouseholdId)) : null;
+        const vis = String(r.visibility || 'available');
+        const statusSurface =
+          vis === 'published' || vis === 'checked_in' || r.keyHandedOver
+            ? SALON_BENTO_STATUS_SURFACES.teal
+            : vis === 'maintenance'
+            ? SALON_BENTO_STATUS_SURFACES.cancelled
+            : vis === 'draft_assigned'
+            ? SALON_BENTO_STATUS_SURFACES.lavender
+            : SALON_BENTO_STATUS_SURFACES.pastelYellow;
+        return {
+          id: String(r._id),
+          index,
+          title: `${formatUnitType(r.unitType)} ${r.roomNumber}`,
+          subtitle: hh ? `${hh.householdName} · ${r.hotelName}` : `${r.hotelName} · Open Unit`,
+          metric: r.wing || undefined,
+          statusLabel: vis === 'draft_assigned' ? 'Hidden' : vis === 'published' ? 'Visible' : vis.replace(/_/g, ' '),
+          statusBadgeClass: `${SALON_STATUS_BADGE_BASE} ${statusSurface}`,
+          secondaryBadge: r.elderFriendly ? 'Elder Friendly' : undefined,
+          domainGroup: String(r.hotelName || 'Main Property'),
+          isSelected: selectedRoomId === String(r._id) && drawerMode !== null,
+        };
+      }),
+    [filteredRooms, householdById, selectedRoomId, drawerMode]
   );
 
   const openViewRoom = (room: any) => {
@@ -545,7 +629,9 @@ export function WeddingRoomsView({
     setEarlyOnlyFilter(false);
     setMaintenanceOnlyFilter(false);
     setStatusFilter('all');
+    setSortBy('room');
     setSearch('');
+    setCurrentPage(1);
   };
 
   const addRangeBlocks: SalonPagedFormBlock[] = [
@@ -841,6 +927,8 @@ export function WeddingRoomsView({
           value={metrics.total}
           subtext={`${hotels.length} ${pluralize(hotels.length, 'property', 'properties')}`}
           tone="teal"
+          onClick={() => setStatusFilter('all')}
+          isActive={false}
           bottomVisual={
             metrics.total > 0 ? (
               <MicroProportionalTrack
@@ -862,6 +950,8 @@ export function WeddingRoomsView({
           value={metrics.allocated}
           subtext={`${metrics.checkedInCount} keys handed over · ${metrics.draftCount} hidden`}
           tone="blue"
+          onClick={() => setStatusFilter((s) => (s === 'draft' ? 'all' : 'draft'))}
+          isActive={statusFilter === 'draft'}
           microVisual={
             <MicroGradientRing
               pct={metrics.total > 0 ? Math.round((metrics.allocated / metrics.total) * 100) : 0}
@@ -875,6 +965,8 @@ export function WeddingRoomsView({
           value={metrics.available}
           subtext="Open units ready to assign"
           tone="amber"
+          onClick={() => setStatusFilter((s) => (s === 'available' ? 'all' : 'available'))}
+          isActive={statusFilter === 'available'}
         />
         <SalonKpiCard
           label="Needs Room Queue"
@@ -912,7 +1004,7 @@ export function WeddingRoomsView({
         </div>
       )}
 
-      <div className="relative flex-1 min-h-0 flex flex-col lg:flex-row lg:overflow-hidden">
+      <div className="relative flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible min-w-0">
         <SalonAdaptiveFilterDrawer
           mode={filterController.mode}
           isDockedOpen={filterController.isDockedOpen}
@@ -920,175 +1012,200 @@ export function WeddingRoomsView({
           onCloseOverlay={filterController.closeOverlay}
           width={252}
         >
-          <div className="p-3.5 space-y-3">
-            <div className="flex items-center justify-between gap-2 px-1">
-              <span className="text-xs font-semibold text-slate-800 dark:text-zinc-100">Filters</span>
-              <div className="flex items-center gap-1.5">
-                {activeFiltersCount > 0 && (
+          <div className="flex flex-col h-full min-h-0 overflow-hidden">
+            <div className="p-3 pb-2.5 flex items-center justify-between gap-2 shrink-0 border-b border-slate-200/70 dark:border-white/[0.08]">
+              <span className="text-[13.5px] font-semibold tracking-tight text-slate-900 dark:text-white truncate">Filters</span>
+              <div className="flex items-center gap-1 shrink-0">
+                {(activeFiltersCount > 0 || sortBy !== 'room' || search.trim() !== '') && (
                   <button
                     type="button"
                     onClick={resetAllRoomFilters}
-                    className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 hover:underline cursor-pointer"
+                    className="tahoe-touch-target relative text-[11px] font-semibold text-teal-700 dark:text-teal-300 hover:underline px-1.5 py-0.5 rounded-lg cursor-pointer"
                   >
                     Reset
                   </button>
                 )}
-                {filterController.mode === 'docked' && (
+                {filterController.mode !== 'overlay' && (
                   <button
                     type="button"
-                    onClick={filterController.toggleFilters}
+                    onClick={filterController.mode === 'docked' ? filterController.toggleFilters : filterController.closeOverlay}
                     aria-label="Hide room filters"
-                    data-tahoe-tooltip="Hide Filters"
-                    className="w-7 h-7 rounded-lg text-slate-500 hover:bg-black/[0.05] dark:hover:bg-white/[0.08] inline-flex items-center justify-center cursor-pointer"
+                    data-tahoe-tooltip={filterController.mode === 'docked' ? 'Hide Filters' : 'Close Filters'}
+                    className="tahoe-touch-target relative w-8 h-8 lg:w-7 lg:h-7 rounded-xl text-slate-500 hover:bg-black/[0.05] dark:hover:bg-white/[0.08] inline-flex items-center justify-center cursor-pointer"
                   >
-                    <PanelLeftClose className="w-3.5 h-3.5" />
-                  </button>
-                )}
-                {filterController.mode === 'mobile' && (
-                  <button
-                    type="button"
-                    onClick={filterController.closeOverlay}
-                    aria-label="Close room filters"
-                    className="w-7 h-7 rounded-lg text-slate-500 hover:bg-black/[0.05] dark:hover:bg-white/[0.08] inline-flex items-center justify-center cursor-pointer"
-                  >
-                    <X className="w-3.5 h-3.5" />
+                    {filterController.mode === 'docked' ? (
+                      <PanelLeftClose className="w-3.5 h-3.5" />
+                    ) : (
+                      <X className="w-3.5 h-3.5" />
+                    )}
                   </button>
                 )}
               </div>
             </div>
 
-            <SalonFilterDisclosureSection
-              title="Room Status"
-              isOpen={statusOpen}
-              onToggle={() => setStatusOpen((v) => !v)}
-              summary={statusFilter === 'all' ? 'All' : statusFilter.replace(/_/g, ' ')}
-            >
-              {(
-                [
-                  { value: 'all', label: 'All Rooms' },
-                  { value: 'published', label: 'Visible to Guests' },
-                  { value: 'draft', label: 'Hidden from Guests' },
-                  { value: 'checked_in', label: 'Keys Handed Over' },
-                  { value: 'available', label: 'Available / Open' },
-                  { value: 'maintenance', label: 'Maintenance' },
-                ] as const
-              ).map((opt) => (
-                <button
-                  key={opt.value}
-                  type="button"
-                  onClick={() => setStatusFilter(opt.value)}
-                  className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
-                    statusFilter === opt.value
-                      ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
-                      : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
-                  }`}
-                >
-                  <span>{opt.label}</span>
-                </button>
-              ))}
-            </SalonFilterDisclosureSection>
+            <div className="px-3 pt-2 pb-3 space-y-2.5 min-h-0 overflow-y-auto overscroll-contain scrollbar-none">
+              <SalonAtlasFilterSection
+                layoutId="wedding-rooms-atlas"
+                domainLabel="Hotel"
+                hasDateValues={false}
+                isVisible={viewMode === 'atlas'}
+              />
 
-            <SalonFilterDisclosureSection title="Hotel / Property" isOpen={hotelOpen} onToggle={() => setHotelOpen((v) => !v)}>
-              <SalonSelect
-                value={hotelFilter}
-                onChange={(e) => setHotelFilter(e.target.value)}
-                className="w-full h-8 rounded-lg bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2 text-xs"
+              <SalonFilterDisclosureSection
+                title="Room Status"
+                isOpen={statusOpen}
+                onToggle={() => setStatusOpen((v) => !v)}
+                summary={statusFilter === 'all' ? 'All' : statusFilter.replace(/_/g, ' ')}
               >
-                <option value="all">All Properties ({hotels.length})</option>
-                {hotels.map((h) => (
-                  <option key={h} value={h}>{h}</option>
+                {(
+                  [
+                    { value: 'all', label: 'All Rooms' },
+                    { value: 'published', label: 'Visible to Guests' },
+                    { value: 'draft', label: 'Hidden from Guests' },
+                    { value: 'checked_in', label: 'Keys Handed Over' },
+                    { value: 'available', label: 'Available / Open' },
+                    { value: 'maintenance', label: 'Maintenance' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setStatusFilter(opt.value)}
+                    className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
+                      statusFilter === opt.value
+                        ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
+                        : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
+                    }`}
+                  >
+                    <span>{opt.label}</span>
+                  </button>
                 ))}
-              </SalonSelect>
-            </SalonFilterDisclosureSection>
+              </SalonFilterDisclosureSection>
 
-            <SalonFilterDisclosureSection title="Wing / Block" isOpen={wingOpen} onToggle={() => setWingOpen((v) => !v)}>
-              <SalonSelect
-                value={wingFilter}
-                onChange={(e) => setWingFilter(e.target.value)}
-                className="w-full h-8 rounded-lg bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2 text-xs"
-              >
-                <option value="all">All Wings</option>
-                {wings.map((w) => (
-                  <option key={w} value={w}>{w}</option>
+              <SalonFilterDisclosureSection title="Hotel / Property" isOpen={hotelOpen} onToggle={() => setHotelOpen((v) => !v)}>
+                <SalonSelect
+                  value={hotelFilter}
+                  onChange={(e) => setHotelFilter(e.target.value)}
+                  className="w-full h-8 rounded-lg bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2 text-xs"
+                >
+                  <option value="all">All Properties ({hotels.length})</option>
+                  {hotels.map((h) => (
+                    <option key={h} value={h}>{h}</option>
+                  ))}
+                </SalonSelect>
+              </SalonFilterDisclosureSection>
+
+              <SalonFilterDisclosureSection title="Wing / Block" isOpen={wingOpen} onToggle={() => setWingOpen((v) => !v)}>
+                <SalonSelect
+                  value={wingFilter}
+                  onChange={(e) => setWingFilter(e.target.value)}
+                  className="w-full h-8 rounded-lg bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2 text-xs"
+                >
+                  <option value="all">All Wings</option>
+                  {wings.map((w) => (
+                    <option key={w} value={w}>{w}</option>
+                  ))}
+                </SalonSelect>
+              </SalonFilterDisclosureSection>
+
+              <SalonFilterDisclosureSection title="Unit Type" isOpen={unitTypeOpen} onToggle={() => setUnitTypeOpen((v) => !v)}>
+                {[
+                  { value: 'all', label: 'All Units' },
+                  { value: 'room', label: 'Rooms' },
+                  { value: 'suite', label: 'Suites' },
+                  { value: 'villa', label: 'Villas' },
+                  { value: 'cottage', label: 'Cottages' },
+                  { value: 'tent', label: 'Tents' },
+                ].map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setUnitTypeFilter(opt.value as 'all' | StayUnitType)}
+                    className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
+                      unitTypeFilter === opt.value
+                        ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
+                        : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
+                    }`}
+                  >
+                    <span>{opt.label}</span>
+                  </button>
                 ))}
-              </SalonSelect>
-            </SalonFilterDisclosureSection>
+              </SalonFilterDisclosureSection>
 
-            <SalonFilterDisclosureSection title="Unit Type" isOpen={unitTypeOpen} onToggle={() => setUnitTypeOpen((v) => !v)}>
-              {[
-                { value: 'all', label: 'All Units' },
-                { value: 'room', label: 'Rooms' },
-                { value: 'suite', label: 'Suites' },
-                { value: 'villa', label: 'Villas' },
-                { value: 'cottage', label: 'Cottages' },
-                { value: 'tent', label: 'Tents' },
-              ].map((opt) => (
-                <button
-                  key={opt.value}
-                  type="button"
-                  onClick={() => setUnitTypeFilter(opt.value as 'all' | StayUnitType)}
-                  className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
-                    unitTypeFilter === opt.value
-                      ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
-                      : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
-                  }`}
-                >
-                  <span>{opt.label}</span>
-                </button>
-              ))}
-            </SalonFilterDisclosureSection>
+              <SalonFilterDisclosureSection title="Special Flags" isOpen={specialOpen} onToggle={() => setSpecialOpen((v) => !v)}>
+                <div className="space-y-1">
+                  <button
+                    type="button"
+                    onClick={() => setElderOnlyFilter((v) => !v)}
+                    className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
+                      elderOnlyFilter
+                        ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
+                        : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
+                    }`}
+                  >
+                    <span>Elder / Lift Friendly</span>
+                    {elderOnlyFilter && <Check className="w-3.5 h-3.5" />}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEarlyOnlyFilter((v) => !v)}
+                    className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
+                      earlyOnlyFilter
+                        ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
+                        : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
+                    }`}
+                  >
+                    <span>Early Check-In Hold</span>
+                    {earlyOnlyFilter && <Check className="w-3.5 h-3.5" />}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMaintenanceOnlyFilter((v) => !v)}
+                    className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
+                      maintenanceOnlyFilter
+                        ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
+                        : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
+                    }`}
+                  >
+                    <span>Maintenance</span>
+                    {maintenanceOnlyFilter && <Check className="w-3.5 h-3.5" />}
+                  </button>
+                </div>
+              </SalonFilterDisclosureSection>
 
-            <SalonFilterDisclosureSection title="Special Flags" isOpen={specialOpen} onToggle={() => setSpecialOpen((v) => !v)}>
-              <div className="space-y-1">
-                <button
-                  type="button"
-                  onClick={() => setElderOnlyFilter((v) => !v)}
-                  className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
-                    elderOnlyFilter
-                      ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
-                      : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
-                  }`}
-                >
-                  <span>Elder / Lift Friendly</span>
-                  {elderOnlyFilter && <Check className="w-3.5 h-3.5" />}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setEarlyOnlyFilter((v) => !v)}
-                  className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
-                    earlyOnlyFilter
-                      ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
-                      : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
-                  }`}
-                >
-                  <span>Early Check-In Hold</span>
-                  {earlyOnlyFilter && <Check className="w-3.5 h-3.5" />}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setMaintenanceOnlyFilter((v) => !v)}
-                  className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
-                    maintenanceOnlyFilter
-                      ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
-                      : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
-                  }`}
-                >
-                  <span>Maintenance</span>
-                  {maintenanceOnlyFilter && <Check className="w-3.5 h-3.5" />}
-                </button>
-              </div>
-            </SalonFilterDisclosureSection>
+              <SalonFilterDisclosureSection title="Sort By" isOpen={sortOpen} onToggle={() => setSortOpen((v) => !v)}>
+                {[
+                  { value: 'room' as const, label: 'Room Number' },
+                  { value: 'hotel' as const, label: 'Hotel Name' },
+                  { value: 'status' as const, label: 'Visibility Status' },
+                ].map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setSortBy(opt.value)}
+                    className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
+                      sortBy === opt.value
+                        ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
+                        : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
+                    }`}
+                  >
+                    <span>{opt.label}</span>
+                  </button>
+                ))}
+              </SalonFilterDisclosureSection>
+            </div>
           </div>
         </SalonAdaptiveFilterDrawer>
 
-        <div className="@container flex-1 min-w-0 min-h-0 flex flex-col gap-3 lg:overflow-hidden">
+        <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible lg:gap-3">
           <SalonToolbarBar workspaceId="wedding-os-workspace" compactThreshold={920}>
             <div className="flex items-center gap-2 min-w-0 shrink-0">
               {!filterController.isInlineDocked && (
                 <SalonFiltersToggleButton
                   isOpen={filterController.mode !== 'docked' && filterController.isOverlayOpen}
+                  compact={filterController.isToolbarCompact}
                   onClick={filterController.toggleFilters}
-                  activeCount={activeFiltersCount}
+                  activeCount={activeFiltersCount + (sortBy !== 'room' ? 1 : 0)}
                 />
               )}
               {statusFilter !== 'all' && (
@@ -1106,7 +1223,7 @@ export function WeddingRoomsView({
               )}
             </div>
 
-            <div className="flex items-center gap-1.5 min-w-0 shrink-0 ml-auto">
+            <div className="flex flex-wrap sm:flex-nowrap items-center justify-end gap-1.5 min-w-0 max-w-full shrink-0 ml-auto">
               <SalonToolbarSearch
                 value={search}
                 onChange={setSearch}
@@ -1118,20 +1235,20 @@ export function WeddingRoomsView({
                 currentPage={safePage}
                 pageSize={pageSize}
                 onPageChange={setCurrentPage}
-                compact={filterController.isToolbarCompact}
+                onOpenAtlas={() => setViewMode('atlas')}
               />
               <SalonToolbarOverflowMenu
-                compact
+                compact={filterController.isToolbarCompact || filterController.isRightDocked ? true : undefined}
                 label="Room actions"
                 viewToggle={{
                   value: viewMode,
                   layoutId: 'wedding-rooms-view',
                   ariaLabel: 'Switch rooms layout',
-                  onChange: (next) => setViewMode(next === 'table' ? 'table' : 'grid'),
-                  options: [
+                  onChange: (next) => setViewMode(next as 'table' | 'grid' | 'atlas'),
+                  options: appendAtlasViewOption([
                     { value: 'table', label: 'Table View', icon: <List className="w-3.5 h-3.5" /> },
                     { value: 'grid', label: 'Card Grid', icon: <LayoutGrid className="w-3.5 h-3.5" /> },
-                  ],
+                  ]),
                 }}
                 items={[
                   ...(!isReadOnly && rooms.length > 0
@@ -1201,7 +1318,9 @@ export function WeddingRoomsView({
               />
               {!isReadOnly && drawerMode !== 'add_range' && (
                 <SalonToolbarPrimaryButton
-                  label="Add Rooms"
+                  label="Add Room Range"
+                  mobileLabel="Add"
+                  compact={filterController.isToolbarCompact || filterController.isRightDocked}
                   icon={<Plus className="w-3.5 h-3.5" />}
                   onClick={() => setDrawerMode('add_range')}
                 />
@@ -1209,220 +1328,217 @@ export function WeddingRoomsView({
             </div>
           </SalonToolbarBar>
 
-          {/* Contextual Zero-State Onboarding Card when 0 rooms exist */}
-          {rooms.length === 0 ? (
-            <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none flex items-center justify-center p-4 pb-24 lg:pb-4">
-              <div className="salon-tahoe-grid-card rounded-2xl p-6 max-w-xl w-full text-center space-y-4">
-                <div className="w-11 h-11 rounded-2xl bg-teal-500/12 text-teal-700 dark:text-teal-300 inline-flex items-center justify-center mx-auto">
-                  <Building2 className="w-5 h-5" />
+          <div
+            ref={listContainerRef}
+            data-salon-scroll-canvas="true"
+            className={`flex-1 min-w-0 lg:min-h-0 pb-24 lg:pb-2 @container ${
+              rooms.length > 0 && viewMode === 'table' && pagedRooms.length > 0
+                ? 'lg:flex lg:flex-col lg:overflow-hidden'
+                : `lg:overflow-y-auto overscroll-contain scrollbar-none ${
+                    rooms.length > 0 && filteredRooms.length > 0 && (viewMode === 'grid' || viewMode === 'atlas')
+                      ? 'salon-grid-shadow-canvas'
+                      : ''
+                  }`
+            }`}
+          >
+            {/* Contextual Zero-State Onboarding Card when 0 rooms exist */}
+            {rooms.length === 0 ? (
+              <div className="flex-1 min-h-0 flex items-center justify-center p-4">
+                <div className="salon-tahoe-grid-card rounded-2xl p-6 max-w-xl w-full text-center space-y-4">
+                  <div className="w-11 h-11 rounded-2xl bg-teal-500/12 text-teal-700 dark:text-teal-300 inline-flex items-center justify-center mx-auto">
+                    <Building2 className="w-5 h-5" />
+                  </div>
+                  <div className="space-y-1">
+                    <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                      Set Up Hotel Room Inventory
+                    </h3>
+                    <p className="text-xs text-slate-500 dark:text-zinc-400 leading-relaxed">
+                      Add rooms by number range (e.g. <span className="font-mono">101–125</span>) or upload your hotel&apos;s Excel/CSV rooming sheet.{' '}
+                      {metrics.needsQueueCount > 0 && (
+                        <strong className="text-slate-700 dark:text-zinc-200">
+                          {metrics.needsQueueCount} confirmed Outstation/NRI {pluralize(metrics.needsQueueCount, 'family', 'families')} waiting in the Needs Room queue.
+                        </strong>
+                      )}
+                    </p>
+                  </div>
+                  {!isReadOnly && (
+                    <div className="flex flex-wrap items-center justify-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setDrawerMode('add_range')}
+                        className="h-9 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Add Room Range</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => fileInputRef.current?.click()}
+                        className="h-9 px-3.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Upload className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                        <span>Upload Rooming Sheet (.xlsx/.csv)</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleDownloadSampleSheet}
+                        className="h-9 px-3.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>Download Sample Sheet</span>
+                      </button>
+                    </div>
+                  )}
                 </div>
-                <div className="space-y-1">
-                  <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
-                    Set Up Hotel Room Inventory
-                  </h3>
-                  <p className="text-xs text-slate-500 dark:text-zinc-400 leading-relaxed">
-                    Add rooms by number range (e.g. <span className="font-mono">101–125</span>) or upload your hotel&apos;s Excel/CSV rooming sheet.{' '}
-                    {metrics.needsQueueCount > 0 && (
-                      <strong className="text-slate-700 dark:text-zinc-200">
-                        {metrics.needsQueueCount} confirmed Outstation/NRI {pluralize(metrics.needsQueueCount, 'family', 'families')} waiting in the Needs Room queue.
-                      </strong>
-                    )}
-                  </p>
-                </div>
-                {!isReadOnly && (
-                  <div className="flex flex-wrap items-center justify-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setDrawerMode('add_range')}
-                      className="h-9 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      <span>Add Room Range</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => fileInputRef.current?.click()}
-                      className="h-9 px-3.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <Upload className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-                      <span>Upload Rooming Sheet (.xlsx/.csv)</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleDownloadSampleSheet}
-                      className="h-9 px-3.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                      <span>Download Sample Sheet</span>
-                    </button>
+              </div>
+            ) : filteredRooms.length === 0 ? (
+              <SalonEmptyState
+                icon={<BedDouble className="w-5 h-5" />}
+                title="No rooms match the active filters"
+                hint={`Try clearing filters to view all ${rooms.length} ${pluralize(rooms.length, 'room')}.`}
+                secondaryLabel="Reset Filters"
+                onSecondaryAction={resetAllRoomFilters}
+              />
+            ) : viewMode === 'atlas' ? (
+              <SalonSemanticAtlas
+                layoutId="wedding-rooms-atlas"
+                domainLabel="Hotel"
+                gridPageSize={pageSize}
+                items={atlasRoomItems}
+                onSelectItem={(item, targetPage) => {
+                  const target = filteredRooms[item.index];
+                  setCurrentPage(targetPage);
+                  setViewMode('grid');
+                  triggerRoomPulse(item.id);
+                  if (target) openViewRoom(target);
+                }}
+                onFocusGroup={(groupKey) => {
+                  setHotelFilter(groupKey);
+                  setCurrentPage(1);
+                  setViewMode('grid');
+                }}
+                onExitAtlas={() => setViewMode('grid')}
+              />
+            ) : (
+              <>
+                {viewMode === 'table' && (
+                  <div className="@container hidden lg:flex h-fit max-h-full flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
+                    <div className="overflow-x-auto overscroll-x-contain flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+                      <table data-tahoe-grid-table="true" className="w-full border-collapse text-xs">
+                        <thead className="sticky top-0 z-10">
+                          <tr>
+                            <th className="py-2.5 px-3 text-center text-[11px] font-semibold">Room &amp; Property</th>
+                            <th className="hidden @[720px]:table-cell py-2.5 px-3 text-center text-[11px] font-semibold">Assigned Family</th>
+                            <th className="py-2.5 px-3 text-center text-[11px] font-semibold">Status &amp; Key</th>
+                            <th className="w-24 py-2.5 px-3 text-center text-[11px] font-semibold">Actions</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {pagedRooms.map((r) => {
+                            const rid = String(r._id);
+                            const hh = r.assignedHouseholdId ? householdById.get(String(r.assignedHouseholdId)) : null;
+                            const badge = getRoomStatusDisplay(r);
+                            const isSelected = selectedRoomId === rid && drawerMode !== null;
+                            const isSwapPicked = swapSelection.includes(rid);
+                            return (
+                              <tr
+                                key={rid}
+                                data-salon-selected={isSelected || isSwapPicked ? 'true' : undefined}
+                                onClick={() => (swapMode ? void handleSwapClick(rid) : openViewRoom(r))}
+                                className={`cursor-pointer ${
+                                  isSelected || isSwapPicked ? 'salon-row-selected' : ''
+                                }`}
+                              >
+                                <td className="py-2.5 px-3 align-middle text-left">
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    <span className="font-semibold text-slate-950 dark:text-white tabular-nums">
+                                      {formatUnitType(r.unitType)} {r.roomNumber}
+                                    </span>
+                                    {r.earlyArrivalReserved && (
+                                      <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-800 dark:text-amber-300 text-[10px] font-semibold">
+                                        Early Check-In
+                                      </span>
+                                    )}
+                                    {r.elderFriendly && (
+                                      <span className="px-1.5 py-0.5 rounded bg-sky-500/12 text-sky-700 dark:text-sky-300 text-[10px] font-semibold">
+                                        Elder Friendly
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="text-[11px] text-slate-500 dark:text-zinc-400">
+                                    {r.hotelName} · {r.wing} · {r.floor}
+                                  </div>
+                                </td>
+                                <td className="hidden @[720px]:table-cell py-2.5 px-3 align-middle text-center">
+                                  {hh ? (
+                                    <div>
+                                      <div className="font-semibold text-slate-900 dark:text-white">{hh.householdName}</div>
+                                      <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums capitalize">
+                                        {hh.members?.length || 1} {pluralize(hh.members?.length || 1, 'guest')} · {hh.side} side
+                                      </div>
+                                    </div>
+                                  ) : (
+                                    <span className="text-slate-400 dark:text-zinc-500">Unassigned</span>
+                                  )}
+                                </td>
+                                <td className="py-2.5 px-3 align-middle text-center">
+                                  <span className={`px-2 py-0.5 rounded-md text-[10.5px] font-semibold ${badge.badgeClass}`}>
+                                    {badge.label}
+                                  </span>
+                                </td>
+                                <td className="py-2.5 px-3 align-middle text-center">
+                                  <div className="inline-flex items-center justify-center gap-1.5">
+                                    <SalonViewActionButton
+                                      isSelected={isSelected}
+                                      label={`View Room ${r.roomNumber}`}
+                                      tooltip="View Room"
+                                      onClick={() => openViewRoom(r)}
+                                    />
+                                    {!isReadOnly && (
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          setDeleteTarget({
+                                            id: rid,
+                                            label: `${formatUnitType(r.unitType)} ${r.roomNumber}`,
+                                            anchorEl: e.currentTarget,
+                                          });
+                                        }}
+                                        aria-label={`Delete Room ${r.roomNumber}`}
+                                        data-tahoe-tooltip="Delete Room"
+                                        className={getSalonTableIconBtnClass('rose')}
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                      </button>
+                                    )}
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
                   </div>
                 )}
-              </div>
-            </div>
-          ) : (
-            <>
-              {viewMode === 'table' && (
-                <div ref={listContainerRef} className="@container hidden lg:flex flex-col flex-1 min-h-0 overflow-auto salon-tahoe-table-shell rounded-2xl scrollbar-none">
-                  <table data-tahoe-grid-table="true" className="w-full border-collapse text-xs">
-                    <thead className="sticky top-0 z-10">
-                      <tr>
-                        <th className="py-2.5 px-3 text-center text-[11px] font-semibold">Room &amp; Property</th>
-                        <th className="hidden @[720px]:table-cell py-2.5 px-3 text-center text-[11px] font-semibold">Assigned Family</th>
-                        <th className="py-2.5 px-3 text-center text-[11px] font-semibold">Status &amp; Key</th>
-                        <th className="w-24 py-2.5 px-3 text-center text-[11px] font-semibold">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {pagedRooms.map((r) => {
-                        const rid = String(r._id);
-                        const hh = r.assignedHouseholdId ? householdById.get(String(r.assignedHouseholdId)) : null;
-                        const badge = getRoomStatusDisplay(r);
-                        const isSelected = selectedRoomId === rid && drawerMode !== null;
-                        const isSwapPicked = swapSelection.includes(rid);
-                        return (
-                          <tr
-                            key={rid}
-                            onClick={() => (swapMode ? void handleSwapClick(rid) : openViewRoom(r))}
-                            className={`cursor-pointer transition ${
-                              isSwapPicked
-                                ? 'bg-teal-100/70 dark:bg-teal-500/20'
-                                : isSelected
-                                ? 'bg-teal-50/60 dark:bg-teal-500/12'
-                                : 'hover:bg-slate-50/80 dark:hover:bg-[#1c202a]'
-                            }`}
-                          >
-                            <td className="py-2.5 px-3 align-middle text-left">
-                              <div className="flex items-center gap-1.5 flex-wrap">
-                                <span className="font-semibold text-slate-950 dark:text-white tabular-nums">
-                                  {formatUnitType(r.unitType)} {r.roomNumber}
-                                </span>
-                                {r.earlyArrivalReserved && (
-                                  <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-800 dark:text-amber-300 text-[10px] font-semibold">
-                                    Early Check-In
-                                  </span>
-                                )}
-                                {r.elderFriendly && (
-                                  <span className="px-1.5 py-0.5 rounded bg-sky-500/12 text-sky-700 dark:text-sky-300 text-[10px] font-semibold">
-                                    Elder Friendly
-                                  </span>
-                                )}
-                              </div>
-                              <div className="text-[11px] text-slate-500 dark:text-zinc-400">
-                                {r.hotelName} · {r.wing} · {r.floor}
-                              </div>
-                            </td>
-                            <td className="hidden @[720px]:table-cell py-2.5 px-3 align-middle text-center">
-                              {hh ? (
-                                <div>
-                                  <div className="font-semibold text-slate-900 dark:text-white">{hh.householdName}</div>
-                                  <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums capitalize">
-                                    {hh.members?.length || 1} {pluralize(hh.members?.length || 1, 'guest')} · {hh.side} side
-                                  </div>
-                                </div>
-                              ) : (
-                                <span className="text-slate-400 dark:text-zinc-500">Unassigned</span>
-                              )}
-                            </td>
-                            <td className="py-2.5 px-3 align-middle text-center">
-                              <span className={`px-2 py-0.5 rounded-md text-[10.5px] font-semibold ${badge.badgeClass}`}>
-                                {badge.label}
-                              </span>
-                            </td>
-                            <td className="py-2.5 px-3 align-middle text-center">
-                              <div className="inline-flex items-center justify-center gap-1.5">
-                                <SalonViewActionButton
-                                  isSelected={isSelected}
-                                  label={`View Room ${r.roomNumber}`}
-                                  tooltip="View Room"
-                                  onClick={() => openViewRoom(r)}
-                                />
-                                {!isReadOnly && (
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      setDeleteTarget({
-                                        id: rid,
-                                        label: `${formatUnitType(r.unitType)} ${r.roomNumber}`,
-                                        anchorEl: e.currentTarget,
-                                      });
-                                    }}
-                                    aria-label={`Delete Room ${r.roomNumber}`}
-                                    data-tahoe-tooltip="Delete Room"
-                                    className={getSalonTableIconBtnClass('rose')}
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                  </button>
-                                )}
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                      {pagedRooms.length === 0 && (
-                        <tr>
-                          <td colSpan={4} className="py-12 px-4 text-center">
-                            <div className="space-y-2">
-                              <p className="text-xs font-semibold text-slate-700 dark:text-zinc-200">
-                                No rooms match the current filters
-                              </p>
-                              <button
-                                type="button"
-                                onClick={resetAllRoomFilters}
-                                className="h-8 px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold cursor-pointer"
-                              >
-                                Reset Filters
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              )}
 
-              <div
-                ref={viewMode === 'grid' ? listContainerRef : undefined}
-                className={`@container flex-1 min-h-0 lg:overflow-y-auto scrollbar-none pb-24 lg:pb-2 ${
-                  viewMode === 'table' ? 'lg:hidden' : ''
-                }`}
-              >
-                {pagedRooms.length === 0 ? (
-                  <div className="salon-tahoe-grid-card rounded-2xl p-8 max-w-md mx-auto my-8 text-center space-y-3">
-                    <div className="w-10 h-10 rounded-2xl bg-slate-100 dark:bg-[#1a1e28] text-slate-500 dark:text-zinc-300 inline-flex items-center justify-center mx-auto">
-                      <BedDouble className="w-5 h-5" />
-                    </div>
-                    <div className="space-y-1">
-                      <p className="text-sm font-semibold text-slate-900 dark:text-white">
-                        No rooms match the active filters
-                      </p>
-                      <p className="text-xs text-slate-500 dark:text-zinc-400">
-                        Try switching status filters or clearing filters to view all {rooms.length} {pluralize(rooms.length, 'room')}.
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={resetAllRoomFilters}
-                      className="h-8 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold cursor-pointer"
-                    >
-                      Reset Filters
-                    </button>
-                  </div>
-                ) : (
-                  <div className={viewMode === 'grid' ? 'grid grid-cols-1 @[560px]:grid-cols-2 @[900px]:grid-cols-3 gap-3' : SALON_MOBILE_CARD_GRID_CLASS}>
+                <SalonZoomCanvas modeKey="wedding-rooms-grid" className={viewMode === 'table' ? 'lg:hidden' : ''}>
+                  <div className={viewMode === 'grid' ? SALON_STANDARD_GRID_COLS_CLASS : SALON_MOBILE_CARD_GRID_CLASS}>
                     {pagedRooms.map((r) => {
                       const rid = String(r._id);
                       const hh = r.assignedHouseholdId ? householdById.get(String(r.assignedHouseholdId)) : null;
                       const badge = getRoomStatusDisplay(r);
                       const isSelected = selectedRoomId === rid && drawerMode !== null;
+                      const isSwapPicked = swapSelection.includes(rid);
                       return (
                         <div
                           key={rid}
+                          data-salon-selected={isSelected || isSwapPicked ? 'true' : undefined}
                           onClick={() => (swapMode ? void handleSwapClick(rid) : openViewRoom(r))}
                           className={`h-full flex flex-col justify-between salon-tahoe-grid-card rounded-2xl p-3.5 cursor-pointer space-y-2 ${
-                            swapSelection.includes(rid) || isSelected ? 'ring-1 ring-[#0f766e]/50 dark:ring-teal-400/50' : ''
-                          }`}
+                            isSelected || isSwapPicked ? 'salon-card-selected' : ''
+                          } ${highlightedRoomId === rid ? 'salon-atlas-target-ring' : ''}`}
                         >
                           <div className="space-y-1.5">
                             <div className="flex items-start justify-between gap-2">
@@ -1455,10 +1571,10 @@ export function WeddingRoomsView({
                       );
                     })}
                   </div>
-                )}
-              </div>
-            </>
-          )}
+                </SalonZoomCanvas>
+              </>
+            )}
+          </div>
         </div>
 
         {/* Right Split Inspector: View Room / Edit Room / Add Range / Needs Room Queue */}

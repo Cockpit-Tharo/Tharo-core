@@ -8,7 +8,9 @@ import { MicroGradientRing, MicroProportionalTrack } from '@/components/widgets/
 import {
   paginateSalonItems,
   SALON_MOBILE_CARD_GRID_CLASS,
+  SALON_STANDARD_GRID_COLS_CLASS,
   SalonAdaptiveFilterDrawer,
+  SalonEmptyState,
   SalonFilterDisclosureSection,
   SalonFiltersToggleButton,
   SalonListPagination,
@@ -19,6 +21,20 @@ import {
   useSalonDynamicPageSize,
   useSalonFilterController,
 } from '@/components/salon/shared/SalonToolbarPrimitives';
+import {
+  SalonAtlasFilterSection,
+  SalonSemanticAtlas,
+  SalonZoomCanvas,
+  appendAtlasViewOption,
+  useSalonAnchorPage,
+  useSalonAtlasReturnPulse,
+  useSalonGridZoomGesture,
+  useSalonScrollSelectedIntoView,
+} from '@/components/salon/shared/SalonSemanticAtlas';
+import {
+  SALON_BENTO_STATUS_SURFACES,
+  SALON_STATUS_BADGE_BASE,
+} from '@/components/salon/shared/SalonStatusTheme';
 import {
   getSalonTableIconBtnClass,
   SalonDrawerActionsMenu,
@@ -72,11 +88,16 @@ export function WeddingCeremoniesView({
 }: WeddingCeremoniesViewProps) {
   const [search, setSearch] = useState('');
   const [privacyFilter, setPrivacyFilter] = useState<'all' | 'public' | 'private'>('all');
+  const [phaseFilter, setPhaseFilter] = useState<string>('all');
+  const [stateFilter, setStateFilter] = useState<'all' | 'scheduled' | 'live' | 'completed'>('all');
   const [sortBy, setSortBy] = useState<'chronological' | 'title' | 'attendance'>('chronological');
-  const [viewMode, setViewMode] = useState<'table' | 'grid'>('table');
+  const [viewMode, setViewMode] = useState<'table' | 'grid' | 'atlas'>('table');
   const [currentPage, setCurrentPage] = useState(1);
   const [privacyOpen, setPrivacyOpen] = useState(true);
+  const [phaseOpen, setPhaseOpen] = useState(true);
+  const [stateOpen, setStateOpen] = useState(false);
   const [sortOpen, setSortOpen] = useState(true);
+  const [highlightedCeremonyId, triggerCeremonyPulse] = useSalonAtlasReturnPulse();
 
   const [drawerMode, setDrawerMode] = useState<'view' | 'create' | 'edit' | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -142,16 +163,36 @@ export function WeddingCeremoniesView({
     };
   }, []);
 
+  const availablePhases = useMemo(() => {
+    const map = new Map<string, number>();
+    ceremonies.forEach((c) => {
+      const k = String(c.phaseKey || 'custom');
+      map.set(k, (map.get(k) || 0) + 1);
+    });
+    return Array.from(map.entries()).map(([key, count]) => ({
+      key,
+      label: key.replace(/_/g, ' ').replace(/\b\w/g, (ch) => ch.toUpperCase()),
+      count,
+    }));
+  }, [ceremonies]);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     const list = ceremonies.filter((c) => {
       if (privacyFilter === 'private' && !c.isPrivate) return false;
       if (privacyFilter === 'public' && c.isPrivate) return false;
+      if (phaseFilter !== 'all' && String(c.phaseKey || 'custom') !== phaseFilter) return false;
+      if (stateFilter !== 'all') {
+        const st = String(c.state || 'scheduled');
+        if (stateFilter === 'scheduled' && (st === 'live' || st === 'completed')) return false;
+        if (stateFilter !== 'scheduled' && st !== stateFilter) return false;
+      }
       if (!q) return true;
       return (
         String(c.title || '').toLowerCase().includes(q) ||
         String(c.venueName || '').toLowerCase().includes(q) ||
-        String(c.dressCode || '').toLowerCase().includes(q)
+        String(c.dressCode || '').toLowerCase().includes(q) ||
+        String(c.phaseKey || '').toLowerCase().includes(q)
       );
     });
     return [...list].sort((a, b) => {
@@ -163,11 +204,11 @@ export function WeddingCeremoniesView({
       }
       return new Date(a.startTime || 0).getTime() - new Date(b.startTime || 0).getTime();
     });
-  }, [ceremonies, search, privacyFilter, sortBy, catering]);
+  }, [ceremonies, search, privacyFilter, phaseFilter, stateFilter, sortBy, catering]);
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [search, privacyFilter, sortBy]);
+  }, [search, privacyFilter, phaseFilter, stateFilter, sortBy]);
 
   useEffect(() => {
     const applySearchSelection = (detail?: { type?: string; id?: string; query?: string }) => {
@@ -381,13 +422,23 @@ export function WeddingCeremoniesView({
     'wedding-os-workspace'
   );
 
+  useSalonGridZoomGesture({
+    containerRef: listContainerRef,
+    isGrid: viewMode === 'grid',
+    isAtlas: viewMode === 'atlas',
+    onZoomOut: () => setViewMode('atlas'),
+    onZoomIn: () => setViewMode('grid'),
+  });
+
   const pageSize = useSalonDynamicPageSize({
-    viewMode,
+    layoutKey: 'wedding-ceremonies',
+    viewMode: viewMode === 'table' ? 'table' : 'grid',
     isFilterRailDocked: filterController.isInlineDocked,
-    isRightInspectorOpen: drawerMode !== null,
+    isRightInspectorOpen: filterController.isRightDocked,
     hasKpiRow: showKpiWidgets,
     tableRowHeight: 62,
     gridCardHeight: 215,
+    mobileCardHeight: 165,
     maxGridCols: 3,
     containerRef: listContainerRef,
   });
@@ -397,14 +448,63 @@ export function WeddingCeremoniesView({
     [filtered, currentPage, pageSize]
   );
 
+  useSalonAnchorPage({
+    items: filtered,
+    getItemId: (item) => String(item._id),
+    activeId: editingId,
+    pageSize,
+    currentPage: safePage,
+    onPageChange: setCurrentPage,
+    isActive: viewMode !== 'atlas',
+  });
+
+  useSalonScrollSelectedIntoView(
+    listContainerRef,
+    editingId,
+    drawerMode !== null && viewMode !== 'atlas'
+  );
+
+  const atlasCeremonyItems = useMemo(
+    () =>
+      filtered.map((c, index) => {
+        const statusSurface =
+          c.state === 'live'
+            ? SALON_BENTO_STATUS_SURFACES.teal
+            : c.state === 'completed'
+            ? SALON_BENTO_STATUS_SURFACES.sage
+            : c.isPrivate
+            ? SALON_BENTO_STATUS_SURFACES.lavender
+            : SALON_BENTO_STATUS_SURFACES.pastelYellow;
+        return {
+          id: String(c._id),
+          index,
+          title: c.title,
+          subtitle: c.usingBackupVenue && c.backupVenueName ? c.backupVenueName : c.venueName,
+          metric: new Date(c.startTime).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }),
+          statusLabel: c.isPrivate ? 'Private' : 'Public',
+          statusBadgeClass: `${SALON_STATUS_BADGE_BASE} ${statusSurface}`,
+          secondaryBadge: String(c.phaseKey || 'custom').replace(/_/g, ' '),
+          domainGroup: String(c.phaseKey || 'custom').replace(/_/g, ' ').replace(/\b\w/g, (ch) => ch.toUpperCase()),
+          dateValue: c.startTime,
+          isSelected: (drawerMode === 'view' || drawerMode === 'edit') && String(c._id) === editingId,
+        };
+      }),
+    [filtered, drawerMode, editingId]
+  );
+
   const activeFiltersCount =
     (privacyFilter !== 'all' ? 1 : 0) +
+    (phaseFilter !== 'all' ? 1 : 0) +
+    (stateFilter !== 'all' ? 1 : 0) +
     (sortBy !== 'chronological' ? 1 : 0);
 
   const resetAllFilters = () => {
     setPrivacyFilter('all');
+    setPhaseFilter('all');
+    setStateFilter('all');
     setSortBy('chronological');
     setSearch('');
+    setCurrentPage(1);
   };
 
   const ceremonyFormBlocks: SalonPagedFormBlock[] = [
@@ -766,6 +866,12 @@ export function WeddingCeremoniesView({
           value={ceremonies.length}
           subtext={`${ceremonies.length - privateCount} public · ${privateCount} private`}
           tone="teal"
+          onClick={() => {
+            setPrivacyFilter('all');
+            setPhaseFilter('all');
+            setStateFilter('all');
+          }}
+          isActive={false}
           bottomVisual={
             ceremonies.length > 0 ? (
               <MicroProportionalTrack
@@ -792,6 +898,8 @@ export function WeddingCeremoniesView({
           value={privateCount}
           subtext="Visible only to invited families"
           tone="purple"
+          onClick={() => setPrivacyFilter((p) => (p === 'private' ? 'all' : 'private'))}
+          isActive={privacyFilter === 'private'}
           microVisual={
             <MicroGradientRing
               pct={ceremonies.length > 0 ? Math.round((privateCount / ceremonies.length) * 100) : 0}
@@ -837,7 +945,7 @@ export function WeddingCeremoniesView({
         />
       </SalonKpiStrip>
 
-      <div className="flex-1 min-h-0 flex items-stretch lg:overflow-hidden">
+      <div className="relative flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible min-w-0">
         <SalonAdaptiveFilterDrawer
           mode={filterController.mode}
           isDockedOpen={filterController.isDockedOpen}
@@ -845,112 +953,177 @@ export function WeddingCeremoniesView({
           onCloseOverlay={filterController.closeOverlay}
           width={252}
         >
-          <div className="p-3.5 space-y-3">
-            <div className="flex items-center justify-between gap-2 px-1">
-              <span className="text-xs font-semibold text-slate-800 dark:text-zinc-100">Filters</span>
-              <div className="flex items-center gap-1.5">
-                {activeFiltersCount > 0 && (
+          <div className="flex flex-col h-full min-h-0 overflow-hidden">
+            <div className="p-3 pb-2.5 flex items-center justify-between gap-2 shrink-0 border-b border-slate-200/70 dark:border-white/[0.08]">
+              <span className="text-[13.5px] font-semibold tracking-tight text-slate-900 dark:text-white truncate">Filters</span>
+              <div className="flex items-center gap-1 shrink-0">
+                {(activeFiltersCount > 0 || search.trim() !== '') && (
                   <button
                     type="button"
                     onClick={resetAllFilters}
-                    className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 hover:underline cursor-pointer"
+                    className="tahoe-touch-target relative text-[11px] font-semibold text-teal-700 dark:text-teal-300 hover:underline px-1.5 py-0.5 rounded-lg cursor-pointer"
                   >
                     Reset
                   </button>
                 )}
-                {filterController.mode === 'docked' && (
+                {filterController.mode !== 'overlay' && (
                   <button
                     type="button"
-                    onClick={filterController.toggleFilters}
+                    onClick={filterController.mode === 'docked' ? filterController.toggleFilters : filterController.closeOverlay}
                     aria-label="Hide filters"
-                    data-tahoe-tooltip="Hide Filters"
-                    className="w-7 h-7 rounded-lg text-slate-500 hover:text-slate-800 dark:text-zinc-400 dark:hover:text-white hover:bg-black/[0.05] dark:hover:bg-white/[0.08] inline-flex items-center justify-center cursor-pointer"
+                    data-tahoe-tooltip={filterController.mode === 'docked' ? 'Hide Filters' : 'Close Filters'}
+                    className="tahoe-touch-target relative w-8 h-8 lg:w-7 lg:h-7 rounded-xl text-slate-500 hover:text-slate-800 dark:text-zinc-400 dark:hover:text-white hover:bg-black/[0.05] dark:hover:bg-white/[0.08] inline-flex items-center justify-center cursor-pointer"
                   >
-                    <PanelLeftClose className="w-3.5 h-3.5" />
-                  </button>
-                )}
-                {filterController.mode === 'mobile' && (
-                  <button
-                    type="button"
-                    onClick={filterController.closeOverlay}
-                    aria-label="Close filters"
-                    data-tahoe-tooltip="Close Filters"
-                    className="w-7 h-7 rounded-lg text-slate-500 hover:text-slate-800 dark:text-zinc-400 dark:hover:text-white hover:bg-black/[0.05] dark:hover:bg-white/[0.08] inline-flex items-center justify-center cursor-pointer"
-                  >
-                    <X className="w-3.5 h-3.5" />
+                    {filterController.mode === 'docked' ? (
+                      <PanelLeftClose className="w-3.5 h-3.5" />
+                    ) : (
+                      <X className="w-3.5 h-3.5" />
+                    )}
                   </button>
                 )}
               </div>
             </div>
 
-            <SalonFilterDisclosureSection
-              title="Privacy & Access"
-              isOpen={privacyOpen}
-              onToggle={() => setPrivacyOpen((v) => !v)}
-              summary={
-                privacyFilter === 'all'
-                  ? 'All Events'
-                  : privacyFilter === 'public'
-                  ? 'All Guests'
-                  : 'Selected Families'
-              }
-            >
-              {(
-                [
-                  { value: 'all', label: 'All Events' },
-                  { value: 'public', label: 'All Guests' },
-                  { value: 'private', label: 'Selected Families' },
-                ] as const
-              ).map((opt) => (
-                <button
-                  key={opt.value}
-                  type="button"
-                  onClick={() => setPrivacyFilter(opt.value)}
-                  className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
-                    privacyFilter === opt.value
-                      ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
-                      : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
-                  }`}
-                >
-                  <span>{opt.label}</span>
-                </button>
-              ))}
-            </SalonFilterDisclosureSection>
+            <div className="px-3 pt-2 pb-3 space-y-2.5 min-h-0 overflow-y-auto overscroll-contain scrollbar-none">
+              <SalonAtlasFilterSection
+                layoutId="wedding-ceremonies-atlas"
+                domainLabel="Phase"
+                hasDateValues
+                isVisible={viewMode === 'atlas'}
+              />
 
-            <SalonFilterDisclosureSection
-              title="Sort By"
-              isOpen={sortOpen}
-              onToggle={() => setSortOpen((v) => !v)}
-              summary={sortBy === 'chronological' ? 'Start Time' : sortBy}
-            >
-              {[
-                { value: 'chronological', label: 'Start Time' },
-                { value: 'title', label: 'Ceremony Name' },
-                { value: 'attendance', label: 'Confirmed Headcount' },
-              ].map((opt) => (
+              <SalonFilterDisclosureSection
+                title="Ceremony Phase"
+                isOpen={phaseOpen}
+                onToggle={() => setPhaseOpen((v) => !v)}
+                summary={phaseFilter === 'all' ? 'All Phases' : phaseFilter.replace(/_/g, ' ')}
+              >
                 <button
-                  key={opt.value}
                   type="button"
-                  onClick={() => setSortBy(opt.value as 'chronological' | 'title' | 'attendance')}
+                  onClick={() => setPhaseFilter('all')}
                   className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
-                    sortBy === opt.value
+                    phaseFilter === 'all'
                       ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
                       : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
                   }`}
                 >
-                  <span>{opt.label}</span>
+                  <span>All Phases</span>
+                  <span className="text-[11px] tabular-nums opacity-75">{ceremonies.length}</span>
                 </button>
-              ))}
-            </SalonFilterDisclosureSection>
+                {availablePhases.map((ph) => (
+                  <button
+                    key={ph.key}
+                    type="button"
+                    onClick={() => setPhaseFilter(ph.key)}
+                    className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
+                      phaseFilter === ph.key
+                        ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
+                        : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
+                    }`}
+                  >
+                    <span className="truncate">{ph.label}</span>
+                    <span className="text-[11px] tabular-nums opacity-75">{ph.count}</span>
+                  </button>
+                ))}
+              </SalonFilterDisclosureSection>
+
+              <SalonFilterDisclosureSection
+                title="Privacy & Access"
+                isOpen={privacyOpen}
+                onToggle={() => setPrivacyOpen((v) => !v)}
+                summary={
+                  privacyFilter === 'all'
+                    ? 'All Events'
+                    : privacyFilter === 'public'
+                    ? 'All Guests'
+                    : 'Selected Families'
+                }
+              >
+                {(
+                  [
+                    { value: 'all', label: 'All Events' },
+                    { value: 'public', label: 'All Guests' },
+                    { value: 'private', label: 'Selected Families' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setPrivacyFilter(opt.value)}
+                    className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
+                      privacyFilter === opt.value
+                        ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
+                        : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
+                    }`}
+                  >
+                    <span>{opt.label}</span>
+                  </button>
+                ))}
+              </SalonFilterDisclosureSection>
+
+              <SalonFilterDisclosureSection
+                title="Live Status"
+                isOpen={stateOpen}
+                onToggle={() => setStateOpen((v) => !v)}
+                summary={stateFilter === 'all' ? 'All States' : stateFilter}
+              >
+                {[
+                  { value: 'all' as const, label: 'All States' },
+                  { value: 'scheduled' as const, label: 'Scheduled / Upcoming' },
+                  { value: 'live' as const, label: 'Live Now' },
+                  { value: 'completed' as const, label: 'Ended' },
+                ].map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setStateFilter(opt.value)}
+                    className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
+                      stateFilter === opt.value
+                        ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
+                        : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
+                    }`}
+                  >
+                    <span>{opt.label}</span>
+                  </button>
+                ))}
+              </SalonFilterDisclosureSection>
+
+              <SalonFilterDisclosureSection
+                title="Sort By"
+                isOpen={sortOpen}
+                onToggle={() => setSortOpen((v) => !v)}
+                summary={sortBy === 'chronological' ? 'Start Time' : sortBy}
+              >
+                {[
+                  { value: 'chronological', label: 'Start Time' },
+                  { value: 'title', label: 'Ceremony Name' },
+                  { value: 'attendance', label: 'Confirmed Headcount' },
+                ].map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setSortBy(opt.value as 'chronological' | 'title' | 'attendance')}
+                    className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
+                      sortBy === opt.value
+                        ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
+                        : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
+                    }`}
+                  >
+                    <span>{opt.label}</span>
+                  </button>
+                ))}
+              </SalonFilterDisclosureSection>
+            </div>
           </div>
         </SalonAdaptiveFilterDrawer>
 
-        <div className="@container flex-1 min-w-0 min-h-0 flex flex-col gap-3 lg:overflow-hidden">
+        <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible lg:gap-3">
           <SalonToolbarBar workspaceId="wedding-os-workspace" compactThreshold={860}>
             <div className="flex items-center gap-2 min-w-0 shrink-0">
               {!filterController.isInlineDocked && (
                 <SalonFiltersToggleButton
                   isOpen={filterController.mode !== 'docked' && filterController.isOverlayOpen}
+                  compact={filterController.isToolbarCompact}
                   onClick={filterController.toggleFilters}
                   activeCount={activeFiltersCount}
                 />
@@ -969,7 +1142,7 @@ export function WeddingCeremoniesView({
                 </span>
               )}
             </div>
-            <div className="flex items-center gap-1.5 min-w-0 shrink-0 ml-auto">
+            <div className="flex flex-wrap sm:flex-nowrap items-center justify-end gap-1.5 min-w-0 max-w-full shrink-0 ml-auto">
               <SalonToolbarSearch
                 value={search}
                 onChange={setSearch}
@@ -981,24 +1154,27 @@ export function WeddingCeremoniesView({
                 currentPage={safePage}
                 pageSize={pageSize}
                 onPageChange={setCurrentPage}
-                compact={filterController.isToolbarCompact}
+                onOpenAtlas={() => setViewMode('atlas')}
               />
               <SalonToolbarOverflowMenu
+                compact={filterController.isToolbarCompact || filterController.isRightDocked ? true : undefined}
                 viewToggle={{
                   layoutId: 'wedding-ceremonies-view',
                   ariaLabel: 'Ceremonies layout',
                   value: viewMode,
-                  onChange: (next) => setViewMode(next as 'table' | 'grid'),
-                  options: [
+                  onChange: (next) => setViewMode(next as 'table' | 'grid' | 'atlas'),
+                  options: appendAtlasViewOption([
                     { value: 'table', label: 'Table View', icon: <List className="w-3.5 h-3.5 shrink-0" /> },
                     { value: 'grid', label: 'Card Grid', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
-                  ],
+                  ]),
                 }}
                 items={[]}
               />
               {!isReadOnly && drawerMode !== 'create' && (
                 <SalonToolbarPrimaryButton
                   label="Add Ceremony"
+                  mobileLabel="Add"
+                  compact={filterController.isToolbarCompact || filterController.isRightDocked}
                   icon={<Plus className="w-3.5 h-3.5" />}
                   onClick={() => openCreate()}
                 />
@@ -1015,246 +1191,284 @@ export function WeddingCeremoniesView({
             </div>
           )}
 
-          {viewMode === 'table' && (
-            <div ref={listContainerRef} className="@container hidden lg:flex flex-col flex-1 min-h-0 overflow-auto salon-tahoe-table-shell rounded-2xl scrollbar-none">
-              <table data-tahoe-grid-table="true" className="w-full border-collapse text-xs">
-                <thead className="sticky top-0 z-10">
-                  <tr>
-                    <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
-                      Ceremony &amp; Schedule
-                    </th>
-                    <th className="hidden @[740px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
-                      Venue &amp; Backup
-                    </th>
-                    <th className="hidden @[920px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
-                      Attire &amp; Palette Swatches
-                    </th>
-                    <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
-                      Access / State
-                    </th>
-                    <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
-                      Actions
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {pagedCeremonies.map((c) => {
-                    const headcount = (catering?.perCeremony || []).find(
-                      (pc: any) => String(pc.ceremonyId) === String(c._id)
-                    );
-                    const isSelected = (drawerMode === 'view' || drawerMode === 'edit') && String(c._id) === editingId;
-                    return (
-                      <tr
-                        key={String(c._id)}
-                        onClick={() => openView(c)}
-                        className={`cursor-pointer transition ${
-                          isSelected
-                            ? 'bg-teal-50/60 dark:bg-teal-500/12'
-                            : 'hover:bg-slate-50/80 dark:hover:bg-[#1c202a]'
-                        }`}
-                      >
-                        <td className="py-3 px-3 align-middle text-left">
-                          <p className="font-semibold text-slate-950 dark:text-white whitespace-normal break-words">
-                            {c.title}
-                          </p>
-                          <p className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5">
-                            {new Date(c.startTime).toLocaleString('en-IN', {
-                              day: 'numeric',
-                              month: 'short',
-                              hour: 'numeric',
-                              minute: '2-digit',
-                              hour12: true,
-                            })}
-                            {headcount ? ` · ${headcount.attendingCount ?? headcount.confirmedPax ?? 0} confirmed` : ''}
-                          </p>
-                        </td>
-                        <td className="hidden @[740px]:table-cell py-3 px-3 align-middle text-center">
-                          <p className="font-medium text-slate-800 dark:text-zinc-200 whitespace-normal break-words">
-                            {c.usingBackupVenue && c.backupVenueName ? c.backupVenueName : c.venueName}
-                          </p>
-                          <p className="text-[11px] text-slate-500 dark:text-zinc-400 max-h-10 overflow-y-auto scrollbar-none">
-                            {c.venueMode === 'external_map'
-                              ? 'External Venue · Maps Pin'
-                              : c.wayfindingNote || 'In-Property Hall / Lawn'}
-                          </p>
-                          {c.backupVenueName && (
-                            <p className="text-[10.5px] text-slate-400 dark:text-zinc-500">
-                              Backup: {c.backupVenueName}
-                            </p>
-                          )}
-                        </td>
-                        <td className="hidden @[920px]:table-cell py-3 px-3 align-middle text-center">
-                          <p className="text-slate-800 dark:text-zinc-200 font-medium">
-                            {c.dressCode || 'Festive Traditional'}
-                          </p>
-                          {Array.isArray(c.dressColorSwatches) && c.dressColorSwatches.length > 0 ? (
-                            <div className="flex items-center justify-center gap-1 mt-1">
-                              {c.dressColorSwatches.slice(0, 5).map((sw: any, sIdx: number) => (
-                                <span
-                                  key={`${sw.hex}-${sIdx}`}
-                                  data-tahoe-tooltip={sw.label || sw.hex}
-                                  className="w-3.5 h-3.5 rounded-full border border-black/15"
-                                  style={{ backgroundColor: sw.hex }}
-                                />
-                              ))}
-                            </div>
-                          ) : (
-                            <div className="flex justify-center">
-                              <CeremonyAttireSwatches dressCode={c.dressCode} phaseKey={c.phaseKey} />
-                            </div>
-                          )}
-                        </td>
-                        <td className="py-3 px-3 align-middle text-center">
-                          <p className="font-semibold text-slate-800 dark:text-zinc-200">
-                            {c.isPrivate ? 'Selected Families' : 'All Guests'}
-                          </p>
-                          <p className="text-[11px] text-slate-500 dark:text-zinc-400 capitalize">
-                            {c.state}
-                            {c.isSolemnRitual ? ' · Games Paused' : ''}
-                          </p>
-                        </td>
-                        <td className="py-3 px-3 align-middle text-center">
-                          <div className="inline-flex items-center justify-center gap-1.5">
-                            <SalonViewActionButton
-                              isSelected={isSelected}
-                              label={`View ${c.title}`}
-                              tooltip="View Ceremony"
-                              onClick={() => openView(c)}
-                            />
-                            {!isReadOnly && (
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  void requestDeleteCeremony(c, e.currentTarget);
-                                }}
-                                data-tahoe-tooltip="Delete Ceremony"
-                                aria-label={`Delete ${c.title}`}
-                                className={getSalonTableIconBtnClass('rose')}
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                  {pagedCeremonies.length === 0 && (
-                    <tr>
-                      <td colSpan={5} className="py-10 text-center text-slate-500 dark:text-zinc-400">
-                        No ceremonies match the current filters
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          )}
-
           <div
-            ref={viewMode === 'grid' ? listContainerRef : undefined}
-            className={`@container flex-1 min-h-0 lg:overflow-y-auto scrollbar-none pb-24 lg:pb-2 ${
-              viewMode === 'table' ? 'lg:hidden' : ''
+            ref={listContainerRef}
+            data-salon-scroll-canvas="true"
+            className={`flex-1 min-w-0 lg:min-h-0 pb-24 lg:pb-2 @container ${
+              viewMode === 'table' && pagedCeremonies.length > 0
+                ? 'lg:flex lg:flex-col lg:overflow-hidden'
+                : `lg:overflow-y-auto overscroll-contain scrollbar-none ${
+                    filtered.length > 0 && (viewMode === 'grid' || viewMode === 'atlas')
+                      ? 'salon-grid-shadow-canvas'
+                      : ''
+                  }`
             }`}
           >
-            <div className={viewMode === 'grid' ? 'grid grid-cols-1 @[560px]:grid-cols-2 @[900px]:grid-cols-3 gap-3 pb-2' : SALON_MOBILE_CARD_GRID_CLASS}>
-              {pagedCeremonies.map((c) => {
-                const headcount = (catering?.perCeremony || []).find(
-                  (pc: any) => String(pc.ceremonyId) === String(c._id)
-                );
-                const isSelected = (drawerMode === 'view' || drawerMode === 'edit') && String(c._id) === editingId;
-                return (
-                  <div
-                    key={String(c._id)}
-                    onClick={() => openView(c)}
-                    className={`h-full flex flex-col justify-between salon-tahoe-grid-card rounded-2xl p-4 cursor-pointer ${
-                      isSelected
-                        ? 'ring-1 ring-[#0f766e]/45 dark:ring-teal-400/45'
-                        : ''
-                    }`}
-                  >
-                    <div className="space-y-2">
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <h3 className="text-sm font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
-                            {c.title}
-                          </h3>
-                          <p className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5">
-                            {new Date(c.startTime).toLocaleString('en-IN', {
-                              day: 'numeric',
-                              month: 'short',
-                              hour: 'numeric',
-                              minute: '2-digit',
-                              hour12: true,
-                            })}
-                          </p>
-                        </div>
-                        <span className="text-[11px] font-semibold capitalize text-teal-700 dark:text-teal-300 shrink-0">
-                          {c.state}
-                        </span>
-                      </div>
-                      <p className="text-xs text-slate-600 dark:text-zinc-300 whitespace-normal break-words">
-                        {c.usingBackupVenue && c.backupVenueName ? c.backupVenueName : c.venueName}
-                      </p>
-                      <div className="pt-0.5">
-                        <p className="text-[11px] text-slate-500 dark:text-zinc-400 mb-1">
-                          {c.dressCode || 'Festive Traditional'}
-                        </p>
-                        {Array.isArray(c.dressColorSwatches) && c.dressColorSwatches.length > 0 ? (
-                          <div className="flex items-center gap-1">
-                            {c.dressColorSwatches.slice(0, 5).map((sw: any, sIdx: number) => (
-                              <span
-                                key={`${sw.hex}-${sIdx}`}
-                                data-tahoe-tooltip={sw.label || sw.hex}
-                                className="w-3.5 h-3.5 rounded-full border border-black/15"
-                                style={{ backgroundColor: sw.hex }}
-                              />
-                            ))}
-                          </div>
-                        ) : (
-                          <CeremonyAttireSwatches dressCode={c.dressCode} phaseKey={c.phaseKey} />
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="mt-auto pt-2.5 border-t border-slate-200/70 dark:border-white/[0.07] flex items-center justify-between gap-2 text-xs">
-                      <span className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
-                        {c.isPrivate ? 'Selected Families' : 'All Guests'}
-                        {headcount ? ` · ${headcount.attendingCount ?? headcount.confirmedPax ?? 0} confirmed` : ''}
-                      </span>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <SalonViewActionButton
-                          isSelected={isSelected}
-                          label={`View ${c.title}`}
-                          tooltip="View Ceremony"
-                          onClick={() => openView(c)}
-                        />
-                        {!isReadOnly && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              void requestDeleteCeremony(c, e.currentTarget);
-                            }}
-                            aria-label={`Delete ${c.title}`}
-                            data-tahoe-tooltip="Delete Ceremony"
-                            className={getSalonTableIconBtnClass('rose')}
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                      </div>
+            {filtered.length === 0 ? (
+              <SalonEmptyState
+                icon={<Users className="w-5 h-5" />}
+                title={ceremonies.length === 0 ? 'No ceremonies added yet' : 'No matching ceremonies'}
+                hint={
+                  ceremonies.length === 0
+                    ? 'Add your wedding events, venues, dress codes, and contingency plans.'
+                    : 'Try adjusting your phase, privacy, or search filters.'
+                }
+                actionLabel={ceremonies.length === 0 && !isReadOnly ? 'Add Ceremony' : undefined}
+                onAction={ceremonies.length === 0 && !isReadOnly ? () => openCreate() : undefined}
+                secondaryLabel={ceremonies.length > 0 ? 'Clear Filters' : undefined}
+                onSecondaryAction={ceremonies.length > 0 ? resetAllFilters : undefined}
+              />
+            ) : viewMode === 'atlas' ? (
+              <SalonSemanticAtlas
+                layoutId="wedding-ceremonies-atlas"
+                domainLabel="Phase"
+                gridPageSize={pageSize}
+                items={atlasCeremonyItems}
+                onSelectItem={(item, targetPage) => {
+                  const target = filtered[item.index];
+                  setCurrentPage(targetPage);
+                  setViewMode('grid');
+                  triggerCeremonyPulse(item.id);
+                  if (target) openView(target);
+                }}
+                onFocusGroup={(groupKey) => {
+                  const matched = availablePhases.find((p) => p.label === groupKey);
+                  if (matched) {
+                    setPhaseFilter(matched.key);
+                    setCurrentPage(1);
+                  }
+                  setViewMode('grid');
+                }}
+                onExitAtlas={() => setViewMode('grid')}
+              />
+            ) : (
+              <>
+                {viewMode === 'table' && (
+                  <div className="@container hidden lg:flex h-fit max-h-full flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
+                    <div className="overflow-x-auto overscroll-x-contain flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+                      <table data-tahoe-grid-table="true" className="w-full border-collapse text-xs">
+                        <thead className="sticky top-0 z-10">
+                          <tr>
+                            <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
+                              Ceremony &amp; Schedule
+                            </th>
+                            <th className="hidden @[740px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
+                              Venue &amp; Backup
+                            </th>
+                            <th className="hidden @[920px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
+                              Attire &amp; Palette Swatches
+                            </th>
+                            <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
+                              Access / State
+                            </th>
+                            <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
+                              Actions
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {pagedCeremonies.map((c) => {
+                            const headcount = (catering?.perCeremony || []).find(
+                              (pc: any) => String(pc.ceremonyId) === String(c._id)
+                            );
+                            const isSelected = (drawerMode === 'view' || drawerMode === 'edit') && String(c._id) === editingId;
+                            return (
+                              <tr
+                                key={String(c._id)}
+                                data-salon-selected={isSelected ? 'true' : undefined}
+                                onClick={() => openView(c)}
+                                className={`cursor-pointer ${
+                                  isSelected ? 'salon-row-selected' : ''
+                                }`}
+                              >
+                                <td className="py-3 px-3 align-middle text-left">
+                                  <p className="font-semibold text-slate-950 dark:text-white whitespace-normal break-words">
+                                    {c.title}
+                                  </p>
+                                  <p className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5">
+                                    {new Date(c.startTime).toLocaleString('en-IN', {
+                                      day: 'numeric',
+                                      month: 'short',
+                                      hour: 'numeric',
+                                      minute: '2-digit',
+                                      hour12: true,
+                                    })}
+                                    {headcount ? ` · ${headcount.attendingCount ?? headcount.confirmedPax ?? 0} confirmed` : ''}
+                                  </p>
+                                </td>
+                                <td className="hidden @[740px]:table-cell py-3 px-3 align-middle text-center">
+                                  <p className="font-medium text-slate-800 dark:text-zinc-200 whitespace-normal break-words">
+                                    {c.usingBackupVenue && c.backupVenueName ? c.backupVenueName : c.venueName}
+                                  </p>
+                                  <p className="text-[11px] text-slate-500 dark:text-zinc-400 max-h-10 overflow-y-auto scrollbar-none">
+                                    {c.venueMode === 'external_map'
+                                      ? 'External Venue · Maps Pin'
+                                      : c.wayfindingNote || 'In-Property Hall / Lawn'}
+                                  </p>
+                                  {c.backupVenueName && (
+                                    <p className="text-[10.5px] text-slate-400 dark:text-zinc-500">
+                                      Backup: {c.backupVenueName}
+                                    </p>
+                                  )}
+                                </td>
+                                <td className="hidden @[920px]:table-cell py-3 px-3 align-middle text-center">
+                                  <p className="text-slate-800 dark:text-zinc-200 font-medium">
+                                    {c.dressCode || 'Festive Traditional'}
+                                  </p>
+                                  {Array.isArray(c.dressColorSwatches) && c.dressColorSwatches.length > 0 ? (
+                                    <div className="flex items-center justify-center gap-1 mt-1">
+                                      {c.dressColorSwatches.slice(0, 5).map((sw: any, sIdx: number) => (
+                                        <span
+                                          key={`${sw.hex}-${sIdx}`}
+                                          data-tahoe-tooltip={sw.label || sw.hex}
+                                          className="w-3.5 h-3.5 rounded-full border border-black/15"
+                                          style={{ backgroundColor: sw.hex }}
+                                        />
+                                      ))}
+                                    </div>
+                                  ) : (
+                                    <div className="flex justify-center">
+                                      <CeremonyAttireSwatches dressCode={c.dressCode} phaseKey={c.phaseKey} />
+                                    </div>
+                                  )}
+                                </td>
+                                <td className="py-3 px-3 align-middle text-center">
+                                  <p className="font-semibold text-slate-800 dark:text-zinc-200">
+                                    {c.isPrivate ? 'Selected Families' : 'All Guests'}
+                                  </p>
+                                  <p className="text-[11px] text-slate-500 dark:text-zinc-400 capitalize">
+                                    {c.state}
+                                    {c.isSolemnRitual ? ' · Games Paused' : ''}
+                                  </p>
+                                </td>
+                                <td className="py-3 px-3 align-middle text-center">
+                                  <div className="inline-flex items-center justify-center gap-1.5">
+                                    <SalonViewActionButton
+                                      isSelected={isSelected}
+                                      label={`View ${c.title}`}
+                                      tooltip="View Ceremony"
+                                      onClick={() => openView(c)}
+                                    />
+                                    {!isReadOnly && (
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          void requestDeleteCeremony(c, e.currentTarget);
+                                        }}
+                                        data-tahoe-tooltip="Delete Ceremony"
+                                        aria-label={`Delete ${c.title}`}
+                                        className={getSalonTableIconBtnClass('rose')}
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                      </button>
+                                    )}
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
                     </div>
                   </div>
-                );
-              })}
-              {pagedCeremonies.length === 0 && (
-                <div className="col-span-full rounded-2xl salon-tahoe-grid-card p-6 text-center text-xs text-slate-500 dark:text-zinc-400">
-                  No ceremonies match the current filters
-                </div>
-              )}
-            </div>
+                )}
+
+                <SalonZoomCanvas modeKey="wedding-ceremonies-grid" className={viewMode === 'table' ? 'lg:hidden' : ''}>
+                  <div className={viewMode === 'grid' ? SALON_STANDARD_GRID_COLS_CLASS : SALON_MOBILE_CARD_GRID_CLASS}>
+                    {pagedCeremonies.map((c) => {
+                      const headcount = (catering?.perCeremony || []).find(
+                        (pc: any) => String(pc.ceremonyId) === String(c._id)
+                      );
+                      const isSelected = (drawerMode === 'view' || drawerMode === 'edit') && String(c._id) === editingId;
+                      return (
+                        <div
+                          key={String(c._id)}
+                          data-salon-selected={isSelected ? 'true' : undefined}
+                          onClick={() => openView(c)}
+                          className={`h-full flex flex-col justify-between salon-tahoe-grid-card rounded-2xl p-4 cursor-pointer ${
+                            isSelected ? 'salon-card-selected' : ''
+                          } ${highlightedCeremonyId === String(c._id) ? 'salon-atlas-target-ring' : ''}`}
+                        >
+                          <div className="space-y-2">
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <h3 className="text-sm font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
+                                  {c.title}
+                                </h3>
+                                <p className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5">
+                                  {new Date(c.startTime).toLocaleString('en-IN', {
+                                    day: 'numeric',
+                                    month: 'short',
+                                    hour: 'numeric',
+                                    minute: '2-digit',
+                                    hour12: true,
+                                  })}
+                                </p>
+                              </div>
+                              <span className="text-[11px] font-semibold capitalize text-teal-700 dark:text-teal-300 shrink-0">
+                                {c.state}
+                              </span>
+                            </div>
+                            <p className="text-xs text-slate-600 dark:text-zinc-300 whitespace-normal break-words">
+                              {c.usingBackupVenue && c.backupVenueName ? c.backupVenueName : c.venueName}
+                            </p>
+                            <div className="pt-0.5">
+                              <p className="text-[11px] text-slate-500 dark:text-zinc-400 mb-1">
+                                {c.dressCode || 'Festive Traditional'}
+                              </p>
+                              {Array.isArray(c.dressColorSwatches) && c.dressColorSwatches.length > 0 ? (
+                                <div className="flex items-center gap-1">
+                                  {c.dressColorSwatches.slice(0, 5).map((sw: any, sIdx: number) => (
+                                    <span
+                                      key={`${sw.hex}-${sIdx}`}
+                                      data-tahoe-tooltip={sw.label || sw.hex}
+                                      className="w-3.5 h-3.5 rounded-full border border-black/15"
+                                      style={{ backgroundColor: sw.hex }}
+                                    />
+                                  ))}
+                                </div>
+                              ) : (
+                                <CeremonyAttireSwatches dressCode={c.dressCode} phaseKey={c.phaseKey} />
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="mt-auto pt-2.5 border-t border-slate-200/70 dark:border-white/[0.07] flex items-center justify-between gap-2 text-xs">
+                            <span className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
+                              {c.isPrivate ? 'Selected Families' : 'All Guests'}
+                              {headcount ? ` · ${headcount.attendingCount ?? headcount.confirmedPax ?? 0} confirmed` : ''}
+                            </span>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <SalonViewActionButton
+                                isSelected={isSelected}
+                                label={`View ${c.title}`}
+                                tooltip="View Ceremony"
+                                onClick={() => openView(c)}
+                              />
+                              {!isReadOnly && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    void requestDeleteCeremony(c, e.currentTarget);
+                                  }}
+                                  aria-label={`Delete ${c.title}`}
+                                  data-tahoe-tooltip="Delete Ceremony"
+                                  className={getSalonTableIconBtnClass('rose')}
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </SalonZoomCanvas>
+              </>
+            )}
           </div>
         </div>
 

@@ -8,23 +8,34 @@
    toolbars, headers, and drawers in Dark Mode.
    ========================================================================== */
 
-.dark #wedding-os-workspace .salon-tahoe-grid-card,
+.dark #wedding-os-workspace .salon-tahoe-grid-card:not(.salon-card-selected),
 .dark #wedding-os-workspace .salon-tahoe-table-shell,
 .dark #wedding-os-workspace .salon-tahoe-toolbar,
-.dark #wedding-chats-workspace .salon-tahoe-grid-card,
+.dark #wedding-chats-workspace .salon-tahoe-grid-card:not(.salon-card-selected),
 .dark #wedding-chats-workspace .salon-tahoe-table-shell,
 .dark #wedding-chats-workspace .salon-tahoe-toolbar,
-.dark [data-wedding-surface="true"] .salon-tahoe-grid-card,
+.dark [data-wedding-surface="true"] .salon-tahoe-grid-card:not(.salon-card-selected),
 .dark [data-wedding-surface="true"] .salon-tahoe-table-shell,
 .dark [data-wedding-surface="true"] .salon-tahoe-toolbar {
   background-color: #14171f;
   border-color: rgba(255, 255, 255, 0.11);
 }
 
-.dark #wedding-os-workspace .salon-tahoe-grid-card:hover,
-.dark #wedding-chats-workspace .salon-tahoe-grid-card:hover,
-.dark [data-wedding-surface="true"] .salon-tahoe-grid-card:hover {
+.dark #wedding-os-workspace .salon-tahoe-grid-card:not(.salon-card-selected):hover,
+.dark #wedding-chats-workspace .salon-tahoe-grid-card:not(.salon-card-selected):hover,
+.dark [data-wedding-surface="true"] .salon-tahoe-grid-card:not(.salon-card-selected):hover {
   background-color: #181c26;
+}
+
+.dark #wedding-os-workspace .salon-tahoe-grid-card.salon-card-selected,
+.dark #wedding-os-workspace .salon-tahoe-atlas-tile.salon-card-selected,
+.dark [data-wedding-surface="true"] .salon-tahoe-grid-card.salon-card-selected,
+.dark [data-wedding-surface="true"] .salon-tahoe-atlas-tile.salon-card-selected {
+  background-color: #202532;
+  border-color: rgba(255, 255, 255, 0.56);
+  box-shadow:
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.22),
+    0 10px 24px -12px rgba(0, 0, 0, 0.65);
 }
 
 .dark #wedding-os-workspace .salon-tahoe-inset-well,

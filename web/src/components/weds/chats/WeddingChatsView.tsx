@@ -24,6 +24,8 @@ import {
   X,
 } from 'lucide-react';
 import styles from '@/components/chats/ChatsView.module.css';
+import { AnimatePresence, motion, MotionConfig } from 'framer-motion';
+import { useAdaptiveWorkspaceLayout } from '@/hooks/useAdaptiveWorkspaceLayout';
 import { TahoeAnchoredPopover } from '@/components/shared/TahoeAnchoredPopover';
 import { TahoeDelegatedTooltips } from '@/components/shared/TahoeHoverPill';
 import { SalonNoticeToast } from '@/components/salon/shared/SalonConfirmPopover';
@@ -310,6 +312,45 @@ export function WeddingChatsView({
       activeThread.hasUnreviewedInboundReply
   );
 
+  // Switch Family Drawer to non-dimming floating overlay on 1024px–1240px workspaces so Column 2 never squishes
+  const { workspaceWidth, isDesktopViewport } = useAdaptiveWorkspaceLayout('wedding-os-workspace', {
+    isRightInspectorOpen: drawerOpen,
+  });
+  const useFloatingDrawerOverlay =
+    isDesktopViewport && workspaceWidth > 0 && workspaceWidth < 1240;
+
+  useEffect(() => {
+    if (!useFloatingDrawerOverlay || !drawerOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setDrawerOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [useFloatingDrawerOverlay, drawerOpen]);
+
+  const familyDrawerBody = activeThread ? (
+    <WeddingFamilyDrawer
+      thread={activeThread}
+      households={households || []}
+      onClose={() => setDrawerOpen(false)}
+      onApplyRsvp={async (mode) => {
+        await applyRsvpStatus(activeThread, mode, activeThread.latestUnreviewedReplyId);
+      }}
+      onSaveMeta={async (patch) => {
+        if (!activeThread.householdId) return;
+        await updateThreadMeta(activeThread.householdId, patch);
+      }}
+      onLinkOrCreate={async (payload) => {
+        const createdOrLinked = await linkOrCreateHousehold(payload);
+        if (createdOrLinked?._id) {
+          setSelectedKey(`hh:${String(createdOrLinked._id)}`);
+        }
+      }}
+      onNavigateWeddingSubTab={onNavigateWeddingSubTab}
+      onToast={showNotice}
+    />
+  ) : null;
+
   return (
     <div
       id="wedding-os-workspace"
@@ -323,7 +364,7 @@ export function WeddingChatsView({
       <section
         className={`${
           mobileOpen ? 'hidden md:flex' : 'flex'
-        } w-full md:w-[320px] xl:w-[344px] shrink-0 h-full flex-col border-r border-slate-200/80 dark:border-white/[0.08] bg-white/92 dark:bg-[#14171f] overflow-hidden`}
+        } w-full md:w-[276px] xl:w-[308px] shrink-0 h-full flex-col border-r border-slate-200/80 dark:border-white/[0.08] bg-white/92 dark:bg-[#14171f] overflow-hidden`}
       >
         <div className="p-3 space-y-2 border-b border-slate-200/70 dark:border-white/[0.06] shrink-0">
           {/* Row 1: Monochrome Search Well + Filter Popover + Refresh */}
@@ -596,7 +637,7 @@ export function WeddingChatsView({
                 <button
                   type="button"
                   onClick={() => setDrawerOpen(true)}
-                  className="min-w-0 flex-1 flex items-center gap-2.5 text-left cursor-pointer group focus:outline-none"
+                  className="min-w-[120px] flex-1 flex items-center gap-2.5 text-left cursor-pointer group focus:outline-none"
                 >
                   <div className="w-9 h-9 rounded-full bg-teal-600/12 text-teal-800 dark:text-teal-200 flex items-center justify-center text-xs font-semibold shrink-0">
                     {activeThread.isUnlinked ? 'UN' : getInitials(activeThread.title)}
@@ -655,7 +696,7 @@ export function WeddingChatsView({
                     href={`tel:${activeThread.phone}`}
                     data-tahoe-tooltip="Call family"
                     aria-label="Call family"
-                    className="w-8 h-8 rounded-xl salon-tahoe-control-pill text-slate-600 dark:text-zinc-300 inline-flex items-center justify-center"
+                    className="hidden @[420px]:inline-flex w-8 h-8 rounded-xl salon-tahoe-control-pill text-slate-600 dark:text-zinc-300 items-center justify-center"
                   >
                     <Phone className="w-3.5 h-3.5" />
                   </a>
@@ -673,14 +714,14 @@ export function WeddingChatsView({
                     }
                     data-tahoe-tooltip={activeThread.resolved ? 'Reopen thread' : 'Mark resolved'}
                     aria-label={activeThread.resolved ? 'Reopen thread' : 'Mark resolved'}
-                    className={`h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold inline-flex items-center gap-1 cursor-pointer ${
+                    className={`hidden @[480px]:inline-flex h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold items-center gap-1 cursor-pointer ${
                       activeThread.resolved
                         ? 'text-emerald-700 dark:text-emerald-300'
                         : 'text-slate-700 dark:text-zinc-200'
                     }`}
                   >
                     <CheckCircle2 className="w-3.5 h-3.5" />
-                    <span className="hidden @[560px]:inline">
+                    <span className="hidden @[620px]:inline">
                       {activeThread.resolved ? 'Reopen' : 'Resolve'}
                     </span>
                   </button>
@@ -720,6 +761,33 @@ export function WeddingChatsView({
                   ariaLabel="Chat actions"
                 >
                   <div className="p-1.5 space-y-0.5">
+                    {activeThread.phone && (
+                      <a
+                        href={`tel:${activeThread.phone}`}
+                        onClick={() => setMoreOpen(false)}
+                        className="w-full px-2.5 py-2 rounded-xl hover:bg-slate-900/[0.05] dark:hover:bg-white/[0.08] text-left text-xs font-medium text-slate-800 dark:text-zinc-100 flex items-center justify-between gap-2 @[420px]:hidden"
+                      >
+                        <span>Call Family</span>
+                        <Phone className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                      </a>
+                    )}
+                    {!activeThread.isUnlinked && activeThread.householdId && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMoreOpen(false);
+                          void updateThreadMeta(activeThread.householdId!, {
+                            resolved: !activeThread.resolved,
+                          }).then(() =>
+                            showNotice(activeThread.resolved ? 'Thread reopened' : 'Thread marked resolved')
+                          );
+                        }}
+                        className="w-full px-2.5 py-2 rounded-xl hover:bg-slate-900/[0.05] dark:hover:bg-white/[0.08] text-left text-xs font-medium text-slate-800 dark:text-zinc-100 flex items-center justify-between gap-2 cursor-pointer @[480px]:hidden"
+                      >
+                        <span>{activeThread.resolved ? 'Reopen Thread' : 'Mark Resolved'}</span>
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => {
@@ -1151,39 +1219,40 @@ export function WeddingChatsView({
         )}
       </section>
 
-      {/* ── COLUMN 3: CLOSED-BY-DEFAULT FAMILY DRAWER (SalonSplitInspector Parity) ── */}
+      {/* ── COLUMN 3: CLOSED-BY-DEFAULT FAMILY DRAWER (Adaptive 3-Pane / Floating Overlay Parity) ── */}
       <SalonSplitInspector
-        isOpen={drawerOpen && Boolean(activeThread)}
+        isOpen={drawerOpen && Boolean(activeThread) && !useFloatingDrawerOverlay}
         panelKey={activeThread ? `chat-family-${activeThread.key}` : 'closed'}
         onClose={() => setDrawerOpen(false)}
         surface="slate"
-        size="standard"
+        size="compact"
         workspaceId="wedding-os-workspace"
         ariaLabel="Family chat details and RSVP drawer"
       >
-        {activeThread && (
-          <WeddingFamilyDrawer
-            thread={activeThread}
-            households={households || []}
-            onClose={() => setDrawerOpen(false)}
-            onApplyRsvp={async (mode) => {
-              await applyRsvpStatus(activeThread, mode, activeThread.latestUnreviewedReplyId);
-            }}
-            onSaveMeta={async (patch) => {
-              if (!activeThread.householdId) return;
-              await updateThreadMeta(activeThread.householdId, patch);
-            }}
-            onLinkOrCreate={async (payload) => {
-              const createdOrLinked = await linkOrCreateHousehold(payload);
-              if (createdOrLinked?._id) {
-                setSelectedKey(`hh:${String(createdOrLinked._id)}`);
-              }
-            }}
-            onNavigateWeddingSubTab={onNavigateWeddingSubTab}
-            onToast={showNotice}
-          />
-        )}
+        {familyDrawerBody}
       </SalonSplitInspector>
+
+      {useFloatingDrawerOverlay && (
+        <MotionConfig reducedMotion="user">
+          <AnimatePresence>
+            {drawerOpen && Boolean(activeThread) && (
+              <motion.aside
+                key="wedding-chats-floating-family-drawer"
+                aria-label="Family chat details and RSVP drawer"
+                initial={{ opacity: 0, x: 20, scale: 0.99 }}
+                animate={{ opacity: 1, x: 0, scale: 1 }}
+                exit={{ opacity: 0, x: 16, scale: 0.99 }}
+                transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+                className="hidden lg:flex flex-col justify-start absolute top-3 bottom-3 right-3 pointer-events-none min-h-0 z-[45] w-[336px] max-w-[calc(100%-1.5rem)]"
+              >
+                <div className="pointer-events-auto w-full h-fit max-h-full min-h-0 flex flex-col rounded-2xl overflow-hidden salon-tahoe-drawer-glass-floating">
+                  {familyDrawerBody}
+                </div>
+              </motion.aside>
+            )}
+          </AnimatePresence>
+        </MotionConfig>
+      )}
     </div>
   );
 }

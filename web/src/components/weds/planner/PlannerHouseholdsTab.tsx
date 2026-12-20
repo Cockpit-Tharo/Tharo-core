@@ -34,7 +34,9 @@ import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
 import {
   paginateSalonItems,
   SALON_MOBILE_CARD_GRID_CLASS,
+  SALON_STANDARD_GRID_COLS_CLASS,
   SalonAdaptiveFilterDrawer,
+  SalonEmptyState,
   SalonFilterDisclosureSection,
   SalonFiltersToggleButton,
   SalonListPagination,
@@ -45,6 +47,20 @@ import {
   useSalonDynamicPageSize,
   useSalonFilterController,
 } from '@/components/salon/shared/SalonToolbarPrimitives';
+import {
+  SalonAtlasFilterSection,
+  SalonSemanticAtlas,
+  SalonZoomCanvas,
+  appendAtlasViewOption,
+  useSalonAnchorPage,
+  useSalonAtlasReturnPulse,
+  useSalonGridZoomGesture,
+  useSalonScrollSelectedIntoView,
+} from '@/components/salon/shared/SalonSemanticAtlas';
+import {
+  SALON_BENTO_STATUS_SURFACES,
+  SALON_STATUS_BADGE_BASE,
+} from '@/components/salon/shared/SalonStatusTheme';
 import {
   SalonDrawerActionsMenu,
   SalonInspectorKvRow,
@@ -110,7 +126,8 @@ export function PlannerHouseholdsTab({
   const [subTagFilter, setSubTagFilter] = useState<string>('all');
   const [sortBy, setSortBy] = useState<'newest' | 'name' | 'members' | 'rooms'>('name');
   const [inspectorEditMode, setInspectorEditMode] = useState(false);
-  const [viewMode, setViewMode] = useState<'table' | 'grid'>('table');
+  const [viewMode, setViewMode] = useState<'table' | 'grid' | 'atlas'>('table');
+  const [highlightedHouseholdId, triggerHouseholdPulse] = useSalonAtlasReturnPulse();
   const [deleteConfirmTarget, setDeleteConfirmTarget] = useState<{
     householdId: string;
     householdName: string;
@@ -281,11 +298,47 @@ export function PlannerHouseholdsTab({
   );
 
   const metrics = useMemo(() => {
-    const confirmed = households.filter((h) => h.rsvpStatus === 'confirmed').length;
-    const pending = households.filter((h) => h.rsvpStatus === 'pending' || h.rsvpStatus === 'partial').length;
-    const totalMembers = households.reduce((acc, h) => acc + (h.members?.length || 0), 0);
-    const totalRooms = households.reduce((acc, h) => acc + (h.roomIds?.length || 0), 0);
-    return { confirmed, pending, totalMembers, totalRooms };
+    let confirmed = 0;
+    let maybe = 0;
+    let partial = 0;
+    let pending = 0;
+    let declined = 0;
+    let totalMembers = 0;
+    let totalRooms = 0;
+    const sideCounts: Record<string, number> = { all: households.length, bride: 0, groom: 0, both: 0, vip: 0 };
+    const originCounts: Record<'all' | GuestOriginKey, number> = { all: households.length, local: 0, outstation: 0, nri: 0 };
+    const tierCounts: Record<string, number> = { all: households.length, vvip: 0, vip: 0, standard: 0 };
+    const waveCounts: Record<string, number> = { all: households.length, wave_1_vip: 0, wave_2_outstation: 0, wave_3_local: 0 };
+    for (const h of households) {
+      if (h.rsvpStatus === 'confirmed') confirmed++;
+      else if (h.rsvpStatus === 'maybe') maybe++;
+      else if (h.rsvpStatus === 'partial') partial++;
+      else if (h.rsvpStatus === 'declined') declined++;
+      else pending++;
+      totalMembers += h.members?.length || 0;
+      totalRooms += h.roomIds?.length || 0;
+      if (sideCounts[h.side] !== undefined) sideCounts[h.side]++;
+      const orig = (h.guestOrigin || 'outstation') as GuestOriginKey;
+      if (originCounts[orig] !== undefined) originCounts[orig]++;
+      const tr = String(h.vipTier || 'standard').toLowerCase();
+      if (tierCounts[tr] !== undefined) tierCounts[tr]++;
+      const wv = String(h.inviteWave || '');
+      if (waveCounts[wv] !== undefined) waveCounts[wv]++;
+    }
+    return {
+      confirmed,
+      maybe,
+      partial,
+      pending,
+      pendingOrPartial: pending + partial,
+      declined,
+      totalMembers,
+      totalRooms,
+      sideCounts,
+      originCounts,
+      tierCounts,
+      waveCounts,
+    };
   }, [households]);
 
   const openInspector = (id: string) => {
@@ -777,13 +830,23 @@ export function PlannerHouseholdsTab({
     'wedding-os-workspace'
   );
 
+  useSalonGridZoomGesture({
+    containerRef: listContainerRef,
+    isGrid: viewMode === 'grid',
+    isAtlas: viewMode === 'atlas',
+    onZoomOut: () => setViewMode('atlas'),
+    onZoomIn: () => setViewMode('grid'),
+  });
+
   const pageSize = useSalonDynamicPageSize({
-    viewMode,
+    layoutKey: 'wedding-households',
+    viewMode: viewMode === 'table' ? 'table' : 'grid',
     isFilterRailDocked: filterController.isInlineDocked,
-    isRightInspectorOpen: inspectorOpen,
+    isRightInspectorOpen: filterController.isRightDocked,
     hasKpiRow: showKpiWidgets,
     tableRowHeight: 58,
-    gridCardHeight: 200,
+    gridCardHeight: 204,
+    mobileCardHeight: 162,
     maxGridCols: 3,
     containerRef: listContainerRef,
   });
@@ -791,6 +854,51 @@ export function PlannerHouseholdsTab({
   const { pagedItems: pagedHouseholds, safePage } = useMemo(
     () => paginateSalonItems(filtered, currentPage, pageSize),
     [filtered, currentPage, pageSize]
+  );
+
+  useSalonAnchorPage({
+    items: filtered,
+    getItemId: (item) => String(item._id),
+    activeId: selectedId,
+    pageSize,
+    currentPage: safePage,
+    onPageChange: setCurrentPage,
+    isActive: viewMode !== 'atlas',
+  });
+
+  useSalonScrollSelectedIntoView(
+    listContainerRef,
+    selectedId,
+    activeDrawer === 'inspector' && viewMode !== 'atlas'
+  );
+
+  const atlasHouseholdItems = useMemo(
+    () =>
+      filtered.map((h, index) => {
+        const st = String(h.rsvpStatus || 'pending');
+        const statusSurface =
+          st === 'confirmed'
+            ? SALON_BENTO_STATUS_SURFACES.teal
+            : st === 'declined'
+            ? SALON_BENTO_STATUS_SURFACES.cancelled
+            : st === 'maybe' || st === 'partial'
+            ? SALON_BENTO_STATUS_SURFACES.pastelYellow
+            : SALON_BENTO_STATUS_SURFACES.cerulean;
+        return {
+          id: String(h._id),
+          index,
+          title: `${h.salutation ? `${h.salutation} ` : ''}${h.householdName}`,
+          subtitle: `${pluralize((h.members || []).length, 'member')} · ${formatGuestOriginLabel(h.guestOrigin)} · ${h.side}`,
+          metric: h.familyInviteCode || undefined,
+          statusLabel: st.charAt(0).toUpperCase() + st.slice(1),
+          statusBadgeClass: `${SALON_STATUS_BADGE_BASE} ${statusSurface}`,
+          secondaryBadge: String(h.vipTier || 'standard').toUpperCase(),
+          domainGroup: st.charAt(0).toUpperCase() + st.slice(1),
+          dateValue: h.createdAt,
+          isSelected: activeDrawer === 'inspector' && String(h._id) === selectedId,
+        };
+      }),
+    [filtered, activeDrawer, selectedId]
   );
 
   const activeFiltersCount =
@@ -811,6 +919,7 @@ export function PlannerHouseholdsTab({
     setSubTagFilter('all');
     setSortBy('name');
     setSearch('');
+    setCurrentPage(1);
   };
 
   const addHouseholdBlocks: SalonPagedFormBlock[] = [
@@ -1221,16 +1330,18 @@ export function PlannerHouseholdsTab({
           value={households.length}
           subtext={pluralize(metrics.totalMembers, 'registered member')}
           tone="teal"
+          onClick={() => setRsvpFilter('all')}
+          isActive={false}
           bottomVisual={
             <MicroProportionalTrack
               segments={
                 households.length > 0
                   ? [
                       { label: 'Confirmed', pct: metrics.confirmed, tone: 'teal' },
-                      { label: 'Pending', pct: metrics.pending, tone: 'amber' },
+                      { label: 'Pending', pct: metrics.pendingOrPartial, tone: 'amber' },
                       {
                         label: 'Other',
-                        pct: Math.max(0, households.length - metrics.confirmed - metrics.pending),
+                        pct: Math.max(0, households.length - metrics.confirmed - metrics.pendingOrPartial),
                         tone: 'slate',
                       },
                     ]
@@ -1248,6 +1359,8 @@ export function PlannerHouseholdsTab({
               : 'No families yet'
           }
           tone="blue"
+          onClick={() => setRsvpFilter((r) => (r === 'confirmed' ? 'all' : 'confirmed'))}
+          isActive={rsvpFilter === 'confirmed'}
           microVisual={
             <MicroGradientRing
               pct={households.length > 0 ? Math.round((metrics.confirmed / households.length) * 100) : 0}
@@ -1258,12 +1371,14 @@ export function PlannerHouseholdsTab({
         />
         <SalonKpiCard
           label="Pending & Partial"
-          value={metrics.pending}
+          value={metrics.pendingOrPartial}
           subtext="Eligible for WhatsApp follow-up"
           tone="amber"
+          onClick={() => setRsvpFilter((r) => (r === 'pending' ? 'all' : 'pending'))}
+          isActive={rsvpFilter === 'pending'}
           microVisual={
             <MicroGradientRing
-              pct={households.length > 0 ? Math.round((metrics.pending / households.length) * 100) : 0}
+              pct={households.length > 0 ? Math.round((metrics.pendingOrPartial / households.length) * 100) : 0}
               tone="amber"
               sizePx={36}
             />
@@ -1277,7 +1392,7 @@ export function PlannerHouseholdsTab({
         />
       </SalonKpiStrip>
 
-      <div className="flex-1 min-h-0 flex items-stretch overflow-hidden">
+      <div className="relative flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible min-w-0">
         {/* Adaptive Left Filter Drawer (Matches SalonClientsView 1:1) */}
         <SalonAdaptiveFilterDrawer
           mode={filterController.mode}
@@ -1286,268 +1401,269 @@ export function PlannerHouseholdsTab({
           onCloseOverlay={filterController.closeOverlay}
           width={252}
         >
-          <div className="p-3.5 space-y-3">
-            <div className="flex items-center justify-between gap-2 px-1">
-              <span className="text-xs font-semibold text-slate-800 dark:text-zinc-100">Filters</span>
-              <div className="flex items-center gap-1.5">
-                {activeFiltersCount > 0 && (
+          <div className="flex flex-col h-full min-h-0 overflow-hidden">
+            <div className="p-3 pb-2.5 flex items-center justify-between gap-2 shrink-0 border-b border-slate-200/70 dark:border-white/[0.08]">
+              <span className="text-[13.5px] font-semibold tracking-tight text-slate-900 dark:text-white truncate">Filters</span>
+              <div className="flex items-center gap-1 shrink-0">
+                {(activeFiltersCount > 0 || search.trim() !== '') && (
                   <button
                     type="button"
                     onClick={resetAllFilters}
-                    className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 hover:underline cursor-pointer"
+                    className="tahoe-touch-target relative text-[11px] font-semibold text-teal-700 dark:text-teal-300 hover:underline px-1.5 py-0.5 rounded-lg cursor-pointer"
                   >
                     Reset
                   </button>
                 )}
-                {filterController.mode === 'docked' && (
+                {filterController.mode !== 'overlay' && (
                   <button
                     type="button"
-                    onClick={filterController.toggleFilters}
+                    onClick={filterController.mode === 'docked' ? filterController.toggleFilters : filterController.closeOverlay}
                     aria-label="Hide filters"
-                    data-tahoe-tooltip="Hide Filters"
-                    className="w-7 h-7 rounded-lg text-slate-500 hover:text-slate-800 dark:text-zinc-400 dark:hover:text-white hover:bg-black/[0.05] dark:hover:bg-white/[0.08] inline-flex items-center justify-center cursor-pointer"
+                    data-tahoe-tooltip={filterController.mode === 'docked' ? 'Hide Filters' : 'Close Filters'}
+                    className="tahoe-touch-target relative w-8 h-8 lg:w-7 lg:h-7 rounded-xl text-slate-500 hover:text-slate-800 dark:text-zinc-400 dark:hover:text-white hover:bg-black/[0.05] dark:hover:bg-white/[0.08] inline-flex items-center justify-center cursor-pointer"
                   >
-                    <PanelLeftClose className="w-3.5 h-3.5" />
-                  </button>
-                )}
-                {filterController.mode === 'mobile' && (
-                  <button
-                    type="button"
-                    onClick={filterController.closeOverlay}
-                    aria-label="Close filters"
-                    data-tahoe-tooltip="Close Filters"
-                    className="w-7 h-7 rounded-lg text-slate-500 hover:text-slate-800 dark:text-zinc-400 dark:hover:text-white hover:bg-black/[0.05] dark:hover:bg-white/[0.08] inline-flex items-center justify-center cursor-pointer"
-                  >
-                    <X className="w-3.5 h-3.5" />
+                    {filterController.mode === 'docked' ? (
+                      <PanelLeftClose className="w-3.5 h-3.5" />
+                    ) : (
+                      <X className="w-3.5 h-3.5" />
+                    )}
                   </button>
                 )}
               </div>
             </div>
 
-            <SalonFilterDisclosureSection
-              title="Wedding Side"
-              isOpen={sideOpen}
-              onToggle={() => setSideOpen((v) => !v)}
-              summary={sideFilter === 'all' ? 'All Sides' : sideFilter}
-            >
-              {[
-                { value: 'all', label: 'All Sides', count: households.length },
-                { value: 'bride', label: 'Bride Side', count: households.filter((h) => h.side === 'bride').length },
-                { value: 'groom', label: 'Groom Side', count: households.filter((h) => h.side === 'groom').length },
-                { value: 'both', label: 'Both / Common', count: households.filter((h) => h.side === 'both').length },
-                { value: 'vip', label: 'VIP Guests', count: households.filter((h) => h.side === 'vip').length },
-              ].map((opt) => (
-                <button
-                  key={opt.value}
-                  type="button"
-                  onClick={() => setSideFilter(opt.value)}
-                  className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
-                    sideFilter === opt.value
-                      ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
-                      : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
-                  }`}
-                >
-                  <span>{opt.label}</span>
-                  <span className="text-[11px] tabular-nums opacity-75">{opt.count}</span>
-                </button>
-              ))}
-            </SalonFilterDisclosureSection>
+            <div className="px-3 pt-2 pb-3 space-y-2.5 min-h-0 overflow-y-auto overscroll-contain scrollbar-none">
+              <SalonAtlasFilterSection
+                layoutId="wedding-households-atlas"
+                domainLabel="RSVP Status"
+                hasDateValues
+                isVisible={viewMode === 'atlas'}
+              />
 
-            <SalonFilterDisclosureSection
-              title="Guest Geography"
-              isOpen={originOpen}
-              onToggle={() => setOriginOpen((v) => !v)}
-              summary={originFilter === 'all' ? 'All Origins' : formatGuestOriginLabel(originFilter)}
-            >
-              {[
-                { value: 'all', label: 'All Guests', count: households.length },
-                {
-                  value: 'local',
-                  label: 'Local City',
-                  count: households.filter((h) => h.guestOrigin === 'local').length,
-                },
-                {
-                  value: 'outstation',
-                  label: 'Outstation',
-                  count: households.filter((h) => (h.guestOrigin || 'outstation') === 'outstation').length,
-                },
-                {
-                  value: 'nri',
-                  label: 'NRI / Int’l',
-                  count: households.filter((h) => h.guestOrigin === 'nri').length,
-                },
-              ].map((opt) => (
-                <button
-                  key={opt.value}
-                  type="button"
-                  onClick={() => setOriginFilter(opt.value as 'all' | GuestOriginKey)}
-                  className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
-                    originFilter === opt.value
-                      ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
-                      : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
-                  }`}
-                >
-                  <span>{opt.label}</span>
-                  <span className="text-[11px] tabular-nums opacity-75">{opt.count}</span>
-                </button>
-              ))}
-            </SalonFilterDisclosureSection>
-
-            <SalonFilterDisclosureSection
-              title="RSVP Status"
-              isOpen={rsvpDrawerOpen}
-              onToggle={() => setRsvpDrawerOpen((v) => !v)}
-              summary={rsvpFilter === 'all' ? 'All' : rsvpFilter}
-            >
-              {['all', 'confirmed', 'maybe', 'partial', 'pending', 'declined'].map((val) => (
-                <button
-                  key={val}
-                  type="button"
-                  onClick={() => setRsvpFilter(val)}
-                  className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs capitalize transition cursor-pointer ${
-                    rsvpFilter === val
-                      ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
-                      : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
-                  }`}
-                >
-                  <span>{val === 'all' ? 'All Statuses' : val}</span>
-                </button>
-              ))}
-            </SalonFilterDisclosureSection>
-
-            <SalonFilterDisclosureSection
-              title="Hospitality Tier"
-              isOpen={tierOpen}
-              onToggle={() => setTierOpen((v) => !v)}
-              summary={tierFilter === 'all' ? 'All Tiers' : tierFilter.toUpperCase()}
-            >
-              {[
-                { value: 'all', label: 'All Tiers' },
-                { value: 'vvip', label: 'VVIP' },
-                { value: 'vip', label: 'VIP' },
-                { value: 'standard', label: 'Standard' },
-              ].map((opt) => (
-                <button
-                  key={opt.value}
-                  type="button"
-                  onClick={() => setTierFilter(opt.value)}
-                  className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
-                    tierFilter === opt.value
-                      ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
-                      : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
-                  }`}
-                >
-                  <span>{opt.label}</span>
-                </button>
-              ))}
-            </SalonFilterDisclosureSection>
-
-            <SalonFilterDisclosureSection
-              title="Sort By"
-              isOpen={sortOpen}
-              onToggle={() => setSortOpen((v) => !v)}
-              summary={
-                sortBy === 'newest'
-                  ? 'Newest'
-                  : sortBy === 'name'
-                  ? 'Name A–Z'
-                  : sortBy === 'members'
-                  ? 'Members'
-                  : 'Rooms'
-              }
-            >
-              {[
-                { value: 'newest', label: 'Newest Added' },
-                { value: 'name', label: 'Family Name (A–Z)' },
-                { value: 'members', label: 'Most Members' },
-                { value: 'rooms', label: 'Most Rooms Assigned' },
-              ].map((opt) => (
-                <button
-                  key={opt.value}
-                  type="button"
-                  onClick={() => setSortBy(opt.value as 'newest' | 'name' | 'members' | 'rooms')}
-                  className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
-                    sortBy === opt.value
-                      ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
-                      : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
-                  }`}
-                >
-                  <span>{opt.label}</span>
-                </button>
-              ))}
-            </SalonFilterDisclosureSection>
-
-            <SalonFilterDisclosureSection
-              title="Dispatch Wave"
-              isOpen={waveOpen}
-              onToggle={() => setWaveOpen((v) => !v)}
-              summary={waveFilter === 'all' ? 'All Waves' : waveFilter.replace(/_/g, ' ')}
-            >
-              {[
-                { value: 'all', label: 'All Waves' },
-                { value: 'wave_1_vip', label: 'Wave 1 · Close Family' },
-                { value: 'wave_2_outstation', label: 'Wave 2 · Outstation' },
-                { value: 'wave_3_local', label: 'Wave 3 · Local' },
-              ].map((opt) => (
-                <button
-                  key={opt.value}
-                  type="button"
-                  onClick={() => setWaveFilter(opt.value)}
-                  className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
-                    waveFilter === opt.value
-                      ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
-                      : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
-                  }`}
-                >
-                  <span>{opt.label}</span>
-                </button>
-              ))}
-            </SalonFilterDisclosureSection>
-
-            {availableSubTags.length > 0 && (
               <SalonFilterDisclosureSection
-                title="Sub-Tags"
-                isOpen={subTagOpen}
-                onToggle={() => setSubTagOpen((v) => !v)}
-                summary={subTagFilter === 'all' ? 'All Tags' : subTagFilter}
+                title="RSVP Status"
+                isOpen={rsvpDrawerOpen}
+                onToggle={() => setRsvpDrawerOpen((v) => !v)}
+                summary={rsvpFilter === 'all' ? 'All' : rsvpFilter}
               >
-                <button
-                  type="button"
-                  onClick={() => setSubTagFilter('all')}
-                  className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
-                    subTagFilter === 'all'
-                      ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
-                      : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
-                  }`}
-                >
-                  <span>All Sub-Tags</span>
-                </button>
-                {availableSubTags.map((tag) => (
+                {[
+                  { value: 'all', label: 'All Statuses', count: households.length },
+                  { value: 'confirmed', label: 'Confirmed', count: metrics.confirmed },
+                  { value: 'maybe', label: 'Maybe', count: metrics.maybe },
+                  { value: 'partial', label: 'Partial', count: metrics.partial },
+                  { value: 'pending', label: 'Pending', count: metrics.pending },
+                  { value: 'declined', label: 'Declined', count: metrics.declined },
+                ].map((opt) => (
                   <button
-                    key={tag}
+                    key={opt.value}
                     type="button"
-                    onClick={() => setSubTagFilter(tag)}
+                    onClick={() => setRsvpFilter(opt.value)}
                     className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
-                      subTagFilter === tag
+                      rsvpFilter === opt.value
                         ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
                         : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
                     }`}
                   >
-                    <span className="truncate">{tag}</span>
+                    <span>{opt.label}</span>
+                    <span className="text-[11px] tabular-nums opacity-75">{opt.count}</span>
                   </button>
                 ))}
               </SalonFilterDisclosureSection>
-            )}
+
+              <SalonFilterDisclosureSection
+                title="Wedding Side"
+                isOpen={sideOpen}
+                onToggle={() => setSideOpen((v) => !v)}
+                summary={sideFilter === 'all' ? 'All Sides' : sideFilter}
+              >
+                {[
+                  { value: 'all', label: 'All Sides', count: metrics.sideCounts.all },
+                  { value: 'bride', label: 'Bride Side', count: metrics.sideCounts.bride },
+                  { value: 'groom', label: 'Groom Side', count: metrics.sideCounts.groom },
+                  { value: 'both', label: 'Both / Common', count: metrics.sideCounts.both },
+                  { value: 'vip', label: 'VIP Guests', count: metrics.sideCounts.vip },
+                ].map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setSideFilter(opt.value)}
+                    className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
+                      sideFilter === opt.value
+                        ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
+                        : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
+                    }`}
+                  >
+                    <span>{opt.label}</span>
+                    <span className="text-[11px] tabular-nums opacity-75">{opt.count}</span>
+                  </button>
+                ))}
+              </SalonFilterDisclosureSection>
+
+              <SalonFilterDisclosureSection
+                title="Guest Geography"
+                isOpen={originOpen}
+                onToggle={() => setOriginOpen((v) => !v)}
+                summary={originFilter === 'all' ? 'All Origins' : formatGuestOriginLabel(originFilter)}
+              >
+                {[
+                  { value: 'all', label: 'All Guests', count: metrics.originCounts.all },
+                  { value: 'local', label: 'Local City', count: metrics.originCounts.local },
+                  { value: 'outstation', label: 'Outstation', count: metrics.originCounts.outstation },
+                  { value: 'nri', label: 'NRI / Int’l', count: metrics.originCounts.nri },
+                ].map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setOriginFilter(opt.value as 'all' | GuestOriginKey)}
+                    className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
+                      originFilter === opt.value
+                        ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
+                        : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
+                    }`}
+                  >
+                    <span>{opt.label}</span>
+                    <span className="text-[11px] tabular-nums opacity-75">{opt.count}</span>
+                  </button>
+                ))}
+              </SalonFilterDisclosureSection>
+
+              <SalonFilterDisclosureSection
+                title="Hospitality Tier"
+                isOpen={tierOpen}
+                onToggle={() => setTierOpen((v) => !v)}
+                summary={tierFilter === 'all' ? 'All Tiers' : tierFilter.toUpperCase()}
+              >
+                {[
+                  { value: 'all', label: 'All Tiers', count: metrics.tierCounts.all },
+                  { value: 'vvip', label: 'VVIP', count: metrics.tierCounts.vvip },
+                  { value: 'vip', label: 'VIP', count: metrics.tierCounts.vip },
+                  { value: 'standard', label: 'Standard', count: metrics.tierCounts.standard },
+                ].map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setTierFilter(opt.value)}
+                    className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
+                      tierFilter === opt.value
+                        ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
+                        : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
+                    }`}
+                  >
+                    <span>{opt.label}</span>
+                    <span className="text-[11px] tabular-nums opacity-75">{opt.count}</span>
+                  </button>
+                ))}
+              </SalonFilterDisclosureSection>
+
+              <SalonFilterDisclosureSection
+                title="Dispatch Wave"
+                isOpen={waveOpen}
+                onToggle={() => setWaveOpen((v) => !v)}
+                summary={waveFilter === 'all' ? 'All Waves' : waveFilter.replace(/_/g, ' ')}
+              >
+                {[
+                  { value: 'all', label: 'All Waves', count: metrics.waveCounts.all },
+                  { value: 'wave_1_vip', label: 'Wave 1 · Close Family', count: metrics.waveCounts.wave_1_vip },
+                  { value: 'wave_2_outstation', label: 'Wave 2 · Outstation', count: metrics.waveCounts.wave_2_outstation },
+                  { value: 'wave_3_local', label: 'Wave 3 · Local', count: metrics.waveCounts.wave_3_local },
+                ].map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setWaveFilter(opt.value)}
+                    className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
+                      waveFilter === opt.value
+                        ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
+                        : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
+                    }`}
+                  >
+                    <span>{opt.label}</span>
+                    <span className="text-[11px] tabular-nums opacity-75">{opt.count}</span>
+                  </button>
+                ))}
+              </SalonFilterDisclosureSection>
+
+              {availableSubTags.length > 0 && (
+                <SalonFilterDisclosureSection
+                  title="Sub-Tags"
+                  isOpen={subTagOpen}
+                  onToggle={() => setSubTagOpen((v) => !v)}
+                  summary={subTagFilter === 'all' ? 'All Tags' : subTagFilter}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setSubTagFilter('all')}
+                    className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
+                      subTagFilter === 'all'
+                        ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
+                        : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
+                    }`}
+                  >
+                    <span>All Sub-Tags</span>
+                  </button>
+                  {availableSubTags.map((tag) => (
+                    <button
+                      key={tag}
+                      type="button"
+                      onClick={() => setSubTagFilter(tag)}
+                      className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
+                        subTagFilter === tag
+                          ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
+                          : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
+                      }`}
+                    >
+                      <span className="truncate">{tag}</span>
+                    </button>
+                  ))}
+                </SalonFilterDisclosureSection>
+              )}
+
+              <SalonFilterDisclosureSection
+                title="Sort By"
+                isOpen={sortOpen}
+                onToggle={() => setSortOpen((v) => !v)}
+                summary={
+                  sortBy === 'newest'
+                    ? 'Newest'
+                    : sortBy === 'name'
+                    ? 'Name A–Z'
+                    : sortBy === 'members'
+                    ? 'Members'
+                    : 'Rooms'
+                }
+              >
+                {[
+                  { value: 'newest', label: 'Newest Added' },
+                  { value: 'name', label: 'Family Name (A–Z)' },
+                  { value: 'members', label: 'Most Members' },
+                  { value: 'rooms', label: 'Most Rooms Assigned' },
+                ].map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setSortBy(opt.value as 'newest' | 'name' | 'members' | 'rooms')}
+                    className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
+                      sortBy === opt.value
+                        ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
+                        : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
+                    }`}
+                  >
+                    <span>{opt.label}</span>
+                  </button>
+                ))}
+              </SalonFilterDisclosureSection>
+            </div>
           </div>
         </SalonAdaptiveFilterDrawer>
 
         {/* Center Operational Workspace Column */}
-        <div className="@container flex-1 min-w-0 min-h-0 flex flex-col gap-3 lg:overflow-hidden">
+        <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-y-clip lg:overflow-x-visible lg:gap-3">
           <SalonToolbarBar workspaceId="wedding-os-workspace" compactThreshold={840}>
             <div className="flex items-center gap-2 min-w-0 shrink-0">
               {!filterController.isInlineDocked && (
                 <SalonFiltersToggleButton
                   isOpen={filterController.mode !== 'docked' && filterController.isOverlayOpen}
+                  compact={filterController.isToolbarCompact}
                   onClick={filterController.toggleFilters}
                   activeCount={activeFiltersCount}
                 />
@@ -1564,7 +1680,7 @@ export function PlannerHouseholdsTab({
               )}
             </div>
 
-            <div className="flex items-center gap-1.5 min-w-0 shrink-0">
+            <div className="flex flex-wrap sm:flex-nowrap items-center justify-end gap-1.5 min-w-0 max-w-full shrink-0 ml-auto">
               <SalonToolbarSearch
                 value={search}
                 onChange={setSearch}
@@ -1576,18 +1692,19 @@ export function PlannerHouseholdsTab({
                 currentPage={safePage}
                 pageSize={pageSize}
                 onPageChange={setCurrentPage}
-                compact={filterController.isToolbarCompact}
+                onOpenAtlas={() => setViewMode('atlas')}
               />
               <SalonToolbarOverflowMenu
+                compact={filterController.isToolbarCompact || filterController.isRightDocked ? true : undefined}
                 viewToggle={{
                   layoutId: 'wedding-households-view',
                   ariaLabel: 'Households layout',
                   value: viewMode,
-                  onChange: (next) => setViewMode(next as 'table' | 'grid'),
-                  options: [
+                  onChange: (next) => setViewMode(next as 'table' | 'grid' | 'atlas'),
+                  options: appendAtlasViewOption([
                     { value: 'table', label: 'Table View', icon: <List className="w-3.5 h-3.5 shrink-0" /> },
                     { value: 'grid', label: 'Card Grid', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
-                  ],
+                  ]),
                 }}
                 items={[
                   ...(!isReadOnly
@@ -1629,6 +1746,8 @@ export function PlannerHouseholdsTab({
               {!isReadOnly && activeDrawer !== 'add_household' && (
                 <SalonToolbarPrimaryButton
                   label="Add Household"
+                  mobileLabel="Add"
+                  compact={filterController.isToolbarCompact || filterController.isRightDocked}
                   icon={<UserPlus className="w-3.5 h-3.5" />}
                   onClick={() => setActiveDrawer('add_household')}
                 />
@@ -1645,276 +1764,264 @@ export function PlannerHouseholdsTab({
             </div>
           )}
 
-          {/* Desktop Table View */}
-          {viewMode === 'table' && (
-            <div ref={listContainerRef} className="@container hidden lg:flex flex-col flex-1 min-h-0 salon-tahoe-table-shell overflow-x-auto lg:overflow-auto scrollbar-none">
-              <table data-tahoe-grid-table="true" className="w-full text-xs border-collapse">
-                <thead className="sticky top-0 z-10">
-                  <tr>
-                    <th className="py-2.5 px-3 text-left align-middle whitespace-nowrap text-[11px] font-semibold">
-                      Household &amp; Members
-                    </th>
-                    <th className="hidden @[720px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
-                      Side / Tier
-                    </th>
-                    <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
-                      RSVP
-                    </th>
-                    <th className="hidden @[900px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
-                      Family Invite Code
-                    </th>
-                    <th className="hidden @[620px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
-                      Rooms
-                    </th>
-                    <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
-                      Action
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {pagedHouseholds.map((hh) => {
-                    const isSelected = activeDrawer === 'inspector' && String(hh._id) === selectedId;
-                    return (
-                      <tr
-                        key={String(hh._id)}
-                        onClick={() => openInspector(String(hh._id))}
-                        onDoubleClick={() => openInspector(String(hh._id))}
-                        className={`cursor-pointer transition ${
-                          isSelected
-                            ? 'bg-teal-50/60 dark:bg-teal-500/10'
-                            : 'hover:bg-slate-50/80 dark:hover:bg-white/[0.03]'
-                        }`}
-                      >
-                        <td className="py-2.5 px-3 align-middle text-left">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <p className="font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
-                              {hh.salutation ? `${hh.salutation} ` : ''}{hh.householdName}
-                            </p>
-                            {hh.isIndividualGuest && (
-                              <span className="px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-slate-100 dark:bg-white/10 text-slate-600 dark:text-zinc-300">
-                                Solo
-                              </span>
-                            )}
-                            <span
-                              className={`px-1.5 py-0.5 rounded-md text-[10px] font-semibold ${
-                                hh.guestOrigin === 'nri'
-                                  ? 'bg-indigo-500/12 text-indigo-700 dark:text-indigo-300'
-                                  : hh.guestOrigin === 'local'
-                                  ? 'bg-slate-200/80 dark:bg-white/10 text-slate-600 dark:text-zinc-300'
-                                  : 'bg-teal-500/12 text-teal-700 dark:text-teal-300'
-                              }`}
-                            >
-                              {formatGuestOriginLabel(hh.guestOrigin)}
-                            </span>
-                            {hh.earlyArrivalRequested && (
-                              <span className="px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-amber-500/15 text-amber-800 dark:text-amber-300">
-                                Early Check-In
-                              </span>
-                            )}
-                            {(hh.customTags || []).slice(0, 2).map((tag: string) => (
-                              <span
-                                key={tag}
-                                className="px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-slate-100 dark:bg-white/[0.08] text-slate-600 dark:text-zinc-300"
-                              >
-                                {tag}
-                              </span>
-                            ))}
-                          </div>
-                          <p className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5">
-                            {pluralize((hh.members || []).length, 'member')} ·{' '}
-                            {pluralize(computeBillablePhoneCount(hh), 'phone')} · {hh.primaryPhoneE164}
-                          </p>
-                          <div className="@[720px]:hidden text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 capitalize">
-                            Side: {hh.side} · {String(hh.vipTier || 'standard').toUpperCase()}
-                          </div>
-                          <div className="@[900px]:hidden text-[11px] text-slate-500 dark:text-zinc-400 font-mono mt-0.5">
-                            Invite Code: {hh.familyInviteCode || '—'}
-                          </div>
-                          <div className="@[620px]:hidden text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5">
-                            Rooms: {(hh.roomIds || []).length}
-                          </div>
-                        </td>
-                        <td className="hidden @[720px]:table-cell py-2.5 px-3 align-middle text-center capitalize text-slate-700 dark:text-zinc-300">
-                          {hh.side} · <span className="uppercase font-semibold">{hh.vipTier}</span>
-                        </td>
-                        <td className="py-2.5 px-3 align-middle text-center">
-                          <span
-                            className={`text-xs font-semibold capitalize ${
-                              hh.rsvpStatus === 'confirmed'
-                                ? 'text-teal-700 dark:text-teal-300'
-                                : hh.rsvpStatus === 'declined'
-                                ? 'text-rose-600 dark:text-rose-400'
-                                : 'text-amber-700 dark:text-amber-300'
-                            }`}
-                          >
-                            {hh.rsvpStatus}
-                          </span>
-                        </td>
-                        <td className="hidden @[900px]:table-cell py-2.5 px-3 align-middle text-center font-mono text-[11px] font-semibold text-slate-800 dark:text-zinc-200 tabular-nums">
-                          {hh.familyInviteCode || '—'}
-                        </td>
-                        <td className="hidden @[620px]:table-cell py-2.5 px-3 align-middle text-center tabular-nums font-semibold text-slate-700 dark:text-zinc-200">
-                          {(hh.roomIds || []).length}
-                        </td>
-                        <td className="py-2.5 px-3 align-middle text-center">
-                          <SalonViewActionButton
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              openInspector(String(hh._id));
-                            }}
-                            isSelected={isSelected}
-                            tooltip="View household"
-                            label={`View ${hh.householdName}`}
-                          />
-                        </td>
-                      </tr>
-                    );
-                  })}
-                  {pagedHouseholds.length === 0 && (
-                    <tr>
-                      <td colSpan={6} className="py-12 text-center text-slate-500 dark:text-zinc-400">
-                        <div className="space-y-2.5">
-                          <p>
-                            {households.length === 0
-                              ? 'No households added yet. Import a CSV/Excel sheet or add your first family.'
-                              : 'No households match the current filters.'}
-                          </p>
-                          {!isReadOnly && households.length === 0 && (
-                            <div className="inline-flex items-center gap-2">
-                              <button
-                                type="button"
-                                onClick={() => setActiveDrawer('importer')}
-                                className="h-8 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center gap-1.5 cursor-pointer"
-                              >
-                                <Upload className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-                                <span>Import CSV/XLSX</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setActiveDrawer('add_household')}
-                                className="h-8 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-                              >
-                                <UserPlus className="w-3.5 h-3.5" />
-                                <span>Add Household</span>
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          )}
-
-          {/* Mobile Auto-Cards (< 1024px) & Desktop Card Grid */}
           <div
-            ref={viewMode === 'grid' ? listContainerRef : undefined}
-            className={`@container flex-1 min-h-0 lg:overflow-y-auto scrollbar-none pb-24 lg:pb-2 ${
-              viewMode === 'table' ? 'lg:hidden' : ''
+            ref={listContainerRef}
+            data-salon-scroll-canvas="true"
+            className={`flex-1 min-w-0 lg:min-h-0 pb-24 lg:pb-2 @container ${
+              viewMode === 'table' && pagedHouseholds.length > 0
+                ? 'lg:flex lg:flex-col lg:overflow-hidden'
+                : `lg:overflow-y-auto overscroll-contain scrollbar-none ${
+                    filtered.length > 0 && (viewMode === 'grid' || viewMode === 'atlas')
+                      ? 'salon-grid-shadow-canvas'
+                      : ''
+                  }`
             }`}
           >
-            <div className={`${SALON_MOBILE_CARD_GRID_CLASS} pb-2`}>
-              {pagedHouseholds.map((hh) => {
-                const isSelected = activeDrawer === 'inspector' && String(hh._id) === selectedId;
-                return (
-                  <div
-                    key={String(hh._id)}
-                    onClick={() => openInspector(String(hh._id))}
-                    onDoubleClick={() => openInspector(String(hh._id))}
-                    className={`h-full flex flex-col justify-between salon-tahoe-grid-card rounded-2xl p-4 cursor-pointer ${
-                      isSelected
-                        ? 'ring-1 ring-[#0f766e]/45 dark:ring-teal-400/45'
-                        : ''
-                    }`}
-                  >
-                    <div className="space-y-2">
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <h3 className="text-sm font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
-                            {hh.salutation} {hh.householdName}
-                          </h3>
-                          <p className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5">
-                            {hh.primaryPhoneE164} · <span className="capitalize">{hh.side}</span> · {formatGuestOriginLabel(hh.guestOrigin)}
-                          </p>
-                        </div>
-                        <span
-                          className={`text-[11px] font-semibold capitalize shrink-0 ${
-                            hh.rsvpStatus === 'confirmed'
-                              ? 'text-teal-700 dark:text-teal-300'
-                              : hh.rsvpStatus === 'declined'
-                              ? 'text-rose-600 dark:text-rose-400'
-                              : 'text-amber-700 dark:text-amber-300'
-                          }`}
-                        >
-                          {hh.rsvpStatus}
-                        </span>
-                      </div>
-
-                      <div className="grid grid-cols-2 gap-2 pt-1 text-[11px]">
-                        <div className="salon-tahoe-inset-well rounded-xl px-2.5 py-1.5">
-                          <span className="text-slate-400 dark:text-zinc-500 block">Members / Tier</span>
-                          <span className="font-semibold text-slate-800 dark:text-zinc-200 tabular-nums">
-                            {(hh.members || []).length} · {String(hh.vipTier || 'std').toUpperCase()}
-                          </span>
-                        </div>
-                        <div className="salon-tahoe-inset-well rounded-xl px-2.5 py-1.5">
-                          <span className="text-slate-400 dark:text-zinc-500 block">Invite Code</span>
-                          <span className="font-mono font-semibold text-slate-800 dark:text-zinc-200">
-                            {hh.familyInviteCode || '—'}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="mt-auto pt-2.5 border-t border-slate-200/70 dark:border-white/[0.07] flex items-center justify-between gap-2 text-xs">
-                      <span className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
-                        {pluralize((hh.roomIds || []).length, 'room')} allotted
-                      </span>
-                      <SalonViewActionButton
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          openInspector(String(hh._id));
-                        }}
-                        isSelected={isSelected}
-                        tooltip="View household"
-                        label={`View ${hh.householdName}`}
-                      />
+            {filtered.length === 0 ? (
+              <SalonEmptyState
+                icon={<Users className="w-5 h-5" />}
+                title={households.length === 0 ? 'No households added yet' : 'No matching households'}
+                hint={
+                  households.length === 0
+                    ? 'Import a CSV/Excel guest sheet or add your first family workspace.'
+                    : 'Adjust your RSVP, side, geography, wave, or sub-tag filters.'
+                }
+                actionLabel={households.length === 0 && !isReadOnly ? 'Add Household' : undefined}
+                onAction={households.length === 0 && !isReadOnly ? () => setActiveDrawer('add_household') : undefined}
+                secondaryLabel={households.length > 0 ? 'Clear Filters' : undefined}
+                onSecondaryAction={households.length > 0 ? resetAllFilters : undefined}
+              />
+            ) : viewMode === 'atlas' ? (
+              <SalonSemanticAtlas
+                layoutId="wedding-households-atlas"
+                domainLabel="RSVP Status"
+                gridPageSize={pageSize}
+                items={atlasHouseholdItems}
+                onSelectItem={(item, targetPage) => {
+                  const target = filtered[item.index];
+                  setCurrentPage(targetPage);
+                  setViewMode('grid');
+                  triggerHouseholdPulse(item.id);
+                  if (target) openInspector(String(target._id));
+                }}
+                onFocusGroup={(groupKey) => {
+                  const key = groupKey.toLowerCase();
+                  if (['confirmed', 'maybe', 'partial', 'pending', 'declined'].includes(key)) {
+                    setRsvpFilter(key);
+                    setCurrentPage(1);
+                  }
+                  setViewMode('grid');
+                }}
+                onExitAtlas={() => setViewMode('grid')}
+              />
+            ) : (
+              <>
+                {/* Desktop Table View */}
+                {viewMode === 'table' && (
+                  <div className="@container hidden lg:flex h-fit max-h-full flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
+                    <div className="overflow-x-auto overscroll-x-contain flex-initial min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+                      <table data-tahoe-grid-table="true" className="w-full text-xs border-collapse">
+                        <thead className="sticky top-0 z-10">
+                          <tr>
+                            <th className="py-2.5 px-3 text-left align-middle whitespace-nowrap text-[11px] font-semibold">
+                              Household &amp; Members
+                            </th>
+                            <th className="hidden @[720px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
+                              Side / Tier
+                            </th>
+                            <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
+                              RSVP
+                            </th>
+                            <th className="hidden @[900px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
+                              Family Invite Code
+                            </th>
+                            <th className="hidden @[620px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
+                              Rooms
+                            </th>
+                            <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap text-[11px] font-semibold">
+                              Action
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {pagedHouseholds.map((hh) => {
+                            const isSelected = activeDrawer === 'inspector' && String(hh._id) === selectedId;
+                            return (
+                              <tr
+                                key={String(hh._id)}
+                                data-salon-selected={isSelected ? 'true' : undefined}
+                                onClick={() => openInspector(String(hh._id))}
+                                onDoubleClick={() => openInspector(String(hh._id))}
+                                className={`cursor-pointer ${
+                                  isSelected ? 'salon-row-selected' : ''
+                                }`}
+                              >
+                                <td className="py-2.5 px-3 align-middle text-left">
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <p className="font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
+                                      {hh.salutation ? `${hh.salutation} ` : ''}{hh.householdName}
+                                    </p>
+                                    {hh.isIndividualGuest && (
+                                      <span className="px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-slate-100 dark:bg-white/10 text-slate-600 dark:text-zinc-300">
+                                        Solo
+                                      </span>
+                                    )}
+                                    <span
+                                      className={`px-1.5 py-0.5 rounded-md text-[10px] font-semibold ${
+                                        hh.guestOrigin === 'nri'
+                                          ? 'bg-indigo-500/12 text-indigo-700 dark:text-indigo-300'
+                                          : hh.guestOrigin === 'local'
+                                          ? 'bg-slate-200/80 dark:bg-white/10 text-slate-600 dark:text-zinc-300'
+                                          : 'bg-teal-500/12 text-teal-700 dark:text-teal-300'
+                                      }`}
+                                    >
+                                      {formatGuestOriginLabel(hh.guestOrigin)}
+                                    </span>
+                                    {hh.earlyArrivalRequested && (
+                                      <span className="px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-amber-500/15 text-amber-800 dark:text-amber-300">
+                                        Early Check-In
+                                      </span>
+                                    )}
+                                    {(hh.customTags || []).slice(0, 2).map((tag: string) => (
+                                      <span
+                                        key={tag}
+                                        className="px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-slate-100 dark:bg-white/[0.08] text-slate-600 dark:text-zinc-300"
+                                      >
+                                        {tag}
+                                      </span>
+                                    ))}
+                                  </div>
+                                  <p className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5">
+                                    {pluralize((hh.members || []).length, 'member')} ·{' '}
+                                    {pluralize(computeBillablePhoneCount(hh), 'phone')} · {hh.primaryPhoneE164}
+                                  </p>
+                                  <div className="@[720px]:hidden text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 capitalize">
+                                    Side: {hh.side} · {String(hh.vipTier || 'standard').toUpperCase()}
+                                  </div>
+                                  <div className="@[900px]:hidden text-[11px] text-slate-500 dark:text-zinc-400 font-mono mt-0.5">
+                                    Invite Code: {hh.familyInviteCode || '—'}
+                                  </div>
+                                  <div className="@[620px]:hidden text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5">
+                                    Rooms: {(hh.roomIds || []).length}
+                                  </div>
+                                </td>
+                                <td className="hidden @[720px]:table-cell py-2.5 px-3 align-middle text-center capitalize text-slate-700 dark:text-zinc-300">
+                                  {hh.side} · <span className="uppercase font-semibold">{hh.vipTier}</span>
+                                </td>
+                                <td className="py-2.5 px-3 align-middle text-center">
+                                  <span
+                                    className={`text-xs font-semibold capitalize ${
+                                      hh.rsvpStatus === 'confirmed'
+                                        ? 'text-teal-700 dark:text-teal-300'
+                                        : hh.rsvpStatus === 'declined'
+                                        ? 'text-rose-600 dark:text-rose-400'
+                                        : 'text-amber-700 dark:text-amber-300'
+                                    }`}
+                                  >
+                                    {hh.rsvpStatus}
+                                  </span>
+                                </td>
+                                <td className="hidden @[900px]:table-cell py-2.5 px-3 align-middle text-center font-mono text-[11px] font-semibold text-slate-800 dark:text-zinc-200 tabular-nums">
+                                  {hh.familyInviteCode || '—'}
+                                </td>
+                                <td className="hidden @[620px]:table-cell py-2.5 px-3 align-middle text-center tabular-nums font-semibold text-slate-700 dark:text-zinc-200">
+                                  {(hh.roomIds || []).length}
+                                </td>
+                                <td className="py-2.5 px-3 align-middle text-center">
+                                  <SalonViewActionButton
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      openInspector(String(hh._id));
+                                    }}
+                                    isSelected={isSelected}
+                                    tooltip="View household"
+                                    label={`View ${hh.householdName}`}
+                                  />
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
                     </div>
                   </div>
-                );
-              })}
-              {pagedHouseholds.length === 0 && (
-                <div className="col-span-full py-12 text-center text-xs text-slate-500 dark:text-zinc-400 salon-tahoe-grid-card rounded-2xl space-y-2.5">
-                  <p>
-                    {households.length === 0
-                      ? 'No households added yet.'
-                      : 'No households match the current filters.'}
-                  </p>
-                  {!isReadOnly && households.length === 0 && (
-                    <div className="inline-flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setActiveDrawer('importer')}
-                        className="h-8 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center gap-1.5 cursor-pointer"
-                      >
-                        <Upload className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-                        <span>Import CSV/XLSX</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setActiveDrawer('add_household')}
-                        className="h-8 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-                      >
-                        <UserPlus className="w-3.5 h-3.5" />
-                        <span>Add Household</span>
-                      </button>
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
+                )}
+
+                {/* Mobile Auto-Cards (< 1024px) & Desktop Card Grid */}
+                <SalonZoomCanvas modeKey="wedding-households-grid" className={viewMode === 'table' ? 'lg:hidden' : ''}>
+                  <div className={viewMode === 'grid' ? SALON_STANDARD_GRID_COLS_CLASS : SALON_MOBILE_CARD_GRID_CLASS}>
+                    {pagedHouseholds.map((hh) => {
+                      const isSelected = activeDrawer === 'inspector' && String(hh._id) === selectedId;
+                      return (
+                        <div
+                          key={String(hh._id)}
+                          data-salon-selected={isSelected ? 'true' : undefined}
+                          onClick={() => openInspector(String(hh._id))}
+                          onDoubleClick={() => openInspector(String(hh._id))}
+                          className={`h-full flex flex-col justify-between salon-tahoe-grid-card rounded-2xl p-4 cursor-pointer ${
+                            isSelected ? 'salon-card-selected' : ''
+                          } ${highlightedHouseholdId === String(hh._id) ? 'salon-atlas-target-ring' : ''}`}
+                        >
+                          <div className="space-y-2">
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <h3 className="text-sm font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
+                                  {hh.salutation} {hh.householdName}
+                                </h3>
+                                <p className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5">
+                                  {hh.primaryPhoneE164} · <span className="capitalize">{hh.side}</span> · {formatGuestOriginLabel(hh.guestOrigin)}
+                                </p>
+                              </div>
+                              <span
+                                className={`text-[11px] font-semibold capitalize shrink-0 ${
+                                  hh.rsvpStatus === 'confirmed'
+                                    ? 'text-teal-700 dark:text-teal-300'
+                                    : hh.rsvpStatus === 'declined'
+                                    ? 'text-rose-600 dark:text-rose-400'
+                                    : 'text-amber-700 dark:text-amber-300'
+                                }`}
+                              >
+                                {hh.rsvpStatus}
+                              </span>
+                            </div>
+
+                            <div className="grid grid-cols-2 gap-2 pt-1 text-[11px]">
+                              <div className="salon-tahoe-inset-well rounded-xl px-2.5 py-1.5">
+                                <span className="text-slate-400 dark:text-zinc-500 block">Members / Tier</span>
+                                <span className="font-semibold text-slate-800 dark:text-zinc-200 tabular-nums">
+                                  {(hh.members || []).length} · {String(hh.vipTier || 'std').toUpperCase()}
+                                </span>
+                              </div>
+                              <div className="salon-tahoe-inset-well rounded-xl px-2.5 py-1.5">
+                                <span className="text-slate-400 dark:text-zinc-500 block">Invite Code</span>
+                                <span className="font-mono font-semibold text-slate-800 dark:text-zinc-200">
+                                  {hh.familyInviteCode || '—'}
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="mt-auto pt-2.5 border-t border-slate-200/70 dark:border-white/[0.07] flex items-center justify-between gap-2 text-xs">
+                            <span className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
+                              {pluralize((hh.roomIds || []).length, 'room')} allotted
+                            </span>
+                            <SalonViewActionButton
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openInspector(String(hh._id));
+                              }}
+                              isSelected={isSelected}
+                              tooltip="View household"
+                              label={`View ${hh.householdName}`}
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </SalonZoomCanvas>
+              </>
+            )}
           </div>
         </div>
 
