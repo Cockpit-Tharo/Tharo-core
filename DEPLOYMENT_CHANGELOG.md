@@ -15,6 +15,19 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+## Release: v3.12.9-dev (20 December 2026)
+
+### Consolidated Salon OS Pre-Deployment Kit (`docs/pre-deployment/`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 20 December 2026
+* **Feature / Modification**:
+  1. **Unified Pre-Deployment Runbook Folder (`docs/pre-deployment/`)**: Created `README.md`, `01-HOSTING-AND-SECRETS.md`, `02-CRON-AND-MONITORING.md`, `03-META-WHATSAPP-REVIEW.md`, `04-CASHFREE-GO-LIVE.md`, and `05-LIVE-SMOKE-TEST-AND-SCALING.md` covering MongoDB Atlas M0, Cloudflare R2 (media + 30-day Object Lock WORM backup bucket), Render (`kernel-os/`), Vercel (`web/` personal repo), `cron-job.org` (`Authorization: Bearer <CRON_SECRET>`), GitHub Actions backup secrets + `mongorestore` drill, Meta App Review, Cashfree go-live, live smoke test, and Stage 0 → Trigger 4 scaling thresholds.
+  2. **Redundant Doc Cleanup**: Consolidated and removed duplicate deployment/backup markdown files (`docs/PHASE_6_PRODUCTION_UPGRADE_AND_GO_LIVE.md`, `docs/BACKUP_AND_R2_POLICY.md`) while keeping technical reference docs (`CASHFREE_INTEGRATION.md`, `CASHFREE_SECURITY_HARDENING.md`).
+* **Why Added / Business Necessity**: Gives a single ordered launch playbook for taking Salon OS live at ₹0/month Stage 0 without missing credentials, cron auth headers, R2 WORM policies, or Cashfree/Meta steps.
+* **Decision Rationale & Architecture**: Splitting the pre-deployment workflow into 5 numbered checklists under `docs/pre-deployment/` eliminates conflicting overlap across older Phase 6 / R2 docs while preserving zero-migration scaling guidance.
+
+---
+
 ## Release: v3.12.8-dev (20 December 2026)
 
 ### Tiers Hardening, Cashfree PG Add-On Billing & Universal Salon Dashboard Drill-Downs (`kernel-os/` + `web/`)
