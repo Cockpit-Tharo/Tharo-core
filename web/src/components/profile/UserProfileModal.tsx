@@ -3704,9 +3704,20 @@ function SectionBillingSubscription({ tenant: _tenant }: { tenant: Tenant | null
   };
 
   const planPrices: Record<string, string> = {
+    BASIC: '₹2,499 / mo',
     STARTER: '₹2,499 / mo',
     PRO: '₹4,999 / mo',
-    ENTERPRISE: '₹19,999 / mo'
+    ULTRA: '₹9,999 / mo',
+    CUSTOM: '₹19,999 / mo',
+    ENTERPRISE: '₹9,999 / mo',
+  };
+  const planTitles: Record<string, string> = {
+    BASIC: 'Basic (Solo Salon)',
+    STARTER: 'Basic (Solo Salon)',
+    PRO: 'Pro (Up to 3 Branches)',
+    ULTRA: 'Ultra (4–15 Branches)',
+    CUSTOM: 'Custom Scale (16+ Branches)',
+    ENTERPRISE: 'Ultra (4–15 Branches)',
   };
 
   return (
@@ -3734,16 +3745,16 @@ function SectionBillingSubscription({ tenant: _tenant }: { tenant: Tenant | null
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 pb-3 border-b border-slate-200/70 dark:border-white/[0.08]">
           <div>
             <div className="text-base font-semibold text-slate-900 dark:text-zinc-100">
-              {planTier === 'PRO' ? 'Pro Flagship Plan' : planTier === 'ENTERPRISE' ? 'Enterprise Network' : 'Starter Basic'}
+              {planTitles[planTier] || 'Pro (Up to 3 Branches)'}
             </div>
             <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5 tabular-nums">
-              {planPrices[planTier] || '₹4,999 / mo'} · Active subscription via Razorpay e-NACH Autopay
+              {planPrices[planTier] || '₹4,999 / mo'} · Managed via Cashfree SaaS Subscription
             </p>
           </div>
 
           <button
             type="button"
-            onClick={openUpgradeModal}
+            onClick={() => openUpgradeModal()}
             className="inline-flex items-center gap-1.5 h-8 px-3 rounded-xl bg-[#0f766e] hover:bg-[#0d655e] dark:bg-teal-600 dark:hover:bg-teal-500 text-white font-semibold text-xs transition cursor-pointer"
           >
             <Zap className="w-3.5 h-3.5" />

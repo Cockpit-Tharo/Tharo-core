@@ -62,6 +62,7 @@ import {
 } from 'lucide-react';
 import { apiClient } from '@/lib/api';
 import { Tenant } from '@/types';
+import { useBranch } from '@/context/BranchContext';
 import {
   SalonAttendance,
   SalonAttendanceStatus,
@@ -176,6 +177,16 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
   });
 
   // Right Inspector State (Dossier | Form | Attendance Timecard)
+  const { salonPersona, isExplicitSalonPersona } = useBranch();
+  const [myCommissions, setMyCommissions] = useState<{
+    month: string;
+    totalCommissionEarned: number;
+    serviceCommissionEarned: number;
+    productCommissionEarned: number;
+    serviceCount: number;
+    productCount: number;
+    status: string;
+  } | null>(null);
   const [panelMode, setPanelMode] = useState<StaffPanelMode>(null);
   const [selectedStaff, setSelectedStaff] = useState<SalonStaff | null>(null);
   const [editingStaff, setEditingStaff] = useState<SalonStaff | null>(null);
@@ -222,6 +233,33 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
       console.error('Failed to fetch attendance:', err);
     }
   }, []);
+
+  useEffect(() => {
+    if (!isExplicitSalonPersona || salonPersona !== 'stylist') {
+      return;
+    }
+    let active = true;
+    apiClient<{ success: boolean; month: string; records: Array<Record<string, unknown>> }>('/api/salon/staff/my-commissions')
+      .then((res) => {
+        if (!active || !res?.success) return;
+        const first = Array.isArray(res.records) ? res.records[0] : null;
+        if (first) {
+          setMyCommissions({
+            month: res.month,
+            totalCommissionEarned: Number(first.totalCommissionEarned || 0),
+            serviceCommissionEarned: Number(first.serviceCommissionEarned || 0),
+            productCommissionEarned: Number(first.productCommissionEarned || 0),
+            serviceCount: Number(first.serviceCount || 0),
+            productCount: Number(first.productCount || 0),
+            status: String(first.status || 'draft'),
+          });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [isExplicitSalonPersona, salonPersona]);
 
   const loadAllData = useCallback(async (showSpinner = true) => {
     if (showSpinner) setIsLoading(true);
@@ -980,6 +1018,39 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
   return (
     <div className="space-y-3 lg:space-y-0 lg:flex-1 lg:h-full lg:min-h-0 lg:flex lg:flex-col lg:overflow-y-clip lg:overflow-x-visible @container">
       <SalonNoticeToast notice={notice} onDismiss={() => setNotice(null)} />
+
+      {isExplicitSalonPersona && salonPersona === 'stylist' && myCommissions && (
+        <div className="mb-3 rounded-2xl border border-slate-200/80 dark:border-white/[0.1] bg-white/90 dark:bg-[#14161c]/95 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="text-xs font-semibold text-slate-900 dark:text-zinc-100">
+              My Commissions ({myCommissions.month})
+            </div>
+            <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5">
+              {myCommissions.serviceCount} services · {myCommissions.productCount} retail sales · Status: {myCommissions.status}
+            </div>
+          </div>
+          <div className="flex items-center gap-4 text-xs tabular-nums">
+            <div className="text-right">
+              <div className="text-[11px] text-slate-500 dark:text-zinc-400">Service</div>
+              <div className="font-semibold text-slate-800 dark:text-zinc-200">
+                ₹{myCommissions.serviceCommissionEarned.toLocaleString('en-IN')}
+              </div>
+            </div>
+            <div className="text-right">
+              <div className="text-[11px] text-slate-500 dark:text-zinc-400">Retail</div>
+              <div className="font-semibold text-slate-800 dark:text-zinc-200">
+                ₹{myCommissions.productCommissionEarned.toLocaleString('en-IN')}
+              </div>
+            </div>
+            <div className="text-right pl-3 border-l border-slate-200/80 dark:border-white/[0.08]">
+              <div className="text-[11px] text-slate-500 dark:text-zinc-400">Total Earned</div>
+              <div className="text-sm font-bold text-[#0f766e] dark:text-teal-400">
+                ₹{myCommissions.totalCommissionEarned.toLocaleString('en-IN')}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Context-Aware Staff & Attendance Bento KPI Row */}
       <SalonKpiStrip visible={showKpiWidgets}>

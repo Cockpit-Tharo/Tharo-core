@@ -133,7 +133,7 @@ export async function verifySalonReportAccess(params: {
       .catch(() => null);
 
     const roleText = `${staffDoc?.roleId || ''} ${staffDoc?.roleName || ''}`.toLowerCase();
-    if (/(super[_\s]?admin|owner|managing_director|\bmanager\b)/.test(roleText)) {
+    if (/(super[_\s]?admin|owner|managing_director|\bmanager\b|accountant)/.test(roleText)) {
       return { allowed: true, roleScope: 'manager' };
     }
   }

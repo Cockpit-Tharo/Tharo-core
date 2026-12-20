@@ -133,6 +133,8 @@ export interface IWebhookEndpoint {
   updatedAt?: Date;
 }
 
+export type StoredTenantPlanTier = 'basic' | 'pro' | 'ultra' | 'custom' | 'standard_pro' | 'enterprise';
+
 export interface ITenant extends Document {
   name: string;
   slug: string;
@@ -143,7 +145,7 @@ export interface ITenant extends Document {
     developer_os?: DemoDatasetSize;
     broker_os?: DemoDatasetSize;
   };
-  planTier: 'standard_pro' | 'enterprise';
+  planTier: StoredTenantPlanTier;
   billingStatus: TenantBillingStatus;
   subscriptionStatus?: TenantSubscriptionStatus;
   subscriptionProvider?: TenantSubscriptionProvider;
@@ -154,13 +156,16 @@ export interface ITenant extends Document {
   
   // Entitlements based on subscription
   entitlements: {
-    maxWhatsAppNumbers: number;  // 1 for standard_pro, >1 for enterprise
-    maxAgentSeats: number;       // 5 for standard_pro, unlimited for enterprise
+    maxBranches?: number;
+    maxWhatsAppNumbers: number;  // 1 basic, 3 pro, 15 ultra
+    maxAgentSeats: number;       // 5 basic, 15 pro, 50 ultra
+    maxRosterStaff?: number;     // 12 basic, 45 pro, unlimited ultra
     hasMultiBranchRouting: boolean;
     hasCustomDomainAdapter: boolean;
     hasVoiceTranscription: boolean;
     disabledPages?: string[];
     readOnlyPages?: string[];
+    featureOverrides?: Record<string, boolean>;
   };
 
   // Lightweight R2 storage & operation metering counters (COGS telemetry)
@@ -585,7 +590,7 @@ const TenantSchema = new Schema<ITenant>({
   },
   planTier: {
     type: String,
-    enum: ['standard_pro', 'enterprise'],
+    enum: ['basic', 'pro', 'ultra', 'custom', 'standard_pro', 'enterprise'],
     default: 'standard_pro'
   },
   billingStatus: {
@@ -607,13 +612,16 @@ const TenantSchema = new Schema<ITenant>({
   hqNotes: { type: String, trim: true, default: '' },
   suspendedReason: { type: String, trim: true, default: '' },
   entitlements: {
+    maxBranches: { type: Number },
     maxWhatsAppNumbers: { type: Number, default: 1 },
     maxAgentSeats: { type: Number, default: 5 },
+    maxRosterStaff: { type: Number },
     hasMultiBranchRouting: { type: Boolean, default: false },
     hasCustomDomainAdapter: { type: Boolean, default: true },
     hasVoiceTranscription: { type: Boolean, default: true },
     disabledPages: { type: [String], default: [] },
-    readOnlyPages: { type: [String], default: [] }
+    readOnlyPages: { type: [String], default: [] },
+    featureOverrides: { type: Schema.Types.Mixed, default: {} }
   },
   storageUsage: {
     r2StorageBytes: { type: Number, default: 0 },

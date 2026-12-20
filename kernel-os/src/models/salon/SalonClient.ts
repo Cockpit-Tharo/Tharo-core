@@ -11,6 +11,7 @@ export interface ISalonClientPackage {
   expiryDate?: Date;
   invoiceId?: string;
   templateId?: string;
+  branchId?: string;
   isActive: boolean;
 }
 
@@ -103,6 +104,7 @@ const SalonClientSchema = new Schema<ISalonClient>(
         expiryDate: { type: Date },
         invoiceId: { type: String, trim: true },
         templateId: { type: String, trim: true },
+        branchId: { type: String, trim: true },
         isActive: { type: Boolean, default: true }
       }
     ],

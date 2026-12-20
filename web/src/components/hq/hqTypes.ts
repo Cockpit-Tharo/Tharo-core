@@ -68,7 +68,7 @@ export interface HqWorkspaceRow {
   name: string;
   slug: string;
   vertical: string;
-  planTier: 'standard_pro' | 'enterprise';
+  planTier: 'basic' | 'pro' | 'ultra' | 'custom' | 'standard_pro' | 'enterprise';
   billingStatus: string;
   subscriptionStatus: string;
   active: boolean;
@@ -92,6 +92,8 @@ export interface HqWorkspaceRow {
   entitlements: {
     maxWhatsAppNumbers: number;
     maxAgentSeats: number;
+    maxBranches?: number;
+    maxRosterStaff?: number;
     hasMultiBranchRouting: boolean;
     hasCustomDomainAdapter: boolean;
     hasVoiceTranscription: boolean;

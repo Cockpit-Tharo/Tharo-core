@@ -24,6 +24,7 @@ import { systemLogService, SystemEventLog } from '../logging';
 import DentalAuditLog from '../../models/dental/DentalAuditLog';
 import { encryptSecret } from '../security/secretCrypto';
 import { connectEmbeddedSignupChannelToTenant } from '../messaging/channelRouter';
+import { buildEntitlementsForPlanTier } from '../billing/planCatalog';
 
 const router = Router();
 
@@ -186,7 +187,7 @@ const CreateTenantSchema = z.object({
   name: z.string().min(2).max(100),
   slug: z.string().min(2).max(50).regex(/^[a-z0-9_-]+$/, 'Slug must be lowercase alphanumeric with hyphens/underscores'),
   vertical: z.enum(['dental', 'salon', 'clinic', 'real_estate', 'developer_os', 'broker_os', 'wedding', 'retail', 'general']),
-  planTier: z.enum(['standard_pro', 'enterprise']).default('standard_pro'),
+  planTier: z.enum(['basic', 'pro', 'ultra', 'custom', 'standard_pro', 'enterprise']).default('pro'),
   adminEmail: z.string().email(),
   adminName: z.string().min(2),
   adminPassword: z.string().min(8),
@@ -232,18 +233,22 @@ router.post('/tenants', requireSuperAdmin, async (req: Request, res: Response) =
     }
 
     // Create tenant
+    const { entitlements, pipoTierKey, monthlyPipoCredits } = buildEntitlementsForPlanTier(planTier);
     const tenant = await Tenant.create({
       name,
       slug,
       vertical,
       planTier,
       billingStatus: 'active',
-      entitlements: {
-        maxWhatsAppNumbers: planTier === 'enterprise' ? 10 : 1,
-        maxAgentSeats: planTier === 'enterprise' ? 50 : 5,
-        hasMultiBranchRouting: planTier === 'enterprise',
-        hasCustomDomainAdapter: true,
-        hasVoiceTranscription: true
+      entitlements,
+      pipoCredits: {
+        planTierKey: pipoTierKey,
+        monthlyQuota: monthlyPipoCredits,
+        monthlyRemaining: monthlyPipoCredits,
+        topUpBalance: 0,
+        usedThisCycle: 0,
+        lifetimeUsed: 0,
+        cycleResetAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
       },
       wallet: {
         balance: initialWalletCredit,

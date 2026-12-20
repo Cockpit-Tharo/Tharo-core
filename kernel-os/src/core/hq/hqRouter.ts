@@ -19,6 +19,8 @@ import {
 } from '../queue/dispatchEngine';
 import { syncAllTenantsTemplates } from '../templates/templateSyncService';
 import { invalidateSalonReportCache } from '../salon/salonReportService';
+import { invalidateSalonTierCache } from '../salon/salonTierAndRoleGuards';
+import { buildEntitlementsForPlanTier, normalizeCanonicalPlanTier } from '../billing/planCatalog';
 import { isRedisAvailable, acquireLock, releaseLock } from '../resilience/redisClient';
 import { isBullMqEnabled } from '../queue/bullmqQueues';
 import PlatformRuntimeConfig, {
@@ -1322,6 +1324,8 @@ router.get('/workspaces', requireHqAuth, async (req: Request, res: Response) => 
         entitlements: {
           maxWhatsAppNumbers: Number(t.entitlements?.maxWhatsAppNumbers ?? 1),
           maxAgentSeats: Number(t.entitlements?.maxAgentSeats ?? 5),
+          maxBranches: Number(t.entitlements?.maxBranches ?? 1),
+          maxRosterStaff: Number(t.entitlements?.maxRosterStaff ?? 0),
           hasMultiBranchRouting: Boolean(t.entitlements?.hasMultiBranchRouting),
           hasCustomDomainAdapter: t.entitlements?.hasCustomDomainAdapter !== false,
           hasVoiceTranscription: t.entitlements?.hasVoiceTranscription !== false,
@@ -1373,7 +1377,10 @@ router.post('/workspaces', requireHqAuth, async (req: Request, res: Response) =>
       .replace(/[^a-z0-9-]+/g, '-')
       .replace(/^-+|-+$/g, '');
     const vertical = String(req.body?.vertical || 'salon').trim().toLowerCase();
-    const planTier = req.body?.planTier === 'enterprise' ? 'enterprise' : 'standard_pro';
+    const rawTier = String(req.body?.planTier || 'pro').trim().toLowerCase();
+    const allowedTiers = ['basic', 'pro', 'ultra', 'custom', 'standard_pro', 'enterprise'];
+    const planTier = (allowedTiers.includes(rawTier) ? rawTier : 'pro') as any;
+    const tierSpec = buildEntitlementsForPlanTier(planTier);
     const initialWalletInr = Math.max(0, Number(req.body?.initialWalletInr || 0));
     const ownerEmail = typeof req.body?.ownerEmail === 'string' ? req.body.ownerEmail.trim().toLowerCase() : '';
     const ownerName = typeof req.body?.ownerName === 'string' ? req.body.ownerName.trim() : name;
@@ -1400,13 +1407,24 @@ router.post('/workspaces', requireHqAuth, async (req: Request, res: Response) =>
       subscriptionStatus: 'active',
       active: true,
       entitlements: {
-        maxWhatsAppNumbers: planTier === 'enterprise' ? 10 : 1,
-        maxAgentSeats: planTier === 'enterprise' ? 50 : 5,
-        hasMultiBranchRouting: planTier === 'enterprise',
+        maxWhatsAppNumbers: tierSpec.entitlements.maxWhatsAppNumbers,
+        maxAgentSeats: tierSpec.entitlements.maxAgentSeats,
+        maxBranches: tierSpec.entitlements.maxBranches,
+        maxRosterStaff: tierSpec.entitlements.maxRosterStaff,
+        hasMultiBranchRouting: tierSpec.entitlements.hasMultiBranchRouting,
         hasCustomDomainAdapter: true,
         hasVoiceTranscription: true,
         disabledPages: [],
         readOnlyPages: [],
+      },
+      pipoCredits: {
+        planTierKey: tierSpec.pipoTierKey,
+        monthlyQuota: tierSpec.monthlyPipoCredits,
+        monthlyRemaining: tierSpec.monthlyPipoCredits,
+        topUpBalance: 0,
+        usedThisCycle: 0,
+        lifetimeUsed: 0,
+        cycleResetAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
       },
       wallet: { balance: 0, currency: 'INR' },
     });
@@ -1499,7 +1517,23 @@ router.patch('/workspaces/:tenantId', requireHqAuth, async (req: Request, res: R
 
     const body = req.body || {};
     if (typeof body.name === 'string' && body.name.trim()) tenant.name = body.name.trim();
-    if (body.planTier === 'standard_pro' || body.planTier === 'enterprise') tenant.planTier = body.planTier;
+    if (['basic', 'pro', 'ultra', 'custom', 'standard_pro', 'enterprise'].includes(String(body.planTier || ''))) {
+      tenant.planTier = body.planTier;
+      const tierSpec = buildEntitlementsForPlanTier(body.planTier);
+      tenant.entitlements.maxWhatsAppNumbers = tierSpec.entitlements.maxWhatsAppNumbers;
+      tenant.entitlements.maxAgentSeats = tierSpec.entitlements.maxAgentSeats;
+      tenant.entitlements.maxBranches = tierSpec.entitlements.maxBranches;
+      tenant.entitlements.maxRosterStaff = tierSpec.entitlements.maxRosterStaff;
+      tenant.entitlements.hasMultiBranchRouting = tierSpec.entitlements.hasMultiBranchRouting;
+      if (!body.entitlements || typeof body.entitlements !== 'object') {
+        tenant.markModified('entitlements');
+      }
+      if (tenant.pipoCredits) {
+        tenant.pipoCredits.planTierKey = tierSpec.pipoTierKey;
+        tenant.pipoCredits.monthlyQuota = tierSpec.monthlyPipoCredits;
+        tenant.markModified('pipoCredits');
+      }
+    }
     if (['active', 'past_due', 'suspended', 'trial'].includes(String(body.billingStatus || ''))) {
       tenant.billingStatus = body.billingStatus;
     }
@@ -1520,6 +1554,12 @@ router.patch('/workspaces/:tenantId', requireHqAuth, async (req: Request, res: R
       }
       if (Number.isFinite(Number(e.maxAgentSeats))) {
         tenant.entitlements.maxAgentSeats = Math.max(1, Math.min(500, Number(e.maxAgentSeats)));
+      }
+      if (Number.isFinite(Number(e.maxBranches))) {
+        tenant.entitlements.maxBranches = Math.max(1, Math.min(500, Number(e.maxBranches)));
+      }
+      if (Number.isFinite(Number(e.maxRosterStaff))) {
+        tenant.entitlements.maxRosterStaff = Math.max(0, Math.min(2000, Number(e.maxRosterStaff)));
       }
       if (typeof e.hasMultiBranchRouting === 'boolean') {
         tenant.entitlements.hasMultiBranchRouting = e.hasMultiBranchRouting;
@@ -1546,6 +1586,7 @@ router.patch('/workspaces/:tenantId', requireHqAuth, async (req: Request, res: R
     await tenant.save();
     await invalidateTenantCache(tenant);
     invalidatePlatformTenantContextCache(tenant._id.toString());
+    invalidateSalonTierCache(tenant._id.toString());
 
     systemLogService.logMajorEvent({
       level: tenant.active ? 'INFO' : 'WARN',

@@ -15,6 +15,21 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+## Release: v3.12.7-dev (20 December 2026)
+
+### Salon OS Pricing Tiers (`Basic` / `Pro` / `Ultra` / `Custom`) & 6-Role Data Access Matrix (`kernel-os/` + `web/`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 20 December 2026
+* **Feature / Modification**:
+  1. **Unified Billing Plan Catalog & Provisioning (`planCatalog.ts`, `Tenant.ts`, `SaasCheckoutOrder.ts`, `saasCheckoutRouter.ts`, `cogsRollupService.ts`, `adminRouter.ts`, `seedLaunchSalons.ts`, `hqRouter.ts`)**: Added canonical tiers `basic` (1 branch, 12 staff, ₹2,499/mo), `pro` (up to 3 branches, 45 staff, ₹4,999/mo), `ultra` (4–15 branches, unlimited staff, ₹9,999/mo), and `custom` (16+ branches, ₹19,999/mo) with `GET /api/saas/plans`, `entitlements.maxBranches` / `maxRosterStaff` / `featureOverrides`, legacy `standard_pro` grandfathering, and `PUT /api/salon/plan` (non-prod / `SUPER_ADMIN`). Seeded `central-salon-thane` as `ultra` and `santosh-salon` as `basic`.
+  2. **Backend Tier & Persona Enforcement (`salonTierAndRoleGuards.ts`, `salonRouter.ts`, `salonReportService.ts`, `salonInventoryRoutes.ts`, `campaignRouter.ts`, `ecosystemConnectorsRouter.ts`, `aiAgentsRouter.ts`)**: Enforced `maxBranches`, `maxRosterStaff`, Pro+ gates (`periodReportsPdf`, `packagesAndGiftCards`, `couponsAndAutoTierDiscounts`, `photoVault`, `fefoPurchaseOrdersAndAudits`, `recurringExpensesAndReceipts`, `statutoryPayrollAndSlabs`, `marketingBroadcastsAndAutomations`), and Ultra+ gates (`consolidatedAllBranchesAnalytics` on `branchId=all`, `interBranchStockTransfers`, `crossBranchPackageRoaming`, `byokAiKeys`, `erpWebhooksAndCapiConnectors` Tally XML). Enforced 6-role data scoping (`stylist` scoped to assigned appointments/clients + `GET /api/salon/staff/my-commissions`, product COGS stripped for `stylist`/`receptionist`, refunds blocked for `receptionist`, `accountant` allowed on invoices/expenses/payroll/reports/Tally and blocked from gallery/forms/appointments). Added `branchId` tracking on `SalonClient.packages` for cross-branch roaming checks and fixed standalone gift-card redemption `invoiceId` fallback.
+  3. **HQ & Salon Frontend (`hqTypes.ts`, `HqWorkspacesPanel.tsx`, `BranchContext.tsx`, `UpgradePlanModal.tsx`, `UserProfileModal.tsx`, `onboarding/page.tsx`, `Header.tsx`, `SalonHubView.tsx`, `page.tsx`, `SalonStaffView.tsx`)**: Updated `/hq` workspace tier controls and selectors, upgraded `UpgradePlanModal` to calm Tahoe 3-card comparison (Basic / Pro / Ultra), added plan quota & capability state in `BranchContext`, gated `Broadcast` / `Automate` / `Reports` on Basic, filtered nav modules by explicit Salon persona, and added the stylist "My Commissions" summary banner in `SalonStaffView`.
+  4. **Verification**: Added `kernel-os/src/scripts/testSalonPricingTiersAndDataAccess.ts` (registered in `kernel-os/package.json`); verified full `kernel-os` suite (`tsc --noEmit`, `npm run build`, and `npm test` exit 0) and `web` build (`next typegen`, `tsc --noEmit`, `npm run build` exit 0).
+* **Why Added / Business Necessity**: Establishes clear monetization boundaries across solo salons, growing 2–3 branch chains, and multi-branch salon groups while preventing staff poaching, unauthorized refunds, and COGS/payroll leakage.
+* **Decision Rationale & Architecture**: Centralizing tier limits in `planCatalog.ts` and evaluating explicit `SalonStaff` personas inside `salonTierAndRoleGuards.ts` guarantees server-verified enforcement across POS, Inventory, Reports, and HQ while preserving backwards compatibility for grandfathered workspaces and legacy tests.
+
+---
+
 ## Release: v3.12.6-dev (19 December 2026)
 
 ### Master Rules Consolidation, OS-Agnostic Abstraction & Single Source of Truth (`.agents/rules/`, `CLAUDE.md`, `context.md`, `README.md`, `kernel-os/MASTER_SYSTEM_PROMPT.md`)

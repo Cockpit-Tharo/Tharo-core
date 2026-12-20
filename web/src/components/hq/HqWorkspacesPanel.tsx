@@ -45,7 +45,7 @@ export default function HqWorkspacesPanel({
   const [newName, setNewName] = useState('');
   const [newSlug, setNewSlug] = useState('');
   const [newVertical, setNewVertical] = useState('salon');
-  const [newPlan, setNewPlan] = useState<'standard_pro' | 'enterprise'>('standard_pro');
+  const [newPlan, setNewPlan] = useState<'basic' | 'pro' | 'ultra' | 'custom' | 'standard_pro' | 'enterprise'>('pro');
   const [newOwnerEmail, setNewOwnerEmail] = useState('');
   const [newOwnerName, setNewOwnerName] = useState('');
   const [newOwnerPassword, setNewOwnerPassword] = useState('');
@@ -63,10 +63,12 @@ export default function HqWorkspacesPanel({
   );
 
   const [editActive, setEditActive] = useState(true);
-  const [editPlan, setEditPlan] = useState<'standard_pro' | 'enterprise'>('standard_pro');
+  const [editPlan, setEditPlan] = useState<'basic' | 'pro' | 'ultra' | 'custom' | 'standard_pro' | 'enterprise'>('pro');
   const [editBillingStatus, setEditBillingStatus] = useState('active');
   const [editMaxNumbers, setEditMaxNumbers] = useState('1');
   const [editMaxSeats, setEditMaxSeats] = useState('5');
+  const [editMaxBranches, setEditMaxBranches] = useState('1');
+  const [editMaxRosterStaff, setEditMaxRosterStaff] = useState('12');
   const [editSupportAllowed, setEditSupportAllowed] = useState(false);
   const [editMultiBranch, setEditMultiBranch] = useState(false);
   const [editDisabledPages, setEditDisabledPages] = useState<string[]>([]);
@@ -114,6 +116,8 @@ export default function HqWorkspacesPanel({
     setEditBillingStatus(ws.billingStatus || 'active');
     setEditMaxNumbers(String(ws.entitlements.maxWhatsAppNumbers));
     setEditMaxSeats(String(ws.entitlements.maxAgentSeats));
+    setEditMaxBranches(String(ws.entitlements.maxBranches ?? (ws.planTier === 'ultra' || ws.planTier === 'enterprise' ? 15 : ws.planTier === 'basic' ? 1 : 3)));
+    setEditMaxRosterStaff(String(ws.entitlements.maxRosterStaff ?? (ws.planTier === 'basic' ? 12 : ws.planTier === 'pro' || ws.planTier === 'standard_pro' ? 45 : 9999)));
     setEditSupportAllowed(ws.supportAccessAllowed);
     setEditMultiBranch(ws.entitlements.hasMultiBranchRouting);
     setEditDisabledPages(ws.entitlements.disabledPages || []);
@@ -178,6 +182,8 @@ export default function HqWorkspacesPanel({
             entitlements: {
               maxWhatsAppNumbers: Number(editMaxNumbers || 1),
               maxAgentSeats: Number(editMaxSeats || 5),
+              maxBranches: Number(editMaxBranches || 1),
+              maxRosterStaff: Number(editMaxRosterStaff || 0),
               hasMultiBranchRouting: editMultiBranch,
               disabledPages: editDisabledPages,
             },
@@ -403,15 +409,20 @@ export default function HqWorkspacesPanel({
             <div>
               <label className="block text-[11.5px] font-medium mb-1">Plan & Initial Wallet (₹)</label>
               <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() =>
-                    setNewPlan((p) => (p === 'standard_pro' ? 'enterprise' : 'standard_pro'))
+                <select
+                  value={newPlan}
+                  onChange={(e) =>
+                    setNewPlan(
+                      e.target.value as 'basic' | 'pro' | 'ultra' | 'custom' | 'standard_pro' | 'enterprise'
+                    )
                   }
-                  className="h-9 px-2.5 rounded-xl border border-black/[0.1] dark:border-white/[0.12] text-[11.5px] font-semibold cursor-pointer shrink-0"
+                  className="h-9 px-2.5 rounded-xl border border-black/[0.1] dark:border-white/[0.12] bg-white dark:bg-[#1a1d24] text-[11.5px] font-semibold cursor-pointer shrink-0 outline-none"
                 >
-                  {newPlan === 'enterprise' ? 'Enterprise' : 'Pro'}
-                </button>
+                  <option value="basic">Basic · 1 Branch (₹2,499)</option>
+                  <option value="pro">Pro · 3 Branches (₹4,999)</option>
+                  <option value="ultra">Ultra · 15 Branches (₹9,999)</option>
+                  <option value="custom">Custom · 16+ (₹19,999)</option>
+                </select>
                 <input
                   type="number"
                   min={0}
@@ -517,7 +528,15 @@ export default function HqWorkspacesPanel({
                         </td>
                         <td className="py-2.5 px-3 align-middle text-center border-r border-black/[0.06] dark:border-white/[0.08]">
                           <div className="font-semibold">
-                            {ws.planTier === 'enterprise' ? 'Enterprise' : 'Standard Pro'}
+                            {ws.planTier === 'basic'
+                              ? 'Basic (1 Branch)'
+                              : ws.planTier === 'pro'
+                              ? 'Pro (3 Branches)'
+                              : ws.planTier === 'ultra' || ws.planTier === 'enterprise'
+                              ? 'Ultra (15 Branches)'
+                              : ws.planTier === 'custom'
+                              ? 'Custom Scale'
+                              : 'Standard Pro'}
                           </div>
                           <div
                             className={`text-[11px] font-medium ${
@@ -537,6 +556,7 @@ export default function HqWorkspacesPanel({
                         </td>
                         <td className="py-2.5 px-3 align-middle text-center tabular-nums border-r border-black/[0.06] dark:border-white/[0.08]">
                           <div>
+                            {ws.entitlements.maxBranches ?? 1} branches ·{' '}
                             {ws.channelsCount} / {ws.entitlements.maxWhatsAppNumbers} WA lines ·{' '}
                             {ws.seatsCount} / {ws.entitlements.maxAgentSeats} seats
                           </div>
@@ -626,15 +646,74 @@ export default function HqWorkspacesPanel({
                   </div>
                   <div>
                     <label className="block text-[11px] font-medium mb-1">Plan Tier</label>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setEditPlan((p) => (p === 'enterprise' ? 'standard_pro' : 'enterprise'))
-                      }
-                      className="h-8 w-full rounded-xl border border-slate-200/85 dark:border-white/[0.12] bg-white/85 dark:bg-white/[0.06] text-[12px] font-semibold cursor-pointer"
+                    <select
+                      value={editPlan}
+                      onChange={(e) => {
+                        const v = e.target.value as
+                          | 'basic'
+                          | 'pro'
+                          | 'ultra'
+                          | 'custom'
+                          | 'standard_pro'
+                          | 'enterprise';
+                        setEditPlan(v);
+                        if (v === 'basic') {
+                          setEditMaxBranches('1');
+                          setEditMaxNumbers('1');
+                          setEditMaxSeats('5');
+                          setEditMaxRosterStaff('12');
+                          setEditMultiBranch(false);
+                        } else if (v === 'pro' || v === 'standard_pro') {
+                          setEditMaxBranches('3');
+                          setEditMaxNumbers('3');
+                          setEditMaxSeats('15');
+                          setEditMaxRosterStaff('45');
+                          setEditMultiBranch(true);
+                        } else if (v === 'ultra' || v === 'enterprise') {
+                          setEditMaxBranches('15');
+                          setEditMaxNumbers('15');
+                          setEditMaxSeats('50');
+                          setEditMaxRosterStaff('9999');
+                          setEditMultiBranch(true);
+                        } else if (v === 'custom') {
+                          setEditMaxBranches('100');
+                          setEditMaxNumbers('50');
+                          setEditMaxSeats('500');
+                          setEditMaxRosterStaff('9999');
+                          setEditMultiBranch(true);
+                        }
+                      }}
+                      className="h-8 w-full rounded-xl border border-slate-200/85 dark:border-white/[0.12] bg-white/85 dark:bg-[#1a1d24] px-2 text-[12px] font-semibold cursor-pointer outline-none"
                     >
-                      {editPlan === 'enterprise' ? 'Enterprise' : 'Standard Pro'}
-                    </button>
+                      <option value="basic">Basic · 1 Branch (₹2,499)</option>
+                      <option value="pro">Pro · Up to 3 Branches (₹4,999)</option>
+                      <option value="ultra">Ultra · 4–15 Branches (₹9,999)</option>
+                      <option value="custom">Custom Scale (₹19,999)</option>
+                      <option value="standard_pro">Legacy Standard Pro</option>
+                      <option value="enterprise">Legacy Enterprise</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium mb-1">Max Branches</label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={500}
+                      value={editMaxBranches}
+                      onChange={(e) => setEditMaxBranches(e.target.value)}
+                      className="h-8 w-full rounded-xl border border-slate-200/85 dark:border-white/[0.12] bg-white/85 dark:bg-white/[0.06] px-2.5 outline-none tabular-nums"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium mb-1">Max Staff Roster</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={9999}
+                      value={editMaxRosterStaff}
+                      onChange={(e) => setEditMaxRosterStaff(e.target.value)}
+                      className="h-8 w-full rounded-xl border border-slate-200/85 dark:border-white/[0.12] bg-white/85 dark:bg-white/[0.06] px-2.5 outline-none tabular-nums"
+                    />
                   </div>
                   <div>
                     <label className="block text-[11px] font-medium mb-1">Max WhatsApp Lines</label>

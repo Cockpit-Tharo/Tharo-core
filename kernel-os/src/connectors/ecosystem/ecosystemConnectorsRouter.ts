@@ -10,6 +10,7 @@ import { safeAxiosRequest } from '../../core/security/safeHttpClient';
 import { triggerWorkflowsForEvent } from '../../core/automation/workflowEngine';
 import SalonInvoice from '../../models/salon/SalonInvoice';
 import { getOrCreateSalonSettings } from '../../core/salon/salonHelpers';
+import { loadSalonTenantCapabilities, resolveSalonPersonaContext } from '../../core/salon/salonTierAndRoleGuards';
 
 const router = Router();
 router.use(requireAuth);
@@ -250,10 +251,33 @@ router.put('/tally', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req: Req
   }
 });
 
-router.get('/tally/export', requireRole('TENANT_ADMIN', 'MANAGER', 'SUPER_ADMIN'), async (req: Request, res: Response) => {
+router.get('/tally/export', async (req: Request, res: Response) => {
   try {
+    const roleUpper = String((req as any).user?.role || '').toUpperCase();
+    const isAdminOrMgr = ['TENANT_ADMIN', 'MANAGER', 'SUPER_ADMIN'].includes(roleUpper);
+    if (!isAdminOrMgr) {
+      const personaCtx = await resolveSalonPersonaContext(req);
+      if (!(personaCtx.isExplicitPersona && personaCtx.persona === 'accountant')) {
+        return res.status(403).json({
+          error: 'Tally XML export requires Admin, Manager, or Accountant authorization.',
+        });
+      }
+    }
     const tenant = await resolveTenant(req);
     if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
+    if (String((tenant as any).vertical || '').toLowerCase() === 'salon') {
+      const caps = await loadSalonTenantCapabilities(String(tenant._id));
+      if (!caps.features.erpWebhooksAndCapiConnectors) {
+        return res.status(403).json({
+          success: false,
+          code: 'PLAN_UPGRADE_REQUIRED',
+          feature: 'erpWebhooksAndCapiConnectors',
+          currentTier: caps.id,
+          requiredTier: 'ultra',
+          error: 'Tally XML & ERP accounting exports require Salon Ultra.',
+        });
+      }
+    }
     const companyName = (tenant as any).ecosystemConnectors?.tally?.companyName || tenant.name || 'Tharo Business';
 
     const invoices = await SalonInvoice.find({ tenantId: tenant._id.toString() })

@@ -9,6 +9,10 @@ import { DEFAULT_USD_TO_INR_FX } from '../ai/geminiService';
 import { acquireLock, releaseLock } from '../resilience/redisClient';
 
 const PLAN_MONTHLY_REVENUE_INR: Record<string, number> = {
+  basic: Number(process.env.PLAN_PRICE_BASIC_INR || 2499),
+  pro: Number(process.env.PLAN_PRICE_PRO_INR || 4999),
+  ultra: Number(process.env.PLAN_PRICE_ULTRA_INR || 9999),
+  custom: Number(process.env.PLAN_PRICE_CUSTOM_INR || 19999),
   standard_pro: Number(process.env.PLAN_PRICE_STANDARD_PRO_INR || 3999),
   enterprise: Number(process.env.PLAN_PRICE_ENTERPRISE_INR || 9999),
 };

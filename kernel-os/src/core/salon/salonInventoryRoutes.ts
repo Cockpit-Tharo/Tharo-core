@@ -20,6 +20,7 @@ import {
   resolveMongoTenantId,
 } from './salonHelpers';
 import { invalidateSalonReportCache } from './salonReportService';
+import { requireSalonPlanFeature } from './salonTierAndRoleGuards';
 import Tenant from '../tenant/Tenant';
 import { createSimplePdfBuffer, generateAndStorePdfDocument } from '../../connectors/documents/pdfConnector';
 import { getPresignedR2ReadUrl } from '../media/r2StorageService';
@@ -1213,7 +1214,11 @@ export function registerSalonInventorySubRoutes(
     };
   }
 
-  router.post('/inventory/purchase-orders', requireSalonInventoryManager, async (req: Request, res: Response) => {
+  router.post(
+    '/inventory/purchase-orders',
+    requireSalonInventoryManager,
+    requireSalonPlanFeature('fefoPurchaseOrdersAndAudits', 'Purchase Orders & FEFO supplier workflows require Salon Pro or higher.'),
+    async (req: Request, res: Response) => {
     try {
       const tenantId = getTenantId(req);
       const branchId = extractBranchId(req);
@@ -1343,7 +1348,11 @@ export function registerSalonInventorySubRoutes(
   });
 
   // Update PO (allows editing supplier, ETA, notes, and items while draft or sent/ordered)
-  router.put('/inventory/purchase-orders/:id', requireSalonInventoryManager, async (req: Request, res: Response) => {
+  router.put(
+    '/inventory/purchase-orders/:id',
+    requireSalonInventoryManager,
+    requireSalonPlanFeature('fefoPurchaseOrdersAndAudits', 'Purchase Orders & FEFO supplier workflows require Salon Pro or higher.'),
+    async (req: Request, res: Response) => {
     try {
       const tenantId = getTenantId(req);
       const branchId = extractBranchId(req);
@@ -1587,7 +1596,11 @@ export function registerSalonInventorySubRoutes(
   });
 
   // GRN Stock Receiving: verifies delivered units, creates SalonInventoryBatch lots (landed cost w/ ITC, discount & freight), logs ledger & Expense
-  router.post('/inventory/purchase-orders/:id/receive', requireSalonInventoryManager, async (req: Request, res: Response) => {
+  router.post(
+    '/inventory/purchase-orders/:id/receive',
+    requireSalonInventoryManager,
+    requireSalonPlanFeature('fefoPurchaseOrdersAndAudits', 'GRN batch receiving requires Salon Pro or higher.'),
+    async (req: Request, res: Response) => {
     try {
       const tenantId = getTenantId(req);
       const branchId = extractBranchId(req);
@@ -2294,7 +2307,11 @@ export function registerSalonInventorySubRoutes(
     }
   });
 
-  router.post('/inventory/audits', requireSalonInventoryManager, async (req: Request, res: Response) => {
+  router.post(
+    '/inventory/audits',
+    requireSalonInventoryManager,
+    requireSalonPlanFeature('fefoPurchaseOrdersAndAudits', 'Physical stock audits require Salon Pro or higher.'),
+    async (req: Request, res: Response) => {
     try {
       const tenantId = getTenantId(req);
       const branchId = extractBranchId(req);
@@ -2353,7 +2370,11 @@ export function registerSalonInventorySubRoutes(
     }
   });
 
-  router.patch('/inventory/audits/:id', requireSalonInventoryManager, async (req: Request, res: Response) => {
+  router.patch(
+    '/inventory/audits/:id',
+    requireSalonInventoryManager,
+    requireSalonPlanFeature('fefoPurchaseOrdersAndAudits', 'Physical stock audits require Salon Pro or higher.'),
+    async (req: Request, res: Response) => {
     try {
       const tenantId = getTenantId(req);
       const branchId = extractBranchId(req);
@@ -2409,7 +2430,11 @@ export function registerSalonInventorySubRoutes(
     }
   });
 
-  router.post('/inventory/audits/:id/finalize', requireSalonInventoryManager, async (req: Request, res: Response) => {
+  router.post(
+    '/inventory/audits/:id/finalize',
+    requireSalonInventoryManager,
+    requireSalonPlanFeature('fefoPurchaseOrdersAndAudits', 'Physical stock audits require Salon Pro or higher.'),
+    async (req: Request, res: Response) => {
     try {
       const tenantId = getTenantId(req);
       const tenantScope = await getTenantQueryValue(tenantId);
@@ -2600,6 +2625,7 @@ export function registerSalonInventorySubRoutes(
   router.post(
     '/inventory/transfers',
     requireRole('TENANT_ADMIN', 'MANAGER', 'SUPER_ADMIN'),
+    requireSalonPlanFeature('interBranchStockTransfers', 'Inter-branch FEFO stock transfers require Salon Ultra.'),
     async (req: Request, res: Response) => {
       try {
         const tenantId = getTenantId(req);

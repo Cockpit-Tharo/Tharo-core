@@ -3,6 +3,7 @@ import mongoose from 'mongoose';
 import { z } from 'zod';
 import { requireAuth, requireRole, requireTenantAccess, requireActiveBilling } from '../auth/authMiddleware';
 import { enforceTenantScope } from '../auth/enforceTenantScope';
+import { loadSalonTenantCapabilities } from '../salon/salonTierAndRoleGuards';
 import {
   createCampaign,
   approveCampaign,
@@ -315,6 +316,27 @@ router.post('/', requireRole('AGENT', 'TENANT_ADMIN', 'SUPER_ADMIN'), async (req
       normalizeCampaignVertical(req.headers['x-active-vertical']) ||
       normalizeCampaignVertical(req.body?.vertical) ||
       normalizeCampaignVertical(parse.data.domainContext?.industry);
+
+    let effectiveVertical = vertical;
+    if (!effectiveVertical || effectiveVertical === 'salon') {
+      const targetTenant: any = await Tenant.findById(parse.data.tenantId).select('vertical').lean().catch(() => null);
+      if (targetTenant?.vertical === 'salon') {
+        effectiveVertical = 'salon';
+      }
+    }
+    if (effectiveVertical === 'salon') {
+      const caps = await loadSalonTenantCapabilities(parse.data.tenantId);
+      if (!caps.features.marketingBroadcastsAndAutomations) {
+        return res.status(403).json({
+          success: false,
+          code: 'PLAN_UPGRADE_REQUIRED',
+          feature: 'marketingBroadcastsAndAutomations',
+          currentTier: caps.id,
+          requiredTier: 'pro',
+          error: 'WhatsApp marketing broadcasts & campaigns require Salon Pro or higher.',
+        });
+      }
+    }
 
     const resolvedTemplateName =
       String(parse.data.templateName || '').trim() ||

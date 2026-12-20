@@ -29,7 +29,7 @@ function OnboardingContent() {
 
   const [workspaceName, setWorkspaceName] = useState('');
   const [vertical, setVertical] = useState<string>('salon');
-  const [planTier, setPlanTier] = useState<'standard_pro' | 'enterprise'>('standard_pro');
+  const [planTier, setPlanTier] = useState<'basic' | 'pro' | 'ultra' | 'custom' | 'standard_pro' | 'enterprise'>('pro');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [checkoutOrder, setCheckoutOrder] = useState<{
@@ -221,10 +221,11 @@ function OnboardingContent() {
               <span className="block text-[12px] font-medium text-[#374151] dark:text-[#d1d5db] mb-2">
                 Choose Plan
               </span>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 {[
-                  { id: 'standard_pro' as const, name: 'Standard Pro', price: '₹2,999/mo', seats: 'Up to 5 seats · 2 WA numbers' },
-                  { id: 'enterprise' as const, name: 'Enterprise', price: '₹9,999/mo', seats: '50 seats · 25 WA numbers · Multi-branch' },
+                  { id: 'basic' as const, name: 'Basic', price: '₹2,499/mo', seats: '1 Branch · 12 staff · 1,000 Pipo Cr' },
+                  { id: 'pro' as const, name: 'Pro', price: '₹4,999/mo', seats: 'Up to 3 Branches · 45 staff · 2,500 Cr' },
+                  { id: 'ultra' as const, name: 'Ultra', price: '₹9,999/mo', seats: '4–15 Branches · 15 WA · 6,000 Cr' },
                 ].map((p) => {
                   const active = planTier === p.id;
                   return (

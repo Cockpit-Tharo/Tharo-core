@@ -42,6 +42,15 @@ import { triggerWorkflowsForEvent } from '../automation/workflowEngine';
 import { settleSalonInvoiceSideEffects } from './salonInvoiceSettlement';
 import { invalidateSalonReportCache } from './salonReportService';
 import {
+  loadSalonTenantCapabilities,
+  requireSalonPlanFeature,
+  resolveSalonPersonaContext,
+  blockExplicitSalonPersonas,
+  invalidateSalonTierCache,
+  invalidateSalonPersonaCache,
+} from './salonTierAndRoleGuards';
+import { buildEntitlementsForPlanTier, normalizeCanonicalPlanTier } from '../billing/planCatalog';
+import {
   createCashfreeOrder,
   createCashfreePaymentLink,
   getCashfreeCredentials,
@@ -117,7 +126,7 @@ import SalonGiftCard from '../../models/salon/SalonGiftCard';
 import { SalonFormTemplate, SalonFormSubmission } from '../../models/salon/SalonDigitalForm';
 import Customer from '../messaging/Customer';
 import Message from '../messaging/Message';
-import Tenant, { isSmallSeedMode, normalizeDemoSize } from '../tenant/Tenant';
+import Tenant, { isSmallSeedMode, normalizeDemoSize, invalidateTenantCache } from '../tenant/Tenant';
 import {
   seedSalonDataset,
   ensureSecondaryCatalogSalonBranch,
@@ -2123,6 +2132,7 @@ const salonBranchAccessCache = new Map<string, { branchId: string | null; expire
 const SALON_BRANCH_CACHE_TTL_MS = 45_000;
 
 export function invalidateSalonBranchCache(tenantId?: string | null, email?: string | null) {
+  invalidateSalonPersonaCache(tenantId, email);
   if (!tenantId && !email) {
     salonBranchAccessCache.clear();
     return;
@@ -2135,6 +2145,22 @@ export function invalidateSalonBranchCache(tenantId?: string | null, email?: str
     }
   }
 }
+
+const requireSalonManagerOrAccountant = async (req: Request, res: Response, next: NextFunction) => {
+  const roleUpper = String((req as any).user?.role || '').toUpperCase();
+  if (['SUPER_ADMIN', 'TENANT_ADMIN', 'MANAGER'].includes(roleUpper)) {
+    return next();
+  }
+  const ctx = await resolveSalonPersonaContext(req);
+  if (ctx.isExplicitPersona && ['owner', 'branch_manager', 'accountant'].includes(ctx.persona)) {
+    return next();
+  }
+  return res.status(403).json({
+    success: false,
+    code: 'ROLE_ACCESS_DENIED',
+    error: 'Manager or Accountant authorization required.',
+  });
+};
 
 router.use(async (req: Request, res: Response, next: NextFunction) => {
   const user = (req as any).user;
@@ -2457,6 +2483,37 @@ router.get('/clients', async (req: Request, res: Response) => {
     }
 
     const query = await buildSalonFilter(tenantId, { branchId, extra, searchOr });
+    const clientPersonaCtx = await resolveSalonPersonaContext(req);
+    if (clientPersonaCtx.isExplicitPersona && clientPersonaCtx.persona === 'stylist') {
+      const stylistOr: any[] = [];
+      if (clientPersonaCtx.salonStaffId) {
+        stylistOr.push({ stylistId: clientPersonaCtx.salonStaffId });
+        stylistOr.push({ 'services.stylistId': clientPersonaCtx.salonStaffId });
+      }
+      if (clientPersonaCtx.salonStaffName) {
+        const safeName = escapeRegex(clientPersonaCtx.salonStaffName);
+        stylistOr.push({ stylistName: { $regex: `^${safeName}$`, $options: 'i' } });
+        stylistOr.push({ 'services.stylistName': { $regex: `^${safeName}$`, $options: 'i' } });
+      }
+      const assignedAppts = stylistOr.length > 0
+        ? await SalonAppointment.find({ tenantId: await getTenantQueryValue(tenantId), $or: stylistOr })
+            .select('clientId clientPhone')
+            .lean()
+        : [];
+      const allowedIds = Array.from(
+        new Set(assignedAppts.map((a: any) => String(a.clientId || '')).filter((id) => mongoose.Types.ObjectId.isValid(id)))
+      );
+      const allowedPhones = Array.from(
+        new Set(assignedAppts.map((a: any) => String(a.clientPhone || '').trim()).filter(Boolean))
+      );
+      const scopedOr: any[] = [];
+      if (allowedIds.length > 0) scopedOr.push({ _id: { $in: allowedIds } });
+      if (allowedPhones.length > 0) scopedOr.push({ phone: { $in: allowedPhones } });
+      if (scopedOr.length === 0) {
+        return res.status(200).json({ success: true, clients: [] });
+      }
+      (query as any).$and = [...((query as any).$and || []), { $or: scopedOr }];
+    }
     const clients = await SalonClient.find(query).sort({ updatedAt: -1 });
     return res.status(200).json({ success: true, count: clients.length, clients });
   } catch (err: any) {
@@ -2885,6 +2942,8 @@ const salonGalleryUpload = multer({
  */
 router.post(
   '/clients/:id/gallery',
+  blockExplicitSalonPersonas(['accountant', 'viewer']),
+  requireSalonPlanFeature('photoVault', 'Before/After Client Photo Vault requires Salon Pro or higher.'),
   salonGalleryUpload.single('file'),
   async (req: Request, res: Response) => {
     try {
@@ -3012,7 +3071,11 @@ router.post(
  * GET /api/salon/clients/:id/gallery
  * Resolve short-lived signed R2 read URLs for a client's private Before/After Photo Vault.
  */
-router.get('/clients/:id/gallery', async (req: Request, res: Response) => {
+router.get(
+  '/clients/:id/gallery',
+  blockExplicitSalonPersonas(['accountant']),
+  requireSalonPlanFeature('photoVault', 'Before/After Client Photo Vault requires Salon Pro or higher.'),
+  async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     const branchId = extractBranchId(req);
@@ -3310,6 +3373,28 @@ router.get('/reports/summary', async (req: Request, res: Response) => {
         success: false,
         code: 'REPORT_ACCESS_DENIED',
         error: 'Reports are restricted to Super Admins and Salon Managers.',
+      });
+    }
+
+    const reportCaps = await loadSalonTenantCapabilities(tenantId);
+    if (!reportCaps.features.periodReportsPdf) {
+      return res.status(403).json({
+        success: false,
+        code: 'PLAN_UPGRADE_REQUIRED',
+        feature: 'periodReportsPdf',
+        currentTier: reportCaps.id,
+        requiredTier: 'pro',
+        error: 'Period financial reports & PDF exports require Salon Pro or higher.',
+      });
+    }
+    if (branchId === 'all' && !reportCaps.features.consolidatedAllBranchesAnalytics) {
+      return res.status(403).json({
+        success: false,
+        code: 'PLAN_UPGRADE_REQUIRED',
+        feature: 'consolidatedAllBranchesAnalytics',
+        currentTier: reportCaps.id,
+        requiredTier: 'ultra',
+        error: 'Consolidated All-Branches analytics requires Salon Ultra.',
       });
     }
 
@@ -6471,6 +6556,23 @@ router.get('/appointments', async (req: Request, res: Response) => {
     }
 
     const filter = await buildSalonFilter(tenantId, { branchId, extra });
+    const apptCtx = await resolveSalonPersonaContext(req);
+    if (apptCtx.isExplicitPersona && apptCtx.persona === 'stylist') {
+      const stylistOr: any[] = [];
+      if (apptCtx.salonStaffId) {
+        stylistOr.push({ stylistId: apptCtx.salonStaffId });
+        stylistOr.push({ 'services.stylistId': apptCtx.salonStaffId });
+      }
+      if (apptCtx.salonStaffName) {
+        const safeName = escapeRegex(apptCtx.salonStaffName);
+        stylistOr.push({ stylistName: { $regex: `^${safeName}$`, $options: 'i' } });
+        stylistOr.push({ 'services.stylistName': { $regex: `^${safeName}$`, $options: 'i' } });
+      }
+      if (stylistOr.length === 0) {
+        return res.status(200).json({ success: true, appointments: [] });
+      }
+      (filter as any).$and = [...((filter as any).$and || []), { $or: stylistOr }];
+    }
     const rawAppointments = await SalonAppointment.find(filter).sort({ scheduledTime: 1 }).lean();
     const appointments = await attachClientMembershipTiers(tenantId, rawAppointments);
     return res.status(200).json({ success: true, appointments });
@@ -6484,7 +6586,7 @@ router.get('/appointments', async (req: Request, res: Response) => {
  * POST /api/salon/appointments
  * Book a new salon appointment with holiday, stylist duty & slot overlap checks.
  */
-router.post('/appointments', async (req: Request, res: Response) => {
+router.post('/appointments', blockExplicitSalonPersonas(['accountant', 'viewer']), async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     const branchId = extractBranchId(req);
@@ -6798,6 +6900,14 @@ router.post('/appointments', async (req: Request, res: Response) => {
  */
 async function handleUpdateSalonAppointment(req: Request, res: Response) {
   try {
+    const apptUpdateCtx = await resolveSalonPersonaContext(req);
+    if (apptUpdateCtx.isExplicitPersona && (apptUpdateCtx.persona === 'accountant' || apptUpdateCtx.persona === 'viewer')) {
+      return res.status(403).json({
+        success: false,
+        code: 'ROLE_ACCESS_DENIED',
+        error: 'This role cannot modify salon appointments.',
+      });
+    }
     const tenantId = getTenantId(req);
     const branchId = extractBranchId(req);
     const {
@@ -7481,6 +7591,26 @@ router.post('/staff', requireSalonAdmin, async (req: Request, res: Response) => 
       });
     }
 
+    const staffCaps = await loadSalonTenantCapabilities(tenantId);
+    if (staffCaps.maxRosterStaff > 0 && staffCaps.maxRosterStaff < 9000) {
+      const staffScope = await getTenantQueryValue(tenantId);
+      const activeStaffCount = await SalonStaff.countDocuments({
+        tenantId: staffScope,
+        isActive: { $ne: false },
+      });
+      if (activeStaffCount >= staffCaps.maxRosterStaff) {
+        return res.status(403).json({
+          success: false,
+          code: 'STAFF_ROSTER_LIMIT_REACHED',
+          currentTier: staffCaps.id,
+          requiredTier: staffCaps.id === 'basic' ? 'pro' : 'ultra',
+          maxRosterStaff: staffCaps.maxRosterStaff,
+          existingCount: activeStaffCount,
+          error: `Your ${staffCaps.label} plan allows up to ${staffCaps.maxRosterStaff} active staff members. Upgrade to add more.`,
+        });
+      }
+    }
+
     const numericSalaryBase = salaryBase !== undefined ? Number(salaryBase) : 22000;
     const empType = (employmentType as 'Full-Time' | 'Part-Time' | 'Consultant') || 'Full-Time';
     const normalizedSalStruct = buildNormalizedSalaryStructure(
@@ -7736,8 +7866,16 @@ router.delete('/staff/:id', requireSalonAdmin, async (req: Request, res: Respons
  * GET /api/salon/payroll
  * Persisted monthly payroll reconciliation (Attendance LOP/OT + Service/Retail Commissions + Indian Statutory Deductions).
  */
-router.get('/payroll', requireSalonManager, async (req: Request, res: Response) => {
+router.get('/payroll', requireSalonManagerOrAccountant, async (req: Request, res: Response) => {
   try {
+    const personaCtx = await resolveSalonPersonaContext(req);
+    if (personaCtx.isExplicitPersona && (personaCtx.persona === 'stylist' || personaCtx.persona === 'receptionist')) {
+      return res.status(403).json({
+        success: false,
+        code: 'ROLE_ACCESS_DENIED',
+        error: 'Payroll ledger is restricted to Owners, Managers, and Accountants.',
+      });
+    }
     const tenantId = getTenantId(req);
     const branchId = extractBranchId(req);
     await seedStaffIfEmpty(tenantId);
@@ -7778,7 +7916,11 @@ router.get('/payroll', requireSalonManager, async (req: Request, res: Response) 
  * POST /api/salon/payroll/approve-all
  * Batch approves all draft payroll slips for a selected month (or all months) & branch.
  */
-router.post('/payroll/approve-all', requireSalonAdmin, async (req: Request, res: Response) => {
+router.post(
+  '/payroll/approve-all',
+  requireSalonAdmin,
+  requireSalonPlanFeature('statutoryPayrollAndSlabs', 'Payroll approvals and statutory deductions require Salon Pro or higher.'),
+  async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     const branchId = extractBranchId(req);
@@ -7860,7 +8002,11 @@ function applyPayrollAdjustmentsAndTotals(
  * PUT /api/salon/payroll/:id
  * Adjust bonus, advance deduction, overtime pay, TDS rate, payment mode or status before settlement.
  */
-router.put('/payroll/:id', requireSalonAdmin, async (req: Request, res: Response) => {
+router.put(
+  '/payroll/:id',
+  requireSalonAdmin,
+  requireSalonPlanFeature('statutoryPayrollAndSlabs', 'Payroll adjustments require Salon Pro or higher.'),
+  async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     const branchId = extractBranchId(req);
@@ -7913,7 +8059,11 @@ router.put('/payroll/:id', requireSalonAdmin, async (req: Request, res: Response
  * POST /api/salon/payroll/:id/pay
  * Disburse a payslip with optional inline adjustments, UTR/Ref, and atomic linked SalonExpense sync.
  */
-router.post('/payroll/:id/pay', requireSalonAdmin, async (req: Request, res: Response) => {
+router.post(
+  '/payroll/:id/pay',
+  requireSalonAdmin,
+  requireSalonPlanFeature('statutoryPayrollAndSlabs', 'Payroll payouts require Salon Pro or higher.'),
+  async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     const branchId = extractBranchId(req);
@@ -7973,8 +8123,63 @@ router.post('/payroll/:id/pay', requireSalonAdmin, async (req: Request, res: Res
  * GET /api/salon/staff/commissions
  * Backwards-compatible commission summary backed by reconcileSalonPayrollForMonth.
  */
-router.get('/staff/commissions', async (req: Request, res: Response) => {
+router.get('/staff/my-commissions', async (req: Request, res: Response) => {
   try {
+    const tenantId = getTenantId(req);
+    const branchId = extractBranchId(req);
+    await seedStaffIfEmpty(tenantId);
+    const personaCtx = await resolveSalonPersonaContext(req);
+    if (personaCtx.isExplicitPersona && (personaCtx.persona === 'receptionist' || personaCtx.persona === 'viewer')) {
+      return res.status(403).json({
+        success: false,
+        code: 'ROLE_ACCESS_DENIED',
+        error: 'Staff commission statements are not accessible for this role.',
+      });
+    }
+    const month = (req.query.month as string) || getIstMonthKey();
+    const data = await reconcileSalonPayrollForMonth({
+      tenantId,
+      branchId,
+      month,
+      staffId: personaCtx.salonStaffId || undefined,
+    });
+    const ownRecords = personaCtx.salonStaffId
+      ? data.records.filter((r) => String(r.staffId) === String(personaCtx.salonStaffId))
+      : personaCtx.salonStaffName
+      ? data.records.filter((r) => String(r.staffName).toLowerCase() === String(personaCtx.salonStaffName).toLowerCase())
+      : [];
+    return res.status(200).json({
+      success: true,
+      month: data.month,
+      records: ownRecords.map((r) => ({
+        staffId: r.staffId,
+        staffName: r.staffName,
+        role: r.role,
+        serviceCount: r.serviceCount,
+        productCount: r.productCount,
+        serviceCommissionEarned: r.serviceCommissionEarned,
+        productCommissionEarned: r.productCommissionEarned,
+        totalCommissionEarned: round2(r.serviceCommissionEarned + r.productCommissionEarned),
+        attributedItems: r.attributedItems || [],
+        status: r.status,
+      })),
+    });
+  } catch (err: any) {
+    console.error('[SalonRouter] GET /staff/my-commissions error:', err);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.get('/staff/commissions', requireSalonManagerOrAccountant, async (req: Request, res: Response) => {
+  try {
+    const personaCtx = await resolveSalonPersonaContext(req);
+    if (personaCtx.isExplicitPersona && (personaCtx.persona === 'stylist' || personaCtx.persona === 'receptionist')) {
+      return res.status(403).json({
+        success: false,
+        code: 'ROLE_ACCESS_DENIED',
+        error: 'Team commission summaries are restricted to Owners, Managers, and Accountants. Use /api/salon/staff/my-commissions for your own commissions.',
+      });
+    }
     const tenantId = getTenantId(req);
     const branchId = extractBranchId(req);
     await seedStaffIfEmpty(tenantId);
@@ -8645,7 +8850,36 @@ router.get('/products', async (req: Request, res: Response) => {
       };
     });
 
-    return res.status(200).json({ success: true, products: enrichedProducts });
+    const prodPersonaCtx = await resolveSalonPersonaContext(req);
+    const hideInventoryMargins =
+      prodPersonaCtx.isExplicitPersona &&
+      (prodPersonaCtx.persona === 'stylist' || prodPersonaCtx.persona === 'receptionist');
+    const safeProducts = hideInventoryMargins
+      ? enrichedProducts.map((item: any) => {
+          const clone = { ...item };
+          delete clone.costPrice;
+          delete clone.unitCost;
+          delete clone.landedCost;
+          delete clone.marginPct;
+          delete clone.marginRupees;
+          delete clone.costPerPiece;
+          delete clone.costPerContentUnit;
+          delete clone.totalBatchValue;
+          if (clone.economics && typeof clone.economics === 'object') {
+            clone.economics = {
+              ...clone.economics,
+              costPrice: undefined,
+              grossMargin: undefined,
+              grossMarginPct: undefined,
+              netMargin: undefined,
+              netMarginPct: undefined,
+            };
+          }
+          return clone;
+        })
+      : enrichedProducts;
+
+    return res.status(200).json({ success: true, products: safeProducts });
   } catch (err: any) {
     console.error('[SalonRouter] GET /products error:', err);
     return res.status(500).json({ success: false, error: err.message });
@@ -9899,7 +10133,7 @@ router.delete('/products/:id', requireSalonAdmin, async (req: Request, res: Resp
  * GET /api/salon/invoices
  * Fetch salon invoices with search and status filtering.
  */
-router.get('/invoices', async (req: Request, res: Response) => {
+router.get('/invoices', blockExplicitSalonPersonas(['stylist']), async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     const branchId = extractBranchId(req);
@@ -10402,7 +10636,7 @@ router.post('/invoices/validate-coupon', async (req: Request, res: Response) => 
  * POST /api/salon/invoices
  * Complete POS Checkout, create invoice, deduct product inventory, and update client CRM loyalty.
  */
-router.post('/invoices', async (req: Request, res: Response) => {
+router.post('/invoices', blockExplicitSalonPersonas(['stylist', 'accountant', 'viewer']), async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     let branchId = normalizeSalonBranchId(extractBranchId(req));
@@ -10826,6 +11060,33 @@ router.post('/invoices', async (req: Request, res: Response) => {
           code: 'GIFT_CARD_NOT_FOUND',
         });
       }
+      const posGcCaps = await loadSalonTenantCapabilities(tenantId);
+      if (!posGcCaps.features.packagesAndGiftCards) {
+        return res.status(403).json({
+          success: false,
+          code: 'PLAN_UPGRADE_REQUIRED',
+          feature: 'packagesAndGiftCards',
+          currentTier: posGcCaps.id,
+          requiredTier: 'pro',
+          error: 'Gift card redemption at POS requires Salon Pro or higher.',
+        });
+      }
+      if (
+        giftCardDoc.branchId &&
+        branchId &&
+        branchId !== 'all' &&
+        normalizeSalonBranchId(String(giftCardDoc.branchId)) !== normalizeSalonBranchId(String(branchId)) &&
+        !posGcCaps.features.crossBranchPackageRoaming
+      ) {
+        return res.status(403).json({
+          success: false,
+          code: 'PLAN_UPGRADE_REQUIRED',
+          feature: 'crossBranchPackageRoaming',
+          currentTier: posGcCaps.id,
+          requiredTier: 'ultra',
+          error: `Cross-branch gift card redemption (${giftCardDoc.branchId} -> ${branchId}) requires Salon Ultra.`,
+        });
+      }
       if (giftCardDoc.status === 'void' || giftCardDoc.status === 'redeemed') {
         return res.status(400).json({
           success: false,
@@ -11218,8 +11479,11 @@ router.post('/invoices/:id/send-whatsapp', async (req: Request, res: Response) =
  * Update status of an invoice (e.g. mark paid, refunded, cancelled).
  * Marking a pending invoice as paid automatically activates any included packages and updates CRM/inventory.
  */
-router.patch('/invoices/:id/status', requireSalonManager, async (req: Request, res: Response) => {
+router.patch('/invoices/:id/status', blockExplicitSalonPersonas(['stylist', 'viewer']), async (req: Request, res: Response) => {
   try {
+    if (String((req as any).user?.role || '').toUpperCase() === 'VIEWER') {
+      return res.status(403).json({ success: false, code: 'ROLE_ACCESS_DENIED', error: 'Read-only accounts cannot update invoice status.' });
+    }
     const tenantId = getTenantId(req);
     const branchId = extractBranchId(req);
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
@@ -11246,6 +11510,20 @@ router.patch('/invoices/:id/status', requireSalonManager, async (req: Request, r
         error: 'Refunded invoices are locked and cannot transition back to paid, pending, or draft.',
         code: 'INVOICE_ALREADY_REFUNDED',
       });
+    }
+    if (status === 'refunded') {
+      const callerRoleUpper = String((req as any).user?.role || '').toUpperCase();
+      const invStatusCtx = await resolveSalonPersonaContext(req);
+      const canRefund =
+        ['SUPER_ADMIN', 'TENANT_ADMIN', 'MANAGER'].includes(callerRoleUpper) ||
+        (invStatusCtx.isExplicitPersona && ['owner', 'branch_manager', 'accountant'].includes(invStatusCtx.persona));
+      if (!canRefund) {
+        return res.status(403).json({
+          success: false,
+          code: 'ROLE_ACCESS_DENIED',
+          error: 'Voiding or refunding settled bills requires Owner, Manager, or Accountant authorization.',
+        });
+      }
     }
     const statusPolicy = await resolveEffectiveSalonPolicy(tenantId, invoice.branchId || branchId);
     const refundReasonText = String(notes || req.body?.refundReason || req.body?.reason || '').trim();
@@ -11521,7 +11799,11 @@ router.patch('/invoices/:id/status', requireSalonManager, async (req: Request, r
  * GET /api/salon/expenses
  * List all salon operational expenses with search, category, status, paymentMethod, and date filtering.
  */
-router.get('/expenses', requireSalonManager, async (req: Request, res: Response) => {
+router.get(
+  '/expenses',
+  requireSalonManagerOrAccountant,
+  blockExplicitSalonPersonas(['stylist', 'receptionist']),
+  async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     const branchId = extractBranchId(req);
@@ -11594,7 +11876,11 @@ router.get('/expenses', requireSalonManager, async (req: Request, res: Response)
  * GET /api/salon/expenses/stats
  * Financial overview: total monthly expenses, top spending category, petty cash spent, pending vendor bills.
  */
-router.get('/expenses/stats', requireSalonManager, async (req: Request, res: Response) => {
+router.get(
+  '/expenses/stats',
+  requireSalonManagerOrAccountant,
+  blockExplicitSalonPersonas(['stylist', 'receptionist']),
+  async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     const branchId = extractBranchId(req);
@@ -11694,6 +11980,20 @@ router.post('/expenses', requireSalonManager, async (req: Request, res: Response
       return res.status(400).json({ success: false, error: 'Title and amount are required.' });
     }
 
+    if (Boolean(isRecurring) || Boolean(String(receiptUrl || '').trim())) {
+      const expCaps = await loadSalonTenantCapabilities(tenantId);
+      if (!expCaps.features.recurringExpensesAndReceipts) {
+        return res.status(403).json({
+          success: false,
+          code: 'PLAN_UPGRADE_REQUIRED',
+          feature: 'recurringExpensesAndReceipts',
+          currentTier: expCaps.id,
+          requiredTier: 'pro',
+          error: 'Recurring expenses & R2 receipt attachments require Salon Pro or higher.',
+        });
+      }
+    }
+
     const expenseId = generateSalonCode('EXP-SLN');
 
     const newExpense = await SalonExpense.create({
@@ -11731,6 +12031,19 @@ router.put('/expenses/:id', requireSalonManager, async (req: Request, res: Respo
     const branchId = extractBranchId(req);
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
       return res.status(404).json({ success: false, error: 'Expense not found.' });
+    }
+    if (Boolean(req.body?.isRecurring) || Boolean(String(req.body?.receiptUrl || '').trim())) {
+      const expUpdCaps = await loadSalonTenantCapabilities(tenantId);
+      if (!expUpdCaps.features.recurringExpensesAndReceipts) {
+        return res.status(403).json({
+          success: false,
+          code: 'PLAN_UPGRADE_REQUIRED',
+          feature: 'recurringExpensesAndReceipts',
+          currentTier: expUpdCaps.id,
+          requiredTier: 'pro',
+          error: 'Recurring expenses & R2 receipt attachments require Salon Pro or higher.',
+        });
+      }
     }
     const updateData = pickAllowedFields(req.body, [
       'title',
@@ -11872,6 +12185,19 @@ router.patch('/expenses/:id/status', requireSalonManager, async (req: Request, r
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
       return res.status(404).json({ success: false, error: 'Expense not found.' });
     }
+    if (Boolean(req.body?.isRecurring) || Boolean(String(req.body?.receiptUrl || '').trim())) {
+      const expUpdCaps = await loadSalonTenantCapabilities(tenantId);
+      if (!expUpdCaps.features.recurringExpensesAndReceipts) {
+        return res.status(403).json({
+          success: false,
+          code: 'PLAN_UPGRADE_REQUIRED',
+          feature: 'recurringExpensesAndReceipts',
+          currentTier: expUpdCaps.id,
+          requiredTier: 'pro',
+          error: 'Recurring expenses & R2 receipt attachments require Salon Pro or higher.',
+        });
+      }
+    }
     const { status, notes } = req.body;
 
     const updated = await SalonExpense.findOneAndUpdate(
@@ -11901,6 +12227,19 @@ router.delete('/expenses/:id', requireSalonAdmin, async (req: Request, res: Resp
     const branchId = extractBranchId(req);
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
       return res.status(404).json({ success: false, error: 'Expense not found.' });
+    }
+    if (Boolean(req.body?.isRecurring) || Boolean(String(req.body?.receiptUrl || '').trim())) {
+      const expUpdCaps = await loadSalonTenantCapabilities(tenantId);
+      if (!expUpdCaps.features.recurringExpensesAndReceipts) {
+        return res.status(403).json({
+          success: false,
+          code: 'PLAN_UPGRADE_REQUIRED',
+          feature: 'recurringExpensesAndReceipts',
+          currentTier: expUpdCaps.id,
+          requiredTier: 'pro',
+          error: 'Recurring expenses & R2 receipt attachments require Salon Pro or higher.',
+        });
+      }
     }
     const deleted = await SalonExpense.findOneAndDelete(
       await buildSalonFilter(tenantId, { branchId, extra: { _id: req.params.id } })
@@ -12725,7 +13064,10 @@ router.get('/packages/templates', async (req: Request, res: Response) => {
  * POST /api/salon/packages/templates
  * Create a new salon package definition.
  */
-router.post('/packages/templates', async (req: Request, res: Response) => {
+router.post(
+  '/packages/templates',
+  requireSalonPlanFeature('packagesAndGiftCards', 'Packages & Memberships require Salon Pro or higher.'),
+  async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     const branchId = extractBranchId(req);
@@ -12785,7 +13127,10 @@ router.post('/packages/templates', async (req: Request, res: Response) => {
  * PUT /api/salon/packages/templates/:id
  * Update an existing salon package template.
  */
-router.put('/packages/templates/:id', async (req: Request, res: Response) => {
+router.put(
+  '/packages/templates/:id',
+  requireSalonPlanFeature('packagesAndGiftCards', 'Packages & Memberships require Salon Pro or higher.'),
+  async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     const branchId = extractBranchId(req);
@@ -12977,6 +13322,18 @@ router.post('/packages/sell', async (req: Request, res: Response) => {
 
     if (!client) {
       return res.status(404).json({ success: false, error: 'Client not found.' });
+    }
+
+    const sellCaps = await loadSalonTenantCapabilities(tenantId);
+    if (!sellCaps.features.packagesAndGiftCards) {
+      return res.status(403).json({
+        success: false,
+        code: 'PLAN_UPGRADE_REQUIRED',
+        requiredTier: 'pro',
+        currentTier: sellCaps.id,
+        feature: 'packagesAndGiftCards',
+        error: 'Selling packages & memberships requires Salon Pro or higher.',
+      });
     }
 
     let packageName = customName ? String(customName).trim() : '';
@@ -13215,6 +13572,7 @@ router.post('/packages/sell', async (req: Request, res: Response) => {
       name: packageName || 'Custom Styling Pass',
       templateId: resolvedTemplateId,
       invoiceId: createdInvoice ? createdInvoice.invoiceId : undefined,
+      branchId: branchId && branchId !== 'all' ? branchId : client.branchId || 'main',
       totalSessions,
       remainingSessions: totalSessions,
       purchasedAt: new Date(),
@@ -13302,6 +13660,34 @@ router.post('/packages/redeem', async (req: Request, res: Response) => {
 
     if (pkg.remainingSessions <= 0) {
       return res.status(400).json({ success: false, error: 'No remaining sessions in this package.' });
+    }
+    const redeemCaps = await loadSalonTenantCapabilities(tenantId);
+    if (!redeemCaps.features.packagesAndGiftCards) {
+      return res.status(403).json({
+        success: false,
+        code: 'PLAN_UPGRADE_REQUIRED',
+        requiredTier: 'pro',
+        currentTier: redeemCaps.id,
+        feature: 'packagesAndGiftCards',
+        error: 'Package redemption requires Salon Pro or higher.',
+      });
+    }
+    const pkgOriginBranch = String(pkg.branchId || client.branchId || '').trim();
+    if (
+      pkgOriginBranch &&
+      branchId &&
+      branchId !== 'all' &&
+      normalizeSalonBranchId(pkgOriginBranch) !== normalizeSalonBranchId(String(branchId)) &&
+      !redeemCaps.features.crossBranchPackageRoaming
+    ) {
+      return res.status(403).json({
+        success: false,
+        code: 'PLAN_UPGRADE_REQUIRED',
+        requiredTier: 'ultra',
+        currentTier: redeemCaps.id,
+        feature: 'crossBranchPackageRoaming',
+        error: `Cross-branch package redemption (${pkgOriginBranch} -> ${branchId}) requires Salon Ultra.`,
+      });
     }
 
     let resolvedServiceName = typeof serviceName === 'string' && serviceName.trim() ? serviceName.trim() : '';
@@ -13487,7 +13873,11 @@ router.get('/coupons', requireSalonManager, async (req: Request, res: Response) 
  * POST /api/salon/coupons
  * Create a governed promo coupon with validity dates, per-client frequency & total user cap.
  */
-router.post('/coupons', requireSalonManager, async (req: Request, res: Response) => {
+router.post(
+  '/coupons',
+  requireSalonManager,
+  requireSalonPlanFeature('couponsAndAutoTierDiscounts', 'Promo coupons & Happy Hour rules require Salon Pro or higher.'),
+  async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     const branchId = extractBranchId(req);
@@ -13583,7 +13973,11 @@ router.post('/coupons', requireSalonManager, async (req: Request, res: Response)
  * PUT /api/salon/coupons/:id
  * Update coupon configuration (validity dates, per-client frequency, total cap, active state, discount).
  */
-router.put('/coupons/:id', requireSalonManager, async (req: Request, res: Response) => {
+router.put(
+  '/coupons/:id',
+  requireSalonManager,
+  requireSalonPlanFeature('couponsAndAutoTierDiscounts', 'Promo coupons & Happy Hour rules require Salon Pro or higher.'),
+  async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     const branchId = extractBranchId(req);
@@ -14182,7 +14576,7 @@ router.get('/forms/templates', async (req: Request, res: Response) => {
  * POST /api/salon/forms/templates
  * Create a reusable consultation/consent form template.
  */
-router.post('/forms/templates', async (req: Request, res: Response) => {
+router.post('/forms/templates', blockExplicitSalonPersonas(['accountant', 'viewer']), async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     const branchId = extractBranchId(req);
@@ -14258,7 +14652,7 @@ router.post('/forms/templates', async (req: Request, res: Response) => {
  * PUT /api/salon/forms/templates/:id
  * Update an existing consultation/consent form template.
  */
-router.put('/forms/templates/:id', async (req: Request, res: Response) => {
+router.put('/forms/templates/:id', blockExplicitSalonPersonas(['accountant', 'viewer']), async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     const branchId = extractBranchId(req);
@@ -14348,7 +14742,7 @@ router.delete('/forms/templates/:id', requireSalonAdmin, async (req: Request, re
  * GET /api/salon/forms/submissions
  * Lists all client submissions with filters by status, category, and search query
  */
-router.get('/forms/submissions', async (req: Request, res: Response) => {
+router.get('/forms/submissions', blockExplicitSalonPersonas(['accountant']), async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     const branchId = extractBranchId(req);
@@ -14412,7 +14806,7 @@ router.get('/forms/submissions', async (req: Request, res: Response) => {
  * POST /api/salon/forms/submit
  * Submits a completed digital form with answers, signature, and allergy checks
  */
-router.post('/forms/submit', async (req: Request, res: Response) => {
+router.post('/forms/submit', blockExplicitSalonPersonas(['accountant', 'viewer']), async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     const branchId = extractBranchId(req);
@@ -14777,34 +15171,107 @@ router.get('/branches', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     await getOrCreateSalonSettings(tenantId, 'main');
-    const { mongoTenantId } = await resolveMongoTenantId(tenantId);
-    const tenantDoc: any = mongoTenantId
-      ? await Tenant.findById(mongoTenantId).select('planTier entitlements.hasMultiBranchRouting').lean()
-      : null;
+    const [caps, personaCtx, docs] = await Promise.all([
+      loadSalonTenantCapabilities(tenantId),
+      resolveSalonPersonaContext(req),
+      SalonSettings.find({
+        tenantId,
+        isActive: { $ne: false },
+      })
+        .sort({ isPrimary: -1, createdAt: 1 })
+        .lean(),
+    ]);
 
-    const planTierRaw = tenantDoc?.planTier || 'standard_pro';
-    const isEnterprise = planTierRaw === 'enterprise';
-    const isPro = Boolean(tenantDoc?.entitlements?.hasMultiBranchRouting || planTierRaw !== 'starter');
-    const branchLimit = isEnterprise ? 15 : isPro ? 5 : 1;
-
-    const docs = await SalonSettings.find({
-      tenantId,
-      isActive: { $ne: false },
-    })
-      .sort({ isPrimary: -1, createdAt: 1 })
-      .lean();
-
+    const branchLimit = caps.maxBranches;
+    const isMultiBranch = branchLimit > 1 || caps.hasMultiBranchRouting;
     const branches = docs.map((d: any, idx: number) => formatSalonBranchPayload(d, idx));
     const currentBranch = branches.find((b) => b.isPrimary) || branches[0] || null;
     return res.status(200).json({
       success: true,
-      isMultiBranch: isPro || isEnterprise,
-      planTier: isEnterprise ? 'ENTERPRISE' : isPro ? 'PRO' : 'STARTER',
+      isMultiBranch,
+      planTier: caps.uiTier,
+      legacyPlanTier: caps.legacyUiTier,
+      canonicalPlanTier: caps.id,
+      planLabel: caps.label,
       branchLimit,
-      canAddBranch: (isPro || isEnterprise) && branches.length < branchLimit,
+      canAddBranch: isMultiBranch && branches.length < branchLimit,
+      maxWhatsAppNumbers: caps.maxWhatsAppNumbers,
+      maxAgentSeats: caps.maxAgentSeats,
+      maxRosterStaff: caps.maxRosterStaff,
+      monthlyPipoCredits: caps.monthlyPipoCredits,
+      capabilities: caps.features,
+      salonPersona: {
+        persona: personaCtx.persona,
+        isExplicitPersona: personaCtx.isExplicitPersona,
+        salonStaffId: personaCtx.salonStaffId,
+        salonStaffName: personaCtx.salonStaffName,
+        assignedBranchId: personaCtx.assignedBranchId,
+      },
       branchesCount: branches.length,
       currentBranch,
       branches,
+    });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.put('/plan', requireSalonAdmin, async (req: Request, res: Response) => {
+  try {
+    const callerRole = String((req as any).user?.role || '').toUpperCase();
+    const allowSelfSwitch =
+      process.env.NODE_ENV !== 'production' || callerRole === 'SUPER_ADMIN';
+    if (!allowSelfSwitch) {
+      return res.status(403).json({
+        success: false,
+        code: 'SELF_UPGRADE_REQUIRES_CHECKOUT',
+        error: 'Live workspace plan changes require Cashfree SaaS checkout or HQ provisioning.',
+      });
+    }
+
+    const tenantId = getTenantId(req);
+    const { mongoTenantId } = await resolveMongoTenantId(tenantId);
+    if (!mongoTenantId) {
+      return res.status(404).json({ success: false, error: 'Workspace tenant not found.' });
+    }
+    const tenant = await Tenant.findById(mongoTenantId);
+    if (!tenant) {
+      return res.status(404).json({ success: false, error: 'Workspace tenant not found.' });
+    }
+
+    const rawRequested = String(req.body?.planTier || '').trim().toLowerCase();
+    if (!['basic', 'starter', 'pro', 'standard_pro', 'ultra', 'enterprise', 'custom'].includes(rawRequested)) {
+      return res.status(400).json({
+        success: false,
+        error: 'Invalid planTier. Must be basic, pro, ultra, or custom.',
+      });
+    }
+    const nextCanonical = normalizeCanonicalPlanTier(rawRequested);
+    const spec = buildEntitlementsForPlanTier(nextCanonical);
+    tenant.planTier = nextCanonical;
+    tenant.entitlements.maxBranches = spec.entitlements.maxBranches;
+    tenant.entitlements.maxWhatsAppNumbers = spec.entitlements.maxWhatsAppNumbers;
+    tenant.entitlements.maxAgentSeats = spec.entitlements.maxAgentSeats;
+    tenant.entitlements.maxRosterStaff = spec.entitlements.maxRosterStaff;
+    tenant.entitlements.hasMultiBranchRouting = spec.entitlements.hasMultiBranchRouting;
+    tenant.markModified('entitlements');
+    if (tenant.pipoCredits) {
+      tenant.pipoCredits.planTierKey = spec.pipoTierKey;
+      tenant.pipoCredits.monthlyQuota = spec.monthlyPipoCredits;
+      tenant.markModified('pipoCredits');
+    }
+    await tenant.save();
+    await invalidateTenantCache(tenant);
+    invalidateSalonTierCache(tenant._id.toString());
+
+    const updatedCaps = await loadSalonTenantCapabilities(tenant._id.toString());
+    return res.status(200).json({
+      success: true,
+      planTier: updatedCaps.uiTier,
+      legacyPlanTier: updatedCaps.legacyUiTier,
+      canonicalPlanTier: updatedCaps.id,
+      branchLimit: updatedCaps.maxBranches,
+      capabilities: updatedCaps.features,
     });
   } catch (err: any) {
     return res.status(500).json({ success: false, error: err.message });
@@ -14820,21 +15287,17 @@ router.post('/branches', requireSalonAdmin, async (req: Request, res: Response) 
     }
 
     await getOrCreateSalonSettings(tenantId, 'main');
-    const { mongoTenantId } = await resolveMongoTenantId(tenantId);
-    const tenantDoc: any = mongoTenantId
-      ? await Tenant.findById(mongoTenantId).select('planTier entitlements.hasMultiBranchRouting').lean()
-      : null;
-    const planTierRaw = tenantDoc?.planTier || 'standard_pro';
-    const isEnterprise = planTierRaw === 'enterprise';
-    const isPro = Boolean(tenantDoc?.entitlements?.hasMultiBranchRouting || planTierRaw !== 'starter');
-    const branchLimit = isEnterprise ? 15 : isPro ? 5 : 1;
+    const branchCaps = await loadSalonTenantCapabilities(tenantId);
+    const branchLimit = branchCaps.maxBranches;
 
     const activeCount = await SalonSettings.countDocuments({ tenantId, isActive: { $ne: false } });
     if (activeCount >= branchLimit) {
       return res.status(403).json({
         success: false,
         code: 'BRANCH_LIMIT_REACHED',
-        error: `Your plan allows up to ${branchLimit} branch(es). Upgrade to add more.`,
+        currentTier: branchCaps.id,
+        requiredTier: branchLimit < 3 ? 'pro' : branchLimit < 15 ? 'ultra' : 'custom',
+        error: `Your ${branchCaps.label} plan allows up to ${branchLimit} branch(es). Upgrade to add more.`,
         branchLimit,
         existingCount: activeCount,
       });
@@ -15059,7 +15522,7 @@ async function computeLiveCashShiftSummary(params: {
   };
 }
 
-router.get('/cash-shifts', async (req: Request, res: Response) => {
+router.get('/cash-shifts', blockExplicitSalonPersonas(['stylist']), async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     const branchId = extractBranchId(req);
@@ -15092,7 +15555,7 @@ router.get('/cash-shifts', async (req: Request, res: Response) => {
   }
 });
 
-router.post('/cash-shifts/open', async (req: Request, res: Response) => {
+router.post('/cash-shifts/open', blockExplicitSalonPersonas(['stylist', 'accountant']), async (req: Request, res: Response) => {
   try {
     if (String((req as any).user?.role || '').toUpperCase() === 'VIEWER') {
       return res.status(403).json({ success: false, error: 'Read-only accounts cannot open cash shifts.' });
@@ -15131,7 +15594,7 @@ router.post('/cash-shifts/open', async (req: Request, res: Response) => {
   }
 });
 
-router.post('/cash-shifts/close', async (req: Request, res: Response) => {
+router.post('/cash-shifts/close', blockExplicitSalonPersonas(['stylist', 'accountant']), async (req: Request, res: Response) => {
   try {
     if (String((req as any).user?.role || '').toUpperCase() === 'VIEWER') {
       return res.status(403).json({ success: false, error: 'Read-only accounts cannot close cash shifts.' });
@@ -15329,7 +15792,11 @@ router.get('/gift-cards/lookup', async (req: Request, res: Response) => {
  * POST /api/salon/gift-cards
  * Issue a new Salon Gift Card.
  */
-router.post('/gift-cards', async (req: Request, res: Response) => {
+router.post(
+  '/gift-cards',
+  blockExplicitSalonPersonas(['stylist', 'accountant', 'viewer']),
+  requireSalonPlanFeature('packagesAndGiftCards', 'Issuing Gift Cards requires Salon Pro or higher.'),
+  async (req: Request, res: Response) => {
   try {
     const actorRole = String((req as any).user?.role || 'AGENT').toUpperCase();
     if (actorRole === 'VIEWER') {
@@ -15428,7 +15895,11 @@ router.post('/gift-cards', async (req: Request, res: Response) => {
  * POST /api/salon/gift-cards/:id/redeem
  * Standalone atomic gift card redemption endpoint.
  */
-router.post('/gift-cards/:id/redeem', async (req: Request, res: Response) => {
+router.post(
+  '/gift-cards/:id/redeem',
+  blockExplicitSalonPersonas(['stylist', 'accountant', 'viewer']),
+  requireSalonPlanFeature('packagesAndGiftCards', 'Redeeming Gift Cards requires Salon Pro or higher.'),
+  async (req: Request, res: Response) => {
   try {
     const actorRole = String((req as any).user?.role || 'AGENT').toUpperCase();
     if (actorRole === 'VIEWER') {
@@ -15436,6 +15907,7 @@ router.post('/gift-cards/:id/redeem', async (req: Request, res: Response) => {
     }
     const tenantId = getTenantId(req);
     const tenantScope = await getTenantQueryValue(tenantId);
+    const reqBranchId = extractBranchId(req);
     const { amount, invoiceId, clientId, clientPhone, notes } = req.body || {};
     const numericAmount = round2(Number(amount));
     if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
@@ -15445,6 +15917,26 @@ router.post('/gift-cards/:id/redeem', async (req: Request, res: Response) => {
     const idOrCodeFilter: any = mongoose.Types.ObjectId.isValid(req.params.id)
       ? { _id: req.params.id, tenantId: tenantScope }
       : { code: String(req.params.id).trim().toUpperCase(), tenantId: tenantScope };
+
+    const preCard: any = await SalonGiftCard.findOne(idOrCodeFilter).select('branchId').lean();
+    if (
+      preCard?.branchId &&
+      reqBranchId &&
+      reqBranchId !== 'all' &&
+      normalizeSalonBranchId(String(preCard.branchId)) !== normalizeSalonBranchId(String(reqBranchId))
+    ) {
+      const gcRedeemCaps = await loadSalonTenantCapabilities(tenantId);
+      if (!gcRedeemCaps.features.crossBranchPackageRoaming) {
+        return res.status(403).json({
+          success: false,
+          code: 'PLAN_UPGRADE_REQUIRED',
+          feature: 'crossBranchPackageRoaming',
+          currentTier: gcRedeemCaps.id,
+          requiredTier: 'ultra',
+          error: `Cross-branch gift card redemption (${preCard.branchId} -> ${reqBranchId}) requires Salon Ultra.`,
+        });
+      }
+    }
 
     const now = new Date();
     const updated = await SalonGiftCard.findOneAndUpdate(
@@ -15458,7 +15950,7 @@ router.post('/gift-cards/:id/redeem', async (req: Request, res: Response) => {
         $inc: { remainingBalance: -numericAmount },
         $push: {
           redemptions: {
-            invoiceId: invoiceId ? String(invoiceId) : undefined,
+            invoiceId: invoiceId ? String(invoiceId).trim() : 'STANDALONE',
             amount: numericAmount,
             redeemedAt: now,
             clientId: clientId ? String(clientId) : undefined,

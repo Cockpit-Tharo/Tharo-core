@@ -107,8 +107,17 @@ function HomeContent() {
     presenceStatus,
     activeDemoSize,
     setDemoSizeForOs,
-    applyBranchesAndStaffForSize
+    applyBranchesAndStaffForSize,
+    salonPersona,
+    isExplicitSalonPersona,
   } = useBranch();
+  const salonPersonaDisabledPages = React.useMemo(() => {
+    if (activeVertical !== 'salon' || !isExplicitSalonPersona) return [];
+    if (salonPersona === 'stylist') return ['pos', 'invoices', 'expenses', 'payroll', 'inventory'];
+    if (salonPersona === 'receptionist') return ['expenses', 'payroll'];
+    if (salonPersona === 'accountant') return ['waitlist', 'forms', 'pos'];
+    return [];
+  }, [activeVertical, isExplicitSalonPersona, salonPersona]);
   const platformStatus = usePlatformStatus(activeVertical);
   const [activeTab, setActiveTab] = useState<TabType>('chats');
   const [tabSlideDir, setTabSlideDir] = useState<-1 | 0 | 1>(0);
@@ -1427,7 +1436,7 @@ function HomeContent() {
         onOpenSystemLogs={() => setIsSystemLogsOpen(true)}
         onOpenEditWidgets={() => setIsEditWidgetsOpen(true)}
         onOpenProfile={() => setIsProfileOpen(true)}
-        disabledPages={platformStatus?.disabledPages || []}
+        disabledPages={Array.from(new Set([...(platformStatus?.disabledPages || []), ...salonPersonaDisabledPages]))}
         onOpenSettings={(opts) => {
           setSettingsInitialSection(null);
           setSettingsInitialAnchorId(null);

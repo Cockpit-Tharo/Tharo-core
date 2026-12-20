@@ -13,6 +13,10 @@ import {
 } from '../tenant/verticalConfig';
 import SaasCheckoutOrder, { SaasPlanTier } from './SaasCheckoutOrder';
 import {
+  PLAN_CATALOG,
+  buildEntitlementsForPlanTier,
+} from './planCatalog';
+import {
   CASHFREE_PG_API_VERSION,
   verifyCashfreeWebhookSignature,
 } from '../../connectors/payments/cashfreeConnector';
@@ -22,35 +26,42 @@ import { ensureWeddingAgencyForCoreTenant } from '../../wedding/services/coreBri
 const router = Router();
 
 const PLAN_PRICING_INR: Record<SaasPlanTier, number> = {
+  basic: PLAN_CATALOG.basic.priceMonthlyInr,
+  pro: PLAN_CATALOG.pro.priceMonthlyInr,
+  ultra: PLAN_CATALOG.ultra.priceMonthlyInr,
+  custom: PLAN_CATALOG.custom.priceMonthlyInr,
   standard_pro: 2999,
   enterprise: 9999,
 };
 
-const PLAN_ENTITLEMENTS: Record<
-  SaasPlanTier,
-  {
-    maxWhatsAppNumbers: number;
-    maxAgentSeats: number;
-    hasMultiBranchRouting: boolean;
-    hasCustomDomainAdapter: boolean;
-    hasVoiceTranscription: boolean;
+function resolveProvisioningEntitlements(planTier: SaasPlanTier) {
+  if (planTier === 'standard_pro') {
+    return {
+      entitlements: {
+        maxBranches: 3,
+        maxWhatsAppNumbers: 2,
+        maxAgentSeats: 5,
+        maxRosterStaff: 45,
+        hasMultiBranchRouting: false,
+        hasCustomDomainAdapter: true,
+        hasVoiceTranscription: true,
+      },
+      pipoTierKey: 'starter_2499' as const,
+      monthlyPipoCredits: 1000,
+    };
   }
-> = {
-  standard_pro: {
-    maxWhatsAppNumbers: 2,
-    maxAgentSeats: 5,
-    hasMultiBranchRouting: false,
-    hasCustomDomainAdapter: true,
-    hasVoiceTranscription: true,
-  },
-  enterprise: {
-    maxWhatsAppNumbers: 25,
-    maxAgentSeats: 50,
-    hasMultiBranchRouting: true,
-    hasCustomDomainAdapter: true,
-    hasVoiceTranscription: true,
-  },
-};
+  return buildEntitlementsForPlanTier(planTier);
+}
+
+/**
+ * GET /api/saas/plans
+ * Public plan catalog for onboarding and upgrade modals.
+ */
+router.get('/plans', (_req: Request, res: Response) => {
+  return res.status(200).json({
+    plans: [PLAN_CATALOG.basic, PLAN_CATALOG.pro, PLAN_CATALOG.ultra, PLAN_CATALOG.custom],
+  });
+});
 
 function slugifyWorkspace(name: string): string {
   const base = String(name || 'workspace')
@@ -64,7 +75,7 @@ function slugifyWorkspace(name: string): string {
 const CheckoutSchema = z.object({
   workspaceName: z.string().trim().min(2).max(100),
   vertical: z.string().trim().min(2),
-  planTier: z.enum(['standard_pro', 'enterprise']).default('standard_pro'),
+  planTier: z.enum(['basic', 'pro', 'ultra', 'custom', 'standard_pro', 'enterprise']).default('pro'),
 });
 
 /**
@@ -302,7 +313,9 @@ router.post('/webhooks/cashfree', async (req: Request, res: Response) => {
       });
     }
 
-    const entitlements = PLAN_ENTITLEMENTS[claimed.planTier] || PLAN_ENTITLEMENTS.standard_pro;
+    const { entitlements, pipoTierKey, monthlyPipoCredits } = resolveProvisioningEntitlements(
+      claimed.planTier
+    );
     const tenant: any = await Tenant.create({
       name: claimed.workspaceName,
       slug: slugifyWorkspace(claimed.workspaceName),
@@ -314,6 +327,15 @@ router.post('/webhooks/cashfree', async (req: Request, res: Response) => {
       subscriptionExternalId: claimed.orderId,
       active: true,
       entitlements,
+      pipoCredits: {
+        planTierKey: pipoTierKey,
+        monthlyQuota: monthlyPipoCredits,
+        monthlyRemaining: monthlyPipoCredits,
+        topUpBalance: 0,
+        usedThisCycle: 0,
+        lifetimeUsed: 0,
+        cycleResetAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+      },
     });
 
     await upsertMembershipWithSafeUserSync({

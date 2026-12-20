@@ -26,33 +26,36 @@ interface UpgradePlanModalProps {
 export const UpgradePlanModal: React.FC<UpgradePlanModalProps> = ({
   isOpen,
   onClose,
-  reason = 'Multi-branch management and branch switching require an eligible subscription tier (Pro or Enterprise).'
+  reason,
 }) => {
-  const { planTier, simulateUpgrade, activeVertical, terminology } = useBranch();
+  const { planTier, upgradeReason, simulateUpgrade, activeVertical, terminology } = useBranch();
   const isSalon = activeVertical === 'salon';
-  const [selectedPlan, setSelectedPlan] = useState<'PRO' | 'ENTERPRISE'>('PRO');
+  const effectiveReason =
+    reason ||
+    upgradeReason ||
+    'Multi-branch operations, client retention packages, and chain analytics depend on your active Salon subscription tier.';
   const [isProcessing, setIsProcessing] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   if (!isOpen) return null;
 
-  const handleUpgrade = async (plan: 'PRO' | 'ENTERPRISE') => {
+  const handleUpgrade = async (plan: 'BASIC' | 'PRO' | 'ULTRA') => {
     setErrorMessage(null);
     if (process.env.NODE_ENV === 'production') {
       setErrorMessage(
-        'Direct one-click plan upgrades are disabled in production. Complete Razorpay or Cashfree subscription checkout from Settings → Billing.'
+        'Direct one-click plan switches are disabled in production. Complete Cashfree SaaS checkout from Settings → Plan, Wallet & Invoices.'
       );
       return;
     }
     setIsProcessing(true);
     try {
       await simulateUpgrade(plan);
-      setSuccessMessage(`Successfully upgraded to ${plan} Plan! Multi-branch features unlocked.`);
+      setSuccessMessage(`Switched to ${plan} Plan successfully.`);
       setTimeout(() => {
         setSuccessMessage(null);
         onClose();
-      }, 1800);
+      }, 1500);
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : 'Unable to process plan upgrade.');
     } finally {
@@ -62,78 +65,76 @@ export const UpgradePlanModal: React.FC<UpgradePlanModalProps> = ({
 
   const PLANS = [
     {
-      id: 'STARTER',
-      name: 'Starter Plan',
+      id: 'BASIC',
+      legacyId: 'STARTER',
+      name: 'Basic',
       price: '₹2,499',
       billing: '/ month',
-      badge: 'Current Basic',
       highlight: false,
       branchLimit: 1,
       description: isSalon
-        ? 'Ideal for boutique salons & single-location studios.'
+        ? 'Solo salon studios running appointments, POS billing & cash shift closing.'
         : `Ideal for single-location ${terminology.orgLabel.toLowerCase()} practices.`,
       features: [
-        `1 Primary ${terminology.orgLabel} Branch (Solo)`,
-        '3 Staff Seats Included',
-        `1,500 Active ${terminology.customerLabelPlural}`,
-        'Single WhatsApp Business Number',
-        isSalon
-          ? 'Standard Salon POS, Schedule & Client CRM'
-          : `Standard ${terminology.orgLabel} Operations & Billing`,
-        'Standard Email Support'
+        '1 Primary Branch · 1 WhatsApp Number',
+        'Up to 12 Staff Roster · 5 Login Seats',
+        '1,000 Pipo AI Credits / month',
+        'Appointments, Clients, Services & Waitlist',
+        'GST POS Checkout, Split Pay & Cash Shift Z-Report',
       ],
       notIncluded: [
-        'Multi-Branch Routing & Topology',
-        'Global Branch Switcher Context',
-        'Branch-Wise Financial & Record Isolation'
-      ]
+        'Multi-Branch Topology (2–15 Branches)',
+        'Packages, Coupons & Gift Cards',
+        'Period PDF Reports, Photo Vault & FEFO POs',
+      ],
     },
     {
       id: 'PRO',
-      name: 'Pro Flagship',
+      legacyId: 'PRO',
+      name: 'Pro',
       price: '₹4,999',
       billing: '/ month',
-      badge: 'RECOMMENDED FOR MULTI-BRANCH',
       highlight: true,
       branchLimit: 3,
       description: isSalon
-        ? 'Built for growing salon & wellness chains with up to 3 locations.'
+        ? 'Multi-branch growth engine for up to 3 salons with retention & payroll.'
         : `Built for growing ${terminology.orgLabel.toLowerCase()} chains with up to 3 locations.`,
       features: [
-        `Up to 3 Active ${terminology.orgLabel} Branches`,
-        'Global Branch Switcher in Top Navigation',
-        `6 ${terminology.staffLabelPlural} Seats Included`,
-        `10,000 Active ${terminology.customerLabelPlural}`,
-        'Multi-Number WABA Routing (Up to 3 numbers)',
-        `Branch-Scoped ${terminology.customerLabel} Records & Invoices`,
-        'Instant <5s Meta Lead Sync & CTWA Bot',
-        'Priority Workspace SLA (12×7)'
+        'Up to 3 Branches · 3 WhatsApp Numbers',
+        'Up to 45 Staff Roster · 15 Login Seats',
+        '2,500 Pipo AI Credits / month',
+        'Packages, Coupons, Loyalty Tiers & Gift Cards',
+        'FEFO Purchase Orders, Audits & Photo Vault',
+        'Statutory Payroll (EPF/ESIC/PT) & Period Reports',
+        'WhatsApp Broadcasts & Automated Follow-ups',
       ],
-      notIncluded: []
+      notIncluded: [
+        'Consolidated "All Branches" HQ Analytics',
+        'Inter-Branch FEFO Stock Transfers & Roaming Passes',
+      ],
     },
     {
-      id: 'ENTERPRISE',
-      name: 'Enterprise Network',
-      price: '₹19,999',
+      id: 'ULTRA',
+      legacyId: 'ENTERPRISE',
+      name: 'Ultra',
+      price: '₹9,999',
       billing: '/ month',
-      badge: 'ENTERPRISE NETWORKS',
       highlight: false,
       branchLimit: 15,
       description: isSalon
-        ? 'Complete multi-branch salon groups, academy chains & franchise networks.'
+        ? 'Full chain control for 4–15 salons with centralized HQ governance.'
         : `Complete multi-branch ${terminology.orgLabel.toLowerCase()} groups & franchise networks.`,
       features: [
-        `Up to 15 ${terminology.orgLabel} Branches (Expandable)`,
-        `Unlimited Staff & ${terminology.staffLabel} Seats`,
-        `Unlimited ${terminology.customerLabelPlural} & Inquiries`,
-        'Dedicated WABA Lines per Department & Branch',
-        'Central HQ Consolidated Analytics & P&L',
-        'Custom Enterprise & ERP Connectors',
-        'Enterprise Single Sign-On (SSO / SAML)',
-        '24×7 Dedicated Technical Account Lead'
+        '4 to 15 Branches · 15 WhatsApp Numbers',
+        'Unlimited Staff Roster · 50 Login Seats',
+        '6,000 Pipo AI Credits + Branch Sub-Wallets',
+        'Consolidated "All Branches" P&L & Reports',
+        'Inter-Branch Stock Transfers & Package Roaming',
+        'BYOK Custom AI Keys, Tally XML & Webhooks',
+        'White-Label Booking Domain & IP Security Lock',
       ],
-      notIncluded: []
-    }
+      notIncluded: [],
+    },
   ];
 
   return (
@@ -143,10 +144,10 @@ export const UpgradePlanModal: React.FC<UpgradePlanModalProps> = ({
         className="w-full max-w-4xl bg-white dark:bg-[#121215] rounded-3xl border border-slate-200/80 dark:border-white/10 shadow-2xl overflow-hidden flex flex-col max-h-[92vh] animate-in zoom-in-95 duration-200"
       >
         {/* Modal Header */}
-        <div className="relative px-6 py-5 border-b border-slate-100 dark:border-white/10 flex items-center justify-between bg-gradient-to-r from-emerald-50/60 via-white to-amber-50/40 dark:from-emerald-950/20 dark:via-[#121215] dark:to-zinc-900/40">
+        <div className="relative px-6 py-5 border-b border-slate-100 dark:border-white/10 flex items-center justify-between bg-slate-50/70 dark:bg-[#14161c]">
           <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#008069] to-[#005c4b] text-white flex items-center justify-center font-bold shadow-xs">
-              <Zap className="w-5 h-5 text-emerald-300" />
+            <div className="w-11 h-11 rounded-2xl bg-[#00a884] text-white flex items-center justify-center font-bold shadow-xs">
+              <Zap className="w-5 h-5 text-white" />
             </div>
             <div>
               <div className="flex items-center gap-2">
@@ -175,7 +176,7 @@ export const UpgradePlanModal: React.FC<UpgradePlanModalProps> = ({
         {/* Reason Banner */}
         <div className="px-6 py-3 bg-amber-50 dark:bg-amber-950/30 border-b border-amber-200/60 dark:border-amber-800/60 flex items-center gap-2.5 text-xs text-amber-900 dark:text-amber-200">
           <Building2 className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
-          <span className="font-medium">{reason}</span>
+          <span className="font-medium">{effectiveReason}</span>
         </div>
 
         {/* Success / Error Alert */}
@@ -196,7 +197,7 @@ export const UpgradePlanModal: React.FC<UpgradePlanModalProps> = ({
         <div className="flex-1 overflow-y-auto p-4 sm:p-6">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             {PLANS.map((plan) => {
-              const isCurrent = planTier === plan.id;
+              const isCurrent = planTier === plan.id || planTier === plan.legacyId;
               const isHighlight = plan.highlight;
 
               return (
@@ -204,13 +205,13 @@ export const UpgradePlanModal: React.FC<UpgradePlanModalProps> = ({
                   key={plan.id}
                   className={`relative rounded-2xl p-5 flex flex-col justify-between transition-all duration-200 ${
                     isHighlight
-                      ? 'bg-gradient-to-b from-emerald-50/40 via-white to-emerald-50/20 dark:from-emerald-950/30 dark:via-[#0f172a] dark:to-slate-900 border-2 border-emerald-500 dark:border-emerald-500 shadow-xl scale-[1.02]'
+                      ? 'bg-white dark:bg-[#181b22] border-2 border-[#00a884] shadow-xl'
                       : 'bg-white dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 shadow-xs'
                   }`}
                 >
                   {isHighlight && (
-                    <div className="absolute -top-3 left-1/2 -translate-x-1/2 bg-gradient-to-r from-emerald-600 to-[#008069] text-white text-[10px] font-extrabold uppercase px-3 py-0.5 rounded-full shadow-xs tracking-wider">
-                      Flagship Multi-Branch
+                    <div className="text-[10px] font-semibold uppercase tracking-wider text-[#008069] dark:text-emerald-400 mb-1">
+                      Most Popular (Up to 3 Branches)
                     </div>
                   )}
 
@@ -277,15 +278,15 @@ export const UpgradePlanModal: React.FC<UpgradePlanModalProps> = ({
                       </button>
                     ) : (
                       <button
-                        onClick={() => handleUpgrade(plan.id as 'PRO' | 'ENTERPRISE')}
+                        onClick={() => handleUpgrade(plan.id as 'BASIC' | 'PRO' | 'ULTRA')}
                         disabled={isProcessing}
                         className={`w-full py-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer shadow-xs ${
                           isHighlight
-                            ? 'bg-[#008069] hover:bg-[#006a56] text-white hover:scale-[1.02] active:scale-[0.98]'
+                            ? 'bg-[#00a884] hover:bg-[#008f70] text-white'
                             : 'bg-slate-900 hover:bg-slate-800 text-white dark:bg-white dark:text-slate-900 dark:hover:bg-slate-100'
                         }`}
                       >
-                        <span>Upgrade to {plan.name.replace(' Flagship', '').replace(' Network', '')}</span>
+                        <span>Switch to {plan.name}</span>
                         <ArrowRight className="w-3.5 h-3.5" />
                       </button>
                     )}
@@ -300,7 +301,7 @@ export const UpgradePlanModal: React.FC<UpgradePlanModalProps> = ({
         <div className="px-6 py-3.5 border-t border-slate-100 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/40 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
           <div className="flex items-center gap-1.5">
             <ShieldCheck className="w-4 h-4 text-emerald-600" />
-            <span>18% GST Applicable • Instant Activation • Razorpay UPI Autopay / e-NACH Supported</span>
+            <span>16+ Branches? Custom Enterprise starts at ₹19,999/mo · 18% GST Applicable · Cashfree Checkout</span>
           </div>
           <button
             onClick={onClose}

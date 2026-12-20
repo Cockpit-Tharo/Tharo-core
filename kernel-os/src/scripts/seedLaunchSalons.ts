@@ -53,6 +53,7 @@ import {
 } from '../core/salon/salonInventoryAccounting';
 import { DEFAULT_SALON_POLICY } from '../core/salon/salonPolicy';
 import { seedSalonDataset } from '../core/seed/salonSeed';
+import { buildEntitlementsForPlanTier } from '../core/billing/planCatalog';
 
 dotenv.config();
 
@@ -74,7 +75,7 @@ interface BranchBlueprint {
 interface WorkspaceBlueprint {
   tenantName: string;
   slug: string;
-  planTier: 'enterprise' | 'standard_pro';
+  planTier: 'basic' | 'pro' | 'ultra' | 'custom' | 'enterprise' | 'standard_pro';
   hasMultiBranchRouting: boolean;
   datasetSize: DemoDatasetSize;
   owner: {
@@ -710,7 +711,7 @@ export async function seedLaunchSalonWorkspaces(options: {
     {
       tenantName: 'Central Salon Thane',
       slug: 'central-salon-thane',
-      planTier: 'enterprise',
+      planTier: 'ultra',
       hasMultiBranchRouting: true,
       datasetSize: options.demoSize || 'large',
       owner: {
@@ -768,7 +769,7 @@ export async function seedLaunchSalonWorkspaces(options: {
     {
       tenantName: 'Santosh Salon',
       slug: 'santosh-salon',
-      planTier: 'standard_pro',
+      planTier: 'basic',
       hasMultiBranchRouting: false,
       datasetSize: options.demoSize || 'medium',
       owner: {
@@ -890,6 +891,7 @@ export async function seedLaunchSalonWorkspaces(options: {
             },
           ];
 
+    const tierSpec = buildEntitlementsForPlanTier(bp.planTier);
     let tenant = await Tenant.findOne({ slug: bp.slug });
     if (!tenant) {
       tenant = await Tenant.create({
@@ -901,11 +903,18 @@ export async function seedLaunchSalonWorkspaces(options: {
         billingStatus: 'active',
         subscriptionStatus: 'active',
         entitlements: {
-          maxWhatsAppNumbers: bp.hasMultiBranchRouting ? 5 : 2,
-          maxAgentSeats: bp.hasMultiBranchRouting ? 25 : 10,
+          ...tierSpec.entitlements,
           hasMultiBranchRouting: bp.hasMultiBranchRouting,
-          hasCustomDomainAdapter: bp.hasMultiBranchRouting,
-          hasVoiceTranscription: true,
+        },
+        pipoCredits: {
+          planTierKey: tierSpec.pipoTierKey,
+          monthlyQuota: tierSpec.monthlyPipoCredits,
+          monthlyRemaining: tierSpec.monthlyPipoCredits,
+          topUpBalance: 0,
+          usedThisCycle: 0,
+          lifetimeUsed: 0,
+          cycleResetAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+          branchAllocationEnabled: bp.planTier === 'ultra',
         },
         channels: defaultChannels as any,
         settings: {
@@ -964,9 +973,11 @@ export async function seedLaunchSalonWorkspaces(options: {
             planTier: bp.planTier,
             billingStatus: 'active',
             subscriptionStatus: 'active',
+            'entitlements.maxBranches': tierSpec.entitlements.maxBranches,
+            'entitlements.maxRosterStaff': tierSpec.entitlements.maxRosterStaff,
             'entitlements.hasMultiBranchRouting': bp.hasMultiBranchRouting,
-            'entitlements.maxWhatsAppNumbers': bp.hasMultiBranchRouting ? 5 : 2,
-            'entitlements.maxAgentSeats': bp.hasMultiBranchRouting ? 25 : 10,
+            'entitlements.maxWhatsAppNumbers': tierSpec.entitlements.maxWhatsAppNumbers,
+            'entitlements.maxAgentSeats': tierSpec.entitlements.maxAgentSeats,
             ...(needsChannelBackfill
               ? {
                   channels: defaultChannels,

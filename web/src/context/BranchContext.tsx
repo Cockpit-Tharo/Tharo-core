@@ -126,7 +126,18 @@ export interface BranchContextType {
   canViewAuditLogs: boolean;
   canEditAuditLogs: boolean;
   canSwitchBranches: boolean;
-  planTier: 'STARTER' | 'PRO' | 'ENTERPRISE';
+  planTier: 'BASIC' | 'PRO' | 'ULTRA' | 'CUSTOM' | 'STARTER' | 'ENTERPRISE';
+  canonicalPlanTier: 'basic' | 'pro' | 'ultra' | 'custom';
+  capabilities: Record<string, boolean>;
+  salonPersona: 'owner' | 'branch_manager' | 'receptionist' | 'stylist' | 'accountant' | 'viewer';
+  isExplicitSalonPersona: boolean;
+  salonStaffId: string | null;
+  salonStaffName: string | null;
+  maxWhatsAppNumbers: number;
+  maxAgentSeats: number;
+  maxRosterStaff: number;
+  monthlyPipoCredits: number;
+  hasSalonFeature: (featureKey: string) => boolean;
   demoPlan: DemoPlanTier;
   setDemoPlan: (plan: DemoPlanTier) => void;
   demoSizeByOs: Record<IndustryVerticalId, DemoDatasetSize>;
@@ -167,9 +178,10 @@ export interface BranchContextType {
 
   // Upgrade Modal
   isUpgradeModalOpen: boolean;
-  openUpgradeModal: () => void;
+  upgradeReason: string | null;
+  openUpgradeModal: (reason?: string) => void;
   closeUpgradeModal: () => void;
-  simulateUpgrade: (newPlan: 'PRO' | 'ENTERPRISE') => Promise<void>;
+  simulateUpgrade: (newPlan: 'BASIC' | 'PRO' | 'ULTRA' | 'CUSTOM' | 'ENTERPRISE') => Promise<void>;
 }
 
 export interface BranchProviderProps {
@@ -420,11 +432,22 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
 
   const [demoPlan, setDemoPlanState] = useState<DemoPlanTier>('PRO');
   const [isMultiBranch, setIsMultiBranch] = useState<boolean>(true);
-  const [planTier, setPlanTier] = useState<'STARTER' | 'PRO' | 'ENTERPRISE'>('PRO');
+  const [planTier, setPlanTier] = useState<'BASIC' | 'PRO' | 'ULTRA' | 'CUSTOM' | 'STARTER' | 'ENTERPRISE'>('PRO');
+  const [canonicalPlanTier, setCanonicalPlanTier] = useState<'basic' | 'pro' | 'ultra' | 'custom'>('pro');
+  const [capabilities, setCapabilities] = useState<Record<string, boolean>>({});
+  const [salonPersona, setSalonPersona] = useState<'owner' | 'branch_manager' | 'receptionist' | 'stylist' | 'accountant' | 'viewer'>('owner');
+  const [isExplicitSalonPersona, setIsExplicitSalonPersona] = useState<boolean>(false);
+  const [salonStaffId, setSalonStaffId] = useState<string | null>(null);
+  const [salonStaffName, setSalonStaffName] = useState<string | null>(null);
+  const [maxWhatsAppNumbers, setMaxWhatsAppNumbers] = useState<number>(3);
+  const [maxAgentSeats, setMaxAgentSeats] = useState<number>(15);
+  const [maxRosterStaff, setMaxRosterStaff] = useState<number>(45);
+  const [monthlyPipoCredits, setMonthlyPipoCredits] = useState<number>(2500);
   const [branchLimit, setBranchLimit] = useState<number>(3);
   const [canAddBranch, setCanAddBranch] = useState<boolean>(true);
   const [isLoadingBranches, setIsLoadingBranches] = useState<boolean>(false);
   const [isUpgradeModalOpen, setIsUpgradeModalOpen] = useState<boolean>(false);
+  const [upgradeReason, setUpgradeReason] = useState<string | null>(null);
   const [presenceStatus, setLocalPresenceStatus] = useState<PresenceStatus>('online');
   const [language, setLanguageState] = useState<AppLanguage>('en');
   const [selectedPersona, setSelectedPersonaState] = useState<DemoPersona>(DEMO_PERSONAS[0]);
@@ -853,7 +876,24 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
       if (res && res.branches && Array.isArray(res.branches)) {
         setBranches(res.branches);
         persistBranches(res.branches);
-        if (demoPlan === 'BASIC') {
+        if (res.canonicalPlanTier) {
+          setCanonicalPlanTier(res.canonicalPlanTier);
+        }
+        if (res.capabilities && typeof res.capabilities === 'object') {
+          setCapabilities(res.capabilities);
+        }
+        if (res.salonPersona && typeof res.salonPersona === 'object') {
+          setSalonPersona(res.salonPersona.persona || 'owner');
+          setIsExplicitSalonPersona(Boolean(res.salonPersona.isExplicitPersona));
+          setSalonStaffId(res.salonPersona.salonStaffId || null);
+          setSalonStaffName(res.salonPersona.salonStaffName || null);
+        }
+        if (typeof res.maxWhatsAppNumbers === 'number') setMaxWhatsAppNumbers(res.maxWhatsAppNumbers);
+        if (typeof res.maxAgentSeats === 'number') setMaxAgentSeats(res.maxAgentSeats);
+        if (typeof res.maxRosterStaff === 'number') setMaxRosterStaff(res.maxRosterStaff);
+        if (typeof res.monthlyPipoCredits === 'number') setMonthlyPipoCredits(res.monthlyPipoCredits);
+
+        if (!res.canonicalPlanTier && demoPlan === 'BASIC') {
           setIsMultiBranch(false);
           setBranchLimit(1);
           setCanAddBranch(false);
@@ -1233,7 +1273,13 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
         return false;
       }
 
-      if (demoPlan === 'BASIC' || (!isMultiBranch && branches.length > 0)) {
+      if (activeVerticalRef.current === 'salon' && branchId === 'all') {
+        if (capabilities && capabilities.consolidatedAllBranchesAnalytics === false) {
+          setUpgradeReason('Consolidated All-Branches analytics and switcher require Salon Ultra.');
+          setIsUpgradeModalOpen(true);
+          return false;
+        }
+      } else if (demoPlan === 'BASIC' || (!isMultiBranch && branches.length > 0)) {
         const primary = branches.find((b) => b.isPrimary) || branches[0];
         const primaryId = primary.id || primary.branchId;
         if (branchId !== primaryId) {
@@ -1830,18 +1876,49 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
     return { success: true };
   }, [refreshRoles, activeVertical, persistRoles]);
 
-  // Simulate upgrade to Pro or Enterprise (strictly non-prod demo helper)
-  const simulateUpgrade = useCallback(async (newPlan: 'PRO' | 'ENTERPRISE') => {
-    if (!IS_NON_PROD) {
-      throw new Error('Plan upgrades require verified billing checkout in production.');
-    }
-    const demo = newPlan === 'ENTERPRISE' ? 'ULTRA' : 'PRO';
-    setDemoPlan(demo);
-    setIsUpgradeModalOpen(false);
-  }, [setDemoPlan]);
+  const hasSalonFeature = useCallback(
+    (featureKey: string): boolean => {
+      if (activeVerticalRef.current !== 'salon') return true;
+      if (!capabilities || Object.keys(capabilities).length === 0) return true;
+      return capabilities[featureKey] !== false;
+    },
+    [capabilities]
+  );
 
-  const openUpgradeModal = () => setIsUpgradeModalOpen(true);
-  const closeUpgradeModal = () => setIsUpgradeModalOpen(false);
+  // Simulate upgrade or switch plan in dev/sandbox mode
+  const simulateUpgrade = useCallback(
+    async (newPlan: 'BASIC' | 'PRO' | 'ULTRA' | 'CUSTOM' | 'ENTERPRISE') => {
+      if (!IS_NON_PROD) {
+        throw new Error('Plan upgrades require verified billing checkout in production.');
+      }
+      if (activeVerticalRef.current === 'salon') {
+        try {
+          await apiClient('/api/salon/plan', {
+            method: 'PUT',
+            body: JSON.stringify({ planTier: newPlan.toLowerCase() }),
+          });
+          await refreshBranches();
+        } catch {
+          // Fall back to local demo plan update when unauthenticated
+        }
+      }
+      const demo =
+        newPlan === 'BASIC' ? 'BASIC' : newPlan === 'ULTRA' || newPlan === 'CUSTOM' || newPlan === 'ENTERPRISE' ? 'ULTRA' : 'PRO';
+      setDemoPlan(demo);
+      setIsUpgradeModalOpen(false);
+      setUpgradeReason(null);
+    },
+    [setDemoPlan, refreshBranches]
+  );
+
+  const openUpgradeModal = useCallback((reasonText?: string) => {
+    setUpgradeReason(typeof reasonText === 'string' && reasonText.trim() ? reasonText.trim() : null);
+    setIsUpgradeModalOpen(true);
+  }, []);
+  const closeUpgradeModal = useCallback(() => {
+    setIsUpgradeModalOpen(false);
+    setUpgradeReason(null);
+  }, []);
 
   return (
     <BranchContext.Provider
@@ -1865,6 +1942,17 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
         canEditAuditLogs,
         canSwitchBranches,
         planTier,
+        canonicalPlanTier,
+        capabilities,
+        salonPersona,
+        isExplicitSalonPersona,
+        salonStaffId,
+        salonStaffName,
+        maxWhatsAppNumbers,
+        maxAgentSeats,
+        maxRosterStaff,
+        monthlyPipoCredits,
+        hasSalonFeature,
         demoPlan,
         setDemoPlan,
         demoSizeByOs,
@@ -1894,6 +1982,7 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
         updateRole,
         deleteRole,
         isUpgradeModalOpen,
+        upgradeReason,
         openUpgradeModal,
         closeUpgradeModal,
         simulateUpgrade,

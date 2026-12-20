@@ -208,7 +208,16 @@ export const Header: React.FC<HeaderProps> = ({
   const [walletAnchorEl, setWalletAnchorEl] = useState<HTMLButtonElement | null>(null);
   const inlineSearchInputRef = useRef<HTMLInputElement>(null);
 
-  const { activeVertical, selectedBranchId, currentBranch, isSuperAdmin } = useBranch();
+  const {
+    activeVertical,
+    selectedBranchId,
+    currentBranch,
+    isSuperAdmin,
+    hasSalonFeature,
+    openUpgradeModal,
+    salonPersona,
+    isExplicitSalonPersona,
+  } = useBranch();
 
   useEffect(() => {
     let active = true;
@@ -459,6 +468,16 @@ export const Header: React.FC<HeaderProps> = ({
                       activeVertical === 'wedding_os' &&
                       !weddingHasActiveSlug &&
                       (tab.id === 'broadcast' || tab.id === 'contacts' || tab.id === 'templates');
+                    const isSalonBroadcastTierLocked =
+                      activeVertical === 'salon' &&
+                      tab.id === 'broadcast' &&
+                      !hasSalonFeature('marketingBroadcastsAndAutomations');
+                    const isPersonaBroadcastHidden =
+                      activeVertical === 'salon' &&
+                      isExplicitSalonPersona &&
+                      (salonPersona === 'stylist' || salonPersona === 'accountant') &&
+                      tab.id === 'broadcast';
+                    if (isPersonaBroadcastHidden) return null;
                     const IconComp =
                       tab.id === 'chats'
                         ? MessageSquare
@@ -482,6 +501,10 @@ export const Header: React.FC<HeaderProps> = ({
                             : tab.label
                         }
                         onClick={() => {
+                          if (isSalonBroadcastTierLocked) {
+                            openUpgradeModal('WhatsApp Marketing Broadcasts & Campaigns require Salon Pro or higher.');
+                            return;
+                          }
                           if (!isWeddingOverviewLocked) onTabChange(tab.id);
                         }}
                         data-testid={`top-tab-${tab.id}`}
@@ -537,6 +560,13 @@ export const Header: React.FC<HeaderProps> = ({
 
           {(() => {
             const automateLocked = activeVertical === 'wedding_os' && !weddingHasActiveSlug;
+            const salonAutomateTierLocked =
+              activeVertical === 'salon' && !hasSalonFeature('marketingBroadcastsAndAutomations');
+            const salonAutomatePersonaHidden =
+              activeVertical === 'salon' &&
+              isExplicitSalonPersona &&
+              (salonPersona === 'stylist' || salonPersona === 'accountant');
+            if (salonAutomatePersonaHidden) return null;
             return (
               <button
                 type="button"
@@ -545,12 +575,18 @@ export const Header: React.FC<HeaderProps> = ({
                 data-tahoe-tooltip={
                   automateLocked
                     ? 'Select a wedding from All Weddings to unlock'
+                    : salonAutomateTierLocked
+                    ? 'Upgrade to Salon Pro to unlock Automate workflows'
                     : showExpandedSearchInput
                     ? 'Automate'
                     : undefined
                 }
                 aria-label="Automate"
                 onClick={() => {
+                  if (salonAutomateTierLocked) {
+                    openUpgradeModal('Automated WhatsApp Workflows require Salon Pro or higher.');
+                    return;
+                  }
                   if (!automateLocked) onTabChange('automation');
                 }}
                 data-testid="top-tab-automation"
@@ -641,10 +677,10 @@ export const Header: React.FC<HeaderProps> = ({
                 <span className="text-[11px] font-medium text-slate-500 dark:text-zinc-400">
                   {(() => {
                     const tier = (walletQuota?.pipoCredits?.planTierKey || tenant?.planTier || '').toUpperCase();
-                    if (tier === 'STARTER_2499' || tier === 'STARTER') return 'Starter Plan';
-                    if (tier === 'GROWTH_4999' || tier === 'PRO' || tier === 'STANDARD_PRO') return 'Growth Plan';
-                    if (tier === 'SCALE_9999') return 'Scale Plan';
-                    if (tier === 'CUSTOM_19999' || tier === 'ENTERPRISE') return 'Enterprise Plan';
+                    if (tier === 'STARTER_2499' || tier === 'STARTER' || tier === 'BASIC') return 'Basic Plan';
+                    if (tier === 'GROWTH_4999' || tier === 'PRO' || tier === 'STANDARD_PRO') return 'Pro Plan';
+                    if (tier === 'SCALE_9999' || tier === 'ULTRA') return 'Ultra Plan';
+                    if (tier === 'CUSTOM_19999' || tier === 'ENTERPRISE' || tier === 'CUSTOM') return 'Custom Plan';
                     return tier;
                   })()}
                 </span>

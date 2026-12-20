@@ -863,6 +863,10 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
     selectedPersona,
     staff,
     activeDemoSize,
+    salonPersona,
+    isExplicitSalonPersona,
+    hasSalonFeature,
+    openUpgradeModal,
   } = useBranch();
   const { isToolbarCompact: isHubCompact, isPipoOpen } = useAdaptiveWorkspaceLayout('salon-os-workspace');
   const [liveSalonWidgets, setLiveSalonWidgets] = useState<Record<string, Record<string, unknown>> | null>(null);
@@ -1001,7 +1005,8 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
   const canAccessSalonReports =
     isSuperAdmin ||
     resolvedIdentity.roleScope === 'super_admin' ||
-    resolvedIdentity.roleScope === 'branch_manager';
+    resolvedIdentity.roleScope === 'branch_manager' ||
+    (isExplicitSalonPersona && salonPersona === 'accountant');
 
   // Pure live MongoDB telemetry — zero hardcoded demo fallback arrays so no_data renders honest empty charts
   const salonLiveData = useMemo(() => {
@@ -1524,7 +1529,13 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
           {currentSubTab === 'dashboard' && timeScope !== 'day' && canAccessSalonReports && (
             <button
               type="button"
-              onClick={() => setIsReportModalOpen(true)}
+              onClick={() => {
+                if (!hasSalonFeature('periodReportsPdf')) {
+                  openUpgradeModal('Period Financial Reports & PDF Exports require Salon Pro or higher.');
+                  return;
+                }
+                setIsReportModalOpen(true);
+              }}
               data-tahoe-tooltip={
                 timeScope === 'week'
                   ? 'Download Weekly Report'

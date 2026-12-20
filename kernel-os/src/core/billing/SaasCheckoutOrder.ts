@@ -1,7 +1,7 @@
 import mongoose, { Schema, Document } from 'mongoose';
 import { TenantVertical } from '../tenant/Tenant';
 
-export type SaasPlanTier = 'standard_pro' | 'enterprise';
+export type SaasPlanTier = 'basic' | 'pro' | 'ultra' | 'custom' | 'standard_pro' | 'enterprise';
 export type SaasCheckoutStatus = 'pending' | 'paid' | 'failed';
 
 export interface ISaasCheckoutOrder extends Document {
@@ -36,9 +36,9 @@ const SaasCheckoutOrderSchema = new Schema<ISaasCheckoutOrder>(
     },
     planTier: {
       type: String,
-      enum: ['standard_pro', 'enterprise'],
+      enum: ['basic', 'pro', 'ultra', 'custom', 'standard_pro', 'enterprise'],
       required: true,
-      default: 'standard_pro',
+      default: 'pro',
     },
     amountInr: { type: Number, required: true, min: 1 },
     currency: { type: String, default: 'INR' },

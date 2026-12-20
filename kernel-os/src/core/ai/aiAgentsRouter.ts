@@ -324,6 +324,23 @@ router.post('/config', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req: R
     if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
 
     const payload = (req.body?.aiConfig && typeof req.body.aiConfig === 'object' ? req.body.aiConfig : req.body) || {};
+    if (
+      String(tenant.vertical || '').toLowerCase() === 'salon' &&
+      (payload.keyMode === 'byok' || payload.keyMode === 'custom_key')
+    ) {
+      const { loadSalonTenantCapabilities } = await import('../salon/salonTierAndRoleGuards');
+      const caps = await loadSalonTenantCapabilities(String(tenant._id));
+      if (!caps.features.byokAiKeys) {
+        return res.status(403).json({
+          success: false,
+          code: 'PLAN_UPGRADE_REQUIRED',
+          requiredTier: 'ultra',
+          currentTier: caps.id,
+          feature: 'byokAiKeys',
+          error: 'BYOK custom AI keys require Salon Ultra or Custom.',
+        });
+      }
+    }
     applyAiConfigUpdates(tenant, payload);
 
     await tenant.save();
