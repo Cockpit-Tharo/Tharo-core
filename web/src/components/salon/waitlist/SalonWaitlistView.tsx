@@ -87,6 +87,8 @@ import {
 } from '@/components/widgets/SalonBentoCharts';
 import { SalonPagedForm, SalonPagedFormBlock } from '../shared/SalonPagedForm';
 import { SalonConfirmDialog, SalonNoticeToast } from '../shared/SalonConfirmPopover';
+import { SalonDrilldownPayload } from '../shared/salonDrilldown';
+import { SalonDrilldownFilterPill } from '../shared/SalonDrilldownFilterPill';
 
 interface SalonWaitlistViewProps {
   tenant: Tenant | null;
@@ -94,6 +96,8 @@ interface SalonWaitlistViewProps {
   onNavigateToChats?: () => void;
   onNavigateToSchedule?: () => void;
   showKpiWidgets?: boolean;
+  drilldown?: SalonDrilldownPayload<'waitlist'> | null;
+  onConsumeDrilldown?: () => void;
 }
 
 type WaitlistSortField = 'requestedDate' | 'clientName' | 'status';
@@ -134,7 +138,10 @@ function getWaitlistStatusPillClass(status: SalonWaitlistEntry['status']): strin
 export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
   tenant,
   showKpiWidgets = true,
+  drilldown,
+  onConsumeDrilldown,
 }) => {
+  const [activeDrilldownLabel, setActiveDrilldownLabel] = useState<string | null>(null);
   const [waitlist, setWaitlist] = useState<SalonWaitlistEntry[]>([]);
   const [stats, setStats] = useState<SalonWaitlistStats>({
     total: 0,
@@ -148,6 +155,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedSearchQuery, setDebouncedSearchQuery] = useState('');
   const [selectedStatus, setSelectedStatus] = useState<'all' | 'Waiting' | 'Notified' | 'Booked' | 'Cancelled'>('all');
+  const [agingFilter, setAgingFilter] = useState<'all' | 'safe' | 'watch' | 'risk'>('all');
   const [selectedDate, setSelectedDate] = useState('');
   const [sortField, setSortField] = useState<WaitlistSortField>('requestedDate');
   const [sortDirection, setSortDirection] = useState<SortDirection>('asc');
@@ -740,9 +748,19 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
     rightInspectorSize: isViewPanelActive ? 'standard' : 'compact',
   });
 
+  const [waitlistNowMs] = useState<number>(() => Date.now());
   const sortedWaitlist = useMemo(() => {
     const dir = sortDirection === 'asc' ? 1 : -1;
-    return [...waitlist].sort((a, b) => {
+    const filtered = waitlist.filter((entry) => {
+      if (agingFilter === 'all') return true;
+      const mins = entry.createdAt
+        ? Math.max(0, Math.round((waitlistNowMs - new Date(entry.createdAt).getTime()) / 60000))
+        : 8;
+      if (agingFilter === 'risk') return mins > 20;
+      if (agingFilter === 'watch') return mins >= 10 && mins <= 20;
+      return mins < 10;
+    });
+    return filtered.sort((a, b) => {
       if (sortField === 'clientName') {
         return a.clientName.localeCompare(b.clientName) * dir;
       }
@@ -756,7 +774,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
       const bTs = b.createdAt ? new Date(b.createdAt).getTime() : 0;
       return bTs - aTs;
     });
-  }, [waitlist, sortField, sortDirection]);
+  }, [waitlist, agingFilter, waitlistNowMs, sortField, sortDirection]);
 
   const activeWaitlistId = isAddModalOpen
     ? editingEntry?._id ?? null
@@ -781,6 +799,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
   );
   const activeWaitlistFilterCount =
     (selectedStatus !== 'all' ? 1 : 0) +
+    (agingFilter !== 'all' ? 1 : 0) +
     (selectedDate ? 1 : 0) +
     (sortField !== 'requestedDate' || sortDirection !== 'asc' ? 1 : 0);
 
@@ -804,15 +823,40 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
 
   const handleResetWaitlistFilters = () => {
     setSelectedStatus('all');
+    setAgingFilter('all');
     setSelectedDate('');
     setSearchQuery('');
     setDebouncedSearchQuery('');
     setSortField('requestedDate');
     setSortDirection('asc');
     setCurrentPage(1);
+    setActiveDrilldownLabel(null);
   };
 
-  const [waitlistNowMs] = useState<number>(() => Date.now());
+  const openViewDrawerRef = useRef(handleOpenViewDrawer);
+  const consumeDrilldownRef = useRef(onConsumeDrilldown);
+
+  useEffect(() => {
+    openViewDrawerRef.current = handleOpenViewDrawer;
+    consumeDrilldownRef.current = onConsumeDrilldown;
+  });
+
+  useEffect(() => {
+    if (!drilldown) return;
+    const timer = window.setTimeout(() => {
+      if (drilldown.status) setSelectedStatus(drilldown.status);
+      if (drilldown.aging) setAgingFilter(drilldown.aging);
+      setCurrentPage(1);
+      setActiveDrilldownLabel(drilldown.label || null);
+      if (drilldown.entryId) {
+        const target = waitlist.find((w) => w._id === drilldown.entryId);
+        if (target) openViewDrawerRef.current(target);
+      }
+      consumeDrilldownRef.current?.();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [drilldown, waitlist]);
+
   const waitlistPulse = useMemo(() => {
     const priceMap = new Map<string, number>();
     serviceCatalog.forEach((s) => {
@@ -1118,6 +1162,40 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                       </div>
                     </SalonFilterDisclosureSection>
 
+                    <SalonFilterDisclosureSection
+                      title="Lounge Wait Aging"
+                      summary={agingFilter !== 'all' ? agingFilter.toUpperCase() : undefined}
+                      isOpen={agingFilter !== 'all'}
+                      onToggle={() => setAgingFilter((prev) => (prev === 'risk' ? 'all' : 'risk'))}
+                    >
+                      <div className="grid grid-cols-2 gap-1">
+                        {(
+                          [
+                            { id: 'all', label: 'All Bands' },
+                            { id: 'risk', label: '> 20m Risk' },
+                            { id: 'watch', label: '10–20m Watch' },
+                            { id: 'safe', label: '< 10m Fresh' },
+                          ] as const
+                        ).map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => {
+                              setAgingFilter(opt.id);
+                              setCurrentPage(1);
+                            }}
+                            className={`h-7 px-2 rounded-lg text-[11px] font-medium cursor-pointer transition ${
+                              agingFilter === opt.id
+                                ? 'bg-white dark:bg-white/[0.14] text-[#0f766e] dark:text-teal-300 font-semibold shadow-2xs'
+                                : 'text-slate-600 dark:text-slate-400 hover:bg-white/60 dark:hover:bg-white/[0.06]'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </SalonFilterDisclosureSection>
+
                     {(() => {
                       const todayIso = getTodayIsoLocal();
                       const tomorrowIso = getOffsetIsoLocal(1);
@@ -1220,6 +1298,10 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                   className="flex-1 min-w-0 max-w-[320px]"
                 />
               )}
+              <SalonDrilldownFilterPill
+                label={activeDrilldownLabel}
+                onClear={handleResetWaitlistFilters}
+              />
             </div>
 
             <div className="flex items-center gap-1.5 shrink-0 ml-auto">

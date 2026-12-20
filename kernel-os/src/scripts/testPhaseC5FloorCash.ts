@@ -70,6 +70,7 @@ async function run() {
       name: 'Atelier C5 Salon',
       slug: 'atelier-c5-salon',
       vertical: 'salon',
+      planTier: 'ultra',
       active: true,
       billingStatus: 'active',
       subscriptionStatus: 'active',

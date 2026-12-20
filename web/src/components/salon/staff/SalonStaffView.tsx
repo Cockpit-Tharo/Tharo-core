@@ -106,6 +106,8 @@ import {
   SalonDocumentPreviewModal,
   StaffDocumentPreviewTarget,
 } from './SalonDocumentPreviewModal';
+import { SalonDrilldownPayload } from '../shared/salonDrilldown';
+import { SalonDrilldownFilterPill } from '../shared/SalonDrilldownFilterPill';
 
 interface SalonStaffViewProps {
   tenant: Tenant | null;
@@ -113,6 +115,8 @@ interface SalonStaffViewProps {
   onBack?: () => void;
   showKpiWidgets?: boolean;
   onNavigateToPayroll?: (staff?: SalonStaff) => void;
+  drilldown?: SalonDrilldownPayload<'staff'> | null;
+  onConsumeDrilldown?: () => void;
 }
 
 type StaffViewTab = 'roster' | 'attendance';
@@ -123,8 +127,11 @@ const STAFF_LEFT_RAIL_STORAGE_KEY = 'salon_staff_left_rail_open';
 export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
   showKpiWidgets = true,
   onNavigateToPayroll,
+  drilldown,
+  onConsumeDrilldown,
 }) => {
   const [activeTab, setActiveTab] = useState<StaffViewTab>('roster');
+  const [activeDrilldownLabel, setActiveDrilldownLabel] = useState<string | null>(null);
   const [staffList, setStaffList] = useState<SalonStaff[]>([]);
   const [servicesCatalog, setServicesCatalog] = useState<SalonService[]>([]);
   const [attendanceRecords, setAttendanceRecords] = useState<SalonAttendance[]>([]);
@@ -140,7 +147,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
   const [attendanceDateFilter, setAttendanceDateFilter] = useState<SalonDateFilterState>(() =>
     createDefaultSalonDateFilterState()
   );
-  const [attendanceStatusFilter, setAttendanceStatusFilter] = useState<'all' | SalonAttendanceStatus>('all');
+  const [attendanceStatusFilter, setAttendanceStatusFilter] = useState<'all' | 'unmarked' | SalonAttendanceStatus>('all');
   const [complianceFilter, setComplianceFilter] = useState<'all' | 'compliant' | 'overtime'>('all');
 
   const [rosterViewMode, setRosterViewMode] = useState<SalonViewMode>('table');
@@ -208,6 +215,9 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
   }, []);
 
   const fetchStaff = useCallback(async () => {
+    if (isExplicitSalonPersona && salonPersona === 'stylist') {
+      return;
+    }
     try {
       const data = await apiClient<{ success: boolean; staff: SalonStaff[] }>('/api/salon/staff');
       if (data?.success && data.staff) {
@@ -219,7 +229,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
     } catch (err) {
       console.error('Failed to fetch salon staff:', err);
     }
-  }, []);
+  }, [isExplicitSalonPersona, salonPersona]);
 
   const fetchAttendance = useCallback(async (dateStr: string) => {
     try {
@@ -269,8 +279,11 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
 
   useEffect(() => {
     let active = true;
+    const isRestrictedStylist = isExplicitSalonPersona && salonPersona === 'stylist';
     Promise.all([
-      apiClient<{ success: boolean; staff: SalonStaff[] }>('/api/salon/staff'),
+      isRestrictedStylist
+        ? Promise.resolve(null)
+        : apiClient<{ success: boolean; staff: SalonStaff[] }>('/api/salon/staff'),
       apiClient<{ success: boolean; records: SalonAttendance[] }>(
         `/api/salon/attendance?date=${encodeURIComponent(todayIso)}&includeAll=true`
       ),
@@ -303,7 +316,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
       window.removeEventListener('salon-staff-updated', onStaffUpdated);
       window.removeEventListener('salon-data-updated', onStaffUpdated);
     };
-  }, [todayIso, loadAllData]);
+  }, [todayIso, loadAllData, isExplicitSalonPersona, salonPersona]);
 
   const closeInspector = useCallback(() => {
     setPanelMode(null);
@@ -720,14 +733,52 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
 
   const filteredAttendance = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    const list = attendanceRecords.filter((rec) => {
-      if (activeAttendanceDateWindow && !matchesAttendanceDateWindow(rec, activeAttendanceDateWindow)) {
+    const targetIso =
+      attendanceDateFilter.mode === 'specific' && attendanceDateFilter.specificDateIso
+        ? attendanceDateFilter.specificDateIso
+        : todayIso;
+
+    let baseRecords: SalonAttendance[] = attendanceRecords;
+    if (attendanceStatusFilter === 'unmarked') {
+      const markedIds = new Set<string>();
+      const markedNames = new Set<string>();
+      attendanceRecords.forEach((rec) => {
+        if (rec.date === targetIso) {
+          if (rec.staffId) markedIds.add(String(rec.staffId));
+          if (rec.staffName) markedNames.add(String(rec.staffName).toLowerCase());
+        }
+      });
+      baseRecords = staffList
+        .filter(
+          (st) =>
+            !markedIds.has(String(st._id)) &&
+            !markedNames.has(String(st.name || '').toLowerCase())
+        )
+        .map((st) => ({
+          _id: `unmarked_${st._id}_${targetIso}`,
+          tenantId: st.tenantId || '',
+          staffId: st._id,
+          staffName: st.name,
+          staffRole: st.role,
+          date: targetIso,
+          status: 'Absent' as SalonAttendanceStatus,
+          leaveType: '',
+          workingHours: 0,
+          overtimeHours: 0,
+          breakMinutes: st.breakMinutesDefault ?? 60,
+          notes: 'Unmarked punch — mark status',
+          branchId: st.branchId,
+        }));
+    }
+
+    const list = baseRecords.filter((rec) => {
+      if (attendanceStatusFilter !== 'unmarked' && activeAttendanceDateWindow && !matchesAttendanceDateWindow(rec, activeAttendanceDateWindow)) {
         return false;
       }
       if (selectedRole !== 'All' && (rec.staffRole || '') !== selectedRole) {
         return false;
       }
-      if (attendanceStatusFilter !== 'all' && rec.status !== attendanceStatusFilter) {
+      if (attendanceStatusFilter !== 'all' && attendanceStatusFilter !== 'unmarked' && rec.status !== attendanceStatusFilter) {
         return false;
       }
       const effHrs = getEffectiveAttendanceHours(rec);
@@ -761,6 +812,10 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
     });
   }, [
     attendanceRecords,
+    staffList,
+    todayIso,
+    attendanceDateFilter.mode,
+    attendanceDateFilter.specificDateIso,
     activeAttendanceDateWindow,
     matchesAttendanceDateWindow,
     getEffectiveAttendanceHours,
@@ -927,7 +982,30 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
     setSearchQuery('');
     setRosterSort({ field: 'name', direction: 'asc' });
     setAttendanceSort({ field: 'date', direction: 'desc' });
+    setActiveDrilldownLabel(null);
   };
+
+  const consumeDrilldownRef = useRef(onConsumeDrilldown);
+
+  useEffect(() => {
+    consumeDrilldownRef.current = onConsumeDrilldown;
+  });
+
+  useEffect(() => {
+    if (!drilldown) return;
+    const timer = window.setTimeout(() => {
+      if (drilldown.subTab) setActiveTab(drilldown.subTab);
+      if (drilldown.floorStatus) setFloorStatusFilter(drilldown.floorStatus);
+      if (drilldown.kyc) setKycFilter(drilldown.kyc);
+      if (drilldown.attendanceStatus) setAttendanceStatusFilter(drilldown.attendanceStatus);
+      if (drilldown.date) {
+        setAttendanceDateFilter({ ...createDefaultSalonDateFilterState(), mode: 'specific', specificDateIso: drilldown.date });
+      }
+      setActiveDrilldownLabel(drilldown.label || null);
+      consumeDrilldownRef.current?.();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [drilldown]);
 
   // KPIs
   const totalStaffCount = staffList.length;
@@ -1343,6 +1421,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                         {(
                           [
                             { id: 'all', label: 'All Punches' },
+                            { id: 'unmarked', label: 'Unmarked Today' },
                             { id: 'Present', label: 'Present' },
                             { id: 'Late', label: 'Late' },
                             { id: 'Half_Day', label: 'Half Day' },
@@ -1569,6 +1648,10 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                     className="flex-1 min-w-0 max-w-[320px]"
                   />
                 )}
+                <SalonDrilldownFilterPill
+                  label={activeDrilldownLabel}
+                  onClear={handleResetStaffFilters}
+                />
               </div>
 
               <div className="flex items-center gap-1.5 shrink-0 ml-auto">

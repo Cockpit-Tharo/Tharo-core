@@ -84,6 +84,7 @@ async function run() {
       name: 'Noir Atelier Salon',
       slug: 'noir-atelier-w7',
       vertical: 'salon',
+      planTier: 'ultra',
       active: true,
       billingStatus: 'active',
       subscriptionStatus: 'active',

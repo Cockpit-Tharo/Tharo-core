@@ -32,6 +32,58 @@ import {
   snapshotDomRect,
 } from './widgetMenuPosition';
 import type { WidgetInteractionHandlers } from './WidgetCardContent';
+import { dispatchSalonDrilldown, SalonDrilldownTarget } from '../salon/shared/salonDrilldown';
+
+function normalizeDateWindow(scope: string | undefined): 'today' | 'week' | 'month' | 'quarter' | 'year' {
+  if (scope === 'week' || scope === 'month' || scope === 'quarter' || scope === 'year') {
+    return scope;
+  }
+  return 'today';
+}
+
+function resolveRescueMetricDrilldown(
+  label: string | undefined,
+  fallbackTab: string | undefined,
+  rawDateWindow: string | undefined
+): SalonDrilldownTarget {
+  const dateWindow = normalizeDateWindow(rawDateWindow);
+  const low = String(label || '').toLowerCase();
+  if (low.includes('unbilled')) return { tab: 'schedule', statusFilter: 'unbilled', label: 'Unbilled Visits' };
+  if (low.includes('pending bill') || low.includes('pending inv') || low === 'pending') {
+    return { tab: 'invoices', status: 'pending', label: 'Pending Bills' };
+  }
+  if (low.includes('expir') || low.includes('pass')) {
+    return { tab: 'loyalty', subTab: 'active_packages', passStatus: 'expiring_soon', label: 'Expiring Passes' };
+  }
+  if (low.includes('vip') || low.includes('risk') || low.includes('rebook')) {
+    return { tab: 'clients', segment: 'At-Risk', label: 'At-Risk VIPs' };
+  }
+  if (low.includes('cancel') || low.includes('no-show') || low.includes('loss')) {
+    return { tab: 'schedule', statusFilter: 'cancelled_or_no_show', label: 'Cancelled & No-Show' };
+  }
+  if (low.includes('backbar') || low.includes('low stock') || low.includes('stock')) {
+    return { tab: 'inventory', subPage: 'catalog', stockFilter: 'low', openWatchlist: true, label: 'Low Stock' };
+  }
+  if (low.includes('allerg') || low.includes('waiver') || low.includes('consent')) {
+    return { tab: 'forms', subTab: 'allergies', status: 'flagged', label: 'Allergy Flags' };
+  }
+  if (fallbackTab === 'expenses') {
+    return { tab: 'expenses', dateWindow, label: 'Branch Expenses' };
+  }
+  if (fallbackTab === 'loyalty') {
+    return { tab: 'loyalty', subTab: 'active_packages', passStatus: 'expiring_soon', label: 'Expiring Passes' };
+  }
+  if (fallbackTab === 'invoices') {
+    return { tab: 'invoices', status: 'pending', label: 'Pending Bills' };
+  }
+  if (fallbackTab === 'clients') {
+    return { tab: 'clients', segment: 'At-Risk', label: 'At-Risk VIPs' };
+  }
+  if (fallbackTab === 'inventory') {
+    return { tab: 'inventory', subPage: 'catalog', stockFilter: 'risk', openWatchlist: true, label: 'Stock Alerts' };
+  }
+  return { tab: (fallbackTab || 'schedule') as 'schedule' };
+}
 import {
   FinanceLinePoint,
   FunnelStageDatum,
@@ -1214,7 +1266,15 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
       if (cardId === 'hero_booking_funnel') {
         return (
           <article
-            onClick={() => handlers?.onNavigateSubTab?.('schedule')}
+            onClick={() =>
+              dispatchSalonDrilldown(
+                unbilledCount > 0
+                  ? { tab: 'schedule', statusFilter: 'unbilled', label: 'Unbilled Visits' }
+                  : { tab: 'schedule', statusFilter: 'all', label: 'Appointments' },
+                handlers?.onNavigateSubTab,
+                'hero_booking_funnel'
+              )
+            }
             className={`@container ${bentoStyles.heroCharcoal} p-5 sm:p-6 flex flex-col justify-between gap-4 cursor-pointer min-w-0 flex-1 h-full`}
           >
             <div className="flex items-start justify-between gap-3 min-w-0">
@@ -1260,9 +1320,24 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
       }
 
       if (cardId === 'hero_earnings_margin') {
+        const mappedWindow = normalizeDateWindow(timeScope);
+        const financeTarget: SalonDrilldownTarget =
+          activeFinance.id === 'gross'
+            ? { tab: 'invoices', status: 'paid', dateWindow: mappedWindow, label: 'Settled Invoices' }
+            : activeFinance.id === 'net'
+            ? { tab: 'expenses', dateWindow: mappedWindow, label: 'Branch Expenses' }
+            : activeFinance.id === 'ticket'
+            ? { tab: 'pos', label: 'POS Checkout' }
+            : activeFinance.id === 'occ'
+            ? { tab: 'schedule', statusFilter: 'in_chair', label: 'Occupied Chairs' }
+            : activeFinance.id === 'peak'
+            ? { tab: 'schedule', viewMode: 'calendar', calendarScale: 'day', label: 'Peak Window' }
+            : { tab: 'staff', subTab: 'roster', floorStatus: 'on_duty', label: 'On-Duty Stylists' };
         return (
           <article
-            onClick={() => handlers?.onNavigateSubTab?.(activeFinance.targetSubTab)}
+            onClick={() =>
+              dispatchSalonDrilldown(financeTarget, handlers?.onNavigateSubTab, 'hero_earnings_margin')
+            }
             className={`${bentoStyles.heroAlabaster} p-4 sm:p-5 flex flex-col gap-3.5 cursor-pointer min-w-0 flex-1 h-full`}
           >
             <div className="flex items-center justify-between gap-2 px-1">
@@ -1426,9 +1501,17 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
       }
 
       if (cardId === 'hero_live_floor') {
+        const floorTarget: SalonDrilldownTarget =
+          queueFilter === 'in_chair'
+            ? { tab: 'schedule', statusFilter: 'in_chair', label: 'In Chair' }
+            : queueFilter === 'checked_in'
+            ? { tab: 'schedule', statusFilter: 'checked_in', label: 'Checked-In Lobby' }
+            : { tab: 'schedule', viewMode: 'calendar', calendarScale: 'day', label: 'Live Schedule' };
         return (
           <article
-            onClick={() => handlers?.onNavigateSubTab?.('schedule')}
+            onClick={() =>
+              dispatchSalonDrilldown(floorTarget, handlers?.onNavigateSubTab, 'hero_live_floor')
+            }
             className={`${bentoStyles.heroAlabaster} p-4 sm:p-5 flex flex-col justify-between gap-3.5 cursor-pointer min-w-0 relative flex-1 h-full`}
           >
             <div className="flex items-center justify-between gap-3 min-w-0">
@@ -1585,7 +1668,13 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
                 {activeTicket && (activeTicket.status === 'in_chair' || activeTicket.isUnbilled) && handlers?.onNavigateSubTab && (
                   <button
                     type="button"
-                    onClick={() => handlers.onNavigateSubTab?.('pos')}
+                    onClick={() =>
+                      dispatchSalonDrilldown(
+                        { tab: 'pos', appointmentId: activeTicket.id, label: activeTicket.clientName },
+                        handlers.onNavigateSubTab,
+                        'hero_live_floor'
+                      )
+                    }
                     className="tahoe-touch-target relative px-2.5 py-1 rounded-lg text-[10px] font-semibold bg-[#1E1F1E] hover:bg-[#323432] dark:bg-[#95F29B] dark:text-[#141514] text-white transition-colors cursor-pointer"
                   >
                     POS
@@ -1630,7 +1719,11 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
                         type="button"
                         onClick={() => {
                           setShowFloorMenu(false);
-                          handlers?.onNavigateSubTab?.('schedule');
+                          dispatchSalonDrilldown(
+                            { tab: 'schedule', viewMode: 'calendar', calendarScale: 'day', label: 'Live Schedule' },
+                            handlers?.onNavigateSubTab,
+                            'hero_live_floor'
+                          );
                         }}
                         className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-[#F3F4F1] dark:hover:bg-white/8 font-medium cursor-pointer"
                       >
@@ -1640,7 +1733,11 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
                         type="button"
                         onClick={() => {
                           setShowFloorMenu(false);
-                          handlers?.onNavigateSubTab?.('waitlist');
+                          dispatchSalonDrilldown(
+                            { tab: 'waitlist', status: 'Waiting', label: 'Waiting Lounge' },
+                            handlers?.onNavigateSubTab,
+                            'hero_live_floor'
+                          );
                         }}
                         className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-[#F3F4F1] dark:hover:bg-white/8 font-medium cursor-pointer"
                       >
@@ -1650,7 +1747,11 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
                         type="button"
                         onClick={() => {
                           setShowFloorMenu(false);
-                          handlers?.onNavigateSubTab?.('pos');
+                          dispatchSalonDrilldown(
+                            { tab: 'pos', appointmentId: activeTicket?.id, label: activeTicket?.clientName },
+                            handlers?.onNavigateSubTab,
+                            'hero_live_floor'
+                          );
                         }}
                         className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-[#F3F4F1] dark:hover:bg-white/8 font-medium cursor-pointer"
                       >
@@ -1697,7 +1798,18 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
                     <button
                       key={`${bucket.label}-${idx}`}
                       type="button"
-                      onClick={() => setActiveTimelineIdx(idx)}
+                      onClick={() => {
+                        setActiveTimelineIdx(idx);
+                        dispatchSalonDrilldown(
+                          resolveRescueMetricDrilldown(
+                            bucket.label,
+                            activeSlide.targetSubTab,
+                            timeScope === 'day' ? 'today' : timeScope
+                          ),
+                          handlers?.onNavigateSubTab,
+                          'hero_revenue_rescue'
+                        );
+                      }}
                       onMouseEnter={() => setActiveTimelineIdx(idx)}
                       className="relative w-full text-left flex flex-col gap-0.5 cursor-pointer group min-w-0"
                     >
@@ -1776,7 +1888,17 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
 
             <div className="@[460px]:col-span-7 @[760px]:col-span-8 grid grid-cols-1 @[760px]:grid-cols-2 gap-3 min-w-0">
               <div
-                onClick={() => activeSlide.targetSubTab && handlers?.onNavigateSubTab?.(activeSlide.targetSubTab)}
+                onClick={() =>
+                  dispatchSalonDrilldown(
+                    resolveRescueMetricDrilldown(
+                      timelineBuckets[focusedTimelineIdx]?.label || activeSlide.ctaLabel || activeSlide.tag,
+                      activeSlide.targetSubTab,
+                      timeScope === 'day' ? 'today' : timeScope
+                    ),
+                    handlers?.onNavigateSubTab,
+                    'hero_revenue_rescue'
+                  )
+                }
                 className={`${bentoStyles.heroMintPanel} p-3.5 @[520px]:p-4 flex flex-col justify-between gap-3 cursor-pointer h-full min-w-0`}
               >
                 <div className="flex flex-wrap items-start justify-between gap-2 min-w-0">
@@ -1792,9 +1914,15 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation();
-                      if (activeSlide.targetSubTab) {
-                        handlers?.onNavigateSubTab?.(activeSlide.targetSubTab);
-                      }
+                      dispatchSalonDrilldown(
+                        resolveRescueMetricDrilldown(
+                          activeSlide.ctaLabel || activeSlide.tag,
+                          activeSlide.targetSubTab,
+                          timeScope === 'day' ? 'today' : timeScope
+                        ),
+                        handlers?.onNavigateSubTab,
+                        'hero_revenue_rescue'
+                      );
                     }}
                     className="tahoe-touch-target relative inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10.5px] font-semibold bg-[#141514]/10 hover:bg-[#141514]/16 text-[#141514] transition-colors cursor-pointer shrink-0 whitespace-nowrap"
                   >
@@ -1828,7 +1956,17 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
               </div>
 
               <div
-                onClick={() => handlers?.onNavigateSubTab?.(safeRescueIdx === 0 ? 'invoices' : activeSlide.targetSubTab || 'schedule')}
+                onClick={() =>
+                  dispatchSalonDrilldown(
+                    resolveRescueMetricDrilldown(
+                      kpiPair[0]?.label,
+                      safeRescueIdx === 0 ? 'invoices' : activeSlide.targetSubTab || 'schedule',
+                      timeScope === 'day' ? 'today' : timeScope
+                    ),
+                    handlers?.onNavigateSubTab,
+                    'hero_revenue_rescue'
+                  )
+                }
                 className={`${bentoStyles.heroLavenderPanel} p-3.5 @[520px]:p-4 flex flex-col justify-between gap-2.5 cursor-pointer h-full min-w-0`}
               >
                 <div className="flex items-start justify-between gap-2 min-w-0">
@@ -1837,7 +1975,22 @@ const SalonDashboardHeroInner: React.FC<SalonDashboardHeroProps> = ({
                       const isLossMetric = /loss|discount|pending|expiring|unbilled|low|allergy/i.test(kpi.label);
                       const isZeroVal = /^₹?0(\s|$)/.test(String(kpi.value || '').trim());
                       return (
-                        <div key={kpi.label} className="min-w-0">
+                        <div
+                          key={kpi.label}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            dispatchSalonDrilldown(
+                              resolveRescueMetricDrilldown(
+                                kpi.label,
+                                safeRescueIdx === 0 ? 'invoices' : activeSlide.targetSubTab || 'schedule',
+                                timeScope === 'day' ? 'today' : timeScope
+                              ),
+                              handlers?.onNavigateSubTab,
+                              'hero_revenue_rescue'
+                            );
+                          }}
+                          className="min-w-0 hover:opacity-80 transition-opacity"
+                        >
                           <div className="flex items-start gap-1 text-[9.5px] @[480px]:text-[10.5px] font-semibold text-[#141514]/80 leading-tight">
                             {!isZeroVal && (
                               <span

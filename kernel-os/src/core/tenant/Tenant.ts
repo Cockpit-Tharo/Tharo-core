@@ -591,7 +591,7 @@ const TenantSchema = new Schema<ITenant>({
   planTier: {
     type: String,
     enum: ['basic', 'pro', 'ultra', 'custom', 'standard_pro', 'enterprise'],
-    default: 'standard_pro'
+    default: 'basic'
   },
   billingStatus: {
     type: String,
@@ -764,7 +764,7 @@ const TenantSchema = new Schema<ITenant>({
   paymentGateways: {
     cashfree: {
       enabled: { type: Boolean, default: false },
-      environment: { type: String, enum: ['sandbox', 'production'], default: 'sandbox' },
+      environment: { type: String, enum: ['sandbox', 'production'] },
       appId: { type: String, trim: true },
       secretKey: { type: String, trim: true },
       webhookSecret: { type: String, trim: true },

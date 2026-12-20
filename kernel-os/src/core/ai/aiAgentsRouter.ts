@@ -293,6 +293,23 @@ router.post('/test', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req: Req
     const rawEndpoint =
       payload.customEndpoint !== undefined ? String(payload.customEndpoint).trim() : tenant.aiConfig?.customEndpoint;
     const rawKeyInput = typeof payload.customApiKey === 'string' ? payload.customApiKey.trim() : '';
+    if (
+      String(tenant.vertical || '').toLowerCase() === 'salon' &&
+      (payload.keyMode === 'byok' || payload.keyMode === 'custom_key' || Boolean(rawKeyInput))
+    ) {
+      const { loadSalonTenantCapabilities } = await import('../salon/salonTierAndRoleGuards');
+      const caps = await loadSalonTenantCapabilities(String(tenant._id));
+      if (!caps.features.byokAiKeys) {
+        return res.status(403).json({
+          success: false,
+          code: 'PLAN_UPGRADE_REQUIRED',
+          requiredTier: 'ultra',
+          currentTier: caps.id,
+          feature: 'byokAiKeys',
+          error: 'Testing custom BYOK AI keys requires Salon Ultra or Custom.',
+        });
+      }
+    }
     const effectiveKey =
       rawKeyInput && !rawKeyInput.startsWith('••')
         ? rawKeyInput

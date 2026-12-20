@@ -23,6 +23,35 @@ import {
 } from 'lucide-react';
 import { WidgetDefinition, WidgetSize } from './WidgetRegistry';
 import type { WidgetInteractionHandlers } from './WidgetCardContent';
+import { dispatchSalonDrilldown, SalonDrilldownTarget } from '../salon/shared/salonDrilldown';
+
+function resolveSpotlightSlideDrilldown(slide: {
+  id?: string;
+  tag?: string;
+  ctaLabel?: string;
+  targetSubTab?: string;
+}): SalonDrilldownTarget {
+  const hint = `${slide.id || ''} ${slide.tag || ''} ${slide.ctaLabel || ''}`.toLowerCase();
+  if (hint.includes('expir') || hint.includes('pass')) {
+    return { tab: 'loyalty', subTab: 'active_packages', passStatus: 'expiring_soon', label: 'Expiring Passes' };
+  }
+  if (hint.includes('low') || hint.includes('stock') || hint.includes('backbar')) {
+    return { tab: 'inventory', subPage: 'catalog', stockFilter: 'low', openWatchlist: true, label: 'Low Stock' };
+  }
+  if (hint.includes('unbilled')) {
+    return { tab: 'schedule', statusFilter: 'unbilled', label: 'Unbilled Visits' };
+  }
+  if (hint.includes('pending')) {
+    return { tab: 'invoices', status: 'pending', label: 'Pending Bills' };
+  }
+  if (hint.includes('vip') || hint.includes('risk') || hint.includes('rebook')) {
+    return { tab: 'clients', segment: 'At-Risk', label: 'At-Risk VIPs' };
+  }
+  if (hint.includes('allerg') || hint.includes('consent')) {
+    return { tab: 'forms', subTab: 'allergies', status: 'flagged', label: 'Allergy Flags' };
+  }
+  return { tab: (slide.targetSubTab || 'schedule') as 'schedule' };
+}
 import {
   CalendarDayDatum,
   CalendarIntensityHeatmap,
@@ -394,7 +423,19 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
               onClick={(e) => {
                 if (isPreview) return;
                 e.stopPropagation();
-                handlers?.onNavigateSubTab?.(it.type === 'unbilled_visit' ? 'pos' : 'invoices');
+                if (it.type === 'unbilled_visit') {
+                  dispatchSalonDrilldown(
+                    { tab: 'pos', appointmentId: it.id, label: it.clientName },
+                    handlers?.onNavigateSubTab,
+                    'salon_unbilled_pending_dues'
+                  );
+                } else {
+                  dispatchSalonDrilldown(
+                    { tab: 'invoices', status: 'pending', invoiceId: it.id, label: it.clientName },
+                    handlers?.onNavigateSubTab,
+                    'salon_unbilled_pending_dues'
+                  );
+                }
               }}
               className={`px-2.5 py-1.5 rounded-[12px] flex items-center justify-between gap-2 text-[11px] min-w-0 cursor-pointer transition-colors hover:border-[#D4D8D0] dark:hover:border-white/20 ${innerTile}`}
             >
@@ -553,7 +594,11 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
-                  handlers.onNavigateSubTab?.(slide.targetSubTab!);
+                  dispatchSalonDrilldown(
+                    resolveSpotlightSlideDrilldown(slide),
+                    handlers.onNavigateSubTab,
+                    'salon_hero_spotlight'
+                  );
                 }}
                 className={`tahoe-touch-target relative ${glassStyles.widgetTouchPill} inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-[10.5px] font-semibold border transition-colors cursor-pointer ${spCtaCls}`}
               >
@@ -678,7 +723,11 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
-                handlers.onNavigateSubTab?.(slide.targetSubTab!);
+                dispatchSalonDrilldown(
+                  resolveSpotlightSlideDrilldown(slide),
+                  handlers.onNavigateSubTab,
+                  'salon_hero_spotlight'
+                );
               }}
               className={`tahoe-touch-target relative ${glassStyles.widgetTouchPill} inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer ${spCtaCls}`}
             >
@@ -1548,7 +1597,23 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
           </div>
         </div>
         {!isMd && (
-          <div className={`px-3 py-2 rounded-[12px] flex items-center justify-between gap-2 text-[10.5px] tabular-nums ${innerTile}`}>
+          <div
+            onClick={(e) => {
+              if (isPreview) return;
+              e.stopPropagation();
+              dispatchSalonDrilldown(
+                {
+                  tab: 'waitlist',
+                  status: 'Waiting',
+                  aging: breaches > 0 ? 'risk' : 'all',
+                  label: breaches > 0 ? 'Waitlist (>15m SLA)' : 'Waiting Lounge',
+                },
+                handlers?.onNavigateSubTab,
+                'salon_avg_waiting_time'
+              );
+            }}
+            className={`px-3 py-2 rounded-[12px] flex items-center justify-between gap-2 text-[10.5px] tabular-nums cursor-pointer ${innerTile}`}
+          >
             <span className="text-[#6B7280] dark:text-zinc-400">
               15m SLA compliance · <strong className="text-[#141514] dark:text-white">{breaches > 0 ? `${breaches} overdue` : 'All within SLA'}</strong>
             </span>
@@ -2188,7 +2253,17 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
-                          handlers.onNavigateSubTab?.('clients');
+                          dispatchSalonDrilldown(
+                            {
+                              tab: 'clients',
+                              segment: 'At-Risk',
+                              clientId: (cl as { id?: string; _id?: string }).id || (cl as { id?: string; _id?: string })._id,
+                              openDossier: true,
+                              label: `At-Risk · ${cl.name}`,
+                            },
+                            handlers.onNavigateSubTab,
+                            'salon_rebook_retention_prompt'
+                          );
                         }}
                         className={`tahoe-touch-target relative ${glassStyles.widgetTouchPill} px-2 py-0.5 rounded-lg text-[9.5px] font-semibold bg-[#95F29B] hover:bg-[#82E489] text-[#141514] transition-colors cursor-pointer`}
                       >
@@ -2481,7 +2556,11 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
             onClick={(e) => {
               if (isPreview) return;
               e.stopPropagation();
-              handlers?.onNavigateSubTab?.('expenses');
+              dispatchSalonDrilldown(
+                { tab: 'expenses', status: 'pending', label: 'Pending Bills' },
+                handlers?.onNavigateSubTab,
+                'salon_payroll_statutory_pulse'
+              );
             }}
             className="px-2.5 py-2 rounded-[13px] cursor-pointer transition-colors bg-[#141514]/[0.07] hover:bg-[#141514]/[0.12] border border-[#141514]/12 flex flex-col justify-between gap-0.5"
           >
@@ -2507,7 +2586,11 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
             onClick={(e) => {
               if (isPreview) return;
               e.stopPropagation();
-              handlers?.onNavigateSubTab?.('staff');
+              dispatchSalonDrilldown(
+                { tab: 'staff', subTab: 'roster', kyc: 'pending', label: 'Missing KYC' },
+                handlers?.onNavigateSubTab,
+                'salon_payroll_statutory_pulse'
+              );
             }}
             className="px-2.5 py-2 rounded-[13px] cursor-pointer transition-colors bg-[#141514]/[0.07] hover:bg-[#141514]/[0.12] border border-[#141514]/12 flex flex-col justify-between gap-0.5"
           >
@@ -2537,7 +2620,11 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
             onClick={(e) => {
               if (isPreview) return;
               e.stopPropagation();
-              handlers?.onNavigateSubTab?.('staff');
+              dispatchSalonDrilldown(
+                { tab: 'staff', subTab: 'attendance', attendanceStatus: 'unmarked', label: 'Unmarked Attendance' },
+                handlers?.onNavigateSubTab,
+                'salon_payroll_statutory_pulse'
+              );
             }}
             className="px-2.5 py-2 rounded-[13px] cursor-pointer transition-colors bg-[#141514]/[0.07] hover:bg-[#141514]/[0.12] border border-[#141514]/12 flex flex-col justify-between gap-0.5"
           >
@@ -2664,7 +2751,11 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        handlers.onNavigateSubTab?.('pos');
+                        dispatchSalonDrilldown(
+                          { tab: 'pos', appointmentId: it.id, label: it.clientName },
+                          handlers.onNavigateSubTab,
+                          'salon_live_floor_queue'
+                        );
                       }}
                       className={`tahoe-touch-target relative ${glassStyles.widgetTouchAction} px-2.5 py-1 rounded-lg text-[10px] font-semibold bg-[#1E1F1E] hover:bg-[#323432] dark:bg-[#95F29B] dark:text-[#141514] text-white transition-colors cursor-pointer`}
                     >
@@ -2934,7 +3025,46 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
                 onClick={(e) => {
                   if (isPreview) return;
                   e.stopPropagation();
-                  handlers?.onNavigateSubTab?.('inventory');
+                  if (row.kind === 'po') {
+                    dispatchSalonDrilldown(
+                      {
+                        tab: 'inventory',
+                        subPage: 'orders',
+                        ordersSection: 'purchase_orders',
+                        poStatus: 'ordered',
+                        orderId: row.id.replace(/^po-/, ''),
+                        label: 'Overdue PO',
+                      },
+                      handlers?.onNavigateSubTab,
+                      'salon_retail_product_depletion'
+                    );
+                  } else if (row.kind === 'exp') {
+                    const isExpired = row.badgeClass?.includes('#EF4444');
+                    dispatchSalonDrilldown(
+                      {
+                        tab: 'inventory',
+                        subPage: 'catalog',
+                        stockFilter: isExpired ? 'expired' : 'expiring_soon',
+                        openWatchlist: true,
+                        label: isExpired ? 'Expired Stock' : 'Expiring ≤30d',
+                      },
+                      handlers?.onNavigateSubTab,
+                      'salon_retail_product_depletion'
+                    );
+                  } else {
+                    const isOut = row.badge === '0 left';
+                    dispatchSalonDrilldown(
+                      {
+                        tab: 'inventory',
+                        subPage: 'catalog',
+                        stockFilter: isOut ? 'out' : 'low',
+                        openWatchlist: true,
+                        label: isOut ? 'Out of Stock' : 'Low Stock',
+                      },
+                      handlers?.onNavigateSubTab,
+                      'salon_retail_product_depletion'
+                    );
+                  }
                 }}
                 className={`px-2.5 py-1.5 rounded-[12px] flex items-center justify-between gap-2 text-[11px] min-w-0 cursor-pointer ${innerTile}`}
               >
@@ -3199,7 +3329,29 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
               onClick={(e) => {
                 if (isPreview) return;
                 e.stopPropagation();
-                handlers?.onNavigateSubTab?.(al.target);
+                if (al.target === 'forms') {
+                  dispatchSalonDrilldown(
+                    {
+                      tab: 'forms',
+                      subTab: al.isDanger ? 'allergies' : 'submissions',
+                      status: al.isDanger ? 'flagged' : 'pending',
+                      label: al.isDanger ? 'Allergy Flags' : 'Pending Consent',
+                    },
+                    handlers?.onNavigateSubTab,
+                    'salon_consultation_alerts'
+                  );
+                } else {
+                  dispatchSalonDrilldown(
+                    {
+                      tab: 'schedule',
+                      statusFilter: 'pending',
+                      appointmentId: al.id.replace(/^unc-/, ''),
+                      label: 'Unconfirmed Slots',
+                    },
+                    handlers?.onNavigateSubTab,
+                    'salon_consultation_alerts'
+                  );
+                }
               }}
               className={`px-2.5 py-1.5 rounded-[12px] flex items-center justify-between gap-2 text-[11px] min-w-0 cursor-pointer ${innerTile}`}
             >

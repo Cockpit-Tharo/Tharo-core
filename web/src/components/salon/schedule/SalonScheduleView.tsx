@@ -25,6 +25,8 @@ import {
   useSalonFilterController,
 } from '../shared/SalonToolbarPrimitives';
 import { SalonSplitInspector } from '../shared/SalonSplitInspector';
+import { SalonDrilldownPayload } from '../shared/salonDrilldown';
+import { SalonDrilldownFilterPill } from '../shared/SalonDrilldownFilterPill';
 import {
   SalonClientTierName,
   getClientTierLabel,
@@ -153,6 +155,8 @@ interface SalonScheduleViewProps {
   onOpenAppointmentInPOS?: (appt: SalonAppointment) => void;
   prefillClient?: { id?: string; name: string; phone: string } | null;
   onConsumePrefillClient?: () => void;
+  drilldown?: SalonDrilldownPayload<'schedule'> | null;
+  onConsumeDrilldown?: () => void;
   onBack?: () => void;
 }
 
@@ -427,8 +431,11 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
   onOpenAppointmentInPOS,
   prefillClient,
   onConsumePrefillClient,
+  drilldown,
+  onConsumeDrilldown,
 }) => {
   const isDemoTenant = tenant?.slug === 'tharo-demo';
+  const [activeDrilldownLabel, setActiveDrilldownLabel] = useState<string | null>(null);
   // Main View Mode Toggle: 'table' (default) vs 'calendar'
   const [viewMode, setViewMode] = useState<'calendar' | 'table'>('table');
 
@@ -881,6 +888,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     setScheduleSortField('scheduledTime');
     setScheduleSortDirection('asc');
     setTablePage(1);
+    setActiveDrilldownLabel(null);
   };
 
   const closeAllPanels = useCallback(() => {
@@ -958,6 +966,49 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
       void loadClientHistoryById(targetClientId);
     }
   };
+
+  const openDetailsPanelRef = useRef(openDetailsPanel);
+  const onDateChangeRef = useRef(onDateChange);
+  const setCalendarScaleRef = useRef(setCalendarScale);
+  const onConsumeDrilldownRef = useRef(onConsumeDrilldown);
+
+  useEffect(() => {
+    openDetailsPanelRef.current = openDetailsPanel;
+    onDateChangeRef.current = onDateChange;
+    setCalendarScaleRef.current = setCalendarScale;
+    onConsumeDrilldownRef.current = onConsumeDrilldown;
+  });
+
+  useEffect(() => {
+    if (!drilldown) return;
+    const timer = window.setTimeout(() => {
+      if (drilldown.viewMode) {
+        setViewMode(drilldown.viewMode);
+      } else if (drilldown.statusFilter) {
+        setViewMode('table');
+      }
+      if (drilldown.calendarScale) {
+        setCalendarScaleRef.current(drilldown.calendarScale);
+      }
+      if (drilldown.date) {
+        onDateChangeRef.current?.(drilldown.date);
+      }
+      if (drilldown.statusFilter) {
+        setStatusFilter(drilldown.statusFilter);
+        setTablePage(1);
+      }
+      setActiveDrilldownLabel(drilldown.label || null);
+
+      if (drilldown.appointmentId) {
+        const found = appointments.find((a) => a._id === drilldown.appointmentId);
+        if (found) {
+          openDetailsPanelRef.current(found);
+        }
+      }
+      onConsumeDrilldownRef.current?.();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [drilldown, appointments]);
 
   useEffect(() => {
     if (!isAnyPanelOpen) return;
@@ -1661,7 +1712,11 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
         if (!matchesClient && !matchesPhone && !matchesService) return false;
       }
 
-      if (statusFilter !== 'all' && appt.status !== statusFilter) {
+      if (statusFilter === 'unbilled') {
+        if (!(appt.status === 'completed' && !appt.crmRecordedByInvoice)) return false;
+      } else if (statusFilter === 'cancelled_or_no_show') {
+        if (appt.status !== 'cancelled' && appt.status !== 'no_show') return false;
+      } else if (statusFilter !== 'all' && appt.status !== statusFilter) {
         return false;
       }
 
@@ -1757,13 +1812,21 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
       checked_in: 0,
       in_chair: 0,
       completed: 0,
+      unbilled: 0,
       pending: 0,
       no_show: 0,
       cancelled: 0,
+      cancelled_or_no_show: 0,
     };
     const byStylist: Record<string, number> = { all: appointments.length };
     appointments.forEach(a => {
       statuses[a.status] = (statuses[a.status] || 0) + 1;
+      if (a.status === 'completed' && !a.crmRecordedByInvoice) {
+        statuses.unbilled = (statuses.unbilled || 0) + 1;
+      }
+      if (a.status === 'cancelled' || a.status === 'no_show') {
+        statuses.cancelled_or_no_show = (statuses.cancelled_or_no_show || 0) + 1;
+      }
       byStylist[a.stylistName] = (byStylist[a.stylistName] || 0) + 1;
     });
     return { statuses, byStylist };
@@ -1781,7 +1844,13 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
           const matchesService = appt.serviceName.toLowerCase().includes(query);
           if (!matchesClient && !matchesPhone && !matchesService) return false;
         }
-        if (statusFilter !== 'all' && appt.status !== statusFilter) return false;
+        if (statusFilter === 'unbilled') {
+          if (!(appt.status === 'completed' && !appt.crmRecordedByInvoice)) return false;
+        } else if (statusFilter === 'cancelled_or_no_show') {
+          if (appt.status !== 'cancelled' && appt.status !== 'no_show') return false;
+        } else if (statusFilter !== 'all' && appt.status !== statusFilter) {
+          return false;
+        }
         return toLocalIsoDate(appt.scheduledTime) === selectedDayIso;
       })
       .sort((a, b) => new Date(a.scheduledTime).getTime() - new Date(b.scheduledTime).getTime());
@@ -4848,7 +4917,15 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
               <div className="px-3 pt-1 pb-3 space-y-2.5 min-h-0 overflow-y-auto overscroll-contain scrollbar-none">
                 <SalonFilterDisclosureSection
                   title="Appointment Status"
-                  summary={!openFilterSections.status && statusFilter !== 'all' ? formatScheduleStatusLabel(statusFilter) : undefined}
+                  summary={
+                    !openFilterSections.status && statusFilter !== 'all'
+                      ? statusFilter === 'unbilled'
+                        ? 'Unbilled'
+                        : statusFilter === 'cancelled_or_no_show'
+                        ? 'Cancelled / No Show'
+                        : formatScheduleStatusLabel(statusFilter)
+                      : undefined
+                  }
                   isOpen={openFilterSections.status}
                   onToggle={() => setOpenFilterSections(prev => ({ ...prev, status: !prev.status }))}
                 >
@@ -4860,7 +4937,9 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                       { value: 'checked_in', label: 'Checked In', count: scheduleFacetCounts.statuses.checked_in },
                       { value: 'in_chair', label: 'In Chair', count: scheduleFacetCounts.statuses.in_chair },
                       { value: 'completed', label: 'Completed', count: scheduleFacetCounts.statuses.completed },
+                      { value: 'unbilled', label: 'Completed (Unbilled)', count: scheduleFacetCounts.statuses.unbilled },
                       { value: 'pending', label: 'Pending', count: scheduleFacetCounts.statuses.pending },
+                      { value: 'cancelled_or_no_show', label: 'Cancelled & No Show', count: scheduleFacetCounts.statuses.cancelled_or_no_show },
                       { value: 'no_show', label: 'No Show', count: scheduleFacetCounts.statuses.no_show },
                       { value: 'cancelled', label: 'Cancelled', count: scheduleFacetCounts.statuses.cancelled },
                     ].map(item => {
@@ -5026,6 +5105,11 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                     className="flex-1 min-w-0 max-w-[300px]"
                   />
                 )}
+
+                <SalonDrilldownFilterPill
+                  label={activeDrilldownLabel}
+                  onClear={handleResetScheduleFilters}
+                />
 
                 {viewMode === 'calendar' && calendarScale === 'day' && selectedDayHoliday && (
                   <div className="hidden sm:flex items-center gap-1 px-2 h-8 rounded-xl bg-slate-100 dark:bg-white/[0.08] border border-slate-200 dark:border-white/15 text-xs font-semibold text-slate-800 dark:text-zinc-200 shrink-0">

@@ -54,6 +54,8 @@ import {
   useSalonDynamicPageSize,
   useSalonFilterController,
 } from '../shared/SalonToolbarPrimitives';
+import { SalonDrilldownPayload } from '../shared/salonDrilldown';
+import { SalonDrilldownFilterPill } from '../shared/SalonDrilldownFilterPill';
 import {
   SalonAtlasFilterSection,
   SalonSemanticAtlas,
@@ -152,6 +154,8 @@ interface SalonServicesViewProps {
   onNavigateToSchedule?: () => void;
   onNavigateToChats?: (phone?: string) => void;
   onNavigateToInventory?: () => void;
+  drilldown?: SalonDrilldownPayload<'services'> | null;
+  onConsumeDrilldown?: () => void;
   onBack?: () => void;
 }
 
@@ -333,10 +337,13 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
   onNavigateToSchedule,
   onNavigateToChats,
   onNavigateToInventory,
+  drilldown,
+  onConsumeDrilldown,
   onBack
 }) => {
   void isDarkMode;
   const isDemoTenant = tenant?.slug === 'tharo-demo';
+  const [activeDrilldownLabel, setActiveDrilldownLabel] = useState<string | null>(null);
   const [services, setServices] = useState<SalonService[]>(() =>
     tenant?.slug === 'tharo-demo' ? INITIAL_DEMO_SERVICES : []
   );
@@ -1818,7 +1825,28 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
     setSortState({ field: 'default', direction: 'desc' });
     setSearchQuery('');
     setCurrentPage(1);
+    setActiveDrilldownLabel(null);
   };
+
+  useEffect(() => {
+    if (!drilldown) return;
+    const timer = window.setTimeout(() => {
+      if (drilldown.status) setStatusFilter(drilldown.status);
+      if (drilldown.category) setSelectedCategory(drilldown.category);
+      if (drilldown.serviceId) {
+        const target = services.find((s) => s._id === drilldown.serviceId);
+        if (target) {
+          setIsModalOpen(false);
+          setIsDirectBookOpen(false);
+          setViewingService(target);
+        }
+      }
+      setCurrentPage(1);
+      setActiveDrilldownLabel(drilldown.label || null);
+      onConsumeDrilldown?.();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [drilldown, services, onConsumeDrilldown]);
 
   const getFilterRowClass = (isActive: boolean) =>
     `w-full min-h-[40px] lg:min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
@@ -2206,6 +2234,10 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                   className="flex-1 min-w-0 max-w-[320px]"
                 />
               )}
+              <SalonDrilldownFilterPill
+                label={activeDrilldownLabel}
+                onClear={handleResetServiceFilters}
+              />
             </div>
 
             <div className="flex flex-wrap sm:flex-nowrap items-center justify-end gap-1.5 min-w-0 max-w-full shrink-0 ml-auto">

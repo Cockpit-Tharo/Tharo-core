@@ -265,11 +265,13 @@ function resolveActorRoleScope(params: {
   matchedStaffRole?: string;
 }): SalonActorRoleScope {
   const jwtRole = String(params.jwtRole || '').toUpperCase();
-  const isNonAdminJwt = jwtRole === 'AGENT' || jwtRole === 'VIEWER';
+  const isNonAdminJwt = jwtRole === 'AGENT' || jwtRole === 'VIEWER' || jwtRole === 'MANAGER';
 
-  // For authenticated non-admin accounts, never honor client-requested admin role elevation.
+  // For authenticated non-admin accounts (including MANAGER), never honor client-requested admin role elevation.
   const roleHint = isNonAdminJwt
-    ? `${params.matchedStaffRole || ''}`
+    ? jwtRole === 'MANAGER' && !params.matchedStaffRole
+      ? 'branch manager'
+      : `${params.matchedStaffRole || ''}`
     : `${params.requestedRoleId || ''} ${params.requestedPersonaRole || ''} ${params.matchedStaffRole || ''}`;
 
   const lower = roleHint.toLowerCase();
@@ -383,7 +385,8 @@ export function buildSalonGreetingBenchmarks(
     totalStations,
   } = input;
 
-  const isNonAdminJwt = jwtUser?.role === 'AGENT' || jwtUser?.role === 'VIEWER';
+  const jwtRoleUpper = String(jwtUser?.role || '').toUpperCase();
+  const isNonAdminJwt = jwtRoleUpper === 'AGENT' || jwtRoleUpper === 'VIEWER' || jwtRoleUpper === 'MANAGER';
   const effectiveStaffEmail = isNonAdminJwt
     ? jwtUser?.email
     : requestedStaffEmail || jwtUser?.email;

@@ -10,6 +10,7 @@
     "lint": "eslint"
   },
   "dependencies": {
+    "@cashfreepayments/cashfree-js": "^1.0.7",
     "@sentry/nextjs": "^11.25.0",
     "@tailwindcss/postcss": "^4.3.3",
     "framer-motion": "^14.14.0",

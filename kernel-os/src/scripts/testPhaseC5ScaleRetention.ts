@@ -68,6 +68,7 @@ async function run() {
       name: 'Velvet Scale Salon',
       slug: 'velvet-scale-salon',
       vertical: 'salon',
+      planTier: 'ultra',
       active: true,
       billingStatus: 'active',
       subscriptionStatus: 'active',

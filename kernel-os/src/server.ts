@@ -200,7 +200,11 @@ const globalLimiter = rateLimit({
       path.startsWith('/api/webhook') ||
       path.startsWith('/api/webhooks') ||
       path.startsWith('/api/meta/') ||
-      path.startsWith('/api/saas/webhooks')
+      path.startsWith('/api/saas/webhooks') ||
+      path.startsWith('/api/payments/cashfree/webhook') ||
+      path.startsWith('/api/payments/razorpay/webhook') ||
+      path.startsWith('/api/payments/stripe/webhook') ||
+      path.startsWith('/api/payments/phonepe/webhook')
     );
   },
   standardHeaders: true,
@@ -2078,6 +2082,38 @@ app.put('/api/tenants/:slug/ai-config', requireAuth, requireRole('TENANT_ADMIN',
 // ── 18b. UNIFIED TENANT OPERATIONAL, PAYMENTS & OPERATING HOURS SETTINGS ─────
 const maskSecret = (val?: string) => (val ? `••••••••${val.slice(-4)}` : '');
 
+app.get('/api/tenants/:slug/export', requireAuth, requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req, res) => {
+  try {
+    const rawSlug = String(req.params.slug || '').toLowerCase();
+    const tenant =
+      (mongoose.Types.ObjectId.isValid(rawSlug) ? await Tenant.findById(rawSlug) : null) ||
+      (await Tenant.findOne({ slug: rawSlug }));
+    if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
+    if (req.user!.role !== 'SUPER_ADMIN' && req.user!.tenantId !== tenant._id.toString()) {
+      return res.status(403).json({ error: 'Access denied to this workspace.' });
+    }
+    if (String(tenant.vertical || '').toLowerCase() === 'salon') {
+      const { loadSalonTenantCapabilities } = await import('./core/salon/salonTierAndRoleGuards');
+      const caps = await loadSalonTenantCapabilities(String(tenant._id));
+      if (!caps.features.fullTenantBackupExport) {
+        return res.status(403).json({
+          success: false,
+          code: 'PLAN_UPGRADE_REQUIRED',
+          feature: 'fullTenantBackupExport',
+          currentTier: caps.id,
+          requiredTier: 'ultra',
+          error: 'Full tenant archive backup export requires Salon Ultra or Custom.',
+        });
+      }
+    }
+    const { exportTenantDataArchive } = await import('./core/tenant/tenantExportService');
+    const bundle = await exportTenantDataArchive(String(tenant._id), { includeR2Listing: true });
+    return res.status(200).json({ success: true, bundle });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Tenant export failed.' });
+  }
+});
+
 app.get('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
   try {
     const rawSlug = String(req.params.slug || '').toLowerCase();
@@ -2456,6 +2492,23 @@ app.put('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
     }
 
     if (aiConfig && typeof aiConfig === 'object') {
+      if (
+        String(tenant.vertical || '').toLowerCase() === 'salon' &&
+        (aiConfig.keyMode === 'byok' || aiConfig.keyMode === 'custom_key')
+      ) {
+        const { loadSalonTenantCapabilities } = await import('./core/salon/salonTierAndRoleGuards');
+        const caps = await loadSalonTenantCapabilities(String(tenant._id));
+        if (!caps.features.byokAiKeys) {
+          return res.status(403).json({
+            success: false,
+            code: 'PLAN_UPGRADE_REQUIRED',
+            requiredTier: 'ultra',
+            currentTier: caps.id,
+            feature: 'byokAiKeys',
+            error: 'BYOK custom AI keys require Salon Ultra or Custom.',
+          });
+        }
+      }
       applyAiConfigUpdates(tenant, aiConfig);
     }
 

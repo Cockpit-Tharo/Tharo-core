@@ -141,6 +141,8 @@ import {
   getStockVisualMeta,
   round2,
 } from './inventoryHelpers';
+import { SalonDrilldownPayload } from '../shared/salonDrilldown';
+import { SalonDrilldownFilterPill } from '../shared/SalonDrilldownFilterPill';
 
 interface SalonInventoryViewProps {
   tenant: Tenant | null;
@@ -149,6 +151,8 @@ interface SalonInventoryViewProps {
   onNavigateToExpenses?: () => void;
   onBack?: () => void;
   showKpiWidgets?: boolean;
+  drilldown?: SalonDrilldownPayload<'inventory'> | null;
+  onConsumeDrilldown?: () => void;
 }
 
 type InventorySubPage = 'catalog' | 'orders' | 'usage' | 'audit';
@@ -213,7 +217,10 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
   tenant,
   onNavigateToPOS,
   showKpiWidgets = true,
+  drilldown,
+  onConsumeDrilldown,
 }) => {
+  const [activeDrilldownLabel, setActiveDrilldownLabel] = useState<string | null>(null);
   const { branches, selectedBranchId, authUserProfile } = useBranch();
   const canTransferStock = ['SUPER_ADMIN', 'TENANT_ADMIN', 'MANAGER', 'OWNER'].includes(
     (authUserProfile?.role || getVerifiedUserRole() || '').toUpperCase()
@@ -1013,7 +1020,48 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
     setPoStatusFilter('all');
     setMovementTypeFilter('all');
     setAuditStatusFilter('all');
+    setActiveDrilldownLabel(null);
   }, []);
+
+  useEffect(() => {
+    const openRiskAlerts = () => {
+      setActiveSubPage('catalog');
+      setStockFilter('risk');
+      setCurrentPage(1);
+      setWatchlistOpen(true);
+      setActiveDrilldownLabel('Stock Alerts');
+    };
+    try {
+      if (window.sessionStorage.getItem('tharo_salon_open_inventory_alerts') === 'true') {
+        window.sessionStorage.removeItem('tharo_salon_open_inventory_alerts');
+        openRiskAlerts();
+      }
+    } catch {}
+    window.addEventListener('tharo-open-salon-inventory-alerts', openRiskAlerts);
+    return () => window.removeEventListener('tharo-open-salon-inventory-alerts', openRiskAlerts);
+  }, []);
+
+  useEffect(() => {
+    if (!drilldown) return;
+    const timer = window.setTimeout(() => {
+      if (drilldown.subPage) setActiveSubPage(drilldown.subPage);
+      if (drilldown.ordersSection) setOrdersSection(drilldown.ordersSection);
+      if (drilldown.channel) setChannelFilter(drilldown.channel);
+      if (drilldown.stockFilter) setStockFilter(drilldown.stockFilter);
+      if (drilldown.poStatus) setPoStatusFilter(drilldown.poStatus);
+      if (drilldown.search !== undefined) setSearchQuery(drilldown.search);
+      if (drilldown.openWatchlist) setWatchlistOpen(true);
+      if (drilldown.orderId) {
+        setActiveSubPage('orders');
+        setOrdersSection('purchase_orders');
+        setDrawer({ kind: 'po_inspect', orderId: drilldown.orderId });
+      }
+      setCurrentPage(1);
+      setActiveDrilldownLabel(drilldown.label || null);
+      onConsumeDrilldown?.();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [drilldown, onConsumeDrilldown]);
 
   // ── Mutation Handlers ──────────────────────────────────────────────────────
   const handleSaveProduct = async (payload: ProductFormPayload) => {
@@ -2642,6 +2690,10 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                     className="flex-1 min-w-0 max-w-[320px]"
                   />
                 )}
+                <SalonDrilldownFilterPill
+                  label={activeDrilldownLabel}
+                  onClear={handleResetFilters}
+                />
               </div>
 
               <div className="flex items-center gap-1.5 shrink-0">

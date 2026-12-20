@@ -11,6 +11,7 @@ import {
   isDoctorDutyActive
 } from '@/context/BranchContext';
 import { apiClient, fetchVerifiedUserRole, getVerifiedUserRole } from '@/lib/api';
+import { runCashfreeAddonCheckout } from '@/lib/cashfreeClient';
 import { SalonDatePicker } from '@/components/salon/shared/SalonDatePicker';
 import { SalonTimePicker } from '@/components/salon/shared/SalonTimePicker';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
@@ -3508,7 +3509,7 @@ const CALLING_TOPUP_PACK_OPTIONS = [
 
 function SectionBillingSubscription({ tenant: _tenant }: { tenant: Tenant | null }) {
   void _tenant;
-  const { planTier, branchLimit, branches, selectedBranchId, currentBranch, isSuperAdmin, openUpgradeModal } = useBranch();
+  const { activeVertical, planTier, branchLimit, branches, selectedBranchId, currentBranch, isSuperAdmin, openUpgradeModal } = useBranch();
   const [notice, setNotice] = useState<string | null>(null);
   const [dualQuota, setDualQuota] = useState<DualWalletQuotaResponse | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
@@ -3579,26 +3580,36 @@ function SectionBillingSubscription({ tenant: _tenant }: { tenant: Tenant | null
     }
   };
 
+  const refreshDualQuotaSnapshot = async () => {
+    const headers: Record<string, string> = {};
+    if (selectedBranchId && selectedBranchId !== 'all') headers['x-branch-id'] = selectedBranchId;
+    const latest = await apiClient<DualWalletQuotaResponse>('/api/pipo/quota', { headers });
+    if (latest?.pipoCredits && latest?.callingCredits) {
+      setDualQuota(latest);
+    }
+  };
+
   const handlePipoPackPurchase = async (packId: string) => {
     if (busyAction) return;
-    if (process.env.NODE_ENV === 'production') {
-      setNotice('Prepaid Pipo credit pack recharges require a verified Razorpay or Cashfree payment checkout in production.');
-      setTimeout(() => setNotice(null), 4500);
-      return;
-    }
     setBusyAction(packId);
     try {
-      const res = await apiClient<DualWalletQuotaResponse & { message?: string }>('/api/pipo/topup', {
-        method: 'POST',
-        body: JSON.stringify({ packId })
+      const result = await runCashfreeAddonCheckout({
+        orderType: 'pipo_credit_pack',
+        packId,
       });
-      if (res?.pipoCredits) {
-        setDualQuota((prev) => (prev ? { ...prev, pipoCredits: res.pipoCredits } : res));
+      if (result.status === 'cancelled') {
+        setNotice('Checkout cancelled — AI credit balance unchanged.');
+        return;
       }
+      if (result.status === 'pending') {
+        setNotice('Cashfree payment confirming. Balance will refresh once settled.');
+        return;
+      }
+      await refreshDualQuotaSnapshot().catch(() => {});
       window.dispatchEvent(new CustomEvent('salon-data-updated'));
-      setNotice(res?.message || 'AI credits added to your balance.');
+      setNotice('AI credits added to your balance via Cashfree.');
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Failed to credit AI pack.';
+      const msg = err instanceof Error ? err.message : 'Failed to purchase AI credit pack.';
       setNotice(msg);
     } finally {
       setBusyAction(null);
@@ -3608,24 +3619,25 @@ function SectionBillingSubscription({ tenant: _tenant }: { tenant: Tenant | null
 
   const handleCallingPackPurchase = async (packId: string) => {
     if (busyAction) return;
-    if (process.env.NODE_ENV === 'production') {
-      setNotice('Calling credit pack recharges require a verified Razorpay or Cashfree payment checkout in production.');
-      setTimeout(() => setNotice(null), 4500);
-      return;
-    }
     setBusyAction(packId);
     try {
-      const res = await apiClient<DualWalletQuotaResponse & { message?: string }>('/api/pipo/calling-topup', {
-        method: 'POST',
-        body: JSON.stringify({ packId })
+      const result = await runCashfreeAddonCheckout({
+        orderType: 'calling_credit_pack',
+        packId,
       });
-      if (res?.callingCredits) {
-        setDualQuota((prev) => (prev ? { ...prev, callingCredits: res.callingCredits } : res));
+      if (result.status === 'cancelled') {
+        setNotice('Checkout cancelled — Calling balance unchanged.');
+        return;
       }
+      if (result.status === 'pending') {
+        setNotice('Cashfree payment confirming. Balance will refresh once settled.');
+        return;
+      }
+      await refreshDualQuotaSnapshot().catch(() => {});
       window.dispatchEvent(new CustomEvent('salon-data-updated'));
-      setNotice(res?.message || 'Calling credits added to your balance.');
+      setNotice('Calling credits added to your balance via Cashfree.');
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Failed to credit calling pack.';
+      const msg = err instanceof Error ? err.message : 'Failed to purchase calling credit pack.';
       setNotice(msg);
     } finally {
       setBusyAction(null);
@@ -3635,22 +3647,23 @@ function SectionBillingSubscription({ tenant: _tenant }: { tenant: Tenant | null
 
   const handleActivateIndiaDid = async () => {
     if (busyAction) return;
-    if (process.env.NODE_ENV === 'production') {
-      setNotice('+91 Calling Line DID activation requires verified checkout confirmation in production.');
-      setTimeout(() => setNotice(null), 4500);
-      return;
-    }
     setBusyAction('activate_did');
     try {
-      const res = await apiClient<DualWalletQuotaResponse & { message?: string }>('/api/pipo/activate-did', {
-        method: 'POST',
-        body: JSON.stringify({ didCount: 1 })
+      const result = await runCashfreeAddonCheckout({
+        orderType: 'india_did_activation',
+        didCount: 1,
       });
-      if (res?.callingCredits) {
-        setDualQuota((prev) => (prev ? { ...prev, callingCredits: res.callingCredits } : res));
+      if (result.status === 'cancelled') {
+        setNotice('Checkout cancelled — +91 line was not activated.');
+        return;
       }
+      if (result.status === 'pending') {
+        setNotice('Cashfree payment confirming. +91 Line will activate once settled.');
+        return;
+      }
+      await refreshDualQuotaSnapshot().catch(() => {});
       window.dispatchEvent(new CustomEvent('salon-data-updated'));
-      setNotice(res?.message || '+91 Calling Line activated (840 Cr / 70 mins credited).');
+      setNotice('+91 Calling Line activated via Cashfree (840 Cr / 70 mins credited).');
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Could not activate +91 Calling Line.';
       setNotice(msg);
@@ -3712,8 +3725,8 @@ function SectionBillingSubscription({ tenant: _tenant }: { tenant: Tenant | null
     ENTERPRISE: '₹9,999 / mo',
   };
   const planTitles: Record<string, string> = {
-    BASIC: 'Basic (Solo Salon)',
-    STARTER: 'Basic (Solo Salon)',
+    BASIC: activeVertical === 'salon' ? 'Basic (Solo Salon)' : 'Basic (Single Location)',
+    STARTER: activeVertical === 'salon' ? 'Basic (Solo Salon)' : 'Basic (Single Location)',
     PRO: 'Pro (Up to 3 Branches)',
     ULTRA: 'Ultra (4–15 Branches)',
     CUSTOM: 'Custom Scale (16+ Branches)',

@@ -43,13 +43,13 @@ const salonPersonaCache = new Map<
   { value: SalonPersonaContext; expiresAt: number }
 >();
 
-export function invalidateSalonTierCache(tenantId?: string | null): void {
-  if (!tenantId) {
+export function invalidateSalonTierCache(tenantId?: string | null, slug?: string | null): void {
+  if (!tenantId && !slug) {
     tierCapabilitiesCache.clear();
     return;
   }
-  const key = String(tenantId).trim();
-  tierCapabilitiesCache.delete(key);
+  if (tenantId) tierCapabilitiesCache.delete(String(tenantId).trim());
+  if (slug) tierCapabilitiesCache.delete(String(slug).trim().toLowerCase());
 }
 
 export function invalidateSalonPersonaCache(tenantId?: string | null, email?: string | null): void {
@@ -86,32 +86,48 @@ export async function loadSalonTenantCapabilities(
     return resolveEffectiveTenantCapabilities(null);
   }
 
-  const cached = tierCapabilitiesCache.get(cleanId);
-  if (cached && Date.now() < cached.expiresAt) {
-    return cached.value;
+  const cachedDirect = tierCapabilitiesCache.get(cleanId);
+  if (cachedDirect && Date.now() < cachedDirect.expiresAt) {
+    return cachedDirect.value;
   }
 
   const { mongoTenantId } = await resolveMongoTenantId(cleanId).catch(() => ({
     mongoTenantId: mongoose.Types.ObjectId.isValid(cleanId) ? cleanId : null,
   }));
 
-  const tenantDoc = mongoTenantId
+  if (mongoTenantId) {
+    const cachedCanonical = tierCapabilitiesCache.get(mongoTenantId);
+    if (cachedCanonical && Date.now() < cachedCanonical.expiresAt) {
+      return cachedCanonical.value;
+    }
+  }
+
+  const tenantDoc: any = mongoTenantId
     ? await Tenant.findById(mongoTenantId)
-        .select('planTier entitlements pipoCredits.planTierKey')
+        .select('_id slug planTier entitlements pipoCredits.planTierKey')
         .lean()
-    : await Tenant.findOne({ slug: cleanId })
-        .select('planTier entitlements pipoCredits.planTierKey')
+    : await Tenant.findOne({ slug: cleanId.toLowerCase() })
+        .select('_id slug planTier entitlements pipoCredits.planTierKey')
         .lean();
 
   const resolved = resolveEffectiveTenantCapabilities(tenantDoc);
+  const canonicalKey = tenantDoc?._id ? String(tenantDoc._id) : cleanId;
+  const slugKey = tenantDoc?.slug ? String(tenantDoc.slug).trim().toLowerCase() : null;
   if (tierCapabilitiesCache.size >= 1000) {
     const oldest = tierCapabilitiesCache.keys().next().value;
     if (oldest !== undefined) tierCapabilitiesCache.delete(oldest);
   }
-  tierCapabilitiesCache.set(cleanId, {
+  const entry = {
     value: resolved,
     expiresAt: Date.now() + TIER_CACHE_TTL_MS,
-  });
+  };
+  tierCapabilitiesCache.set(canonicalKey, entry);
+  if (slugKey && slugKey !== canonicalKey) {
+    tierCapabilitiesCache.set(slugKey, entry);
+  }
+  if (cleanId !== canonicalKey && cleanId !== slugKey) {
+    tierCapabilitiesCache.set(cleanId, entry);
+  }
   return resolved;
 }
 
@@ -269,6 +285,38 @@ export async function resolveSalonPersonaContext(req: Request): Promise<SalonPer
  * Generic AGENT fixtures in unit tests (`isExplicitPersona === false`) keep their existing access
  * unless explicitly assigned a restricted SalonStaff role.
  */
+export function requireSalonRoleOrPersona(
+  allowedJwtRoles: string[],
+  allowedExplicitPersonas: SalonPersona[],
+  customMessage?: string
+) {
+  const allowedUpper = allowedJwtRoles.map((r) => r.toUpperCase());
+  return async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const roleUpper = String((req as any).user?.role || '').toUpperCase();
+      if (allowedUpper.includes(roleUpper)) {
+        return next();
+      }
+      const ctx = await resolveSalonPersonaContext(req);
+      if (ctx.isExplicitPersona && allowedExplicitPersonas.includes(ctx.persona)) {
+        return next();
+      }
+      return res.status(403).json({
+        success: false,
+        code: 'ROLE_ACCESS_DENIED',
+        persona: ctx.persona,
+        error: customMessage || 'Insufficient role permission for this Salon resource.',
+      });
+    } catch {
+      return res.status(403).json({
+        success: false,
+        code: 'ROLE_ACCESS_DENIED',
+        error: customMessage || 'Insufficient role permission for this Salon resource.',
+      });
+    }
+  };
+}
+
 export function blockExplicitSalonPersonas(
   blocked: SalonPersona[],
   customMessage?: string

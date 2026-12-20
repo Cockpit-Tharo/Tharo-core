@@ -268,40 +268,14 @@ export function resolveEffectiveTenantCapabilities(tenantDoc?: any | null): Effe
     };
   }
 
-  const rawTier = String(tenantDoc.planTier || 'standard_pro')
+  const rawTier = String(tenantDoc.planTier || 'basic')
     .trim()
     .toLowerCase();
   const ent = tenantDoc.entitlements || {};
   const overridesRaw =
     ent.featureOverrides && typeof ent.featureOverrides === 'object' ? ent.featureOverrides : {};
 
-  // Legacy 'standard_pro' tenants without explicit maxBranches === 1 stay grandfathered for backwards compatibility
-  if (rawTier === 'standard_pro' && Number(ent.maxBranches || 0) !== 1) {
-    const p = PLAN_CATALOG.pro;
-    const features: Record<SalonPlanFeatureKey, boolean> = { ...ALL_FEATURES_UNLOCKED };
-    for (const [k, v] of Object.entries(overridesRaw)) {
-      if (k in features && typeof v === 'boolean') {
-        features[k as SalonPlanFeatureKey] = v;
-      }
-    }
-    return {
-      id: 'pro',
-      rawPlanTier: rawTier,
-      uiTier: 'PRO',
-      legacyUiTier: 'PRO',
-      label: p.label,
-      legacyGrandfathered: true,
-      maxBranches: Number(ent.maxBranches || 5),
-      maxWhatsAppNumbers: Number(ent.maxWhatsAppNumbers || 5),
-      maxAgentSeats: Number(ent.maxAgentSeats || 15),
-      maxRosterStaff: Number(ent.maxRosterStaff || 45),
-      pipoTierKey: p.pipoTierKey,
-      monthlyPipoCredits: p.monthlyPipoCredits,
-      hasMultiBranchRouting: true,
-      features,
-    };
-  }
-
+  // Legacy 'standard_pro' records map to Pro capabilities (never Ultra)
   const canonical = normalizeCanonicalPlanTier(rawTier);
   const base = PLAN_CATALOG[canonical];
   const features: Record<SalonPlanFeatureKey, boolean> = { ...base.features };
@@ -312,23 +286,24 @@ export function resolveEffectiveTenantCapabilities(tenantDoc?: any | null): Effe
   }
 
   const explicitMaxBranches = Number(ent.maxBranches);
-  const maxBranches =
-    Number.isFinite(explicitMaxBranches) && explicitMaxBranches > 0
-      ? explicitMaxBranches
-      : base.maxBranches;
+  const hasExplicitEntitlements = Number.isFinite(explicitMaxBranches) && explicitMaxBranches > 0;
+  const maxBranches = hasExplicitEntitlements ? explicitMaxBranches : base.maxBranches;
 
   const explicitMaxWa = Number(ent.maxWhatsAppNumbers);
-  // Bare Tenant.create defaults entitlements.maxWhatsAppNumbers=1 in schema; use catalog limit when explicit tier set unless customized higher
   const maxWhatsAppNumbers =
-    Number.isFinite(explicitMaxWa) && explicitMaxWa > 1
-      ? explicitMaxWa
-      : Math.max(base.maxWhatsAppNumbers, Number.isFinite(explicitMaxWa) && explicitMaxWa > 0 ? explicitMaxWa : 1);
+    Number.isFinite(explicitMaxWa) && explicitMaxWa > 0
+      ? hasExplicitEntitlements || explicitMaxWa > 1
+        ? explicitMaxWa
+        : base.maxWhatsAppNumbers
+      : base.maxWhatsAppNumbers;
 
   const explicitSeats = Number(ent.maxAgentSeats);
   const maxAgentSeats =
-    Number.isFinite(explicitSeats) && explicitSeats > 5
-      ? explicitSeats
-      : Math.max(base.maxAgentSeats, Number.isFinite(explicitSeats) && explicitSeats > 0 ? explicitSeats : 5);
+    Number.isFinite(explicitSeats) && explicitSeats > 0
+      ? hasExplicitEntitlements || explicitSeats > 5
+        ? explicitSeats
+        : base.maxAgentSeats
+      : base.maxAgentSeats;
 
   const explicitRoster = Number(ent.maxRosterStaff);
   const maxRosterStaff =
@@ -342,14 +317,15 @@ export function resolveEffectiveTenantCapabilities(tenantDoc?: any | null): Effe
     uiTier: base.uiTier,
     legacyUiTier: base.legacyUiTier,
     label: base.label,
-    legacyGrandfathered: false,
+    legacyGrandfathered: rawTier === 'standard_pro',
     maxBranches,
     maxWhatsAppNumbers,
     maxAgentSeats,
     maxRosterStaff,
     pipoTierKey: base.pipoTierKey,
     monthlyPipoCredits: base.monthlyPipoCredits,
-    hasMultiBranchRouting: maxBranches > 1 || Boolean(ent.hasMultiBranchRouting) || base.hasMultiBranchRouting,
+    hasMultiBranchRouting:
+      features.multiBranch && (maxBranches > 1 || Boolean(ent.hasMultiBranchRouting) || base.hasMultiBranchRouting),
     features,
   };
 }

@@ -82,19 +82,26 @@ export async function onPaymentConfirmed(
       tenantId,
     });
     if (inv) {
-      if (inv.status !== 'paid') {
+      if (inv.status !== 'paid' && amountInr + 0.01 >= Number(inv.totalAmount || 0)) {
         inv.status = 'paid';
         inv.paidAt = inv.paidAt || new Date();
         inv.paymentMethod = inv.paymentMethod || 'online_link';
         inv.paymentReference = inv.paymentReference || input.paymentRef;
         await inv.save();
+        await settleSalonInvoiceSideEffects({
+          invoice: inv,
+          tenantId,
+          branchId: String(inv.branchId || 'main'),
+        });
+        invoiceSettled = true;
+      } else if (inv.status === 'paid') {
+        await settleSalonInvoiceSideEffects({
+          invoice: inv,
+          tenantId,
+          branchId: String(inv.branchId || 'main'),
+        });
+        invoiceSettled = true;
       }
-      await settleSalonInvoiceSideEffects({
-        invoice: inv,
-        tenantId,
-        branchId: String(inv.branchId || 'main'),
-      });
-      invoiceSettled = true;
     }
   }
 

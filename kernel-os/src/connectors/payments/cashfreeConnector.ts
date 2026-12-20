@@ -27,6 +27,8 @@ export interface CashfreeCredentials {
   appId: string;
   secretKey: string;
   webhookSecret: string;
+  usingTenantCredentials: boolean;
+  hasTenantWebhookSecret: boolean;
   whatsappPayConfigName?: string;
 }
 
@@ -34,16 +36,30 @@ export async function getCashfreeCredentials(tenantId: string): Promise<Cashfree
   const tenant = await Tenant.findById(tenantId);
   const cf = tenant?.paymentGateways?.cashfree;
 
-  const environment: 'sandbox' | 'production' =
-    cf?.environment === 'production' ||
-    (!cf?.environment && process.env.CASHFREE_ENV === 'production')
-      ? 'production'
-      : 'sandbox';
+  const tenantAppId = String(cf?.appId || '').trim();
+  const tenantSecret = decryptSecret(cf?.secretKey).trim();
+  const tenantWebhookSecret = decryptSecret(cf?.webhookSecret).trim();
+  const usingTenantCredentials = Boolean(tenantAppId && tenantSecret);
+  const hasTenantWebhookSecret = Boolean(tenantWebhookSecret || tenantSecret);
 
-  const appId = cf?.appId || process.env.CASHFREE_APP_ID || '';
-  const secretKey = decryptSecret(cf?.secretKey) || process.env.CASHFREE_SECRET_KEY || '';
-  const webhookSecret =
-    decryptSecret(cf?.webhookSecret) || process.env.CASHFREE_WEBHOOK_SECRET || secretKey;
+  const platformAppId = String(process.env.CASHFREE_APP_ID || '').trim();
+  const platformSecret = String(process.env.CASHFREE_SECRET_KEY || '').trim();
+  const platformWebhookSecret = String(process.env.CASHFREE_WEBHOOK_SECRET || platformSecret).trim();
+
+  const environment: 'sandbox' | 'production' = usingTenantCredentials
+    ? cf?.environment === 'production' ||
+      (!cf?.environment && process.env.CASHFREE_ENV === 'production')
+      ? 'production'
+      : 'sandbox'
+    : process.env.CASHFREE_ENV === 'production'
+    ? 'production'
+    : 'sandbox';
+
+  const appId = usingTenantCredentials ? tenantAppId : platformAppId;
+  const secretKey = usingTenantCredentials ? tenantSecret : platformSecret;
+  const webhookSecret = usingTenantCredentials
+    ? tenantWebhookSecret || tenantSecret
+    : tenantWebhookSecret || tenantSecret || platformWebhookSecret;
 
   return {
     tenant,
@@ -52,6 +68,8 @@ export async function getCashfreeCredentials(tenantId: string): Promise<Cashfree
     appId,
     secretKey,
     webhookSecret,
+    usingTenantCredentials,
+    hasTenantWebhookSecret,
     whatsappPayConfigName: cf?.whatsappPayConfigName || process.env.CASHFREE_WHATSAPP_PAY_CONFIG || undefined,
   };
 }
@@ -254,15 +272,18 @@ export async function createCashfreeOrder(params: CreateCashfreeOrderInput) {
   }
 
   const orderId =
-    params.referenceId?.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 48) ||
-    `cf_ord_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+    params.referenceId?.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 45) ||
+    `cf_ord_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`.slice(0, 45);
 
   const backendBase = buildPublicBackendBase();
   const appBase = buildPublicAppBase();
   const staticReturnUrl = resolveSafeReturnUrl(params.returnUrl, appBase);
+  const defaultNotifyBase = `${backendBase}/api/payments/cashfree/webhook`;
   const notifyUrl =
     params.notifyUrl ||
-    `${backendBase}/api/payments/cashfree/webhook?tenantId=${encodeURIComponent(params.tenantId)}`;
+    (creds.hasTenantWebhookSecret
+      ? `${defaultNotifyBase}?tenantId=${encodeURIComponent(params.tenantId)}`
+      : defaultNotifyBase);
 
   const payload = {
     order_id: orderId,
@@ -277,7 +298,6 @@ export async function createCashfreeOrder(params: CreateCashfreeOrderInput) {
     order_meta: {
       return_url: staticReturnUrl,
       ...(notifyUrl.startsWith('https://') ? { notify_url: notifyUrl } : {}),
-      payment_methods: 'cc,dc,upi,nb',
     },
     order_tags: {
       tenantId: String(params.tenantId),
@@ -355,8 +375,8 @@ export async function createCashfreePaymentLink(params: CreateCashfreeLinkInput)
   }
 
   const linkId =
-    params.referenceId?.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 48) ||
-    `cf_lnk_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+    params.referenceId?.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 45) ||
+    `cf_lnk_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`.slice(0, 45);
 
   const expireHours = Math.max(1, Math.min(720, Number(params.expireInHours || 48)));
   const expiryDate = new Date(Date.now() + expireHours * 3600 * 1000);
@@ -365,7 +385,10 @@ export async function createCashfreePaymentLink(params: CreateCashfreeLinkInput)
 
   const backendBase = buildPublicBackendBase();
   const appBase = buildPublicAppBase();
-  const notifyUrl = `${backendBase}/api/payments/cashfree/webhook?tenantId=${encodeURIComponent(params.tenantId)}`;
+  const defaultLinkNotifyBase = `${backendBase}/api/payments/cashfree/webhook`;
+  const notifyUrl = creds.hasTenantWebhookSecret
+    ? `${defaultLinkNotifyBase}?tenantId=${encodeURIComponent(params.tenantId)}`
+    : defaultLinkNotifyBase;
 
   const payload = {
     link_id: linkId,
@@ -386,8 +409,7 @@ export async function createCashfreePaymentLink(params: CreateCashfreeLinkInput)
     link_meta: {
       return_url: `${appBase}/pay/status`,
       ...(notifyUrl.startsWith('https://') ? { notify_url: notifyUrl } : {}),
-      upi_intent: 'true',
-      payment_methods: 'cc,dc,upi,nb',
+      upi_intent: true,
     },
     link_notes: {
       tenantId: String(params.tenantId),
@@ -508,7 +530,10 @@ export async function verifyCashfreeOrderStatus(params: {
 
   const order = orderRes.data;
   const orderTenantId = order?.order_tags?.tenantId ? String(order.order_tags.tenantId) : '';
-  if (orderTenantId && orderTenantId !== String(params.tenantId)) {
+  if (
+    (orderTenantId && orderTenantId !== String(params.tenantId)) ||
+    (!creds.usingTenantCredentials && orderTenantId !== String(params.tenantId))
+  ) {
     throw new Error('Order does not belong to the active tenant.');
   }
   const payments = Array.isArray(paymentsRes.data) ? paymentsRes.data : [];
@@ -560,7 +585,8 @@ export function verifyCashfreeWebhookSignature(params: {
     return false;
   }
   const tsMs = tsRaw > 1e12 ? tsRaw : tsRaw * 1000;
-  if (Math.abs(Date.now() - tsMs) > 5 * 60 * 1000) {
+  // Cashfree retries slow/failed webhooks up to 30m+ after the first attempt
+  if (Math.abs(Date.now() - tsMs) > 45 * 60 * 1000) {
     return false;
   }
 
@@ -939,22 +965,25 @@ export async function processCashfreeWebhook(
     const notes = order.order_tags || {};
     const tenantId = opts?.verifiedTenantId || notes.tenantId;
     const orderId = order.order_id;
+    const paymentStatus = String(payment.payment_status || '').toUpperCase();
 
-    // Authoritative backend verification via GET /orders/{order_id} when credentials exist
+    if (paymentStatus && paymentStatus !== 'SUCCESS') {
+      return { ignored: true, reason: `Ignoring non-success payment_status: ${paymentStatus}` };
+    }
+
+    // Authoritative backend verification via GET /orders/{order_id}
     if (tenantId && orderId) {
-      try {
-        const creds = await getCashfreeCredentials(tenantId);
-        if (creds.appId && creds.secretKey) {
-          const check = await verifyCashfreeOrderStatus({
-            tenantId,
-            orderId,
-            reconcileIfPaid: true,
-          });
-          return check.reconciliation || { success: true, verified: check.verified, orderStatus: check.orderStatus };
-        }
-      } catch (err: any) {
-        console.warn('[Cashfree Webhook] Backend verify failed:', err.message);
-        throw err;
+      const creds = await getCashfreeCredentials(tenantId);
+      if (creds.appId && creds.secretKey) {
+        const check = await verifyCashfreeOrderStatus({
+          tenantId,
+          orderId,
+          reconcileIfPaid: true,
+        });
+        return check.reconciliation || { success: true, verified: check.verified, orderStatus: check.orderStatus };
+      }
+      if (process.env.NODE_ENV === 'production') {
+        throw new Error('Cashfree credentials missing in production for server-to-server order verification.');
       }
     }
 
@@ -969,14 +998,35 @@ export async function processCashfreeWebhook(
     });
   }
 
-  if (type === 'PAYMENT_FAILED_WEBHOOK' && (opts?.verifiedTenantId || data.order?.order_tags?.tenantId)) {
+  if (
+    (type === 'PAYMENT_FAILED_WEBHOOK' || type === 'PAYMENT_USER_DROPPED_WEBHOOK') &&
+    (opts?.verifiedTenantId || data.order?.order_tags?.tenantId)
+  ) {
     const tid = opts?.verifiedTenantId || data.order?.order_tags?.tenantId;
-    await broadcastRealtimeEvent(tid, 'payment:failed', {
+    await broadcastRealtimeEvent(tid, type === 'PAYMENT_USER_DROPPED_WEBHOOK' ? 'payment:dropped' : 'payment:failed', {
       gateway: 'cashfree',
       orderId: data.order?.order_id,
-      reason: data.error_details?.error_description || 'Payment failed',
+      reason:
+        data.error_details?.error_description ||
+        (type === 'PAYMENT_USER_DROPPED_WEBHOOK' ? 'Customer closed checkout before completing payment' : 'Payment failed'),
     });
-    return { success: true, recordedFailure: true };
+    return { success: true, recordedFailure: true, eventType: type };
+  }
+
+  if (type === 'REFUND_STATUS_WEBHOOK') {
+    const refund = data.refund || {};
+    const tid = opts?.verifiedTenantId || data.order?.order_tags?.tenantId;
+    const refundStatus = String(refund.refund_status || '').toUpperCase();
+    if (tid) {
+      await broadcastRealtimeEvent(tid, 'payment:refund_status', {
+        gateway: 'cashfree',
+        orderId: refund.order_id || data.order?.order_id,
+        refundId: refund.refund_id || refund.cf_refund_id,
+        refundAmount: Number(refund.refund_amount || 0),
+        refundStatus,
+      }).catch(() => {});
+    }
+    return { success: true, refundStatus, orderId: refund.order_id };
   }
 
   return { ignored: true, reason: `Unhandled Cashfree event type: ${type}` };

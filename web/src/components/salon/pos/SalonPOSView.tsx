@@ -112,6 +112,8 @@ import {
   SalonInspectorOverviewCard,
   useInspectorSubpageSize,
 } from '../shared/SalonInspectorPrimitives';
+import { SalonDrilldownPayload } from '../shared/salonDrilldown';
+import { SalonDrilldownFilterPill } from '../shared/SalonDrilldownFilterPill';
 
 interface SalonPOSViewProps {
   tenant: Tenant | null;
@@ -119,6 +121,8 @@ interface SalonPOSViewProps {
   showKpiWidgets?: boolean;
   onNavigateToChats?: () => void;
   onOpenSettings?: (section?: string) => void;
+  drilldown?: SalonDrilldownPayload<'pos'> | null;
+  onConsumeDrilldown?: () => void;
   onBack?: () => void;
 }
 
@@ -128,7 +132,10 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
   tenant,
   showKpiWidgets = true,
   onOpenSettings,
+  drilldown,
+  onConsumeDrilldown,
 }) => {
+  const [activeDrilldownLabel, setActiveDrilldownLabel] = useState<string | null>(null);
   // State
   const [catalogTab, setCatalogTab] = useState<CatalogTab>('all');
   const [catalogViewMode, setCatalogViewMode] = useState<SalonViewMode>('table');
@@ -405,6 +412,43 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
   useEffect(() => {
     loadPOSDataRef.current = loadPOSData;
   });
+
+  const consumePosDrilldownRef = useRef(onConsumeDrilldown);
+
+  useEffect(() => {
+    consumePosDrilldownRef.current = onConsumeDrilldown;
+  });
+
+  useEffect(() => {
+    if (!drilldown) return;
+    const timer = window.setTimeout(() => {
+      if (drilldown.catalogTab) {
+        setCatalogTab(drilldown.catalogTab);
+        setCatalogPage(1);
+      }
+      if (drilldown.label) {
+        setActiveDrilldownLabel(drilldown.label);
+      }
+      if (drilldown.appointmentId) {
+        const targetId = drilldown.appointmentId;
+        const inMemory = todayAppointments.find((a) => a._id === targetId);
+        if (inMemory) {
+          handleSelectQueueAppointmentRef.current?.(inMemory);
+        } else {
+          apiClient<{ success?: boolean; appointments?: SalonAppointment[] }>('/api/salon/appointments')
+            .then((res) => {
+              const matched = (res?.appointments || []).find((a) => a._id === targetId);
+              if (matched) {
+                handleSelectQueueAppointmentRef.current?.(matched);
+              }
+            })
+            .catch(() => {});
+        }
+      }
+      consumePosDrilldownRef.current?.();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [drilldown, todayAppointments]);
 
   useEffect(() => {
     const initialTimer = window.setTimeout(() => {
@@ -1840,6 +1884,15 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                 placeholder="Search catalog"
                 compact={isPosSearchCompact}
                 className="flex-1 min-w-0 max-w-[320px]"
+              />
+              <SalonDrilldownFilterPill
+                label={activeDrilldownLabel}
+                onClear={() => {
+                  setActiveDrilldownLabel(null);
+                  setCatalogTab('all');
+                  setSearchQuery('');
+                  setCatalogPage(1);
+                }}
               />
             </div>
 

@@ -15,6 +15,21 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+## Release: v3.12.8-dev (20 December 2026)
+
+### Tiers Hardening, Cashfree PG Add-On Billing & Universal Salon Dashboard Drill-Downs (`kernel-os/` + `web/`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 20 December 2026
+* **Feature / Modification**:
+  1. **Tiers Default Hardening & Hierarchical RBAC Scoping (`Tenant.ts`, `planCatalog.ts`, `salonTierAndRoleGuards.ts`, `salonRouter.ts`, `salonGreetingBenchmarks.ts`, `salonReportService.ts`, `hqRouter.ts`)**: Hardened default `Tenant.planTier` to `'basic'` with strict hierarchy scoping (super admins retain full chain/branch visibility while staff members see strictly role-relevant schedule, inventory, and personal commission metrics) and updated Salon regression fixtures (`testSalonFinancialMath.ts`, `testPhaseC3SettingsAndTOTP.ts`, `testPhaseC5FloorCash.ts`, `testPhaseC5ScaleRetention.ts`, `testP12MultiWorkspaceSsoAndCheckout.ts`, `testSalonReportsEngine.ts`, `testSalonSecurityHardening.ts`, `testWave7SalonLaunchBlockers.ts`) to specify tier fixtures explicitly.
+  2. **Cashfree PG v2026-01-01 Add-On Billing & SaaS Upgrades (`cashfreeConnector.ts`, `paymentsRouter.ts`, `saasCheckoutRouter.ts`, `zeroGlueLoopService.ts`, `pipoRouter.ts`, `authRouter.ts`, `server.ts`, `.env.example`, `cashfreeClient.ts`, `/pay/status`, `UpgradePlanModal.tsx`, `UserProfileModal.tsx`, `PipoAIDrawer.tsx`, `Header.tsx`, `onboarding/page.tsx`, `pay/salon/[id]/page.tsx`)**: Standardized platform add-ons (plan upgrades, Pipo AI credits, calling credits, +91 DID activation, INR wallet top-ups) onto Cashfree Orders (`2026-01-01`) + Cashfree.js v3 checkout and signed `v2025-01-01` webhooks (`/api/saas/webhooks/cashfree`, `/api/payments/cashfree/webhook`), while keeping Razorpay isolated as a tenant-connected POS gateway; added Section 15 Cashfree production setup checklist to `kernel-os/.env.example` and `testCashfreeBillingAndAddons.ts` (registered in `kernel-os/package.json`).
+  3. **Universal Salon Dashboard Deep-Linking & Exact Drill-Down Filters (`salonDrilldown.ts`, `SalonDrilldownFilterPill.tsx`, `SalonDashboardHero.tsx`, `SalonBentoWidgets.tsx`, `SalonHubView.tsx`, `page.tsx`, and all 12 `Salon*View.tsx` modules)**: Clicking any Dashboard hero card, timeline bucket, KPI tile, or Bento widget now routes into the target module with exact filters, sub-tabs, date windows, or specific record drawers applied (including `'unbilled'` & `'cancelled_or_no_show'` Schedule filters, Waitlist aging tiers, Staff `'unmarked'` attendance rows, POS `appointmentId` handoff, and Notification inventory alerts), paired with a removable `Showing: <label> · Clear` toolbar pill preserving Tahoe layout geometry.
+  4. **Verification**: Verified full `kernel-os` suite (`npx tsc --noEmit`, `npm run build`, and all 37 scripts in `npm test` exiting 0) and `web` build (`npx next typegen`, `npx tsc --noEmit`, `eslint --quiet` on all modified Salon drill-down files, and `npm run build` exiting 0).
+* **Why Added / Business Necessity**: Completes commercial billing/top-up plumbing via Cashfree PG, locks down hierarchical role visibility before onboarding paying salons, and turns every Salon Dashboard KPI into a one-click actionable queue instead of a generic tab jump.
+* **Decision Rationale & Architecture**: Separating Tharo platform billing (Cashfree PG) from tenant-owned POS gateways prevents credential mix-ups, while a typed `tharo:widget-drilldown` event bus paired with `SalonDrilldownFilterPill` delivers deep-linked operational queues without altering existing Apple HIG / Tahoe visual styling.
+
+---
+
 ## Release: v3.12.7-dev (20 December 2026)
 
 ### Salon OS Pricing Tiers (`Basic` / `Pro` / `Ultra` / `Custom`) & 6-Role Data Access Matrix (`kernel-os/` + `web/`)

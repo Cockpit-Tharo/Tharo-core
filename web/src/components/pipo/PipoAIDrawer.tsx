@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import { PipoAIIcon } from './PipoAIIcon';
 import { apiClient, getAuthToken, getStoredTenantId } from '@/lib/api';
+import { runCashfreeAddonCheckout } from '@/lib/cashfreeClient';
 import { useBranch } from '@/context/BranchContext';
 import { usePipoVoiceRecorder } from './usePipoVoiceRecorder';
 import styles from '../layout/TahoeShell.module.css';
@@ -329,6 +330,7 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
   const [quota, setQuota] = useState<PipoQuotaState | null>(null);
   const [showTopUpStrip, setShowTopUpStrip] = useState(false);
   const [topUpLoadingPack, setTopUpLoadingPack] = useState<string | null>(null);
+  const [topUpError, setTopUpError] = useState<string | null>(null);
   const [creditsExhausted, setCreditsExhausted] = useState(false);
 
   const feedEndRef = useRef<HTMLDivElement>(null);
@@ -765,24 +767,31 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
 
   const handleQuickTopUp = async (packId: 'pipo_499' | 'pipo_999') => {
     if (topUpLoadingPack) return;
+    setTopUpError(null);
     setTopUpLoadingPack(packId);
     try {
       const headers: Record<string, string> = {};
       if (resolvedTenantKey && resolvedTenantKey !== 'default') headers['x-tenant-id'] = resolvedTenantKey;
       if (vertical) headers['x-vertical'] = vertical;
       if (effectiveBranchId) headers['x-branch-id'] = effectiveBranchId;
-      const res = await apiClient<PipoQuotaState & { success?: boolean }>('/api/pipo/topup', {
-        method: 'POST',
+      const res = await runCashfreeAddonCheckout({
+        orderType: 'pipo_credit_pack',
+        packId,
         headers,
-        body: JSON.stringify({ packId })
       });
-      if (res?.pipoCredits) {
-        setQuota(res);
-        setCreditsExhausted(false);
-        setShowTopUpStrip(false);
+      if (res.status === 'cancelled') {
+        setTopUpError('Checkout cancelled — credits unchanged.');
+        return;
       }
-    } catch {
-      // Keep strip open on failure
+      if (res.status === 'pending') {
+        setTopUpError('Payment is confirming via Cashfree webhook.');
+        return;
+      }
+      await refreshQuota();
+      setCreditsExhausted(false);
+      setShowTopUpStrip(false);
+    } catch (err) {
+      setTopUpError(err instanceof Error ? err.message : 'Unable to start Cashfree top-up.');
     } finally {
       setTopUpLoadingPack(null);
     }
@@ -1248,7 +1257,8 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
 
       {/* Inline AI Credits Strip (Non-Super-Admin sees ONLY branch balance, zero chain recharge/quota) */}
       {(showTopUpStrip || creditsExhausted || (quota?.pipoCredits && quota.pipoCredits.totalAvailable <= 50)) && (
-        <div className="px-3 py-2 bg-amber-50/75 dark:bg-amber-950/25 border-b border-amber-300/70 dark:border-amber-500/30 flex items-center justify-between gap-2 text-[11px] shrink-0">
+        <div className="px-3 py-2 bg-amber-50/75 dark:bg-amber-950/25 border-b border-amber-300/70 dark:border-amber-500/30 space-y-1.5 text-[11px] shrink-0">
+          <div className="flex items-center justify-between gap-2">
           <span className="text-slate-700 dark:text-zinc-200 font-medium leading-snug tabular-nums">
             {creditsExhausted
               ? isSuperAdmin && quota?.pipoCredits?.canManageAllocations !== false
@@ -1274,6 +1284,12 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
               >
                 {topUpLoadingPack === 'pipo_999' ? 'Adding' : '+₹999 (4.5k Cr)'}
               </button>
+            </div>
+          )}
+          </div>
+          {topUpError && (
+            <div className="text-[10.5px] font-medium text-amber-800 dark:text-amber-300">
+              {topUpError}
             </div>
           )}
         </div>

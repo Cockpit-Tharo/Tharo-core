@@ -22,6 +22,26 @@ import {
   simulateWorkflowGraph
 } from './workflowEngine';
 import { validateWorkflowGraph } from './workflowValidator';
+import { loadSalonTenantCapabilities } from '../salon/salonTierAndRoleGuards';
+
+async function assertSalonAutomationAllowed(tenantId: string | undefined, res: Response): Promise<boolean> {
+  if (!tenantId) return true;
+  const targetTenant: any = await Tenant.findById(tenantId).select('vertical').lean().catch(() => null);
+  if (String(targetTenant?.vertical || '').toLowerCase() !== 'salon') return true;
+  const caps = await loadSalonTenantCapabilities(String(tenantId));
+  if (!caps.features.marketingBroadcastsAndAutomations) {
+    res.status(403).json({
+      success: false,
+      code: 'PLAN_UPGRADE_REQUIRED',
+      feature: 'marketingBroadcastsAndAutomations',
+      currentTier: caps.id,
+      requiredTier: 'pro',
+      error: 'Automated WhatsApp workflows require Salon Pro or higher.',
+    });
+    return false;
+  }
+  return true;
+}
 
 const router = Router();
 
@@ -646,6 +666,7 @@ router.post('/', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req: Request
   try {
     const tenantId = await resolveTenantId(req);
     if (!tenantId) return res.status(400).json({ error: 'Tenant context required.' });
+    if (!(await assertSalonAutomationAllowed(tenantId, res))) return;
 
     const { name, description, triggerType, triggerConfig, nodes, edges, enabled } = req.body;
     if (!name || !String(name).trim()) {
@@ -706,6 +727,7 @@ router.put('/:id', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req: Reque
   try {
     const tenantId = await resolveTenantId(req);
     if (!tenantId) return res.status(400).json({ error: 'Tenant context required.' });
+    if (!(await assertSalonAutomationAllowed(tenantId, res))) return;
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
       return res.status(404).json({ error: 'Workflow not found.' });
     }
@@ -773,6 +795,7 @@ router.post('/:id/duplicate', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async 
   try {
     const tenantId = await resolveTenantId(req);
     if (!tenantId) return res.status(400).json({ error: 'Tenant context required.' });
+    if (!(await assertSalonAutomationAllowed(tenantId, res))) return;
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
       return res.status(404).json({ error: 'Workflow not found.' });
     }
@@ -891,6 +914,7 @@ router.post('/:id/enroll', blockViewer, async (req: Request, res: Response) => {
   try {
     const tenantId = await resolveTenantId(req);
     if (!tenantId) return res.status(400).json({ error: 'Tenant context required.' });
+    if (!(await assertSalonAutomationAllowed(tenantId, res))) return;
 
     const customerIds: string[] = Array.isArray(req.body?.customerIds)
       ? req.body.customerIds

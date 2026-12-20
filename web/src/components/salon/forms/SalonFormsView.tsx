@@ -95,6 +95,8 @@ import {
 import { SalonPagedForm, SalonPagedFormBlock } from '../shared/SalonPagedForm';
 import { SalonSelect } from '../shared/SalonSelect';
 import { SalonConfirmDialog, SalonNoticeToast } from '../shared/SalonConfirmPopover';
+import { SalonDrilldownPayload } from '../shared/salonDrilldown';
+import { SalonDrilldownFilterPill } from '../shared/SalonDrilldownFilterPill';
 
 interface SalonFormsViewProps {
   tenant: Tenant | null;
@@ -102,6 +104,8 @@ interface SalonFormsViewProps {
   onNavigateToChats?: () => void;
   onNavigateToSchedule?: () => void;
   showKpiWidgets?: boolean;
+  drilldown?: SalonDrilldownPayload<'forms'> | null;
+  onConsumeDrilldown?: () => void;
 }
 
 const FORMS_LEFT_RAIL_STORAGE_KEY = 'salon_forms_left_rail_open';
@@ -109,7 +113,10 @@ const FORMS_LEFT_RAIL_STORAGE_KEY = 'salon_forms_left_rail_open';
 export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
   tenant,
   showKpiWidgets = true,
+  drilldown,
+  onConsumeDrilldown,
 }) => {
+  const [activeDrilldownLabel, setActiveDrilldownLabel] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'submissions' | 'templates' | 'allergies'>('submissions');
   const [templates, setTemplates] = useState<SalonFormTemplate[]>([]);
   const [submissions, setSubmissions] = useState<SalonFormSubmission[]>([]);
@@ -895,7 +902,31 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
     setSubmissionSort({ field: 'date', direction: 'desc' });
     setTemplateSort({ field: 'title', direction: 'asc' });
     setAllergySort({ field: 'date', direction: 'desc' });
+    setActiveDrilldownLabel(null);
   };
+
+  useEffect(() => {
+    if (!drilldown) return;
+    const timer = window.setTimeout(() => {
+      if (drilldown.subTab) {
+        setActiveTab(drilldown.subTab);
+        if (drilldown.subTab === 'allergies') setActiveViewSubmission(null);
+        setSubmissionsPage(1);
+        setTemplatesPage(1);
+        setAllergiesPage(1);
+      }
+      if (drilldown.status) {
+        setSelectedStatus(drilldown.status);
+      }
+      if (drilldown.submissionId) {
+        const target = submissions.find((s) => s._id === drilldown.submissionId);
+        if (target) setActiveViewSubmission(target);
+      }
+      setActiveDrilldownLabel(drilldown.label || null);
+      onConsumeDrilldown?.();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [drilldown, submissions, onConsumeDrilldown]);
 
   const [formsNowMs] = useState<number>(() => Date.now());
   const formsPulse = useMemo(() => {
@@ -1303,6 +1334,10 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                     className="flex-1 min-w-0 max-w-[320px]"
                   />
                 )}
+                <SalonDrilldownFilterPill
+                  label={activeDrilldownLabel}
+                  onClear={handleResetFormsFilters}
+                />
               </div>
 
               <div className="flex items-center gap-1.5 shrink-0 ml-auto">

@@ -80,6 +80,8 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
+import { SalonDrilldownPayload } from '../shared/salonDrilldown';
+import { SalonDrilldownFilterPill } from '../shared/SalonDrilldownFilterPill';
 
 interface SalonPayrollViewProps {
   tenant: Tenant | null;
@@ -89,6 +91,8 @@ interface SalonPayrollViewProps {
   onConsumeInitialStaffFilter?: () => void;
   onNavigateToStaff?: () => void;
   onNavigateToExpenses?: () => void;
+  drilldown?: SalonDrilldownPayload<'payroll'> | null;
+  onConsumeDrilldown?: () => void;
 }
 
 const PAYROLL_LEFT_RAIL_STORAGE_KEY = 'salon_payroll_left_rail_open';
@@ -138,7 +142,10 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
   showKpiWidgets = true,
   initialStaffFilter = null,
   onConsumeInitialStaffFilter,
+  drilldown,
+  onConsumeDrilldown,
 }) => {
+  const [activeDrilldownLabel, setActiveDrilldownLabel] = useState<string | null>(null);
   const [{ year: maxYear, monthIndex: maxMonthIndex }] = useState(() => {
     const now = new Date();
     return { year: now.getFullYear(), monthIndex: now.getMonth() };
@@ -172,6 +179,32 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
     (next: number) => setPageState({ key: filterKey, page: next }),
     [filterKey]
   );
+  const handleResetPayrollFilters = () => {
+    setSelectedMonth(`${maxYear}-${String(maxMonthIndex + 1).padStart(2, '0')}`);
+    setSelectedStaffFilter(null);
+    setStatusFilter('all');
+    setEmploymentFilter('all');
+    setSelectedRole('All');
+    setSearchQuery('');
+    setPayrollSort({ field: 'name', direction: 'asc' });
+    setActiveDrilldownLabel(null);
+  };
+
+  useEffect(() => {
+    if (!drilldown) return;
+    const timer = window.setTimeout(() => {
+      if (drilldown.status) setStatusFilter(drilldown.status);
+      if (drilldown.month) setSelectedMonth(drilldown.month);
+      if (drilldown.staffId) {
+        const matched = staffDirectory.find((s) => s._id === drilldown.staffId);
+        setSelectedStaffFilter({ staffId: drilldown.staffId, staffName: matched?.name || 'Stylist' });
+      }
+      setActiveDrilldownLabel(drilldown.label || null);
+      onConsumeDrilldown?.();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [drilldown, staffDirectory, onConsumeDrilldown]);
+
   const [openSections, setOpenSections] = useState({
     period: true,
     staff: Boolean(initialStaffFilter),
@@ -1123,15 +1156,7 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                   {(activeFilterCount > 0 || searchQuery.trim() !== '') && (
                     <button
                       type="button"
-                      onClick={() => {
-                        setSelectedMonth(`${maxYear}-${String(maxMonthIndex + 1).padStart(2, '0')}`);
-                        setSelectedStaffFilter(null);
-                        setStatusFilter('all');
-                        setEmploymentFilter('all');
-                        setSelectedRole('All');
-                        setSearchQuery('');
-                        setPayrollSort({ field: 'name', direction: 'asc' });
-                      }}
+                      onClick={handleResetPayrollFilters}
                       className="text-[11px] font-medium text-teal-700 dark:text-teal-400 hover:underline px-1.5 py-0.5 rounded-lg cursor-pointer"
                     >
                       Reset
@@ -1424,6 +1449,10 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                     className="flex-1 min-w-0 max-w-[320px]"
                   />
                 )}
+                <SalonDrilldownFilterPill
+                  label={activeDrilldownLabel}
+                  onClear={handleResetPayrollFilters}
+                />
               </div>
 
               <div className="flex items-center gap-1.5 shrink-0 ml-auto">

@@ -1192,7 +1192,7 @@ router.post('/cashfree/webhook', async (req: Request, res: Response) => {
         verifiedTenantId: candidateTenantId,
         idempotencyKey,
       });
-      if (!result || result.ignored || result.success === false) return;
+      if (!result || result.ignored || result.success === false || result.deduplicated) return;
       const bodyData = payloadBody?.data || {};
       const tags = bodyData?.link_notes || bodyData?.order?.order_tags || {};
       const tId = String(candidateTenantId || tags?.tenantId || '').trim();

@@ -80,6 +80,7 @@ async function run() {
       name: 'Atelier Finance Studio',
       slug: 'atelier-finance',
       vertical: 'salon',
+      planTier: 'ultra',
       active: true,
       billingStatus: 'active',
       subscriptionStatus: 'active',

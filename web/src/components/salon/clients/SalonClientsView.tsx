@@ -11,6 +11,8 @@ import {
 import { SalonDatePicker } from '../shared/SalonDatePicker';
 import { SalonConfirmDialog } from '../shared/SalonConfirmPopover';
 import { SalonPhoneInline, SalonEmailInline, formatSalonPhone } from '../shared/salonPhone';
+import { SalonDrilldownPayload } from '../shared/salonDrilldown';
+import { SalonDrilldownFilterPill } from '../shared/SalonDrilldownFilterPill';
 import { TAHOE_GLASS_MENU_SURFACE } from '@/components/shared/ToolbarCompactContext';
 import {
   SALON_MOBILE_CARD_GRID_CLASS,
@@ -100,6 +102,8 @@ interface SalonClientsViewProps {
   showKpiWidgets?: boolean;
   onNavigateToChats?: (phone?: string) => void;
   onNavigateToSchedule?: (client?: { id?: string; name: string; phone: string }) => void;
+  drilldown?: SalonDrilldownPayload<'clients'> | null;
+  onConsumeDrilldown?: () => void;
   onBack?: () => void;
 }
 
@@ -290,9 +294,12 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
   showKpiWidgets = true,
   onNavigateToChats,
   onNavigateToSchedule,
+  drilldown,
+  onConsumeDrilldown,
   onBack,
 }) => {
   const [clients, setClients] = useState<SalonClient[]>([]);
+  const [activeDrilldownLabel, setActiveDrilldownLabel] = useState<string | null>(null);
   const [selectedSegment, setSelectedSegment] = useState<string>('All');
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -692,6 +699,36 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
     void loadClientHistory(client);
     void loadClientGallery(client);
   };
+
+  const handleSelectClientRef = useRef(handleSelectClient);
+  const consumeDrilldownRef = useRef(onConsumeDrilldown);
+
+  useEffect(() => {
+    handleSelectClientRef.current = handleSelectClient;
+    consumeDrilldownRef.current = onConsumeDrilldown;
+  });
+
+  useEffect(() => {
+    if (!drilldown) return;
+    const timer = window.setTimeout(() => {
+      if (drilldown.segment) {
+        setSelectedSegment(drilldown.segment);
+        setCurrentPage(1);
+      }
+      setActiveDrilldownLabel(drilldown.label || null);
+      if (drilldown.openDossier && clients.length > 0) {
+        const cleanNameHint = (drilldown.label || '').replace(/^At-Risk\s*·\s*/i, '').trim().toLowerCase();
+        const target =
+          (drilldown.clientId ? clients.find((c) => c._id === drilldown.clientId) : undefined) ||
+          (cleanNameHint ? clients.find((c) => c.name.toLowerCase() === cleanNameHint) : undefined);
+        if (target && !(panelMode === 'details' && selectedClient?._id === target._id)) {
+          handleSelectClientRef.current(target);
+        }
+      }
+      consumeDrilldownRef.current?.();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [drilldown, clients, panelMode, selectedClient?._id]);
 
   const handleOpenAdd = () => {
     if (panelMode === 'form' && !editingClient) {
@@ -1389,6 +1426,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
     setSortField('lastVisit');
     setSortDirection('desc');
     setSearchQuery('');
+    setActiveDrilldownLabel(null);
   };
 
   const renderSortIcon = (field: SortField) => {
@@ -2624,6 +2662,10 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                     className="flex-1 min-w-0 max-w-[320px]"
                   />
                 )}
+                <SalonDrilldownFilterPill
+                  label={activeDrilldownLabel}
+                  onClear={handleResetClientFilters}
+                />
               </div>
 
               <div className="flex flex-wrap sm:flex-nowrap items-center justify-end gap-1.5 min-w-0 max-w-full shrink-0 ml-auto">

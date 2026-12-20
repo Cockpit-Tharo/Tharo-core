@@ -887,6 +887,24 @@ router.put('/security-policy', requireAuth, requireRole('TENANT_ADMIN', 'SUPER_A
       ssoEnforced: Boolean(req.body?.ssoEnforced),
     };
 
+    if (policy.enforceIpAllowlist || policy.allowedCidrs.length > 0 || policy.ssoProvider !== 'none' || policy.ssoEnforced) {
+      const targetTenantDoc: any = await Tenant.findById(tenantId).select('vertical').lean().catch(() => null);
+      if (String(targetTenantDoc?.vertical || '').toLowerCase() === 'salon') {
+        const { loadSalonTenantCapabilities } = await import('../salon/salonTierAndRoleGuards');
+        const caps = await loadSalonTenantCapabilities(String(tenantId));
+        if (!caps.features.whiteLabelAndIpSecurity) {
+          return res.status(403).json({
+            success: false,
+            code: 'PLAN_UPGRADE_REQUIRED',
+            feature: 'whiteLabelAndIpSecurity',
+            currentTier: caps.id,
+            requiredTier: 'ultra',
+            error: 'IP allowlist & SSO security policies require Salon Ultra.',
+          });
+        }
+      }
+    }
+
     const updatedTenant = await Tenant.findByIdAndUpdate(
       tenantId,
       { $set: { securityPolicy: policy } },

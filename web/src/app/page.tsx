@@ -113,7 +113,9 @@ function HomeContent() {
   } = useBranch();
   const salonPersonaDisabledPages = React.useMemo(() => {
     if (activeVertical !== 'salon' || !isExplicitSalonPersona) return [];
-    if (salonPersona === 'stylist') return ['pos', 'invoices', 'expenses', 'payroll', 'inventory'];
+    if (salonPersona === 'stylist' || salonPersona === 'viewer') {
+      return ['pos', 'invoices', 'expenses', 'payroll', 'inventory'];
+    }
     if (salonPersona === 'receptionist') return ['expenses', 'payroll'];
     if (salonPersona === 'accountant') return ['waitlist', 'forms', 'pos'];
     return [];
@@ -123,6 +125,12 @@ function HomeContent() {
   const [tabSlideDir, setTabSlideDir] = useState<-1 | 0 | 1>(0);
   const [dentalSubTab, setDentalSubTab] = useState<string>('appointments');
   const [salonSubTab, setSalonSubTab] = useState<string>('dashboard');
+  useEffect(() => {
+    if (activeVertical === 'salon' && salonPersonaDisabledPages.includes(salonSubTab)) {
+      const id = window.setTimeout(() => setSalonSubTab('dashboard'), 0);
+      return () => window.clearTimeout(id);
+    }
+  }, [activeVertical, salonPersonaDisabledPages, salonSubTab]);
   const [developerSubTab, setDeveloperSubTab] = useState<string>('dashboard');
   const [brokerSubTab, setBrokerSubTab] = useState<string>('dashboard');
   const [realEstateSubTab, setRealEstateSubTab] = useState<string>('dashboard');
@@ -2183,12 +2191,25 @@ function HomeContent() {
             return;
           }
           if (notif.sourceApp === 'salon_inventory' || notif.actionSubTab === 'inventory') {
-            try {
-              sessionStorage.setItem('tharo_salon_open_inventory_alerts', 'true');
-            } catch {}
             handleNavigateSalonSubTab('inventory');
             window.setTimeout(() => {
-              window.dispatchEvent(new CustomEvent('tharo-open-salon-inventory-alerts'));
+              window.dispatchEvent(
+                new CustomEvent('tharo:widget-drilldown', {
+                  cancelable: true,
+                  detail: {
+                    vertical: 'salon',
+                    widgetId: 'salon_retail_product_depletion',
+                    targetSubTab: 'inventory',
+                    payload: {
+                      tab: 'inventory',
+                      subPage: 'catalog',
+                      stockFilter: 'risk',
+                      openWatchlist: true,
+                      label: 'Stock Alerts',
+                    },
+                  },
+                })
+              );
             }, 60);
             setIsNotificationOpen(false);
             return;

@@ -462,6 +462,32 @@ export async function apiClient<T = any>(path: string, options: RequestInit = {}
       }
     }
 
+    const errorCode =
+      typeof data === 'object' && data !== null && 'code' in data
+        ? String((data as { code?: unknown }).code || '')
+        : '';
+    if (
+      typeof window !== 'undefined' &&
+      res.status === 403 &&
+      (errorCode === 'PLAN_UPGRADE_REQUIRED' ||
+        errorCode === 'BRANCH_LIMIT_REACHED' ||
+        errorCode === 'STAFF_ROSTER_LIMIT_REACHED') &&
+      (options.method || 'GET').toUpperCase() !== 'GET'
+    ) {
+      try {
+        window.dispatchEvent(
+          new CustomEvent('tharo:plan-upgrade-required', {
+            detail: {
+              code: errorCode,
+              message: errorMsg,
+            },
+          })
+        );
+      } catch {
+        // Non-blocking
+      }
+    }
+
     throw err;
   }
 

@@ -145,7 +145,7 @@ async function run() {
       {
         workspaceName: 'Apex Realty Partners',
         vertical: 'broker_os',
-        planTier: 'standard_pro',
+        planTier: 'pro',
       }
     );
     assert.equal(checkoutRes.status, 201, `SaaS checkout failed: ${JSON.stringify(checkoutRes.data)}`);
@@ -155,7 +155,7 @@ async function run() {
     const webhookBody = JSON.stringify({
       type: 'PAYMENT_SUCCESS_WEBHOOK',
       data: {
-        order: { order_id: orderId, order_amount: 2999 },
+        order: { order_id: orderId, order_amount: 4999 },
         payment: { cf_payment_id: 'cf_pay_saas_001' },
       },
     });

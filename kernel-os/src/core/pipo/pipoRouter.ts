@@ -155,7 +155,8 @@ function resolveIsSuperAdminForQuota(req: Request): boolean {
 }
 
 /**
- * Enforces Admin RBAC + verified platform Razorpay payment HMAC in production for Wallet 1/2 recharges and DID activation.
+ * Enforces Admin RBAC + Cashfree PG checkout requirement in production for Wallet 1/2 recharges and DID activation.
+ * Direct topup/activate routes remain dev-only simulation endpoints when Cashfree PG is not active.
  */
 function assertBillingMutationAuthorized(req: Request, res: Response, _tenant: ITenant): boolean {
   const user = (req as any).user;
@@ -169,35 +170,12 @@ function assertBillingMutationAuthorized(req: Request, res: Response, _tenant: I
   }
 
   if (process.env.NODE_ENV === 'production') {
-    if (jwtRole === 'SUPER_ADMIN' && req.body?.paymentRef) {
-      return true;
-    }
-    const orderId = String(req.body?.razorpayOrderId || '');
-    const paymentId = String(req.body?.razorpayPaymentId || '');
-    const signature = String(req.body?.razorpaySignature || '');
-    // Strictly use platform RAZORPAY_KEY_SECRET (never tenant-controlled gateway secret)
-    const secret = (process.env.RAZORPAY_KEY_SECRET || '').trim();
-
-    if (!orderId || !paymentId || !signature || !secret) {
-      res.status(402).json({
-        success: false,
-        code: 'PAYMENT_VERIFICATION_REQUIRED',
-        error: 'Verified Razorpay payment signature is required to credit prepaid wallets in production.'
-      });
-      return false;
-    }
-
-    const expectedSig = crypto.createHmac('sha256', secret).update(`${orderId}|${paymentId}`).digest('hex');
-    const a = Buffer.from(expectedSig);
-    const b = Buffer.from(signature);
-    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
-      res.status(403).json({
-        success: false,
-        code: 'INVALID_PAYMENT_SIGNATURE',
-        error: 'Invalid Razorpay payment signature.'
-      });
-      return false;
-    }
+    res.status(402).json({
+      success: false,
+      code: 'SAAS_CASHFREE_CHECKOUT_REQUIRED',
+      error: 'Paid wallet recharges and +91 DID activation must be completed via Cashfree checkout (/api/saas/addons/checkout).'
+    });
+    return false;
   }
 
   return true;
@@ -223,6 +201,21 @@ router.post('/command', upload.single('audio'), async (req: Request, res: Respon
     const mode = (String(req.body?.mode || 'auto').toLowerCase() as 'auto' | 'command' | 'qa');
 
     const isVoice = Boolean(req.file);
+    if (isVoice && vertical === 'salon') {
+      const { loadSalonTenantCapabilities } = await import('../salon/salonTierAndRoleGuards');
+      const caps = await loadSalonTenantCapabilities(tenantId);
+      if (!caps.features.pipoVoiceCommands) {
+        res.status(403).json({
+          success: false,
+          code: 'PLAN_UPGRADE_REQUIRED',
+          feature: 'pipoVoiceCommands',
+          currentTier: caps.id,
+          requiredTier: 'pro',
+          error: 'Pipo voice commands require Salon Pro or higher.',
+        });
+        return;
+      }
+    }
     const creditsRequired = isVoice ? PIPO_CREDIT_COSTS.VOICE_CMD_OR_VOICE_QA : PIPO_CREDIT_COSTS.TEXT_PARSE_OR_CMD;
 
     // 1. Voice Command Audio Duration Cap (<= 30s in production; relaxed to 120s in dev so >15s test notes send smoothly)
@@ -463,6 +456,22 @@ router.post('/stt-token', async (req: Request, res: Response): Promise<void> => 
   try {
     const tenant = await resolveAuthorizedTenant(req, res);
     if (!tenant) return;
+
+    if (String((tenant as any).vertical || '').toLowerCase() === 'salon') {
+      const { loadSalonTenantCapabilities } = await import('../salon/salonTierAndRoleGuards');
+      const caps = await loadSalonTenantCapabilities(tenant._id.toString());
+      if (!caps.features.pipoVoiceCommands) {
+        res.status(403).json({
+          success: false,
+          code: 'PLAN_UPGRADE_REQUIRED',
+          feature: 'pipoVoiceCommands',
+          currentTier: caps.id,
+          requiredTier: 'pro',
+          error: 'Pipo voice commands require Salon Pro or higher.',
+        });
+        return;
+      }
+    }
 
     const sttBranchId = String(req.body?.branchId || req.headers['x-branch-id'] || 'main').trim() || 'main';
     const scopeCheck = getAvailablePipoCreditsForScope(tenant, sttBranchId);
@@ -712,7 +721,7 @@ router.post('/topup', async (req: Request, res: Response): Promise<void> => {
     if (!assertBillingMutationAuthorized(req, res, tenant)) return;
 
     const packId = String(req.body?.packId || '');
-    const matchedPack = PIPO_TOPUP_PACKS.find((p) => p.id === packId || p.priceInr === Number(req.body?.priceInr));
+    const matchedPack = PIPO_TOPUP_PACKS.find((p) => p.id === packId);
     if (!matchedPack) {
       res.status(400).json({ error: 'Invalid Wallet 1 Pipo top-up pack selected.' });
       return;
@@ -750,6 +759,21 @@ router.post('/branches/allocate', async (req: Request, res: Response): Promise<v
         error: 'Only Super Admin can allocate Pipo credits across salon branches.'
       });
       return;
+    }
+    if (String((tenant as any).vertical || '').toLowerCase() === 'salon') {
+      const { loadSalonTenantCapabilities } = await import('../salon/salonTierAndRoleGuards');
+      const caps = await loadSalonTenantCapabilities(tenant._id.toString());
+      if (!caps.features.branchPipoSubWallets) {
+        res.status(403).json({
+          success: false,
+          code: 'PLAN_UPGRADE_REQUIRED',
+          feature: 'branchPipoSubWallets',
+          currentTier: caps.id,
+          requiredTier: 'ultra',
+          error: 'Branch Pipo AI sub-wallets require Salon Ultra.',
+        });
+        return;
+      }
     }
 
     const { branchId, branchName, credits } = req.body || {};
@@ -794,6 +818,21 @@ router.post('/branches/reclaim', async (req: Request, res: Response): Promise<vo
       });
       return;
     }
+    if (String((tenant as any).vertical || '').toLowerCase() === 'salon') {
+      const { loadSalonTenantCapabilities } = await import('../salon/salonTierAndRoleGuards');
+      const caps = await loadSalonTenantCapabilities(tenant._id.toString());
+      if (!caps.features.branchPipoSubWallets) {
+        res.status(403).json({
+          success: false,
+          code: 'PLAN_UPGRADE_REQUIRED',
+          feature: 'branchPipoSubWallets',
+          currentTier: caps.id,
+          requiredTier: 'ultra',
+          error: 'Branch Pipo AI sub-wallets require Salon Ultra.',
+        });
+        return;
+      }
+    }
 
     const { branchId, credits } = req.body || {};
     if (!branchId || !Number.isFinite(Number(credits)) || Number(credits) <= 0) {
@@ -832,7 +871,7 @@ router.post('/calling-topup', async (req: Request, res: Response): Promise<void>
     if (!assertBillingMutationAuthorized(req, res, tenant)) return;
 
     const packId = String(req.body?.packId || '');
-    const matchedPack = CALLING_TOPUP_PACKS.find((p) => p.id === packId || p.priceInr === Number(req.body?.priceInr));
+    const matchedPack = CALLING_TOPUP_PACKS.find((p) => p.id === packId);
     if (!matchedPack) {
       res.status(400).json({ error: 'Invalid Wallet 2 Calling top-up pack selected.' });
       return;

@@ -125,6 +125,11 @@ import {
   formatPaymentMethodLabel,
   printSalonTaxInvoice,
 } from './SalonTaxInvoiceDocument';
+import {
+  SalonDrilldownPayload,
+  buildSalonDateFilterFromWindow,
+} from '../shared/salonDrilldown';
+import { SalonDrilldownFilterPill } from '../shared/SalonDrilldownFilterPill';
 
 interface SalonInvoicesViewProps {
   tenant: Tenant | null;
@@ -133,6 +138,8 @@ interface SalonInvoicesViewProps {
   onNavigateToChats?: (phone?: string) => void;
   onBack?: () => void;
   showKpiWidgets?: boolean;
+  drilldown?: SalonDrilldownPayload<'invoices'> | null;
+  onConsumeDrilldown?: () => void;
 }
 
 const INVOICES_LEFT_RAIL_STORAGE_KEY = 'salon_invoices_left_rail_open';
@@ -164,9 +171,12 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
   onNavigateToPOS,
   onNavigateToChats,
   showKpiWidgets = true,
+  drilldown,
+  onConsumeDrilldown,
 }) => {
   // State
   const [invoices, setInvoices] = useState<SalonInvoice[]>([]);
+  const [activeDrilldownLabel, setActiveDrilldownLabel] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [debouncedSearchQuery, setDebouncedSearchQuery] = useState<string>('');
@@ -1387,7 +1397,39 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
     setSelectedStatus('all');
     setDateFilter(createDefaultSalonDateFilterState());
     setInvoiceSort('date_desc');
+    setActiveDrilldownLabel(null);
   };
+
+  useEffect(() => {
+    if (!drilldown) return;
+    const timer = window.setTimeout(() => {
+      if (drilldown.status) setSelectedStatus(drilldown.status);
+      if (drilldown.paymentMethod) setSelectedPaymentMethod(drilldown.paymentMethod);
+      if (drilldown.dateWindow) {
+        setDateFilter(buildSalonDateFilterFromWindow(drilldown.dateWindow));
+      }
+      if (drilldown.openCashShift) {
+        setIsDetailModalOpen(false);
+        setIsNewBillOpen(false);
+        setIsCashShiftOpen(true);
+      }
+      if (drilldown.invoiceId) {
+        const target = invoices.find((inv) => inv._id === drilldown.invoiceId);
+        if (target) {
+          setIsNewBillOpen(false);
+          setIsCashShiftOpen(false);
+          setActiveInvoice(target);
+          setDetailPage('overview');
+          setDetailItemsPage(1);
+          setIsDetailModalOpen(true);
+        }
+      }
+      setCurrentPage(1);
+      setActiveDrilldownLabel(drilldown.label || null);
+      onConsumeDrilldown?.();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [drilldown, invoices, onConsumeDrilldown]);
 
   return (
     <MotionConfig reducedMotion="user">
@@ -1699,6 +1741,10 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                   className="flex-1 min-w-0 max-w-[320px]"
                 />
               )}
+              <SalonDrilldownFilterPill
+                label={activeDrilldownLabel}
+                onClear={handleResetInvoiceFilters}
+              />
             </div>
 
             <div className="flex items-center gap-1.5 shrink-0 ml-auto">

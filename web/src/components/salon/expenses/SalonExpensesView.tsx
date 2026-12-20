@@ -87,11 +87,19 @@ import { Tenant } from '@/types';
 import { SalonExpense, SalonExpenseCategory, SalonExpenseStats } from '@/types/salon';
 import { apiClient } from '@/lib/api';
 
+import {
+  SalonDrilldownPayload,
+  buildSalonDateFilterFromWindow,
+} from '../shared/salonDrilldown';
+import { SalonDrilldownFilterPill } from '../shared/SalonDrilldownFilterPill';
+
 interface SalonExpensesViewProps {
   tenant: Tenant | null;
   isDarkMode: boolean;
   onBack?: () => void;
   showKpiWidgets?: boolean;
+  drilldown?: SalonDrilldownPayload<'expenses'> | null;
+  onConsumeDrilldown?: () => void;
 }
 
 const PAYMENT_METHOD_LABELS: Record<string, { label: string }> = {
@@ -154,9 +162,12 @@ function parseSafeLocalIsoDate(raw?: string | Date | null): string {
 export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
   tenant,
   showKpiWidgets = true,
+  drilldown,
+  onConsumeDrilldown,
 }) => {
   // State
   const [expenses, setExpenses] = useState<SalonExpense[]>([]);
+  const [activeDrilldownLabel, setActiveDrilldownLabel] = useState<string | null>(null);
   const [stats, setStats] = useState<SalonExpenseStats | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -737,7 +748,23 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
     setSelectedPaymentMethod('all');
     setExpenseSort('date_desc');
     setSearchQuery('');
+    setActiveDrilldownLabel(null);
   };
+
+  useEffect(() => {
+    if (!drilldown) return;
+    const timer = window.setTimeout(() => {
+      if (drilldown.status) setSelectedStatus(drilldown.status);
+      if (drilldown.paymentMethod) setSelectedPaymentMethod(drilldown.paymentMethod);
+      if (drilldown.dateWindow) {
+        setDateFilter(buildSalonDateFilterFromWindow(drilldown.dateWindow));
+      }
+      setCurrentPage(1);
+      setActiveDrilldownLabel(drilldown.label || null);
+      onConsumeDrilldown?.();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [drilldown, onConsumeDrilldown]);
 
   const expensePulse = useMemo(() => {
     const fixedCategories = new Set([
@@ -1117,6 +1144,10 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                   className="flex-1 min-w-0 max-w-[320px]"
                 />
               )}
+              <SalonDrilldownFilterPill
+                label={activeDrilldownLabel}
+                onClear={handleResetExpenseFilters}
+              />
             </div>
 
             <div className="flex items-center gap-1.5 shrink-0 ml-auto">

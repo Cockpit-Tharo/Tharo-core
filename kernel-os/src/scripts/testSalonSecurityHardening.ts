@@ -127,6 +127,7 @@ async function run() {
       name: 'Glow Studio Alpha',
       slug: 'glow-alpha',
       vertical: 'salon',
+      planTier: 'ultra',
       active: true,
       billingStatus: 'active',
       subscriptionStatus: 'active',

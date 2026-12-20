@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import {
   ReportScope,
   ReportSection,
@@ -103,7 +104,7 @@ export async function verifySalonReportAccess(params: {
     return { allowed: false, roleScope: 'denied' };
   }
 
-  if (params.user?.userId) {
+  if (params.user?.userId && mongoose.Types.ObjectId.isValid(String(params.tenantId))) {
     const membership: any = await Membership.findOne({
       tenantId: params.tenantId,
       userId: params.user.userId,
@@ -128,11 +129,11 @@ export async function verifySalonReportAccess(params: {
       email: String(params.user.email).trim().toLowerCase(),
       isActive: { $ne: false },
     })
-      .select('roleId roleName')
+      .select('roleId role')
       .lean()
       .catch(() => null);
 
-    const roleText = `${staffDoc?.roleId || ''} ${staffDoc?.roleName || ''}`.toLowerCase();
+    const roleText = `${staffDoc?.roleId || ''} ${staffDoc?.role || ''}`.toLowerCase();
     if (/(super[_\s]?admin|owner|managing_director|\bmanager\b|accountant)/.test(roleText)) {
       return { allowed: true, roleScope: 'manager' };
     }

@@ -16,6 +16,8 @@ import {
   Lock
 } from 'lucide-react';
 import { useBranch } from '@/context/BranchContext';
+import { getAuthToken } from '@/lib/api';
+import { runCashfreeAddonCheckout } from '@/lib/cashfreeClient';
 
 interface UpgradePlanModalProps {
   isOpen: boolean;
@@ -28,7 +30,7 @@ export const UpgradePlanModal: React.FC<UpgradePlanModalProps> = ({
   onClose,
   reason,
 }) => {
-  const { planTier, upgradeReason, simulateUpgrade, activeVertical, terminology } = useBranch();
+  const { planTier, upgradeReason, simulateUpgrade, refreshBranches, activeVertical, terminology } = useBranch();
   const isSalon = activeVertical === 'salon';
   const effectiveReason =
     reason ||
@@ -40,24 +42,48 @@ export const UpgradePlanModal: React.FC<UpgradePlanModalProps> = ({
 
   if (!isOpen) return null;
 
-  const handleUpgrade = async (plan: 'BASIC' | 'PRO' | 'ULTRA') => {
+  const handleUpgrade = async (plan: 'BASIC' | 'PRO' | 'ULTRA' | 'CUSTOM') => {
     setErrorMessage(null);
-    if (process.env.NODE_ENV === 'production') {
-      setErrorMessage(
-        'Direct one-click plan switches are disabled in production. Complete Cashfree SaaS checkout from Settings → Plan, Wallet & Invoices.'
-      );
-      return;
-    }
+    setSuccessMessage(null);
     setIsProcessing(true);
     try {
-      await simulateUpgrade(plan);
-      setSuccessMessage(`Switched to ${plan} Plan successfully.`);
-      setTimeout(() => {
-        setSuccessMessage(null);
-        onClose();
-      }, 1500);
+      const token = await getAuthToken();
+      if (!token && process.env.NODE_ENV !== 'production') {
+        await simulateUpgrade(plan);
+        setSuccessMessage(`Switched to ${plan} Plan successfully.`);
+        setTimeout(() => {
+          setSuccessMessage(null);
+          onClose();
+        }, 1200);
+        return;
+      }
+
+      const result = await runCashfreeAddonCheckout({
+        orderType: 'plan_upgrade',
+        planTier: plan.toLowerCase() as 'basic' | 'pro' | 'ultra' | 'custom',
+      });
+
+      if (result.status === 'cancelled') {
+        setErrorMessage('Checkout cancelled — your current plan remains unchanged.');
+        return;
+      }
+      if (result.status === 'pending') {
+        setErrorMessage('Payment confirmation is still processing. Your plan will update automatically once verified.');
+        return;
+      }
+      if (result.status === 'paid') {
+        await refreshBranches();
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('salon-data-updated'));
+        }
+        setSuccessMessage(`Switched to ${plan} Plan via Cashfree successfully.`);
+        setTimeout(() => {
+          setSuccessMessage(null);
+          onClose();
+        }, 1400);
+      }
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : 'Unable to process plan upgrade.');
+      setErrorMessage(err instanceof Error ? err.message : 'Unable to process Cashfree plan upgrade.');
     } finally {
       setIsProcessing(false);
     }
@@ -135,13 +161,33 @@ export const UpgradePlanModal: React.FC<UpgradePlanModalProps> = ({
       ],
       notIncluded: [],
     },
+    {
+      id: 'CUSTOM',
+      legacyId: 'CUSTOM',
+      name: 'Custom Scale',
+      price: '₹19,999',
+      billing: '/ month',
+      highlight: false,
+      branchLimit: 50,
+      description: isSalon
+        ? 'Enterprise salon conglomerates (16–50+ branches) with dedicated SLAs.'
+        : `High-volume enterprise ${terminology.orgLabel.toLowerCase()} networks.`,
+      features: [
+        'Up to 50+ Branches · 50 WhatsApp Numbers',
+        'Unlimited Staff Roster · 250 Login Seats',
+        '20,000 Pipo AI Credits / month',
+        'All Ultra Governance, Transfers & Connectors',
+        'Dedicated Rollout & SLA Priority Support',
+      ],
+      notIncluded: [],
+    },
   ];
 
   return (
     <div className="fixed inset-0 z-70 flex items-center justify-center p-3 sm:p-4 md:p-6 bg-black/[0.16] dark:bg-black/[0.32] animate-in fade-in duration-200">
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-4xl bg-white dark:bg-[#121215] rounded-3xl border border-slate-200/80 dark:border-white/10 shadow-2xl overflow-hidden flex flex-col max-h-[92vh] animate-in zoom-in-95 duration-200"
+        className="w-full max-w-5xl bg-white dark:bg-[#121215] rounded-3xl border border-slate-200/80 dark:border-white/10 shadow-2xl overflow-hidden flex flex-col max-h-[92vh] animate-in zoom-in-95 duration-200"
       >
         {/* Modal Header */}
         <div className="relative px-6 py-5 border-b border-slate-100 dark:border-white/10 flex items-center justify-between bg-slate-50/70 dark:bg-[#14161c]">
@@ -193,9 +239,9 @@ export const UpgradePlanModal: React.FC<UpgradePlanModalProps> = ({
           </div>
         )}
 
-        {/* Modal Body: 3 Plans Side-by-Side Grid */}
+        {/* Modal Body: Plans Side-by-Side Grid */}
         <div className="flex-1 overflow-y-auto p-4 sm:p-6">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             {PLANS.map((plan) => {
               const isCurrent = planTier === plan.id || planTier === plan.legacyId;
               const isHighlight = plan.highlight;
@@ -278,7 +324,7 @@ export const UpgradePlanModal: React.FC<UpgradePlanModalProps> = ({
                       </button>
                     ) : (
                       <button
-                        onClick={() => handleUpgrade(plan.id as 'BASIC' | 'PRO' | 'ULTRA')}
+                        onClick={() => handleUpgrade(plan.id as 'BASIC' | 'PRO' | 'ULTRA' | 'CUSTOM')}
                         disabled={isProcessing}
                         className={`w-full py-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer shadow-xs ${
                           isHighlight

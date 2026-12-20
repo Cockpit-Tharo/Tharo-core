@@ -110,6 +110,8 @@ import {
   INITIAL_GIFT_CARD_FORM,
   resolveEffectiveGiftCardStatus,
 } from './SalonGiftCardsSection';
+import { SalonDrilldownPayload } from '../shared/salonDrilldown';
+import { SalonDrilldownFilterPill } from '../shared/SalonDrilldownFilterPill';
 
 interface SalonLoyaltyViewProps {
   tenant: Tenant | null;
@@ -117,6 +119,8 @@ interface SalonLoyaltyViewProps {
   onNavigateToPOS?: (packageTemplateId?: string) => void;
   onNavigateToChats?: () => void;
   showKpiWidgets?: boolean;
+  drilldown?: SalonDrilldownPayload<'loyalty'> | null;
+  onConsumeDrilldown?: () => void;
 }
 
 type LoyaltyTab = 'members' | 'templates' | 'active_packages' | 'coupons' | 'gift_cards';
@@ -126,7 +130,10 @@ const LOYALTY_LEFT_RAIL_STORAGE_KEY = 'salon_loyalty_left_rail_open';
 export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
   onNavigateToPOS,
   showKpiWidgets = true,
+  drilldown,
+  onConsumeDrilldown,
 }) => {
+  const [activeDrilldownLabel, setActiveDrilldownLabel] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<LoyaltyTab>(() => {
     try {
       const target = window.sessionStorage.getItem('tharo_salon_loyalty_target_tab');
@@ -148,31 +155,6 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
     return 'members';
   });
   const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    const handleDrilldown = (event: Event) => {
-      const detail = (
-        event as CustomEvent<{
-          vertical?: string;
-          widgetId?: string;
-          targetSubTab?: string;
-        }>
-      ).detail;
-      if (!detail || (detail.vertical && detail.vertical !== 'salon')) return;
-      if (
-        detail.widgetId === 'salon_loyalty_expiries' ||
-        detail.widgetId === 'salon_client_packages' ||
-        detail.widgetId === 'salon_loyalty_passes'
-      ) {
-        try {
-          window.sessionStorage.removeItem('tharo_salon_loyalty_target_tab');
-        } catch {}
-        setActiveTab('active_packages');
-      }
-    };
-    window.addEventListener('tharo:widget-drilldown', handleDrilldown);
-    return () => window.removeEventListener('tharo:widget-drilldown', handleDrilldown);
-  }, []);
 
   // Data states
   const [summary, setSummary] = useState<SalonLoyaltySummary>({
@@ -246,6 +228,22 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
     giftCardStatus: true,
     sort: true,
   });
+
+  useEffect(() => {
+    if (!drilldown) return;
+    const timer = window.setTimeout(() => {
+      if (drilldown.subTab) {
+        setActiveTab(drilldown.subTab);
+      }
+      if (drilldown.passStatus) {
+        setSelectedPassStatus(drilldown.passStatus);
+        setPassesPage(1);
+      }
+      setActiveDrilldownLabel(drilldown.label || null);
+      onConsumeDrilldown?.();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [drilldown, onConsumeDrilldown]);
 
   useEffect(() => {
     const trimmed = searchQuery.trim();
@@ -1678,6 +1676,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
     setCouponSort({ field: 'code', direction: 'asc' });
     setGiftCardSort({ field: 'code', direction: 'asc' });
     handleSearchChange('');
+    setActiveDrilldownLabel(null);
   };
 
   const loyaltyPulse = useMemo(() => {
@@ -2592,6 +2591,10 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                     className="flex-1 min-w-0 max-w-[320px]"
                   />
                 )}
+                <SalonDrilldownFilterPill
+                  label={activeDrilldownLabel}
+                  onClear={handleResetLoyaltyFilters}
+                />
               </div>
 
               <div className="flex items-center gap-1.5 shrink-0 ml-auto">

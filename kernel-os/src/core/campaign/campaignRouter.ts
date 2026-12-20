@@ -299,6 +299,25 @@ router.post('/preview-audience', async (req: Request, res: Response) => {
   }
 });
 
+async function assertSalonBroadcastAllowed(tenantId: string | undefined, res: Response): Promise<boolean> {
+  if (!tenantId) return true;
+  const targetTenant: any = await Tenant.findById(tenantId).select('vertical').lean().catch(() => null);
+  if (String(targetTenant?.vertical || '').toLowerCase() !== 'salon') return true;
+  const caps = await loadSalonTenantCapabilities(String(tenantId));
+  if (!caps.features.marketingBroadcastsAndAutomations) {
+    res.status(403).json({
+      success: false,
+      code: 'PLAN_UPGRADE_REQUIRED',
+      feature: 'marketingBroadcastsAndAutomations',
+      currentTier: caps.id,
+      requiredTier: 'pro',
+      error: 'WhatsApp marketing broadcasts & campaigns require Salon Pro or higher.',
+    });
+    return false;
+  }
+  return true;
+}
+
 // ── POST /api/campaigns ─────────────────────────────────────────────────
 router.post('/', requireRole('AGENT', 'TENANT_ADMIN', 'SUPER_ADMIN'), async (req: Request, res: Response) => {
   const parse = CreateCampaignSchema.safeParse(req.body);
@@ -312,31 +331,13 @@ router.post('/', requireRole('AGENT', 'TENANT_ADMIN', 'SUPER_ADMIN'), async (req
   }
 
   try {
+    // Always enforce Salon broadcast tier using authoritative DB Tenant.vertical (ignores spoofed header/body)
+    if (!(await assertSalonBroadcastAllowed(parse.data.tenantId, res))) return;
+
     const vertical =
       normalizeCampaignVertical(req.headers['x-active-vertical']) ||
       normalizeCampaignVertical(req.body?.vertical) ||
       normalizeCampaignVertical(parse.data.domainContext?.industry);
-
-    let effectiveVertical = vertical;
-    if (!effectiveVertical || effectiveVertical === 'salon') {
-      const targetTenant: any = await Tenant.findById(parse.data.tenantId).select('vertical').lean().catch(() => null);
-      if (targetTenant?.vertical === 'salon') {
-        effectiveVertical = 'salon';
-      }
-    }
-    if (effectiveVertical === 'salon') {
-      const caps = await loadSalonTenantCapabilities(parse.data.tenantId);
-      if (!caps.features.marketingBroadcastsAndAutomations) {
-        return res.status(403).json({
-          success: false,
-          code: 'PLAN_UPGRADE_REQUIRED',
-          feature: 'marketingBroadcastsAndAutomations',
-          currentTier: caps.id,
-          requiredTier: 'pro',
-          error: 'WhatsApp marketing broadcasts & campaigns require Salon Pro or higher.',
-        });
-      }
-    }
 
     const resolvedTemplateName =
       String(parse.data.templateName || '').trim() ||
@@ -453,6 +454,7 @@ router.patch('/:id', requireRole('AGENT', 'TENANT_ADMIN', 'SUPER_ADMIN'), async 
     if (tenantId) filter.tenantId = tenantId;
 
     const campaign = await BroadcastCampaign.findOne(filter);
+    if (campaign && !(await assertSalonBroadcastAllowed(String(campaign.tenantId), res))) return;
     if (!campaign) {
       return res.status(404).json({ error: 'Campaign not found.' });
     }
@@ -567,6 +569,7 @@ router.post('/:id/approve', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (r
     if (req.user!.role !== 'SUPER_ADMIN' && !tenantId) {
       return res.status(403).json({ error: 'No tenant associated with this account.' });
     }
+    if (tenantId && !(await assertSalonBroadcastAllowed(tenantId, res))) return;
     const campaign = await approveCampaign(req.params.id, tenantId, req.user!.userId);
     return res.status(200).json({
       message: 'Campaign approved and scheduled for dispatch.',
@@ -630,6 +633,7 @@ router.post('/:id/resume', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (re
     if (req.user!.role !== 'SUPER_ADMIN' && !tenantId) {
       return res.status(403).json({ error: 'No tenant associated with this account.' });
     }
+    if (tenantId && !(await assertSalonBroadcastAllowed(tenantId, res))) return;
     await resumeCampaign(req.params.id, tenantId);
     return res.status(200).json({ message: 'Campaign resumed successfully.' });
   } catch (err: any) {
@@ -751,6 +755,7 @@ router.get('/:id/retarget-segments', async (req: Request, res: Response) => {
 router.post('/:id/retarget', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req: Request, res: Response) => {
   try {
     const tenantId = req.user!.role === 'SUPER_ADMIN' ? (req.body?.tenantId || req.user!.tenantId!) : req.user!.tenantId!;
+    if (!(await assertSalonBroadcastAllowed(tenantId, res))) return;
     const allowedSegments: RetargetSegmentKey[] = [
       'read_not_replied',
       'delivered_not_read',

@@ -45,6 +45,7 @@ import {
   loadSalonTenantCapabilities,
   requireSalonPlanFeature,
   resolveSalonPersonaContext,
+  requireSalonRoleOrPersona,
   blockExplicitSalonPersonas,
   invalidateSalonTierCache,
   invalidateSalonPersonaCache,
@@ -2084,8 +2085,31 @@ router.post('/public/invoices/:id/verify', async (req: Request, res: Response) =
     const verification = await verifyCashfreeOrderStatus({
       tenantId: invTenantId,
       orderId,
-      reconcileIfPaid: true,
+      reconcileIfPaid: false,
     });
+    const tagInvoiceId = String(verification.order?.order_tags?.invoiceId || '').trim();
+    const orderAmount = Number(verification.orderAmount || verification.order?.order_amount || 0);
+    if (tagInvoiceId && tagInvoiceId !== String(invoice._id)) {
+      return res.status(403).json({
+        success: false,
+        verified: false,
+        error: 'Cashfree order does not belong to this invoice.',
+      });
+    }
+    if (verification.verified && orderAmount + 0.01 < Number(invoice.totalAmount || 0)) {
+      return res.status(400).json({
+        success: false,
+        verified: false,
+        error: 'Cashfree paid amount is less than the invoice total.',
+      });
+    }
+    if (verification.verified) {
+      await verifyCashfreeOrderStatus({
+        tenantId: invTenantId,
+        orderId,
+        reconcileIfPaid: true,
+      });
+    }
     if (!verification.verified) {
       return res.status(400).json({
         success: false,
@@ -2146,6 +2170,35 @@ export function invalidateSalonBranchCache(tenantId?: string | null, email?: str
   }
 }
 
+async function isClientAssignedToStylist(
+  tenantId: string,
+  clientDoc: any,
+  personaCtx: { salonStaffId: string | null; salonStaffName: string | null }
+): Promise<boolean> {
+  if (!clientDoc) return false;
+  const stylistOr: any[] = [];
+  if (personaCtx.salonStaffId) {
+    stylistOr.push({ stylistId: personaCtx.salonStaffId });
+    stylistOr.push({ 'services.stylistId': personaCtx.salonStaffId });
+  }
+  if (personaCtx.salonStaffName) {
+    const safeName = escapeRegex(personaCtx.salonStaffName);
+    stylistOr.push({ stylistName: { $regex: `^${safeName}$`, $options: 'i' } });
+    stylistOr.push({ 'services.stylistName': { $regex: `^${safeName}$`, $options: 'i' } });
+  }
+  if (stylistOr.length === 0) return false;
+  const clientOr: any[] = [{ clientId: String(clientDoc._id) }];
+  if (clientDoc.phone) clientOr.push({ clientPhone: String(clientDoc.phone).trim() });
+  const tenantScope = await getTenantQueryValue(tenantId);
+  const found = await SalonAppointment.findOne({
+    tenantId: tenantScope,
+    $and: [{ $or: clientOr }, { $or: stylistOr }],
+  })
+    .select('_id')
+    .lean();
+  return Boolean(found);
+}
+
 const requireSalonManagerOrAccountant = async (req: Request, res: Response, next: NextFunction) => {
   const roleUpper = String((req as any).user?.role || '').toUpperCase();
   if (['SUPER_ADMIN', 'TENANT_ADMIN', 'MANAGER'].includes(roleUpper)) {
@@ -2173,9 +2226,11 @@ router.use(async (req: Request, res: Response, next: NextFunction) => {
   if (user && !['SUPER_ADMIN', 'TENANT_ADMIN'].includes(String(user.role || '').toUpperCase()) && (user.userId || user.email)) {
     try {
       const tenantId = getTenantId(req);
+      const { mongoTenantId: branchCacheMongoId } = await resolveMongoTenantId(tenantId).catch(() => ({ mongoTenantId: null }));
+      const canonicalBranchTid = branchCacheMongoId || tenantId;
       const userIdStr = user.userId ? String(user.userId) : '';
       const emailLower = user.email ? String(user.email).trim().toLowerCase() : '';
-      const cacheKey = `${tenantId}:${userIdStr}:${emailLower}`;
+      const cacheKey = `${canonicalBranchTid}:${userIdStr}:${emailLower}`;
       let cached = salonBranchAccessCache.get(cacheKey);
       if (!cached || Date.now() > cached.expiresAt) {
         const tenantScope = await getTenantQueryValue(tenantId);
@@ -2186,7 +2241,7 @@ router.use(async (req: Request, res: Response, next: NextFunction) => {
           staffOr.length > 0
             ? await SalonStaff.findOne({
                 tenantId: tenantScope,
-                isActive: true,
+                isActive: { $ne: false },
                 $or: staffOr,
               })
                 .select('branchId')
@@ -2302,7 +2357,10 @@ router.get('/services', async (req: Request, res: Response) => {
   }
 });
 
-router.post('/services', async (req: Request, res: Response) => {
+router.post(
+  '/services',
+  requireSalonRoleOrPersona(['SUPER_ADMIN', 'TENANT_ADMIN', 'MANAGER'], ['owner', 'branch_manager']),
+  async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     const branchId = extractBranchId(req);
@@ -2357,7 +2415,10 @@ router.post('/services', async (req: Request, res: Response) => {
   }
 });
 
-router.put('/services/:id', async (req: Request, res: Response) => {
+router.put(
+  '/services/:id',
+  requireSalonRoleOrPersona(['SUPER_ADMIN', 'TENANT_ADMIN', 'MANAGER'], ['owner', 'branch_manager']),
+  async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     const branchId = extractBranchId(req);
@@ -2380,7 +2441,9 @@ router.put('/services/:id', async (req: Request, res: Response) => {
       'bufferTimeMinutes',
       'onlineBookable',
       'isActive',
-      'branchId'
+      ...(String((req as any).user?.role || '').toUpperCase().match(/^(SUPER_ADMIN|TENANT_ADMIN)$/)
+        ? ['branchId']
+        : []),
     ]);
 
     if (updateData.gstRate !== undefined) {
@@ -2614,6 +2677,17 @@ router.get('/clients/:id', async (req: Request, res: Response) => {
     if (!client) {
       return res.status(404).json({ success: false, error: 'Client not found.' });
     }
+    const cGetCtx = await resolveSalonPersonaContext(req);
+    if (cGetCtx.isExplicitPersona && cGetCtx.persona === 'stylist') {
+      const assigned = await isClientAssignedToStylist(tenantId, client, cGetCtx);
+      if (!assigned) {
+        return res.status(403).json({
+          success: false,
+          code: 'ROLE_ACCESS_DENIED',
+          error: 'Stylists can only view clients assigned to their appointments.',
+        });
+      }
+    }
     return res.status(200).json({ success: true, client });
   } catch (err: any) {
     return res.status(500).json({ success: false, error: err.message });
@@ -2638,6 +2712,17 @@ router.get('/clients/:id/history', async (req: Request, res: Response) => {
     ).lean() as any;
     if (!client) {
       return res.status(404).json({ success: false, error: 'Client not found.' });
+    }
+    const cHistCtx = await resolveSalonPersonaContext(req);
+    if (cHistCtx.isExplicitPersona && cHistCtx.persona === 'stylist') {
+      const assigned = await isClientAssignedToStylist(tenantId, client, cHistCtx);
+      if (!assigned) {
+        return res.status(403).json({
+          success: false,
+          code: 'ROLE_ACCESS_DENIED',
+          error: 'Stylists can only view history for clients assigned to their appointments.',
+        });
+      }
     }
 
     const clientIdStr = String(client._id);
@@ -2756,13 +2841,31 @@ router.get('/clients/:id/history', async (req: Request, res: Response) => {
  * PUT /api/salon/clients/:id
  * Update client details or color formulas.
  */
-router.put('/clients/:id', async (req: Request, res: Response) => {
+router.put('/clients/:id', blockExplicitSalonPersonas(['accountant', 'viewer']), async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     const branchId = extractBranchId(req);
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
       return res.status(404).json({ success: false, error: 'Client not found.' });
     }
+    const cPutCtx = await resolveSalonPersonaContext(req);
+    if (cPutCtx.isExplicitPersona && cPutCtx.persona === 'stylist') {
+      const targetCli = await SalonClient.findOne(
+        await buildSalonFilter(tenantId, { branchId, extra: { _id: req.params.id } })
+      ).lean();
+      if (!targetCli) return res.status(404).json({ success: false, error: 'Client not found.' });
+      const assigned = await isClientAssignedToStylist(tenantId, targetCli, cPutCtx);
+      if (!assigned) {
+        return res.status(403).json({
+          success: false,
+          code: 'ROLE_ACCESS_DENIED',
+          error: 'Stylists can only update clients assigned to their appointments.',
+        });
+      }
+    }
+    const canMoveClientBranch = ['SUPER_ADMIN', 'TENANT_ADMIN'].includes(
+      String((req as any).user?.role || '').toUpperCase()
+    );
     const updateData = pickAllowedFields(req.body, [
       'name',
       'phone',
@@ -2778,7 +2881,7 @@ router.put('/clients/:id', async (req: Request, res: Response) => {
       'patchTestAlert',
       'generalNotes',
       'tags',
-      'branchId'
+      ...(canMoveClientBranch ? ['branchId'] : []),
     ]);
 
     const CLEARABLE_CLIENT_FIELDS = [
@@ -3236,12 +3339,27 @@ router.delete('/clients/:id', requireSalonAdmin, async (req: Request, res: Respo
  * POST /api/salon/clients/:id/treatment
  * Log a new treatment in client's color & service history.
  */
-router.post('/clients/:id/treatment', async (req: Request, res: Response) => {
+router.post('/clients/:id/treatment', blockExplicitSalonPersonas(['accountant', 'viewer']), async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     const branchId = extractBranchId(req);
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
       return res.status(404).json({ success: false, error: 'Client not found.' });
+    }
+    const cTreatCtx = await resolveSalonPersonaContext(req);
+    if (cTreatCtx.isExplicitPersona && cTreatCtx.persona === 'stylist') {
+      const targetCli = await SalonClient.findOne(
+        await buildSalonFilter(tenantId, { branchId, extra: { _id: req.params.id } })
+      ).lean();
+      if (!targetCli) return res.status(404).json({ success: false, error: 'Client not found.' });
+      const assigned = await isClientAssignedToStylist(tenantId, targetCli, cTreatCtx);
+      if (!assigned) {
+        return res.status(403).json({
+          success: false,
+          code: 'ROLE_ACCESS_DENIED',
+          error: 'Stylists can only log treatments for clients assigned to their appointments.',
+        });
+      }
     }
     const { serviceName, stylistName, price, notes, colorFormula } = req.body;
     const numericPrice = Number(price) || 0;
@@ -3290,6 +3408,23 @@ router.get('/dashboard', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     const branchId = extractBranchId(req);
+    if (branchId === 'all') {
+      const dCaps = await loadSalonTenantCapabilities(tenantId);
+      if (!dCaps.features.consolidatedAllBranchesAnalytics) {
+        return res.status(403).json({
+          success: false,
+          code: 'PLAN_UPGRADE_REQUIRED',
+          feature: 'consolidatedAllBranchesAnalytics',
+          currentTier: dCaps.id,
+          requiredTier: 'ultra',
+          error: 'Consolidated All-Branches dashboard requires Salon Ultra.',
+        });
+      }
+    }
+    const dashPersonaCtx = await resolveSalonPersonaContext(req);
+    const hideDashFinancials =
+      dashPersonaCtx.isExplicitPersona &&
+      (dashPersonaCtx.persona === 'stylist' || dashPersonaCtx.persona === 'viewer');
     const now = new Date();
     const nowIst = getIstComponents(now);
     const todayStart = makeIstDate(nowIst.year, nowIst.month, nowIst.day, 0, 0, 0, 0);
@@ -3335,11 +3470,11 @@ router.get('/dashboard', async (req: Request, res: Response) => {
       stats: {
         todayBookings: todayAppts.length,
         inChairNow,
-        grossSalesToday,
+        grossSalesToday: hideDashFinancials ? null : grossSalesToday,
         activeStylists,
         standbyWaitlist,
         totalServices: serviceCount,
-        totalClients: clientCount
+        totalClients: hideDashFinancials ? null : clientCount
       }
     });
   } catch (err: any) {
@@ -3434,6 +3569,20 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     const branchId = extractBranchId(req);
+    if (branchId === 'all') {
+      const wtCaps = await loadSalonTenantCapabilities(tenantId);
+      if (!wtCaps.features.consolidatedAllBranchesAnalytics) {
+        return res.status(403).json({
+          success: false,
+          code: 'PLAN_UPGRADE_REQUIRED',
+          feature: 'consolidatedAllBranchesAnalytics',
+          currentTier: wtCaps.id,
+          requiredTier: 'ultra',
+          error: 'Consolidated All-Branches telemetry requires Salon Ultra.',
+        });
+      }
+    }
+    const wtPersonaCtx = await resolveSalonPersonaContext(req);
     const timeScope = normalizeWidgetTimeScope(req.query.timeScope, 'day');
     const wallNow = new Date();
     const parseSelectedAnchorDate = (raw: unknown): Date => {
@@ -4822,13 +4971,9 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
       ? (branchSettings?.googleProfile as any).starDistribution
       : [];
 
-    return res.status(200).json({
-      success: true,
-      timeScope,
-      selectedDate: todayIso,
-      telemetry: {
-        salon_greeting_benchmarks: greetingBenchmarks,
-        salon_unbilled_pending_dues: {
+    const telemetryPayload: Record<string, any> = {
+      salon_greeting_benchmarks: greetingBenchmarks,
+      salon_unbilled_pending_dues: {
           formatted: `₹${totalUnbilledAndPendingAmount.toLocaleString('en-IN')}`,
           totalAtRiskAmount: totalUnbilledAndPendingAmount,
           unbilledCount: unbilledCompletedCount,
@@ -5159,7 +5304,73 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
               status: f.status
             }))
         }
+      };
+
+    // Enforce RBAC redaction on dashboard telemetry for non-admin personas
+    if (wtPersonaCtx.isExplicitPersona) {
+      const isStylistOrViewer = wtPersonaCtx.persona === 'stylist' || wtPersonaCtx.persona === 'viewer';
+      const isReceptionist = wtPersonaCtx.persona === 'receptionist';
+
+      if (isStylistOrViewer) {
+        const selfId = wtPersonaCtx.salonStaffId;
+        const selfNameLower = String(wtPersonaCtx.salonStaffName || '').trim().toLowerCase();
+        const selfStylists = Array.isArray(telemetryPayload.salon_stylist_leaderboard?.stylists)
+          ? telemetryPayload.salon_stylist_leaderboard.stylists.filter(
+              (st: any) =>
+                (selfId && String(st.id || st.staffId || '') === selfId) ||
+                (selfNameLower && String(st.name || '').trim().toLowerCase() === selfNameLower)
+            )
+          : [];
+        telemetryPayload.salon_stylist_leaderboard = {
+          formatted: selfStylists.length > 0 ? 'My Stats' : 'Restricted',
+          activeCount: selfStylists.length,
+          totalCommissionsDue: selfStylists.reduce((s: number, st: any) => s + Number(st.commissionEarned || 0), 0),
+          stylists: selfStylists,
+        };
+        delete telemetryPayload.salon_unbilled_pending_dues;
+        delete telemetryPayload.salon_gross_earnings;
+        delete telemetryPayload.salon_operating_expenses;
+        delete telemetryPayload.salon_net_profit;
+        delete telemetryPayload.salon_payment_tender;
+        delete telemetryPayload.salon_payroll_statutory_pulse;
+        delete telemetryPayload.salon_revenue_expense_trend;
+        if (telemetryPayload.salon_top_treatments) {
+          telemetryPayload.salon_top_treatments = {
+            ...telemetryPayload.salon_top_treatments,
+            totalRev: null,
+          };
+        }
+        if (telemetryPayload.salon_rebook_retention_prompt) {
+          telemetryPayload.salon_rebook_retention_prompt = {
+            ...telemetryPayload.salon_rebook_retention_prompt,
+            atRiskSpendTotal: null,
+            atRiskClients: [],
+          };
+        }
+      } else if (isReceptionist) {
+        if (Array.isArray(telemetryPayload.salon_stylist_leaderboard?.stylists)) {
+          telemetryPayload.salon_stylist_leaderboard = {
+            ...telemetryPayload.salon_stylist_leaderboard,
+            totalCommissionsDue: null,
+            stylists: telemetryPayload.salon_stylist_leaderboard.stylists.map((st: any) => {
+              const sanitized = { ...st };
+              delete sanitized.commissionEarned;
+              delete sanitized.revenue;
+              return sanitized;
+            }),
+          };
+        }
+        delete telemetryPayload.salon_operating_expenses;
+        delete telemetryPayload.salon_net_profit;
+        delete telemetryPayload.salon_payroll_statutory_pulse;
       }
+    }
+
+    return res.status(200).json({
+      success: true,
+      timeScope,
+      selectedDate: todayIso,
+      telemetry: telemetryPayload,
     });
   } catch (err: any) {
     return res.status(500).json({ success: false, error: err.message });
@@ -8279,6 +8490,18 @@ router.get('/attendance', async (req: Request, res: Response) => {
     }
 
     const attendanceFilter = await buildSalonFilter(tenantId, { branchId, extra, searchOr });
+    const attPersonaCtx = await resolveSalonPersonaContext(req);
+    if (attPersonaCtx.isExplicitPersona && attPersonaCtx.persona === 'stylist') {
+      const attOr: any[] = [];
+      if (attPersonaCtx.salonStaffId) attOr.push({ staffId: attPersonaCtx.salonStaffId });
+      if (attPersonaCtx.salonStaffName) {
+        attOr.push({ staffName: { $regex: `^${escapeRegex(attPersonaCtx.salonStaffName)}$`, $options: 'i' } });
+      }
+      if (attOr.length === 0) {
+        return res.status(200).json({ success: true, date: dateStr, records: [] });
+      }
+      (attendanceFilter as any).$and = [...((attendanceFilter as any).$and || []), { $or: attOr }];
+    }
     const rawRecords = await SalonAttendance.find(attendanceFilter).sort({ date: -1, updatedAt: -1, staffName: 1 });
     const seenAttendanceKeys = new Set<string>();
     const duplicateAttendanceIds: any[] = [];
@@ -9018,6 +9241,10 @@ router.get('/inventory/stats', async (req: Request, res: Response) => {
     });
     const deadStockCount = Object.values(portfolioStats).filter((s) => s.velocityStatus === 'dead_stock').length;
 
+    const invStatsPersonaCtx = await resolveSalonPersonaContext(req);
+    const hideInvStatsCosts =
+      invStatsPersonaCtx.isExplicitPersona &&
+      (invStatsPersonaCtx.persona === 'stylist' || invStatsPersonaCtx.persona === 'receptionist');
     return res.status(200).json({
       success: true,
       stats: {
@@ -9031,18 +9258,18 @@ router.get('/inventory/stats', async (req: Request, res: Response) => {
         deadStockCount,
         activeBatchCount,
         totalRetailValue: Math.round(totalRetailValue),
-        totalRetailNetExTax: Math.round(totalRetailNetExTax),
-        retailCostValue: Math.round(retailCostValue),
-        backbarCostValue: Math.round(backbarCostValue),
-        totalCostValue: Math.round(totalCostValue),
-        potentialMargin: Math.round(potentialMargin),
-        retailMarginPct,
+        totalRetailNetExTax: hideInvStatsCosts ? undefined : Math.round(totalRetailNetExTax),
+        retailCostValue: hideInvStatsCosts ? undefined : Math.round(retailCostValue),
+        backbarCostValue: hideInvStatsCosts ? undefined : Math.round(backbarCostValue),
+        totalCostValue: hideInvStatsCosts ? undefined : Math.round(totalCostValue),
+        potentialMargin: hideInvStatsCosts ? undefined : Math.round(potentialMargin),
+        retailMarginPct: hideInvStatsCosts ? undefined : retailMarginPct,
         pendingPoCount: openPOs.length,
         onOrderUnitsTotal,
         onOrderUnitsMap,
-        shrinkage30dValue,
-        cogs30dValue: round2(Math.max(0, cogs30dValue)),
-        backbarBurnCost30d: round2(backbarBurnCost30d),
+        shrinkage30dValue: hideInvStatsCosts ? undefined : shrinkage30dValue,
+        cogs30dValue: hideInvStatsCosts ? undefined : round2(Math.max(0, cogs30dValue)),
+        backbarBurnCost30d: hideInvStatsCosts ? undefined : round2(backbarBurnCost30d),
         lastAuditDate: (latestAudit as any)?.completedAt || null,
       },
     });
@@ -10584,7 +10811,10 @@ async function recordSalonCouponRedemption({
  * POST /api/salon/invoices/validate-coupon
  * Validate promo code against SalonCoupon rules (dates, scope, total cap, per-client frequency).
  */
-router.post('/invoices/validate-coupon', async (req: Request, res: Response) => {
+router.post(
+  '/invoices/validate-coupon',
+  requireSalonPlanFeature('couponsAndAutoTierDiscounts', 'Promo coupons & Happy Hour rules require Salon Pro or higher.'),
+  async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     const branchId = extractBranchId(req);
@@ -10896,6 +11126,17 @@ router.post('/invoices', blockExplicitSalonPersonas(['stylist', 'accountant', 'v
     let verifiedDiscountAmount = 0;
 
     if (couponCode && String(couponCode).trim()) {
+      const couponTierCaps = await loadSalonTenantCapabilities(tenantId);
+      if (!couponTierCaps.features.couponsAndAutoTierDiscounts) {
+        return res.status(403).json({
+          success: false,
+          code: 'PLAN_UPGRADE_REQUIRED',
+          feature: 'couponsAndAutoTierDiscounts',
+          currentTier: couponTierCaps.id,
+          requiredTier: 'pro',
+          error: 'Applying promo coupons requires Salon Pro or higher.',
+        });
+      }
       const couponCheck = await evaluateAndValidateSalonCoupon({
         tenantId,
         branchId,
@@ -11402,7 +11643,10 @@ router.post('/invoices', blockExplicitSalonPersonas(['stylist', 'accountant', 'v
  * POST /api/salon/invoices/:id/send-whatsapp
  * Dispatch WhatsApp receipt or online payment link to the client and log in Message inbox.
  */
-router.post('/invoices/:id/send-whatsapp', async (req: Request, res: Response) => {
+router.post(
+  '/invoices/:id/send-whatsapp',
+  blockExplicitSalonPersonas(['stylist', 'viewer']),
+  async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     const branchId = extractBranchId(req);
@@ -13028,7 +13272,10 @@ router.post('/loyalty/update-tier', requireSalonManager, async (req: Request, re
  * GET /api/salon/packages/templates
  * Get all reusable salon package templates.
  */
-router.get('/packages/templates', async (req: Request, res: Response) => {
+router.get(
+  '/packages/templates',
+  requireSalonPlanFeature('packagesAndGiftCards', 'Packages & Memberships require Salon Pro or higher.'),
+  async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     const branchId = extractBranchId(req);
@@ -13801,7 +14048,11 @@ router.post('/packages/redeem', async (req: Request, res: Response) => {
  * GET /api/salon/coupons
  * List all promo coupons with validity dates, frequency limits, total caps & redemption stats.
  */
-router.get('/coupons', requireSalonManager, async (req: Request, res: Response) => {
+router.get(
+  '/coupons',
+  requireSalonManager,
+  requireSalonPlanFeature('couponsAndAutoTierDiscounts', 'Promo coupons & Happy Hour rules require Salon Pro or higher.'),
+  async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     const branchId = extractBranchId(req);
@@ -15218,14 +15469,12 @@ router.get('/branches', async (req: Request, res: Response) => {
 
 router.put('/plan', requireSalonAdmin, async (req: Request, res: Response) => {
   try {
-    const callerRole = String((req as any).user?.role || '').toUpperCase();
-    const allowSelfSwitch =
-      process.env.NODE_ENV !== 'production' || callerRole === 'SUPER_ADMIN';
+    const allowSelfSwitch = process.env.NODE_ENV !== 'production';
     if (!allowSelfSwitch) {
       return res.status(403).json({
         success: false,
         code: 'SELF_UPGRADE_REQUIRES_CHECKOUT',
-        error: 'Live workspace plan changes require Cashfree SaaS checkout or HQ provisioning.',
+        error: 'Live workspace plan changes require Cashfree SaaS checkout (/api/saas/addons/checkout) or HQ provisioning.',
       });
     }
 
@@ -15254,15 +15503,20 @@ router.put('/plan', requireSalonAdmin, async (req: Request, res: Response) => {
     tenant.entitlements.maxAgentSeats = spec.entitlements.maxAgentSeats;
     tenant.entitlements.maxRosterStaff = spec.entitlements.maxRosterStaff;
     tenant.entitlements.hasMultiBranchRouting = spec.entitlements.hasMultiBranchRouting;
+    tenant.entitlements.featureOverrides = {};
     tenant.markModified('entitlements');
     if (tenant.pipoCredits) {
+      const prevQuota = Number(tenant.pipoCredits.monthlyQuota || 0);
+      const prevRemaining = Number(tenant.pipoCredits.monthlyRemaining ?? prevQuota);
+      const delta = spec.monthlyPipoCredits - prevQuota;
       tenant.pipoCredits.planTierKey = spec.pipoTierKey;
       tenant.pipoCredits.monthlyQuota = spec.monthlyPipoCredits;
+      tenant.pipoCredits.monthlyRemaining = Math.max(0, Math.min(spec.monthlyPipoCredits, prevRemaining + delta));
       tenant.markModified('pipoCredits');
     }
     await tenant.save();
     await invalidateTenantCache(tenant);
-    invalidateSalonTierCache(tenant._id.toString());
+    invalidateSalonTierCache(tenant._id.toString(), tenant.slug);
 
     const updatedCaps = await loadSalonTenantCapabilities(tenant._id.toString());
     return res.status(200).json({
@@ -15302,6 +15556,16 @@ router.post('/branches', requireSalonAdmin, async (req: Request, res: Response) 
         existingCount: activeCount,
       });
     }
+    if (!branchCaps.features.multiBranch) {
+      return res.status(403).json({
+        success: false,
+        code: 'PLAN_UPGRADE_REQUIRED',
+        feature: 'multiBranch',
+        currentTier: branchCaps.id,
+        requiredTier: 'pro',
+        error: 'Adding additional branches requires Salon Pro or higher.',
+      });
+    }
 
     const duplicate = await SalonSettings.findOne({
       tenantId,
@@ -15313,8 +15577,15 @@ router.post('/branches', requireSalonAdmin, async (req: Request, res: Response) 
     }
 
     const requestedBranchId = req.body?.branchId ? normalizeSalonBranchId(String(req.body.branchId)) : '';
+    if (requestedBranchId === 'all') {
+      return res.status(400).json({ success: false, error: 'Branch ID "all" is reserved.' });
+    }
     const slugPart = name.toLowerCase().replace(/[^a-z0-9]/g, '_').replace(/_+/g, '_').slice(0, 20) || 'branch';
     const branchId = requestedBranchId || `branch_${slugPart}_${Date.now().toString(36)}`;
+    const dupBranchId = await SalonSettings.findOne({ tenantId, branchId, isActive: { $ne: false } }).select('_id').lean();
+    if (dupBranchId) {
+      return res.status(409).json({ success: false, error: `Branch ID "${branchId}" already exists.` });
+    }
     const isPrimary = Boolean(req.body?.isPrimary);
     if (isPrimary) {
       await SalonSettings.updateMany({ tenantId }, { $set: { isPrimary: false } });
@@ -15701,7 +15972,10 @@ router.post('/cash-shifts/close', blockExplicitSalonPersonas(['stylist', 'accoun
  * GET /api/salon/gift-cards
  * List salon gift cards for the workspace/branch with dynamic expiry normalization.
  */
-router.get('/gift-cards', async (req: Request, res: Response) => {
+router.get(
+  '/gift-cards',
+  requireSalonPlanFeature('packagesAndGiftCards', 'Gift Cards require Salon Pro or higher.'),
+  async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     const branchId = extractBranchId(req);
@@ -15751,7 +16025,10 @@ router.get('/gift-cards', async (req: Request, res: Response) => {
  * GET /api/salon/gift-cards/lookup
  * Lookup a gift card by code across the tenant for POS checkout or balance inquiry.
  */
-router.get('/gift-cards/lookup', async (req: Request, res: Response) => {
+router.get(
+  '/gift-cards/lookup',
+  requireSalonPlanFeature('packagesAndGiftCards', 'Gift Cards require Salon Pro or higher.'),
+  async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     const rawCode = String(req.query?.code || '').trim().toUpperCase();
@@ -15997,7 +16274,11 @@ router.post(
  * PATCH /api/salon/gift-cards/:id/void
  * Void a gift card (Admin / Manager only).
  */
-router.patch('/gift-cards/:id/void', requireSalonManager, async (req: Request, res: Response) => {
+router.patch(
+  '/gift-cards/:id/void',
+  requireSalonManager,
+  requireSalonPlanFeature('packagesAndGiftCards', 'Gift Cards require Salon Pro or higher.'),
+  async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     const tenantScope = await getTenantQueryValue(tenantId);

@@ -74,6 +74,7 @@ async function run() {
       name: 'Velvet Scissors Studio',
       slug: 'velvet-c3-salon',
       vertical: 'salon',
+      planTier: 'ultra',
       active: true,
       billingStatus: 'active',
       subscriptionStatus: 'active',

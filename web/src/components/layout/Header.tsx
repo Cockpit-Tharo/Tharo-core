@@ -498,6 +498,8 @@ export const Header: React.FC<HeaderProps> = ({
                         data-tahoe-tooltip={
                           isWeddingOverviewLocked
                             ? 'Select a wedding from All Weddings to unlock'
+                            : isSalonBroadcastTierLocked
+                            ? 'Upgrade to Salon Pro to unlock Broadcast campaigns'
                             : tab.label
                         }
                         onClick={() => {
@@ -513,6 +515,8 @@ export const Header: React.FC<HeaderProps> = ({
                         } sm:py-1 rounded-full text-[12px] font-medium whitespace-nowrap flex items-center justify-center transition-colors duration-150 ${
                           isWeddingOverviewLocked
                             ? 'opacity-40 cursor-not-allowed text-slate-400 dark:text-zinc-500'
+                            : isSalonBroadcastTierLocked
+                            ? 'opacity-55 cursor-pointer text-slate-400 dark:text-zinc-500 hover:text-slate-700 dark:hover:text-zinc-300'
                             : isActive
                             ? isDarkMode
                               ? 'cursor-pointer text-white font-semibold'

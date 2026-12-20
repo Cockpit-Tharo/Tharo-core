@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { AnimatePresence, motion, MotionConfig } from 'framer-motion';
 import { DM_Sans, Plus_Jakarta_Sans } from 'next/font/google';
-import { Tenant } from '@/types';
+import { Customer, Tenant } from '@/types';
 import { SalonSubTab } from '@/types/salon';
 import { apiClient } from '@/lib/api';
 import { useBranch } from '@/context/BranchContext';
@@ -45,6 +45,11 @@ import {
   AlertCircle
 } from 'lucide-react';
 import { SalonServicesView } from './services/SalonServicesView';
+import {
+  SalonDrilldownPayload,
+  SalonDrilldownTarget,
+  nextDrilldownNonce,
+} from './shared/salonDrilldown';
 import { SalonSplitInspector } from './shared/SalonSplitInspector';
 import { SalonDatePicker } from './shared/SalonDatePicker';
 import { SalonSegmentedControl } from './shared/SalonSegmentedControl';
@@ -68,7 +73,7 @@ interface SalonHubViewProps {
   isDarkMode: boolean;
   controlledSubTab?: string;
   onSubTabChange?: (subTab: string) => void;
-  onSelectCustomer?: (customer: any) => void;
+  onSelectCustomer?: (customer: Customer) => void;
   onNavigateToChats?: () => void;
   onOpenSettings?: (section?: string) => void;
 }
@@ -236,6 +241,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
     updateHeaderDate(nextIso);
   };
   const [copiedReviewLink, setCopiedReviewLink] = useState(false);
+  const [pendingDrilldown, setPendingDrilldown] = useState<SalonDrilldownPayload | null>(null);
   const [payrollInitialStaffFilter, setPayrollInitialStaffFilter] = useState<{
     staffId?: string;
     staffName: string;
@@ -449,11 +455,67 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
   };
 
   useEffect(() => {
+    const resolveFallbackDrilldown = (
+      widgetId?: string,
+      targetSubTab?: string
+    ): SalonDrilldownTarget | null => {
+      switch (widgetId) {
+        case 'salon_unbilled_pending_dues':
+          return { tab: 'schedule', statusFilter: 'unbilled', label: 'Unbilled Visits' };
+        case 'salon_live_floor_queue':
+          return { tab: 'schedule', statusFilter: 'in_chair', label: 'In Chair' };
+        case 'salon_avg_waiting_time':
+        case 'salon_walkin_waitlist':
+          return { tab: 'waitlist', status: 'Waiting', label: 'Waiting Lounge' };
+        case 'salon_chair_utilization':
+          return { tab: 'schedule', viewMode: 'calendar', calendarScale: 'day', label: 'Live Chair Matrix' };
+        case 'salon_total_bookings':
+          return { tab: 'schedule', statusFilter: 'all', label: 'Appointments' };
+        case 'salon_daily_revenue':
+          return { tab: 'invoices', status: 'paid', label: 'Settled Invoices' };
+        case 'salon_top_treatments':
+          return { tab: 'services', status: 'active', label: 'Active Services' };
+        case 'salon_rebook_retention_prompt':
+          return { tab: 'clients', segment: 'At-Risk', label: 'At-Risk VIPs' };
+        case 'salon_stylist_leaderboard':
+          return { tab: 'staff', subTab: 'roster', floorStatus: 'on_duty', label: 'On-Duty Stylists' };
+        case 'salon_payroll_statutory_pulse':
+          return { tab: 'payroll', status: 'all', label: 'Monthly Payroll' };
+        case 'salon_retail_product_depletion':
+          return {
+            tab: 'inventory',
+            subPage: 'catalog',
+            stockFilter: 'risk',
+            openWatchlist: true,
+            label: 'Stock Alerts',
+          };
+        case 'salon_loyalty_expiries':
+        case 'salon_client_packages':
+        case 'salon_loyalty_passes':
+          return {
+            tab: 'loyalty',
+            subTab: 'active_packages',
+            passStatus: 'expiring_soon',
+            label: 'Expiring Passes',
+          };
+        case 'salon_consultation_alerts':
+          return {
+            tab: 'forms',
+            subTab: 'allergies',
+            status: 'flagged',
+            label: 'Consent & Allergies',
+          };
+        default:
+          return targetSubTab ? ({ tab: targetSubTab } as SalonDrilldownTarget) : null;
+      }
+    };
+
     const handleWidgetDrilldown = (event: Event) => {
       const customEvent = event as CustomEvent<{
         vertical?: string;
         widgetId?: string;
         targetSubTab?: string;
+        payload?: SalonDrilldownTarget & { nonce?: number };
       }>;
       const detail = customEvent.detail;
       if (!detail || (detail.vertical && detail.vertical !== 'salon')) return;
@@ -464,35 +526,26 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
         return;
       }
 
-      if (detail.widgetId === 'salon_retail_product_depletion') {
+      const resolved = detail.payload?.tab
+        ? detail.payload
+        : resolveFallbackDrilldown(detail.widgetId, detail.targetSubTab);
+
+      if (!resolved?.tab) return;
+
+      if (resolved.tab === 'inventory' && resolved.openWatchlist) {
         try {
           window.sessionStorage.setItem('tharo_salon_open_inventory_alerts', 'true');
-          window.dispatchEvent(new Event('tharo-open-salon-inventory-alerts'));
-        } catch { }
-        onSubTabChange?.('inventory');
-        return;
+        } catch {}
       }
 
-      if (
-        detail.widgetId === 'salon_loyalty_expiries' ||
-        detail.widgetId === 'salon_client_packages' ||
-        detail.widgetId === 'salon_loyalty_passes'
-      ) {
-        try {
-          window.sessionStorage.setItem('tharo_salon_loyalty_target_tab', 'active_packages');
-        } catch { }
-        onSubTabChange?.('loyalty');
-        return;
-      }
-
-      if (detail.widgetId === 'salon_unbilled_pending_dues') {
-        onSubTabChange?.(detail.targetSubTab || 'pos');
-        return;
-      }
-
-      if (detail.targetSubTab) {
-        onSubTabChange?.(detail.targetSubTab);
-      }
+      setPendingDrilldown({
+        ...resolved,
+        nonce:
+          'nonce' in resolved && typeof resolved.nonce === 'number'
+            ? resolved.nonce
+            : nextDrilldownNonce(),
+      } as SalonDrilldownPayload);
+      onSubTabChange?.(resolved.tab);
     };
 
     window.addEventListener('tharo:widget-drilldown', handleWidgetDrilldown);
@@ -702,7 +755,17 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
 
   useEffect(() => {
     const loadDashboardInventoryAlerts = () => {
-      apiClient<{ success: boolean; products: any[] }>('/api/salon/products')
+      apiClient<{
+        success: boolean;
+        products: Array<{
+          _id: string;
+          name: string;
+          category: string;
+          stockLevel: number;
+          lowStockThreshold: number;
+          volume?: string;
+        }>;
+      }>('/api/salon/products')
         .then(res => {
           if (res?.products) {
             const low = res.products
@@ -1905,6 +1968,10 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
               tenant={tenant}
               isDarkMode={isDarkMode}
               showKpiWidgets={showKpiWidgets}
+              drilldown={pendingDrilldown?.tab === 'services' ? pendingDrilldown : null}
+              onConsumeDrilldown={() =>
+                setPendingDrilldown((prev) => (prev?.tab === 'services' ? null : prev))
+              }
               onNavigateToSchedule={() => onSubTabChange?.('schedule')}
               onNavigateToChats={onNavigateToChats}
               onNavigateToInventory={() => onSubTabChange?.('inventory')}
@@ -1918,6 +1985,10 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
               tenant={tenant}
               isDarkMode={isDarkMode}
               showKpiWidgets={showKpiWidgets}
+              drilldown={pendingDrilldown?.tab === 'clients' ? pendingDrilldown : null}
+              onConsumeDrilldown={() =>
+                setPendingDrilldown((prev) => (prev?.tab === 'clients' ? null : prev))
+              }
               onNavigateToChats={onNavigateToChats}
               onNavigateToSchedule={(client) => {
                 if (client) setSchedulePrefillClient(client);
@@ -1939,6 +2010,10 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
               onCalendarScaleChange={setScheduleScale}
               prefillClient={schedulePrefillClient}
               onConsumePrefillClient={() => setSchedulePrefillClient(null)}
+              drilldown={pendingDrilldown?.tab === 'schedule' ? pendingDrilldown : null}
+              onConsumeDrilldown={() =>
+                setPendingDrilldown((prev) => (prev?.tab === 'schedule' ? null : prev))
+              }
               onNavigateToChats={onNavigateToChats}
               onOpenAppointmentInPOS={(appt) => {
                 try {
@@ -1956,6 +2031,10 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
               tenant={tenant}
               isDarkMode={isDarkMode}
               showKpiWidgets={showKpiWidgets}
+              drilldown={pendingDrilldown?.tab === 'staff' ? pendingDrilldown : null}
+              onConsumeDrilldown={() =>
+                setPendingDrilldown((prev) => (prev?.tab === 'staff' ? null : prev))
+              }
               onNavigateToPayroll={(staff) => {
                 setPayrollInitialStaffFilter(
                   staff ? { staffId: staff._id, staffName: staff.name } : null
@@ -1974,6 +2053,10 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
               showKpiWidgets={showKpiWidgets}
               initialStaffFilter={payrollInitialStaffFilter}
               onConsumeInitialStaffFilter={() => setPayrollInitialStaffFilter(null)}
+              drilldown={pendingDrilldown?.tab === 'payroll' ? pendingDrilldown : null}
+              onConsumeDrilldown={() =>
+                setPendingDrilldown((prev) => (prev?.tab === 'payroll' ? null : prev))
+              }
               onNavigateToStaff={() => onSubTabChange?.('staff')}
               onNavigateToExpenses={() => onSubTabChange?.('expenses')}
             />
@@ -1986,6 +2069,10 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
               tenant={tenant}
               isDarkMode={isDarkMode}
               showKpiWidgets={showKpiWidgets}
+              drilldown={pendingDrilldown?.tab === 'pos' ? pendingDrilldown : null}
+              onConsumeDrilldown={() =>
+                setPendingDrilldown((prev) => (prev?.tab === 'pos' ? null : prev))
+              }
               onNavigateToChats={onNavigateToChats}
               onOpenSettings={onOpenSettings}
             />
@@ -1998,6 +2085,10 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
               tenant={tenant}
               isDarkMode={isDarkMode}
               showKpiWidgets={showKpiWidgets}
+              drilldown={pendingDrilldown?.tab === 'invoices' ? pendingDrilldown : null}
+              onConsumeDrilldown={() =>
+                setPendingDrilldown((prev) => (prev?.tab === 'invoices' ? null : prev))
+              }
               onNavigateToPOS={(packageId?: string) => {
                 if (packageId) {
                   try {
@@ -2017,6 +2108,10 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
               tenant={tenant}
               isDarkMode={isDarkMode}
               showKpiWidgets={showKpiWidgets}
+              drilldown={pendingDrilldown?.tab === 'inventory' ? pendingDrilldown : null}
+              onConsumeDrilldown={() =>
+                setPendingDrilldown((prev) => (prev?.tab === 'inventory' ? null : prev))
+              }
               onNavigateToPOS={(product) => {
                 if (product?._id) {
                   try {
@@ -2036,6 +2131,10 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
               tenant={tenant}
               isDarkMode={isDarkMode}
               showKpiWidgets={showKpiWidgets}
+              drilldown={pendingDrilldown?.tab === 'expenses' ? pendingDrilldown : null}
+              onConsumeDrilldown={() =>
+                setPendingDrilldown((prev) => (prev?.tab === 'expenses' ? null : prev))
+              }
             />
           )}
 
@@ -2046,6 +2145,10 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
               tenant={tenant}
               isDarkMode={isDarkMode}
               showKpiWidgets={showKpiWidgets}
+              drilldown={pendingDrilldown?.tab === 'waitlist' ? pendingDrilldown : null}
+              onConsumeDrilldown={() =>
+                setPendingDrilldown((prev) => (prev?.tab === 'waitlist' ? null : prev))
+              }
               onNavigateToChats={onNavigateToChats}
               onNavigateToSchedule={() => onSubTabChange?.('schedule')}
             />
@@ -2058,6 +2161,10 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
               tenant={tenant}
               isDarkMode={isDarkMode}
               showKpiWidgets={showKpiWidgets}
+              drilldown={pendingDrilldown?.tab === 'loyalty' ? pendingDrilldown : null}
+              onConsumeDrilldown={() =>
+                setPendingDrilldown((prev) => (prev?.tab === 'loyalty' ? null : prev))
+              }
               onNavigateToPOS={(packageId?: string) => {
                 if (packageId) {
                   try {
@@ -2077,6 +2184,10 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
               tenant={tenant}
               isDarkMode={isDarkMode}
               showKpiWidgets={showKpiWidgets}
+              drilldown={pendingDrilldown?.tab === 'forms' ? pendingDrilldown : null}
+              onConsumeDrilldown={() =>
+                setPendingDrilldown((prev) => (prev?.tab === 'forms' ? null : prev))
+              }
               onNavigateToChats={onNavigateToChats}
               onNavigateToSchedule={() => onSubTabChange?.('schedule')}
             />

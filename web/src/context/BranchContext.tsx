@@ -904,7 +904,27 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
           if (res.canAddBranch !== undefined) setCanAddBranch(res.canAddBranch);
         }
 
+        const assignedSalonBranchId =
+          res.salonPersona && typeof res.salonPersona.assignedBranchId === 'string' && res.salonPersona.assignedBranchId.trim()
+            ? res.salonPersona.assignedBranchId.trim()
+            : null;
         setSelectedBranchId((prevId) => {
+          if (
+            requestedVertical === 'salon' &&
+            assignedSalonBranchId &&
+            res.salonPersona?.persona &&
+            res.salonPersona.persona !== 'owner'
+          ) {
+            const hasAssigned = res.branches.some(
+              (b: DentalBranch) => (b.id || b.branchId) === assignedSalonBranchId
+            );
+            if (hasAssigned) {
+              try {
+                localStorage.setItem('tharo_active_branch_id', assignedSalonBranchId);
+              } catch {}
+              return assignedSalonBranchId;
+            }
+          }
           const exists = res.branches.some((b: DentalBranch) => (b.id || b.branchId) === prevId);
           if (exists) return prevId;
           const primary = res.branches.find((b: DentalBranch) => b.isPrimary) || res.branches[0];
@@ -1274,7 +1294,11 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
       }
 
       if (activeVerticalRef.current === 'salon' && branchId === 'all') {
-        if (capabilities && capabilities.consolidatedAllBranchesAnalytics === false) {
+        if (
+          !capabilities ||
+          Object.keys(capabilities).length === 0 ||
+          capabilities.consolidatedAllBranchesAnalytics === false
+        ) {
           setUpgradeReason('Consolidated All-Branches analytics and switcher require Salon Ultra.');
           setIsUpgradeModalOpen(true);
           return false;
@@ -1304,7 +1328,7 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
       }
       return true;
     },
-    [branches, isMultiBranch, demoPlan, isSuperAdmin]
+    [branches, isMultiBranch, demoPlan, isSuperAdmin, capabilities]
   );
 
   // Set per-doctor duty status & sync to local state + backend
@@ -1919,6 +1943,18 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
     setIsUpgradeModalOpen(false);
     setUpgradeReason(null);
   }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onPlanUpgradeRequired = (e: Event) => {
+      const detail = (e as CustomEvent<{ message?: string }>).detail;
+      if (activeVerticalRef.current === 'salon') {
+        openUpgradeModal(detail?.message);
+      }
+    };
+    window.addEventListener('tharo:plan-upgrade-required', onPlanUpgradeRequired);
+    return () => window.removeEventListener('tharo:plan-upgrade-required', onPlanUpgradeRequired);
+  }, [openUpgradeModal]);
 
   return (
     <BranchContext.Provider

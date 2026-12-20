@@ -1525,16 +1525,23 @@ router.patch('/workspaces/:tenantId', requireHqAuth, async (req: Request, res: R
       tenant.entitlements.maxBranches = tierSpec.entitlements.maxBranches;
       tenant.entitlements.maxRosterStaff = tierSpec.entitlements.maxRosterStaff;
       tenant.entitlements.hasMultiBranchRouting = tierSpec.entitlements.hasMultiBranchRouting;
+      if (!body.entitlements || body.entitlements.featureOverrides === undefined) {
+        tenant.entitlements.featureOverrides = {};
+      }
       if (!body.entitlements || typeof body.entitlements !== 'object') {
         tenant.markModified('entitlements');
       }
       if (tenant.pipoCredits) {
+        const prevQuota = Number(tenant.pipoCredits.monthlyQuota || 0);
+        const prevRemaining = Number(tenant.pipoCredits.monthlyRemaining ?? prevQuota);
+        const delta = tierSpec.monthlyPipoCredits - prevQuota;
         tenant.pipoCredits.planTierKey = tierSpec.pipoTierKey;
         tenant.pipoCredits.monthlyQuota = tierSpec.monthlyPipoCredits;
+        tenant.pipoCredits.monthlyRemaining = Math.max(0, Math.min(tierSpec.monthlyPipoCredits, prevRemaining + delta));
         tenant.markModified('pipoCredits');
       }
     }
-    if (['active', 'past_due', 'suspended', 'trial'].includes(String(body.billingStatus || ''))) {
+    if (['active', 'past_due', 'cancelled'].includes(String(body.billingStatus || ''))) {
       tenant.billingStatus = body.billingStatus;
     }
     if (typeof body.active === 'boolean') tenant.active = body.active;
@@ -1586,7 +1593,7 @@ router.patch('/workspaces/:tenantId', requireHqAuth, async (req: Request, res: R
     await tenant.save();
     await invalidateTenantCache(tenant);
     invalidatePlatformTenantContextCache(tenant._id.toString());
-    invalidateSalonTierCache(tenant._id.toString());
+    invalidateSalonTierCache(tenant._id.toString(), tenant.slug);
 
     systemLogService.logMajorEvent({
       level: tenant.active ? 'INFO' : 'WARN',

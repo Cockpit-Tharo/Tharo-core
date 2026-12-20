@@ -13,6 +13,7 @@ import {
   ShieldAlert,
 } from 'lucide-react';
 import { apiClient, getAuthToken, storeAuthSession } from '@/lib/api';
+import { openCashfreeCheckout } from '@/lib/cashfreeClient';
 
 const VERTICAL_CHOICES = [
   { id: 'salon', label: 'Salons & Spas', subtitle: 'Chairs, stylists, POS, packages & WhatsApp reminders' },
@@ -82,7 +83,7 @@ function OnboardingContent() {
           setCheckoutOrder({
             orderId: res.orderId,
             checkoutUrl: '',
-            amountInr: res.amountInr || 2999,
+            amountInr: res.amountInr || 4999,
             status: res.status || 'pending',
           });
         }
@@ -106,7 +107,15 @@ function OnboardingContent() {
     setErrorMsg(null);
     setIsSubmitting(true);
     try {
-      const res = await apiClient('/api/saas/checkout', {
+      const res = await apiClient<{
+        orderId: string;
+        paymentSessionId?: string;
+        environment?: 'sandbox' | 'production';
+        simulated?: boolean;
+        checkoutUrl?: string;
+        amountInr: number;
+        redirectUrl?: string;
+      }>('/api/saas/checkout', {
         method: 'POST',
         body: JSON.stringify({
           workspaceName: workspaceName.trim(),
@@ -116,12 +125,39 @@ function OnboardingContent() {
       });
       setCheckoutOrder({
         orderId: res.orderId,
-        checkoutUrl: res.checkoutUrl,
+        checkoutUrl: res.checkoutUrl || '',
         amountInr: res.amountInr,
         redirectUrl: res.redirectUrl,
         status: 'pending',
       });
-      if (res.checkoutUrl && typeof window !== 'undefined' && !res.checkoutUrl.includes(window.location.pathname)) {
+
+      if (res.simulated) {
+        await apiClient(`/api/saas/checkout/${encodeURIComponent(res.orderId)}/dev-complete`, {
+          method: 'POST',
+        });
+        router.replace(`/onboarding?orderId=${encodeURIComponent(res.orderId)}`);
+        return;
+      }
+
+      if (res.paymentSessionId) {
+        const outcome = await openCashfreeCheckout({
+          paymentSessionId: res.paymentSessionId,
+          environment: res.environment || 'sandbox',
+          redirectTarget: '_modal',
+        });
+        if (outcome.outcome === 'error') {
+          setErrorMsg(outcome.message);
+          return;
+        }
+        if (outcome.outcome === 'dismissed') {
+          setErrorMsg('Checkout window closed before payment completed. Click Continue to try again.');
+          return;
+        }
+        if (outcome.outcome === 'completed') {
+          router.replace(`/onboarding?orderId=${encodeURIComponent(res.orderId)}`);
+          return;
+        }
+      } else if (res.checkoutUrl && typeof window !== 'undefined' && !res.checkoutUrl.includes(window.location.pathname)) {
         window.location.href = res.checkoutUrl;
       }
     } catch (err: unknown) {
@@ -221,11 +257,12 @@ function OnboardingContent() {
               <span className="block text-[12px] font-medium text-[#374151] dark:text-[#d1d5db] mb-2">
                 Choose Plan
               </span>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 {[
                   { id: 'basic' as const, name: 'Basic', price: '₹2,499/mo', seats: '1 Branch · 12 staff · 1,000 Pipo Cr' },
                   { id: 'pro' as const, name: 'Pro', price: '₹4,999/mo', seats: 'Up to 3 Branches · 45 staff · 2,500 Cr' },
                   { id: 'ultra' as const, name: 'Ultra', price: '₹9,999/mo', seats: '4–15 Branches · 15 WA · 6,000 Cr' },
+                  { id: 'custom' as const, name: 'Custom Enterprise', price: '₹19,999/mo', seats: '16–50+ Branches · Dedicated · 20,000 Cr' },
                 ].map((p) => {
                   const active = planTier === p.id;
                   return (

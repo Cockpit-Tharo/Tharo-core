@@ -99,6 +99,7 @@ async function run() {
       name: 'Velvet Scissors Studio',
       slug: `velvet-rep-${nowMs}`,
       vertical: 'salon',
+      planTier: 'ultra',
       billingStatus: 'active',
       subscriptionStatus: 'active',
     });
@@ -325,6 +326,7 @@ async function run() {
       name: 'Empty Brand New Salon',
       slug: `empty-rep-${nowMs}`,
       vertical: 'salon',
+      planTier: 'pro',
     });
     const emptyAdminId = new mongoose.Types.ObjectId();
     const emptySid = `sid_empty_${nowMs}`;

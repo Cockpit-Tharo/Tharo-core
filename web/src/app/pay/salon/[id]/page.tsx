@@ -68,12 +68,6 @@ interface RazorpayPaymentResult {
 }
 
 type GatewayWindow = Window & {
-  Cashfree?: (opts: { mode: 'sandbox' | 'production' }) => {
-    checkout: (opts: {
-      paymentSessionId: string;
-      redirectTarget?: '_self' | '_blank' | '_modal';
-    }) => Promise<{ error?: { message?: string } } | undefined>;
-  };
   Razorpay?: new (opts: {
     key?: string;
     amount: number;
@@ -247,50 +241,52 @@ function PublicSalonPayContent() {
           return;
         }
         if (checkoutData.paymentSessionId) {
-          const loaded = await loadGatewayScript('https://sdk.cashfree.com/js/v3/cashfree.js');
-          const gwWindow = window as GatewayWindow;
-          if (loaded && typeof gwWindow.Cashfree === 'function') {
-            const cashfree = gwWindow.Cashfree({
-              mode: checkoutData.environment === 'production' ? 'production' : 'sandbox',
-            });
-            const sdkResult = await cashfree.checkout({
-              paymentSessionId: checkoutData.paymentSessionId,
-              redirectTarget: '_modal',
-            });
-            if (sdkResult?.error?.message) {
-              throw new Error(sdkResult.error.message);
-            }
-            if (checkoutData.orderId) {
-              const verifyRes = await fetch(`/api/salon/public/invoices/${encodedId}/verify${qs}`, {
-                method: 'POST',
-                headers,
-                credentials: 'include',
-                body: JSON.stringify({
-                  provider: 'cashfree',
-                  orderId: checkoutData.orderId,
-                }),
-              });
-              const verifyData = (await verifyRes.json().catch(() => ({}))) as PublicVerifyResponse;
-              if (!verifyRes.ok || !verifyData.verified) {
-                throw new Error(verifyData.error || 'Cashfree payment verification pending.');
-              }
-              if (verifyData.invoice) {
-                setPayload((prev) => (prev ? { ...prev, invoice: verifyData.invoice as SalonInvoice } : prev));
-              }
-              if (Array.isArray(verifyData.enrolledPackages)) {
-                setEnrolledPackages(verifyData.enrolledPackages);
-              }
-            } else {
-              await refreshInvoiceStatus();
-            }
-            setGatewayStatusMsg('Payment verified! Digital receipt updated.');
+          const { openCashfreeCheckout } = await import('@/lib/cashfreeClient');
+          const outcome = await openCashfreeCheckout({
+            paymentSessionId: checkoutData.paymentSessionId,
+            environment: checkoutData.environment === 'production' ? 'production' : 'sandbox',
+            redirectTarget: '_modal',
+          });
+          if (outcome.outcome === 'error') {
+            throw new Error(outcome.message);
+          }
+          if (outcome.outcome === 'dismissed') {
+            setGatewayStatusMsg('Payment window closed before completion. You can retry anytime.');
             return;
           }
-          if (safeLink) {
-            window.location.assign(safeLink);
+          if (outcome.outcome === 'redirect') {
+            setGatewayStatusMsg('Redirecting to Cashfree checkout to complete payment...');
             return;
           }
-          throw new Error('Unable to load Cashfree Checkout SDK in browser.');
+          if (checkoutData.orderId) {
+            const verifyRes = await fetch(`/api/salon/public/invoices/${encodedId}/verify${qs}`, {
+              method: 'POST',
+              headers,
+              credentials: 'include',
+              body: JSON.stringify({
+                provider: 'cashfree',
+                orderId: checkoutData.orderId,
+              }),
+            });
+            const verifyData = (await verifyRes.json().catch(() => ({}))) as PublicVerifyResponse;
+            if (!verifyRes.ok || !verifyData.verified) {
+              throw new Error(verifyData.error || 'Cashfree payment verification pending.');
+            }
+            if (verifyData.invoice) {
+              setPayload((prev) => (prev ? { ...prev, invoice: verifyData.invoice as SalonInvoice } : prev));
+            }
+            if (Array.isArray(verifyData.enrolledPackages)) {
+              setEnrolledPackages(verifyData.enrolledPackages);
+            }
+          } else {
+            await refreshInvoiceStatus();
+          }
+          setGatewayStatusMsg('Payment verified! Digital receipt updated.');
+          return;
+        }
+        if (safeLink) {
+          window.location.assign(safeLink);
+          return;
         }
         throw new Error('Cashfree payment session could not be created.');
       }

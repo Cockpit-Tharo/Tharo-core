@@ -233,8 +233,27 @@ router.put('/meta-catalog', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (r
 });
 
 // ── TALLY PRIME GST XML VOUCHER EXPORT ───────────────────────────────────────
+async function assertSalonErpAllowed(tenant: any, res: Response): Promise<boolean> {
+  if (!tenant || String(tenant.vertical || '').toLowerCase() !== 'salon') return true;
+  const caps = await loadSalonTenantCapabilities(String(tenant._id));
+  if (!caps.features.erpWebhooksAndCapiConnectors) {
+    res.status(403).json({
+      success: false,
+      code: 'PLAN_UPGRADE_REQUIRED',
+      feature: 'erpWebhooksAndCapiConnectors',
+      currentTier: caps.id,
+      requiredTier: 'ultra',
+      error: 'ERP, Tally, Zapier & Commerce connectors require Salon Ultra.',
+    });
+    return false;
+  }
+  return true;
+}
+
 router.put('/tally', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req: Request, res: Response) => {
   try {
+    const tenantCheck = await resolveTenant(req);
+    if (tenantCheck && !(await assertSalonErpAllowed(tenantCheck, res))) return;
     const tenant = await resolveTenant(req);
     if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
     if (!(tenant as any).ecosystemConnectors) (tenant as any).ecosystemConnectors = {};
@@ -309,6 +328,8 @@ router.get('/tally/export', async (req: Request, res: Response) => {
 // ── GOOGLE CALENDAR, REVIEWS & ZAPIER / PABBLY ───────────────────────────────
 router.put('/google-calendar', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req: Request, res: Response) => {
   try {
+    const tenantCheck = await resolveTenant(req);
+    if (tenantCheck && !(await assertSalonErpAllowed(tenantCheck, res))) return;
     const tenant = await resolveTenant(req);
     if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
     if (!(tenant as any).ecosystemConnectors) (tenant as any).ecosystemConnectors = {};
@@ -366,6 +387,8 @@ router.put('/google-reviews', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async 
 
 router.put('/zapier-pabbly', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req: Request, res: Response) => {
   try {
+    const tenantCheck = await resolveTenant(req);
+    if (tenantCheck && !(await assertSalonErpAllowed(tenantCheck, res))) return;
     const tenant = await resolveTenant(req);
     if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
     const inboundHookUrl = String(req.body?.inboundHookUrl || '').trim();
@@ -388,6 +411,8 @@ router.put('/zapier-pabbly', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (
 // ── OPT-IN STOREFRONTS (DISABLED BY DEFAULT): SHOPIFY & WOOCOMMERCE ─────────
 router.put('/opt-in/shopify', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req: Request, res: Response) => {
   try {
+    const tenantCheck = await resolveTenant(req);
+    if (tenantCheck && !(await assertSalonErpAllowed(tenantCheck, res))) return;
     const tenant = await resolveTenant(req);
     if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
     if (!(tenant as any).ecosystemConnectors) (tenant as any).ecosystemConnectors = {};
@@ -415,6 +440,8 @@ router.put('/opt-in/shopify', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async 
 
 router.put('/opt-in/woocommerce', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req: Request, res: Response) => {
   try {
+    const tenantCheck = await resolveTenant(req);
+    if (tenantCheck && !(await assertSalonErpAllowed(tenantCheck, res))) return;
     const tenant = await resolveTenant(req);
     if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
     if (!(tenant as any).ecosystemConnectors) (tenant as any).ecosystemConnectors = {};
