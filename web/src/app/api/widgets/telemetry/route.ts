@@ -1184,7 +1184,7 @@ export async function POST(req: NextRequest) {
       },
       wedding_room_readiness: {
         formatted: '5 / 15 Live',
-        subtext: '5 hidden drafts under Reveal Lock',
+        subtext: '5 hidden from guests (draft)',
         percentage: 67
       },
       wedding_reply_triage: {
@@ -1193,7 +1193,7 @@ export async function POST(req: NextRequest) {
       },
       wedding_ceremony_pulse: {
         formatted: '4 Ceremonies',
-        subtext: 'Auto-Schedule active · 0m delay'
+        subtext: 'Live Schedule active · 0m delay'
       },
       wedding_readiness_radar: {
         formatted: 'Ready Check',

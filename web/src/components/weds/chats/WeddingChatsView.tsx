@@ -354,7 +354,10 @@ export function WeddingChatsView({
   return (
     <div
       id="wedding-os-workspace"
+      data-wedding-chats-workspace="true"
       data-wedding-surface="true"
+      data-tharo-workspace="true"
+      data-salon-mint-selects="true"
       className="flex-1 min-w-0 min-h-0 flex h-full overflow-hidden bg-transparent relative"
     >
       <TahoeDelegatedTooltips />

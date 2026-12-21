@@ -40,6 +40,8 @@ import {
 import { IndustryVerticalId } from '@/config/verticals/types';
 import { OS_SWITCH_ORDER } from './FloatingNavRail';
 
+import { isWeddingSubdomainHost } from '@/weds/lib/routing';
+
 interface MobileProfileViewProps {
   isDarkMode: boolean;
   onToggleDarkMode: () => void;
@@ -51,6 +53,7 @@ interface MobileProfileViewProps {
   onOpenSystemLogs?: () => void;
   onSelectVertical?: (vertical: IndustryVerticalId) => void;
   canViewAuditLogs?: boolean;
+  isWeddingHostLocked?: boolean;
 }
 
 export const MobileProfileView: React.FC<MobileProfileViewProps> = ({
@@ -60,7 +63,8 @@ export const MobileProfileView: React.FC<MobileProfileViewProps> = ({
   onOpenSettings,
   onOpenSystemLogs,
   onSelectVertical,
-  canViewAuditLogs = false
+  canViewAuditLogs = false,
+  isWeddingHostLocked = false
 }) => {
   const router = useRouter();
   const {
@@ -245,8 +249,12 @@ export const MobileProfileView: React.FC<MobileProfileViewProps> = ({
     );
   }, [deepSearchItems, normalizedQuery]);
 
+  const isHostSubdomainLocked =
+    isWeddingHostLocked ||
+    (typeof window !== 'undefined' && isWeddingSubdomainHost(window.location.hostname));
+
   const handleCycleAppMode = () => {
-    if (!onSelectVertical) return;
+    if (isHostSubdomainLocked || !onSelectVertical) return;
     const idx = OS_SWITCH_ORDER.indexOf(activeVertical);
     const nextIdx = idx >= 0 ? (idx + 1) % OS_SWITCH_ORDER.length : 0;
     onSelectVertical(OS_SWITCH_ORDER[nextIdx]);
@@ -435,6 +443,7 @@ export const MobileProfileView: React.FC<MobileProfileViewProps> = ({
             <Building2 className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
           </button>
 
+          {!isHostSubdomainLocked && (
           <button
             type="button"
             onClick={handleCycleAppMode}
@@ -448,6 +457,7 @@ export const MobileProfileView: React.FC<MobileProfileViewProps> = ({
             </div>
             <Layers className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
           </button>
+          )}
         </section>
 
         {/* 4. Searchable Settings List */}
@@ -577,7 +587,7 @@ export const MobileProfileView: React.FC<MobileProfileViewProps> = ({
             </button>
           )}
 
-          {activeVertical === 'salon' && (
+          {(activeVertical === 'salon' || activeVertical === 'wedding_os') && (
             <>
               <button
                 type="button"
@@ -592,16 +602,29 @@ export const MobileProfileView: React.FC<MobileProfileViewProps> = ({
                 <ChevronRight className="w-4 h-4 text-slate-400" />
               </button>
 
-              {authUserProfile?.email && (
+              {(authUserProfile?.email || activeVertical === 'wedding_os') && (
                 <button
                   type="button"
-                  onClick={() => void logoutAndRedirect()}
+                  onClick={() => {
+                    if (activeVertical === 'wedding_os') {
+                      void fetch('/api/wedding/auth/logout', {
+                        method: 'POST',
+                        credentials: 'include',
+                      })
+                        .catch(() => {})
+                        .finally(() => {
+                          void logoutAndRedirect();
+                        });
+                    } else {
+                      void logoutAndRedirect();
+                    }
+                  }}
                   data-testid="mobile-sign-out-btn"
                   className="w-full min-h-[48px] px-3.5 rounded-2xl border border-rose-200/80 dark:border-rose-900/50 bg-rose-50/70 dark:bg-rose-950/30 flex items-center justify-between gap-3 hover:bg-rose-100/70 dark:hover:bg-rose-950/50 cursor-pointer"
                 >
                   <span className="flex items-center gap-3 text-[13px] font-semibold text-rose-700 dark:text-rose-300">
                     <LogOut className="w-4 h-4 shrink-0" />
-                    <span>Sign Out (Empty Mode)</span>
+                    <span>{activeVertical === 'wedding_os' ? 'Sign Out' : 'Sign Out (Empty Mode)'}</span>
                   </span>
                   <ChevronRight className="w-4 h-4 text-rose-400" />
                 </button>

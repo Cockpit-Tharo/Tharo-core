@@ -631,6 +631,11 @@ router.get('/telemetry', async (req: Request, res: Response) => {
         overdueOrTodaySiteVisits,
         submittedLeadsCount,
       };
+    } else if (activeVertical === 'wedding_os') {
+      verticalMetrics = {
+        vertical: 'wedding_os',
+        source: 'wedding_planner_api',
+      };
     }
 
     const payload = {

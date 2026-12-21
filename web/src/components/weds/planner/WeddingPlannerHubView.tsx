@@ -260,7 +260,6 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
     actionLabel?: string;
     targetTab?: string;
   } | null>(null);
-  const [sseConnected, setSseConnected] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
   useEffect(() => {
@@ -298,7 +297,17 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
     const list: any[] = weddingsRes.weddings || [];
     const nextDemo: any | null = weddingsRes.demoWedding || null;
     const allKnown = nextDemo ? [...list, nextDemo] : list;
-    setAgency(agencyRes.agency || null);
+    const nextAgency = agencyRes.agency || null;
+    setAgency(nextAgency);
+    if (typeof window !== 'undefined' && nextAgency?.name) {
+      try {
+        const cleanAgencyName = String(nextAgency.name).replace(' — Dev Studio', '').trim();
+        window.localStorage.setItem('tharo_wedding_agency_name', cleanAgencyName);
+        window.dispatchEvent(
+          new CustomEvent('tharo:wedding-agency-updated', { detail: { name: cleanAgencyName } })
+        );
+      } catch {}
+    }
     setPlannerUser(agencyRes.user || null);
     setPendingEditRequestsCount(Number(agencyRes.pendingEditRequestsCount || 0));
     setIsDevMode(Boolean(agencyRes.isDevMode));
@@ -470,6 +479,8 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
     };
   }, [loadPortfolio, loadActiveWeddingDetails, activeWeddingId]);
 
+  const activeWeddingTitleRef = useRef<string>('Live');
+
   // Live SSE Subscription for real-time Planner <-> Host <-> Guest sync
   useEffect(() => {
     if (!activeWeddingId || needsOtpLogin || typeof window === 'undefined') return;
@@ -485,7 +496,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
       title: string,
       body: string,
       actionSubTab: string,
-      opts?: { type?: 'message' | 'system'; priority?: 'high' | 'normal'; id?: string }
+      opts?: { type?: 'message' | 'system'; priority?: 'high' | 'normal'; id?: string; actionTab?: string }
     ) => {
       window.dispatchEvent(
         new CustomEvent('tharo:wedding-notification', {
@@ -493,24 +504,35 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
             id: opts?.id,
             title,
             body,
+            actionTab: opts?.actionTab,
             actionSubTab,
             type: opts?.type || 'system',
             priority: opts?.priority || 'normal',
-            category: `Wedding OS · ${activeWedding?.title || 'Live'}`,
+            category: `Wedding OS · ${activeWeddingTitleRef.current}`,
           },
         })
       );
     };
-    const refreshWithNotif = (title: string, body: string, subTab: string, high = false) => (ev: any) => {
+    const refreshWithNotif = (
+      title: string,
+      body: string,
+      subTab: string,
+      high = false,
+      opts?: { type?: 'message' | 'system'; actionTab?: string }
+    ) => (ev: any) => {
       let evId: string | undefined;
       try {
         const parsed = JSON.parse(ev?.data || '{}');
         if (parsed?.eventId) evId = `wed_sse_${parsed.eventId}`;
       } catch {}
-      dispatchBell(title, body, subTab, { priority: high ? 'high' : 'normal', id: evId });
+      dispatchBell(title, body, subTab, {
+        priority: high ? 'high' : 'normal',
+        id: evId,
+        type: opts?.type,
+        actionTab: opts?.actionTab,
+      });
       refresh();
     };
-    es.addEventListener('connected', () => setSseConnected(true));
     es.addEventListener('host.design_requested', refreshWithNotif('Host Theme Request', 'Family Host requested a stationery/theme update.', 'theme_design', true));
     es.addEventListener('wedding.esign_approved', refreshWithNotif('Host E-Sign Approved', 'Invite proof was approved by Family Host.', 'theme_design'));
     es.addEventListener('host.esign_approved', refreshWithNotif('Host E-Sign Approved', 'Invite proof was approved by Family Host.', 'theme_design'));
@@ -522,8 +544,8 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
     es.addEventListener('room.updated', refresh);
     es.addEventListener('pickup.updated', refresh);
     es.addEventListener('rsvp.updated', refreshWithNotif('RSVP Updated', 'A family updated their ceremony RSVP.', 'households'));
-    es.addEventListener('reply.audio_received', refreshWithNotif('Inbound Voice Note', 'New WhatsApp voice reply metadata received.', 'live_control', true));
-    es.addEventListener('reply.text_received', refreshWithNotif('Inbound WhatsApp Reply', 'New guest WhatsApp message received.', 'live_control'));
+    es.addEventListener('reply.audio_received', refreshWithNotif('Inbound Voice Note', 'New WhatsApp voice reply metadata received.', 'chats', true, { type: 'message', actionTab: 'chats' }));
+    es.addEventListener('reply.text_received', refreshWithNotif('Inbound WhatsApp Reply', 'New guest WhatsApp message received.', 'chats', false, { type: 'message', actionTab: 'chats' }));
     es.addEventListener('wedding.theme_published', refresh);
     es.addEventListener('guest.blessing_posted', refresh);
     es.addEventListener('media.moderated', refresh);
@@ -562,12 +584,10 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
       }
       refresh();
     });
-    es.onerror = () => setSseConnected(false);
     return () => {
       es.close();
-      setSseConnected(false);
     };
-  }, [activeWeddingId, needsOtpLogin, loadActiveWeddingDetails]);
+  }, [activeWeddingId, needsOtpLogin, loadActiveWeddingDetails, loadPortfolio]);
 
   const handleRequestOtp = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -624,6 +644,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
     overview?.wedding ||
     weddings.find((w) => String(w._id) === activeWeddingId) ||
     (demoWedding && String(demoWedding._id) === activeWeddingId ? demoWedding : null);
+  activeWeddingTitleRef.current = activeWedding?.title || 'Live';
   const ceremonies = overview?.ceremonies || [];
   const catering = overview?.catering || null;
 
@@ -1049,6 +1070,8 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
       <div
         id="wedding-os-workspace"
         data-wedding-surface="true"
+        data-tharo-workspace="true"
+        data-salon-mint-selects="true"
         className="@container relative flex-1 min-h-0 min-w-0 flex items-center justify-center p-6 overflow-auto"
       >
         <div className="w-full max-w-md rounded-2xl border border-slate-200/85 dark:border-white/[0.11] bg-white/95 dark:bg-[#14171f] p-6 shadow-sm space-y-5">
@@ -1199,7 +1222,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                               value={activeWeddingId || ''}
                               onChange={(e) => selectWeddingContext(e.target.value || null)}
                               aria-label="Switch active wedding workspace"
-                              className="h-7 max-w-[300px] sm:max-w-[360px] rounded-lg bg-slate-900/[0.04] hover:bg-slate-900/[0.07] dark:bg-white/[0.07] dark:hover:bg-white/[0.11] border border-slate-200/80 dark:border-white/[0.10] px-2.5 text-[12px] font-semibold text-slate-800 dark:text-zinc-100 whitespace-nowrap"
+                              className="tahoe-touch-target h-7 max-w-[300px] sm:max-w-[360px] rounded-lg bg-slate-900/[0.04] hover:bg-slate-900/[0.07] dark:bg-white/[0.07] dark:hover:bg-white/[0.11] border border-slate-200/80 dark:border-white/[0.10] px-2.5 text-[12px] font-semibold text-slate-800 dark:text-zinc-100 whitespace-nowrap"
                             >
                               {!activeWeddingId && <option value="">Select a wedding workspace</option>}
                               {weddings.map((w) => (
@@ -1296,6 +1319,18 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                   <span>Share Links</span>
                 </button>
               )}
+              <button
+                type="button"
+                onClick={() => {
+                  loadPortfolio();
+                  if (activeWeddingId) loadActiveWeddingDetails(activeWeddingId);
+                }}
+                aria-label="Refresh wedding data"
+                data-tahoe-tooltip="Refresh"
+                className="h-8 w-8 rounded-xl salon-tahoe-control-pill text-slate-600 dark:text-zinc-300 inline-flex items-center justify-center transition cursor-pointer shrink-0"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+              </button>
             </div>
           )}
 
@@ -1476,16 +1511,19 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
         {/* ── WEDDING WORKSPACE ROOT + SCROLLABLE BODY (Matches #salon-os-workspace 1:1) ── */}
         <div
           id="wedding-os-workspace"
+          data-wedding-surface="true"
+          data-tharo-workspace="true"
+          data-salon-mint-selects="true"
           className="@container relative flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden"
         >
           <div
             className={
               currentSubTab !== 'dashboard'
                 ? `flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden lg:overflow-hidden lg:flex lg:flex-col px-3 sm:px-5 pt-2.5 sm:pt-3 ${
-                    !standaloneMode ? 'pb-28 lg:pb-4' : 'pb-4'
+                    !standaloneMode ? 'pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-4' : 'pb-4'
                   } space-y-3 lg:space-y-0 scrollbar-none`
                 : `flex-1 overflow-y-auto overflow-x-hidden min-w-0 px-3 sm:px-5 ${
-                    !standaloneMode ? 'pb-28 lg:pb-6' : 'pb-6'
+                    !standaloneMode ? 'pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-6' : 'pb-6'
                   } space-y-3 scrollbar-none`
             }
             style={

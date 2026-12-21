@@ -150,22 +150,49 @@ export const NextStepPopup: React.FC<NextStepPopupProps> = ({
 
   useEffect(() => {
     if (typeof document === 'undefined') return;
-    const syncSplitInspector = () => {
-      const inspectorEl = document.querySelector<HTMLElement>('[data-paged-form-root="true"]');
-      if (!inspectorEl) {
+    let debounceTimer: number | null = null;
+    let rafId = 0;
+
+    const measureSplitInspector = () => {
+      const candidates = document.querySelectorAll<HTMLElement>(
+        '[data-paged-form-root="true"], [data-adaptive-right-inspector="true"], [data-wedding-right-drawer="true"]'
+      );
+      if (candidates.length === 0) {
         setSplitInspectorOccupied(false);
         return;
       }
-      const rect = inspectorEl.getBoundingClientRect();
-      setSplitInspectorOccupied(rect.width > 120 && rect.height > 120);
+      const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
+      let occupied = false;
+      for (const el of Array.from(candidates)) {
+        const rect = el.getBoundingClientRect();
+        if (rect.width > 120 && rect.height > 120 && rect.right >= vw - 80 && rect.left >= vw * 0.35) {
+          occupied = true;
+          break;
+        }
+      }
+      setSplitInspectorOccupied(occupied);
     };
-    syncSplitInspector();
-    const observer = new MutationObserver(syncSplitInspector);
-    observer.observe(document.body, { childList: true, subtree: true, attributes: true });
-    window.addEventListener('resize', syncSplitInspector);
+
+    const scheduleSync = () => {
+      if (debounceTimer !== null) window.clearTimeout(debounceTimer);
+      debounceTimer = window.setTimeout(() => {
+        debounceTimer = null;
+        if (rafId) window.cancelAnimationFrame(rafId);
+        rafId = window.requestAnimationFrame(measureSplitInspector);
+      }, 120);
+    };
+
+    measureSplitInspector();
+    const observer = new MutationObserver(scheduleSync);
+    observer.observe(document.body, { childList: true, subtree: true });
+    window.addEventListener('resize', scheduleSync);
+    window.addEventListener('tharo:right-drawer-state', scheduleSync);
     return () => {
       observer.disconnect();
-      window.removeEventListener('resize', syncSplitInspector);
+      window.removeEventListener('resize', scheduleSync);
+      window.removeEventListener('tharo:right-drawer-state', scheduleSync);
+      if (debounceTimer !== null) window.clearTimeout(debounceTimer);
+      if (rafId) window.cancelAnimationFrame(rafId);
     };
   }, [activeTab]);
 

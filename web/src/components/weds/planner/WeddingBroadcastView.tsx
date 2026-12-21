@@ -1960,8 +1960,10 @@ export function WeddingBroadcastView({
       <div
         id="wedding-os-workspace"
         data-wedding-surface="true"
-        className={`@container flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden px-3 sm:px-5 pt-2.5 sm:pt-3 ${
-          !embedded ? 'pb-24 lg:pb-4' : 'pb-3 sm:pb-4'
+        data-tharo-workspace="true"
+        data-salon-mint-selects="true"
+        className={`@container flex-1 min-h-0 min-w-0 flex flex-col overflow-y-auto overflow-x-hidden lg:overflow-hidden px-3 sm:px-5 pt-2.5 sm:pt-3 ${
+          !embedded ? 'pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-4' : 'pb-3 sm:pb-4'
         }`}
       >
         {workspaceBody}

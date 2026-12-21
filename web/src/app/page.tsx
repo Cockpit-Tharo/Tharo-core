@@ -34,6 +34,7 @@ import { RealEstateHubView } from '@/components/real_estate/RealEstateHubView';
 import { DeveloperOSHubView } from '@/components/real_estate/developer/DeveloperOSHubView';
 import { BrokerOSHubView } from '@/components/real_estate/broker/BrokerOSHubView';
 import { WeddingPlannerHubView } from '@/components/weds/planner/WeddingPlannerHubView';
+import { WeddingActiveBundleProvider } from '@/components/weds/planner/weddingTopBarShared';
 import {
   WeddingWhatsAppChatsView,
   WeddingTemplatesView,
@@ -90,8 +91,19 @@ function GlobalUpgradePlanModal() {
   return <UpgradePlanModal isOpen={isUpgradeModalOpen} onClose={closeUpgradeModal} />;
 }
 
+function MaybeWeddingBundleProvider({
+  enabled,
+  children,
+}: {
+  enabled: boolean;
+  children: React.ReactNode;
+}) {
+  return enabled ? <WeddingActiveBundleProvider>{children}</WeddingActiveBundleProvider> : <>{children}</>;
+}
+
 const MOBILE_WA_SWIPE_ORDER: TabType[] = ['chats', 'broadcast', 'contacts', 'templates'];
 const MOBILE_DOCK_SWIPE_ORDER: TabType[] = ['automation', 'connectors', 'suggestions', 'profile'];
+const WEDDING_SUBTAB_SWIPE_ORDER = ['live_control', 'households', 'rooms', 'pickups'] as const;
 
 function HomeContent() {
   const {
@@ -178,6 +190,12 @@ function HomeContent() {
       new CustomEvent('tharo-pipo-state-change', { detail: { isOpen: isPipoOpen } })
     );
   }, [isPipoOpen]);
+
+  useEffect(() => {
+    if (activeVertical === 'wedding_os' && isPipoOpen) {
+      setIsPipoOpen(false);
+    }
+  }, [activeVertical, isPipoOpen]);
   const [isNextStepDismissed, setIsNextStepDismissed] = useState(false);
   const [weddingMobileChatOpen, setWeddingMobileChatOpen] = useState(false);
   const [weddingBroadcastDraftBody, setWeddingBroadcastDraftBody] = useState<string | null>(null);
@@ -1578,9 +1596,16 @@ function HomeContent() {
               const insideChatThread =
                 activeTab === 'chats' &&
                 (activeCustomer !== null || (activeVertical === 'wedding_os' && weddingMobileChatOpen));
+              const inWeddingDockSwipe =
+                activeVertical === 'wedding_os' &&
+                ((activeTab === 'wedding_os' &&
+                  (WEDDING_SUBTAB_SWIPE_ORDER as readonly string[]).includes(weddingSubTab)) ||
+                  activeTab === 'profile');
               const inSwipeGroup =
                 MOBILE_WA_SWIPE_ORDER.includes(activeTab) ||
-                MOBILE_DOCK_SWIPE_ORDER.includes(activeTab);
+                (activeVertical === 'wedding_os'
+                  ? inWeddingDockSwipe
+                  : MOBILE_DOCK_SWIPE_ORDER.includes(activeTab));
 
               if (overlayOpen || insideChatThread || !inSwipeGroup) {
                 swipeGestureRef.current = null;
@@ -1639,9 +1664,40 @@ function HomeContent() {
                 return;
               }
 
-              const group = MOBILE_WA_SWIPE_ORDER.includes(activeTab)
-                ? MOBILE_WA_SWIPE_ORDER
-                : MOBILE_DOCK_SWIPE_ORDER.includes(activeTab)
+              if (MOBILE_WA_SWIPE_ORDER.includes(activeTab)) {
+                const idx = MOBILE_WA_SWIPE_ORDER.indexOf(activeTab);
+                const nextIdx = dx < 0 ? idx + 1 : idx - 1;
+                if (nextIdx >= 0 && nextIdx < MOBILE_WA_SWIPE_ORDER.length) {
+                  handleNavigateTab(MOBILE_WA_SWIPE_ORDER[nextIdx], dx < 0 ? 1 : -1);
+                }
+                return;
+              }
+
+              if (activeVertical === 'wedding_os') {
+                if (activeTab === 'profile') {
+                  if (dx > 0) {
+                    setTabSlideDir(-1);
+                    handleNavigateWeddingSubTab(WEDDING_SUBTAB_SWIPE_ORDER[WEDDING_SUBTAB_SWIPE_ORDER.length - 1]);
+                  }
+                  return;
+                }
+                if (activeTab === 'wedding_os') {
+                  const idx = (WEDDING_SUBTAB_SWIPE_ORDER as readonly string[]).indexOf(weddingSubTab);
+                  if (idx === -1) return;
+                  if (dx < 0 && idx === WEDDING_SUBTAB_SWIPE_ORDER.length - 1) {
+                    handleNavigateTab('profile', 1);
+                    return;
+                  }
+                  const nextIdx = dx < 0 ? idx + 1 : idx - 1;
+                  if (nextIdx >= 0 && nextIdx < WEDDING_SUBTAB_SWIPE_ORDER.length) {
+                    setTabSlideDir(dx < 0 ? 1 : -1);
+                    handleNavigateWeddingSubTab(WEDDING_SUBTAB_SWIPE_ORDER[nextIdx]);
+                  }
+                }
+                return;
+              }
+
+              const group = MOBILE_DOCK_SWIPE_ORDER.includes(activeTab)
                 ? MOBILE_DOCK_SWIPE_ORDER
                 : null;
               if (!group) return;
@@ -1656,8 +1712,13 @@ function HomeContent() {
               isDarkMode ? 'bg-[#0c0c0f]' : 'bg-white'
             } transition-colors duration-200`}
           >
+          <MaybeWeddingBundleProvider enabled={activeVertical === 'wedding_os'}>
           <motion.div
-            key={activeTab}
+            key={
+              activeVertical === 'wedding_os' && (activeTab === 'wedding_os' || activeTab === 'contacts')
+                ? 'wedding_os_hub'
+                : activeTab
+            }
             initial={tabSlideDir !== 0 ? { opacity: 0.72, x: tabSlideDir * 28 } : { opacity: 0.88 }}
             animate={{ opacity: 1, x: 0 }}
             transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
@@ -1688,33 +1749,17 @@ function HomeContent() {
             )
           )}
 
-          {activeTab === 'contacts' && (
-            activeVertical === 'wedding_os' ? (
-              <WeddingPlannerHubView
-                tenant={tenant}
-                isDarkMode={isDarkMode}
-                controlledSubTab="contacts"
-                controlledWeddingSlug={activeWeddingSlug}
-                onWeddingSlugChange={handleSelectWeddingSlug}
-                onSubTabChange={handleNavigateWeddingSubTab}
-                onNavigateToChats={() => handleNavigateTab('chats')}
-                onNavigateToBroadcast={(tplBody) => {
-                  if (tplBody) setWeddingBroadcastDraftBody(tplBody);
-                  handleNavigateTab('broadcast');
-                }}
-              />
-            ) : (
-              <ContactsView
-                tenant={tenant}
-                isDarkMode={isDarkMode}
-                onNavigateTab={handleNavigateTab}
-                onLaunchCampaign={handleLaunchCampaignFromSegment}
-                onOpenChat={(cust) => {
-                  setActiveCustomer(cust);
-                  handleNavigateTab('chats');
-                }}
-              />
-            )
+          {activeTab === 'contacts' && activeVertical !== 'wedding_os' && (
+            <ContactsView
+              tenant={tenant}
+              isDarkMode={isDarkMode}
+              onNavigateTab={handleNavigateTab}
+              onLaunchCampaign={handleLaunchCampaignFromSegment}
+              onOpenChat={(cust) => {
+                setActiveCustomer(cust);
+                handleNavigateTab('chats');
+              }}
+            />
           )}
 
           {activeTab === 'templates' && (
@@ -1853,6 +1898,7 @@ function HomeContent() {
               onOpenSystemLogs={() => setIsSystemLogsOpen(true)}
               onSelectVertical={handleSelectVertical}
               canViewAuditLogs={canViewAuditLogs}
+              isWeddingHostLocked={isWeddingHostLocked}
             />
           )}
 
@@ -1915,11 +1961,12 @@ function HomeContent() {
               onBack={handleGoBack}
             />
           )}
-          {activeTab === 'wedding_os' && (
+          {(activeTab === 'wedding_os' || (activeVertical === 'wedding_os' && activeTab === 'contacts')) && (
             <WeddingPlannerHubView
+              key="wedding-planner-hub"
               tenant={tenant}
               isDarkMode={isDarkMode}
-              controlledSubTab={weddingSubTab}
+              controlledSubTab={activeTab === 'contacts' ? 'contacts' : weddingSubTab}
               controlledWeddingSlug={activeWeddingSlug}
               onWeddingSlugChange={handleSelectWeddingSlug}
               onSubTabChange={handleNavigateWeddingSubTab}
@@ -1949,20 +1996,23 @@ function HomeContent() {
             />
           )}
           </motion.div>
+          </MaybeWeddingBundleProvider>
         </main>
 
-        {/* Right Collapsible Pipo AI Drawer (Antigravity IDE Style) */}
-        <PipoAIDrawer
-          isOpen={isPipoOpen}
-          onClose={() => setIsPipoOpen(false)}
-          onOpen={() => setIsPipoOpen(true)}
-          tenantId={tenant?.id}
-          vertical={activeVertical}
-          activeSubTab={currentSubTab}
-          onNavigateSubTab={(newSubTab) => navigateVerticalSubTab(activeVertical, newSubTab)}
-          onActionComplete={fetchTenantData}
-          isDarkMode={isDarkMode}
-        />
+        {/* Right Collapsible Pipo AI Drawer (Antigravity IDE Style; disabled for Wedding OS until backend phase) */}
+        {activeVertical !== 'wedding_os' && (
+          <PipoAIDrawer
+            isOpen={isPipoOpen}
+            onClose={() => setIsPipoOpen(false)}
+            onOpen={() => setIsPipoOpen(true)}
+            tenantId={tenant?.id}
+            vertical={activeVertical}
+            activeSubTab={currentSubTab}
+            onNavigateSubTab={(newSubTab) => navigateVerticalSubTab(activeVertical, newSubTab)}
+            onActionComplete={fetchTenantData}
+            isDarkMode={isDarkMode}
+          />
+        )}
         <TahoeDelegatedTooltips />
         </div>
 
@@ -1975,11 +2025,17 @@ function HomeContent() {
               { id: 'rooms', label: 'Rooms', Icon: BedDouble },
               { id: 'pickups', label: 'Pickups', Icon: Car },
             ] as const;
-            const activeWedSub = activeTab === 'contacts' ? 'households' : weddingSubTab;
+            const rawIdentity = (authUser?.name || authUser?.email || 'W').trim();
+            const identityParts = rawIdentity.split(/[\s@._-]+/).filter(Boolean);
+            const weddingAvatarInitials =
+              identityParts.length >= 2
+                ? `${identityParts[0][0]}${identityParts[1][0]}`.toUpperCase()
+                : rawIdentity.slice(0, 2).toUpperCase() || 'W';
+            const activeWedSub = weddingSubTab;
             const activeWedIdx =
               activeTab === 'profile'
                 ? 4
-                : activeTab === 'wedding_os' || activeTab === 'contacts'
+                : activeTab === 'wedding_os'
                 ? WEDDING_DOCK_SLOTS.findIndex((s) => s.id === activeWedSub)
                 : -1;
             return (
@@ -1999,8 +2055,7 @@ function HomeContent() {
                     />
                   )}
                   {WEDDING_DOCK_SLOTS.map(({ id, label, Icon }) => {
-                    const isSlotActive =
-                      (activeTab === 'wedding_os' || activeTab === 'contacts') && activeWedSub === id;
+                    const isSlotActive = activeTab === 'wedding_os' && activeWedSub === id;
                     return (
                       <button
                         key={id}
@@ -2041,7 +2096,7 @@ function HomeContent() {
                           : 'ring-slate-400/75'
                       }`}
                     >
-                      {selectedPersona.avatarInitials}
+                      {weddingAvatarInitials}
                     </span>
                     <span className="text-[10px] leading-[1.15]">Profile</span>
                   </button>
@@ -2219,7 +2274,11 @@ function HomeContent() {
         onDismissStack={notificationManager.dismissNotifications}
         onNotificationClick={(notif) => {
           if (notif.actionTab === 'wedding_os' && notif.actionSubTab) {
-            handleNavigateWeddingSubTab(notif.actionSubTab);
+            if (notif.actionSubTab === 'triage' || notif.actionSubTab === 'chats') {
+              handleNavigateTab('chats');
+            } else {
+              handleNavigateWeddingSubTab(notif.actionSubTab);
+            }
             setIsNotificationOpen(false);
             return;
           }
@@ -2308,8 +2367,7 @@ function HomeContent() {
               body: 'Verma Parivar: "Flight 6E-2045 lands at 10:15 AM, please share pickup car details."',
               customerName: 'Verma Parivar',
               phone: '+919820110000',
-              actionTab: 'wedding_os',
-              actionSubTab: 'triage',
+              actionTab: 'chats',
               priority: 'high'
             });
             return;

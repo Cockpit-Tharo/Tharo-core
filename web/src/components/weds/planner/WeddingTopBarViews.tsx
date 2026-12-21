@@ -21,6 +21,7 @@ import {
   Lock,
   MailPlus,
   Megaphone,
+  MessageSquare,
   MicOff,
   PanelLeftClose,
   Pencil,
@@ -161,7 +162,9 @@ export function WeddingTemplatesView({
   embedded?: boolean;
   externalShowKpiWidgets?: boolean;
 }) {
-  const { wedding, templates, wabaConfig: senderCfg, silentReload } = useActiveWeddingBundle();
+  const { wedding, templates, wabaConfig: senderCfg, silentReload } = useActiveWeddingBundle({
+    skipCoreData: true,
+  });
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState<'ALL' | 'UTILITY' | 'MARKETING' | 'AUTHENTICATION'>('ALL');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'APPROVED' | 'PENDING_META' | 'DRAFT' | 'REJECTED'>('ALL');
@@ -449,10 +452,12 @@ export function WeddingTemplatesView({
       <div
         id={embedded ? undefined : 'wedding-os-workspace'}
         data-wedding-surface="true"
+        data-tharo-workspace="true"
+        data-salon-mint-selects="true"
         className={
           embedded
             ? '@container flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden'
-            : '@container flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden px-3 sm:px-5 pt-2.5 sm:pt-3 pb-24 lg:pb-4'
+            : '@container flex-1 min-h-0 min-w-0 flex flex-col overflow-y-auto overflow-x-hidden lg:overflow-hidden px-3 sm:px-5 pt-2.5 sm:pt-3 pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-4'
         }
       >
         {isCreateOpen ? (
@@ -1424,7 +1429,9 @@ export function WeddingConnectorsView({
   isDarkMode?: boolean;
   onNavigateWeddingSubTab: (subTab: string) => void;
 }) {
-  const { wedding, wabaConfig: senderCfg, reload, silentReload, loading, loadFailed } = useActiveWeddingBundle();
+  const { wedding, wabaConfig: senderCfg, reload, silentReload, loading, loadFailed } = useActiveWeddingBundle({
+    skipCoreData: true,
+  });
   const [category, setCategory] = useState<'all' | 'senders' | 'sync' | 'security'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [viewMode, setViewMode] = useState<'grid' | 'table' | 'atlas'>('grid');
@@ -1833,7 +1840,9 @@ export function WeddingConnectorsView({
       <div
         id="wedding-os-workspace"
         data-wedding-surface="true"
-        className="@container flex-1 min-h-0 flex flex-col gap-3 overflow-hidden px-3 sm:px-5 pt-2.5 sm:pt-3 pb-24 lg:pb-4"
+        data-tharo-workspace="true"
+        data-salon-mint-selects="true"
+        className="@container flex-1 min-h-0 flex flex-col gap-3 overflow-y-auto overflow-x-hidden lg:overflow-hidden px-3 sm:px-5 pt-2.5 sm:pt-3 pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-4"
       >
         <SalonKpiStrip visible columns={4}>
           <SalonKpiCard
@@ -2976,10 +2985,10 @@ export function WeddingAutomationsView({
     () => [
       {
         id: 'auto_prep',
-        title: 'Gate 0–3 Ceremony Prep & Arrival Reminders',
+        title: 'Ceremony Prep & Delay Rules',
         category: 'rsvp',
         triggerLabel: 'Before Ceremony Start',
-        gateLabel: gate3Enabled ? `Gate 3 Transit + Check-In Guard` : 'Gate 1 & 2 Only',
+        gateLabel: gate3Enabled ? `Arrival Window + Check-In Check` : 'Invited & Confirmed Only',
         actionLabel: `Send via ${wabaConfig.mode === 'platform_shared' ? 'Wedding Invite' : wabaConfig.brandName}`,
         timingValue: `${prepLeadMins}m before start · ${transitMins}m transit buffer`,
         desc: 'Dispatches WhatsApp prep reminders automatically unless travel arrival delays past attendance cutoff or crew hasn’t checked in the family.',
@@ -3239,7 +3248,7 @@ export function WeddingAutomationsView({
         sampleBody: targets[0]?.renderedMessage || targets[0]?.resolvedBody,
       });
     } catch (err: any) {
-      notifyAuto(err?.message || 'Unable to run Gate 0–3 dry test', 'error');
+      notifyAuto(err?.message || 'Unable to run Ceremony Rule dry test', 'error');
     } finally {
       setDryRunning(false);
     }
@@ -3332,7 +3341,9 @@ export function WeddingAutomationsView({
       <div
         id="wedding-os-workspace"
         data-wedding-surface="true"
-        className="@container flex-1 min-h-0 flex flex-col gap-3 overflow-hidden px-3 sm:px-5 pt-2.5 sm:pt-3 pb-24 lg:pb-4"
+        data-tharo-workspace="true"
+        data-salon-mint-selects="true"
+        className="@container flex-1 min-h-0 flex flex-col gap-3 overflow-y-auto overflow-x-hidden lg:overflow-hidden px-3 sm:px-5 pt-2.5 sm:pt-3 pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-4"
       >
         <SalonKpiStrip visible columns={4}>
           <SalonKpiCard
@@ -3614,7 +3625,7 @@ export function WeddingAutomationsView({
           </div>
         </div>
 
-        {/* Right Split Inspector: Rule Timing, Dry-Run Gate 0-3 Tester & Execution Run Logs */}
+        {/* Right Split Inspector: Rule Timing, Dry-Run Rule Tester & Execution Run Logs */}
         <SalonSplitInspector
           isOpen={inspectorOpen}
           panelKey={selectedRule ? `rule-${selectedRule.id}` : logsPanelOpen ? 'auto-run-logs' : null}
@@ -3748,7 +3759,7 @@ export function WeddingAutomationsView({
               {inspectorTab === 'dry_run' && (
                 <div className="space-y-3">
                   <p className="text-[11px] text-slate-600 dark:text-zinc-300 leading-relaxed">
-                    Simulate Gate 0–3 filtering for any family and ceremony without queueing live WhatsApp jobs.
+                    Simulate Ceremony &amp; Delay Rules for any family and ceremony without queueing live WhatsApp jobs.
                   </p>
                   <label className="block space-y-1">
                     <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
@@ -3790,7 +3801,7 @@ export function WeddingAutomationsView({
                     className="w-full h-9 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
                   >
                     <Play className="w-3.5 h-3.5" />
-                    <span>{dryRunning ? 'Running Gate Check...' : 'Run Gate 0–3 Dry Test'}</span>
+                    <span>{dryRunning ? 'Running Rule Check...' : 'Run Ceremony Rule Test'}</span>
                   </button>
 
                   {dryResult && (
@@ -3946,6 +3957,11 @@ export function WeddingAutomationsView({
 
 function getWeddingSuggestionCategoryMeta(category: SuggestionItem['category']) {
   switch (category) {
+    case 'Chats':
+      return {
+        squircleClass: 'bg-emerald-600 text-white shadow-[0_2px_6px_rgba(5,150,105,0.22)]',
+        Icon: MessageSquare,
+      };
     case 'Automate':
       return {
         squircleClass: 'bg-teal-700 text-white shadow-[0_2px_6px_rgba(15,118,110,0.22)]',
@@ -3995,7 +4011,9 @@ export function WeddingSuggestionsView({
   originPageGuide?: PageGuideEntry;
   onExecuteTarget?: (target: SuggestionNavigationTarget) => void;
 }) {
-  const { wedding, loading: bundleLoading, reload } = useActiveWeddingBundle();
+  const { wedding, loading: bundleLoading, reload } = useActiveWeddingBundle({
+    skipCoreData: true,
+  });
   const [queueFilter, setQueueFilter] = useState<'recommended' | 'done' | 'dismissed'>('recommended');
   const [selectedPlaybookId, setSelectedPlaybookId] = useState<string>('lead_flow');
 
@@ -4059,8 +4077,10 @@ export function WeddingSuggestionsView({
     <div
       id="wedding-os-workspace"
       data-wedding-surface="true"
+      data-tharo-workspace="true"
+      data-salon-mint-selects="true"
       data-tahoe-tooltip-scope="true"
-      className="flex-1 flex flex-col h-full salon-tahoe-canvas overflow-y-auto px-4 sm:px-8 pt-6 pb-24 lg:pb-10 space-y-7 select-none font-sans"
+      className="flex-1 flex flex-col h-full salon-tahoe-canvas overflow-y-auto px-4 sm:px-8 pt-6 pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-10 space-y-7 select-none font-sans"
     >
       <TahoeDelegatedTooltips />
 
@@ -4252,6 +4272,7 @@ export function WeddingSuggestionsView({
                 handleExecute({
                   targetTab: check.targetTab,
                   verticalSubTab: check.verticalSubTab,
+                  weddingSubTab: check.weddingSubTab,
                   openSettingsSection: check.openSettingsSection,
                 })
               }
@@ -4447,7 +4468,13 @@ export function WeddingSuggestionsView({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
+          <div
+            className={`grid grid-cols-1 gap-3 ${
+              activePlaybook.steps.length === 3
+                ? 'md:grid-cols-3'
+                : 'md:grid-cols-2 xl:grid-cols-4'
+            }`}
+          >
             {activePlaybook.steps.map((step, index) => (
               <div
                 key={step.id}

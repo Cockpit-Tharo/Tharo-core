@@ -144,6 +144,24 @@ export function detectEmptyPrerequisite(params: {
   const { metrics } = engine;
   const effVert = activeVertical || 'salon';
 
+  if (effVert === 'wedding_os') {
+    const wm = metrics.weddingMetrics;
+    if (!wm) return null;
+    if (activeTab === 'chats' && !wm.wabaBrand) {
+      return {
+        headline: 'Select a WhatsApp sender first',
+        detail: 'Choose Wedding Invite or connect your studio WhatsApp number in Connectors.',
+      };
+    }
+    if (activeTab === 'broadcast' && wm.householdsCount === 0) {
+      return {
+        headline: 'Import guest households first',
+        detail: 'Add or upload your wedding families in Households & CSV before queueing broadcasts.',
+      };
+    }
+    return null;
+  }
+
   if (activeTab === 'chats' && metrics.channelsCount === 0) {
     return {
       headline: 'No WhatsApp number linked yet',

@@ -353,7 +353,7 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
   }, [resolvedTenantKey, vertical, effectiveBranchId]);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || vertical === 'wedding_os') return;
     let active = true;
     const headers: Record<string, string> = {};
     if (resolvedTenantKey && resolvedTenantKey !== 'default') headers['x-tenant-id'] = resolvedTenantKey;

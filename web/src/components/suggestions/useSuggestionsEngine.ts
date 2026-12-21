@@ -251,6 +251,7 @@ export interface ReadinessItem {
   isReady: boolean;
   targetTab: TabType;
   verticalSubTab?: string;
+  weddingSubTab?: string;
   openSettingsSection?: 'integrations' | 'billing';
 }
 
@@ -483,6 +484,7 @@ async function fetchWeddingTelemetrySnapshot(): Promise<TelemetrySnapshot> {
     }
     interface WeddingsListRes {
       weddings?: WeddingSummaryRaw[];
+      demoWedding?: WeddingSummaryRaw | null;
     }
     interface WeddingRoomRaw {
       visibility?: string;
@@ -515,10 +517,12 @@ async function fetchWeddingTelemetrySnapshot(): Promise<TelemetrySnapshot> {
       weddingsRes = await weddingApiFetch<WeddingsListRes>('/planner/weddings');
     }
     const list: WeddingSummaryRaw[] = weddingsRes?.weddings || [];
+    const demo: WeddingSummaryRaw | null = weddingsRes?.demoWedding || null;
+    const allKnown = demo ? [...list, demo] : list;
     const activeId =
       (typeof window !== 'undefined' && window.localStorage.getItem('tharo_wedding_active_id')) ||
-      String((list.find((w) => !w.isDemo) || list[0])?._id || '');
-    const selected = list.find((w) => String(w._id) === activeId) || list[0] || null;
+      String((list.find((w) => !w.isDemo) || list[0] || demo)?._id || '');
+    const selected = allKnown.find((w) => String(w._id) === activeId) || list[0] || demo || null;
     if (!selected?._id) return emptySnapshot;
 
     const wid = encodeURIComponent(String(selected._id));
@@ -1202,9 +1206,31 @@ export function useSuggestionsEngine({
     window.addEventListener('tharo:auth_changed', syncUser);
     return () => window.removeEventListener('tharo:auth_changed', syncUser);
   }, []);
+  const [weddingScope, setWeddingScope] = useState<string>(() => {
+    if (typeof window === 'undefined') return 'default';
+    try {
+      return window.localStorage.getItem('tharo_wedding_active_id') || 'default';
+    } catch {
+      return 'default';
+    }
+  });
+  useEffect(() => {
+    if (typeof window === 'undefined' || effectiveVertical !== 'wedding_os') return;
+    const onWeddingChanged = () => {
+      try {
+        const nextWedId = window.localStorage.getItem('tharo_wedding_active_id') || 'default';
+        setWeddingScope(nextWedId);
+      } catch {
+        setWeddingScope('default');
+      }
+      telemetryCache.clear();
+    };
+    window.addEventListener('tharo:wedding-active-changed', onWeddingChanged);
+    return () => window.removeEventListener('tharo:wedding-active-changed', onWeddingChanged);
+  }, [effectiveVertical]);
   const cacheKey = tenantId
     ? effectiveVertical === 'wedding_os'
-      ? `${tenantId}:wedding_os:${userScope}`
+      ? `${tenantId}:wedding_os:${userScope}:${weddingScope}`
       : `${tenantId}:${effectiveVertical}:${branchScope}:${userScope}`
     : undefined;
 
@@ -1553,6 +1579,7 @@ export function useSuggestionsEngine({
       teamSummary,
       workspaceStatus,
       verticalMetrics: telemetry?.verticalMetrics,
+      weddingMetrics: telemetry?.weddingMetrics,
     };
   }, [telemetry, tenant]);
 
@@ -1584,20 +1611,25 @@ export function useSuggestionsEngine({
           statusText: `${wm?.householdsCount ?? 0} families · ${wm?.confirmedRsvp ?? 0} confirmed`,
           isReady: (wm?.householdsCount ?? 0) > 0,
           targetTab: 'wedding_os',
+          weddingSubTab: 'households',
         },
         {
           id: 'wed_ready_rooms',
-          label: 'Reveal Lock Status',
-          statusText: (wm?.draftRooms ?? 0) > 0 ? `${wm?.draftRooms} suites locked` : 'All revealed',
+          label: 'Room Visibility',
+          statusText:
+            (wm?.draftRooms ?? 0) > 0
+              ? `${wm?.draftRooms} hidden from guests`
+              : 'All visible to guests',
           isReady: (wm?.draftRooms ?? 0) === 0,
           targetTab: 'wedding_os',
+          weddingSubTab: 'rooms',
         },
         {
           id: 'wed_ready_triage',
-          label: 'Reply Triage',
+          label: 'Guest Replies',
           statusText: triageCount > 0 ? `${triageCount} waiting` : 'Queue clear',
           isReady: triageCount === 0,
-          targetTab: 'wedding_os',
+          targetTab: 'chats',
         },
         {
           id: 'wed_ready_templates',
@@ -1696,11 +1728,10 @@ export function useSuggestionsEngine({
           category: 'Chats',
           title: `Review ${wm.audioPending} Voice & ${wm.textPending} Text Replies${wm.unlinkedNums > 0 ? ` (${wm.unlinkedNums} unlinked)` : ''}`,
           description: 'Open in Wedding WhatsApp Chats cleanly without server audio downloads and apply official RSVPs.',
-          actionLabel: 'Open Reply Triage',
-          targetTab: 'wedding_os',
-          weddingSubTab: 'triage',
+          actionLabel: 'Open Reply Inbox',
+          targetTab: 'chats',
           relevantTabs: ['wedding_os', 'chats', 'suggestions'],
-          relevantSubTabs: ['dashboard', 'triage'],
+          relevantSubTabs: ['dashboard'],
           priorityScore: 98,
         });
       }
@@ -1709,9 +1740,9 @@ export function useSuggestionsEngine({
         wedItems.push({
           id: 'wed_rooms_lock',
           phase: 'before',
-          contextLabel: 'Reveal Lock Active',
+          contextLabel: 'Hidden from Guests',
           category: 'Contacts',
-          title: `Publish Reveal Lock on ${wm.draftRooms} Draft Resort Suite${wm.draftRooms === 1 ? '' : 's'}`,
+          title: `Show Assigned Rooms to Guests (${wm.draftRooms} Draft Suite${wm.draftRooms === 1 ? '' : 's'})`,
           description: 'Rooms assigned in draft stay hidden from guest portals until you publish them to checked-in/arriving families.',
           actionLabel: 'Open Rooms Studio',
           targetTab: 'wedding_os',
@@ -1776,7 +1807,7 @@ export function useSuggestionsEngine({
         wedItems.push({
           id: 'wed_enable_prep_reminders',
           phase: 'before',
-          contextLabel: 'Gate 0–3 Prep Automation Paused',
+          contextLabel: 'Ceremony Prep Automation Paused',
           category: 'Automate',
           title: 'Re-Enable Automated Ceremony Prep Reminders',
           description: 'Automated T-2h ceremony reminders are currently paused for this wedding.',
@@ -2539,7 +2570,7 @@ export function useSuggestionsEngine({
         },
         {
           id: 'broadcast_cycle',
-          title: 'RSVP, Gate 0–3 & Room Reveal Cycle',
+          title: 'RSVP, Ceremony Rules & Room Visibility Cycle',
           subtitle: 'Collect split ceremony RSVPs, resolve WhatsApp replies, and lift room privacy locks.',
           steps: [
             {
@@ -2563,8 +2594,8 @@ export function useSuggestionsEngine({
             {
               id: 'wed_rc_3',
               stage: 'After',
-              title: 'Lift Reveal Lock & confirm arrivals in Rooms Studio',
-              detail: `${wm?.publishedRooms ?? 0} published · ${wm?.draftRooms ?? 0} held in Reveal Lock.`,
+              title: 'Make assigned rooms visible to guests',
+              detail: `${wm?.publishedRooms ?? 0} visible to guests · ${wm?.draftRooms ?? 0} hidden in draft.`,
               actionLabel: 'Open Rooms',
               targetTab: 'wedding_os',
               weddingSubTab: 'rooms',

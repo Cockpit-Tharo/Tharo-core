@@ -665,22 +665,22 @@ const WEDDING_SUBTAB_GUIDES: Record<string, PageGuideEntry> = {
   dashboard: {
     key: 'wedding_os:dashboard',
     pageLabel: 'Wedding Cockpit',
-    headline: 'Monitor split RSVPs, Room Reveal Lock, reply triage & branded CoEx sender',
-    summary: 'Manage multiple weddings cleanly: invite hosts to link their own WhatsApp Name/DP via CoEx QR, unlock hotel rooms when ready, and triage guest voice notes.',
+    headline: 'Monitor split RSVPs, Room Visibility, reply triage & branded CoEx sender',
+    summary: 'Manage multiple weddings cleanly: invite hosts to link their own WhatsApp Name/DP via CoEx QR, reveal hotel rooms when ready, and triage guest voice notes.',
     whenStuckHint: 'Open Connectors to connect a couple’s own WhatsApp Business App QR or invite the Family Host directly.',
     steps: [
-      { id: 'wed_d1', title: 'Triage waiting WhatsApp guest replies', detail: 'Apply RSVPs and travel updates directly from Reply Triage or Chats.', targetTab: 'wedding_os', weddingSubTab: 'triage', actionLabel: 'Open Reply Triage' },
+      { id: 'wed_d1', title: 'Triage waiting WhatsApp guest replies', detail: 'Apply RSVPs and travel updates directly from Reply Triage or Chats.', targetTab: 'chats', actionLabel: 'Open Reply Inbox' },
       { id: 'wed_d2', title: 'Connect Couple / Host WhatsApp via Meta v5 QR', detail: 'Use their real WhatsApp Name & DP for automated invites and ceremony nudges.', targetTab: 'connectors', actionLabel: 'Open Connectors' },
     ],
   },
   rooms: {
     key: 'wedding_os:rooms',
-    pageLabel: 'Hospitality Rooms & Reveal Lock',
-    headline: 'Allocate hotel suites quietly in Draft before revealing to guests',
-    summary: 'Keep VIP room assignments protected under Reveal Lock until check-in timing is final, then publish live to guest portals.',
-    whenStuckHint: 'Rooms in draft_assigned are visible to planners & hosts, but hidden on Guest passes until Published.',
+    pageLabel: 'Hospitality Rooms & Visibility',
+    headline: 'Allocate hotel suites quietly in Draft before making them visible to guests',
+    summary: 'Keep VIP room assignments hidden from guests until check-in timing is final, then publish live to guest portals.',
+    whenStuckHint: 'Rooms in draft_assigned are visible to planners & hosts, and hidden from guests until Visible to Guests is turned on.',
     steps: [
-      { id: 'wed_r1', title: 'Publish Draft room allocations before arrivals', detail: 'Guests see their wing/room number smoothly once Reveal Lock lifts.' },
+      { id: 'wed_r1', title: 'Make assigned rooms visible to guests before arrivals', detail: 'Guests see their wing/room number smoothly once rooms are marked Visible to Guests.' },
     ],
   },
   triage: {

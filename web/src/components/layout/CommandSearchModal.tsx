@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { TabType, Tenant, Customer } from '@/types';
 import { apiClient } from '@/lib/api';
+import { weddingApiFetch } from '@/weds/lib/apiClient';
 import { useBranch } from '@/context/BranchContext';
 import {
   SettingsSectionId,
@@ -132,6 +133,12 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const weddingDatasetCacheRef = useRef<{
+    weddingId: string;
+    households: any[];
+    ceremonies: any[];
+    rooms: any[];
+  } | null>(null);
 
   const selectWeddingRecord = useCallback(
     (payload: { type: 'household' | 'ceremony' | 'room'; id: string; query?: string }, targetTab: TabType, subTab?: string) => {
@@ -151,40 +158,9 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
   // Load / Search customers (or strictly Wedding Households + Ceremonies + Rooms in wedding_os)
   const loadCustomers = useCallback(async (searchStr: string, showSpinner = true) => {
     if (activeVertical === 'wedding_os') {
-      if (showSpinner) setIsLoadingCustomers(true);
-      try {
-        let weddingsRes = await fetch('/api/wedding/planner/weddings', { credentials: 'include' });
-        if (weddingsRes.status === 401) {
-          await fetch('/api/wedding/auth/dev-bootstrap', { method: 'POST', credentials: 'include' }).catch(() => null);
-          weddingsRes = await fetch('/api/wedding/planner/weddings', { credentials: 'include' });
-        }
-        const weddingsJson = weddingsRes.ok ? await weddingsRes.json() : { weddings: [] };
-        const wList: any[] = weddingsJson?.weddings || [];
-        const activeId =
-          (typeof window !== 'undefined' && window.localStorage.getItem('tharo_wedding_active_id')) ||
-          String((wList.find((w) => !w.isDemo) || wList[0])?._id || '');
-        if (!activeId) {
-          setCustomers([]);
-          setWeddingRecords([]);
-          return;
-        }
-        const [hhRes, ovRes, rmRes] = await Promise.all([
-          fetch(`/api/wedding/planner/weddings/${encodeURIComponent(activeId)}/households`, {
-            credentials: 'include',
-          }),
-          fetch(`/api/wedding/planner/weddings/${encodeURIComponent(activeId)}/overview`, {
-            credentials: 'include',
-          }),
-          fetch(`/api/wedding/planner/weddings/${encodeURIComponent(activeId)}/rooms`, {
-            credentials: 'include',
-          }),
-        ]);
-        const hhJson = hhRes.ok ? await hhRes.json() : { households: [] };
-        const ovJson = ovRes.ok ? await ovRes.json() : { ceremonies: [] };
-        const rmJson = rmRes.ok ? await rmRes.json() : { rooms: [] };
-
+      const applyWeddingDatasetFilter = (dataset: { households: any[]; ceremonies: any[]; rooms: any[] }) => {
         const q = searchStr.trim().toLowerCase();
-        const mapped: Customer[] = (hhJson.households || [])
+        const mapped: Customer[] = dataset.households
           .filter((h: any) => {
             if (!q) return true;
             const inMember = (h.members || []).some((m: any) =>
@@ -210,11 +186,13 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
             leadStage: h.rsvpStatus || 'pending',
             lastMessagePreview: {
               content: `${h.side || 'bride'} side · ${h.rsvpStatus || 'pending'} · Code ${h.familyInviteCode || ''}`,
+              direction: 'inbound' as const,
+              createdAt: String(h.updatedAt || h.createdAt || ''),
             },
           }));
         setCustomers(mapped);
 
-        const matchedCeremonies: SearchItem[] = (ovJson.ceremonies || [])
+        const matchedCeremonies: SearchItem[] = dataset.ceremonies
           .filter((c: any) => {
             if (!q) return false;
             return (
@@ -243,7 +221,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
               ),
           }));
 
-        const matchedRooms: SearchItem[] = (rmJson.rooms || [])
+        const matchedRooms: SearchItem[] = dataset.rooms
           .filter((r: any) => {
             if (!q) return false;
             return (
@@ -271,6 +249,54 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
           }));
 
         setWeddingRecords([...matchedCeremonies, ...matchedRooms]);
+      };
+
+      const storedActiveId =
+        (typeof window !== 'undefined' && window.localStorage.getItem('tharo_wedding_active_id')) || '';
+      if (
+        weddingDatasetCacheRef.current &&
+        (!storedActiveId || weddingDatasetCacheRef.current.weddingId === storedActiveId)
+      ) {
+        applyWeddingDatasetFilter(weddingDatasetCacheRef.current);
+        return;
+      }
+
+      if (showSpinner) setIsLoadingCustomers(true);
+      try {
+        let weddingsRes: any;
+        try {
+          weddingsRes = await weddingApiFetch('/planner/weddings');
+        } catch {
+          await weddingApiFetch('/auth/dev-bootstrap', { method: 'POST' }).catch(() => null);
+          weddingsRes = await weddingApiFetch('/planner/weddings').catch(() => ({ weddings: [] }));
+        }
+        const wList: any[] = weddingsRes?.weddings || [];
+        const demoWed = weddingsRes?.demoWedding || null;
+        const allWeds = demoWed ? [...wList, demoWed] : wList;
+        const resolvedId =
+          storedActiveId && allWeds.some((w) => String(w._id) === storedActiveId)
+            ? storedActiveId
+            : String((wList.find((w) => !w.isDemo) || wList[0] || demoWed)?._id || '');
+        if (!resolvedId) {
+          setCustomers([]);
+          setWeddingRecords([]);
+          return;
+        }
+        const encodedWid = encodeURIComponent(resolvedId);
+        const [hhJson, ovJson, rmJson] = await Promise.all([
+          weddingApiFetch<{ households?: any[] }>(`/planner/weddings/${encodedWid}/households`).catch(() => ({ households: [] })),
+          weddingApiFetch<{ ceremonies?: any[] }>(`/planner/weddings/${encodedWid}/overview`).catch(() => ({ ceremonies: [] })),
+          weddingApiFetch<{ rooms?: any[] }>(`/planner/weddings/${encodedWid}/rooms`).catch(() => ({ rooms: [] })),
+        ]);
+
+        const cachedDataset = {
+          weddingId: resolvedId,
+          households: hhJson.households || [],
+          ceremonies: ovJson.ceremonies || [],
+          rooms: rmJson.rooms || [],
+        };
+        weddingDatasetCacheRef.current = cachedDataset;
+        applyWeddingDatasetFilter(cachedDataset);
       } catch {
         setCustomers([]);
         setWeddingRecords([]);
@@ -316,6 +342,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
       };
     } else {
       lastFetchKeyRef.current = null;
+      weddingDatasetCacheRef.current = null;
     }
   }, [isOpen, hideInternalInput, externalQuery, tenant?.id, activeVertical, loadCustomers]);
 
@@ -560,13 +587,46 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
     {
       id: 'wed-rooms',
       category: 'Navigation & Tools',
-      title: 'Rooms & Reveal Lock',
+      title: 'Rooms & Keys',
       badge: 'Hospitality',
-      subtitle: 'Hotel room allotment, swap engine & Reveal Lock release',
+      subtitle: 'Hotel room allotment, swap engine & guest visibility control',
       icon: <KeyRound className="w-4 h-4 text-purple-600 dark:text-purple-400" />,
       iconContainerClass: 'bg-purple-500/10',
-      tags: ['rooms', 'hotel', 'reveal lock', 'suites'],
+      tags: ['rooms', 'hotel', 'visibility', 'suites', 'keys'],
       action: () => navigateToView('wedding_os', 'rooms')
+    },
+    {
+      id: 'wed-details',
+      category: 'Navigation & Tools',
+      title: 'Details & Privacy',
+      badge: 'Setup',
+      subtitle: 'Couple details, timezone, RSVP preferences & Guest ID Proof privacy',
+      icon: <ShieldCheck className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
+      iconContainerClass: 'bg-teal-500/10',
+      tags: ['details', 'privacy', 'rsvp config', 'dietary', 'timezone'],
+      action: () => navigateToView('wedding_os', 'setup_details')
+    },
+    {
+      id: 'wed-team-hosts',
+      category: 'Navigation & Tools',
+      title: 'Team & Hosts',
+      badge: 'Access',
+      subtitle: 'Assign planners, delegate lead control & invite family hosts',
+      icon: <Users className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />,
+      iconContainerClass: 'bg-indigo-500/10',
+      tags: ['team', 'hosts', 'permissions', 'lead', 'delegation'],
+      action: () => navigateToView('wedding_os', 'team_hosts')
+    },
+    {
+      id: 'wed-contacts',
+      category: 'Navigation & Tools',
+      title: 'Master Contacts',
+      badge: 'Phonebook',
+      subtitle: 'Agency-wide phonebook (.vcf / CSV / Excel), family tags & promote to wedding',
+      icon: <Phone className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />,
+      iconContainerClass: 'bg-emerald-500/10',
+      tags: ['contacts', 'phonebook', 'vcf', 'csv', 'promote'],
+      action: () => navigateToView('contacts')
     },
     {
       id: 'wed-theme',
@@ -1670,7 +1730,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
                 ? 'Search patients, clinic tools, POS, Rx, settings'
                 : 'Search features, leads, projects, settings'
             }
-            className="flex-1 bg-transparent text-xs sm:text-[13px] font-medium text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none"
+            className="flex-1 bg-transparent text-base md:text-xs font-medium text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none"
           />
 
           {isLoadingCustomers && (
@@ -1707,10 +1767,17 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
             </p>
           </div>
         ) : (
-          categories.map((group) => (
+          categories.map((group) => {
+            const groupLabel =
+              isWedding && group.name === 'Patients & Contacts'
+                ? 'Households & Families'
+                : isWedding && group.name === 'Projects & Inventory'
+                ? 'Ceremonies & Rooms'
+                : group.name;
+            return (
             <div key={group.name} className="space-y-1">
               <div className="px-2 text-[11px] font-semibold text-slate-400 dark:text-slate-500">
-                {group.name}
+                {groupLabel}
               </div>
 
               <div className="space-y-0.5">
@@ -1757,7 +1824,8 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
                 })}
               </div>
             </div>
-          ))
+            );
+          })
         )}
       </div>
 

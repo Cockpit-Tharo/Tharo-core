@@ -418,7 +418,7 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
                   </button>
                 )}
 
-                {activeVertical === 'salon' && (
+                {(activeVertical === 'salon' || activeVertical === 'wedding_os') && (
                   <>
                     <button
                       type="button"
@@ -438,19 +438,32 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
                       <ChevronRight className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400" />
                     </button>
 
-                    {authUserProfile?.email && (
+                    {(authUserProfile?.email || activeVertical === 'wedding_os') && (
                       <button
                         type="button"
                         onClick={() => {
                           handleClose();
-                          void logoutAndRedirect();
+                          if (activeVertical === 'wedding_os') {
+                            void fetch('/api/wedding/auth/logout', {
+                              method: 'POST',
+                              credentials: 'include',
+                            })
+                              .catch(() => {})
+                              .finally(() => {
+                                void logoutAndRedirect();
+                              });
+                          } else {
+                            void logoutAndRedirect();
+                          }
                         }}
                         data-testid="sign-out-btn"
                         className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-[12.5px] text-left transition-colors cursor-pointer text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/35"
                       >
                         <span className="flex items-center gap-2.5">
                           <LogOut className="w-4 h-4 shrink-0" />
-                          <span className="font-medium">Sign Out (Empty Mode)</span>
+                          <span className="font-medium">
+                            {activeVertical === 'wedding_os' ? 'Sign Out' : 'Sign Out (Empty Mode)'}
+                          </span>
                         </span>
                       </button>
                     )}
@@ -559,7 +572,7 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
                   </button>
                   )}
 
-                  {activeVertical !== 'salon' && (isSuperAdmin || process.env.NODE_ENV !== 'production') && (
+                  {activeVertical !== 'salon' && process.env.NODE_ENV !== 'production' && (
                     <button
                       type="button"
                       onMouseEnter={() => handleRowHover('demo')}
@@ -739,7 +752,7 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
                               },
                               {
                                 id: 'live_control',
-                                title: 'Ceremonies & Gate 0–3 Delays',
+                                title: 'Ceremonies & Delay Rules',
                                 subtitle: 'Live timetable overrides, contingencies & Host link',
                                 tab: 'wedding_os',
                                 subTab: 'live_control',
@@ -747,8 +760,8 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
                               },
                               {
                                 id: 'retention',
-                                title: 'ID Vault & Archive Retention',
-                                subtitle: 'DPDP 10d ID purge & 45d keepsake gallery lock',
+                                title: 'Guest ID Proof Vault & Archive',
+                                subtitle: '10d Guest ID Proof purge & 45d keepsake gallery lock',
                                 tab: 'wedding_os',
                                 subTab: 'retention',
                                 requiresWedding: true,
@@ -1043,7 +1056,7 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
                       </div>
                     )}
 
-                    {activeVertical !== 'salon' && (isSuperAdmin || process.env.NODE_ENV !== 'production') && activeSubmenu === 'demo' && (
+                    {activeVertical !== 'salon' && process.env.NODE_ENV !== 'production' && activeSubmenu === 'demo' && (
                       <div className="flex flex-col min-h-0 space-y-2.5 overflow-y-auto max-h-[420px] pr-0.5 [scrollbar-width:thin]">
                         <div>
                           <div className="px-1 pb-1 text-[11.5px] font-semibold text-slate-500 dark:text-zinc-400">
