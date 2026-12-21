@@ -27,6 +27,7 @@ import {
 import { ensureDemoWeddingForAgency } from './demoWeddingSeeder';
 import { emitWeddingDomainEvent } from '../adapters/events/WeddingEventBus';
 import { syncAgencyToCoreTenant, syncWeddingUserToCoreMembership } from './coreBridgeService';
+import { acquireLock, releaseLock } from '../../core/resilience/redisClient';
 
 export const RESERVED_WEDDING_SLUGS = new Set([
   'planner',
@@ -265,7 +266,22 @@ export async function requestWeddingOtp(input: {
   let userId: string | undefined;
   let householdId = input.householdId;
 
-  // Validate role existence cleanly before issuing Host/Guest OTPs
+  // Validate role & active account cleanly before issuing OTPs
+  if (input.purpose === 'planner_auth') {
+    const plannerUser = await WeddingUser.findOne({
+      role: 'planner',
+      ...(input.identifierType === 'phone' ? { phoneE164: normalizedId } : { email: normalizedId }),
+    })
+      .select('_id isActive')
+      .lean();
+    if (plannerUser && plannerUser.isActive === false) {
+      const err: any = new Error('This planner account is inactive or access has been revoked.');
+      err.status = 403;
+      err.code = 'PLANNER_INACTIVE';
+      throw err;
+    }
+  }
+
   if (input.purpose === 'host_auth') {
     const hostUser = await WeddingUser.findOne({
       role: 'host',
@@ -366,7 +382,7 @@ export async function requestWeddingOtp(input: {
 }
 
 /**
- * Consumes & verifies an OTP challenge with brute-force attempt locking (max 5 attempts).
+ * Consumes & verifies an OTP challenge with atomic single-use claim & brute-force locking (max 5 attempts).
  */
 async function consumeOtpChallenge(params: {
   challengeId: string;
@@ -374,7 +390,7 @@ async function consumeOtpChallenge(params: {
   expectedPurpose: OtpPurpose;
 }) {
   const OtpChallenge = getOtpChallengeModel();
-  const challenge = await OtpChallenge.findById(params.challengeId);
+  const challenge = await OtpChallenge.findById(params.challengeId).lean();
   if (!challenge || challenge.purpose !== params.expectedPurpose) {
     const err: any = new Error('OTP challenge not found or invalid.');
     err.status = 400;
@@ -385,7 +401,7 @@ async function consumeOtpChallenge(params: {
     err.status = 400;
     throw err;
   }
-  if (challenge.expiresAt.getTime() < Date.now()) {
+  if (new Date(challenge.expiresAt).getTime() < Date.now()) {
     const err: any = new Error('OTP expired. Request a new code.');
     err.status = 400;
     throw err;
@@ -402,17 +418,35 @@ async function consumeOtpChallenge(params: {
     `otp_${challenge.purpose}`
   );
   if (!matches) {
-    challenge.attempts += 1;
-    await challenge.save();
-    const remaining = Math.max(0, challenge.maxAttempts - challenge.attempts);
+    const updatedFail = await OtpChallenge.findOneAndUpdate(
+      { _id: challenge._id, consumedAt: { $exists: false } },
+      { $inc: { attempts: 1 } },
+      { new: true }
+    ).lean();
+    const nextAttempts = updatedFail ? updatedFail.attempts : challenge.attempts + 1;
+    const remaining = Math.max(0, challenge.maxAttempts - nextAttempts);
     const err: any = new Error(`Invalid OTP. ${remaining} attempt(s) remaining.`);
     err.status = 401;
     throw err;
   }
 
-  challenge.consumedAt = new Date();
-  await challenge.save();
-  return challenge;
+  const consumed = await OtpChallenge.findOneAndUpdate(
+    {
+      _id: challenge._id,
+      purpose: params.expectedPurpose,
+      consumedAt: { $exists: false },
+      expiresAt: { $gt: new Date() },
+      $expr: { $lt: ['$attempts', '$maxAttempts'] },
+    },
+    { $set: { consumedAt: new Date() } },
+    { new: true }
+  );
+  if (!consumed) {
+    const err: any = new Error('OTP already used or expired. Request a new code.');
+    err.status = 400;
+    throw err;
+  }
+  return consumed;
 }
 
 /**
@@ -485,6 +519,12 @@ export async function verifyPlannerOrHostOtp(input: {
 
     await ensureDemoWeddingForAgency(String(agency._id));
   } else {
+    if (user.isActive === false) {
+      const err: any = new Error('This account is inactive or access has been revoked.');
+      err.status = 403;
+      err.code = 'ACCOUNT_INACTIVE';
+      throw err;
+    }
     user.lastLoginAt = new Date();
     await user.save();
     if (user.role === 'planner') {
@@ -510,7 +550,11 @@ export async function verifyPlannerOrHostOtp(input: {
             access: (p.access === 'edit' ? 'edit' : 'view') as 'view' | 'edit',
           })),
         }
-      : {}),
+      : {
+          hostSide: (
+            user.hostSide === 'bride' || user.hostSide === 'groom' ? user.hostSide : 'both'
+          ) as 'bride' | 'groom' | 'both',
+        }),
     allowedWeddingIds: (user.allowedWeddingIds || []).map(String),
     name: user.name,
   };
@@ -685,15 +729,20 @@ async function resolveSlugParticipantRbac(params: {
 }
 
 function getSlotClaimSecret(): string {
-  return (
+  const configured =
     process.env.WEDDING_JWT_SECRET ||
-    process.env.JWT_SECRET ||
-    'wedding_slot_claim_dev_secret'
-  );
+    process.env.JWT_ACCESS_SECRET ||
+    process.env.JWT_SECRET;
+  if (configured) return configured;
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('WEDDING_JWT_SECRET or JWT_ACCESS_SECRET must be configured in production.');
+  }
+  return 'wedding_slot_claim_dev_secret';
 }
 
 interface SlotClaimTokenPayload {
   typ: 'slot_claim';
+  jti: string;
   weddingId: string;
   householdId: string;
   identifier: string;
@@ -701,9 +750,10 @@ interface SlotClaimTokenPayload {
   exp: number;
 }
 
-function signSlotClaimToken(payload: Omit<SlotClaimTokenPayload, 'typ' | 'exp'>): string {
+function signSlotClaimToken(payload: Omit<SlotClaimTokenPayload, 'typ' | 'exp' | 'jti'>): string {
   const full: SlotClaimTokenPayload = {
     typ: 'slot_claim',
+    jti: crypto.randomUUID(),
     ...payload,
     exp: Math.floor(Date.now() / 1000) + 10 * 60,
   };
@@ -728,7 +778,12 @@ function verifySlotClaimToken(token: string): SlotClaimTokenPayload | null {
   if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
   try {
     const parsed = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')) as SlotClaimTokenPayload;
-    if (parsed.typ !== 'slot_claim' || !parsed.exp || parsed.exp < Math.floor(Date.now() / 1000)) {
+    if (
+      parsed.typ !== 'slot_claim' ||
+      !parsed.jti ||
+      !parsed.exp ||
+      parsed.exp < Math.floor(Date.now() / 1000)
+    ) {
       return null;
     }
     return parsed;
@@ -851,7 +906,7 @@ export async function requestUnifiedSlugOtp(input: {
     throw err;
   }
 
-  if (wedding.isDemo && input.plannerPreviewAgencyId !== String(wedding.agencyId)) {
+  if ((wedding.isDemo || wedding.status === 'draft') && input.plannerPreviewAgencyId !== String(wedding.agencyId)) {
     const err: any = new Error('Wedding not found.');
     err.status = 404;
     throw err;
@@ -1114,14 +1169,10 @@ export async function requestUnifiedSlugOtp(input: {
     weddingTitle: wedding.title,
   });
 
-  const rbac = buildRbacRoutesForRole(wedding.subdomainSlug, participant.role);
   return {
     challengeId: String(challenge._id),
     expiresAt,
     channel: dispatchResult.channel,
-    rolePreview: participant.role,
-    defaultRoute: rbac.defaultRoute,
-    allowedRoutes: rbac.allowedRoutes,
     ...(dispatchResult.devPreviewCode ? { devPreviewCode: dispatchResult.devPreviewCode } : {}),
   };
 }
@@ -1695,6 +1746,15 @@ export async function claimHouseholdMemberSlot(input: {
   }
 
   const targetObjId = new Types.ObjectId(input.memberId);
+  const claimLockKey = `wed:slot_claim:used:${payload.jti}`;
+  const claimLock = await acquireLock(claimLockKey, 600);
+  if (!claimLock) {
+    const err: any = new Error('Slot claim token has already been used. Please request a fresh OTP.');
+    err.status = 409;
+    err.code = 'SLOT_CLAIM_ALREADY_USED';
+    throw err;
+  }
+
   const updated = await Household.findOneAndUpdate(
     {
       _id: hh._id,
@@ -1725,6 +1785,7 @@ export async function claimHouseholdMemberSlot(input: {
   );
 
   if (!updated) {
+    await releaseLock(claimLockKey, claimLock).catch(() => {});
     const err: any = new Error('This family member slot was already linked to another phone.');
     err.status = 409;
     err.code = 'SLOT_ALREADY_CLAIMED';

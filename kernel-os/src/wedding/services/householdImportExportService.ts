@@ -588,7 +588,7 @@ export async function commitStagedHouseholds(input: {
     { $group: { _id: null, total: { $sum: '$memberCount' } } },
   ]);
   const existingGuests = currentMemberAgg[0]?.total || 0;
-  await assertWithinGuestQuota(input.agencyId, input.weddingId, existingGuests + input.rows.length);
+  await assertWithinGuestQuota(input.agencyId, input.weddingId, input.rows.length);
 
   const grouped = new Map<string, typeof input.rows>();
   for (let i = 0; i < input.rows.length; i++) {
@@ -1162,11 +1162,18 @@ export async function submitGuestRsvp(input: {
 /**
  * Computes real-time Ceremony & Catering Headcount Aggregation across the 3-level household graph.
  */
-export async function computeWeddingCateringSummary(weddingId: string) {
+export async function computeWeddingCateringSummary(
+  weddingId: string,
+  opts?: { sideFilter?: 'bride' | 'groom' }
+) {
+  const householdFilter: Record<string, any> = { weddingId };
+  if (opts?.sideFilter === 'bride' || opts?.sideFilter === 'groom') {
+    householdFilter.side = { $in: [opts.sideFilter, 'both'] };
+  }
   const [wedding, ceremonies, households] = await Promise.all([
     getWeddingModelDef().findById(weddingId).select('rsvpConfig tonePackKey').lean(),
     getCeremonyModel().find({ weddingId }).sort({ sortOrder: 1 }).lean(),
-    getHouseholdModel().find({ weddingId }).lean(),
+    getHouseholdModel().find(householdFilter).lean(),
   ]);
 
   const effectiveRsvp = resolveEffectiveRsvpConfigForWedding(wedding || {});

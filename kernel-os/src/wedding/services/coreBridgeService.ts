@@ -51,9 +51,9 @@ function mapCorePlanToAgencyEntitlements(tenant: ITenant): IWeddingAgency['entit
       : 'season_pack';
   return {
     planType,
-    eventCreditsRemaining: isEnterprise ? 25 : 5,
-    maxActiveWeddings: isEnterprise ? 100 : 10,
-    maxGuestsPerWedding: isEnterprise ? 2500 : 750,
+    eventCreditsRemaining: planType === 'free_sandbox' ? 0 : isEnterprise ? 25 : 5,
+    maxActiveWeddings: planType === 'free_sandbox' ? 0 : isEnterprise ? 100 : 10,
+    maxGuestsPerWedding: planType === 'free_sandbox' ? 250 : isEnterprise ? 2500 : 750,
     maxAdminSeats: tenant.entitlements?.maxAgentSeats || (isEnterprise ? 25 : 5),
     enabledModules: isEnterprise
       ? ['bts', 'games', 'custom_domain', 'extra_wa_pack', 'crew_pwa']
@@ -638,6 +638,7 @@ export async function resolveWeddingUserFromCoreToken(
   agencyId: string;
   role: 'planner' | 'host';
   agencyRole?: 'super_admin' | 'admin';
+  hostSide?: 'bride' | 'groom' | 'both';
   allowedWeddingIds: string[];
   weddingPermissions?: Array<{ weddingId: string; access: 'view' | 'edit' }>;
   name: string;
@@ -668,12 +669,15 @@ export async function resolveWeddingUserFromCoreToken(
     .lean();
   if (!coreUser || !coreUser.isActive) return null;
 
-  const tenantFilter: Record<string, any> = { vertical: 'wedding', active: { $ne: false } };
-  if (decoded.tenantId && mongoose.Types.ObjectId.isValid(decoded.tenantId)) {
-    tenantFilter._id = new mongoose.Types.ObjectId(decoded.tenantId);
+  if (!decoded.tenantId || !mongoose.Types.ObjectId.isValid(decoded.tenantId)) {
+    return null;
   }
 
-  const tenant = await Tenant.findOne(tenantFilter);
+  const tenant = await Tenant.findOne({
+    _id: new mongoose.Types.ObjectId(decoded.tenantId),
+    vertical: 'wedding',
+    active: { $ne: false },
+  });
   if (!tenant) return null;
 
   const membership = await Membership.findOne({
@@ -761,7 +765,13 @@ export async function resolveWeddingUserFromCoreToken(
           agencyRole: effectiveAgencyRole,
           weddingPermissions: perms,
         }
-      : {}),
+      : {
+          hostSide: (
+            wedUser.hostSide === 'bride' || wedUser.hostSide === 'groom'
+              ? wedUser.hostSide
+              : 'both'
+          ) as 'bride' | 'groom' | 'both',
+        }),
     allowedWeddingIds,
     name: wedUser.name,
   };

@@ -26,6 +26,9 @@ export default async function LogisticsRbacGuardPage({
   if (session.role === 'GUEST') {
     redirect(buildWeddingHref(host, slug, 'timetable'));
   }
+  if (session.role === 'CREW') {
+    redirect(buildWeddingHref(host, slug, 'crew'));
+  }
 
   redirect(buildWeddingHref(host, slug, session.role === 'PLANNER' ? 'planner-live' : 'host'));
 }

@@ -139,14 +139,18 @@ export async function processWeddingInboundWebhook(payload: any) {
         })
           .select('_id agencyId')
           .lean();
-        const targetHh = await Household.findOne({
+        const matchedHhs = await Household.find({
           weddingId: { $in: activeWeddings.map((w) => w._id) },
           $or: [
             { primaryPhoneE164: targetPhone },
             ...(echoLast10 ? [{ primaryPhoneE164: { $regex: `${echoLast10}$` } }] : []),
             { 'members.phoneE164': targetPhone },
           ],
-        }).lean();
+        })
+          .limit(5)
+          .lean();
+        const distinctAgencyIds = new Set(matchedHhs.map((h) => String(h.agencyId)));
+        const targetHh = distinctAgencyIds.size === 1 ? matchedHhs[0] : null;
         if (!targetHh) {
           processedCount += 1;
           continue;
@@ -293,8 +297,8 @@ export async function processWeddingInboundWebhook(payload: any) {
       })
         .select('_id')
         .lean();
-      const hhOwner = nonDemoWeddings.length
-        ? await Household.findOne({
+      const hhOwners = nonDemoWeddings.length
+        ? await Household.find({
             weddingId: { $in: nonDemoWeddings.map((w) => w._id) },
             $or: [
               { primaryPhoneE164: fromNorm },
@@ -304,10 +308,12 @@ export async function processWeddingInboundWebhook(payload: any) {
           })
             .sort({ updatedAt: -1 })
             .select('agencyId')
+            .limit(5)
             .lean()
-        : null;
-      if (hhOwner?.agencyId) {
-        matchedAgency = { _id: hhOwner.agencyId } as any;
+        : [];
+      const distinctAgencies = new Set(hhOwners.map((h) => String(h.agencyId)));
+      if (distinctAgencies.size === 1 && hhOwners[0]?.agencyId) {
+        matchedAgency = { _id: hhOwners[0].agencyId } as any;
       }
     }
     if (!matchedAgency) {

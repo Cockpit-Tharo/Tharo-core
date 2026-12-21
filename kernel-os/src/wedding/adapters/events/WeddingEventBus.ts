@@ -1,5 +1,7 @@
 import { EventEmitter } from 'node:events';
 import crypto from 'node:crypto';
+import dns from 'node:dns/promises';
+import net from 'node:net';
 import axios from 'axios';
 import Pusher from 'pusher';
 import type Redis from 'ioredis';
@@ -145,6 +147,88 @@ if (process.env.PUSHER_APP_ID && process.env.PUSHER_KEY && process.env.PUSHER_SE
   });
 }
 
+export function buildWeddingPusherChannels(input: {
+  weddingId: string;
+  audience: 'planner' | 'host' | 'all' | 'household' | 'crew';
+  householdId?: string;
+}): string[] {
+  const channels: string[] = [`private-wedding-${input.weddingId}-planner`];
+  if (input.audience === 'host' || input.audience === 'all') {
+    channels.push(`private-wedding-${input.weddingId}-host`);
+  }
+  if (input.audience === 'crew' || input.audience === 'all') {
+    channels.push(`private-wedding-${input.weddingId}-crew`);
+  }
+  if (input.audience === 'all') {
+    channels.push(`private-wedding-${input.weddingId}-guests`);
+  } else if (input.audience === 'household' && input.householdId) {
+    channels.push(`private-wedding-${input.weddingId}-hh-${input.householdId}`);
+  }
+  return channels.slice(0, 10);
+}
+
+export function authorizeWeddingPusherChannel(
+  socketId: string,
+  channelName: string
+): ReturnType<Pusher['authorizeChannel']> | null {
+  if (!weddingPusher) return null;
+  return weddingPusher.authorizeChannel(socketId, channelName);
+}
+
+function isDisallowedIpAddress(ipRaw: string): boolean {
+  const ip = ipRaw.trim().toLowerCase();
+  if (!ip) return true;
+  if (net.isIPv4(ip)) {
+    const parts = ip.split('.').map(Number);
+    if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return true;
+    const [a, b] = parts;
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+    if (a >= 224) return true; // Multicast & reserved
+    return false;
+  }
+  if (net.isIPv6(ip)) {
+    if (ip === '::' || ip === '::1') return true;
+    if (ip.startsWith('fc') || ip.startsWith('fd') || ip.startsWith('fe8') || ip.startsWith('fe9') || ip.startsWith('fea') || ip.startsWith('feb')) {
+      return true;
+    }
+    if (ip.startsWith('::ffff:')) {
+      return isDisallowedIpAddress(ip.slice(7));
+    }
+    if (ip.startsWith('ff')) return true; // Multicast
+    return false;
+  }
+  return true;
+}
+
+export async function isSafeOutboundWebhookUrl(rawUrl: string): Promise<boolean> {
+  try {
+    const parsed = new URL(String(rawUrl || '').trim());
+    if (parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+    if (
+      !host ||
+      host === 'localhost' ||
+      host.endsWith('.localhost') ||
+      host.endsWith('.local') ||
+      host.endsWith('.internal')
+    ) {
+      return false;
+    }
+    if (net.isIP(host)) {
+      return !isDisallowedIpAddress(host);
+    }
+    const records = await dns.lookup(host, { all: true, verbatim: true }).catch(() => []);
+    if (!Array.isArray(records) || records.length === 0) return false;
+    return records.every((rec) => !isDisallowedIpAddress(rec.address));
+  } catch {
+    return false;
+  }
+}
+
 export function subscribeWeddingSse(
   channelKey: string,
   listener: (payload: WeddingDomainEventPayload) => void
@@ -228,22 +312,15 @@ export async function emitWeddingDomainEvent(input: EmitWeddingEventInput): Prom
   }
   await Promise.all(targetChannels.map((ch) => publishChannelEvent(ch, payload)));
 
-  // 3. Optional Pusher fan-out when configured
+  // 3. Optional Pusher fan-out when configured (private- channels enforced)
   if (weddingPusher) {
     try {
-      const channels: string[] = [`wedding-${input.weddingId}-planner`];
-      if (input.audience === 'host' || input.audience === 'all') {
-        channels.push(`wedding-${input.weddingId}-host`);
-      }
-      if (input.audience === 'crew' || input.audience === 'all') {
-        channels.push(`wedding-${input.weddingId}-crew`);
-      }
-      if (input.audience === 'all') {
-        channels.push(`wedding-${input.weddingId}-guests`);
-      } else if (input.audience === 'household' && input.householdId) {
-        channels.push(`wedding-${input.weddingId}-hh-${input.householdId}`);
-      }
-      await weddingPusher.trigger(channels.slice(0, 10), input.eventName, payload);
+      const channels = buildWeddingPusherChannels({
+        weddingId: input.weddingId,
+        audience: input.audience,
+        householdId: input.householdId,
+      });
+      await weddingPusher.trigger(channels, input.eventName, payload);
     } catch {
       // Non-fatal in real-time fanout
     }
@@ -272,6 +349,10 @@ async function dispatchOutboundSubscriptions(
   const bodyStr = JSON.stringify(payload);
   await Promise.allSettled(
     subs.map(async (sub) => {
+      if (!(await isSafeOutboundWebhookUrl(sub.targetUrl))) {
+        await WebhookSub.updateOne({ _id: sub._id }, { $inc: { failureCount: 1 } });
+        return;
+      }
       const signature = signHmacSha256(bodyStr, sub.hmacSecret);
       try {
         await axios.post(sub.targetUrl, payload, {
@@ -281,6 +362,7 @@ async function dispatchOutboundSubscriptions(
             'X-Tharo-Wedding-Event': eventName,
           },
           timeout: 4000,
+          maxRedirects: 0,
         });
         await WebhookSub.updateOne(
           { _id: sub._id },

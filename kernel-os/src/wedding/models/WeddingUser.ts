@@ -55,7 +55,7 @@ const WeddingUserSchema = new Schema<IWeddingUser>(
     agencyRole: {
       type: String,
       enum: ['super_admin', 'admin'],
-      default: 'super_admin',
+      default: 'admin',
     },
     hostSide: {
       type: String,
@@ -77,7 +77,7 @@ const WeddingUserSchema = new Schema<IWeddingUser>(
 
 WeddingUserSchema.pre('save', function (next) {
   if (this.role === 'planner') {
-    if (!this.agencyRole) this.agencyRole = 'super_admin';
+    if (!this.agencyRole) this.agencyRole = 'admin';
     if (Array.isArray(this.weddingPermissions) && this.weddingPermissions.length > 0) {
       const seen = new Map<string, IWeddingPermissionEntry>();
       for (const entry of this.weddingPermissions) {

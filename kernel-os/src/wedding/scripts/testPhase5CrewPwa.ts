@@ -432,6 +432,64 @@ async function main() {
       assert.equal(gateOkJson.valid, true);
       assert.equal(gateOkJson.invitedForCeremony, true);
 
+      // (4b) B-03 Crew OTP Cross-Pass Access + B-05 Family Helper Scope Lockdown
+      const crossPassManifestRes = await fetch(
+        `${baseUrl}/crew/${encodeURIComponent(hotelPassOut.pass.passToken)}/manifest`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: crewCookie },
+          body: JSON.stringify({}),
+        }
+      );
+      assert.equal(crossPassManifestRes.status, 403, 'CREW OTP cookie bound to airport pass must fail 403 on hotel pass');
+      const crossPassJson = (await crossPassManifestRes.json()) as any;
+      assert.equal(crossPassJson.code, 'CREW_PASS_MISMATCH');
+
+      const helperPassOut = await createCrewPass({
+        agencyId,
+        weddingId,
+        role: 'family_helper',
+        label: 'Unscoped Helper 19v',
+        pin: '2468',
+        createdByRole: 'host',
+        createdByUserId: plannerAuth.user.userId,
+      });
+      const helperManifestRes = await fetch(
+        `${baseUrl}/crew/${encodeURIComponent(helperPassOut.pass.passToken)}/manifest`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ pin: '2468' }),
+        }
+      );
+      assert.equal(helperManifestRes.status, 200);
+      const helperManifestJson = (await helperManifestRes.json()) as any;
+      assert.equal(helperManifestJson.rooms.length, 0, 'family_helper without assigned room scope must receive 0 rooms');
+
+      const helperBtsUrlRes = await fetch(
+        `${baseUrl}/crew/${encodeURIComponent(helperPassOut.pass.passToken)}/bts/upload-url`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ pin: '2468', fileName: 'clip.mp4', mimeType: 'video/mp4', fileSizeBytes: 1024 }),
+        }
+      );
+      assert.equal(helperBtsUrlRes.status, 403, 'family_helper must be blocked from official BTS upload lane');
+
+      const helperBtsPubRes = await fetch(
+        `${baseUrl}/crew/${encodeURIComponent(helperPassOut.pass.passToken)}/bts/publish`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            pin: '2468',
+            storageKey: `wedding/${agencyId}/${weddingId}/wedding-media/bts_media/hack.mp4`,
+            mediaType: 'reel',
+          }),
+        }
+      );
+      assert.equal(helperBtsPubRes.status, 403, 'family_helper must be blocked from auto-publishing BTS media');
+
       // (5) Expired pass runtime rejection (401) + Revoke endpoint
       await getCrewPassModel().updateOne(
         { _id: hotelPassOut.pass._id },

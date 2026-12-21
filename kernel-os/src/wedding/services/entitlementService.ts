@@ -1,5 +1,7 @@
+import { Types } from 'mongoose';
 import getWeddingAgencyModel, { WeddingModuleKey, WeddingPlanType } from '../models/Agency';
 import getWeddingModelDef from '../models/Wedding';
+import getHouseholdModel from '../models/Household';
 
 export interface ApplyEntitlementUpdateInput {
   agencyId: string;
@@ -77,11 +79,42 @@ export async function assertCanCreateWedding(agencyId: string, isDemo = false): 
 
 /**
  * Consumes 1 event credit atomically when creating a non-demo wedding so concurrent
- * requests cannot double-spend or bypass zero credits.
+ * requests cannot double-spend, exceed maxActiveWeddings, or bypass zero credits.
  */
-export async function consumeCreditForWeddingCreation(agencyId: string, isDemo = false): Promise<void> {
-  if (isDemo) return;
+export async function consumeCreditForWeddingCreation(
+  agencyId: string,
+  isDemo = false
+): Promise<{ consumedCredit: boolean }> {
+  if (isDemo) return { consumedCredit: false };
+
   const Agency = getWeddingAgencyModel();
+  const Wedding = getWeddingModelDef();
+  const [agency, activeNonDemoCount] = await Promise.all([
+    Agency.findById(agencyId).select('isActive entitlements').lean(),
+    Wedding.countDocuments({
+      agencyId,
+      isDemo: false,
+      status: { $in: ['draft', 'active', 'live'] },
+    }),
+  ]);
+
+  if (!agency || agency.isActive === false) {
+    const err: any = new Error('Agency not found or inactive.');
+    err.code = 'AGENCY_NOT_FOUND';
+    err.status = 404;
+    throw err;
+  }
+
+  const maxActive = Number(agency.entitlements?.maxActiveWeddings || 0);
+  if (maxActive > 0 && activeNonDemoCount >= maxActive) {
+    const err: any = new Error(
+      'Insufficient event credits or active wedding limit reached for current plan.'
+    );
+    err.code = 'ENTITLEMENT_LIMIT_REACHED';
+    err.status = 402;
+    throw err;
+  }
+
   const decremented = await Agency.findOneAndUpdate(
     {
       _id: agencyId,
@@ -95,27 +128,14 @@ export async function consumeCreditForWeddingCreation(agencyId: string, isDemo =
     { new: true }
   ).lean();
 
-  if (decremented) return;
-
-  // Allow `pro_agency` with remaining active-wedding capacity even when eventCreditsRemaining === 0
-  const agency = await Agency.findById(agencyId).select('isActive entitlements').lean();
-  if (!agency || agency.isActive === false) {
-    const err: any = new Error('Agency not found or inactive.');
-    err.code = 'AGENCY_NOT_FOUND';
-    err.status = 404;
-    throw err;
+  if (decremented) {
+    return { consumedCredit: true };
   }
 
+  // Allow `pro_agency` with remaining active-wedding capacity even when eventCreditsRemaining === 0
   if (agency.entitlements?.planType === 'pro_agency') {
-    const Wedding = getWeddingModelDef();
-    const activeNonDemoCount = await Wedding.countDocuments({
-      agencyId,
-      isDemo: false,
-      status: { $in: ['draft', 'active', 'live'] },
-    });
-    const maxActive = Number(agency.entitlements.maxActiveWeddings || 0);
     if (maxActive === 0 || activeNonDemoCount < maxActive) {
-      return;
+      return { consumedCredit: false };
     }
   }
 
@@ -125,6 +145,20 @@ export async function consumeCreditForWeddingCreation(agencyId: string, isDemo =
   err.code = 'ENTITLEMENT_LIMIT_REACHED';
   err.status = 402;
   throw err;
+}
+
+export async function refundCreditForWeddingCreation(
+  agencyId: string,
+  consumedCredit = true
+): Promise<void> {
+  if (!consumedCredit) return;
+  await getWeddingAgencyModel().updateOne(
+    { _id: agencyId },
+    {
+      $inc: { 'entitlements.eventCreditsRemaining': 1 },
+      $set: { 'entitlements.updatedAt': new Date() },
+    }
+  );
 }
 
 export interface PlannerPlanUpgradeInput {
@@ -234,7 +268,8 @@ export async function upgradeAgencyPlanOrCustomCredits(
 }
 
 /**
- * Validates guest headcount ceiling per wedding from agency entitlements.
+ * Validates guest headcount ceiling per wedding from agency entitlements
+ * (existing persisted household members + newly requested guests).
  */
 export async function assertWithinGuestQuota(
   agencyId: string,
@@ -250,72 +285,135 @@ export async function assertWithinGuestQuota(
   if (!agency) return;
 
   const maxGuests = agency.entitlements?.maxGuestsPerWedding || 250;
-  if (additionalGuestsCount > maxGuests) {
-    const err: any = new Error(`Plan allows at most ${maxGuests} guests per wedding.`);
+  const parsedAdditional = Number(additionalGuestsCount);
+  const safeAdditional =
+    Number.isFinite(parsedAdditional) && parsedAdditional > 0 ? Math.floor(parsedAdditional) : 0;
+
+  let existingGuests = 0;
+  if (Types.ObjectId.isValid(weddingId) && Types.ObjectId.isValid(agencyId)) {
+    const agg = await getHouseholdModel().aggregate([
+      {
+        $match: {
+          weddingId: new Types.ObjectId(weddingId),
+          agencyId: new Types.ObjectId(agencyId),
+        },
+      },
+      { $project: { memberCount: { $size: { $ifNull: ['$members', []] } } } },
+      { $group: { _id: null, total: { $sum: '$memberCount' } } },
+    ]);
+    existingGuests = Number(agg[0]?.total || 0);
+  }
+
+  if (existingGuests + safeAdditional > maxGuests) {
+    const err: any = new Error(
+      `Plan allows at most ${maxGuests} guests per wedding (currently ${existingGuests}).`
+    );
     err.code = 'GUEST_QUOTA_EXCEEDED';
     err.status = 402;
     throw err;
   }
 }
 
+function assertFiniteNumericField(
+  raw: unknown,
+  fieldName: string,
+  minValue: number
+): number | undefined {
+  if (raw === undefined) return undefined;
+  if (typeof raw !== 'number' || !Number.isFinite(raw) || raw < minValue) {
+    const err: any = new Error(`${fieldName} must be a finite number >= ${minValue}.`);
+    err.status = 400;
+    err.code = 'INVALID_ENTITLEMENT_VALUE';
+    throw err;
+  }
+  return Math.floor(raw);
+}
+
 /**
  * Decoupled HMAC billing seam called by main website pricing backend.
- * Idempotent on `(agencyId, idempotencyKey)`.
+ * Atomic & idempotent on `(agencyId, idempotencyKey)`.
  */
 export async function applyInternalEntitlementUpdate(input: ApplyEntitlementUpdateInput) {
   const Agency = getWeddingAgencyModel();
-  const agency = await Agency.findById(input.agencyId);
-  if (!agency) {
-    const err: any = new Error('Agency not found.');
-    err.status = 404;
+  if (!input.idempotencyKey || !String(input.idempotencyKey).trim()) {
+    const err: any = new Error('idempotencyKey is required.');
+    err.status = 400;
     throw err;
   }
 
-  if (agency.processedEntitlementKeys.includes(input.idempotencyKey)) {
+  const setEventCredits = assertFiniteNumericField(input.setEventCredits, 'setEventCredits', 0);
+  const addEventCredits = assertFiniteNumericField(input.addEventCredits, 'addEventCredits', 0);
+  const maxActiveWeddings = assertFiniteNumericField(input.maxActiveWeddings, 'maxActiveWeddings', 0);
+  const maxGuestsPerWedding = assertFiniteNumericField(
+    input.maxGuestsPerWedding,
+    'maxGuestsPerWedding',
+    1
+  );
+  const maxAdminSeats = assertFiniteNumericField(input.maxAdminSeats, 'maxAdminSeats', 1);
+  const addWhatsappCredits = assertFiniteNumericField(
+    input.addWhatsappCredits,
+    'addWhatsappCredits',
+    0
+  );
+
+  const $set: Record<string, any> = { 'entitlements.updatedAt': new Date() };
+  const $inc: Record<string, number> = {};
+
+  if (input.planType) $set['entitlements.planType'] = input.planType;
+  if (setEventCredits !== undefined) {
+    $set['entitlements.eventCreditsRemaining'] = setEventCredits;
+  } else if (addEventCredits !== undefined && addEventCredits > 0) {
+    $inc['entitlements.eventCreditsRemaining'] = addEventCredits;
+  }
+  if (maxActiveWeddings !== undefined) $set['entitlements.maxActiveWeddings'] = maxActiveWeddings;
+  if (maxGuestsPerWedding !== undefined) {
+    $set['entitlements.maxGuestsPerWedding'] = maxGuestsPerWedding;
+  }
+  if (maxAdminSeats !== undefined) $set['entitlements.maxAdminSeats'] = maxAdminSeats;
+  if (Array.isArray(input.enabledModules)) {
+    $set['entitlements.enabledModules'] = input.enabledModules;
+  }
+  if (addWhatsappCredits !== undefined && addWhatsappCredits > 0) {
+    $inc['entitlements.whatsappCreditBalance'] = addWhatsappCredits;
+  }
+
+  const updateOps: Record<string, any> = {
+    $set,
+    $push: {
+      processedEntitlementKeys: {
+        $each: [input.idempotencyKey],
+        $slice: -500,
+      },
+    },
+  };
+  if (Object.keys($inc).length > 0) {
+    updateOps.$inc = $inc;
+  }
+
+  const updated = await Agency.findOneAndUpdate(
+    {
+      _id: input.agencyId,
+      processedEntitlementKeys: { $ne: input.idempotencyKey },
+    },
+    updateOps,
+    { new: true }
+  ).lean();
+
+  if (!updated) {
+    const existing = await Agency.findById(input.agencyId).select('entitlements').lean();
+    if (!existing) {
+      const err: any = new Error('Agency not found.');
+      err.status = 404;
+      throw err;
+    }
     return {
       deduped: true,
-      entitlements: agency.entitlements,
+      entitlements: existing.entitlements,
     };
   }
 
-  if (input.planType) agency.entitlements.planType = input.planType;
-  if (typeof input.setEventCredits === 'number') {
-    agency.entitlements.eventCreditsRemaining = Math.max(0, input.setEventCredits);
-  }
-  if (typeof input.addEventCredits === 'number') {
-    agency.entitlements.eventCreditsRemaining = Math.max(
-      0,
-      agency.entitlements.eventCreditsRemaining + input.addEventCredits
-    );
-  }
-  if (typeof input.maxActiveWeddings === 'number') {
-    agency.entitlements.maxActiveWeddings = Math.max(0, input.maxActiveWeddings);
-  }
-  if (typeof input.maxGuestsPerWedding === 'number') {
-    agency.entitlements.maxGuestsPerWedding = Math.max(1, input.maxGuestsPerWedding);
-  }
-  if (typeof input.maxAdminSeats === 'number') {
-    agency.entitlements.maxAdminSeats = Math.max(1, input.maxAdminSeats);
-  }
-  if (Array.isArray(input.enabledModules)) {
-    agency.entitlements.enabledModules = input.enabledModules;
-  }
-  if (typeof input.addWhatsappCredits === 'number') {
-    agency.entitlements.whatsappCreditBalance = Math.max(
-      0,
-      agency.entitlements.whatsappCreditBalance + input.addWhatsappCredits
-    );
-  }
-
-  agency.entitlements.updatedAt = new Date();
-  agency.processedEntitlementKeys.push(input.idempotencyKey);
-  if (agency.processedEntitlementKeys.length > 100) {
-    agency.processedEntitlementKeys = agency.processedEntitlementKeys.slice(-100);
-  }
-
-  await agency.save();
   return {
     deduped: false,
-    entitlements: agency.entitlements,
+    entitlements: updated.entitlements,
   };
 }

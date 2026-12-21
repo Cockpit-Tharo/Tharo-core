@@ -23,6 +23,7 @@ const EXEMPT_PREFIXES = [
   '/api/auth/switch-workspace',
   '/api/webhook',
   '/api/webhooks',
+  '/api/wedding/webhooks/whatsapp',
   '/api/meta',
   '/api/saas/webhooks',
   '/api/cron',
@@ -227,6 +228,54 @@ function resolvePageKeyFromPath(path: string, method: string): string | null {
   if (path.startsWith('/api/salon/clients')) return 'clients';
   if (path.startsWith('/api/campaigns') || path.startsWith('/api/broadcast-groups')) return 'broadcast';
   if (path.startsWith('/api/pipo')) return 'pipo_ai';
+  if (path.startsWith('/api/wedding/')) {
+    if (
+      path.includes('/live-control') ||
+      path.includes('/ceremonies/override') ||
+      path.includes('/chained-send') ||
+      path.includes('/walk-in') ||
+      path.includes('/live/')
+    ) {
+      return 'live_control';
+    }
+    if (path.includes('/ceremonies')) return 'ceremonies';
+    if (
+      path.includes('/households') ||
+      path.includes('/contacts') ||
+      path.includes('/guest-requests')
+    ) {
+      return 'households';
+    }
+    if (path.includes('/rooms')) return 'rooms';
+    if (
+      path.includes('/pickups') ||
+      path.includes('/travel-batches') ||
+      path.startsWith('/api/wedding/crew') ||
+      path.includes('/crew')
+    ) {
+      return 'pickups';
+    }
+    if (
+      path.includes('/retention') ||
+      path.includes('/archive') ||
+      path.includes('/media') ||
+      path.includes('/memories') ||
+      path.includes('/table-qr') ||
+      path.includes('/blessings') ||
+      path.includes('/games') ||
+      path.startsWith('/api/wedding/guest')
+    ) {
+      return 'retention';
+    }
+    if (
+      path.includes('/dashboard') ||
+      path.includes('/overview') ||
+      path.includes('/widgets-telemetry')
+    ) {
+      return 'dashboard';
+    }
+    if (path.startsWith('/api/wedding/planner/weddings')) return 'weddings';
+  }
   return null;
 }
 

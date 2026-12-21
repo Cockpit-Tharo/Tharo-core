@@ -100,6 +100,7 @@ import { enforcePlatformRuntimeStatus, getPublicPlatformStatusHandler } from './
 import supportAccessRouter from './core/hq/supportAccessRouter';
 import supportTicketRouter from './core/hq/supportTicketRouter';
 import { initWeddingConnection, closeWeddingConnection, getWeddingConnection } from './wedding/db/weddingConnection';
+import getWeddingModelDef from './wedding/models/Wedding';
 import { ensureSystemPresetsSeeded } from './wedding/services/demoWeddingSeeder';
 import { backfillExistingWeddingAgenciesToCore } from './wedding/services/coreBridgeService';
 
@@ -140,13 +141,49 @@ const allowedOrigins = new Set([
     .filter(Boolean),
   ...(!isProdEnv ? ['http://localhost:3000', 'http://weds.localhost:3000', 'http://hq.localhost:3000'] : []),
 ]);
+const weddingCustomDomainCache = new Map<string, { allowed: boolean; expiresAt: number }>();
+
+async function isAllowedWeddingCustomDomainOrigin(origin: string): Promise<boolean> {
+  try {
+    const parsed = new URL(origin);
+    if (parsed.protocol !== 'https:') return false;
+    const hostname = parsed.hostname.trim().toLowerCase();
+    if (!hostname) return false;
+    const cached = weddingCustomDomainCache.get(hostname);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.allowed;
+    }
+    if (mongoose.connection.readyState !== 1) return false;
+    const match = await getWeddingModelDef()
+      .exists({
+        customDomain: hostname,
+        isDemo: { $ne: true },
+        status: { $ne: 'draft' },
+      })
+      .catch(() => null);
+    const allowed = Boolean(match);
+    if (weddingCustomDomainCache.size > 500) {
+      weddingCustomDomainCache.clear();
+    }
+    weddingCustomDomainCache.set(hostname, { allowed, expiresAt: Date.now() + 60_000 });
+    return allowed;
+  } catch {
+    return false;
+  }
+}
+
 app.use(cors({
   origin: (origin, callback) => {
     if (!origin || !isProdEnv || allowedOrigins.has(origin) || THARO_DOMAIN_ORIGIN_REGEX.test(origin)) {
       callback(null, true);
-    } else {
-      callback(new Error(`CORS: Origin "${origin}" not allowed.`));
+      return;
     }
+    void isAllowedWeddingCustomDomainOrigin(origin)
+      .then((allowed) => {
+        if (allowed) callback(null, true);
+        else callback(new Error(`CORS: Origin "${origin}" not allowed.`));
+      })
+      .catch(() => callback(new Error(`CORS: Origin "${origin}" not allowed.`)));
   },
   credentials: true
 }));
@@ -170,7 +207,11 @@ const bulkJsonParser = express.json({
   limit: '5mb'
 });
 app.use((req, res, next) => {
-  if (req.path === '/api/webhook' || req.path === '/api/webhooks/whatsapp') {
+  if (
+    req.path === '/api/webhook' ||
+    req.path === '/api/webhooks/whatsapp' ||
+    req.path === '/api/wedding/webhooks/whatsapp'
+  ) {
     return metaWebhookJsonParser(req, res, next);
   }
   if (
@@ -199,6 +240,7 @@ const globalLimiter = rateLimit({
     return (
       path.startsWith('/api/webhook') ||
       path.startsWith('/api/webhooks') ||
+      path.startsWith('/api/wedding/webhooks/whatsapp') ||
       path.startsWith('/api/meta/') ||
       path.startsWith('/api/saas/webhooks') ||
       path.startsWith('/api/payments/cashfree/webhook') ||
@@ -365,7 +407,12 @@ app.use('/api/whatsapp-calling', tenantApiLimiter, whatsappCallingRouter);
 app.use('/api/connectors/ecosystem', tenantApiLimiter, ecosystemConnectorsRouter);
 
 // ── 17I. WEDDING OS (ISOLATED LOGICAL DB + BESPOKE ENGINE) ────────────────────
-app.use('/api/wedding', tenantApiLimiter, weddingRouter);
+app.use('/api/wedding', (req, res, next) => {
+  if (req.path === '/webhooks/whatsapp') {
+    return webhookLimiter(req, res, next);
+  }
+  return tenantApiLimiter(req, res, next);
+}, weddingRouter);
 app.use('/api/internal/v1/wedding', weddingInternalRouter);
 
 // ── 17J. ISOLATED OWNER CONTROL PLANE (hq.tharo.tech) ─────────────────────────
@@ -4120,7 +4167,7 @@ async function bootstrap() {
     // Daily template sync + auto-submit fixed Salon templates on connected channels (distributed-locked)
     const runTemplateSyncDaily = () => {
       void (async () => {
-        const lockToken = await acquireLock('cron:template-sync-daily', 3600_000);
+        const lockToken = await acquireLock('cron:template-sync-daily', 3600);
         if (!lockToken) return;
         try {
           await syncAllTenantsTemplates();
@@ -4148,7 +4195,7 @@ async function bootstrap() {
       // Periodic weekly repeat workflow scheduler (every 60 seconds; guarded by distributed lock + lastWeeklyRunSlot)
       weeklySchedulerInterval = setInterval(() => {
         void (async () => {
-          const lockToken = await acquireLock('cron:weekly-workflows', 55_000);
+          const lockToken = await acquireLock('cron:weekly-workflows', 55);
           if (!lockToken) return;
           try {
             await runWeeklyWorkflowScheduler();
@@ -4161,7 +4208,7 @@ async function bootstrap() {
       }, 60 * 1000);
       weeklySchedulerInterval.unref?.();
 
-      // Background 60s automated Wedding WhatsApp reminder & live alert worker
+      // Background 60s automated Wedding WhatsApp reminder & live alert worker + 6h retention sweep
       let weddingDispatchInFlight = false;
       weddingDispatchInterval = setInterval(async () => {
         if (weddingDispatchInFlight) return;
@@ -4169,8 +4216,14 @@ async function bootstrap() {
         const lockToken = await acquireLock('cron:wedding-dispatch', 55);
         try {
           if (!lockToken) return;
-          const { dispatchDueWeddingMessageJobs } = await import('./wedding/services/messagingOrchestrator');
+          const [{ dispatchDueWeddingMessageJobs }, { runWeddingRetentionSweep }] = await Promise.all([
+            import('./wedding/services/messagingOrchestrator'),
+            import('./wedding/services/mediaAndArchiveService'),
+          ]);
           await dispatchDueWeddingMessageJobs(50);
+          await runWeddingRetentionSweep().catch((retErr: any) => {
+            console.warn('[Wedding Retention Sweep Warning]', retErr?.message || retErr);
+          });
         } catch {
           // Non-blocking cron fallback
         } finally {

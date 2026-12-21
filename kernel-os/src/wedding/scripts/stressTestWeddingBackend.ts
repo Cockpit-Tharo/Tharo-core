@@ -6,7 +6,7 @@ import sharp from 'sharp';
 import { PDFDocument } from 'pdf-lib';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import { initWeddingConnection } from '../db/weddingConnection';
-import weddingRouter from '../routes';
+import weddingRouter, { weddingInternalRouter } from '../routes';
 import {
   assertValidWeddingSlug,
   requestWeddingOtp,
@@ -763,6 +763,7 @@ async function main() {
     testApp.use(cookieParser());
     testApp.use(express.json());
     testApp.use('/api/wedding', weddingRouter);
+    testApp.use('/api/internal/v1/wedding', weddingInternalRouter);
 
     const httpServer = await new Promise<import('node:http').Server>((resolve) => {
       const srv = testApp.listen(0, '127.0.0.1', () => resolve(srv));
@@ -806,7 +807,7 @@ async function main() {
       });
       assert.equal(hostSlugOtpReq.status, 200);
       const hostSlugOtpData = (await hostSlugOtpReq.json()) as any;
-      assert.equal(hostSlugOtpData.rolePreview, 'HOST');
+      assert.equal(hostSlugOtpData.rolePreview, undefined, 'Pre-OTP response must not leak privileged rolePreview');
 
       const hostSlugVerify = await fetch(`${baseUrl}/priyawedspravin/auth/otp/verify`, {
         method: 'POST',
@@ -838,8 +839,17 @@ async function main() {
         body: JSON.stringify({ identifier: '9820777666', identifierType: 'phone' }),
       });
       const crewOtpData = (await crewOtpReq.json()) as any;
-      assert.equal(crewOtpData.rolePreview, 'CREW');
-      assert.equal(crewOtpData.defaultRoute, '/priyawedspravin/crew');
+      assert.equal(crewOtpData.rolePreview, undefined, 'Pre-OTP response must not leak CREW role');
+      assert.equal(crewOtpData.defaultRoute, undefined, 'Pre-OTP response must not leak defaultRoute');
+      const crewSlugVerify = await fetch(`${baseUrl}/priyawedspravin/auth/otp/verify`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ challengeId: crewOtpData.challengeId, code: crewOtpData.devPreviewCode }),
+      });
+      assert.equal(crewSlugVerify.status, 200);
+      const crewVerifyData = (await crewSlugVerify.json()) as any;
+      assert.equal(crewVerifyData.role, 'CREW');
+      assert.equal(crewVerifyData.defaultRoute, '/priyawedspravin/crew');
 
       // E. Direct Zero-OTP Decline on `/api/wedding/g/:token/decline`
       const directDecline = await fetch(`${baseUrl}/g/${allHouseholds[73].accessToken}/decline`, {
@@ -1306,7 +1316,7 @@ async function main() {
       });
       assert.equal(mvOtpReq.status, 200);
       const mvOtpJson = (await mvOtpReq.json()) as any;
-      assert.equal(mvOtpJson.rolePreview, 'MOMENTS_VIEWER');
+      assert.equal(mvOtpJson.rolePreview, undefined, 'Pre-OTP response must not leak MOMENTS_VIEWER rolePreview');
 
       const mvVerifyRes = await fetch(`${baseUrl}/priyawedspravin/auth/otp/verify`, {
         method: 'POST',
@@ -6140,6 +6150,571 @@ async function main() {
       assert.equal(ticketAfterDel175, null, 'Deleting ticket attachment must remove R2 object');
 
       console.log('✓ 17.5v. Slice 4.1.5 Households-First, Max-8 Multi-Recipient WA, Contact Sync Safety, Multi-Ticket PDF & allowPlusOneRequests verified');
+
+      // ─────────────────────────────────────────────────────────────────────────────
+      // 17.6v. Phase 1 AppSec, RBAC, Quotas, Webhooks, ICS, Chats & Draft Isolation Regression Suite
+      // ─────────────────────────────────────────────────────────────────────────────
+      console.log('17.6v. Running Phase 1 Security, RBAC, Quotas & Infra Lockdown Regression Suite...');
+      const fsMod = await import('node:fs');
+      const pathMod = await import('node:path');
+      const { assertValidWeddingStorageKey } = await import('../adapters/storage/PrivateR2WeddingAdapter');
+      const { buildWeddingPusherChannels, isSafeOutboundWebhookUrl } = await import('../adapters/events/WeddingEventBus');
+      const { assertWithinGuestQuota } = await import('../services/entitlementService');
+      const { promoteContactsToHouseholds: promoteContacts176 } = await import('../services/contactImportService');
+      const { sendWeddingChatReaction } = await import('../services/messagingOrchestrator');
+      const { signHmacSha256 } = await import('../utils/cryptoUtils');
+      const { signWeddingUserJwt } = await import('../middleware/weddingAuth');
+
+      // B-04: Cross-Agency R2 storageKey enforcement even without weddingId + POST /planner/templates guard
+      assert.throws(
+        () => assertValidWeddingStorageKey('wedding/other_agency_999/123/wedding-media/custom_invite/x.webp', { agencyId }),
+        (err: any) => err?.status === 403
+      );
+      const badTplKeyRes = await fetch(`${baseUrl}/planner/templates`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+        body: JSON.stringify({
+          name: 'cross_agency_tpl_hack',
+          title: 'Bad Tpl',
+          category: 'UTILITY',
+          headerType: 'IMAGE',
+          headerMediaKey: 'wedding/other_agency_999/custom_invite/x.webp',
+          body: 'Namaste {{1}}',
+        }),
+      });
+      assert.equal(badTplKeyRes.status, 403, 'POST /planner/templates must reject cross-agency headerMediaKey');
+
+      // B-06: Private Pusher channel naming & server auth gate
+      const pusherChs = buildWeddingPusherChannels({
+        weddingId: String(freshWid14v),
+        audience: 'household',
+        householdId: String(sahparivarHh175._id),
+      });
+      assert.ok(pusherChs.every((ch) => ch.startsWith('private-')), 'All Pusher channels must carry private- prefix');
+      const unauthPusherRes = await fetch(`${baseUrl}/pusher/auth`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          socket_id: '1234.5678',
+          channel_name: `private-wedding-${String(freshWid14v)}-planner`,
+        }),
+      });
+      assert.equal(unauthPusherRes.status, 403, 'Unauthenticated Pusher private channel subscription must fail 403');
+
+      // B-07: Static check that Table QR print HTML escapes dynamic wedding fields
+      const retentionComponentPath = pathMod.resolve(
+        process.cwd(),
+        '../web/src/components/weds/planner/WeddingRetentionArchiveView.tsx'
+      );
+      const retentionComponentSrc = fsMod.readFileSync(retentionComponentPath, 'utf8');
+      assert.ok(
+        retentionComponentSrc.includes('escapePrintHtml') && retentionComponentSrc.includes('sanitizePrintColor'),
+        'WeddingRetentionArchiveView must escape HTML & CSS colors inside Table QR print preview'
+      );
+
+      // B-17 & B-32: Guest quota checks existing DB guests + new additions & atomic entitlements
+      const quotaAgency = await getWeddingAgencyModel().create({
+        name: 'Quota Lockdown Agency',
+        slug: `quota-lock-${Date.now()}`,
+        entitlements: {
+          planType: 'single_event',
+          eventCreditsRemaining: 2,
+          maxActiveWeddings: 1,
+          maxGuestsPerWedding: 3,
+          enabledModules: ['bts', 'games', 'crew_pwa'],
+          whatsappCreditBalance: 0,
+          updatedAt: new Date(),
+        },
+        isActive: true,
+      });
+      const quotaWed = await Wedding.create({
+        agencyId: quotaAgency._id,
+        title: 'Quota Lock Wedding',
+        coupleNames: { partner1: 'Mira', partner2: 'Dev' },
+        subdomainSlug: `quota-wed-${Date.now()}`,
+        venueCity: 'Jaipur',
+        startDate: new Date(Date.now() + 86400000),
+        endDate: new Date(Date.now() + 3 * 86400000),
+        status: 'active',
+        isDemo: false,
+        baseThemeTokens: wed15v!.baseThemeTokens,
+        toneCopy: { default: {} },
+      });
+      await Household.create({
+        agencyId: quotaAgency._id,
+        weddingId: quotaWed._id,
+        householdName: 'Existing Pair Family',
+        accessToken: `qpair-${Date.now()}`,
+        primaryPhoneE164: '+919820790001',
+        members: [
+          { fullName: 'M1', salutation: 'Shri', isPrimary: true },
+          { fullName: 'M2', salutation: 'Smt', isPrimary: false },
+        ],
+      });
+      await assert.rejects(
+        () => assertWithinGuestQuota(String(quotaAgency._id), String(quotaWed._id), 2),
+        (err: any) => err?.code === 'GUEST_QUOTA_EXCEEDED'
+      );
+      const qContact1 = await (await import('../models/WeddingContact')).default().create({
+        agencyId: quotaAgency._id,
+        fullName: 'Promote C1',
+        phoneE164: '+919820790011',
+        last10Digits: '9820790011',
+        sourceType: 'manual',
+      });
+      const qContact2 = await (await import('../models/WeddingContact')).default().create({
+        agencyId: quotaAgency._id,
+        fullName: 'Promote C2',
+        phoneE164: '+919820790012',
+        last10Digits: '9820790012',
+        sourceType: 'manual',
+      });
+      await assert.rejects(
+        () =>
+          promoteContacts176({
+            agencyId: String(quotaAgency._id),
+            weddingId: String(quotaWed._id),
+            contactIds: [String(qContact1._id), String(qContact2._id)],
+          }),
+        (err: any) => err?.code === 'GUEST_QUOTA_EXCEEDED'
+      );
+
+      // Atomic concurrent applyInternalEntitlementUpdate + NaN rejection + body agencyId shadow protection
+      const [concEntA, concEntB] = await Promise.all([
+        applyInternalEntitlementUpdate({
+          agencyId: String(quotaAgency._id),
+          idempotencyKey: 'conc_race_176v',
+          addEventCredits: 4,
+        }),
+        applyInternalEntitlementUpdate({
+          agencyId: String(quotaAgency._id),
+          idempotencyKey: 'conc_race_176v',
+          addEventCredits: 4,
+        }),
+      ]);
+      const concDedupFlags = [concEntA.deduped, concEntB.deduped].sort();
+      assert.deepEqual(concDedupFlags, [false, true], 'Concurrent entitlement updates with same key must deduplicate atomically');
+      const reloadedQuotaAg = await getWeddingAgencyModel().findById(quotaAgency._id).lean();
+      assert.equal(reloadedQuotaAg!.entitlements.eventCreditsRemaining, 6, 'Credits must increment strictly once (2 + 4 = 6)');
+
+      await assert.rejects(
+        () =>
+          applyInternalEntitlementUpdate({
+            agencyId: String(quotaAgency._id),
+            idempotencyKey: 'bad_nan_176v',
+            addEventCredits: Number.NaN,
+          }),
+        (err: any) => err?.status === 400
+      );
+
+      const shadowBody = JSON.stringify({
+        agencyId: String(agencyId),
+        addEventCredits: 2,
+      });
+      const internalBaseUrl = `http://127.0.0.1:${addr.port}/api/internal/v1/wedding`;
+      const internalRes = await fetch(
+        `${internalBaseUrl}/agencies/${String(quotaAgency._id)}/entitlements`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Idempotency-Key': 'no_shadow_176v',
+            'X-Tharo-Signature': signHmacSha256(shadowBody, 'tharo_wedding_internal_hmac_dev_secret'),
+          },
+          body: shadowBody,
+        }
+      );
+      assert.equal(internalRes.status, 200);
+      const afterShadowQuota = await getWeddingAgencyModel().findById(quotaAgency._id).lean();
+      assert.equal(
+        afterShadowQuota!.entitlements.eventCreditsRemaining,
+        8,
+        'URL :agencyId must apply credits to quotaAgency and ignore req.body.agencyId'
+      );
+
+      // B-31: WeddingUser least-privilege default ('admin') + Outbound Webhook SSRF guard
+      const defaultRoleUser = await getWeddingUserModel().create({
+        agencyId: quotaAgency._id,
+        role: 'planner',
+        name: 'Default Admin Check',
+        email: `defadmin.${Date.now()}@test.local`,
+      });
+      assert.equal(defaultRoleUser.agencyRole, 'admin', 'WeddingUser without agencyRole must default to least-privilege admin');
+      assert.equal(await isSafeOutboundWebhookUrl('https://127.0.0.1/hook'), false);
+      assert.equal(await isSafeOutboundWebhookUrl('https://169.254.169.254/latest/meta-data/'), false);
+      assert.equal(await isSafeOutboundWebhookUrl('http://8.8.8.8/hook'), false);
+      assert.equal(await isSafeOutboundWebhookUrl('https://8.8.8.8/hook'), true);
+
+      // B-02, B-05 & B-19 & Draft isolation on an isolated wedding
+      const isoWed = await Wedding.create({
+        agencyId,
+        title: 'Side Isolation Gala',
+        coupleNames: { partner1: 'Ananya', partner2: 'Kabir' },
+        subdomainSlug: `iso-gala-${Date.now()}`,
+        venueCity: 'Udaipur',
+        startDate: new Date(Date.now() + 86400000),
+        endDate: new Date(Date.now() + 4 * 86400000),
+        status: 'active',
+        isDemo: false,
+        hostSideIsolation: true,
+        hostPermissions: {
+          canOverrideCeremonies: false,
+          canSendBroadcasts: false,
+          canApproveThemes: false,
+          canModerateMoments: true,
+          canManageGuestRequests: true,
+        },
+        baseThemeTokens: wed15v!.baseThemeTokens,
+        toneCopy: { default: {} },
+      });
+      const isoCerPublic = await Ceremony.create({
+        agencyId,
+        weddingId: isoWed._id,
+        title: 'Iso Public Sangeet',
+        phaseKey: 'sangeet',
+        sortOrder: 1,
+        startTime: new Date(Date.now() + 2 * 86400000),
+        endTime: new Date(Date.now() + 2 * 86400000 + 3 * 3600000),
+        venueName: 'Public Courtyard 176v',
+        isPrivate: false,
+        themeTokens: isoWed.baseThemeTokens,
+      });
+      const isoCerPrivate = await Ceremony.create({
+        agencyId,
+        weddingId: isoWed._id,
+        title: 'Iso Private Muhurat',
+        phaseKey: 'pheras',
+        sortOrder: 2,
+        startTime: new Date(Date.now() + 3 * 86400000),
+        endTime: new Date(Date.now() + 3 * 86400000 + 3 * 3600000),
+        venueName: 'Secret Temple Suite 176v',
+        isPrivate: true,
+        themeTokens: isoWed.baseThemeTokens,
+      });
+      const brideHh = await Household.create({
+        agencyId,
+        weddingId: isoWed._id,
+        householdName: 'Bride Side Patel Family',
+        accessToken: `bride-tok-${Date.now()}`,
+        primaryPhoneE164: '+919820791001',
+        side: 'bride',
+        rsvpStatus: 'confirmed',
+        members: [
+          {
+            fullName: 'Neha Patel',
+            salutation: 'Smt',
+            isPrimary: true,
+            dietaryTags: ['Jain'],
+            ceremonyRsvps: [
+              { ceremonyId: isoCerPublic._id, status: 'attending' },
+              { ceremonyId: isoCerPrivate._id, status: 'attending' },
+            ],
+          },
+        ],
+      });
+      const groomHh = await Household.create({
+        agencyId,
+        weddingId: isoWed._id,
+        householdName: 'Groom Side Khanna Family',
+        accessToken: `groom-tok-${Date.now()}`,
+        primaryPhoneE164: '+919820791002',
+        side: 'groom',
+        rsvpStatus: 'confirmed',
+        members: [
+          {
+            fullName: 'Rohan Khanna',
+            salutation: 'Shri',
+            isPrimary: true,
+            dietaryTags: ['Non-Veg'],
+            ceremonyRsvps: [{ ceremonyId: isoCerPublic._id, status: 'attending' }],
+          },
+        ],
+      });
+      const [brideRoom, groomRoom] = await Promise.all([
+        Room.create({
+          agencyId,
+          weddingId: isoWed._id,
+          hotelName: 'Taj Bride Wing',
+          roomNumber: '101',
+          capacity: 2,
+          visibility: 'published',
+          assignedHouseholdId: brideHh._id,
+          preferredSide: 'bride',
+        }),
+        Room.create({
+          agencyId,
+          weddingId: isoWed._id,
+          hotelName: 'Taj Groom Wing',
+          roomNumber: '202',
+          capacity: 2,
+          visibility: 'published',
+          assignedHouseholdId: groomHh._id,
+          preferredSide: 'groom',
+        }),
+      ]);
+      await getTravelBatchModel().create({
+        agencyId,
+        weddingId: isoWed._id,
+        batchLabel: 'Shared Airport Shuttle 176v',
+        direction: 'arrival',
+        mode: 'flight',
+        windowStart: new Date(Date.now() + 86400000),
+        windowEnd: new Date(Date.now() + 90000000),
+        vehicleType: 'suv',
+        vehicleLabel: 'SUV-176v',
+        capacity: 4,
+        memberStops: [
+          {
+            householdId: brideHh._id,
+            memberId: brideHh.members[0]._id,
+            travelLegId: new mongoose.Types.ObjectId(),
+            memberName: 'Neha Patel',
+            householdName: brideHh.householdName,
+            paxCount: 1,
+          },
+          {
+            householdId: groomHh._id,
+            memberId: groomHh.members[0]._id,
+            travelLegId: new mongoose.Types.ObjectId(),
+            memberName: 'Rohan Khanna',
+            householdName: groomHh.householdName,
+            paxCount: 1,
+          },
+        ],
+      });
+      const [brideMedia, groomMedia] = await Promise.all([
+        getMediaPostModel().create({
+          agencyId,
+          weddingId: isoWed._id,
+          authorType: 'guest',
+          authorHouseholdId: brideHh._id,
+          authorName: 'Neha Patel',
+          storageKey: `wedding/${agencyId}/${String(isoWed._id)}/wedding-media/guest_cam/bride.jpg`,
+          moderationStatus: 'published',
+        }),
+        getMediaPostModel().create({
+          agencyId,
+          weddingId: isoWed._id,
+          authorType: 'guest',
+          authorHouseholdId: groomHh._id,
+          authorName: 'Rohan Khanna',
+          storageKey: `wedding/${agencyId}/${String(isoWed._id)}/wedding-media/guest_cam/groom.jpg`,
+          moderationStatus: 'published',
+        }),
+      ]);
+      const groomBlessing = await getWeddingBlessingModel().create({
+        agencyId,
+        weddingId: isoWed._id,
+        householdId: groomHh._id,
+        authorName: 'Rohan Khanna',
+        message: 'Blessings from Groom Side',
+        source: 'guest',
+        status: 'published',
+      });
+      await getWeddingGameModel().create({
+        agencyId,
+        weddingId: isoWed._id,
+        type: 'trivia',
+        title: 'Side Test Trivia',
+        isEnabled: true,
+        responses: [
+          { householdId: brideHh._id, memberName: 'Neha', score: 10 },
+          { householdId: groomHh._id, memberName: 'Rohan', score: 25 },
+        ],
+      });
+      const getActivityLogModel176 = (await import('../models/ActivityLog')).default;
+      await getActivityLogModel176().create({
+        agencyId,
+        weddingId: isoWed._id,
+        actorRole: 'guest',
+        actorName: 'Rohan Khanna',
+        action: 'rsvp.updated',
+        summary: 'Groom family updated RSVP',
+        entityType: 'household',
+        entityId: String(groomHh._id),
+        hostVisible: true,
+      });
+
+      const brideHostUser = await getWeddingUserModel().create({
+        agencyId,
+        role: 'host',
+        hostSide: 'bride',
+        name: 'Bride Mom',
+        phoneE164: '+919820791099',
+        allowedWeddingIds: [isoWed._id],
+        isActive: true,
+      });
+      const brideHostToken = signWeddingUserJwt({
+        userId: String(brideHostUser._id),
+        agencyId,
+        role: 'host',
+        hostSide: 'bride',
+        allowedWeddingIds: [String(isoWed._id)],
+        name: brideHostUser.name,
+      });
+      const brideHostCookie = `wed_host_sid=${brideHostToken}`;
+
+      const isoDashRes = await fetch(`${baseUrl}/host/weddings/${String(isoWed._id)}/dashboard`, {
+        headers: { Cookie: brideHostCookie },
+      });
+      assert.equal(isoDashRes.status, 200);
+      const isoDash = (await isoDashRes.json()) as any;
+      assert.equal(isoDash.households.length, 1);
+      assert.equal(isoDash.cateringBreakdown.totalAttendingGuests, 1, 'Catering must count only bride-side pax');
+      assert.equal(isoDash.cateringBreakdown.nonVegCount, 0, 'Groom-side Non-Veg meal must not leak into Bride host catering');
+      assert.equal(isoDash.guestCamPhotos.length, 1);
+      assert.equal(String(isoDash.guestCamPhotos[0]._id), String(brideMedia._id));
+      assert.equal(isoDash.blessingsFeed.length, 0, 'Groom blessing must be isolated from Bride host');
+      assert.equal(isoDash.roomsOverview.length, 1);
+      assert.equal(String(isoDash.roomsOverview[0]._id), String(brideRoom._id));
+      assert.equal(isoDash.pickupTracker.length, 1);
+      assert.equal(isoDash.pickupTracker[0].memberStops.length, 1, 'Shared shuttle must strip groom stops');
+      assert.equal(isoDash.games[0].responses.length, 1, 'Game responses must filter opposite-side household');
+      assert.equal(isoDash.leaderboard.length, 1, 'Leaderboard must filter opposite-side household');
+      assert.ok(
+        !(isoDash.liveFeed || []).some((a: any) => String(a.entityId) === String(groomHh._id)),
+        'Live activity feed must exclude opposite-side household entries'
+      );
+
+      // Opposite-side host mutations rejected 403
+      const groomRoomNoteBlock = await fetch(
+        `${baseUrl}/host/weddings/${String(isoWed._id)}/rooms/${String(groomRoom._id)}/note`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: brideHostCookie },
+          body: JSON.stringify({ note: 'Sneak edit' }),
+        }
+      );
+      assert.equal(groomRoomNoteBlock.status, 403);
+      const groomMediaBlock = await fetch(
+        `${baseUrl}/host/weddings/${String(isoWed._id)}/media/${String(groomMedia._id)}/moderation`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', Cookie: brideHostCookie },
+          body: JSON.stringify({ moderationStatus: 'hidden' }),
+        }
+      );
+      assert.equal(groomMediaBlock.status, 403);
+      const groomBlessBlock = await fetch(
+        `${baseUrl}/host/weddings/${String(isoWed._id)}/blessings/${String(groomBlessing._id)}/moderation`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', Cookie: brideHostCookie },
+          body: JSON.stringify({ status: 'hidden' }),
+        }
+      );
+      assert.equal(groomBlessBlock.status, 403);
+
+      // B-05: Host embedded-signup, intake RBAC & foreign batchId on family-helpers
+      const hostSignupBlocked = await fetch(
+        `${baseUrl}/host/weddings/${String(isoWed._id)}/embedded-signup`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: brideHostCookie },
+          body: JSON.stringify({ code: 'fake_meta_code_12345' }),
+        }
+      );
+      assert.equal(hostSignupBlocked.status, 403, 'Host without canSendBroadcasts must be blocked on /embedded-signup');
+      const hostIntakeBlocked = await fetch(
+        `${baseUrl}/host/weddings/${String(isoWed._id)}/intake`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: brideHostCookie },
+          body: JSON.stringify({ giftPolicy: 'blessings_only' }),
+        }
+      );
+      assert.equal(hostIntakeBlocked.status, 403, 'Host without canApproveThemes must be blocked on /intake');
+
+      const foreignBatch = await getTravelBatchModel().findOne({ weddingId: realWedding._id }).lean();
+      if (foreignBatch) {
+        const helperForeignBatchRes = await fetch(
+          `${baseUrl}/host/weddings/${String(isoWed._id)}/family-helpers`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Cookie: brideHostCookie },
+            body: JSON.stringify({
+              label: 'Cross Wedding Batch Hack',
+              assignedBatchIds: [String(foreignBatch._id)],
+            }),
+          }
+        );
+        assert.equal(helperForeignBatchRes.status, 403, 'family-helpers must reject TravelBatch IDs from another wedding');
+      }
+
+      // B-19: Unauthenticated /guest/portal/:slug/g/:accessToken/calendar.ics strips private ceremony & venue
+      const unauthPortalIcsRes = await fetch(
+        `${baseUrl}/guest/portal/${encodeURIComponent(isoWed.subdomainSlug)}/g/${encodeURIComponent(brideHh.accessToken)}/calendar.ics`
+      );
+      assert.equal(unauthPortalIcsRes.status, 200);
+      const unauthPortalIcsText = await unauthPortalIcsRes.text();
+      assert.ok(!unauthPortalIcsText.includes('Iso Private Muhurat'), 'Unauthenticated portal .ics must hide private ceremony title');
+      assert.ok(!unauthPortalIcsText.includes('Public Courtyard 176v'), 'Unauthenticated portal .ics must strip venue names');
+
+      // B-20: link-household & chat reaction never cross wedding boundaries
+      const replyOtherWed = await getInboundReplyModel().create({
+        agencyId,
+        weddingId: realWedding._id,
+        fromPhoneE164: '+919820791777',
+        wamid: `wamid.iso.other.${Date.now()}`,
+        channelPhoneNumberId: 'pid_176v',
+        replyType: 'text',
+        textBody: 'Owned by realWedding',
+        whatsappOpenLink: 'https://wa.me/919820791777',
+        receivedAt: new Date(),
+      });
+      await fetch(`${baseUrl}/planner/weddings/${String(isoWed._id)}/replies/link-household`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+        body: JSON.stringify({
+          mode: 'create',
+          fromPhoneE164: '+919820791777',
+          householdName: 'Link Isolation Check',
+        }),
+      });
+      const afterLinkOther = await getInboundReplyModel().findById(replyOtherWed._id).lean();
+      assert.equal(
+        String(afterLinkOther!.weddingId),
+        String(realWedding._id),
+        'link-household must never steal an InboundReply already belonging to another wedding'
+      );
+      await assert.rejects(() =>
+        sendWeddingChatReaction({
+          agencyId,
+          weddingId: String(isoWed._id),
+          targetType: 'inbound',
+          targetId: String(replyOtherWed._id),
+          emoji: '🙏',
+        })
+      );
+
+      // B-40: Draft wedding stays hidden (404) unauthenticated on public-invite, session & OTP request
+      const draftWed = await Wedding.create({
+        agencyId,
+        title: 'Secret Draft Celebration',
+        coupleNames: { partner1: 'Sid', partner2: 'Kiara' },
+        subdomainSlug: `draft-hidden-${Date.now()}`,
+        venueCity: 'Goa',
+        startDate: new Date(Date.now() + 86400000),
+        endDate: new Date(Date.now() + 3 * 86400000),
+        status: 'draft',
+        isDemo: false,
+        baseThemeTokens: wed15v!.baseThemeTokens,
+        toneCopy: { default: {} },
+      });
+      const [draftPubRes, draftSessRes, draftOtpRes] = await Promise.all([
+        fetch(`${baseUrl}/${encodeURIComponent(draftWed.subdomainSlug)}/public-invite`),
+        fetch(`${baseUrl}/${encodeURIComponent(draftWed.subdomainSlug)}/session`),
+        fetch(`${baseUrl}/${encodeURIComponent(draftWed.subdomainSlug)}/auth/otp/request`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ identifier: '+919820791099', identifierType: 'phone' }),
+        }),
+      ]);
+      assert.equal(draftPubRes.status, 404);
+      assert.equal(draftSessRes.status, 404);
+      assert.equal(draftOtpRes.status, 404);
+
+      console.log('✓ 17.6v. Phase 1 AppSec (B-01–B-07, B-17, B-19, B-20, B-31, B-32, B-40) Regression Suite verified');
     } finally {
       httpServer.close();
     }

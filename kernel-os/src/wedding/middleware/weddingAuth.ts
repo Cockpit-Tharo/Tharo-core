@@ -1,4 +1,5 @@
 import { Request, Response, NextFunction } from 'express';
+import crypto from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import mongoose from 'mongoose';
 import { hashWeddingSecret } from '../utils/cryptoUtils';
@@ -44,6 +45,7 @@ export interface WeddingUserJwtPayload {
     weddingRole?: 'lead_planner' | 'co_planner' | 'coordinator';
   }>;
   name: string;
+  isPreviewSession?: boolean;
 }
 
 export function normalizeWeddingUserPayload(user: {
@@ -131,7 +133,20 @@ export function signWeddingUserJwt(payload: WeddingUserJwtPayload): string {
 }
 
 export function verifyWeddingUserJwt(token: string): WeddingUserJwtPayload {
-  return jwt.verify(token, getWeddingJwtSecret()) as WeddingUserJwtPayload;
+  const decoded = jwt.verify(token, getWeddingJwtSecret()) as WeddingUserJwtPayload & {
+    purpose?: string;
+  };
+  if (decoded?.purpose === 'planner_preview') {
+    throw new Error('Preview token cannot be used as an interactive session.');
+  }
+  return decoded;
+}
+
+function getWeddingPreviewJwtSecret(): string {
+  return crypto
+    .createHmac('sha256', getWeddingJwtSecret())
+    .update('planner_preview_v2')
+    .digest('hex');
 }
 
 export interface WeddingPreviewJwtPayload {
@@ -146,14 +161,14 @@ export function signWeddingPreviewToken(
 ): string {
   return jwt.sign(
     { ...payload, purpose: 'planner_preview' },
-    getWeddingJwtSecret(),
+    getWeddingPreviewJwtSecret(),
     { expiresIn: '15m' }
   );
 }
 
 export function verifyWeddingPreviewToken(token: string): WeddingPreviewJwtPayload | null {
   try {
-    const decoded = jwt.verify(token, getWeddingJwtSecret()) as Partial<WeddingPreviewJwtPayload>;
+    const decoded = jwt.verify(token, getWeddingPreviewJwtSecret()) as Partial<WeddingPreviewJwtPayload>;
     if (
       decoded?.purpose !== 'planner_preview' ||
       !decoded.userId ||
@@ -261,7 +276,7 @@ export const requireWeddingPlanner = async (req: Request, res: Response, next: N
       if (decoded.role === 'planner' && decoded.agencyId) {
         const WeddingUser = getWeddingUserModel();
         const user = await WeddingUser.findById(decoded.userId)
-          .select('_id agencyId role agencyRole allowedWeddingIds weddingPermissions name isActive')
+          .select('_id agencyId role agencyRole hostSide allowedWeddingIds weddingPermissions name isActive')
           .lean();
         if (!user || !user.isActive) {
           return res.status(401).json({ error: 'Planner account is inactive or missing.' });
@@ -292,7 +307,8 @@ export const requireWeddingPlanner = async (req: Request, res: Response, next: N
  */
 export async function resolvePlannerSessionFromRequest(
   req: Request,
-  expectedWeddingId?: string
+  expectedWeddingId?: string,
+  opts?: { allowPreviewToken?: boolean }
 ): Promise<WeddingUserJwtPayload | null> {
   const token = extractTokenFromCookieOrBearer(req, PLANNER_COOKIE_NAME);
   if (token) {
@@ -301,7 +317,7 @@ export async function resolvePlannerSessionFromRequest(
       if (decoded.role === 'planner') {
         const WeddingUser = getWeddingUserModel();
         const user = await WeddingUser.findById(decoded.userId)
-          .select('_id agencyId role agencyRole allowedWeddingIds weddingPermissions name isActive')
+          .select('_id agencyId role agencyRole hostSide allowedWeddingIds weddingPermissions name isActive')
           .lean();
         if (user && user.isActive) {
           return normalizeWeddingUserPayload(user);
@@ -312,28 +328,30 @@ export async function resolvePlannerSessionFromRequest(
     }
   }
 
-  const rawPreview = String(
-    req.headers['x-wedding-preview-token'] ||
-      (typeof req.query?.preview === 'string' ? req.query.preview : '') ||
-      ''
-  ).trim();
-  if (rawPreview) {
-    const decodedPreview = verifyWeddingPreviewToken(rawPreview);
-    if (
-      decodedPreview &&
-      (!expectedWeddingId || decodedPreview.weddingId === String(expectedWeddingId))
-    ) {
-      const WeddingUser = getWeddingUserModel();
-      const user = await WeddingUser.findOne({
-        _id: decodedPreview.userId,
-        agencyId: decodedPreview.agencyId,
-        role: 'planner',
-        isActive: { $ne: false },
-      })
-        .select('_id agencyId role agencyRole allowedWeddingIds weddingPermissions name isActive')
-        .lean();
-      if (user) {
-        return normalizeWeddingUserPayload(user);
+  if (opts?.allowPreviewToken !== false) {
+    const rawPreview = String(
+      req.headers['x-wedding-preview-token'] ||
+        (typeof req.query?.preview === 'string' ? req.query.preview : '') ||
+        ''
+    ).trim();
+    if (rawPreview) {
+      const decodedPreview = verifyWeddingPreviewToken(rawPreview);
+      if (
+        decodedPreview &&
+        (!expectedWeddingId || decodedPreview.weddingId === String(expectedWeddingId))
+      ) {
+        const WeddingUser = getWeddingUserModel();
+        const user = await WeddingUser.findOne({
+          _id: decodedPreview.userId,
+          agencyId: decodedPreview.agencyId,
+          role: 'planner',
+          isActive: { $ne: false },
+        })
+          .select('_id agencyId role agencyRole hostSide allowedWeddingIds weddingPermissions name isActive')
+          .lean();
+        if (user) {
+          return { ...normalizeWeddingUserPayload(user), isPreviewSession: true };
+        }
       }
     }
   }
@@ -347,6 +365,8 @@ export async function resolvePlannerSessionFromRequest(
  * Strictly checks `allowedWeddingIds` for Host users.
  */
 export const requireWeddingHostOrPlanner = async (req: Request, res: Response, next: NextFunction) => {
+  const isReadOnlyMethod =
+    req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS';
   const hostToken = extractTokenFromCookieOrBearer(req, HOST_COOKIE_NAME);
   const plannerToken = extractTokenFromCookieOrBearer(req, PLANNER_COOKIE_NAME);
   const token = hostToken || plannerToken;
@@ -356,7 +376,7 @@ export const requireWeddingHostOrPlanner = async (req: Request, res: Response, n
       const decoded = verifyWeddingUserJwt(token);
       const WeddingUser = getWeddingUserModel();
       const user = await WeddingUser.findById(decoded.userId)
-        .select('_id agencyId role agencyRole allowedWeddingIds weddingPermissions name isActive')
+        .select('_id agencyId role agencyRole hostSide allowedWeddingIds weddingPermissions name isActive')
         .lean();
       if (user && user.isActive) {
         req.weddingUser = normalizeWeddingUserPayload(user);
@@ -375,7 +395,7 @@ export const requireWeddingHostOrPlanner = async (req: Request, res: Response, n
       if (scopedSession.userId && mongoose.Types.ObjectId.isValid(scopedSession.userId)) {
         const WeddingUser = getWeddingUserModel();
         const liveUser = await WeddingUser.findById(scopedSession.userId)
-          .select('_id agencyId role agencyRole allowedWeddingIds weddingPermissions name isActive')
+          .select('_id agencyId role agencyRole hostSide allowedWeddingIds weddingPermissions name isActive')
           .lean();
         if (!liveUser || !liveUser.isActive) {
           return res.status(401).json({ error: 'Account is inactive or access was revoked.' });
@@ -388,6 +408,7 @@ export const requireWeddingHostOrPlanner = async (req: Request, res: Response, n
           userId: scopedSession.sessionId,
           agencyId: scopedSession.agencyId,
           role: 'host',
+          hostSide: 'both',
           allowedWeddingIds: [paramWeddingId],
           name: 'Host',
         };
@@ -402,7 +423,25 @@ export const requireWeddingHostOrPlanner = async (req: Request, res: Response, n
     return next();
   }
 
-  const previewPlanner = await resolvePlannerSessionFromRequest(req, paramWeddingId || undefined).catch(() => null);
+  if (!isReadOnlyMethod) {
+    const rawPreview = String(
+      req.headers['x-wedding-preview-token'] ||
+        (typeof req.query?.preview === 'string' ? req.query.preview : '') ||
+        ''
+    ).trim();
+    if (rawPreview) {
+      return res.status(403).json({
+        code: 'PREVIEW_TOKEN_READ_ONLY',
+        error: 'Preview links are strictly read-only.',
+      });
+    }
+  }
+
+  const previewPlanner = await resolvePlannerSessionFromRequest(
+    req,
+    paramWeddingId || undefined,
+    { allowPreviewToken: isReadOnlyMethod }
+  ).catch(() => null);
   if (previewPlanner) {
     req.weddingUser = previewPlanner;
     return next();
@@ -429,16 +468,22 @@ export function getUserWeddingAccessLevel(
       user.agencyRole === 'super_admin' || (!user.agencyRole && !hasScopedList)
         ? 'super_admin'
         : 'admin';
-    if (agencyRole === 'super_admin') return 'edit';
+    if (agencyRole === 'super_admin') {
+      return user.isPreviewSession ? 'view' : 'edit';
+    }
     const perms = user.weddingPermissions || [];
     const match = perms.find((p) => String(p.weddingId) === targetId);
-    if (match) return match.access === 'edit' ? 'edit' : 'view';
+    if (match) {
+      if (match.access === 'edit') return user.isPreviewSession ? 'view' : 'edit';
+      return 'view';
+    }
     if (perms.length === 0 && Array.isArray(user.allowedWeddingIds) && user.allowedWeddingIds.includes(targetId)) {
-      return 'edit';
+      return user.isPreviewSession ? 'view' : 'edit';
     }
     return 'none';
   }
-  return user.allowedWeddingIds.includes(targetId) ? 'edit' : 'none';
+  if (!user.allowedWeddingIds.includes(targetId)) return 'none';
+  return user.isPreviewSession ? 'view' : 'edit';
 }
 
 /**
@@ -465,7 +510,7 @@ export function canUserEditWedding(
 
 export const requireWeddingSuperAdmin = (req: Request, res: Response, next: NextFunction) => {
   const user = req.weddingUser;
-  if (!user || user.role !== 'planner' || (user.agencyRole || 'super_admin') !== 'super_admin') {
+  if (!user || user.role !== 'planner' || user.agencyRole !== 'super_admin') {
     return res.status(403).json({
       code: 'SUPER_ADMIN_REQUIRED',
       error: 'Only the Agency Super Admin can perform this action.',

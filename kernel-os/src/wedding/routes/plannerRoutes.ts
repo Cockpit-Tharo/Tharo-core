@@ -63,6 +63,7 @@ import {
   assertCanCreateWedding,
   consumeCreditForWeddingCreation,
   getAgencyMaxAdminSeats,
+  refundCreditForWeddingCreation,
   upgradeAgencyPlanOrCustomCredits,
 } from '../services/entitlementService';
 import {
@@ -561,8 +562,8 @@ router.post('/weddings', requireWeddingSuperAdmin, async (req: Request, res: Res
 
     // Atomically claim 1 event credit BEFORE creating the Wedding so concurrent double-clicks
     // cannot bypass zero credits or double-spend. Refunded in catch if creation fails.
-    await consumeCreditForWeddingCreation(agencyId, createAsDevDemo);
-    creditConsumed = !createAsDevDemo;
+    const creditResult = await consumeCreditForWeddingCreation(agencyId, createAsDevDemo);
+    creditConsumed = creditResult.consumedCredit;
 
     const validSettings: WeddingVenueSetting[] = [
       'palace_fort',
@@ -804,15 +805,7 @@ router.post('/weddings', requireWeddingSuperAdmin, async (req: Request, res: Res
     return res.status(201).json({ wedding });
   } catch (err: any) {
     if (creditConsumed) {
-      await getAgencyModel()
-        .updateOne(
-          { _id: agencyId },
-          {
-            $inc: { 'entitlements.eventCreditsRemaining': 1 },
-            $set: { 'entitlements.updatedAt': new Date() },
-          }
-        )
-        .catch(() => null);
+      await refundCreditForWeddingCreation(agencyId, true).catch(() => null);
     }
     return res.status(err.status || 400).json({ error: err.message });
   }
@@ -3593,6 +3586,11 @@ router.get('/weddings/:weddingId/households/:householdId/tickets/:ticketId/url',
     const att = (hh.ticketAttachments || []).find((t) => String(t._id) === String(req.params.ticketId));
     if (!att?.storageKey) return res.status(404).json({ error: 'Ticket not found.' });
 
+    assertValidWeddingStorageKey(att.storageKey, {
+      agencyId: String(wedding.agencyId),
+      weddingId: String(wedding._id),
+    });
+
     const signedUrl = await getStorageAdapter().createPresignedDownloadUrl(
       att.storageKey,
       180,
@@ -3670,6 +3668,11 @@ router.get('/weddings/:weddingId/households/:householdId/members/:memberId/id-pr
     if (!hh) return res.status(404).json({ error: 'Household not found.' });
     const member = (hh.members || []).find((m) => String(m._id) === String(req.params.memberId));
     if (!member?.idDocKey) return res.status(404).json({ error: 'Guest ID Proof not uploaded.' });
+
+    assertValidWeddingStorageKey(member.idDocKey, {
+      agencyId: String(wedding.agencyId),
+      weddingId: String(wedding._id),
+    });
 
     const stream = await getStorageAdapter().getObjectStream(member.idDocKey);
     if (!stream) {
@@ -4594,7 +4597,20 @@ router.post('/weddings/:weddingId/replies/link-household', async (req: Request, 
 
     await Promise.all([
       InboundReply.updateMany(
-        { agencyId: wedding.agencyId, ...phoneMatch },
+        {
+          agencyId: wedding.agencyId,
+          $and: [
+            phoneMatch,
+            {
+              $or: [
+                { weddingId: wedding._id },
+                { weddingId: null },
+                { weddingId: { $exists: false } },
+                { needsWeddingTag: true },
+              ],
+            },
+          ],
+        },
         {
           $set: {
             weddingId: wedding._id,

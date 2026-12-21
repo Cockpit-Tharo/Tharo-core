@@ -13,6 +13,7 @@ import {
   requireWeddingHostOrPlanner,
   signWeddingUserJwt,
 } from '../middleware/weddingAuth';
+import { weddingOtpRequestLimiter, weddingOtpVerifyLimiter } from '../middleware/weddingRateLimits';
 import { resolveWeddingUserFromCoreToken } from '../services/coreBridgeService';
 
 const router = Router();
@@ -25,7 +26,7 @@ const RequestOtpSchema = z.object({
   householdId: z.string().optional(),
 });
 
-router.post('/otp/request', async (req: Request, res: Response) => {
+router.post('/otp/request', weddingOtpRequestLimiter, async (req: Request, res: Response) => {
   const parsed = RequestOtpSchema.safeParse(req.body);
   if (!parsed.success) {
     return res.status(400).json({ error: parsed.error.flatten().fieldErrors });
@@ -46,7 +47,7 @@ const VerifyUserOtpSchema = z.object({
   name: z.string().optional(),
 });
 
-router.post('/otp/verify', async (req: Request, res: Response) => {
+router.post('/otp/verify', weddingOtpVerifyLimiter, async (req: Request, res: Response) => {
   const parsed = VerifyUserOtpSchema.safeParse(req.body);
   if (!parsed.success) {
     return res.status(400).json({ error: parsed.error.flatten().fieldErrors });

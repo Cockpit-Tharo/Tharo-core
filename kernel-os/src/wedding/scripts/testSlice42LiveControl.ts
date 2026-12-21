@@ -645,6 +645,36 @@ async function main() {
         body: JSON.stringify({ ceremonyId: String(c2._id), action: 'delay', delayMinutes: 15 }),
       });
       assert.equal(hostDeniedRes.status, 403, 'Host without canOverrideCeremonies must be blocked with 403');
+
+      // (9) B-01 Preview Token Escalation Guard: preview tokens stay strictly read-only
+      const prevLinkRes = await fetch(`${baseUrl}/planner/weddings/${weddingId}/preview-link`, {
+        headers: { Cookie: plannerCookie },
+      });
+      assert.equal(prevLinkRes.status, 200);
+      const prevLinkJson = (await prevLinkRes.json()) as any;
+      assert.ok(prevLinkJson.previewToken);
+
+      const previewBearerMutateRes = await fetch(`${baseUrl}/planner/weddings/${weddingId}/live/walk-in`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${prevLinkJson.previewToken}`,
+        },
+        body: JSON.stringify({ fullName: 'Preview Escalation Blocked' }),
+      });
+      assert.equal(previewBearerMutateRes.status, 401, 'Preview JWT must be rejected as planner Bearer token');
+
+      const previewHostMutateRes = await fetch(
+        `${baseUrl}/host/weddings/${weddingId}/ceremonies/override?preview=${encodeURIComponent(prevLinkJson.previewToken)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ceremonyId: String(c2._id), action: 'delay', delayMinutes: 15 }),
+        }
+      );
+      assert.equal(previewHostMutateRes.status, 403, 'Host mutating route must block ?preview= token with 403');
+      assert.equal(((await previewHostMutateRes.json()) as any).code, 'PREVIEW_TOKEN_READ_ONLY');
+
       assert.equal(computeCanonicalHash({ ok: true }).length, 64);
       assert.ok(hostUser._id);
 

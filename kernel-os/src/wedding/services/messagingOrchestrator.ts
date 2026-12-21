@@ -2078,7 +2078,7 @@ export async function sendWeddingChatReaction(input: {
 
   if (input.targetType === 'inbound') {
     const doc = await getInboundReplyModel().findOneAndUpdate(
-      { _id: input.targetId, agencyId: input.agencyId },
+      { _id: input.targetId, agencyId: input.agencyId, weddingId: input.weddingId },
       { $set: { plannerReaction: cleanEmoji } },
       { new: true }
     );

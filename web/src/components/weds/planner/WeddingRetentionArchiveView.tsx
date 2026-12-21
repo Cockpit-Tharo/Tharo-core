@@ -297,33 +297,53 @@ export function WeddingRetentionArchiveView({
     }
   };
 
+  const escapePrintHtml = (raw: unknown): string =>
+    String(raw ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+
+  const sanitizePrintColor = (raw: unknown, fallback: string): string => {
+    const val = String(raw ?? '').trim();
+    if (/^(#[0-9a-f]{3,8}|(rgb|hsl)a?\([0-9.,%\s+-]+\))$/i.test(val)) {
+      return val;
+    }
+    return fallback;
+  };
+
   const handlePrintTableCard = () => {
     try {
       const svgEl = tableQrRef.current?.querySelector('svg');
       if (!svgEl || typeof window === 'undefined') return;
       const svgHtml = new XMLSerializer().serializeToString(svgEl);
-      const coupleTitle =
+      const coupleTitleRaw =
         wedding?.coupleNames?.partner1 && wedding?.coupleNames?.partner2
           ? `${wedding.coupleNames.partner1} & ${wedding.coupleNames.partner2}`
           : wedding?.title || 'Wedding Moments';
+      const safeCoupleTitle = escapePrintHtml(coupleTitleRaw);
+      const safeCrest = escapePrintHtml(wedding?.sacredCrest || 'Capture & Share Our Celebration');
+      const safeVenue = escapePrintHtml(wedding?.venueName || wedding?.venueCity || '');
       const win = window.open('', '_blank', 'width=640,height=840');
       if (!win) {
         setNotice('Please allow pop-ups to open the print preview.');
         return;
       }
+      win.opener = null;
       win.document.write(`<!doctype html>
 <html>
 <head>
 <meta charset="utf-8" />
-<title>Table QR Card — ${coupleTitle}</title>
+<title>Table QR Card — ${safeCoupleTitle}</title>
 <style>
   :root {
-    --wed-bg: ${themeTokens.background};
-    --wed-surface: ${themeTokens.surface};
-    --wed-primary: ${themeTokens.primary};
-    --wed-accent: ${themeTokens.accent};
-    --wed-ink: ${themeTokens.ink};
-    --wed-muted-ink: ${themeTokens.mutedInk};
+    --wed-bg: ${sanitizePrintColor(themeTokens.background, '#faf6f0')};
+    --wed-surface: ${sanitizePrintColor(themeTokens.surface, '#ffffff')};
+    --wed-primary: ${sanitizePrintColor(themeTokens.primary, '#9f1239')};
+    --wed-accent: ${sanitizePrintColor(themeTokens.accent, '#b45309')};
+    --wed-ink: ${sanitizePrintColor(themeTokens.ink, '#1e293b')};
+    --wed-muted-ink: ${sanitizePrintColor(themeTokens.mutedInk, '#64748b')};
   }
   * { box-sizing: border-box; }
   body {
@@ -361,12 +381,12 @@ export function WeddingRetentionArchiveView({
 </head>
 <body>
   <div class="card">
-    <div class="crest">${wedding?.sacredCrest || 'Capture & Share Our Celebration'}</div>
-    <h1 class="title">${coupleTitle}</h1>
+    <div class="crest">${safeCrest}</div>
+    <h1 class="title">${safeCoupleTitle}</h1>
     <p class="sub">Scan to share candid photos, videos &amp; blessings straight to our live Moments Wall</p>
     <div class="qrWrap">${svgHtml}</div>
     <p class="cta">No app install required · Instant Guest Upload</p>
-    <p class="foot">${wedding?.venueName || wedding?.venueCity || ''}</p>
+    <p class="foot">${safeVenue}</p>
   </div>
   <script>window.onload = () => { setTimeout(() => window.print(), 250); };</script>
 </body>

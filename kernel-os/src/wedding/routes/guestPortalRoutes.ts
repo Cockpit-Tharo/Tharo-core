@@ -22,6 +22,7 @@ import {
   resolveGuestSessionFromRequest,
   resolvePlannerSessionFromRequest,
 } from '../middleware/weddingAuth';
+import { weddingOtpRequestLimiter, weddingOtpVerifyLimiter } from '../middleware/weddingRateLimits';
 import {
   computeEffectiveSeatState,
   isMemberPrimaryInHousehold,
@@ -145,16 +146,15 @@ async function resolveWeddingForGuestOrPlannerPreview(req: Request, slug: string
   let wedding = await cacheGet<any>(cacheKey);
   if (!wedding) {
     wedding = await getWeddingModelDef().findOne({ subdomainSlug: cleanSlug }).lean();
-    if (wedding && !wedding.isDemo) {
+    if (wedding && !wedding.isDemo && wedding.status !== 'draft') {
       await cacheSet(cacheKey, wedding, 15).catch(() => {});
     }
   }
   if (!wedding) return { wedding: null, isPlannerDemoPreview: false };
 
-  if (wedding.isDemo) {
-    // Demo Guest Portal is 404 to the public, and renders ONLY if a valid `wed_planner_sid`
-    // with access to that demo wedding is present.
-    const planner = await resolvePlannerSessionFromRequest(req);
+  if (wedding.isDemo || wedding.status === 'draft') {
+    // Demo & Draft Guest Portals are 404 to the public, and render ONLY for a valid Planner session/preview.
+    const planner = await resolvePlannerSessionFromRequest(req, String(wedding._id));
     if (!planner || !canUserAccessWedding(planner, String(wedding.agencyId), String(wedding._id))) {
       return { wedding: null, isPlannerDemoPreview: false };
     }
@@ -183,13 +183,13 @@ router.get('/portal/resolve-token/:accessToken', async (req: Request, res: Respo
     }
     const wedding = await getWeddingModelDef()
       .findById(household.weddingId)
-      .select('_id agencyId subdomainSlug isDemo title')
+      .select('_id agencyId subdomainSlug isDemo status title')
       .lean();
     if (!wedding) {
       return res.status(404).json({ error: 'Wedding not found.' });
     }
-    if (wedding.isDemo) {
-      const planner = await resolvePlannerSessionFromRequest(req);
+    if (wedding.isDemo || wedding.status === 'draft') {
+      const planner = await resolvePlannerSessionFromRequest(req, String(wedding._id));
       if (!planner || !canUserAccessWedding(planner, String(wedding.agencyId), String(wedding._id))) {
         return res.status(404).json({ error: 'Invitation link not found.' });
       }
@@ -459,7 +459,9 @@ router.post('/portal/:slug/g/:accessToken/decline', async (req: Request, res: Re
         String(wedding._id),
         String(household._id)
       );
-      const planner = await resolvePlannerSessionFromRequest(req);
+      const planner = await resolvePlannerSessionFromRequest(req, String(wedding._id), {
+        allowPreviewToken: false,
+      });
       const isPlannerOwner = Boolean(
         planner && canUserAccessWedding(planner, String(wedding.agencyId), String(wedding._id))
       );
@@ -489,7 +491,7 @@ router.post('/portal/:slug/g/:accessToken/decline', async (req: Request, res: Re
 /**
  * 3. Clicking "Yes, Attending" -> Request OTP + Verify OTP to issue persistent HttpOnly session cookie.
  */
-router.post('/portal/:slug/g/:accessToken/request-otp', async (req: Request, res: Response) => {
+router.post('/portal/:slug/g/:accessToken/request-otp', weddingOtpRequestLimiter, async (req: Request, res: Response) => {
   try {
     const { wedding } = await resolveWeddingForGuestOrPlannerPreview(req, String(req.params.slug));
     if (!wedding) return res.status(404).json({ error: 'Not found.' });
@@ -520,7 +522,7 @@ router.post('/portal/:slug/g/:accessToken/request-otp', async (req: Request, res
   }
 });
 
-router.post('/portal/:slug/g/:accessToken/verify-otp', async (req: Request, res: Response) => {
+router.post('/portal/:slug/g/:accessToken/verify-otp', weddingOtpVerifyLimiter, async (req: Request, res: Response) => {
   try {
     const out = await verifyGuestOtpAndIssueSession({
       challengeId: String(req.body.challengeId),
@@ -539,7 +541,7 @@ router.post('/portal/:slug/g/:accessToken/verify-otp', async (req: Request, res:
  * 4. Bare Subdomain Lookup Fallback (`<slug>.tharo.tech` without `/g/<token>`):
  *    Prompts phone/email lookup + OTP to resolve household and issue persistent cookie.
  */
-router.post('/portal/:slug/lookup/request-otp', async (req: Request, res: Response) => {
+router.post('/portal/:slug/lookup/request-otp', weddingOtpRequestLimiter, async (req: Request, res: Response) => {
   try {
     const { wedding } = await resolveWeddingForGuestOrPlannerPreview(req, String(req.params.slug));
     if (!wedding) return res.status(404).json({ error: 'Not found.' });
@@ -556,7 +558,7 @@ router.post('/portal/:slug/lookup/request-otp', async (req: Request, res: Respon
   }
 });
 
-router.post('/portal/:slug/lookup/verify-otp', async (req: Request, res: Response) => {
+router.post('/portal/:slug/lookup/verify-otp', weddingOtpVerifyLimiter, async (req: Request, res: Response) => {
   try {
     const out = await verifyGuestOtpAndIssueSession({
       challengeId: String(req.body.challengeId),
@@ -838,13 +840,26 @@ router.post('/portal/:slug/g/:accessToken/games/:gameId/submit', async (req: Req
 });
 
 router.get('/portal/:slug/g/:accessToken/calendar.ics', async (req: Request, res: Response) => {
-  const { wedding } = await resolveWeddingForGuestOrPlannerPreview(req, String(req.params.slug));
+  const { wedding, isPlannerDemoPreview } = await resolveWeddingForGuestOrPlannerPreview(
+    req,
+    String(req.params.slug)
+  );
   if (!wedding) return res.status(404).json({ error: 'Not found.' });
 
   const household = await getHouseholdModel()
     .findOne({ weddingId: wedding._id, accessToken: String(req.params.accessToken) })
     .lean();
   if (!household) return res.status(404).json({ error: 'Invite not found.' });
+
+  const [session, planner] = await Promise.all([
+    resolveGuestSessionFromRequest(req, String(wedding._id), String(household._id)),
+    resolvePlannerSessionFromRequest(req, String(wedding._id)),
+  ]);
+  const isAuthorizedPlanner = Boolean(
+    isPlannerDemoPreview ||
+      (planner && canUserAccessWedding(planner, String(wedding.agencyId), String(wedding._id)))
+  );
+  const isVerifiedCalendarViewer = Boolean(session || isAuthorizedPlanner);
 
   const ceremonies = await getCeremonyModel().find({ weddingId: wedding._id }).sort({ sortOrder: 1 }).lean();
   const state = await resolvePortalCeremonyStateForHousehold(
@@ -853,10 +868,15 @@ router.get('/portal/:slug/g/:accessToken/calendar.ics', async (req: Request, res
     household as any
   );
 
+  const exportedCeremonies = isVerifiedCalendarViewer
+    ? state.visibleCeremonies
+    : (state.visibleCeremonies || []).filter((c: any) => !c.isPrivate);
+
   const attendingOnly = req.query.attendingOnly === '1' || req.query.attendingOnly === 'true';
-  const ics = buildHouseholdIcsCalendar(wedding, state.visibleCeremonies, {
+  const ics = buildHouseholdIcsCalendar(wedding, exportedCeremonies, {
     household: household as any,
     attendingOnly,
+    hidePrivateVenueDetails: !isVerifiedCalendarViewer,
   });
   res.setHeader('Content-Type', 'text/calendar; charset=utf-8');
   res.setHeader('Content-Disposition', `attachment; filename="${wedding.subdomainSlug}-schedule.ics"`);

@@ -41,6 +41,20 @@ async function resolveCrewAuthContext(req: Request, passToken: string, pin?: str
 
   const scopedSession = await resolveGuestSessionFromRequest(req, String(rawPass.weddingId));
   if (scopedSession && scopedSession.role === 'CREW') {
+    const matchesPassId = Boolean(
+      scopedSession.crewPassId && String(scopedSession.crewPassId) === String(rawPass._id)
+    );
+    const verifiedId = String(scopedSession.verifiedIdentifier || '').trim();
+    const matchesPhone = Boolean(rawPass.phoneE164 && verifiedId && verifiedId === rawPass.phoneE164.trim());
+    const matchesEmail = Boolean(
+      rawPass.email && verifiedId && verifiedId.toLowerCase() === rawPass.email.trim().toLowerCase()
+    );
+    if (!matchesPassId && !matchesPhone && !matchesEmail) {
+      const err: any = new Error('Forbidden: your crew session is not authorized for this crew pass.');
+      err.status = 403;
+      err.code = 'CREW_PASS_MISMATCH';
+      throw err;
+    }
     return { pass: rawPass, authMode: 'otp_session' as const };
   }
 
@@ -70,7 +84,10 @@ router.post('/:passToken/manifest', async (req: Request, res: Response) => {
       (pass.assignedBatchIds && pass.assignedBatchIds.length > 0);
 
     const roomQuery: any = { weddingId: pass.weddingId };
-    if (pass.role === 'hotel_desk') {
+    const hasExplicitRoomScope =
+      (Array.isArray(pass.assignedRoomIds) && pass.assignedRoomIds.length > 0) ||
+      (Array.isArray(pass.assignedHotelNames) && pass.assignedHotelNames.length > 0);
+    if (pass.role === 'hotel_desk' || pass.role === 'family_helper') {
       const orScopes: any[] = [];
       if (pass.assignedRoomIds && pass.assignedRoomIds.length > 0) {
         orScopes.push({ _id: { $in: pass.assignedRoomIds } });
@@ -80,6 +97,8 @@ router.post('/:passToken/manifest', async (req: Request, res: Response) => {
       }
       if (orScopes.length > 0) roomQuery.$or = orScopes;
     }
+    const shouldFetchRooms =
+      pass.role === 'hotel_desk' || (pass.role === 'family_helper' && hasExplicitRoomScope);
 
     const ceremonyQuery: any = { weddingId: pass.weddingId };
     if (pass.role === 'ceremony_runner' && pass.assignedCeremonyIds && pass.assignedCeremonyIds.length > 0) {
@@ -90,7 +109,7 @@ router.post('/:passToken/manifest', async (req: Request, res: Response) => {
       shouldFetchBatches
         ? getTravelBatchModel().find(batchQuery).sort({ windowStart: 1 }).lean()
         : Promise.resolve([]),
-      pass.role === 'hotel_desk' || pass.role === 'family_helper'
+      shouldFetchRooms
         ? getRoomModel().find(roomQuery).sort({ floor: 1, roomNumber: 1 }).lean()
         : Promise.resolve([]),
       pass.role === 'ceremony_runner' || pass.role === 'bts_uploader'
@@ -750,9 +769,9 @@ router.post('/:passToken/bts/upload-url', async (req: Request, res: Response) =>
   try {
     const pin = String(req.body?.pin || req.headers['x-crew-pin'] || '');
     const { pass } = await resolveCrewAuthContext(req, String(req.params.passToken), pin);
-    if (pass.role !== 'bts_uploader' && pass.role !== 'family_helper') {
+    if (pass.role !== 'bts_uploader') {
       return res.status(403).json({
-        error: 'Only BTS Uploader or Family Helper passes can upload official Moments media.',
+        error: 'Only BTS Uploader passes can upload official Moments media.',
         code: 'BTS_ROLE_REQUIRED',
       });
     }
@@ -775,9 +794,9 @@ router.post('/:passToken/bts/publish', async (req: Request, res: Response) => {
   try {
     const pin = String(req.body?.pin || req.headers['x-crew-pin'] || '');
     const { pass } = await resolveCrewAuthContext(req, String(req.params.passToken), pin);
-    if (pass.role !== 'bts_uploader' && pass.role !== 'family_helper') {
+    if (pass.role !== 'bts_uploader') {
       return res.status(403).json({
-        error: 'Only BTS Uploader or Family Helper passes can publish to Moments.',
+        error: 'Only BTS Uploader passes can publish to Moments.',
         code: 'BTS_ROLE_REQUIRED',
       });
     }

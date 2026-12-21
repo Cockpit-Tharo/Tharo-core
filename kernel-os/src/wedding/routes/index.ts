@@ -20,7 +20,17 @@ import {
   PLANNER_COOKIE_NAME,
   resolveGuestSessionFromRequest,
   resolvePlannerSessionFromRequest,
+  verifyWeddingUserJwt,
+  normalizeWeddingUserPayload,
 } from '../middleware/weddingAuth';
+import {
+  weddingOtpRequestLimiter,
+  weddingOtpVerifyLimiter,
+  weddingSlotClaimLimiter,
+} from '../middleware/weddingRateLimits';
+import { authorizeWeddingPusherChannel } from '../adapters/events/WeddingEventBus';
+import { resolveWeddingUserFromCoreToken } from '../services/coreBridgeService';
+import getWeddingUserModel from '../models/WeddingUser';
 import getGuestSessionModel from '../models/GuestSession';
 import {
   assertValidWeddingSlug,
@@ -40,10 +50,12 @@ import getHouseholdModel from '../models/Household';
 import getWeddingModelDef from '../models/Wedding';
 import { getStorageAdapter } from '../adapters';
 import {
+  assertTableQrRateLimit,
   commitTableQrMediaPost,
   createTableQrUploadUrl,
   ensureWeddingTableQrToken,
 } from '../services/mediaAndArchiveService';
+import { validateCrewPassAccess } from '../services/pickupClusterService';
 
 const weddingRouter = Router();
 
@@ -70,8 +82,10 @@ weddingRouter.post('/g/:token/decline', async (req: Request, res: Response) => {
     const wedding = await getWeddingModelDef().findById(household.weddingId).lean();
     if (!wedding) return res.status(404).json({ error: 'Wedding not found.' });
 
-    if (wedding.isDemo) {
-      const planner = await resolvePlannerSessionFromRequest(req, String(wedding._id));
+    if (wedding.isDemo || wedding.status === 'draft') {
+      const planner = await resolvePlannerSessionFromRequest(req, String(wedding._id), {
+        allowPreviewToken: false,
+      });
       if (!planner || !canUserAccessWedding(planner, String(wedding.agencyId), String(wedding._id))) {
         return res.status(404).json({ error: 'Not found.' });
       }
@@ -85,7 +99,9 @@ weddingRouter.post('/g/:token/decline', async (req: Request, res: Response) => {
         String(wedding._id),
         String(household._id)
       );
-      const planner = await resolvePlannerSessionFromRequest(req, String(wedding._id));
+      const planner = await resolvePlannerSessionFromRequest(req, String(wedding._id), {
+        allowPreviewToken: false,
+      });
       const isPlannerOwner = Boolean(
         planner && canUserAccessWedding(planner, String(wedding.agencyId), String(wedding._id))
       );
@@ -117,6 +133,109 @@ weddingRouter.post('/g/:token/decline', async (req: Request, res: Response) => {
 
 weddingRouter.use('/', webhookRoutes);
 
+/**
+ * Authenticated Pusher Private Channel Subscription Authorization (`POST /api/wedding/pusher/auth`).
+ * Strictly verifies role membership (`planner`, `host`, `crew`, `guests`, or `hh-<householdId>`).
+ */
+weddingRouter.post('/pusher/auth', async (req: Request, res: Response) => {
+  const socketId = String(req.body?.socket_id || '').trim();
+  const channelName = String(req.body?.channel_name || '').trim();
+  const match = channelName.match(
+    /^private-wedding-([a-f0-9]{24})-(planner|host|crew|guests|hh-([a-f0-9]{24}))$/i
+  );
+  if (!socketId || !match) {
+    return res.status(403).json({ error: 'Invalid or unauthorized Pusher channel.' });
+  }
+
+  const weddingId = match[1];
+  const scope = match[2].toLowerCase();
+  const targetHouseholdId = match[3];
+
+  const wedding = await getWeddingModelDef()
+    .findById(weddingId)
+    .select('_id agencyId')
+    .lean();
+  if (!wedding) {
+    return res.status(404).json({ error: 'Wedding not found.' });
+  }
+
+  const planner = await resolvePlannerSessionFromRequest(req, String(wedding._id), {
+    allowPreviewToken: false,
+  }).catch(() => null);
+  const isPlannerOwner = Boolean(
+    planner &&
+      !planner.isPreviewSession &&
+      canUserAccessWedding(planner, String(wedding.agencyId), String(wedding._id))
+  );
+
+  let authorized = isPlannerOwner;
+
+  if (!authorized && scope === 'host') {
+    const hostCookie = req.cookies?.[HOST_COOKIE_NAME];
+    const bearer = req.headers.authorization?.startsWith('Bearer ')
+      ? req.headers.authorization.slice(7).trim()
+      : '';
+    const token = typeof hostCookie === 'string' && hostCookie ? hostCookie : bearer;
+    if (token) {
+      try {
+        const decoded = verifyWeddingUserJwt(token);
+        const liveUser = await getWeddingUserModel()
+          .findById(decoded.userId)
+          .select('_id agencyId role agencyRole hostSide allowedWeddingIds weddingPermissions name isActive')
+          .lean();
+        if (liveUser && liveUser.isActive) {
+          const wedUser = normalizeWeddingUserPayload(liveUser);
+          authorized = canUserAccessWedding(wedUser, String(wedding.agencyId), String(wedding._id));
+        }
+      } catch {
+        // fallback below
+      }
+    }
+    if (!authorized) {
+      const coreUser = await resolveWeddingUserFromCoreToken(req, { allowHost: true }).catch(() => null);
+      if (coreUser) {
+        authorized = canUserAccessWedding(coreUser, String(wedding.agencyId), String(wedding._id));
+      }
+    }
+    if (!authorized) {
+      const scoped = await resolveGuestSessionFromRequest(req, String(wedding._id));
+      authorized = Boolean(scoped && (scoped.role === 'HOST' || scoped.role === 'PLANNER'));
+    }
+  } else if (!authorized && scope === 'crew') {
+    const scoped = await resolveGuestSessionFromRequest(req, String(wedding._id));
+    if (scoped && scoped.role === 'CREW') {
+      authorized = true;
+    } else {
+      const passToken = String(req.headers['x-crew-pass-token'] || req.body?.passToken || '').trim();
+      const pin = String(req.headers['x-crew-pin'] || req.body?.pin || '').trim();
+      if (passToken) {
+        try {
+          const pass = await validateCrewPassAccess(passToken, pin);
+          authorized = String(pass.weddingId) === String(wedding._id);
+        } catch {
+          authorized = false;
+        }
+      }
+    }
+  } else if (!authorized && scope === 'guests') {
+    const scoped = await resolveGuestSessionFromRequest(req, String(wedding._id));
+    authorized = Boolean(scoped && scoped.role !== 'MOMENTS_VIEWER');
+  } else if (!authorized && scope.startsWith('hh-') && targetHouseholdId) {
+    const scoped = await resolveGuestSessionFromRequest(req, String(wedding._id), targetHouseholdId);
+    authorized = Boolean(scoped && scoped.role === 'GUEST');
+  }
+
+  if (!authorized) {
+    return res.status(403).json({ error: 'Forbidden: unauthorized Pusher channel subscription.' });
+  }
+
+  const authPayload = authorizeWeddingPusherChannel(socketId, channelName);
+  if (!authPayload) {
+    return res.status(503).json({ error: 'Pusher is not configured on this server.' });
+  }
+  return res.json(authPayload);
+});
+
 const UnifiedSlugOtpRequestSchema = z.object({
   identifier: z.string().min(3),
   identifierType: z.enum(['phone', 'email']),
@@ -139,11 +258,11 @@ weddingRouter.get('/:slug/public-invite', async (req: Request, res: Response) =>
 
     const planner = await resolvePlannerSessionFromRequest(req, String(wedding._id));
     const isDemoPlannerPreview = Boolean(
-      wedding.isDemo &&
+      (wedding.isDemo || wedding.status === 'draft') &&
         planner &&
         canUserAccessWedding(planner, String(wedding.agencyId), String(wedding._id))
     );
-    if (wedding.isDemo && !isDemoPlannerPreview) {
+    if ((wedding.isDemo || wedding.status === 'draft') && !isDemoPlannerPreview) {
       return res.status(404).json({ error: 'Wedding not found.' });
     }
 
@@ -224,7 +343,7 @@ weddingRouter.get('/:slug/public-invite', async (req: Request, res: Response) =>
  * Resolves `PLANNER > HOST > CREW > GUEST`, supports joining via `familyInviteCode`,
  * rejects unlisted contacts with 404 BEFORE burning OTP, and blocks reserved route slugs.
  */
-weddingRouter.post('/:slug/auth/otp/request', async (req: Request, res: Response) => {
+weddingRouter.post('/:slug/auth/otp/request', weddingOtpRequestLimiter, async (req: Request, res: Response) => {
   const parsed = UnifiedSlugOtpRequestSchema.safeParse(req.body);
   if (!parsed.success) {
     return res.status(400).json({ error: parsed.error.flatten().fieldErrors });
@@ -263,7 +382,7 @@ const UnifiedSlugOtpVerifySchema = z.object({
  * Sets agency-wide `wed_planner_sid` for PLANNER or namespaced `wed_sid_<weddingId>` (`endDate + 30d`)
  * for HOST / CREW / GUEST, returning `{ role, defaultRoute, allowedRoutes, linkedHouseholdId }`.
  */
-weddingRouter.post('/:slug/auth/otp/verify', async (req: Request, res: Response) => {
+weddingRouter.post('/:slug/auth/otp/verify', weddingOtpVerifyLimiter, async (req: Request, res: Response) => {
   const parsed = UnifiedSlugOtpVerifySchema.safeParse(req.body);
   if (!parsed.success) {
     return res.status(400).json({ error: parsed.error.flatten().fieldErrors });
@@ -325,7 +444,7 @@ const ClaimSlotSchema = z.object({
  * Post-OTP Atomic Family Slot Claim (`POST /api/wedding/:slug/auth/claim-slot`):
  * Links a verified phone/email to a pre-listed unclaimed family member slot without typing any invite code.
  */
-weddingRouter.post('/:slug/auth/claim-slot', async (req: Request, res: Response) => {
+weddingRouter.post('/:slug/auth/claim-slot', weddingSlotClaimLimiter, async (req: Request, res: Response) => {
   const parsed = ClaimSlotSchema.safeParse(req.body);
   if (!parsed.success) {
     return res.status(400).json({ error: parsed.error.flatten().fieldErrors });
@@ -403,9 +522,9 @@ weddingRouter.get('/:slug/session', async (req: Request, res: Response) => {
     const isAgencyPlanner = Boolean(
       planner && canUserAccessWedding(planner, String(wedding.agencyId), String(wedding._id))
     );
-    const isDemoPlannerPreview = Boolean(wedding.isDemo && isAgencyPlanner);
+    const isDemoPlannerPreview = Boolean((wedding.isDemo || wedding.status === 'draft') && isAgencyPlanner);
 
-    if (wedding.isDemo && !isDemoPlannerPreview) {
+    if ((wedding.isDemo || wedding.status === 'draft') && !isDemoPlannerPreview) {
       return res.status(404).json({ error: 'Wedding not found.' });
     }
 
@@ -489,7 +608,7 @@ weddingRouter.get('/:slug/calendar.ics', async (req: Request, res: Response) => 
     const isPlannerOwner = Boolean(
       planner && canUserAccessWedding(planner, String(wedding.agencyId), String(wedding._id))
     );
-    if (wedding.isDemo && !isPlannerOwner) {
+    if ((wedding.isDemo || wedding.status === 'draft') && !isPlannerOwner) {
       return res.status(404).send('Wedding not found.');
     }
 
@@ -545,7 +664,7 @@ weddingRouter.get('/:slug/table-qr/status', async (req: Request, res: Response) 
     const cleanSlug = assertValidWeddingSlug(String(req.params.slug));
     const wedding = await getWeddingModelDef().findOne({ subdomainSlug: cleanSlug }).lean();
     if (!wedding) return res.status(404).json({ error: 'Wedding not found.' });
-    if (wedding.isDemo) {
+    if (wedding.isDemo || wedding.status === 'draft') {
       const planner = await resolvePlannerSessionFromRequest(req, String(wedding._id));
       const isOwner = Boolean(planner && canUserAccessWedding(planner, String(wedding.agencyId), String(wedding._id)));
       if (!isOwner) return res.status(404).json({ error: 'Wedding not found.' });
@@ -589,17 +708,13 @@ weddingRouter.post('/:slug/table-qr/upload-url', async (req: Request, res: Respo
     const cleanSlug = assertValidWeddingSlug(String(req.params.slug));
     const wedding = await getWeddingModelDef().findOne({ subdomainSlug: cleanSlug }).lean();
     if (!wedding) return res.status(404).json({ error: 'Wedding not found.' });
-    if (wedding.isDemo) {
+    if (wedding.isDemo || wedding.status === 'draft') {
       const planner = await resolvePlannerSessionFromRequest(req, String(wedding._id));
       const isOwner = Boolean(planner && canUserAccessWedding(planner, String(wedding.agencyId), String(wedding._id)));
       if (!isOwner) return res.status(404).json({ error: 'Wedding not found.' });
     }
 
-    const clientFp = String(
-      req.headers['x-forwarded-for'] || req.ip || req.socket.remoteAddress || 'anon'
-    )
-      .split(',')[0]
-      .trim();
+    const clientFp = String(req.ip || req.socket.remoteAddress || 'anon').trim();
 
     const upload = await createTableQrUploadUrl({
       wedding,
@@ -624,11 +739,14 @@ weddingRouter.post('/:slug/table-qr/media', async (req: Request, res: Response) 
     const cleanSlug = assertValidWeddingSlug(String(req.params.slug));
     const wedding = await getWeddingModelDef().findOne({ subdomainSlug: cleanSlug }).lean();
     if (!wedding) return res.status(404).json({ error: 'Wedding not found.' });
-    if (wedding.isDemo) {
+    if (wedding.isDemo || wedding.status === 'draft') {
       const planner = await resolvePlannerSessionFromRequest(req, String(wedding._id));
       const isOwner = Boolean(planner && canUserAccessWedding(planner, String(wedding.agencyId), String(wedding._id)));
       if (!isOwner) return res.status(404).json({ error: 'Wedding not found.' });
     }
+
+    const clientFp = String(req.ip || req.socket.remoteAddress || 'anon').trim();
+    assertTableQrRateLimit(`${String(wedding._id)}:commit`, clientFp, 15);
 
     const post = await commitTableQrMediaPost({
       wedding,
@@ -662,7 +780,7 @@ weddingRouter.get('/:slug/caterer', async (req: Request, res: Response) => {
     const cleanSlug = assertValidWeddingSlug(String(req.params.slug));
     const wedding = await getWeddingModelDef().findOne({ subdomainSlug: cleanSlug }).lean();
     if (!wedding) return res.status(404).json({ error: 'Wedding not found.' });
-    if (wedding.isDemo) {
+    if (wedding.isDemo || wedding.status === 'draft') {
       const planner = await resolvePlannerSessionFromRequest(req, String(wedding._id));
       const isOwner = Boolean(planner && canUserAccessWedding(planner, String(wedding.agencyId), String(wedding._id)));
       if (!isOwner) return res.status(404).json({ error: 'Wedding not found.' });
@@ -718,9 +836,9 @@ weddingInternalRouter.post(
     try {
       const idempotencyKey = String(req.headers['idempotency-key']);
       const result = await applyInternalEntitlementUpdate({
+        ...(req.body && typeof req.body === 'object' ? req.body : {}),
         agencyId: String(req.params.agencyId),
         idempotencyKey,
-        ...req.body,
       });
       return res.json(result);
     } catch (err: any) {

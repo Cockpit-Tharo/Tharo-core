@@ -38,6 +38,13 @@ export function assertValidWeddingStorageKey(
       err.status = 403;
       throw err;
     }
+  } else if (expectedScope?.agencyId) {
+    const agencyPrefix = `wedding/${String(expectedScope.agencyId)}/`;
+    if (!trimmed.startsWith(agencyPrefix)) {
+      const err: any = new Error('Forbidden: storageKey does not belong to this agency.');
+      err.status = 403;
+      throw err;
+    }
   } else if (!trimmed.startsWith('wedding/')) {
     const err: any = new Error('Forbidden: storageKey must reside inside the wedding/ namespace.');
     err.status = 403;

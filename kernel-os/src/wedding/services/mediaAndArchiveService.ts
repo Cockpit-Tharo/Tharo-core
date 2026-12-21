@@ -1826,6 +1826,13 @@ export async function createTableQrUploadUrl(input: {
     throw err;
   }
 
+  if (!Number.isFinite(Number(input.fileSizeBytes)) || Number(input.fileSizeBytes) <= 0) {
+    const err: any = new Error('Valid bounded fileSizeBytes is required for Table QR uploads.');
+    err.status = 400;
+    err.code = 'FILE_SIZE_REQUIRED';
+    throw err;
+  }
+
   assertTableQrRateLimit(String(input.wedding._id), input.clientFingerprint);
 
   return issuePresignedUploadUrl({
@@ -1834,7 +1841,7 @@ export async function createTableQrUploadUrl(input: {
     category: 'guest_cam',
     mimeType: mime,
     fileName: input.fileName || 'table-moment.jpg',
-    fileSizeBytes: input.fileSizeBytes,
+    fileSizeBytes: Number(input.fileSizeBytes),
   });
 }
 
@@ -1874,6 +1881,11 @@ export async function commitTableQrMediaPost(input: {
     agencyId: String(input.wedding.agencyId),
     weddingId: String(input.wedding._id),
   });
+  if (!String(input.storageKey).includes('/wedding-media/guest_cam/')) {
+    const err: any = new Error('Invalid Table QR media storage category.');
+    err.status = 400;
+    throw err;
+  }
 
   const mime = String(input.mimeType || 'image/jpeg').toLowerCase();
   const isVideo = mime.startsWith('video/');
