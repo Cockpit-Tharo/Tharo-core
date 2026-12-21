@@ -417,7 +417,7 @@ export function WeddingCeremoniesView({
 
   const filterController = useSalonFilterController(
     'tharo_wedding_ceremonies_filters_open',
-    true,
+    false,
     drawerMode !== null,
     'wedding-os-workspace'
   );
@@ -531,7 +531,7 @@ export function WeddingCeremoniesView({
             <SalonSelect
               value={phaseKey}
               onChange={(e) => setPhaseKey(e.target.value)}
-              className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
+              className="h-9 w-full rounded-xl bg-white/82 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
             >
               <option value="haldi">Haldi / Pithi</option>
               <option value="mehendi">Mehendi</option>
@@ -551,7 +551,7 @@ export function WeddingCeremoniesView({
                     const t = startTimeInput.slice(11, 16) || '16:00';
                     setStartTimeInput(`${e.target.value}T${t}`);
                   }}
-                  className="h-9 w-full rounded-xl bg-white/95 dark:bg-[#1a1e28] border border-slate-200/85 dark:border-white/12 px-2 text-xs tabular-nums"
+                  className="h-9 w-full rounded-xl bg-white/82 dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 px-2 text-base md:text-xs tabular-nums"
                 />
                 <SalonTimePicker
                   value={startTimeInput.slice(11, 16) || '16:00'}
@@ -560,7 +560,7 @@ export function WeddingCeremoniesView({
                     const d = startTimeInput.slice(0, 10) || new Date().toISOString().slice(0, 10);
                     setStartTimeInput(`${d}T${val}`);
                   }}
-                  className="h-9 w-full rounded-xl bg-white/95 dark:bg-[#1a1e28] border border-slate-200/85 dark:border-white/12 px-2 text-xs tabular-nums"
+                  className="h-9 w-full rounded-xl bg-white/82 dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 px-2 text-base md:text-xs tabular-nums"
                 />
               </div>
             </div>
@@ -573,7 +573,7 @@ export function WeddingCeremoniesView({
                     const t = endTimeInput.slice(11, 16) || '20:00';
                     setEndTimeInput(`${e.target.value}T${t}`);
                   }}
-                  className="h-9 w-full rounded-xl bg-white/95 dark:bg-[#1a1e28] border border-slate-200/85 dark:border-white/12 px-2 text-xs tabular-nums"
+                  className="h-9 w-full rounded-xl bg-white/82 dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 px-2 text-base md:text-xs tabular-nums"
                 />
                 <SalonTimePicker
                   value={endTimeInput.slice(11, 16) || '20:00'}
@@ -585,7 +585,7 @@ export function WeddingCeremoniesView({
                       new Date().toISOString().slice(0, 10);
                     setEndTimeInput(`${d}T${val}`);
                   }}
-                  className="h-9 w-full rounded-xl bg-white/95 dark:bg-[#1a1e28] border border-slate-200/85 dark:border-white/12 px-2 text-xs tabular-nums"
+                  className="h-9 w-full rounded-xl bg-white/82 dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 px-2 text-base md:text-xs tabular-nums"
                 />
               </div>
             </div>
@@ -655,7 +655,7 @@ export function WeddingCeremoniesView({
               />
             </label>
           )}
-          <div className="rounded-xl bg-white/75 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 overflow-hidden">
+          <div className="rounded-xl bg-white/75 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 overflow-hidden">
             <button
               type="button"
               onClick={() => setShowBackupVenue((v) => !v)}
@@ -909,10 +909,12 @@ export function WeddingCeremoniesView({
           }
         />
         <SalonKpiCard
-          label="Quiet Rituals"
-          value={solemnCount}
-          subtext="Games paused during ritual"
+          label="Live Now"
+          value={ceremonies.filter((c) => c.state === 'live').length}
+          subtext={`${solemnCount} quiet rituals · ${ceremonies.filter((c) => c.state !== 'completed' && c.state !== 'ended').length} active/upcoming`}
           tone="amber"
+          onClick={() => setStateFilter((s) => (s === 'live' ? 'all' : 'live'))}
+          isActive={stateFilter === 'live'}
         />
         <SalonKpiCard
           label="Confirmed Plates"
@@ -954,7 +956,7 @@ export function WeddingCeremoniesView({
           width={252}
         >
           <div className="flex flex-col h-full min-h-0 overflow-hidden">
-            <div className="p-3 pb-2.5 flex items-center justify-between gap-2 shrink-0 border-b border-slate-200/70 dark:border-white/[0.08]">
+            <div className="p-3 pb-2 flex items-center justify-between gap-2 shrink-0">
               <span className="text-[13.5px] font-semibold tracking-tight text-slate-900 dark:text-white truncate">Filters</span>
               <div className="flex items-center gap-1 shrink-0">
                 {(activeFiltersCount > 0 || search.trim() !== '') && (
@@ -996,15 +998,19 @@ export function WeddingCeremoniesView({
                 title="Ceremony Phase"
                 isOpen={phaseOpen}
                 onToggle={() => setPhaseOpen((v) => !v)}
-                summary={phaseFilter === 'all' ? 'All Phases' : phaseFilter.replace(/_/g, ' ')}
+                summary={
+                  phaseFilter === 'all'
+                    ? 'All Phases'
+                    : availablePhases.find((p) => p.key === phaseFilter)?.label || phaseFilter.replace(/_/g, ' ')
+                }
               >
                 <button
                   type="button"
                   onClick={() => setPhaseFilter('all')}
-                  className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
+                  className={`tahoe-touch-target relative w-full min-h-[40px] lg:min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
                     phaseFilter === 'all'
-                      ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
-                      : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
+                      ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
+                      : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
                   }`}
                 >
                   <span>All Phases</span>
@@ -1015,10 +1021,10 @@ export function WeddingCeremoniesView({
                     key={ph.key}
                     type="button"
                     onClick={() => setPhaseFilter(ph.key)}
-                    className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
+                    className={`tahoe-touch-target relative w-full min-h-[40px] lg:min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
                       phaseFilter === ph.key
-                        ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
-                        : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
+                        ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
+                        : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
                     }`}
                   >
                     <span className="truncate">{ph.label}</span>
@@ -1050,10 +1056,10 @@ export function WeddingCeremoniesView({
                     key={opt.value}
                     type="button"
                     onClick={() => setPrivacyFilter(opt.value)}
-                    className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
+                    className={`tahoe-touch-target relative w-full min-h-[40px] lg:min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
                       privacyFilter === opt.value
-                        ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
-                        : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
+                        ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
+                        : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
                     }`}
                   >
                     <span>{opt.label}</span>
@@ -1065,7 +1071,15 @@ export function WeddingCeremoniesView({
                 title="Live Status"
                 isOpen={stateOpen}
                 onToggle={() => setStateOpen((v) => !v)}
-                summary={stateFilter === 'all' ? 'All States' : stateFilter}
+                summary={
+                  stateFilter === 'all'
+                    ? 'All States'
+                    : stateFilter === 'scheduled'
+                    ? 'Scheduled / Upcoming'
+                    : stateFilter === 'live'
+                    ? 'Live Now'
+                    : 'Ended'
+                }
               >
                 {[
                   { value: 'all' as const, label: 'All States' },
@@ -1077,10 +1091,10 @@ export function WeddingCeremoniesView({
                     key={opt.value}
                     type="button"
                     onClick={() => setStateFilter(opt.value)}
-                    className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
+                    className={`tahoe-touch-target relative w-full min-h-[40px] lg:min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
                       stateFilter === opt.value
-                        ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
-                        : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
+                        ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
+                        : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
                     }`}
                   >
                     <span>{opt.label}</span>
@@ -1092,7 +1106,13 @@ export function WeddingCeremoniesView({
                 title="Sort By"
                 isOpen={sortOpen}
                 onToggle={() => setSortOpen((v) => !v)}
-                summary={sortBy === 'chronological' ? 'Start Time' : sortBy}
+                summary={
+                  sortBy === 'chronological'
+                    ? 'Start Time'
+                    : sortBy === 'title'
+                    ? 'Ceremony Name'
+                    : 'Confirmed Headcount'
+                }
               >
                 {[
                   { value: 'chronological', label: 'Start Time' },
@@ -1103,10 +1123,10 @@ export function WeddingCeremoniesView({
                     key={opt.value}
                     type="button"
                     onClick={() => setSortBy(opt.value as 'chronological' | 'title' | 'attendance')}
-                    className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
+                    className={`tahoe-touch-target relative w-full min-h-[40px] lg:min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
                       sortBy === opt.value
-                        ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
-                        : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
+                        ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
+                        : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
                     }`}
                   >
                     <span>{opt.label}</span>
@@ -1183,9 +1203,9 @@ export function WeddingCeremoniesView({
           </SalonToolbarBar>
 
           {notice && (
-            <div className="rounded-xl bg-amber-50/90 dark:bg-amber-950/35 border border-amber-200/80 dark:border-amber-500/25 px-3.5 py-2 text-xs font-medium text-amber-950 dark:text-amber-200 flex items-center justify-between gap-2 shrink-0">
+            <div className="rounded-xl bg-amber-500/[0.08] dark:bg-amber-500/[0.11] border border-amber-500/25 px-3.5 py-2 text-xs font-medium text-amber-950 dark:text-amber-200 flex items-center justify-between gap-2 shrink-0">
               <span>{notice}</span>
-              <button type="button" onClick={() => setNotice(null)} className="cursor-pointer">
+              <button type="button" onClick={() => setNotice(null)} className="tahoe-touch-target relative cursor-pointer">
                 <X className="w-3.5 h-3.5" />
               </button>
             </div>
@@ -1476,7 +1496,6 @@ export function WeddingCeremoniesView({
           isOpen={drawerMode !== null}
           panelKey={`${drawerMode}-${editingId || 'new'}`}
           onClose={() => setDrawerMode(null)}
-          surface="slate"
           size="standard"
           workspaceId="wedding-os-workspace"
           ariaLabel="Ceremony Inspector"
@@ -1542,7 +1561,7 @@ export function WeddingCeremoniesView({
                       onClick={() => setDrawerMode(null)}
                       aria-label="Close"
                       data-tahoe-tooltip="Close"
-                      className="w-7 h-7 rounded-lg hover:bg-slate-900/5 dark:hover:bg-white/10 flex items-center justify-center text-slate-500 dark:text-zinc-400 cursor-pointer shrink-0"
+                      className="tahoe-touch-target relative w-7 h-7 rounded-lg hover:bg-slate-900/5 dark:hover:bg-white/10 flex items-center justify-center text-slate-500 dark:text-zinc-400 cursor-pointer shrink-0"
                     >
                       <X className="w-4 h-4" />
                     </button>
@@ -1550,7 +1569,7 @@ export function WeddingCeremoniesView({
                 </div>
 
                 <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none px-4 py-3 space-y-3 text-xs">
-                  <SalonInspectorOverviewCard title="Ceremony Overview" className="dark:!bg-[#1a1e28]">
+                  <SalonInspectorOverviewCard title="Ceremony Overview" className="dark:!bg-[#17181b]">
                     <SalonInspectorKvRow label="State" value={String(viewCer.state || 'scheduled')} emphasis />
                     <SalonInspectorKvRow label="Venue" value={viewCer.usingBackupVenue && viewCer.backupVenueName ? `${viewCer.backupVenueName} (Backup)` : viewCer.venueName} />
                     <SalonInspectorKvRow label="Wayfinding" value={viewCer.wayfindingNote} />
@@ -1570,7 +1589,7 @@ export function WeddingCeremoniesView({
                   </SalonInspectorOverviewCard>
 
                   {Array.isArray(viewCer.dressColorSwatches) && viewCer.dressColorSwatches.length > 0 && (
-                    <div className="rounded-2xl bg-white/90 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 p-3 space-y-1.5">
+                    <div className="rounded-2xl bg-white/90 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3 space-y-1.5">
                       <span className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
                         Attire Color Swatches
                       </span>
@@ -1578,7 +1597,7 @@ export function WeddingCeremoniesView({
                         {viewCer.dressColorSwatches.map((sw: any, idx: number) => (
                           <span
                             key={`${sw.hex}-${idx}`}
-                            className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-slate-100 dark:bg-[#14171f] text-[11px] font-medium text-slate-700 dark:text-zinc-200"
+                            className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-slate-100 dark:bg-[#14151a] text-[11px] font-medium text-slate-700 dark:text-zinc-200"
                           >
                             <span className="w-2.5 h-2.5 rounded-full border border-black/15" style={{ backgroundColor: sw.hex }} />
                             <span>{sw.label || sw.hex}</span>
@@ -1589,7 +1608,7 @@ export function WeddingCeremoniesView({
                   )}
 
                   {matchingTiers.length > 0 && (
-                    <div className="rounded-2xl bg-white/90 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 p-3 space-y-1.5">
+                    <div className="rounded-2xl bg-white/90 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3 space-y-1.5">
                       <span className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400 inline-flex items-center gap-1">
                         <Users className="w-3 h-3" />
                         Linked Invite Tiers
@@ -1608,7 +1627,7 @@ export function WeddingCeremoniesView({
                   )}
 
                   {viewCer.programNotes && (
-                    <div className="rounded-2xl bg-white/90 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 p-3 space-y-1">
+                    <div className="rounded-2xl bg-white/90 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3 space-y-1">
                       <span className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
                         Program Notes
                       </span>
@@ -1655,7 +1674,7 @@ export function WeddingCeremoniesView({
                     }}
                     aria-label="Delete ceremony"
                     data-tahoe-tooltip="Delete Ceremony"
-                    className="h-7 px-2 rounded-lg border border-rose-200 dark:border-rose-500/30 bg-rose-50/80 dark:bg-rose-950/35 text-rose-700 dark:text-rose-300 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                    className="tahoe-touch-target relative h-7 px-2 rounded-lg border border-rose-200 dark:border-rose-500/30 bg-rose-50/80 dark:bg-rose-950/35 text-rose-700 dark:text-rose-300 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
                   >
                     <Trash2 className="w-3 h-3" />
                     <span>Delete</span>
@@ -1666,7 +1685,7 @@ export function WeddingCeremoniesView({
                   onClick={() => setDrawerMode(null)}
                   aria-label="Close"
                   data-tahoe-tooltip="Close"
-                  className="w-7 h-7 rounded-lg hover:bg-slate-900/5 dark:hover:bg-white/10 flex items-center justify-center text-slate-500 dark:text-zinc-400 cursor-pointer"
+                  className="tahoe-touch-target relative w-7 h-7 rounded-lg hover:bg-slate-900/5 dark:hover:bg-white/10 flex items-center justify-center text-slate-500 dark:text-zinc-400 cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -1680,7 +1699,7 @@ export function WeddingCeremoniesView({
               onCancel={() => setDrawerMode(null)}
               cancelLabel="Cancel"
               submitLabel={drawerMode === 'create' ? 'Create Ceremony' : 'Save Changes'}
-              submittingLabel="Saving..."
+              submittingLabel="Saving"
               isSubmitting={busy}
               submitDisabled={!title.trim()}
               bodyClassName="px-4 py-2"
@@ -1695,7 +1714,7 @@ export function WeddingCeremoniesView({
           title={`Delete "${deleteTarget?.title || 'Ceremony'}"?`}
           description={
             deleteTarget?.loadingImpact
-              ? 'Checking confirmed RSVPs and linked Moments photos…'
+              ? 'Checking confirmed RSVPs and linked Moments photos'
               : `${deleteTarget?.confirmedGuestCount || 0} confirmed guests and ${deleteTarget?.photoCount || 0} photos are linked to this ceremony. Queued reminders will be cancelled and photos will move to the General Gallery.`
           }
           confirmLabel="Delete Ceremony"

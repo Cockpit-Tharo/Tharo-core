@@ -845,7 +845,7 @@ export function WeddingPortfolioView({
           id: 'edit-lead-partner',
           pageGroup: 1,
           content: (
-            <div className="rounded-xl bg-white/95 dark:bg-[#1a1e28] border border-slate-200/85 dark:border-white/10 p-3 space-y-2.5">
+            <div className="rounded-xl bg-white/95 dark:bg-[#17181b] border border-slate-200/85 dark:border-white/10 p-3 space-y-2.5">
               <p className="text-xs font-semibold text-slate-900 dark:text-white">
                 Lead Partner Assignment
               </p>
@@ -995,7 +995,7 @@ export function WeddingPortfolioView({
                     setVenueTimezone(getTimezoneForCountry(code, venueTimezone));
                   }
                 }}
-                className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
+                className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
               >
                 {WEDDING_COUNTRY_TIMEZONES.map((c) => (
                   <option key={c.code} value={c.code}>
@@ -1068,7 +1068,7 @@ export function WeddingPortfolioView({
                   setSacredCrest(meta.defaultCrest);
                 }
               }}
-              className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
+              className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
             >
               {COMMUNITY_OPTIONS.map((c) => (
                 <option key={c.key} value={c.key}>
@@ -1125,7 +1125,7 @@ export function WeddingPortfolioView({
       strictPageBreak: true,
       content: (
         <div className="space-y-2.5">
-          <div className="rounded-xl bg-white/95 dark:bg-[#1a1e28] border border-slate-200/85 dark:border-white/10 p-3 space-y-2">
+          <div className="rounded-xl bg-white/95 dark:bg-[#17181b] border border-slate-200/85 dark:border-white/10 p-3 space-y-2">
             <div>
               <h4 className="text-xs font-semibold text-slate-900 dark:text-white">
                 Lead Partner / Coordinator (Optional)
@@ -1147,7 +1147,7 @@ export function WeddingPortfolioView({
                     setLeadPartnerPhone(String(chosen.phoneE164 || ''));
                   }
                 }}
-                className="h-9 w-full rounded-xl bg-white dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
+                className="h-9 w-full rounded-xl bg-white dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
               >
                 <option value="">Quick-pick from Agency Team</option>
                 {agencyTeamAdmins.map((adm) => {
@@ -1178,7 +1178,7 @@ export function WeddingPortfolioView({
             </div>
           </div>
 
-          <div className="rounded-xl bg-white/95 dark:bg-[#1a1e28] border border-slate-200/85 dark:border-white/10 p-3 space-y-2">
+          <div className="rounded-xl bg-white/95 dark:bg-[#17181b] border border-slate-200/85 dark:border-white/10 p-3 space-y-2">
             <div>
               <h4 className="text-xs font-semibold text-slate-900 dark:text-white">
                 First Family Host (Optional)
@@ -1206,7 +1206,7 @@ export function WeddingPortfolioView({
           </div>
 
           {/* Advanced collapsible section: Custom URL Slug + Sacred Crest */}
-          <div className="rounded-xl bg-white/95 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 overflow-hidden">
+          <div className="rounded-xl bg-white/95 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 overflow-hidden">
             <button
               type="button"
               onClick={() => setShowAdvancedSlug((v) => !v)}
@@ -1235,7 +1235,7 @@ export function WeddingPortfolioView({
                       setSubdomainSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''));
                     }}
                     placeholder={autoSlugPreview}
-                    className="h-8 rounded-lg bg-white dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs font-mono text-slate-900 dark:text-white"
+                    className="h-8 rounded-lg bg-white dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs font-mono text-slate-900 dark:text-white"
                   />
                 </label>
                 <div className="flex flex-col gap-1">
@@ -1246,7 +1246,7 @@ export function WeddingPortfolioView({
                     aria-label="Venue Setting"
                     value={venueSetting}
                     onChange={(e) => setVenueSetting(e.target.value as WeddingVenueSetting)}
-                    className="h-8 w-full rounded-lg bg-white dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2 text-xs"
+                    className="h-8 w-full rounded-lg bg-white dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2 text-xs"
                   >
                     {VENUE_SETTING_OPTIONS.map((o) => (
                       <option key={o.key} value={o.key}>
@@ -1317,24 +1317,28 @@ export function WeddingPortfolioView({
     <div className="flex-1 min-h-0 flex flex-col">
       <SalonKpiStrip visible={showKpiWidgets} columns={4}>
         <SalonKpiCard
-          label="Wedding Credits"
-          value={credits}
-          subtext={`${planLabel} · Up to ${maxGuests.toLocaleString('en-IN')} guests (Manage)`}
-          tone={credits > 0 ? 'teal' : 'amber'}
-          onClick={() => setRightDrawer('plan')}
-          microVisual={
-            <MicroGradientRing
-              pct={credits > 0 ? Math.min(100, credits * 10) : 0}
-              tone={credits > 0 ? 'teal' : 'amber'}
-              sizePx={36}
-            />
-          }
+          label="Live Now"
+          value={lifecycleCounts.live}
+          subtext={lifecycleCounts.live > 0 ? 'Events happening live today' : 'No ceremony live right now'}
+          tone="teal"
+          isActive={statusFilter === 'live'}
+          onClick={() => {
+            setStatusFilter((s) => (s === 'live' ? 'all' : 'live'));
+            setCurrentPage(1);
+          }}
         />
         <SalonKpiCard
-          label="Client Weddings"
-          value={realCount}
-          subtext={`${realCount} real client ${pluralize(realCount, 'workspace')}`}
+          label="Active & Upcoming"
+          value={lifecycleCounts.active + lifecycleCounts.upcoming}
+          subtext={`${lifecycleCounts.active} active · ${lifecycleCounts.upcoming} upcoming`}
           tone="blue"
+          isActive={statusFilter === 'active' || statusFilter === 'upcoming'}
+          onClick={() => {
+            setStatusFilter((s) =>
+              s === 'active' ? 'upcoming' : s === 'upcoming' ? 'all' : 'active'
+            );
+            setCurrentPage(1);
+          }}
           bottomVisual={
             realCount > 0 ? (
               <MicroProportionalTrack
@@ -1353,7 +1357,12 @@ export function WeddingPortfolioView({
                     ? [
                         {
                           label: 'Completed',
-                          pct: Math.max(1, 100 - Math.round((activeOrLiveCount / realCount) * 100) - Math.round((draftCount / realCount) * 100)),
+                          pct: Math.max(
+                            1,
+                            100 -
+                              Math.round((activeOrLiveCount / realCount) * 100) -
+                              Math.round((draftCount / realCount) * 100)
+                          ),
                           tone: 'slate' as const,
                         },
                       ]
@@ -1366,22 +1375,29 @@ export function WeddingPortfolioView({
           }
         />
         <SalonKpiCard
-          label="Pre-Sale Demo Mode"
-          value={demoModeAvailable ? 'Pitch Ready' : 'Prod Locked'}
-          subtext={
-            demoModeAvailable
-              ? 'Isolated 40-family Udaipur demo (click to open)'
-              : 'Hidden in production deployments'
-          }
+          label="Setup Drafts"
+          value={lifecycleCounts.draft}
+          subtext={`${lifecycleCounts.draft} preparing invite setup`}
           tone="amber"
-          onClick={isAgencySuperAdmin && demoModeAvailable ? () => void openDemoModeDrawer() : undefined}
+          isActive={statusFilter === 'draft'}
+          onClick={() => {
+            setStatusFilter((s) => (s === 'draft' ? 'all' : 'draft'));
+            setCurrentPage(1);
+          }}
         />
         <SalonKpiCard
-          label="Stationery Library"
-          value="9 Themes"
-          subtext={demoWedding ? '9 cultural invite styles ready' : 'Ready to configure'}
-          tone="purple"
-          onClick={() => onNavigateSubTab('theme_design')}
+          label="Completed / Credits Left"
+          value={`${completedCount} · ${credits} cr`}
+          subtext={`${planLabel} · Up to ${maxGuests.toLocaleString('en-IN')} guests (Manage)`}
+          tone={credits > 0 ? 'teal' : 'amber'}
+          onClick={() => setRightDrawer('plan')}
+          microVisual={
+            <MicroGradientRing
+              pct={credits > 0 ? Math.min(100, credits * 10) : 0}
+              tone={credits > 0 ? 'teal' : 'amber'}
+              sizePx={36}
+            />
+          }
         />
       </SalonKpiStrip>
 
@@ -1395,7 +1411,7 @@ export function WeddingPortfolioView({
           ariaLabel="Filter weddings by lifecycle"
         >
           <div className="flex flex-col h-full min-h-0 overflow-hidden">
-            <div className="p-3 pb-2.5 flex items-center justify-between gap-2 shrink-0 border-b border-slate-200/70 dark:border-white/[0.08]">
+            <div className="p-3 pb-2 flex items-center justify-between gap-2 shrink-0">
               <h3 className="text-[13.5px] font-semibold tracking-tight text-slate-900 dark:text-white truncate">
                 Filters
               </h3>
@@ -1458,10 +1474,10 @@ export function WeddingPortfolioView({
                         key={opt.key}
                         type="button"
                         onClick={() => setStatusFilter(opt.key)}
-                        className={`w-full min-h-[34px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-xs transition cursor-pointer ${
+                        className={`tahoe-touch-target relative w-full min-h-[40px] lg:min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
                           active
-                            ? 'bg-white/95 dark:bg-white/[0.11] text-teal-700 dark:text-teal-300 font-semibold shadow-2xs'
-                            : 'text-slate-700 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.06]'
+                            ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
+                            : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
                         }`}
                       >
                         <span className="truncate">{opt.label}</span>
@@ -1488,10 +1504,10 @@ export function WeddingPortfolioView({
                       key={opt.key}
                       type="button"
                       onClick={() => setAccessFilter(opt.key)}
-                      className={`w-full min-h-[34px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-xs transition cursor-pointer ${
+                      className={`tahoe-touch-target relative w-full min-h-[40px] lg:min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
                         accessFilter === opt.key
-                          ? 'bg-white/95 dark:bg-white/[0.11] text-teal-700 dark:text-teal-300 font-semibold shadow-2xs'
-                          : 'text-slate-700 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.06]'
+                          ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
+                          : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
                       }`}
                     >
                       <span>{opt.label}</span>
@@ -1516,10 +1532,10 @@ export function WeddingPortfolioView({
                       key={opt.key}
                       type="button"
                       onClick={() => setSortBy(opt.key)}
-                      className={`w-full min-h-[34px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-xs transition cursor-pointer ${
+                      className={`tahoe-touch-target relative w-full min-h-[40px] lg:min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
                         sortBy === opt.key
-                          ? 'bg-white/95 dark:bg-white/[0.11] text-teal-700 dark:text-teal-300 font-semibold shadow-2xs'
-                          : 'text-slate-700 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.06]'
+                          ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
+                          : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
                       }`}
                     >
                       <span>{opt.label}</span>
@@ -1622,9 +1638,9 @@ export function WeddingPortfolioView({
           </SalonToolbarBar>
 
           {notice && rightDrawer !== 'create' && rightDrawer !== 'edit' && (
-            <div className="rounded-xl bg-amber-50/90 dark:bg-amber-950/35 border border-amber-200/80 dark:border-amber-500/25 px-3.5 py-2 text-xs font-medium text-amber-950 dark:text-amber-200 flex items-center justify-between gap-2 shrink-0">
+            <div className="rounded-xl bg-amber-500/[0.08] dark:bg-amber-500/[0.11] border border-amber-500/25 px-3.5 py-2 text-xs font-medium text-amber-950 dark:text-amber-200 flex items-center justify-between gap-2 shrink-0">
               <span>{notice}</span>
-              <button type="button" onClick={() => setNotice(null)} aria-label="Dismiss notice" className="cursor-pointer">
+              <button type="button" onClick={() => setNotice(null)} aria-label="Dismiss notice" className="tahoe-touch-target relative cursor-pointer">
                 <X className="w-3.5 h-3.5" />
               </button>
             </div>
@@ -1778,7 +1794,7 @@ export function WeddingPortfolioView({
                                         onSelectWedding(String(w._id));
                                         onNavigateSubTab('dashboard');
                                       }}
-                                      className="h-7 px-2.5 rounded-lg border border-slate-200/80 dark:border-white/12 bg-white dark:bg-[#1a1e28] hover:border-teal-300 hover:bg-teal-50/80 dark:hover:bg-teal-500/15 text-[11px] font-semibold text-slate-700 dark:text-zinc-200 cursor-pointer"
+                                      className="tahoe-touch-target relative h-7 px-2.5 rounded-lg border border-slate-200/80 dark:border-white/12 bg-white dark:bg-[#17181b] hover:border-teal-300 hover:bg-teal-50/80 dark:hover:bg-teal-500/15 text-[11px] font-semibold text-slate-700 dark:text-zinc-200 cursor-pointer"
                                     >
                                       {isSelected ? 'Open' : 'Switch'}
                                     </button>
@@ -1792,7 +1808,7 @@ export function WeddingPortfolioView({
                                           }}
                                           aria-label={`Preview as Guest for ${w.title}`}
                                           data-tahoe-tooltip="Preview as Guest"
-                                          className="h-7 px-2 rounded-lg border border-slate-200/80 dark:border-white/12 bg-white dark:bg-[#1a1e28] hover:bg-slate-50 dark:hover:bg-[#232836] text-[10.5px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
+                                          className="tahoe-touch-target relative h-7 px-2 rounded-lg border border-slate-200/80 dark:border-white/12 bg-white dark:bg-[#17181b] hover:bg-slate-50 dark:hover:bg-[#202227] text-[10.5px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
                                         >
                                           <span>Guest</span>
                                           <ExternalLink className="w-2.5 h-2.5 opacity-60" />
@@ -1805,7 +1821,7 @@ export function WeddingPortfolioView({
                                           }}
                                           aria-label={`Preview as Host for ${w.title}`}
                                           data-tahoe-tooltip="Preview as Family Host"
-                                          className="h-7 px-2 rounded-lg border border-slate-200/80 dark:border-white/12 bg-white dark:bg-[#1a1e28] hover:bg-slate-50 dark:hover:bg-[#232836] text-[10.5px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
+                                          className="tahoe-touch-target relative h-7 px-2 rounded-lg border border-slate-200/80 dark:border-white/12 bg-white dark:bg-[#17181b] hover:bg-slate-50 dark:hover:bg-[#202227] text-[10.5px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
                                         >
                                           <span>Host</span>
                                           <ExternalLink className="w-2.5 h-2.5 opacity-60" />
@@ -1821,7 +1837,7 @@ export function WeddingPortfolioView({
                                         }}
                                         aria-label={`Edit ${w.title}`}
                                         data-tahoe-tooltip="Edit Wedding & Lead Partner"
-                                        className="tahoe-touch-target relative w-7 h-7 rounded-lg border border-slate-200/80 dark:border-white/12 bg-white dark:bg-[#1a1e28] hover:bg-slate-50 dark:hover:bg-[#232836] inline-flex items-center justify-center text-slate-600 dark:text-zinc-300 cursor-pointer"
+                                        className="tahoe-touch-target relative w-7 h-7 rounded-lg border border-slate-200/80 dark:border-white/12 bg-white dark:bg-[#17181b] hover:bg-slate-50 dark:hover:bg-[#202227] inline-flex items-center justify-center text-slate-600 dark:text-zinc-300 cursor-pointer"
                                       >
                                         <Pencil className="w-3.5 h-3.5" />
                                       </button>
@@ -1922,7 +1938,7 @@ export function WeddingPortfolioView({
                                   }}
                                   aria-label={`Edit ${w.title}`}
                                   data-tahoe-tooltip="Edit details & Lead Partner"
-                                  className="h-8 w-8 rounded-xl border border-slate-200/80 dark:border-white/12 bg-white dark:bg-[#1a1e28] text-slate-600 dark:text-zinc-300 inline-flex items-center justify-center cursor-pointer shrink-0"
+                                  className="h-8 w-8 rounded-xl border border-slate-200/80 dark:border-white/12 bg-white dark:bg-[#17181b] text-slate-600 dark:text-zinc-300 inline-flex items-center justify-center cursor-pointer shrink-0"
                                 >
                                   <Pencil className="w-3.5 h-3.5" />
                                 </button>
@@ -1942,7 +1958,7 @@ export function WeddingPortfolioView({
                                     e.stopPropagation();
                                     void openWeddingPreviewTab(w, host, 'guest');
                                   }}
-                                  className="h-7 rounded-lg border border-slate-200/80 dark:border-white/12 bg-slate-50/90 dark:bg-[#1a1e28] hover:bg-slate-100 dark:hover:bg-[#232836] text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center justify-center gap-1 cursor-pointer"
+                                  className="tahoe-touch-target relative h-7 rounded-lg border border-slate-200/80 dark:border-white/12 bg-slate-50/90 dark:bg-[#17181b] hover:bg-slate-100 dark:hover:bg-[#202227] text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center justify-center gap-1 cursor-pointer"
                                 >
                                   <span>Preview Guest</span>
                                   <ExternalLink className="w-2.5 h-2.5 opacity-60" />
@@ -1953,7 +1969,7 @@ export function WeddingPortfolioView({
                                     e.stopPropagation();
                                     void openWeddingPreviewTab(w, host, 'host');
                                   }}
-                                  className="h-7 rounded-lg border border-slate-200/80 dark:border-white/12 bg-slate-50/90 dark:bg-[#1a1e28] hover:bg-slate-100 dark:hover:bg-[#232836] text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center justify-center gap-1 cursor-pointer"
+                                  className="tahoe-touch-target relative h-7 rounded-lg border border-slate-200/80 dark:border-white/12 bg-slate-50/90 dark:bg-[#17181b] hover:bg-slate-100 dark:hover:bg-[#202227] text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center justify-center gap-1 cursor-pointer"
                                 >
                                   <span>Preview Host</span>
                                   <ExternalLink className="w-2.5 h-2.5 opacity-60" />
@@ -1989,7 +2005,6 @@ export function WeddingPortfolioView({
             setRightDrawer(null);
             setCreatedWeddingResult(null);
           }}
-          surface="slate"
           size="standard"
           workspaceId="wedding-os-workspace"
           ariaLabel={
@@ -2056,7 +2071,7 @@ export function WeddingPortfolioView({
               </div>
 
               <div className="flex-1 overflow-y-auto p-4 space-y-3 scrollbar-none">
-                <SalonInspectorOverviewCard title="Wedding Overview" className="dark:!bg-[#1a1e28]">
+                <SalonInspectorOverviewCard title="Wedding Overview" className="dark:!bg-[#17181b]">
                   <SalonInspectorKvRow
                     label="Lifecycle"
                     value={WEDDING_LIFECYCLE_META[resolveWeddingLifecycleStage(viewingWedding)].label}
@@ -2091,7 +2106,7 @@ export function WeddingPortfolioView({
                 </SalonInspectorOverviewCard>
 
                 {(viewingWedding.parentsNames?.brideParents || viewingWedding.parentsNames?.groomParents) && (
-                  <SalonInspectorOverviewCard title="Families" className="dark:!bg-[#1a1e28]">
+                  <SalonInspectorOverviewCard title="Families" className="dark:!bg-[#17181b]">
                     <SalonInspectorKvRow label="Bride's Parents" value={viewingWedding.parentsNames?.brideParents} />
                     <SalonInspectorKvRow label="Groom's Parents" value={viewingWedding.parentsNames?.groomParents} />
                   </SalonInspectorOverviewCard>
@@ -2154,7 +2169,7 @@ export function WeddingPortfolioView({
                   </p>
                 </div>
               ) : demoWedding ? (
-                <div className="rounded-2xl bg-white/95 dark:bg-[#1a1e28] border border-slate-200/85 dark:border-white/12 p-4 space-y-3">
+                <div className="rounded-2xl bg-white/95 dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 p-4 space-y-3">
                   <div>
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[10.5px] font-semibold text-amber-700 dark:text-amber-300">
@@ -2379,7 +2394,7 @@ export function WeddingPortfolioView({
                     value={customEventsInput}
                     onChange={(e) => setCustomEventsInput(e.target.value)}
                     onBlur={() => setCustomEventsInput(String(customEventsCount))}
-                    className="w-20 h-8 text-center rounded-lg bg-white dark:bg-[#1a1e28] border border-slate-200/85 dark:border-white/15 text-xs font-semibold tabular-nums text-slate-900 dark:text-white"
+                    className="w-20 h-8 text-center rounded-lg bg-white dark:bg-[#17181b] border border-slate-200/85 dark:border-white/15 text-base md:text-xs font-semibold tabular-nums text-slate-900 dark:text-white"
                   />
                   <button
                     type="button"
@@ -2398,7 +2413,7 @@ export function WeddingPortfolioView({
                         className={`px-2 py-1 rounded-md text-[11px] font-semibold tabular-nums cursor-pointer ${
                           customEventsCount === presetQty
                             ? 'bg-teal-700 dark:bg-teal-600 text-white'
-                            : 'bg-slate-100 dark:bg-[#1b202b] text-slate-700 dark:text-zinc-200'
+                            : 'bg-slate-100 dark:bg-[#1c1c22] text-slate-700 dark:text-zinc-200'
                         }`}
                       >
                         +{presetQty}
@@ -2414,7 +2429,7 @@ export function WeddingPortfolioView({
                   <SalonSelect
                     value={String(customGuestCap)}
                     onChange={(e) => setCustomGuestCap(Number(e.target.value))}
-                    className="h-8 w-36 rounded-lg bg-white dark:bg-white/[0.08] border border-slate-200/85 dark:border-white/15 px-2 text-xs tabular-nums"
+                    className="h-8 w-36 rounded-lg bg-white dark:bg-white/[0.08] border border-slate-200/85 dark:border-white/15 px-2 text-base md:text-xs tabular-nums"
                   >
                     <option value="250">250 Guests</option>
                     <option value="500">500 Guests</option>
@@ -2456,7 +2471,7 @@ export function WeddingPortfolioView({
                   onClick={() => setRightDrawer(null)}
                   aria-label="Close"
                   data-tahoe-tooltip="Close"
-                  className="w-7 h-7 rounded-lg hover:bg-slate-900/5 dark:hover:bg-white/10 flex items-center justify-center text-slate-500 dark:text-zinc-400 cursor-pointer"
+                  className="tahoe-touch-target relative w-7 h-7 rounded-lg hover:bg-slate-900/5 dark:hover:bg-white/10 flex items-center justify-center text-slate-500 dark:text-zinc-400 cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -2468,13 +2483,13 @@ export function WeddingPortfolioView({
                 onCancel={() => setRightDrawer(null)}
                 cancelLabel="Cancel"
                 submitLabel="Save Changes"
-                submittingLabel="Saving..."
+                submittingLabel="Saving"
                 isSubmitting={busy}
                 bodyClassName="px-4 py-2"
                 footerClassName="!bg-transparent !border-t-0 px-4 py-3"
                 topBanner={
                   notice ? (
-                    <div className="rounded-xl bg-amber-50/90 dark:bg-amber-950/40 border border-amber-200/80 px-3 py-2 text-xs text-amber-950 dark:text-amber-100">
+                    <div className="rounded-xl bg-amber-500/[0.08] dark:bg-amber-500/[0.11] border border-amber-500/25 px-3 py-2 text-xs text-amber-950 dark:text-amber-100">
                       {notice}
                     </div>
                   ) : undefined
@@ -2571,14 +2586,14 @@ export function WeddingPortfolioView({
                   onCancel={() => setRightDrawer(null)}
                   cancelLabel="Cancel"
                   submitLabel="Create Wedding"
-                  submittingLabel="Launching..."
+                  submittingLabel="Launching"
                   isSubmitting={busy}
                   submitDisabled={!partner1.trim() || !partner2.trim() || !hasCreationCapacity}
                   bodyClassName="px-4 py-2"
                   footerClassName="!bg-transparent !border-t-0 px-4 py-3"
                   topBanner={
                     !hasCreationCapacity ? (
-                      <div className="rounded-xl bg-amber-50/90 dark:bg-amber-950/35 border border-amber-200/80 dark:border-amber-500/25 p-3 space-y-2 text-xs text-amber-950 dark:text-amber-200">
+                      <div className="rounded-xl bg-amber-500/[0.08] dark:bg-amber-500/[0.11] border border-amber-500/25 p-3 space-y-2 text-xs text-amber-950 dark:text-amber-200">
                         <p className="font-semibold">No wedding credits remaining on {planLabel}</p>
                         <div className="flex flex-wrap gap-1.5">
                           <button

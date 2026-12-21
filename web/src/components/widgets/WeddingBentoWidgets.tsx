@@ -11,6 +11,8 @@ import {
   Hotel,
   MessageCircle,
   ShieldCheck,
+  Sparkles,
+  Ticket,
   Users,
   Utensils
 } from 'lucide-react';
@@ -242,15 +244,19 @@ function resolveWeddingBentoTintClass(widgetId: string): string {
   switch (widgetId) {
     case 'wedding_confirmed_guests':
     case 'wedding_catering_dietary':
+    case 'wedding_whatsapp_delivery_health':
       return weddingBentoStyles.bentoTintTeal;
     case 'wedding_room_readiness':
+    case 'wedding_id_and_tickets_tracker':
       return weddingBentoStyles.bentoTintBlue;
     case 'wedding_ceremony_pulse':
       return weddingBentoStyles.bentoTintIndigo;
     case 'wedding_reply_triage':
     case 'wedding_host_approvals':
+    case 'wedding_moments_and_table_qr':
       return weddingBentoStyles.bentoTintAmber;
     case 'wedding_pickup_batches':
+    case 'wedding_ground_crew_roster':
       return weddingBentoStyles.bentoTintSky;
     default:
       return weddingBentoStyles.bentoTintNeutral;
@@ -464,9 +470,7 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
         {safeIdx > 0 && (
           <div
             aria-hidden="true"
-            className={`pointer-events-none absolute ${
-              isPreview ? '-inset-3 rounded-[18px]' : '-inset-4 rounded-[22px]'
-            } z-0 ${themeOverlay}`}
+            className={`pointer-events-none absolute inset-0 rounded-[18px] z-0 ${themeOverlay}`}
           />
         )}
 
@@ -511,7 +515,7 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
           )}
 
           {Array.isArray(slide.kpis) && slide.kpis.length > 0 && (
-            <div className={slide.kpis.length >= 3 ? 'grid grid-cols-3 gap-1.5 sm:gap-2' : 'grid grid-cols-2 gap-2'}>
+            <div className={slide.kpis.length >= 3 ? 'grid grid-cols-2 min-[380px]:grid-cols-3 gap-1.5 sm:gap-2' : 'grid grid-cols-2 gap-2'}>
               {slide.kpis.slice(0, 3).map((kpi) => (
                 <button
                   key={kpi.label}
@@ -567,56 +571,38 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
   if (definition.id === 'wedding_confirmed_guests') {
     const rsvpPct = Number(d.percentage ?? 0);
     const confirmedHh = Number(d.confirmedHh ?? 0);
+    const partialHh = Number(d.partialHh ?? 0);
+    const maybeHh = Number(d.maybeHh ?? 0);
     const pendingHh = Number(d.pendingHh ?? 0);
     const declinedHh = Number(d.declinedHh ?? 0);
-    const rawTotalHh = confirmedHh + pendingHh + declinedHh;
+    const rawTotalHh = confirmedHh + partialHh + maybeHh + pendingHh + declinedHh;
 
-    const confirmedPct = rawTotalHh > 0 ? Math.round((confirmedHh / rawTotalHh) * 100) : 0;
-    const pendingPct =
-      rawTotalHh > 0
-        ? declinedHh > 0
-          ? Math.round((pendingHh / rawTotalHh) * 100)
-          : Math.max(0, 100 - confirmedPct)
-        : 0;
-    const declinedPct = rawTotalHh > 0 && declinedHh > 0 ? Math.max(1, 100 - confirmedPct - pendingPct) : 0;
+    const allCohortRows: Array<{ id: string; name: string; count: number; tone: SalonChartTone }> = [
+      { id: 'confirmed', name: 'Confirmed', count: confirmedHh, tone: 'teal' },
+      { id: 'partial', name: 'Partial', count: partialHh, tone: 'blue' },
+      { id: 'maybe', name: 'Maybe', count: maybeHh, tone: 'sky' },
+      { id: 'pending', name: 'Pending RSVP', count: pendingHh, tone: 'amber' },
+      { id: 'declined', name: 'Declined', count: declinedHh, tone: 'coral' },
+    ];
+    const cohortRows = allCohortRows.filter((row) => row.count > 0);
 
+    let assignedPct = 0;
     const slices: DonutSliceDatum[] =
       rawTotalHh > 0
-        ? [
-            ...(confirmedHh > 0
-              ? [
-                  {
-                    id: 'confirmed',
-                    name: 'Confirmed Families',
-                    pctRevenue: confirmedPct,
-                    tone: 'teal' as SalonChartTone,
-                    valueLabel: `${confirmedHh} ${confirmedHh === 1 ? 'family' : 'families'}`,
-                  },
-                ]
-              : []),
-            ...(pendingHh > 0
-              ? [
-                  {
-                    id: 'pending',
-                    name: 'Pending RSVP',
-                    pctRevenue: pendingPct,
-                    tone: 'amber' as SalonChartTone,
-                    valueLabel: `${pendingHh} ${pendingHh === 1 ? 'family' : 'families'}`,
-                  },
-                ]
-              : []),
-            ...(declinedHh > 0
-              ? [
-                  {
-                    id: 'declined',
-                    name: 'Declined / Regret',
-                    pctRevenue: declinedPct,
-                    tone: 'coral' as SalonChartTone,
-                    valueLabel: `${declinedHh} ${declinedHh === 1 ? 'family' : 'families'}`,
-                  },
-                ]
-              : []),
-          ]
+        ? cohortRows.map((row, idx) => {
+            const pct =
+              idx === cohortRows.length - 1
+                ? Math.max(1, 100 - assignedPct)
+                : Math.max(1, Math.round((row.count / rawTotalHh) * 100));
+            assignedPct += pct;
+            return {
+              id: row.id,
+              name: row.name,
+              pctRevenue: pct,
+              tone: row.tone,
+              valueLabel: `${row.count} ${row.count === 1 ? 'family' : 'families'}`,
+            };
+          })
         : [];
 
     if (isSm) {
@@ -641,7 +627,7 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
               </div>
               <p className="text-[10.5px] text-slate-500 dark:text-zinc-400 mt-1.5">
                 {rawTotalHh > 0
-                  ? `${confirmedHh} of ${rawTotalHh} ${rawTotalHh === 1 ? 'household' : 'households'} confirmed`
+                  ? `${confirmedHh + partialHh} of ${rawTotalHh} ${rawTotalHh === 1 ? 'household' : 'households'} attending`
                   : 'No households added yet'}
               </p>
             </div>
@@ -870,7 +856,7 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
             <button
               type="button"
               onClick={(e) => jumpTo('rooms', e)}
-              className="font-semibold text-blue-700 dark:text-blue-300 hover:underline inline-flex items-center gap-0.5 cursor-pointer shrink-0"
+              className="font-semibold text-teal-700 dark:text-teal-300 hover:underline inline-flex items-center gap-0.5 cursor-pointer shrink-0"
             >
               <span>Room Matrix</span>
               <ArrowUpRight className="w-3 h-3" />
@@ -964,7 +950,7 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
             <button
               type="button"
               onClick={(e) => jumpTo('chats', e)}
-              className="font-semibold text-amber-700 dark:text-amber-300 hover:underline inline-flex items-center gap-0.5 cursor-pointer"
+              className="font-semibold text-teal-700 dark:text-teal-300 hover:underline inline-flex items-center gap-0.5 cursor-pointer"
             >
               <span>Open WhatsApp Chats</span>
               <ArrowUpRight className="w-3 h-3" />
@@ -1022,10 +1008,10 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
               <span className="text-[17px] font-bold tracking-[-0.02em] text-slate-950 dark:text-white leading-snug line-clamp-2">
                 {items.length > 0 ? String(d.formatted || `${items.length} Events`) : 'No Ceremonies Yet'}
               </span>
-              <Calendar className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0 mt-0.5" />
+              <Calendar className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0 mt-0.5" />
             </div>
             {items.length > 0 && nextTime && (
-              <div className="text-[11px] font-semibold tabular-nums text-indigo-700 dark:text-indigo-300">
+              <div className="text-[11px] font-semibold tabular-nums text-teal-700 dark:text-teal-300">
                 {isLiveNow ? 'Happening now' : `Next · ${nextTime}`}
               </div>
             )}
@@ -1115,6 +1101,8 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
         : [];
 
     const chauviharCount = Number(d.chauviharCount ?? 0);
+    const maybePax = Number(d.maybePax ?? 0);
+    const kidsCount = Number(d.kidsCount ?? 0);
     const formattedPlates = String(
       d.formatted || `${rawTotalPlates} ${rawTotalPlates === 1 ? 'Plate' : 'Plates'}`
     );
@@ -1156,6 +1144,11 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
               ) : (
                 <span className="text-slate-500 dark:text-zinc-400">Awaiting confirmed RSVPs</span>
               )}
+              {(kidsCount > 0 || maybePax > 0) && (
+                <span className="text-slate-500 dark:text-zinc-400 whitespace-nowrap">
+                  · {kidsCount} kids{maybePax > 0 ? ` · ${maybePax} maybe` : ''}
+                </span>
+              )}
             </div>
           </div>
         </div>
@@ -1181,10 +1174,14 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
           )}
         </div>
         <div className="flex items-center justify-between text-[10.5px] text-slate-500 dark:text-zinc-400">
-          <span>
-            {chauviharCount > 0
-              ? `${chauviharCount} pre-sunset Chauvihar · kitchen synced`
-              : 'Synced to planner dietary configuration'}
+          <span className="truncate tabular-nums">
+            {[
+              chauviharCount > 0 ? `${chauviharCount} Chauvihar` : null,
+              kidsCount > 0 ? `${kidsCount} kids` : null,
+              maybePax > 0 ? `${maybePax} maybe` : null,
+            ]
+              .filter(Boolean)
+              .join(' · ') || 'Synced to planner dietary configuration'}
           </span>
           {!isPreview && handlers?.onNavigateSubTab && (
             <button
@@ -1238,7 +1235,7 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
             <span className="text-[22px] font-bold tabular-nums tracking-[-0.03em] text-slate-950 dark:text-white leading-none">
               {String(d.formatted || `${batchesCount} ${batchesCount === 1 ? 'Vehicle' : 'Vehicles'}`)}
             </span>
-            <Car className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
+            <Car className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
           </div>
           <div className="space-y-0.5 min-w-0">
             <div className="text-[10.5px] font-semibold text-slate-700 dark:text-zinc-200 truncate tabular-nums">
@@ -1276,7 +1273,7 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
                     <span className="text-[11px] font-semibold text-slate-900 dark:text-white truncate">
                       {b.name}
                     </span>
-                    <span className="text-[10px] font-medium tabular-nums text-sky-700 dark:text-sky-300 shrink-0">
+                    <span className="text-[10px] font-medium tabular-nums text-teal-700 dark:text-teal-300 shrink-0">
                       {b.status}
                     </span>
                   </div>
@@ -1299,7 +1296,7 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
             <button
               type="button"
               onClick={(e) => jumpTo('pickups', e)}
-              className="font-semibold text-sky-700 dark:text-sky-300 hover:underline inline-flex items-center gap-0.5 cursor-pointer"
+              className="font-semibold text-teal-700 dark:text-teal-300 hover:underline inline-flex items-center gap-0.5 cursor-pointer"
             >
               <span>Open Dispatch</span>
               <ArrowUpRight className="w-3 h-3" />
@@ -1310,7 +1307,314 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
     );
   }
 
-  // 8. HOST APPROVALS & DESIGN OVERRIDES (Real Gate Percentage Gauge)
+  // 8. GUEST ID PROOFS & TRAVEL TICKETS TRACKER
+  if (definition.id === 'wedding_id_and_tickets_tracker') {
+    const idUploaded = Number(d.idUploaded ?? 0);
+    const idMissing = Number(d.idMissing ?? 0);
+    const outstationMembers = Number(d.outstationMembers ?? 0);
+    const ticketsUploaded = Number(d.ticketsUploaded ?? 0);
+    const ticketsPending = Number(d.ticketsPending ?? 0);
+    const idPct = outstationMembers > 0 ? Math.round((idUploaded / outstationMembers) * 100) : 100;
+
+    if (isSm) {
+      return (
+        <div
+          role={!isPreview && handlers?.onNavigateSubTab ? 'button' : undefined}
+          tabIndex={!isPreview && handlers?.onNavigateSubTab ? 0 : undefined}
+          onClick={(e) => jumpTo('households', e)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              jumpTo('households');
+            }
+          }}
+          className="relative z-10 h-full w-full flex flex-col justify-between min-w-0 gap-2 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/60 rounded-xl"
+        >
+          <BentoHeader title="ID Proofs & Tickets" right={<DeltaChip text={`${idPct}%`} dotTone={idMissing > 0 ? 'amber' : 'teal'} />} />
+          <div className="my-auto flex items-baseline justify-between gap-2">
+            <span className="text-[22px] font-bold tabular-nums tracking-[-0.03em] text-slate-950 dark:text-white leading-none">
+              {String(d.formatted || `${idUploaded} / ${outstationMembers} IDs`)}
+            </span>
+            <Ticket className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
+          </div>
+          <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 truncate tabular-nums">
+            {ticketsUploaded} ticket{ticketsUploaded === 1 ? '' : 's'} uploaded · {idMissing} ID{idMissing === 1 ? '' : 's'} pending
+          </div>
+        </div>
+      );
+    }
+
+    return (
+      <div className="relative z-10 h-full w-full flex flex-col justify-between min-w-0 gap-2.5">
+        <BentoHeader
+          title="Guest ID Proof & Ticket Vault"
+          right={<DeltaChip text={idMissing > 0 ? `${idMissing} IDs due` : 'All IDs Verified'} dotTone={idMissing > 0 ? 'amber' : 'teal'} />}
+        />
+        <div className="grid grid-cols-2 gap-2 flex-1 min-h-0 items-center">
+          <div className={`px-3 py-2.5 rounded-[11px] space-y-1 ${innerTile}`}>
+            <div className="text-[10.5px] font-medium text-slate-500 dark:text-zinc-400">Guest ID Proofs</div>
+            <div className="text-[20px] font-bold tabular-nums text-slate-950 dark:text-white leading-tight">
+              {idUploaded} / {outstationMembers}
+            </div>
+            <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 tabular-nums">
+              {idMissing} missing outstation ID{idMissing === 1 ? '' : 's'}
+            </div>
+          </div>
+          <div className={`px-3 py-2.5 rounded-[11px] space-y-1 ${innerTile}`}>
+            <div className="text-[10.5px] font-medium text-slate-500 dark:text-zinc-400">Travel Tickets</div>
+            <div className="text-[20px] font-bold tabular-nums text-slate-950 dark:text-white leading-tight">
+              {ticketsUploaded}
+            </div>
+            <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 tabular-nums">
+              {ticketsPending} shuttle famil{ticketsPending === 1 ? 'y' : 'ies'} pending
+            </div>
+          </div>
+        </div>
+        <div className="flex items-center justify-between text-[10.5px] text-slate-500 dark:text-zinc-400">
+          <span className="truncate">{String(d.status || 'Auto-purged after wedding')}</span>
+          {!isPreview && handlers?.onNavigateSubTab && (
+            <button
+              type="button"
+              onClick={(e) => jumpTo('households', e)}
+              className="font-semibold text-teal-700 dark:text-teal-300 hover:underline inline-flex items-center gap-0.5 cursor-pointer shrink-0"
+            >
+              <span>Guest Vault</span>
+              <ArrowUpRight className="w-3 h-3" />
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // 9. GROUND CREW & DESK ROSTER
+  if (definition.id === 'wedding_ground_crew_roster') {
+    const freeCount = Number(d.freeCount ?? 0);
+    const busyCount = Number(d.busyCount ?? 0);
+    const breakCount = Number(d.breakCount ?? 0);
+    const activeCount = Number(d.activeCount ?? freeCount + busyCount + breakCount);
+    const waitingArrivals = Number(d.waitingArrivals ?? 0);
+
+    if (isSm) {
+      return (
+        <div
+          role={!isPreview && handlers?.onNavigateSubTab ? 'button' : undefined}
+          tabIndex={!isPreview && handlers?.onNavigateSubTab ? 0 : undefined}
+          onClick={(e) => jumpTo('pickups', e)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              jumpTo('pickups');
+            }
+          }}
+          className="relative z-10 h-full w-full flex flex-col justify-between min-w-0 gap-2 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/60 rounded-xl"
+        >
+          <BentoHeader title="Ground Crew" right={<DeltaChip text={`${freeCount} free`} dotTone={freeCount > 0 ? 'teal' : 'amber'} />} />
+          <div className="my-auto flex items-baseline justify-between gap-2">
+            <span className="text-[22px] font-bold tabular-nums tracking-[-0.03em] text-slate-950 dark:text-white leading-none">
+              {String(d.formatted || `${activeCount} Active`)}
+            </span>
+            <Users className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
+          </div>
+          <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 truncate tabular-nums">
+            {freeCount} Free · {busyCount} Busy · {breakCount} Break
+          </div>
+        </div>
+      );
+    }
+
+    return (
+      <div className="relative z-10 h-full w-full flex flex-col justify-between min-w-0 gap-2">
+        <BentoHeader
+          title="Ground Crew & Runner Desks"
+          right={<DeltaChip text={waitingArrivals > 0 ? `${waitingArrivals} waiting` : `${activeCount} Active`} dotTone={waitingArrivals > 0 ? 'amber' : 'teal'} />}
+        />
+        <div className="grid grid-cols-3 gap-1.5 my-auto">
+          {[
+            { label: 'Free', val: freeCount, toneCls: 'text-teal-700 dark:text-teal-300' },
+            { label: 'Busy', val: busyCount, toneCls: 'text-amber-700 dark:text-amber-300' },
+            { label: 'On Break', val: breakCount, toneCls: 'text-slate-600 dark:text-zinc-300' },
+          ].map((stat) => (
+            <div key={stat.label} className={`px-2.5 py-2 rounded-[11px] text-center ${innerTile}`}>
+              <div className={`text-[18px] font-bold tabular-nums leading-tight ${stat.toneCls}`}>{stat.val}</div>
+              <div className="text-[10px] font-medium text-slate-500 dark:text-zinc-400 mt-0.5">{stat.label}</div>
+            </div>
+          ))}
+        </div>
+        {items.length > 0 && !isMd && (
+          <div className="space-y-1">
+            {items.slice(0, 2).map((row, idx) => (
+              <div key={`${row.name}-${idx}`} className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-[11px] ${innerTile}`}>
+                <span className="text-[11px] font-semibold text-slate-900 dark:text-white truncate">{row.name}</span>
+                <span className="text-[10px] font-medium text-slate-500 dark:text-zinc-400 capitalize shrink-0">{String(row.category || '').replace(/_/g, ' ')}</span>
+              </div>
+            ))}
+          </div>
+        )}
+        <div className="flex items-center justify-between text-[10.5px] text-slate-500 dark:text-zinc-400">
+          <span className="truncate tabular-nums">{waitingArrivals} unclustered airport arrival{waitingArrivals === 1 ? '' : 's'}</span>
+          {!isPreview && handlers?.onNavigateSubTab && (
+            <button
+              type="button"
+              onClick={(e) => jumpTo('pickups', e)}
+              className="font-semibold text-teal-700 dark:text-teal-300 hover:underline inline-flex items-center gap-0.5 cursor-pointer shrink-0"
+            >
+              <span>Crew Passes</span>
+              <ArrowUpRight className="w-3 h-3" />
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // 10. MOMENTS & TABLE QR FEED
+  if (definition.id === 'wedding_moments_and_table_qr') {
+    const pendingCount = Number(d.pendingCount ?? 0);
+    const approvedCount = Number(d.approvedCount ?? 0);
+    const hiddenCount = Number(d.hiddenCount ?? 0);
+    const tableQrEnabled = d.tableQrEnabled !== false;
+    const daysToArchiveLock = Number(d.daysToArchiveLock ?? 45);
+
+    if (isSm) {
+      return (
+        <div
+          role={!isPreview && handlers?.onNavigateSubTab ? 'button' : undefined}
+          tabIndex={!isPreview && handlers?.onNavigateSubTab ? 0 : undefined}
+          onClick={(e) => jumpTo('retention_archive', e)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              jumpTo('retention_archive');
+            }
+          }}
+          className="relative z-10 h-full w-full flex flex-col justify-between min-w-0 gap-2 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/60 rounded-xl"
+        >
+          <BentoHeader title="Table QR & Moments" right={<DeltaChip text={tableQrEnabled ? 'QR On' : 'Paused'} dotTone={tableQrEnabled ? 'teal' : 'amber'} />} />
+          <div className="my-auto flex items-baseline justify-between gap-2">
+            <span className="text-[22px] font-bold tabular-nums tracking-[-0.03em] text-slate-950 dark:text-white leading-none">
+              {String(d.formatted || `${approvedCount} Approved`)}
+            </span>
+            <Sparkles className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
+          </div>
+          <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 truncate tabular-nums">
+            {pendingCount} pending review · {daysToArchiveLock}d archive
+          </div>
+        </div>
+      );
+    }
+
+    return (
+      <div className="relative z-10 h-full w-full flex flex-col justify-between min-w-0 gap-2">
+        <BentoHeader
+          title="Moments & Table QR Moderation"
+          right={<DeltaChip text={pendingCount > 0 ? `${pendingCount} to review` : 'Queue Clear'} dotTone={pendingCount > 0 ? 'amber' : 'teal'} />}
+        />
+        <div className="grid grid-cols-3 gap-1.5 my-auto">
+          {[
+            { label: 'Published', val: approvedCount, toneCls: 'text-teal-700 dark:text-teal-300' },
+            { label: 'Pending', val: pendingCount, toneCls: 'text-amber-700 dark:text-amber-300' },
+            { label: 'Hidden', val: hiddenCount, toneCls: 'text-slate-600 dark:text-zinc-300' },
+          ].map((stat) => (
+            <div key={stat.label} className={`px-2.5 py-2 rounded-[11px] text-center ${innerTile}`}>
+              <div className={`text-[18px] font-bold tabular-nums leading-tight ${stat.toneCls}`}>{stat.val}</div>
+              <div className="text-[10px] font-medium text-slate-500 dark:text-zinc-400 mt-0.5">{stat.label}</div>
+            </div>
+          ))}
+        </div>
+        <div className="flex items-center justify-between text-[10.5px] text-slate-500 dark:text-zinc-400">
+          <span className="truncate tabular-nums">
+            Table QR {tableQrEnabled ? 'Live' : 'Paused'} · {daysToArchiveLock}d retention
+          </span>
+          {!isPreview && handlers?.onNavigateSubTab && (
+            <button
+              type="button"
+              onClick={(e) => jumpTo('retention_archive', e)}
+              className="font-semibold text-teal-700 dark:text-teal-300 hover:underline inline-flex items-center gap-0.5 cursor-pointer shrink-0"
+            >
+              <span>Moderate Feed</span>
+              <ArrowUpRight className="w-3 h-3" />
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // 11. WHATSAPP DELIVERY HEALTH
+  if (definition.id === 'wedding_whatsapp_delivery_health') {
+    const sentToday = Number(d.sentToday ?? 0);
+    const scheduled24h = Number(d.scheduled24h ?? 0);
+    const failedCount = Number(d.failedCount ?? 0);
+    const optOutCount = Number(d.optOutCount ?? 0);
+    const approvedTemplatesCount = Number(d.approvedTemplatesCount ?? 0);
+
+    if (isSm) {
+      return (
+        <div
+          role={!isPreview && handlers?.onNavigateSubTab ? 'button' : undefined}
+          tabIndex={!isPreview && handlers?.onNavigateSubTab ? 0 : undefined}
+          onClick={(e) => jumpTo('broadcast', e)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              jumpTo('broadcast');
+            }
+          }}
+          className="relative z-10 h-full w-full flex flex-col justify-between min-w-0 gap-2 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/60 rounded-xl"
+        >
+          <BentoHeader title="WhatsApp Health" right={<DeltaChip text={failedCount > 0 ? `${failedCount} fail` : 'Healthy'} dotTone={failedCount > 0 ? 'amber' : 'teal'} />} />
+          <div className="my-auto flex items-baseline justify-between gap-2">
+            <span className="text-[22px] font-bold tabular-nums tracking-[-0.03em] text-slate-950 dark:text-white leading-none">
+              {String(d.formatted || `${sentToday} Sent`)}
+            </span>
+            <MessageCircle className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
+          </div>
+          <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 truncate tabular-nums">
+            {scheduled24h} queued · {optOutCount} opt-outs
+          </div>
+        </div>
+      );
+    }
+
+    return (
+      <div className="relative z-10 h-full w-full flex flex-col justify-between min-w-0 gap-2">
+        <BentoHeader
+          title="WhatsApp Dispatch & Delivery Health"
+          right={<DeltaChip text={failedCount > 0 ? `${failedCount} Failed` : `${approvedTemplatesCount} Templates`} dotTone={failedCount > 0 ? 'amber' : 'teal'} />}
+        />
+        <div className="grid grid-cols-3 gap-1.5 my-auto">
+          {[
+            { label: 'Sent 24h', val: sentToday, toneCls: 'text-teal-700 dark:text-teal-300' },
+            { label: 'Scheduled', val: scheduled24h, toneCls: 'text-slate-900 dark:text-white' },
+            { label: 'Failed / DND', val: failedCount + optOutCount, toneCls: 'text-amber-700 dark:text-amber-300' },
+          ].map((stat) => (
+            <div key={stat.label} className={`px-2.5 py-2 rounded-[11px] text-center ${innerTile}`}>
+              <div className={`text-[18px] font-bold tabular-nums leading-tight ${stat.toneCls}`}>{stat.val}</div>
+              <div className="text-[10px] font-medium text-slate-500 dark:text-zinc-400 mt-0.5">{stat.label}</div>
+            </div>
+          ))}
+        </div>
+        <div className="flex items-center justify-between text-[10.5px] text-slate-500 dark:text-zinc-400">
+          <span className="truncate tabular-nums">
+            {optOutCount} opted-out famil{optOutCount === 1 ? 'y' : 'ies'} protected automatically
+          </span>
+          {!isPreview && handlers?.onNavigateSubTab && (
+            <button
+              type="button"
+              onClick={(e) => jumpTo('broadcast', e)}
+              className="font-semibold text-teal-700 dark:text-teal-300 hover:underline inline-flex items-center gap-0.5 cursor-pointer shrink-0"
+            >
+              <span>Broadcasts</span>
+              <ArrowUpRight className="w-3 h-3" />
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // 12. HOST APPROVALS & DESIGN OVERRIDES (Real Gate Percentage Gauge)
   const pendingCount = Number(d.pendingCount ?? items.length ?? 0);
   const totalGates = Math.max(1, Number(d.totalGates ?? 3));
   const approvalScore = Math.max(0, Math.min(100, Math.round(((totalGates - pendingCount) / totalGates) * 100)));
@@ -1367,27 +1671,33 @@ const WeddingBentoCardContentInner: React.FC<WeddingBentoProps> = ({
           isDarkMode={isDarkMode}
         />
         <div className="flex-1 min-w-0 space-y-1.5">
-          {items.map((row, idx) => (
-            <div key={`${row.name}-${idx}`} className={`px-2.5 py-1.5 rounded-[11px] ${innerTile}`}>
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] font-semibold text-slate-900 dark:text-white truncate">{row.name}</span>
-                <span className="text-[10px] font-semibold tabular-nums text-amber-700 dark:text-amber-300 shrink-0">
-                  {row.status}
-                </span>
+          {items.length > 0 ? (
+            items.map((row, idx) => (
+              <div key={`${row.name}-${idx}`} className={`px-2.5 py-1.5 rounded-[11px] ${innerTile}`}>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold text-slate-900 dark:text-white truncate">{row.name}</span>
+                  <span className="text-[10px] font-semibold tabular-nums text-amber-700 dark:text-amber-300 shrink-0">
+                    {row.status}
+                  </span>
+                </div>
+                <div className="text-[10px] text-slate-500 dark:text-zinc-400 truncate">{row.category}</div>
               </div>
-              <div className="text-[10px] text-slate-500 dark:text-zinc-400 truncate">{row.category}</div>
+            ))
+          ) : (
+            <div className={`px-3 py-2.5 rounded-[11px] text-[11px] text-slate-500 dark:text-zinc-400 ${innerTile}`}>
+              No pending Host design requests or E-Sign blockers — stationery is locked and ready.
             </div>
-          ))}
+          )}
         </div>
       </div>
 
       <div className="flex items-center justify-between text-[10.5px] text-slate-500 dark:text-zinc-400">
-        <span>Governance & Theme Lock</span>
+        <span>Governance &amp; Theme Lock</span>
         {!isPreview && handlers?.onNavigateSubTab && (
           <button
             type="button"
             onClick={(e) => jumpTo('theme_design', e)}
-            className="font-semibold text-amber-700 dark:text-amber-300 hover:underline inline-flex items-center gap-0.5 cursor-pointer"
+            className="font-semibold text-teal-700 dark:text-teal-300 hover:underline inline-flex items-center gap-0.5 cursor-pointer"
           >
             <span>Design Studio</span>
             <ArrowUpRight className="w-3 h-3" />

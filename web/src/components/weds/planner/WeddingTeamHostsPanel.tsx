@@ -383,7 +383,7 @@ export function WeddingTeamHostsPanel({
   return (
     <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none pb-28 lg:pb-6 space-y-4">
       {isSetupReadOnly && (
-        <div className="rounded-2xl border border-amber-300/80 dark:border-amber-500/30 bg-amber-50/90 dark:bg-amber-500/10 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+        <div className="rounded-2xl border border-amber-500/25 bg-amber-500/[0.08] dark:bg-amber-500/[0.11] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
           <div className="text-xs text-amber-900 dark:text-amber-200 leading-relaxed">
             <span className="font-semibold">Co-Planner View-Only Setup Mode.</span>{' '}
             Only the Agency Super Admin or delegated Lead Planner can modify team delegation, invite family hosts, or toggle Host controls.
@@ -402,7 +402,7 @@ export function WeddingTeamHostsPanel({
 
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
         {/* Card 1: Lead Planner & Co-Planner Delegation */}
-        <section className="rounded-2xl bg-white/95 dark:bg-[#14171f] border border-slate-200/80 dark:border-white/12 p-4 space-y-4">
+        <section className="rounded-2xl bg-white/95 dark:bg-[#14151a] border border-slate-200/80 dark:border-white/12 p-4 space-y-4">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="w-8 h-8 rounded-xl bg-teal-500/12 text-teal-700 dark:text-teal-300 flex items-center justify-center shrink-0">
@@ -436,7 +436,7 @@ export function WeddingTeamHostsPanel({
                   if (!isSetupReadOnly && e.target.value) void handleAssignExistingPlanner(e.target.value);
                 }}
                 aria-label="Select agency planner as Lead Planner"
-                className="w-full h-9 rounded-xl bg-white/95 dark:bg-[#1a1e28] border border-slate-200/85 dark:border-white/12 px-3 text-xs text-slate-900 dark:text-white disabled:opacity-50"
+                className="w-full h-9 rounded-xl bg-white/82 dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 px-3 text-base md:text-xs text-slate-900 dark:text-white disabled:opacity-50"
               >
                 <option value="">
                   {wedding?.leadPartnerName
@@ -482,7 +482,7 @@ export function WeddingTeamHostsPanel({
                   return (
                     <div
                       key={admId}
-                      className="rounded-xl bg-slate-50/90 dark:bg-[#1a1e28] border border-slate-200/75 dark:border-white/10 px-3 py-2 flex flex-wrap items-center justify-between gap-2"
+                      className="rounded-xl bg-slate-50/90 dark:bg-[#17181b] border border-slate-200/75 dark:border-white/10 px-3 py-2 flex flex-wrap items-center justify-between gap-2"
                     >
                       <div className="min-w-0">
                         <div className="text-xs font-semibold text-slate-900 dark:text-white flex items-center gap-1.5 flex-wrap">
@@ -492,7 +492,7 @@ export function WeddingTeamHostsPanel({
                               isCurrentLead
                                 ? 'bg-teal-500/15 text-teal-700 dark:text-teal-300'
                                 : roleLabel === 'Co-Planner'
-                                ? 'bg-sky-500/12 text-sky-700 dark:text-sky-300'
+                                ? 'bg-teal-500/10 text-teal-800 dark:text-teal-200'
                                 : 'bg-slate-200/80 dark:bg-white/10 text-slate-600 dark:text-zinc-300'
                             }`}
                           >
@@ -509,7 +509,7 @@ export function WeddingTeamHostsPanel({
                           data-wedding-mutating="true"
                           disabled={busyKey === `delegate-${admId}`}
                           onClick={() => void handleDelegateActingLead(admId, String(adm.name || 'Planner'))}
-                          className="h-7 px-2.5 rounded-lg salon-tahoe-control-pill text-[11px] font-semibold text-teal-700 dark:text-teal-300 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 shrink-0"
+                          className="tahoe-touch-target relative h-7 px-2.5 rounded-lg salon-tahoe-control-pill text-[11px] font-semibold text-teal-700 dark:text-teal-300 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 shrink-0"
                         >
                           {busyKey === `delegate-${admId}` ? (
                             <Loader2 className="w-3 h-3 animate-spin" />
@@ -595,7 +595,7 @@ export function WeddingTeamHostsPanel({
                         data-wedding-mutating="true"
                         disabled={busyKey === `req-${req._id}`}
                         onClick={() => void handleResolveEditRequest(String(req._id), 'declined')}
-                        className="h-7 px-2.5 rounded-lg salon-tahoe-control-pill text-[11px] font-semibold text-slate-700 dark:text-zinc-200 cursor-pointer"
+                        className="tahoe-touch-target relative h-7 px-2.5 rounded-lg salon-tahoe-control-pill text-[11px] font-semibold text-slate-700 dark:text-zinc-200 cursor-pointer"
                       >
                         Decline
                       </button>
@@ -604,7 +604,7 @@ export function WeddingTeamHostsPanel({
                         data-wedding-mutating="true"
                         disabled={busyKey === `req-${req._id}`}
                         onClick={() => void handleResolveEditRequest(String(req._id), 'approved')}
-                        className="h-7 px-2.5 rounded-lg bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-[11px] font-semibold cursor-pointer"
+                        className="tahoe-touch-target relative h-7 px-2.5 rounded-lg bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-[11px] font-semibold cursor-pointer"
                       >
                         Approve
                       </button>
@@ -617,7 +617,7 @@ export function WeddingTeamHostsPanel({
         </section>
 
         {/* Card 2: Host Portal Boundaries & Family Host Invites */}
-        <section className="rounded-2xl bg-white/95 dark:bg-[#14171f] border border-slate-200/80 dark:border-white/12 p-4 space-y-4">
+        <section className="rounded-2xl bg-white/95 dark:bg-[#14151a] border border-slate-200/80 dark:border-white/12 p-4 space-y-4">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-xl bg-slate-900/6 dark:bg-white/10 text-slate-800 dark:text-zinc-200 flex items-center justify-center shrink-0">
               <ShieldCheck className="w-4 h-4" />
@@ -714,7 +714,7 @@ export function WeddingTeamHostsPanel({
                 {hosts.map((h) => (
                   <div
                     key={String(h._id)}
-                    className="rounded-xl bg-slate-50/90 dark:bg-[#1a1e28] border border-slate-200/75 dark:border-white/10 px-3 py-2 space-y-2"
+                    className="rounded-xl bg-slate-50/90 dark:bg-[#17181b] border border-slate-200/75 dark:border-white/10 px-3 py-2 space-y-2"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <div className="min-w-0">
@@ -747,7 +747,7 @@ export function WeddingTeamHostsPanel({
                               }}
                               aria-label={`Copy Host Lounge link for ${h.name}`}
                               data-tahoe-tooltip="Copy Host Link"
-                              className="w-7 h-7 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 text-slate-500 hover:text-teal-700 dark:hover:text-teal-300 flex items-center justify-center cursor-pointer"
+                              className="tahoe-touch-target relative w-7 h-7 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 text-slate-500 hover:text-teal-700 dark:hover:text-teal-300 flex items-center justify-center cursor-pointer"
                             >
                               {copiedHostId === String(h._id) ? (
                                 <Check className="w-3.5 h-3.5 text-emerald-600" />
@@ -764,7 +764,7 @@ export function WeddingTeamHostsPanel({
                                 rel="noreferrer"
                                 aria-label={`WhatsApp Host link to ${h.name}`}
                                 data-tahoe-tooltip="Send on WhatsApp"
-                                className="w-7 h-7 rounded-lg hover:bg-emerald-50 dark:hover:bg-emerald-500/15 text-emerald-600 flex items-center justify-center"
+                                className="tahoe-touch-target relative w-7 h-7 rounded-lg hover:bg-emerald-50 dark:hover:bg-emerald-500/15 text-emerald-600 flex items-center justify-center"
                               >
                                 <MessageCircle className="w-3.5 h-3.5" />
                               </a>
@@ -789,7 +789,7 @@ export function WeddingTeamHostsPanel({
                           }}
                           aria-label={`Edit ${h.name}`}
                           data-tahoe-tooltip="Edit Host"
-                          className="w-7 h-7 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 text-slate-500 hover:text-teal-700 dark:hover:text-teal-300 flex items-center justify-center cursor-pointer"
+                          className="tahoe-touch-target relative w-7 h-7 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 text-slate-500 hover:text-teal-700 dark:hover:text-teal-300 flex items-center justify-center cursor-pointer"
                         >
                           <Pencil className="w-3.5 h-3.5" />
                         </button>
@@ -805,7 +805,7 @@ export function WeddingTeamHostsPanel({
                           }
                           aria-label={`Revoke ${h.name}`}
                           data-tahoe-tooltip="Revoke Host Access"
-                          className="w-7 h-7 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-500/15 text-slate-500 hover:text-rose-600 flex items-center justify-center cursor-pointer"
+                          className="tahoe-touch-target relative w-7 h-7 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-500/15 text-slate-500 hover:text-rose-600 flex items-center justify-center cursor-pointer"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -843,7 +843,7 @@ export function WeddingTeamHostsPanel({
                           aria-label="Edit Host Side"
                           value={editHostSide}
                           onChange={(e) => setEditHostSide(e.target.value as 'bride' | 'groom' | 'both')}
-                          className="h-9 rounded-xl bg-white/95 dark:bg-[#14171f] border border-slate-200/85 dark:border-white/12 px-2.5 text-xs text-slate-900 dark:text-white"
+                          className="h-9 rounded-xl bg-white/82 dark:bg-[#14151a] border border-slate-200/85 dark:border-white/12 px-2.5 text-base md:text-xs text-slate-900 dark:text-white"
                         >
                           <option value="both">Both Families</option>
                           <option value="bride">Bride Side</option>
@@ -917,7 +917,7 @@ export function WeddingTeamHostsPanel({
                   aria-label="Family Side"
                   value={hostSide}
                   onChange={(e) => setHostSide(e.target.value as 'bride' | 'groom' | 'both')}
-                  className="h-9 rounded-xl bg-white/95 dark:bg-[#1a1e28] border border-slate-200/85 dark:border-white/12 px-2.5 text-xs text-slate-900 dark:text-white"
+                  className="h-9 rounded-xl bg-white/82 dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 px-2.5 text-base md:text-xs text-slate-900 dark:text-white"
                 >
                   <option value="both">Both Families</option>
                   <option value="bride">Bride Side</option>

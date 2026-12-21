@@ -433,7 +433,7 @@ export function WeddingInviteConfigPanel({
               ? 'bg-rose-50/90 dark:bg-rose-950/35 border-rose-200/80 dark:border-rose-500/30 text-rose-900 dark:text-rose-200'
               : notice.tone === 'success'
               ? 'bg-emerald-50/90 dark:bg-emerald-950/35 border-emerald-200/80 dark:border-emerald-500/30 text-emerald-950 dark:text-emerald-200'
-              : 'bg-amber-50/90 dark:bg-amber-950/35 border-amber-200/80 dark:border-amber-500/25 text-amber-950 dark:text-amber-200'
+              : 'bg-amber-500/[0.08] dark:bg-amber-500/[0.11] border-amber-500/25 text-amber-950 dark:text-amber-200'
           }`}
         >
           <span>{notice.text}</span>
@@ -441,7 +441,7 @@ export function WeddingInviteConfigPanel({
             type="button"
             onClick={() => setNotice(null)}
             aria-label="Dismiss notice"
-            className="w-6 h-6 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 inline-flex items-center justify-center shrink-0 cursor-pointer"
+            className="tahoe-touch-target relative w-6 h-6 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 inline-flex items-center justify-center shrink-0 cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -508,7 +508,7 @@ export function WeddingInviteConfigPanel({
                         setVenueTimezone(getTimezoneForCountry(nextCode, venueTimezone));
                       }
                     }}
-                    className="w-full h-9 rounded-xl bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
+                    className="w-full h-9 rounded-xl bg-white/82 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
                   >
                     {WEDDING_COUNTRY_TIMEZONES.map((c) => (
                       <option key={c.code} value={c.code}>
@@ -563,7 +563,7 @@ export function WeddingInviteConfigPanel({
                       onClick={() => applyFamilyDietaryPreset(preset.key)}
                       className={`text-left rounded-xl p-2.5 border transition cursor-pointer ${selected
                         ? 'bg-teal-50/90 dark:bg-teal-950/40 border-teal-600/70 dark:border-teal-400/50'
-                        : 'bg-white/85 dark:bg-[#1a1e28] border-slate-200/80 dark:border-white/10 hover:border-slate-300 dark:hover:border-white/20'
+                        : 'bg-white/85 dark:bg-[#17181b] border-slate-200/80 dark:border-white/10 hover:border-slate-300 dark:hover:border-white/20'
                         }`}
                     >
                       <div className="text-xs font-semibold text-slate-900 dark:text-white">
@@ -646,7 +646,7 @@ export function WeddingInviteConfigPanel({
                   value={newDietLabel}
                   onChange={(e) => setNewDietLabel(e.target.value)}
                   placeholder="Add tag (e.g. Satvik, Halal, Vegan, Chauvihar)"
-                  className="flex-1 min-w-[160px] h-8 rounded-xl bg-white/85 dark:bg-[#1a1e28] border border-slate-200/85 dark:border-white/10 px-2.5 text-xs"
+                  className="flex-1 min-w-[160px] h-8 rounded-xl bg-white/82 dark:bg-[#17181b] border border-slate-200/85 dark:border-white/10 px-2.5 text-base md:text-xs"
                 />
                 <button
                   type="button"
@@ -654,7 +654,7 @@ export function WeddingInviteConfigPanel({
                   onClick={() => setNewDietEarly((v) => !v)}
                   className={`h-8 px-2.5 rounded-xl text-[11px] font-semibold cursor-pointer border transition ${newDietEarly
                     ? 'bg-amber-100/90 dark:bg-amber-950/40 border-amber-300 dark:border-amber-500/40 text-amber-900 dark:text-amber-200'
-                    : 'bg-white/80 dark:bg-[#1a1e28] border-slate-200/80 dark:border-white/10 text-slate-600 dark:text-zinc-300'
+                    : 'bg-white/80 dark:bg-[#17181b] border-slate-200/80 dark:border-white/10 text-slate-600 dark:text-zinc-300'
                     }`}
                 >
                   {newDietEarly ? 'Early Sunset: On' : 'Early Sunset'}
@@ -715,14 +715,14 @@ export function WeddingInviteConfigPanel({
                             },
                           })
                         }
-                        className="w-full h-8 rounded-lg bg-white dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
+                        className="w-full h-8 rounded-lg bg-white dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
                       />
                     </label>
                     <div className="space-y-1.5">
                       {(rsvpConfig?.beverageConfig?.options || []).map((bOpt: any, bIdx: number) => (
                         <div
                           key={bOpt.key || bIdx}
-                          className="rounded-lg bg-white/85 dark:bg-[#14171f] border border-slate-200/75 dark:border-white/10 px-2.5 py-1.5 flex items-center justify-between gap-2 text-xs"
+                          className="rounded-lg bg-white/85 dark:bg-[#14151a] border border-slate-200/75 dark:border-white/10 px-2.5 py-1.5 flex items-center justify-between gap-2 text-xs"
                         >
                           <button
                             type="button"
@@ -785,7 +785,7 @@ export function WeddingInviteConfigPanel({
                         value={newBeverageLabel}
                         onChange={(e) => setNewBeverageLabel(e.target.value)}
                         placeholder="Add beverage option (e.g. Zero-Proof Mocktails)"
-                        className="flex-1 h-8 rounded-lg bg-white/85 dark:bg-[#1a1e28] border border-slate-200/85 dark:border-white/10 px-2.5 text-xs"
+                        className="flex-1 h-8 rounded-lg bg-white/82 dark:bg-[#17181b] border border-slate-200/85 dark:border-white/10 px-2.5 text-base md:text-xs"
                       />
                       <button
                         type="button"
@@ -843,7 +843,7 @@ export function WeddingInviteConfigPanel({
                           rsvpDeadline: e.target.value ? new Date(e.target.value).toISOString() : null,
                         })
                       }
-                      className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-3 text-xs text-slate-900 dark:text-white"
+                      className="h-9 w-full rounded-xl bg-white/82 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-3 text-base md:text-xs text-slate-900 dark:text-white"
                     />
                   </label>
                   <label className="flex flex-col gap-1">
@@ -859,7 +859,7 @@ export function WeddingInviteConfigPanel({
                           giftPolicy: e.target.value,
                         })
                       }
-                      className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
+                      className="h-9 w-full rounded-xl bg-white/82 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
                     >
                       <option value="none">No Note Shown</option>
                       <option value="blessings_only">Your Blessings Only</option>
@@ -987,7 +987,7 @@ export function WeddingInviteConfigPanel({
                             questions: questionsList.filter((item) => item.key !== q.key),
                           })
                         }
-                        className="w-6 h-6 rounded-md hover:bg-rose-50 dark:hover:bg-rose-950/40 text-slate-400 hover:text-rose-600 inline-flex items-center justify-center cursor-pointer shrink-0"
+                        className="tahoe-touch-target relative w-6 h-6 rounded-md hover:bg-rose-50 dark:hover:bg-rose-950/40 text-slate-400 hover:text-rose-600 inline-flex items-center justify-center cursor-pointer shrink-0"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -1002,12 +1002,12 @@ export function WeddingInviteConfigPanel({
                   value={newQuestionLabel}
                   onChange={(e) => setNewQuestionLabel(e.target.value)}
                   placeholder="Add custom prompt (e.g. Need Mehendi Artist Slot?)"
-                  className="flex-1 h-8 rounded-xl bg-white/85 dark:bg-[#1a1e28] border border-slate-200/85 dark:border-white/10 px-2.5 text-xs"
+                  className="flex-1 h-8 rounded-xl bg-white/82 dark:bg-[#17181b] border border-slate-200/85 dark:border-white/10 px-2.5 text-base md:text-xs"
                 />
                 <SalonSelect
                   value={newQuestionType}
                   onChange={(e) => setNewQuestionType(e.target.value as 'boolean' | 'text')}
-                  className="h-8 rounded-xl bg-white/85 dark:bg-[#1a1e28] border border-slate-200/85 dark:border-white/10 px-2 text-xs"
+                  className="h-8 rounded-xl bg-white/82 dark:bg-[#17181b] border border-slate-200/85 dark:border-white/10 px-2 text-base md:text-xs"
                 >
                   <option value="boolean">Yes / No</option>
                   <option value="text">Text</option>
@@ -1060,7 +1060,7 @@ export function WeddingInviteConfigPanel({
                           momentsViewerCapPerHousehold: Math.min(50, Math.max(1, Number(rsvpConfig?.momentsViewerCapPerHousehold) || 10)),
                         })
                       }
-                      className="w-16 h-8 rounded-lg bg-white dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2 text-xs tabular-nums"
+                      className="w-16 h-8 rounded-lg bg-white dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2 text-base md:text-xs tabular-nums"
                     />
                   </div>
                 )}
@@ -1147,14 +1147,14 @@ export function WeddingInviteConfigPanel({
                         next[tIdx] = { ...tier, label: e.target.value };
                         setTiers(next);
                       }}
-                      className="flex-1 h-8 rounded-lg bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs font-semibold text-slate-900 dark:text-white"
+                      className="flex-1 h-8 rounded-lg bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs font-semibold text-slate-900 dark:text-white"
                     />
                     <button
                       type="button"
                       aria-label={`Remove tier ${tier.label}`}
                       data-tahoe-tooltip="Remove invite tier"
                       onClick={() => setTiers(tiers.filter((_, i) => i !== tIdx))}
-                      className="w-7 h-7 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-500/10 text-slate-400 hover:text-rose-600 inline-flex items-center justify-center cursor-pointer"
+                      className="tahoe-touch-target relative w-7 h-7 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-500/10 text-slate-400 hover:text-rose-600 inline-flex items-center justify-center cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -1175,7 +1175,7 @@ export function WeddingInviteConfigPanel({
                           next[tIdx] = { ...tier, defaultInviteScope: nextScope, defaultSeatCap: nextCap };
                           setTiers(next);
                         }}
-                        className="w-full h-8 rounded-lg bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2 text-xs"
+                        className="w-full h-8 rounded-lg bg-white/82 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2 text-base md:text-xs"
                       >
                         <option value="sahparivar">Sahparivar (Family)</option>
                         <option value="couple">Couple (2)</option>
@@ -1215,7 +1215,7 @@ export function WeddingInviteConfigPanel({
                           };
                           setTiers(next);
                         }}
-                        className="w-full h-8 rounded-lg bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs tabular-nums disabled:opacity-60"
+                        className="w-full h-8 rounded-lg bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs tabular-nums disabled:opacity-60"
                       />
                     </label>
                   </div>
@@ -1242,7 +1242,7 @@ export function WeddingInviteConfigPanel({
                             }}
                             className={`px-2 py-1 rounded-lg text-[10.5px] font-semibold inline-flex items-center gap-1 cursor-pointer transition ${on
                               ? 'bg-teal-700 text-white'
-                              : 'bg-white/80 dark:bg-[#1a1e28] border border-slate-200/75 dark:border-white/10 text-slate-600 dark:text-zinc-300'
+                              : 'bg-white/80 dark:bg-[#17181b] border border-slate-200/75 dark:border-white/10 text-slate-600 dark:text-zinc-300'
                               }`}
                           >
                             {on && <Check className="w-2.5 h-2.5" />}
@@ -1325,7 +1325,7 @@ export function WeddingInviteConfigPanel({
                     },
                   ])
                 }
-                className="h-7 px-2.5 rounded-lg bg-teal-700 text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer shrink-0"
+                className="tahoe-touch-target relative h-7 px-2.5 rounded-lg bg-teal-700 text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer shrink-0"
               >
                 <Plus className="w-3 h-3" />
                 <span>Extra Contact</span>
@@ -1348,7 +1348,7 @@ export function WeddingInviteConfigPanel({
               </label>
               <label className="flex flex-col gap-1">
                 <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300 inline-flex items-center gap-1">
-                  <Phone className="w-3 h-3 text-sky-600 dark:text-sky-400" />
+                  <Phone className="w-3 h-3 text-teal-600 dark:text-teal-400" />
                   Transport &amp; Logistics Desk
                 </span>
                 <input
@@ -1405,7 +1405,7 @@ export function WeddingInviteConfigPanel({
                           next[idx] = { ...c, category: e.target.value };
                           setHelpdeskContacts(next);
                         }}
-                        className="flex-1 h-8 rounded-lg bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2 text-xs font-semibold"
+                        className="flex-1 h-8 rounded-lg bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2 text-base md:text-xs font-semibold"
                       >
                         <option value="hotel_desk">Hotel Check-In Desk</option>
                         <option value="transport">Transport &amp; Pickups</option>
@@ -1421,7 +1421,7 @@ export function WeddingInviteConfigPanel({
                         onClick={() =>
                           setHelpdeskContacts(helpdeskContacts.filter((_, i) => i !== idx))
                         }
-                        className="w-7 h-7 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-500/10 text-slate-400 hover:text-rose-600 inline-flex items-center justify-center cursor-pointer"
+                        className="tahoe-touch-target relative w-7 h-7 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-500/10 text-slate-400 hover:text-rose-600 inline-flex items-center justify-center cursor-pointer"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -1436,7 +1436,7 @@ export function WeddingInviteConfigPanel({
                           setHelpdeskContacts(next);
                         }}
                         placeholder="Desk Label (e.g. Doctor On-Call)"
-                        className="h-8 rounded-lg bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
+                        className="h-8 rounded-lg bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
                       />
                       <input
                         type="tel"
@@ -1447,7 +1447,7 @@ export function WeddingInviteConfigPanel({
                           setHelpdeskContacts(next);
                         }}
                         placeholder="+91 98201 10001"
-                        className="h-8 rounded-lg bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs tabular-nums"
+                        className="h-8 rounded-lg bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs tabular-nums"
                       />
                     </div>
                   </div>
@@ -1497,7 +1497,7 @@ export function WeddingInviteConfigPanel({
                           ),
                         })
                       }
-                      className="w-16 h-8 rounded-lg bg-white dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2 text-xs tabular-nums"
+                      className="w-16 h-8 rounded-lg bg-white dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2 text-base md:text-xs tabular-nums"
                     />
                     <span>min</span>
                   </div>
@@ -1538,7 +1538,7 @@ export function WeddingInviteConfigPanel({
                             ),
                           })
                         }
-                        className="w-16 h-8 rounded-lg bg-white dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2 text-xs tabular-nums"
+                        className="w-16 h-8 rounded-lg bg-white dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2 text-base md:text-xs tabular-nums"
                       />
                       <span className="text-slate-500 dark:text-zinc-400">min</span>
                     </div>
@@ -1568,7 +1568,7 @@ export function WeddingInviteConfigPanel({
                             ),
                           })
                         }
-                        className="w-16 h-8 rounded-lg bg-white dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2 text-xs tabular-nums"
+                        className="w-16 h-8 rounded-lg bg-white dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2 text-base md:text-xs tabular-nums"
                       />
                       <span className="text-slate-500 dark:text-zinc-400">min</span>
                     </div>
@@ -1595,7 +1595,7 @@ export function WeddingInviteConfigPanel({
                         hotelCheckInMinute: Number.isFinite(m) ? m : 0,
                       });
                     }}
-                    className="w-full h-8 rounded-lg bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs tabular-nums"
+                    className="w-full h-8 rounded-lg bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs tabular-nums"
                   >
                     {Array.from({ length: 48 }, (_, i) => {
                       const h = Math.floor(i / 2);
@@ -1628,7 +1628,7 @@ export function WeddingInviteConfigPanel({
                         hotelCheckOutMinute: Number.isFinite(m) ? m : 0,
                       });
                     }}
-                    className="w-full h-8 rounded-lg bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs tabular-nums"
+                    className="w-full h-8 rounded-lg bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs tabular-nums"
                   >
                     {Array.from({ length: 48 }, (_, i) => {
                       const h = Math.floor(i / 2);
@@ -1657,7 +1657,7 @@ export function WeddingInviteConfigPanel({
                     setRsvpConfig({ ...rsvpConfig, hotelCheckoutNote: e.target.value })
                   }
                   placeholder="e.g. Express bag drop at lobby from 9:30 AM"
-                  className="w-full h-8 rounded-lg bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs text-slate-900 dark:text-white"
+                  className="w-full h-8 rounded-lg bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs text-slate-900 dark:text-white"
                 />
               </label>
             </div>

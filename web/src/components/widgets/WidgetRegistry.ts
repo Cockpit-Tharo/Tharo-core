@@ -1653,6 +1653,82 @@ export const WIDGET_REGISTRY: Record<string, WidgetDefinition> = {
       md: 'E-Sign, invite draft, and pending Host design request status',
       lg: 'Complete Host collaboration summary with Theme Studio link'
     }
+  },
+  wedding_id_and_tickets_tracker: {
+    id: 'wedding_id_and_tickets_tracker',
+    title: 'Guest ID Proof & Tickets',
+    sublabel: 'Aadhaar/passport vault & travel uploads',
+    category: 'compliance',
+    vertical: 'wedding_os',
+    iconName: 'Ticket',
+    supportedSizes: ['sm', 'md', 'lg'],
+    defaultSize: 'md',
+    isStaffDefault: false,
+    isSuperAdminOnly: false,
+    targetSubTab: 'households',
+    description: 'Track outstation Guest ID Proof verification and mapped flight/rail ticket PDFs before arrival.',
+    sizeSummaries: {
+      sm: 'Uploaded ID proofs ratio and ticket count',
+      md: 'ID verification vs pending outstation guests & tickets',
+      lg: 'Household-by-household ID Proof and ticket checklist'
+    }
+  },
+  wedding_ground_crew_roster: {
+    id: 'wedding_ground_crew_roster',
+    title: 'Ground Crew & Desk Roster',
+    sublabel: '72h runner passes & live availability',
+    category: 'operations',
+    vertical: 'wedding_os',
+    iconName: 'Users',
+    supportedSizes: ['sm', 'md', 'lg'],
+    defaultSize: 'md',
+    isStaffDefault: false,
+    isSuperAdminOnly: false,
+    targetSubTab: 'pickups',
+    description: 'Live status across Airport Runners, Hotel Desks, BTS Uploaders, and waiting airport pickups.',
+    sizeSummaries: {
+      sm: 'Active 72h crew passes and Free/Busy split',
+      md: 'Live availability counts plus waiting airport arrivals',
+      lg: 'Active Ground Crew pass roster with role & shift expiry'
+    }
+  },
+  wedding_moments_and_table_qr: {
+    id: 'wedding_moments_and_table_qr',
+    title: 'Moments & Table QR Feed',
+    sublabel: 'Guest photo moderation & archive window',
+    category: 'pulse',
+    vertical: 'wedding_os',
+    iconName: 'Sparkles',
+    supportedSizes: ['sm', 'md', 'lg'],
+    defaultSize: 'md',
+    isStaffDefault: false,
+    isSuperAdminOnly: false,
+    targetSubTab: 'retention_archive',
+    description: 'Moderation queue for dining Table QR guest uploads, published feed count, and keepsake lock days.',
+    sizeSummaries: {
+      sm: 'Approved photos and pending moderation badge',
+      md: 'Approved, pending review, hidden counts & Table QR state',
+      lg: 'Moderation health breakdown with Archive & Retention link'
+    }
+  },
+  wedding_whatsapp_delivery_health: {
+    id: 'wedding_whatsapp_delivery_health',
+    title: 'WhatsApp Delivery Health',
+    sublabel: '24h dispatch velocity, queue & opt-outs',
+    category: 'analytics',
+    vertical: 'wedding_os',
+    iconName: 'MessageCircle',
+    supportedSizes: ['sm', 'md', 'lg'],
+    defaultSize: 'md',
+    isStaffDefault: false,
+    isSuperAdminOnly: false,
+    targetSubTab: 'broadcast',
+    description: 'Monitor 24-hour Meta WhatsApp dispatches, scheduled pipeline jobs, failed deliveries, and opt-outs.',
+    sizeSummaries: {
+      sm: 'Messages sent in 24h and queued job count',
+      md: 'Sent today, queued 24h, failed alerts & DND opt-outs',
+      lg: 'Full messaging funnel readiness with approved Meta templates'
+    }
   }
 };
 
@@ -1785,6 +1861,69 @@ export const SALON_LAYOUT_PRESETS: DashboardLayoutPreset[] = [
       { id: 'salon_stylist_leaderboard', size: 'lg' },
       { id: 'salon_chair_utilization', size: 'md' },
       { id: 'salon_walkin_waitlist', size: 'md' }
+    ]
+  }
+];
+
+export const WEDDING_SMART_STACK_PRESETS: SmartStackPreset[] = [
+  {
+    id: 'wedding_stack_guest_catering',
+    title: 'Guest & Catering Pulse',
+    subtitle: 'Confirmed RSVPs · Dietary Splits · Guest ID Proofs',
+    size: 'md',
+    widgetIds: ['wedding_confirmed_guests', 'wedding_catering_dietary', 'wedding_id_and_tickets_tracker']
+  },
+  {
+    id: 'wedding_stack_hospitality',
+    title: 'Rooms, Arrivals & Crew',
+    subtitle: 'Hotel Matrix · Airport Shuttles · Ground Crew Roster',
+    size: 'md',
+    widgetIds: ['wedding_room_readiness', 'wedding_pickup_batches', 'wedding_ground_crew_roster']
+  },
+  {
+    id: 'wedding_stack_comms_moments',
+    title: 'WhatsApp, Triage & Moments',
+    subtitle: 'Reply Triage · Delivery Health · Table QR Feed',
+    size: 'md',
+    widgetIds: ['wedding_reply_triage', 'wedding_whatsapp_delivery_health', 'wedding_moments_and_table_qr']
+  }
+];
+
+export const WEDDING_LAYOUT_PRESETS: DashboardLayoutPreset[] = [
+  {
+    id: 'wedding_command_center',
+    label: 'Wedding Command Center',
+    description: 'Balanced 4×4 operational Bento covering RSVPs, rooms, triage & ceremonies (Default)',
+    widgets: WEDDING_DEFAULT_LAYOUT
+  },
+  {
+    id: 'wedding_arrival_hospitality',
+    label: 'Arrival & Hospitality Desk',
+    description: 'Hotel allocation, Guest ID Proofs, airport pickups & 72h Ground Crew desks',
+    widgets: [
+      { id: 'wedding_room_readiness', size: 'sm' },
+      { id: 'wedding_id_and_tickets_tracker', size: 'sm' },
+      { id: 'wedding_pickup_batches', size: 'md' },
+      { id: 'wedding_readiness_radar', size: 'lg' },
+      { id: 'wedding_ground_crew_roster', size: 'md' },
+      { id: 'wedding_catering_dietary', size: 'md' },
+      { id: 'wedding_confirmed_guests', size: 'md' },
+      { id: 'wedding_host_approvals', size: 'md' }
+    ]
+  },
+  {
+    id: 'wedding_live_event_day',
+    label: 'Live Event Day Focus',
+    description: 'Run-of-show pulse, WhatsApp health, reply triage & live Table QR moderation',
+    widgets: [
+      { id: 'wedding_ceremony_pulse', size: 'sm' },
+      { id: 'wedding_reply_triage', size: 'sm' },
+      { id: 'wedding_whatsapp_delivery_health', size: 'md' },
+      { id: 'wedding_readiness_radar', size: 'lg' },
+      { id: 'wedding_moments_and_table_qr', size: 'md' },
+      { id: 'wedding_catering_dietary', size: 'md' },
+      { id: 'wedding_pickup_batches', size: 'md' },
+      { id: 'wedding_ground_crew_roster', size: 'md' }
     ]
   }
 ];

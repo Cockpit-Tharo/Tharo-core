@@ -116,7 +116,7 @@ export function WeddingSetupProgressStrip({
   return (
     <section
       aria-label="Guided Wedding Setup Progress"
-      className="rounded-2xl bg-white/95 dark:bg-[#14171f] border border-slate-200/85 dark:border-white/12 p-4 space-y-3 shadow-2xs"
+      className="rounded-2xl bg-white/95 dark:bg-[#14151a] border border-slate-200/85 dark:border-white/12 p-4 space-y-3 shadow-2xs"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
@@ -139,7 +139,7 @@ export function WeddingSetupProgressStrip({
           onClick={() => void handleDismiss()}
           aria-label="Dismiss setup progress strip"
           data-tahoe-tooltip="Dismiss checklist"
-          className="h-7 px-2 rounded-lg text-[11px] font-medium text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#1f2431] inline-flex items-center gap-1 cursor-pointer"
+          className="tahoe-touch-target relative h-7 px-2 rounded-lg text-[11px] font-medium text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#202227] inline-flex items-center gap-1 cursor-pointer"
         >
           <span>Hide</span>
           <X className="w-3.5 h-3.5" />
@@ -147,7 +147,7 @@ export function WeddingSetupProgressStrip({
       </div>
 
       {/* Progress Track */}
-      <div className="h-1.5 w-full rounded-full bg-slate-200/80 dark:bg-[#232836] overflow-hidden">
+      <div className="h-1.5 w-full rounded-full bg-slate-200/80 dark:bg-white/[0.1] overflow-hidden">
         <div
           className="h-full rounded-full bg-teal-600 dark:bg-teal-500 transition-all duration-300"
           style={{ width: `${pct}%` }}
@@ -163,8 +163,8 @@ export function WeddingSetupProgressStrip({
             onClick={() => onNavigateSubTab(step.targetTab)}
             className={`min-h-[54px] text-left rounded-xl p-2.5 border transition flex items-start justify-between gap-2 cursor-pointer ${
               step.done
-                ? 'bg-emerald-50/75 dark:bg-[#16221e] border-emerald-200/80 dark:border-emerald-500/25'
-                : 'bg-slate-50/90 dark:bg-[#1a1e28] border-slate-200/80 dark:border-white/10 hover:border-teal-500/45 dark:hover:border-teal-400/40'
+                ? 'bg-emerald-50/75 dark:bg-emerald-950/35 border-emerald-200/80 dark:border-emerald-500/25'
+                : 'bg-slate-50/90 dark:bg-[#17181b] border-slate-200/80 dark:border-white/10 hover:border-teal-500/45 dark:hover:border-teal-400/40'
             }`}
           >
             <div className="flex items-start gap-2 min-w-0">

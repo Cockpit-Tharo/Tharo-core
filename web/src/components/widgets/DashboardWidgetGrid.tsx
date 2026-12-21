@@ -91,6 +91,7 @@ interface DashboardWidgetGridProps {
   vertical: IndustryVerticalId;
   isSuperAdmin?: boolean;
   branchId?: string;
+  weddingId?: string;
   isMultiBranch?: boolean;
   timeScope?: string;
   onOpenUpgradeModal?: () => void;
@@ -104,6 +105,7 @@ export const DashboardWidgetGrid: React.FC<DashboardWidgetGridProps> = ({
   vertical,
   isSuperAdmin = false,
   branchId,
+  weddingId,
   isMultiBranch = false,
   timeScope = 'week',
   onOpenEditWidgets,
@@ -152,6 +154,7 @@ export const DashboardWidgetGrid: React.FC<DashboardWidgetGridProps> = ({
     vertical,
     isSuperAdmin,
     branchId,
+    weddingId,
     isMultiBranch,
     timeScope,
     skipTelemetryFetch: Boolean(liveData && (vertical === 'salon' || vertical === 'wedding_os'))

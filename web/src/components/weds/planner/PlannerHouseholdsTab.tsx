@@ -24,7 +24,6 @@ import {
   Tag,
   Trash2,
   Plus,
-  Eye,
 } from 'lucide-react';
 import { WEDDING_API_BASE, weddingApiFetch } from '@/weds/lib/apiClient';
 import { buildWeddingHref, copyTextSafe } from '@/weds/lib/routing';
@@ -228,7 +227,15 @@ export function PlannerHouseholdsTab({
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     const list = households.filter((h) => {
-      if (rsvpFilter !== 'all' && h.rsvpStatus !== rsvpFilter) return false;
+      if (
+        rsvpFilter === 'pending_or_partial' &&
+        !['pending', 'partial'].includes(String(h.rsvpStatus || ''))
+      ) {
+        return false;
+      }
+      if (rsvpFilter !== 'all' && rsvpFilter !== 'pending_or_partial' && h.rsvpStatus !== rsvpFilter) {
+        return false;
+      }
       if (sideFilter !== 'all' && h.side !== sideFilter) return false;
       if (originFilter !== 'all' && (h.guestOrigin || 'outstation') !== originFilter) return false;
       if (waveFilter !== 'all' && String(h.inviteWave || '') !== waveFilter) return false;
@@ -825,7 +832,7 @@ export function PlannerHouseholdsTab({
 
   const filterController = useSalonFilterController(
     'tharo_wedding_households_filters_open',
-    true,
+    false,
     inspectorOpen,
     'wedding-os-workspace'
   );
@@ -995,7 +1002,7 @@ export function PlannerHouseholdsTab({
                 aria-label="Household Side"
                 value={newHhSide}
                 onChange={(e) => setNewHhSide(e.target.value as any)}
-                className="w-full h-9 rounded-xl bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
+                className="w-full h-9 rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
               >
                 <option value="bride">Bride Side</option>
                 <option value="groom">Groom Side</option>
@@ -1057,7 +1064,7 @@ export function PlannerHouseholdsTab({
                         { fullName: '', relationLabel: '', age: '', phoneE164: '', whatsappRecipient: false },
                       ])
                     }
-                    className="h-7 px-2.5 rounded-lg salon-tahoe-control-pill text-[11px] font-semibold text-teal-700 dark:text-teal-300 inline-flex items-center gap-1 cursor-pointer"
+                    className="tahoe-touch-target relative h-7 px-2.5 rounded-lg salon-tahoe-control-pill text-[11px] font-semibold text-teal-700 dark:text-teal-300 inline-flex items-center gap-1 cursor-pointer"
                   >
                     <Plus className="w-3 h-3" />
                     <span>Add Member</span>
@@ -1067,7 +1074,7 @@ export function PlannerHouseholdsTab({
                   {newHhMembers.map((m, idx) => (
                     <div
                       key={idx}
-                      className="rounded-xl bg-white/90 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 p-2.5 space-y-1.5"
+                      className="rounded-xl bg-white/90 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-2.5 space-y-1.5"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-[10.5px] font-semibold text-slate-500 dark:text-zinc-400">
@@ -1093,7 +1100,7 @@ export function PlannerHouseholdsTab({
                             )
                           }
                           placeholder={idx === 0 ? newHhName || 'Full Name' : 'Member Name'}
-                          className="col-span-2 h-8 rounded-lg bg-white dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 px-2 text-xs text-slate-900 dark:text-zinc-100"
+                          className="col-span-2 h-8 rounded-lg bg-white dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 px-2 text-base md:text-xs text-slate-900 dark:text-zinc-100"
                         />
                         <input
                           type="number"
@@ -1106,7 +1113,7 @@ export function PlannerHouseholdsTab({
                             )
                           }
                           placeholder="Age"
-                          className="h-8 rounded-lg bg-white dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 px-2 text-xs text-slate-900 dark:text-zinc-100 tabular-nums"
+                          className="h-8 rounded-lg bg-white dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 px-2 text-base md:text-xs text-slate-900 dark:text-zinc-100 tabular-nums"
                         />
                       </div>
                       <div className="grid grid-cols-2 gap-1.5">
@@ -1119,7 +1126,7 @@ export function PlannerHouseholdsTab({
                             )
                           }
                           placeholder="Relation (Spouse, Son)"
-                          className="h-8 rounded-lg bg-white dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 px-2 text-xs text-slate-900 dark:text-zinc-100"
+                          className="h-8 rounded-lg bg-white dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 px-2 text-base md:text-xs text-slate-900 dark:text-zinc-100"
                         />
                         <input
                           type="tel"
@@ -1130,7 +1137,7 @@ export function PlannerHouseholdsTab({
                             )
                           }
                           placeholder={idx === 0 ? newHhPhone || 'Phone (Primary)' : 'Phone (Optional)'}
-                          className="h-8 rounded-lg bg-white dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 px-2 text-xs text-slate-900 dark:text-zinc-100 tabular-nums"
+                          className="h-8 rounded-lg bg-white dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 px-2 text-base md:text-xs text-slate-900 dark:text-zinc-100 tabular-nums"
                         />
                       </div>
                       {idx > 0 && m.phoneE164.trim() && (
@@ -1200,7 +1207,7 @@ export function PlannerHouseholdsTab({
                     }
                   }
                 }}
-                className="w-full h-9 rounded-xl bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
+                className="w-full h-9 rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
               >
                 <option value="">Custom Ceremonies</option>
                 {(wedding?.inviteTiers || []).map((t: any) => (
@@ -1234,7 +1241,7 @@ export function PlannerHouseholdsTab({
                       className={`rounded-lg px-2 py-1.5 text-[11px] border flex items-center gap-1.5 cursor-pointer text-left transition ${
                         checked
                           ? 'bg-teal-600/12 border-teal-600/40 text-teal-800 dark:text-teal-200 font-semibold'
-                          : 'bg-white/80 dark:bg-[#1a1e28] border-slate-200/80 dark:border-white/10 text-slate-600 dark:text-zinc-300'
+                          : 'bg-white/80 dark:bg-[#17181b] border-slate-200/80 dark:border-white/10 text-slate-600 dark:text-zinc-300'
                       }`}
                     >
                       <span
@@ -1269,7 +1276,7 @@ export function PlannerHouseholdsTab({
                     if (sc === 'individual') setNewHhSeatCapInput('1');
                     else if (sc === 'couple') setNewHhSeatCapInput('2');
                   }}
-                  className="w-full h-9 rounded-xl bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
+                  className="w-full h-9 rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
                 >
                   <option value="sahparivar">Sahparivar (Family)</option>
                   <option value="couple">Couple (2)</option>
@@ -1332,23 +1339,25 @@ export function PlannerHouseholdsTab({
           tone="teal"
           onClick={() => setRsvpFilter('all')}
           isActive={false}
-          bottomVisual={
-            <MicroProportionalTrack
-              segments={
-                households.length > 0
-                  ? [
-                      { label: 'Confirmed', pct: metrics.confirmed, tone: 'teal' },
-                      { label: 'Pending', pct: metrics.pendingOrPartial, tone: 'amber' },
-                      {
-                        label: 'Other',
-                        pct: Math.max(0, households.length - metrics.confirmed - metrics.pendingOrPartial),
-                        tone: 'slate',
-                      },
-                    ]
-                  : [{ label: 'Empty', pct: 0, tone: 'teal' }]
-              }
-            />
-          }
+          bottomVisual={(() => {
+            const hhTotal = households.length || 1;
+            const confPct = Math.round((metrics.confirmed / hhTotal) * 100);
+            const pendPct = Math.round((metrics.pendingOrPartial / hhTotal) * 100);
+            const otherPct = Math.max(0, 100 - confPct - pendPct);
+            return (
+              <MicroProportionalTrack
+                segments={
+                  households.length > 0
+                    ? [
+                        { label: 'Confirmed', pct: confPct, tone: 'teal' },
+                        { label: 'Pending', pct: pendPct, tone: 'amber' },
+                        { label: 'Other', pct: otherPct, tone: 'slate' },
+                      ]
+                    : [{ label: 'Empty', pct: 0, tone: 'teal' }]
+                }
+              />
+            );
+          })()}
         />
         <SalonKpiCard
           label="Confirmed RSVP"
@@ -1374,8 +1383,10 @@ export function PlannerHouseholdsTab({
           value={metrics.pendingOrPartial}
           subtext="Eligible for WhatsApp follow-up"
           tone="amber"
-          onClick={() => setRsvpFilter((r) => (r === 'pending' ? 'all' : 'pending'))}
-          isActive={rsvpFilter === 'pending'}
+          onClick={() =>
+            setRsvpFilter((r) => (r === 'pending_or_partial' ? 'all' : 'pending_or_partial'))
+          }
+          isActive={rsvpFilter === 'pending_or_partial'}
           microVisual={
             <MicroGradientRing
               pct={households.length > 0 ? Math.round((metrics.pendingOrPartial / households.length) * 100) : 0}
@@ -1388,7 +1399,7 @@ export function PlannerHouseholdsTab({
           label="Invite Tiers Active"
           value={(wedding?.inviteTiers || []).length}
           subtext={wedding?.rsvpConfig?.allowMomentsViewerSharing ? 'Moments Viewer On' : 'Managed in Setup → Details'}
-          tone="purple"
+          tone="blue"
         />
       </SalonKpiStrip>
 
@@ -1402,7 +1413,7 @@ export function PlannerHouseholdsTab({
           width={252}
         >
           <div className="flex flex-col h-full min-h-0 overflow-hidden">
-            <div className="p-3 pb-2.5 flex items-center justify-between gap-2 shrink-0 border-b border-slate-200/70 dark:border-white/[0.08]">
+            <div className="p-3 pb-2 flex items-center justify-between gap-2 shrink-0">
               <span className="text-[13.5px] font-semibold tracking-tight text-slate-900 dark:text-white truncate">Filters</span>
               <div className="flex items-center gap-1 shrink-0">
                 {(activeFiltersCount > 0 || search.trim() !== '') && (
@@ -1444,7 +1455,23 @@ export function PlannerHouseholdsTab({
                 title="RSVP Status"
                 isOpen={rsvpDrawerOpen}
                 onToggle={() => setRsvpDrawerOpen((v) => !v)}
-                summary={rsvpFilter === 'all' ? 'All' : rsvpFilter}
+                summary={
+                  rsvpFilter === 'all'
+                    ? 'All'
+                    : rsvpFilter === 'pending_or_partial'
+                    ? 'Pending & Partial'
+                    : rsvpFilter === 'confirmed'
+                    ? 'Confirmed'
+                    : rsvpFilter === 'maybe'
+                    ? 'Maybe'
+                    : rsvpFilter === 'partial'
+                    ? 'Partial'
+                    : rsvpFilter === 'pending'
+                    ? 'Pending'
+                    : rsvpFilter === 'declined'
+                    ? 'Declined'
+                    : rsvpFilter
+                }
               >
                 {[
                   { value: 'all', label: 'All Statuses', count: households.length },
@@ -1458,10 +1485,10 @@ export function PlannerHouseholdsTab({
                     key={opt.value}
                     type="button"
                     onClick={() => setRsvpFilter(opt.value)}
-                    className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
+                    className={`tahoe-touch-target relative w-full min-h-[40px] lg:min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
                       rsvpFilter === opt.value
-                        ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
-                        : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
+                        ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
+                        : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
                     }`}
                   >
                     <span>{opt.label}</span>
@@ -1474,7 +1501,19 @@ export function PlannerHouseholdsTab({
                 title="Wedding Side"
                 isOpen={sideOpen}
                 onToggle={() => setSideOpen((v) => !v)}
-                summary={sideFilter === 'all' ? 'All Sides' : sideFilter}
+                summary={
+                  sideFilter === 'all'
+                    ? 'All Sides'
+                    : sideFilter === 'bride'
+                    ? 'Bride Side'
+                    : sideFilter === 'groom'
+                    ? 'Groom Side'
+                    : sideFilter === 'both'
+                    ? 'Both Sides'
+                    : sideFilter === 'vip'
+                    ? 'VIP Guests'
+                    : sideFilter
+                }
               >
                 {[
                   { value: 'all', label: 'All Sides', count: metrics.sideCounts.all },
@@ -1487,10 +1526,10 @@ export function PlannerHouseholdsTab({
                     key={opt.value}
                     type="button"
                     onClick={() => setSideFilter(opt.value)}
-                    className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
+                    className={`tahoe-touch-target relative w-full min-h-[40px] lg:min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
                       sideFilter === opt.value
-                        ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
-                        : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
+                        ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
+                        : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
                     }`}
                   >
                     <span>{opt.label}</span>
@@ -1515,10 +1554,10 @@ export function PlannerHouseholdsTab({
                     key={opt.value}
                     type="button"
                     onClick={() => setOriginFilter(opt.value as 'all' | GuestOriginKey)}
-                    className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
+                    className={`tahoe-touch-target relative w-full min-h-[40px] lg:min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
                       originFilter === opt.value
-                        ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
-                        : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
+                        ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
+                        : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
                     }`}
                   >
                     <span>{opt.label}</span>
@@ -1531,7 +1570,15 @@ export function PlannerHouseholdsTab({
                 title="Hospitality Tier"
                 isOpen={tierOpen}
                 onToggle={() => setTierOpen((v) => !v)}
-                summary={tierFilter === 'all' ? 'All Tiers' : tierFilter.toUpperCase()}
+                summary={
+                  tierFilter === 'all'
+                    ? 'All Tiers'
+                    : tierFilter === 'vvip'
+                    ? 'VVIP'
+                    : tierFilter === 'vip'
+                    ? 'VIP'
+                    : 'Standard'
+                }
               >
                 {[
                   { value: 'all', label: 'All Tiers', count: metrics.tierCounts.all },
@@ -1543,10 +1590,10 @@ export function PlannerHouseholdsTab({
                     key={opt.value}
                     type="button"
                     onClick={() => setTierFilter(opt.value)}
-                    className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
+                    className={`tahoe-touch-target relative w-full min-h-[40px] lg:min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
                       tierFilter === opt.value
-                        ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
-                        : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
+                        ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
+                        : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
                     }`}
                   >
                     <span>{opt.label}</span>
@@ -1559,7 +1606,17 @@ export function PlannerHouseholdsTab({
                 title="Dispatch Wave"
                 isOpen={waveOpen}
                 onToggle={() => setWaveOpen((v) => !v)}
-                summary={waveFilter === 'all' ? 'All Waves' : waveFilter.replace(/_/g, ' ')}
+                summary={
+                  waveFilter === 'all'
+                    ? 'All Waves'
+                    : waveFilter === 'wave_1_vip'
+                    ? 'Wave 1 · Close Family'
+                    : waveFilter === 'wave_2_outstation'
+                    ? 'Wave 2 · Outstation'
+                    : waveFilter === 'wave_3_local'
+                    ? 'Wave 3 · Local'
+                    : 'Filtered'
+                }
               >
                 {[
                   { value: 'all', label: 'All Waves', count: metrics.waveCounts.all },
@@ -1571,10 +1628,10 @@ export function PlannerHouseholdsTab({
                     key={opt.value}
                     type="button"
                     onClick={() => setWaveFilter(opt.value)}
-                    className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
+                    className={`tahoe-touch-target relative w-full min-h-[40px] lg:min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
                       waveFilter === opt.value
-                        ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
-                        : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
+                        ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
+                        : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
                     }`}
                   >
                     <span>{opt.label}</span>
@@ -1593,10 +1650,10 @@ export function PlannerHouseholdsTab({
                   <button
                     type="button"
                     onClick={() => setSubTagFilter('all')}
-                    className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
+                    className={`tahoe-touch-target relative w-full min-h-[40px] lg:min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
                       subTagFilter === 'all'
-                        ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
-                        : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
+                        ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
+                        : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
                     }`}
                   >
                     <span>All Sub-Tags</span>
@@ -1606,10 +1663,10 @@ export function PlannerHouseholdsTab({
                       key={tag}
                       type="button"
                       onClick={() => setSubTagFilter(tag)}
-                      className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
+                      className={`tahoe-touch-target relative w-full min-h-[40px] lg:min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
                         subTagFilter === tag
-                          ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
-                          : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
+                          ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
+                          : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
                       }`}
                     >
                       <span className="truncate">{tag}</span>
@@ -1642,10 +1699,10 @@ export function PlannerHouseholdsTab({
                     key={opt.value}
                     type="button"
                     onClick={() => setSortBy(opt.value as 'newest' | 'name' | 'members' | 'rooms')}
-                    className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
+                    className={`tahoe-touch-target relative w-full min-h-[40px] lg:min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
                       sortBy === opt.value
-                        ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
-                        : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
+                        ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
+                        : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
                     }`}
                   >
                     <span>{opt.label}</span>
@@ -1756,7 +1813,7 @@ export function PlannerHouseholdsTab({
           </SalonToolbarBar>
 
           {statusMsg && (
-            <div className="shrink-0 rounded-xl bg-amber-50/90 dark:bg-amber-950/35 border border-amber-200/80 dark:border-amber-500/25 px-3.5 py-2 text-xs font-medium text-amber-950 dark:text-amber-200 flex items-center justify-between gap-2">
+            <div className="shrink-0 rounded-xl bg-amber-500/[0.08] dark:bg-amber-500/[0.11] border border-amber-500/25 px-3.5 py-2 text-xs font-medium text-amber-950 dark:text-amber-200 flex items-center justify-between gap-2">
               <span>{statusMsg}</span>
               <button type="button" onClick={() => setStatusMsg(null)} className="cursor-pointer">
                 <X className="w-3.5 h-3.5" />
@@ -1869,7 +1926,7 @@ export function PlannerHouseholdsTab({
                                     <span
                                       className={`px-1.5 py-0.5 rounded-md text-[10px] font-semibold ${
                                         hh.guestOrigin === 'nri'
-                                          ? 'bg-indigo-500/12 text-indigo-700 dark:text-indigo-300'
+                                          ? 'bg-teal-500/12 text-teal-800 dark:text-teal-300'
                                           : hh.guestOrigin === 'local'
                                           ? 'bg-slate-200/80 dark:bg-white/10 text-slate-600 dark:text-zinc-300'
                                           : 'bg-teal-500/12 text-teal-700 dark:text-teal-300'
@@ -2030,7 +2087,6 @@ export function PlannerHouseholdsTab({
           isOpen={inspectorOpen}
           panelKey={activeDrawer === 'inspector' ? `hh-${selectedId}` : activeDrawer}
           onClose={closeDrawer}
-          surface="slate"
           size="wide"
           workspaceId="wedding-os-workspace"
           ariaLabel="Household operations drawer"
@@ -2050,7 +2106,7 @@ export function PlannerHouseholdsTab({
                   type="button"
                   aria-label="Close drawer"
                   onClick={closeDrawer}
-                  className="w-7 h-7 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer"
+                  className="tahoe-touch-target relative w-7 h-7 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer"
                 >
                   <X className="w-4 h-4 text-slate-600 dark:text-zinc-300" />
                 </button>
@@ -2069,7 +2125,7 @@ export function PlannerHouseholdsTab({
                     return (
                       <div
                         key={rid}
-                        className="rounded-xl bg-white/90 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 p-3 space-y-2"
+                        className="rounded-xl bg-white/90 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3 space-y-2"
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div>
@@ -2080,7 +2136,7 @@ export function PlannerHouseholdsTab({
                               <span
                                 className={`px-1.5 py-0.5 rounded-md text-[10px] font-semibold ${
                                   reqItem.requestType === 'extra_seat'
-                                    ? 'bg-sky-500/12 text-sky-700 dark:text-sky-300'
+                                    ? 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
                                     : 'bg-teal-500/12 text-teal-700 dark:text-teal-300'
                                 }`}
                               >
@@ -2116,7 +2172,7 @@ export function PlannerHouseholdsTab({
                                 onChange={(e) =>
                                   setRequestTierById((prev) => ({ ...prev, [rid]: e.target.value }))
                                 }
-                                className="w-full h-8 rounded-lg bg-white dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 px-2 text-xs"
+                                className="w-full h-8 rounded-lg bg-white dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 px-2 text-base md:text-xs"
                               >
                                 {tiers.map((t: any) => (
                                   <option key={t.tierId} value={t.tierId}>
@@ -2132,7 +2188,7 @@ export function PlannerHouseholdsTab({
                                 setRequestNoteById((prev) => ({ ...prev, [rid]: e.target.value }))
                               }
                               placeholder="Optional note back to Host"
-                              className="w-full h-8 rounded-lg bg-white dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs text-slate-900 dark:text-zinc-100"
+                              className="w-full h-8 rounded-lg bg-white dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs text-slate-900 dark:text-zinc-100"
                             />
                             <div className="flex gap-2">
                               <button
@@ -2180,7 +2236,7 @@ export function PlannerHouseholdsTab({
                   aria-label="Close drawer"
                   data-tahoe-tooltip="Close"
                   onClick={closeDrawer}
-                  className="w-7 h-7 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer"
+                  className="tahoe-touch-target relative w-7 h-7 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer"
                 >
                   <X className="w-4 h-4 text-slate-600 dark:text-zinc-300" />
                 </button>
@@ -2193,7 +2249,7 @@ export function PlannerHouseholdsTab({
                 onCancel={closeDrawer}
                 cancelLabel="Cancel"
                 submitLabel="Create Household"
-                submittingLabel="Saving..."
+                submittingLabel="Saving"
                 isSubmitting={actionBusy}
                 submitDisabled={!newHhName.trim() || !newHhPhone.trim()}
                 bodyClassName="px-4 py-2"
@@ -2217,7 +2273,7 @@ export function PlannerHouseholdsTab({
                   type="button"
                   aria-label="Close drawer"
                   onClick={closeDrawer}
-                  className="w-7 h-7 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer"
+                  className="tahoe-touch-target relative w-7 h-7 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer"
                 >
                   <X className="w-4 h-4 text-slate-600 dark:text-zinc-300" />
                 </button>
@@ -2257,7 +2313,7 @@ export function PlannerHouseholdsTab({
                             aria-label="Host Family Side"
                             value={hostSide}
                             onChange={(e) => setHostSide(e.target.value as 'bride' | 'groom' | 'both')}
-                            className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
+                            className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
                           >
                             <option value="both">Both Families</option>
                             <option value="bride">Bride Side</option>
@@ -2282,7 +2338,7 @@ export function PlannerHouseholdsTab({
                 onCancel={closeDrawer}
                 cancelLabel="Cancel"
                 submitLabel="Send Host Access"
-                submittingLabel="Sending..."
+                submittingLabel="Sending"
                 isSubmitting={actionBusy}
                 submitDisabled={!hostName.trim() || (!hostPhone.trim() && !hostEmail.trim())}
                 bodyClassName="px-4 py-2"
@@ -2306,7 +2362,7 @@ export function PlannerHouseholdsTab({
                   type="button"
                   aria-label="Close drawer"
                   onClick={closeDrawer}
-                  className="w-7 h-7 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer"
+                  className="tahoe-touch-target relative w-7 h-7 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer"
                 >
                   <X className="w-4 h-4 text-slate-600 dark:text-zinc-300" />
                 </button>
@@ -2353,7 +2409,7 @@ export function PlannerHouseholdsTab({
                 </div>
               </div>
 
-              <div className="rounded-xl bg-white/90 dark:bg-[#1a1e28] border border-slate-200/85 dark:border-white/10 p-3 space-y-2.5">
+              <div className="rounded-xl bg-white/90 dark:bg-[#17181b] border border-slate-200/85 dark:border-white/10 p-3 space-y-2.5">
                 <p className="text-[11.5px] font-semibold text-slate-900 dark:text-white">
                   2. Upload Filled CSV or Excel File
                 </p>
@@ -2367,12 +2423,12 @@ export function PlannerHouseholdsTab({
                   className="block w-full text-xs text-slate-700 dark:text-zinc-300 file:mr-3 file:h-8 file:px-3 file:rounded-xl file:border-0 file:bg-slate-900 dark:file:bg-white file:text-white dark:file:text-slate-950 file:text-xs file:font-semibold"
                 />
                 {importing && (
-                  <p className="text-[11px] text-teal-700 dark:text-teal-400">Parsing spreadsheet rows...</p>
+                  <p className="text-[11px] text-teal-700 dark:text-teal-400">Parsing spreadsheet rows</p>
                 )}
               </div>
 
               {stagedImport && (
-                <div className="rounded-xl bg-white/90 dark:bg-[#1a1e28] border border-slate-200/85 dark:border-white/10 p-3 space-y-2.5">
+                <div className="rounded-xl bg-white/90 dark:bg-[#17181b] border border-slate-200/85 dark:border-white/10 p-3 space-y-2.5">
                   <div className="text-xs font-semibold text-slate-900 dark:text-white tabular-nums">
                     Staged {stagedImport.validRows ?? stagedImport.rows?.length ?? 0} valid of{' '}
                     {stagedImport.totalRows ?? stagedImport.rows?.length ?? 0} rows ·{' '}
@@ -2384,7 +2440,7 @@ export function PlannerHouseholdsTab({
                     onClick={handleCommitImport}
                     className="w-full h-8 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
                   >
-                    {importing ? 'Importing...' : 'Commit Households'}
+                    {importing ? 'Importing' : 'Commit Households'}
                   </button>
                 </div>
               )}
@@ -2408,7 +2464,7 @@ export function PlannerHouseholdsTab({
                     <button
                       type="button"
                       onClick={() => setInspectorEditMode(false)}
-                      className="h-7 px-2.5 rounded-lg bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                      className="tahoe-touch-target relative h-7 px-2.5 rounded-lg bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
                     >
                       <Check className="w-3 h-3" />
                       <span>Done</span>
@@ -2495,7 +2551,7 @@ export function PlannerHouseholdsTab({
                     onClick={closeDrawer}
                     aria-label="Close household inspector"
                     data-tahoe-tooltip="Close"
-                    className="w-7 h-7 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer shrink-0"
+                    className="tahoe-touch-target relative w-7 h-7 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer shrink-0"
                   >
                     <X className="w-4 h-4 text-slate-600 dark:text-zinc-300" />
                   </button>
@@ -2506,7 +2562,7 @@ export function PlannerHouseholdsTab({
                 {/* Structured Salon Inspector Overview Card */}
                 <SalonInspectorOverviewCard
                   title="Invite & Operations Overview"
-                  className="dark:!bg-[#1a1e28]"
+                  className="dark:!bg-[#17181b]"
                 >
                   <SalonInspectorKvRow
                     label="Invite Status"
@@ -2570,7 +2626,7 @@ export function PlannerHouseholdsTab({
                           <button
                             type="button"
                             onClick={() => copyText(selectedHousehold.familyInviteCode)}
-                            className="h-6 px-2 rounded-md border border-slate-200/85 dark:border-white/10 bg-white dark:bg-[#14171f] text-[10.5px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
+                            className="tahoe-touch-target relative h-6 px-2 rounded-md border border-slate-200/85 dark:border-white/10 bg-white dark:bg-[#14151a] text-[10.5px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
                           >
                             {copiedCode === selectedHousehold.familyInviteCode ? (
                               <Check className="w-3 h-3 text-emerald-600" />
@@ -2612,7 +2668,7 @@ export function PlannerHouseholdsTab({
                 {inspectorEditMode && !isReadOnly && (
                   <>
                     {/* Wave, WhatsApp Mute & Stay/Pickup Overrides */}
-                    <div className="rounded-xl bg-white/90 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 p-3 space-y-2.5">
+                    <div className="rounded-xl bg-white/90 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3 space-y-2.5">
                       <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200 block">
                         Dispatch Wave, Stay/Pickup &amp; WhatsApp Mute
                       </span>
@@ -2627,7 +2683,7 @@ export function PlannerHouseholdsTab({
                               'Updated household dispatch wave'
                             )
                           }
-                          className="h-8 rounded-lg bg-slate-50 dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 px-2 text-[11px]"
+                          className="h-8 rounded-lg bg-slate-50 dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 px-2 text-base md:text-[11px]"
                         >
                           <option value="">No Wave</option>
                           <option value="wave_1_vip">Wave 1 · VIP</option>
@@ -2644,7 +2700,7 @@ export function PlannerHouseholdsTab({
                               'Updated hotel room requirement'
                           )
                         }
-                        className="h-8 rounded-lg bg-slate-50 dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 px-2 text-[11px]"
+                        className="h-8 rounded-lg bg-slate-50 dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 px-2 text-base md:text-[11px]"
                       >
                         <option value="unknown">Room: Pending</option>
                         <option value="yes">Needs Room</option>
@@ -2661,7 +2717,7 @@ export function PlannerHouseholdsTab({
                             'Updated pickup requirement'
                           )
                         }
-                        className="h-8 rounded-lg bg-slate-50 dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 px-2 text-[11px]"
+                        className="h-8 rounded-lg bg-slate-50 dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 px-2 text-base md:text-[11px]"
                       >
                         <option value="unknown">Pickup: Pending</option>
                         <option value="yes">Needs Pickup</option>
@@ -2684,7 +2740,7 @@ export function PlannerHouseholdsTab({
                   </div>
 
                   {/* Guest Geography Tier & Early/Late Stay Flags */}
-                  <div className="rounded-xl bg-white/90 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 p-3 space-y-2.5">
+                  <div className="rounded-xl bg-white/90 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3 space-y-2.5">
                     <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200 block">
                       Guest Geography &amp; Stay Flags
                     </span>
@@ -2736,7 +2792,7 @@ export function PlannerHouseholdsTab({
                   </div>
 
                   {/* Invite Tier, Scope & Strict Seat Cap Override */}
-                  <div className="rounded-xl bg-white/90 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 p-3 space-y-2.5">
+                  <div className="rounded-xl bg-white/90 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3 space-y-2.5">
                     <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200 block">
                       Invitation Tier &amp; Scope
                     </span>
@@ -2751,7 +2807,7 @@ export function PlannerHouseholdsTab({
                             'Updated household Invite Tier & ceremony access'
                           )
                         }
-                        className="w-full h-8 rounded-lg bg-slate-50 dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 px-2 text-[11px] font-semibold"
+                        className="w-full h-8 rounded-lg bg-slate-50 dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 px-2 text-base md:text-[11px] font-semibold"
                       >
                         <option value="">Custom Ceremonies</option>
                         {(wedding?.inviteTiers || []).map((t: any) => (
@@ -2770,7 +2826,7 @@ export function PlannerHouseholdsTab({
                             'Updated household Invite Scope & strict seat cap'
                           )
                         }
-                        className="w-full h-8 rounded-lg bg-slate-50 dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 px-2 text-[11px] font-semibold"
+                        className="w-full h-8 rounded-lg bg-slate-50 dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 px-2 text-base md:text-[11px] font-semibold"
                       >
                         <option value="sahparivar">Sahparivar (Family)</option>
                         <option value="couple">Couple (2 Seats)</option>
@@ -2788,7 +2844,7 @@ export function PlannerHouseholdsTab({
                           <button
                             type="button"
                             onClick={() => copyText(selectedHousehold.momentsViewerCode)}
-                            className="px-2 py-0.5 rounded bg-slate-100 dark:bg-white/10 text-[10px] font-semibold cursor-pointer"
+                            className="tahoe-touch-target relative px-2 py-0.5 rounded bg-slate-100 dark:bg-white/10 text-[10px] font-semibold cursor-pointer"
                           >
                             {copiedCode === selectedHousehold.momentsViewerCode ? 'Copied' : 'Copy'}
                           </button>
@@ -2798,7 +2854,7 @@ export function PlannerHouseholdsTab({
                   </div>
 
                   {/* Family Invite Code & Cap Overrides (Edit Mode Only) */}
-                  <div className="rounded-xl bg-white/90 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 p-3 space-y-2">
+                  <div className="rounded-xl bg-white/90 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3 space-y-2">
                     <div className="flex items-center justify-between">
                       <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
                         Shared Link &amp; Cap Settings
@@ -2807,7 +2863,7 @@ export function PlannerHouseholdsTab({
                         type="button"
                         disabled={actionBusy}
                         onClick={() => handleResetInviteCode(String(selectedHousehold._id))}
-                        className="h-7 px-2 rounded-lg border border-slate-200/85 dark:border-white/10 bg-white dark:bg-[#14171f] text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
+                        className="tahoe-touch-target relative h-7 px-2 rounded-lg border border-slate-200/85 dark:border-white/10 bg-white dark:bg-[#14151a] text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
                       >
                         <RefreshCw className="w-3 h-3" />
                         Reset Code
@@ -2824,10 +2880,10 @@ export function PlannerHouseholdsTab({
                             !Boolean(selectedHousehold.familyLinkLocked)
                           )
                         }
-                        className={`h-7 px-2.5 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer ${
+                        className={`tahoe-touch-target relative h-7 px-2.5 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer ${
                           selectedHousehold.familyLinkLocked
                             ? 'bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300'
-                            : 'border border-slate-200/85 dark:border-white/10 bg-white dark:bg-[#14171f] text-slate-700 dark:text-zinc-200'
+                            : 'border border-slate-200/85 dark:border-white/10 bg-white dark:bg-[#14151a] text-slate-700 dark:text-zinc-200'
                         }`}
                       >
                         {selectedHousehold.familyLinkLocked ? (
@@ -2852,10 +2908,10 @@ export function PlannerHouseholdsTab({
                             type="button"
                             disabled={actionBusy}
                             onClick={() => handleUpdateCap(String(selectedHousehold._id), cap)}
-                            className={`px-2 py-0.5 rounded-md text-[11px] font-semibold tabular-nums cursor-pointer ${
+                            className={`tahoe-touch-target relative px-2 py-0.5 rounded-md text-[11px] font-semibold tabular-nums cursor-pointer ${
                               (selectedHousehold.maxMembersCap || 6) === cap
                                 ? 'bg-teal-700 dark:bg-teal-600 text-white'
-                                : 'bg-slate-100 dark:bg-[#14171f] text-slate-700 dark:text-zinc-200'
+                                : 'bg-slate-100 dark:bg-[#14151a] text-slate-700 dark:text-zinc-200'
                             }`}
                           >
                             {cap}
@@ -2866,7 +2922,7 @@ export function PlannerHouseholdsTab({
                   </div>
 
                   {/* Sub-Tags & Multi-Recipient WhatsApp Controls (Edit Mode Only) */}
-                  <div className="rounded-xl bg-white/90 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 p-3 space-y-2.5">
+                  <div className="rounded-xl bg-white/90 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3 space-y-2.5">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5">
                         <Tag className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
@@ -2910,7 +2966,7 @@ export function PlannerHouseholdsTab({
                         value={newSubTagInput}
                         onChange={(e) => setNewSubTagInput(e.target.value)}
                         placeholder="Add Sub-Tag (e.g. Chacha Side)"
-                        className="flex-1 h-8 rounded-lg bg-slate-50 dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs text-slate-900 dark:text-zinc-100"
+                        className="flex-1 h-8 rounded-lg bg-slate-50 dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs text-slate-900 dark:text-zinc-100"
                       />
                       <button
                         type="button"
@@ -2970,7 +3026,7 @@ export function PlannerHouseholdsTab({
                       <button
                         type="button"
                         onClick={() => setShowAddMemberForm((v) => !v)}
-                        className="h-7 px-2.5 rounded-lg salon-tahoe-control-pill text-[11px] font-semibold text-teal-700 dark:text-teal-300 inline-flex items-center gap-1 cursor-pointer"
+                        className="tahoe-touch-target relative h-7 px-2.5 rounded-lg salon-tahoe-control-pill text-[11px] font-semibold text-teal-700 dark:text-teal-300 inline-flex items-center gap-1 cursor-pointer"
                       >
                         <Plus className="w-3 h-3" />
                         <span>{showAddMemberForm ? 'Cancel' : 'Add Member'}</span>
@@ -2984,7 +3040,7 @@ export function PlannerHouseholdsTab({
                       (selectedHousehold.members || []).length >=
                         (selectedHousehold.invitedSeatCap ?? selectedHousehold.maxMembersCap ?? 6);
                     return (
-                      <div className="rounded-xl bg-white/95 dark:bg-[#1a1e28] border border-teal-500/30 p-3 space-y-2">
+                      <div className="rounded-xl bg-white/95 dark:bg-[#17181b] border border-teal-500/30 p-3 space-y-2">
                         {isHardCapped && (
                           <p className="text-[11px] text-amber-800 dark:text-amber-200 font-medium">
                             Seat limit reached ({selectedHousehold.invitedSeatCap} seats). Enable below to increase cap by +1.
@@ -2996,7 +3052,7 @@ export function PlannerHouseholdsTab({
                             value={memberDraftName}
                             onChange={(e) => setMemberDraftName(e.target.value)}
                             placeholder="Full Name"
-                            className="col-span-2 h-8 rounded-lg bg-slate-50 dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 px-2 text-xs text-slate-900 dark:text-zinc-100"
+                            className="col-span-2 h-8 rounded-lg bg-slate-50 dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 px-2 text-base md:text-xs text-slate-900 dark:text-zinc-100"
                           />
                           <input
                             type="number"
@@ -3005,7 +3061,7 @@ export function PlannerHouseholdsTab({
                             value={memberDraftAge}
                             onChange={(e) => setMemberDraftAge(e.target.value)}
                             placeholder="Age"
-                            className="h-8 rounded-lg bg-slate-50 dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 px-2 text-xs text-slate-900 dark:text-zinc-100 tabular-nums"
+                            className="h-8 rounded-lg bg-slate-50 dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 px-2 text-base md:text-xs text-slate-900 dark:text-zinc-100 tabular-nums"
                           />
                         </div>
                         <div className="grid grid-cols-2 gap-1.5">
@@ -3014,14 +3070,14 @@ export function PlannerHouseholdsTab({
                             value={memberDraftRelation}
                             onChange={(e) => setMemberDraftRelation(e.target.value)}
                             placeholder="Relation (Spouse, Son)"
-                            className="h-8 rounded-lg bg-slate-50 dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 px-2 text-xs text-slate-900 dark:text-zinc-100"
+                            className="h-8 rounded-lg bg-slate-50 dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 px-2 text-base md:text-xs text-slate-900 dark:text-zinc-100"
                           />
                           <input
                             type="tel"
                             value={memberDraftPhone}
                             onChange={(e) => setMemberDraftPhone(e.target.value)}
                             placeholder="Phone (Optional)"
-                            className="h-8 rounded-lg bg-slate-50 dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 px-2 text-xs text-slate-900 dark:text-zinc-100 tabular-nums"
+                            className="h-8 rounded-lg bg-slate-50 dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 px-2 text-base md:text-xs text-slate-900 dark:text-zinc-100 tabular-nums"
                           />
                         </div>
                         {memberDraftPhone.trim() && (
@@ -3082,7 +3138,7 @@ export function PlannerHouseholdsTab({
                     return (
                       <div
                         key={String(m._id || m.fullName)}
-                        className="rounded-xl bg-white/90 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 p-2.5 text-xs space-y-1.5"
+                        className="rounded-xl bg-white/90 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-2.5 text-xs space-y-1.5"
                       >
                         <div className="flex items-center justify-between gap-2">
                           <span className="font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
@@ -3114,7 +3170,7 @@ export function PlannerHouseholdsTab({
                                   }
                                 }}
                                 aria-label={`Edit ${m.fullName}`}
-                                className="w-6 h-6 rounded-md hover:bg-slate-200/70 dark:hover:bg-white/10 inline-flex items-center justify-center text-slate-500 dark:text-zinc-300 cursor-pointer"
+                                className="tahoe-touch-target relative w-6 h-6 rounded-md hover:bg-slate-200/70 dark:hover:bg-white/10 inline-flex items-center justify-center text-slate-500 dark:text-zinc-300 cursor-pointer"
                               >
                                 <Pencil className="w-3 h-3" />
                               </button>
@@ -3126,7 +3182,7 @@ export function PlannerHouseholdsTab({
                                   void handleRemoveMember(String(selectedHousehold._id), memberIdStr, m.fullName)
                                 }
                                 aria-label={`Remove ${m.fullName}`}
-                                className="w-6 h-6 rounded-md hover:bg-rose-100 dark:hover:bg-rose-500/20 inline-flex items-center justify-center text-rose-600 dark:text-rose-400 cursor-pointer"
+                                className="tahoe-touch-target relative w-6 h-6 rounded-md hover:bg-rose-100 dark:hover:bg-rose-500/20 inline-flex items-center justify-center text-rose-600 dark:text-rose-400 cursor-pointer"
                               >
                                 <Trash2 className="w-3 h-3" />
                               </button>
@@ -3142,7 +3198,7 @@ export function PlannerHouseholdsTab({
                                 value={editMemberName}
                                 onChange={(e) => setEditMemberName(e.target.value)}
                                 placeholder="Full Name"
-                                className="col-span-2 h-7 rounded-lg bg-slate-50 dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 px-2 text-[11px]"
+                                className="col-span-2 h-7 rounded-lg bg-slate-50 dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 px-2 text-base md:text-[11px]"
                               />
                               <input
                                 type="number"
@@ -3151,7 +3207,7 @@ export function PlannerHouseholdsTab({
                                 value={editMemberAge}
                                 onChange={(e) => setEditMemberAge(e.target.value)}
                                 placeholder="Age"
-                                className="h-7 rounded-lg bg-slate-50 dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 px-2 text-[11px] tabular-nums"
+                                className="h-7 rounded-lg bg-slate-50 dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 px-2 text-base md:text-[11px] tabular-nums"
                               />
                             </div>
                             <div className="grid grid-cols-2 gap-1.5">
@@ -3160,14 +3216,14 @@ export function PlannerHouseholdsTab({
                                 value={editMemberRelation}
                                 onChange={(e) => setEditMemberRelation(e.target.value)}
                                 placeholder="Relation"
-                                className="h-7 rounded-lg bg-slate-50 dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 px-2 text-[11px]"
+                                className="h-7 rounded-lg bg-slate-50 dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 px-2 text-base md:text-[11px]"
                               />
                               <input
                                 type="tel"
                                 value={editMemberPhone}
                                 onChange={(e) => setEditMemberPhone(e.target.value)}
                                 placeholder="Phone"
-                                className="h-7 rounded-lg bg-slate-50 dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 px-2 text-[11px] tabular-nums"
+                                className="h-7 rounded-lg bg-slate-50 dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 px-2 text-base md:text-[11px] tabular-nums"
                               />
                             </div>
                             {ceremonies.length > 0 && (
@@ -3200,7 +3256,7 @@ export function PlannerHouseholdsTab({
                               <button
                                 type="button"
                                 onClick={() => setEditingMemberId(null)}
-                                className="h-7 px-2.5 rounded-lg text-[11px] font-semibold text-slate-600 dark:text-zinc-300 cursor-pointer"
+                                className="tahoe-touch-target relative h-7 px-2.5 rounded-lg text-[11px] font-semibold text-slate-600 dark:text-zinc-300 cursor-pointer"
                               >
                                 Cancel
                               </button>
@@ -3222,7 +3278,7 @@ export function PlannerHouseholdsTab({
                                   );
                                   setEditingMemberId(null);
                                 }}
-                                className="h-7 px-2.5 rounded-lg bg-teal-700 text-white text-[11px] font-semibold cursor-pointer"
+                                className="tahoe-touch-target relative h-7 px-2.5 rounded-lg bg-teal-700 text-white text-[11px] font-semibold cursor-pointer"
                               >
                                 Save
                               </button>
@@ -3259,7 +3315,7 @@ export function PlannerHouseholdsTab({
                                         `Updated WhatsApp recipient for ${m.fullName}`
                                       )
                                     }
-                                    className={`h-5 px-1.5 rounded text-[10px] font-semibold cursor-pointer ${
+                                    className={`tahoe-touch-target relative h-5 px-1.5 rounded text-[10px] font-semibold cursor-pointer ${
                                       m.whatsappRecipient || selectedHousehold.notifyAllMemberPhones
                                         ? 'bg-teal-500/15 text-teal-700 dark:text-teal-300'
                                         : 'bg-slate-100 dark:bg-white/10 text-slate-500 dark:text-zinc-400'
@@ -3280,7 +3336,7 @@ export function PlannerHouseholdsTab({
                                         anchorEl: e.currentTarget,
                                       })
                                     }
-                                    className="h-6 px-2 rounded-md border border-rose-200 dark:border-rose-500/30 text-[10.5px] font-semibold text-rose-700 dark:text-rose-300 inline-flex items-center gap-1 cursor-pointer"
+                                    className="tahoe-touch-target relative h-6 px-2 rounded-md border border-rose-200 dark:border-rose-500/30 text-[10.5px] font-semibold text-rose-700 dark:text-rose-300 inline-flex items-center gap-1 cursor-pointer"
                                   >
                                     <Link2Off className="w-3 h-3" />
                                     <span>Unlink</span>
@@ -3304,14 +3360,14 @@ export function PlannerHouseholdsTab({
                                           `${m.fullName} marked ${st === 'attending' ? 'Going' : st}`
                                         )
                                       }
-                                      className={`h-6 px-2 rounded text-[10px] font-semibold capitalize cursor-pointer ${
+                                      className={`tahoe-touch-target relative h-6 px-2 rounded text-[10px] font-semibold capitalize cursor-pointer ${
                                         currentMemberRsvp === st
                                           ? st === 'attending'
                                             ? 'bg-teal-700 dark:bg-teal-600 text-white'
                                             : st === 'declined'
                                             ? 'bg-rose-600 text-white'
                                             : 'bg-amber-600 text-white'
-                                          : 'bg-slate-100 dark:bg-[#14171f] text-slate-600 dark:text-zinc-300'
+                                          : 'bg-slate-100 dark:bg-[#14151a] text-slate-600 dark:text-zinc-300'
                                       }`}
                                     >
                                       {st === 'attending' ? 'Going' : st}
@@ -3363,7 +3419,7 @@ export function PlannerHouseholdsTab({
                                     )}
                                   </>
                                 ) : !isReadOnly && inspectorEditMode ? (
-                                  <label className="h-6 px-2 rounded bg-slate-100 dark:bg-[#14171f] text-[10px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer">
+                                  <label className="tahoe-touch-target relative h-6 px-2 rounded bg-slate-100 dark:bg-[#14151a] text-[10px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer">
                                     <Upload className="w-2.5 h-2.5" />
                                     <span>Guest ID Proof</span>
                                     <input
@@ -3403,7 +3459,7 @@ export function PlannerHouseholdsTab({
               </div>
 
               {/* Multi-Ticket PDF Mapping Section */}
-              <div className="rounded-xl bg-white/90 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 p-3 space-y-2">
+              <div className="rounded-xl bg-white/90 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3 space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5">
                     <FileText className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
@@ -3421,7 +3477,7 @@ export function PlannerHouseholdsTab({
                       return (
                         <div
                           key={String(att._id)}
-                          className="rounded-lg bg-slate-50 dark:bg-[#14171f] px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px]"
+                          className="rounded-lg bg-slate-50 dark:bg-[#14151a] px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px]"
                         >
                           <div className="min-w-0">
                             <p className="font-semibold text-slate-800 dark:text-zinc-100 truncate">
@@ -3432,8 +3488,10 @@ export function PlannerHouseholdsTab({
                             </p>
                           </div>
                           <div className="flex items-center gap-1 shrink-0">
-                            <button
-                              type="button"
+                            <SalonViewActionButton
+                              variant="subtle"
+                              label="View ticket"
+                              tooltip="View ticket"
                               onClick={async () => {
                                 const res = await weddingApiFetch<{ url?: string }>(
                                   `/planner/weddings/${encodeURIComponent(
@@ -3444,11 +3502,7 @@ export function PlannerHouseholdsTab({
                                 );
                                 if (res?.url) window.open(res.url, '_blank');
                               }}
-                              aria-label="View ticket"
-                              className="w-6 h-6 rounded-md hover:bg-slate-200 dark:hover:bg-white/10 inline-flex items-center justify-center text-teal-700 dark:text-teal-300 cursor-pointer"
-                            >
-                              <Eye className="w-3.5 h-3.5" />
-                            </button>
+                            />
                             {!isReadOnly && inspectorEditMode && (
                               <button
                                 type="button"
@@ -3465,7 +3519,7 @@ export function PlannerHouseholdsTab({
                                   await onRefresh();
                                 }}
                                 aria-label="Delete ticket"
-                                className="w-6 h-6 rounded-md hover:bg-rose-100 dark:hover:bg-rose-500/20 inline-flex items-center justify-center text-rose-600 dark:text-rose-400 cursor-pointer"
+                                className="tahoe-touch-target relative w-6 h-6 rounded-md hover:bg-rose-100 dark:hover:bg-rose-500/20 inline-flex items-center justify-center text-rose-600 dark:text-rose-400 cursor-pointer"
                               >
                                 <Trash2 className="w-3 h-3" />
                               </button>
@@ -3483,15 +3537,15 @@ export function PlannerHouseholdsTab({
                         aria-label="Ticket Direction"
                         value={ticketDirection}
                         onChange={(e) => setTicketDirection(e.target.value as any)}
-                        className="h-7 rounded-lg bg-slate-50 dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 px-2 text-[11px]"
+                        className="h-7 rounded-lg bg-slate-50 dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 px-2 text-base md:text-[11px]"
                       >
                         <option value="arrival">Arrival</option>
                         <option value="departure">Departure</option>
                         <option value="roundtrip">Roundtrip</option>
                       </SalonSelect>
-                      <label className="flex-1 h-7 px-2.5 rounded-lg salon-tahoe-control-pill text-[11px] font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center justify-center gap-1.5 cursor-pointer">
+                      <label className="tahoe-touch-target relative flex-1 h-7 px-2.5 rounded-lg salon-tahoe-control-pill text-[11px] font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center justify-center gap-1.5 cursor-pointer">
                         <Upload className="w-3 h-3 text-teal-600" />
-                        <span>{uploadingAsset ? 'Uploading...' : 'Attach Ticket PDF/Image'}</span>
+                        <span>{uploadingAsset ? 'Uploading' : 'Attach Ticket PDF/Image'}</span>
                         <input
                           type="file"
                           accept=".pdf,image/*"
@@ -3521,7 +3575,7 @@ export function PlannerHouseholdsTab({
                             className={`px-2 py-0.5 rounded text-[10px] font-medium cursor-pointer ${
                               checked
                                 ? 'bg-teal-700 dark:bg-teal-600 text-white'
-                                : 'bg-slate-100 dark:bg-[#14171f] text-slate-600 dark:text-zinc-300'
+                                : 'bg-slate-100 dark:bg-[#14151a] text-slate-600 dark:text-zinc-300'
                             }`}
                           >
                             {m.fullName}

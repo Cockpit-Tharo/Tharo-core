@@ -513,7 +513,7 @@ export const WidgetWrapper: React.FC<WidgetWrapperProps> = ({
                   }}
                   className={`tahoe-touch-target relative ${styles.widgetTouchAction} w-full flex items-center gap-2 px-2 py-2 sm:py-1 rounded-lg hover:bg-slate-900/5 dark:hover:bg-white/8 font-medium transition-colors cursor-pointer text-left`}
                 >
-                  <SlidersHorizontal className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                  <SlidersHorizontal className="w-3.5 h-3.5 text-teal-700 dark:text-teal-300 shrink-0" />
                   <span className="truncate">Edit Widgets</span>
                 </button>
               )}

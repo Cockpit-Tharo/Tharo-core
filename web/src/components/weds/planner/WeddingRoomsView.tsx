@@ -77,7 +77,7 @@ export interface WeddingRoomsViewProps {
 
 type StayUnitType = 'room' | 'villa' | 'cottage' | 'suite' | 'tent';
 type RoomPreferredSide = 'any' | 'bride' | 'groom' | 'vip';
-type RoomStatusFilter = 'all' | 'published' | 'draft' | 'available' | 'checked_in' | 'early' | 'maintenance';
+type RoomStatusFilter = 'all' | 'published' | 'draft' | 'allocated' | 'available' | 'checked_in' | 'early' | 'maintenance';
 
 const UNIT_TYPE_LABELS: Record<StayUnitType, string> = {
   room: 'Room',
@@ -262,6 +262,7 @@ export function WeddingRoomsView({
       if (maintenanceOnlyFilter && r.visibility !== 'maintenance') return false;
       if (statusFilter === 'published' && r.visibility !== 'published') return false;
       if (statusFilter === 'draft' && r.visibility !== 'draft_assigned') return false;
+      if (statusFilter === 'allocated' && !r.assignedHouseholdId) return false;
       if (statusFilter === 'available' && (Boolean(r.assignedHouseholdId) || r.visibility === 'maintenance')) return false;
       if (statusFilter === 'checked_in' && !(r.visibility === 'checked_in' || r.keyHandedOver)) return false;
       if (statusFilter === 'maintenance' && r.visibility !== 'maintenance') return false;
@@ -289,7 +290,7 @@ export function WeddingRoomsView({
 
   const filterController = useSalonFilterController(
     'tharo_wedding_rooms_filters_open',
-    true,
+    false,
     drawerMode !== null,
     'wedding-os-workspace'
   );
@@ -738,7 +739,7 @@ export function WeddingRoomsView({
               <SalonSelect
                 value={addUnitType}
                 onChange={(e) => setAddUnitType(e.target.value as StayUnitType)}
-                className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
+                className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
               >
                 <option value="room">Room</option>
                 <option value="suite">Suite</option>
@@ -766,7 +767,7 @@ export function WeddingRoomsView({
               <SalonSelect
                 value={addCategory}
                 onChange={(e) => setAddCategory(e.target.value as 'standard' | 'deluxe' | 'suite')}
-                className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
+                className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
               >
                 <option value="standard">Standard</option>
                 <option value="deluxe">Deluxe</option>
@@ -778,7 +779,7 @@ export function WeddingRoomsView({
             <SalonSelect
               value={addPreferredSide}
               onChange={(e) => setAddPreferredSide(e.target.value as RoomPreferredSide)}
-              className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
+              className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
             >
               <option value="any">Any Family Side</option>
               <option value="bride">Bride Side</option>
@@ -816,7 +817,7 @@ export function WeddingRoomsView({
             <SalonSelect
               value={editAssignedHhId}
               onChange={(e) => setEditAssignedHhId(e.target.value)}
-              className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
+              className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
             >
               <option value="">Unassigned (Available)</option>
               {households
@@ -834,7 +835,7 @@ export function WeddingRoomsView({
             <SalonSelect
               value={editVisibility}
               onChange={(e) => setEditVisibility(e.target.value as any)}
-              className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
+              className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
             >
               <option value="available">Available</option>
               <option value="draft_assigned">Hidden from Guests (Draft)</option>
@@ -878,7 +879,7 @@ export function WeddingRoomsView({
               <SalonSelect
                 value={editUnitType}
                 onChange={(e) => setEditUnitType(e.target.value as StayUnitType)}
-                className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
+                className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
               >
                 <option value="room">Room</option>
                 <option value="suite">Suite</option>
@@ -950,8 +951,8 @@ export function WeddingRoomsView({
           value={metrics.allocated}
           subtext={`${metrics.checkedInCount} keys handed over · ${metrics.draftCount} hidden`}
           tone="blue"
-          onClick={() => setStatusFilter((s) => (s === 'draft' ? 'all' : 'draft'))}
-          isActive={statusFilter === 'draft'}
+          onClick={() => setStatusFilter((s) => (s === 'allocated' ? 'all' : 'allocated'))}
+          isActive={statusFilter === 'allocated'}
           microVisual={
             <MicroGradientRing
               pct={metrics.total > 0 ? Math.round((metrics.allocated / metrics.total) * 100) : 0}
@@ -978,7 +979,7 @@ export function WeddingRoomsView({
       </SalonKpiStrip>
 
       {notice && (
-        <div className="rounded-xl bg-amber-50/90 dark:bg-amber-950/35 border border-amber-200/80 dark:border-amber-500/25 px-3.5 py-2 text-xs font-medium text-amber-950 dark:text-amber-200 flex items-center justify-between gap-2 shrink-0">
+        <div className="rounded-xl bg-amber-500/[0.08] dark:bg-amber-500/[0.11] border border-amber-500/25 px-3.5 py-2 text-xs font-medium text-amber-950 dark:text-amber-200 flex items-center justify-between gap-2 shrink-0">
           <span>{notice}</span>
           <button type="button" onClick={() => setNotice(null)} className="cursor-pointer">
             <X className="w-3.5 h-3.5" />
@@ -997,7 +998,7 @@ export function WeddingRoomsView({
               setSwapMode(false);
               setSwapSelection([]);
             }}
-            className="h-7 px-2.5 rounded-lg bg-white/85 dark:bg-white/10 text-[11px] font-semibold cursor-pointer"
+            className="tahoe-touch-target relative h-7 px-2.5 rounded-lg bg-white/85 dark:bg-white/10 text-[11px] font-semibold cursor-pointer"
           >
             Cancel Swap
           </button>
@@ -1013,7 +1014,7 @@ export function WeddingRoomsView({
           width={252}
         >
           <div className="flex flex-col h-full min-h-0 overflow-hidden">
-            <div className="p-3 pb-2.5 flex items-center justify-between gap-2 shrink-0 border-b border-slate-200/70 dark:border-white/[0.08]">
+            <div className="p-3 pb-2 flex items-center justify-between gap-2 shrink-0">
               <span className="text-[13.5px] font-semibold tracking-tight text-slate-900 dark:text-white truncate">Filters</span>
               <div className="flex items-center gap-1 shrink-0">
                 {(activeFiltersCount > 0 || sortBy !== 'room' || search.trim() !== '') && (
@@ -1055,7 +1056,23 @@ export function WeddingRoomsView({
                 title="Room Status"
                 isOpen={statusOpen}
                 onToggle={() => setStatusOpen((v) => !v)}
-                summary={statusFilter === 'all' ? 'All' : statusFilter.replace(/_/g, ' ')}
+                summary={
+                  statusFilter === 'all'
+                    ? 'All'
+                    : statusFilter === 'published'
+                    ? 'Visible to Guests'
+                    : statusFilter === 'draft'
+                    ? 'Hidden from Guests'
+                    : statusFilter === 'allocated'
+                    ? 'Allocated'
+                    : statusFilter === 'available'
+                    ? 'Available'
+                    : statusFilter === 'checked_in'
+                    ? 'Checked In'
+                    : statusFilter === 'early'
+                    ? 'Early Check-In'
+                    : 'Maintenance'
+                }
               >
                 {(
                   [
@@ -1071,10 +1088,10 @@ export function WeddingRoomsView({
                     key={opt.value}
                     type="button"
                     onClick={() => setStatusFilter(opt.value)}
-                    className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
+                    className={`tahoe-touch-target relative w-full min-h-[40px] lg:min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
                       statusFilter === opt.value
-                        ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
-                        : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
+                        ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
+                        : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
                     }`}
                   >
                     <span>{opt.label}</span>
@@ -1086,7 +1103,7 @@ export function WeddingRoomsView({
                 <SalonSelect
                   value={hotelFilter}
                   onChange={(e) => setHotelFilter(e.target.value)}
-                  className="w-full h-8 rounded-lg bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2 text-xs"
+                  className="w-full h-8 rounded-lg bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2 text-base md:text-xs"
                 >
                   <option value="all">All Properties ({hotels.length})</option>
                   {hotels.map((h) => (
@@ -1099,7 +1116,7 @@ export function WeddingRoomsView({
                 <SalonSelect
                   value={wingFilter}
                   onChange={(e) => setWingFilter(e.target.value)}
-                  className="w-full h-8 rounded-lg bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2 text-xs"
+                  className="w-full h-8 rounded-lg bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2 text-base md:text-xs"
                 >
                   <option value="all">All Wings</option>
                   {wings.map((w) => (
@@ -1121,10 +1138,10 @@ export function WeddingRoomsView({
                     key={opt.value}
                     type="button"
                     onClick={() => setUnitTypeFilter(opt.value as 'all' | StayUnitType)}
-                    className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
+                    className={`tahoe-touch-target relative w-full min-h-[40px] lg:min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
                       unitTypeFilter === opt.value
-                        ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
-                        : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
+                        ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
+                        : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
                     }`}
                   >
                     <span>{opt.label}</span>
@@ -1137,10 +1154,10 @@ export function WeddingRoomsView({
                   <button
                     type="button"
                     onClick={() => setElderOnlyFilter((v) => !v)}
-                    className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
+                    className={`tahoe-touch-target relative w-full min-h-[40px] lg:min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
                       elderOnlyFilter
-                        ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
-                        : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
+                        ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
+                        : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
                     }`}
                   >
                     <span>Elder / Lift Friendly</span>
@@ -1149,10 +1166,10 @@ export function WeddingRoomsView({
                   <button
                     type="button"
                     onClick={() => setEarlyOnlyFilter((v) => !v)}
-                    className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
+                    className={`tahoe-touch-target relative w-full min-h-[40px] lg:min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
                       earlyOnlyFilter
-                        ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
-                        : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
+                        ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
+                        : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
                     }`}
                   >
                     <span>Early Check-In Hold</span>
@@ -1161,10 +1178,10 @@ export function WeddingRoomsView({
                   <button
                     type="button"
                     onClick={() => setMaintenanceOnlyFilter((v) => !v)}
-                    className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
+                    className={`tahoe-touch-target relative w-full min-h-[40px] lg:min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
                       maintenanceOnlyFilter
-                        ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
-                        : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
+                        ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
+                        : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
                     }`}
                   >
                     <span>Maintenance</span>
@@ -1183,10 +1200,10 @@ export function WeddingRoomsView({
                     key={opt.value}
                     type="button"
                     onClick={() => setSortBy(opt.value)}
-                    className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition cursor-pointer ${
+                    className={`tahoe-touch-target relative w-full min-h-[40px] lg:min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
                       sortBy === opt.value
-                        ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
-                        : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
+                        ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
+                        : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
                     }`}
                   >
                     <span>{opt.label}</span>
@@ -1210,7 +1227,7 @@ export function WeddingRoomsView({
               )}
               {statusFilter !== 'all' && (
                 <span className="inline-flex items-center gap-1 h-8 px-2.5 rounded-xl bg-teal-500/12 text-teal-800 dark:text-teal-200 text-xs font-semibold capitalize">
-                  <span>{statusFilter === 'draft' ? 'Hidden' : statusFilter === 'published' ? 'Visible' : statusFilter.replace(/_/g, ' ')}</span>
+                  <span>{statusFilter === 'draft' ? 'Hidden' : statusFilter === 'published' ? 'Visible' : statusFilter === 'allocated' ? 'Allocated' : statusFilter.replace(/_/g, ' ')}</span>
                   <button
                     type="button"
                     onClick={() => setStatusFilter('all')}
@@ -1460,7 +1477,7 @@ export function WeddingRoomsView({
                                       </span>
                                     )}
                                     {r.elderFriendly && (
-                                      <span className="px-1.5 py-0.5 rounded bg-sky-500/12 text-sky-700 dark:text-sky-300 text-[10px] font-semibold">
+                                      <span className="px-1.5 py-0.5 rounded bg-teal-500/12 text-teal-800 dark:text-teal-300 text-[10px] font-semibold">
                                         Elder Friendly
                                       </span>
                                     )}
@@ -1582,7 +1599,6 @@ export function WeddingRoomsView({
           isOpen={drawerMode !== null}
           panelKey={`${drawerMode}-${selectedRoomId || 'none'}`}
           onClose={() => setDrawerMode(null)}
-          surface="slate"
           size="standard"
           workspaceId="wedding-os-workspace"
           ariaLabel="Rooms Inspector"
@@ -1656,7 +1672,7 @@ export function WeddingRoomsView({
                       type="button"
                       onClick={() => setDrawerMode(null)}
                       aria-label="Close room view"
-                      className="w-7 h-7 rounded-lg hover:bg-slate-900/5 dark:hover:bg-white/10 inline-flex items-center justify-center text-slate-500 cursor-pointer"
+                      className="tahoe-touch-target relative w-7 h-7 rounded-lg hover:bg-slate-900/5 dark:hover:bg-white/10 inline-flex items-center justify-center text-slate-500 cursor-pointer"
                     >
                       <X className="w-4 h-4" />
                     </button>
@@ -1664,7 +1680,7 @@ export function WeddingRoomsView({
                 </div>
 
                 <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none px-4 py-3 space-y-3 text-xs">
-                  <SalonInspectorOverviewCard title="Stay Unit Overview" className="dark:!bg-[#1a1e28]">
+                  <SalonInspectorOverviewCard title="Stay Unit Overview" className="dark:!bg-[#17181b]">
                     <SalonInspectorKvRow label="Status" value={badge.label} emphasis />
                     <SalonInspectorKvRow label="Property" value={selectedRoom.hotelName} />
                     <SalonInspectorKvRow label="Wing / Floor" value={`${selectedRoom.wing || 'Main'} · ${selectedRoom.floor || '1'}`} />
@@ -1686,7 +1702,7 @@ export function WeddingRoomsView({
                   </SalonInspectorOverviewCard>
 
                   {!isReadOnly && hh && (
-                    <div className="rounded-2xl bg-white/95 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 p-3 space-y-2.5">
+                    <div className="rounded-2xl bg-white/95 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3 space-y-2.5">
                       <span className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400 block">
                         Lobby Check-In &amp; Guest Visibility
                       </span>
@@ -1730,7 +1746,7 @@ export function WeddingRoomsView({
                   )}
 
                   {selectedRoom.hostPreferenceNote && (
-                    <div className="rounded-2xl bg-white/95 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 p-3">
+                    <div className="rounded-2xl bg-white/95 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3">
                       <span className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400 block mb-1">Host / Desk Note</span>
                       <p className="text-slate-700 dark:text-zinc-300">{selectedRoom.hostPreferenceNote}</p>
                     </div>
@@ -1762,7 +1778,7 @@ export function WeddingRoomsView({
                   </h3>
                   <p className="text-[11px] text-slate-500 dark:text-zinc-400">Assign family or adjust unit metadata</p>
                 </div>
-                <button type="button" onClick={() => setDrawerMode('view')} className="w-7 h-7 rounded-lg hover:bg-slate-900/5 inline-flex items-center justify-center cursor-pointer">
+                <button type="button" onClick={() => setDrawerMode('view')} className="tahoe-touch-target relative w-7 h-7 rounded-lg hover:bg-slate-900/5 dark:hover:bg-white/10 inline-flex items-center justify-center cursor-pointer">
                   <X className="w-4 h-4 text-slate-500" />
                 </button>
               </div>
@@ -1786,7 +1802,7 @@ export function WeddingRoomsView({
                   <h3 className="text-sm font-semibold text-slate-950 dark:text-white">Add Hotel Rooms / Units</h3>
                   <p className="text-[11px] text-slate-500 dark:text-zinc-400">Create a room range or named villas/suites</p>
                 </div>
-                <button type="button" onClick={() => setDrawerMode(null)} className="w-7 h-7 rounded-lg hover:bg-slate-900/5 inline-flex items-center justify-center cursor-pointer">
+                <button type="button" onClick={() => setDrawerMode(null)} className="tahoe-touch-target relative w-7 h-7 rounded-lg hover:bg-slate-900/5 dark:hover:bg-white/10 inline-flex items-center justify-center cursor-pointer">
                   <X className="w-4 h-4 text-slate-500" />
                 </button>
               </div>
@@ -1814,13 +1830,13 @@ export function WeddingRoomsView({
                     Confirmed Outstation/NRI families without rooms (Local &amp; Own-Stay auto-excluded)
                   </p>
                 </div>
-                <button type="button" onClick={() => setDrawerMode(null)} className="w-7 h-7 rounded-lg hover:bg-slate-900/5 inline-flex items-center justify-center cursor-pointer">
+                <button type="button" onClick={() => setDrawerMode(null)} className="tahoe-touch-target relative w-7 h-7 rounded-lg hover:bg-slate-900/5 dark:hover:bg-white/10 inline-flex items-center justify-center cursor-pointer">
                   <X className="w-4 h-4 text-slate-500" />
                 </button>
               </div>
               <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none px-4 py-2 space-y-2 text-xs">
                 {needsRoomQueue.length === 0 ? (
-                  <div className="rounded-xl bg-white/85 dark:bg-[#1a1e28] p-4 text-center text-slate-500">
+                  <div className="rounded-xl bg-white/85 dark:bg-[#17181b] p-4 text-center text-slate-500">
                     Every family needing a hotel room has been allocated!
                   </div>
                 ) : (
@@ -1831,7 +1847,7 @@ export function WeddingRoomsView({
                     return (
                       <div
                         key={String(hh._id)}
-                        className="rounded-xl bg-white/95 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 p-3 flex items-center justify-between gap-2"
+                        className="rounded-xl bg-white/95 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3 flex items-center justify-between gap-2"
                       >
                         <div className="min-w-0 space-y-0.5">
                           <div className="flex items-center gap-1.5 flex-wrap">
@@ -1850,7 +1866,7 @@ export function WeddingRoomsView({
                           <button
                             type="button"
                             onClick={() => openEditRoom(firstOpenRoom, String(hh._id))}
-                            className="h-7 px-2.5 rounded-lg bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-[11px] font-semibold shrink-0 cursor-pointer"
+                            className="tahoe-touch-target relative h-7 px-2.5 rounded-lg bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-[11px] font-semibold shrink-0 cursor-pointer"
                           >
                             Assign
                           </button>

@@ -148,7 +148,7 @@ export function WeddingComposerQuickBar({
   // Strict 24h Closed-Window / First-Message Gate (mirrors Salon OS WhatsApp policy)
   if (windowClosed && !selectedTemplate) {
     return (
-      <div className="shrink-0 px-3 sm:px-4 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] bg-white/95 dark:bg-[#14171f] border-t border-slate-200/80 dark:border-white/[0.08]">
+      <div className="shrink-0 px-3 sm:px-4 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] bg-white/95 dark:bg-[#14151a] border-t border-slate-200/80 dark:border-white/[0.08]">
         <div className="rounded-2xl bg-amber-50/90 dark:bg-amber-950/35 border border-amber-300/75 dark:border-amber-500/30 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
           <div className="min-w-0">
             <p className="text-xs font-semibold text-amber-950 dark:text-amber-100">
@@ -224,7 +224,7 @@ export function WeddingComposerQuickBar({
   return (
     <div className="shrink-0 px-3 sm:px-4 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] bg-transparent">
       {replyingTo && !isPrivateNote && (
-        <div className="mb-1.5 rounded-xl bg-white/92 dark:bg-[#1a1d24]/95 border border-slate-200/85 dark:border-white/10 border-l-4 border-l-teal-600 px-3 py-1.5 flex items-center justify-between gap-2 shadow-2xs">
+        <div className="mb-1.5 rounded-xl bg-white/92 dark:bg-[#17181b]/95 border border-slate-200/85 dark:border-white/10 border-l-4 border-l-teal-600 px-3 py-1.5 flex items-center justify-between gap-2 shadow-2xs">
           <div className="min-w-0">
             <p className="text-[10.5px] font-semibold text-teal-700 dark:text-teal-300 truncate">
               Replying to {replyingTo.direction === 'outbound' ? 'You' : replyingTo.authorName || thread.title}
@@ -235,7 +235,7 @@ export function WeddingComposerQuickBar({
             type="button"
             onClick={() => onClearReply?.()}
             aria-label="Cancel quote reply"
-            className="w-6 h-6 rounded-full hover:bg-slate-900/[0.06] dark:hover:bg-white/10 inline-flex items-center justify-center text-slate-500 cursor-pointer shrink-0"
+            className="tahoe-touch-target relative w-6 h-6 rounded-full hover:bg-slate-900/[0.06] dark:hover:bg-white/10 inline-flex items-center justify-center text-slate-500 cursor-pointer shrink-0"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -297,7 +297,7 @@ export function WeddingComposerQuickBar({
         className={`flex items-center gap-1.5 rounded-full px-2 py-1.5 shadow-sm border transition ${
           isPrivateNote
             ? 'bg-amber-50/95 dark:bg-amber-950/45 border-amber-300/80 dark:border-amber-500/35'
-            : 'bg-white/95 dark:bg-[#1a1d24]/95 border-slate-200/90 dark:border-white/[0.10]'
+            : 'bg-white/95 dark:bg-[#17181b]/95 border-slate-200/90 dark:border-white/[0.10]'
         }`}
       >
         <button
@@ -459,12 +459,12 @@ export function WeddingComposerQuickBar({
             <SalonDatePicker
               value={scheduleDate}
               onChange={(e) => setScheduleDate(e.target.value)}
-              className="w-full h-8 rounded-xl bg-white dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
+              className="w-full h-8 rounded-xl bg-white dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
             />
             <SalonTimePicker
               value={scheduleTime}
               onChange={(e) => setScheduleTime(e.target.value)}
-              className="w-full h-8 rounded-xl bg-white dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
+              className="w-full h-8 rounded-xl bg-white dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
             />
           </div>
           <div className="flex justify-end gap-1.5">
@@ -474,14 +474,14 @@ export function WeddingComposerQuickBar({
                 setScheduleDate('');
                 setScheduleOpen(false);
               }}
-              className="h-7 px-2.5 rounded-lg text-xs font-semibold text-slate-600 dark:text-zinc-300 cursor-pointer"
+              className="tahoe-touch-target relative h-7 px-2.5 rounded-lg text-xs font-semibold text-slate-600 dark:text-zinc-300 cursor-pointer"
             >
               Clear
             </button>
             <button
               type="button"
               onClick={() => setScheduleOpen(false)}
-              className="h-7 px-3 rounded-lg bg-teal-700 text-white text-xs font-semibold cursor-pointer"
+              className="tahoe-touch-target relative h-7 px-3 rounded-lg bg-teal-700 text-white text-xs font-semibold cursor-pointer"
             >
               Apply
             </button>

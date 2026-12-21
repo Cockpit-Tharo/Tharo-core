@@ -231,7 +231,7 @@ export function WeddingPaperTemplateEditor({
       <div className="flex-1 min-h-0 overflow-y-auto pt-3 pb-24 lg:pb-4 scrollbar-none">
         <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)] gap-4 items-start">
           {/* Left Pane: Paper Sheet */}
-          <div className="rounded-2xl bg-white/95 dark:bg-[#14171f] border border-slate-200/85 dark:border-white/10 p-4 sm:p-5 space-y-3.5 shadow-xs">
+          <div className="rounded-2xl bg-white/95 dark:bg-[#14151a] border border-slate-200/85 dark:border-white/10 p-4 sm:p-5 space-y-3.5 shadow-xs">
             <label className="block space-y-1">
               <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
                 Template Name
@@ -253,7 +253,7 @@ export function WeddingPaperTemplateEditor({
                 <SalonSelect
                   value={category}
                   onChange={(e) => setCategory(e.target.value as any)}
-                  className="w-full h-9 rounded-xl bg-white/90 dark:bg-[#1a1e28] border border-slate-200/85 dark:border-white/10 px-2.5 text-xs"
+                  className="w-full h-9 rounded-xl bg-white/90 dark:bg-[#17181b] border border-slate-200/85 dark:border-white/10 px-2.5 text-base md:text-xs"
                 >
                   <option value="MARKETING">Invitation &amp; Memories</option>
                   <option value="UTILITY">Schedule &amp; Hospitality</option>
@@ -267,7 +267,7 @@ export function WeddingPaperTemplateEditor({
                 <SalonSelect
                   value={language}
                   onChange={(e) => setLanguage(e.target.value)}
-                  className="w-full h-9 rounded-xl bg-white/90 dark:bg-[#1a1e28] border border-slate-200/85 dark:border-white/10 px-2.5 text-xs"
+                  className="w-full h-9 rounded-xl bg-white/90 dark:bg-[#17181b] border border-slate-200/85 dark:border-white/10 px-2.5 text-base md:text-xs"
                 >
                   <option value="en">English</option>
                   <option value="hi">Hindi</option>
@@ -279,7 +279,7 @@ export function WeddingPaperTemplateEditor({
             </div>
 
             {/* Direct R2 Header Photo Uploader */}
-            <div className="rounded-xl bg-slate-50/90 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 p-3 space-y-2">
+            <div className="rounded-xl bg-slate-50/90 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3 space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200">
                   Header Photo (Optional)
@@ -317,7 +317,7 @@ export function WeddingPaperTemplateEditor({
                 type="button"
                 disabled={uploading}
                 onClick={() => fileInputRef.current?.click()}
-                className="min-h-[44px] sm:min-h-[36px] px-3 rounded-xl bg-white dark:bg-[#14171f] border border-slate-200/90 dark:border-white/15 text-xs font-semibold text-slate-800 dark:text-white inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                className="min-h-[44px] sm:min-h-[36px] px-3 rounded-xl bg-white dark:bg-[#14151a] border border-slate-200/90 dark:border-white/15 text-xs font-semibold text-slate-800 dark:text-white inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
               >
                 <ImagePlus className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
                 <span>

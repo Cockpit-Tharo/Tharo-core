@@ -365,7 +365,7 @@ export function WeddingTeamAccessSettingsSection() {
       )}
 
       {/* Active Role & Plan Seat Quota */}
-      <div className="rounded-2xl border border-slate-200/85 dark:border-white/12 bg-white/95 dark:bg-[#14171f] p-4 flex flex-wrap items-center justify-between gap-3">
+      <div className="rounded-2xl border border-slate-200/85 dark:border-white/12 bg-white/95 dark:bg-[#14151a] p-4 flex flex-wrap items-center justify-between gap-3">
         <div className="space-y-0.5 min-w-0">
           <div className="flex items-center gap-2">
             <span className="text-sm font-semibold text-slate-900 dark:text-white">
@@ -432,7 +432,7 @@ export function WeddingTeamAccessSettingsSection() {
                 onClick={() => handleDevSwitchPersona(p.id)}
                 className="h-8 px-3 rounded-xl border border-amber-300/70 dark:border-amber-500/30 bg-white/90 dark:bg-white/10 text-xs font-semibold text-slate-900 dark:text-white hover:bg-white transition cursor-pointer"
               >
-                {busyId === `persona:${p.id}` ? 'Switching...' : p.label}
+                {busyId === `persona:${p.id}` ? 'Switching' : p.label}
               </button>
             ))}
           </div>
@@ -441,7 +441,7 @@ export function WeddingTeamAccessSettingsSection() {
 
       {/* Pending Edit Access Requests (Super Admin Queue) */}
       {isSuperAdmin && pendingRequests.length > 0 && (
-        <div className="rounded-2xl border border-slate-200/85 dark:border-white/12 bg-white/95 dark:bg-[#14171f] p-4 space-y-2.5">
+        <div className="rounded-2xl border border-slate-200/85 dark:border-white/12 bg-white/95 dark:bg-[#14151a] p-4 space-y-2.5">
           <div className="flex items-center gap-2">
             <ShieldAlert className="w-4 h-4 text-amber-600 dark:text-amber-400" />
             <h4 className="text-xs font-semibold text-slate-900 dark:text-white tabular-nums">
@@ -452,7 +452,7 @@ export function WeddingTeamAccessSettingsSection() {
             {pendingRequests.map((req) => (
               <div
                 key={req._id}
-                className="rounded-xl border border-slate-200/80 dark:border-white/10 bg-slate-50/90 dark:bg-[#1a1e28] p-3 flex flex-wrap items-center justify-between gap-3"
+                className="rounded-xl border border-slate-200/80 dark:border-white/10 bg-slate-50/90 dark:bg-[#17181b] p-3 flex flex-wrap items-center justify-between gap-3"
               >
                 <div className="min-w-0 space-y-0.5">
                   <div className="text-xs font-semibold text-slate-900 dark:text-white">
@@ -468,7 +468,7 @@ export function WeddingTeamAccessSettingsSection() {
                     type="button"
                     disabled={busyId === req._id}
                     onClick={() => handleResolveRequest(req._id, 'declined')}
-                    className="h-7.5 px-2.5 rounded-lg salon-tahoe-control-pill text-xs font-medium text-slate-600 dark:text-zinc-300 cursor-pointer"
+                    className="tahoe-touch-target relative h-7.5 px-2.5 rounded-lg salon-tahoe-control-pill text-xs font-medium text-slate-600 dark:text-zinc-300 cursor-pointer"
                   >
                     Decline
                   </button>
@@ -476,7 +476,7 @@ export function WeddingTeamAccessSettingsSection() {
                     type="button"
                     disabled={busyId === req._id}
                     onClick={() => handleResolveRequest(req._id, 'approved')}
-                    className="h-7.5 px-3 rounded-lg bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                    className="tahoe-touch-target relative h-7.5 px-3 rounded-lg bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
                   >
                     <Check className="w-3.5 h-3.5" />
                     <span>Approve Edit</span>
@@ -492,7 +492,7 @@ export function WeddingTeamAccessSettingsSection() {
       {isSuperAdmin && showInviteForm && (
         <form
           onSubmit={handleInviteAdmin}
-          className="rounded-2xl border border-slate-200/85 dark:border-white/12 bg-slate-50/95 dark:bg-[#14171f] p-4 space-y-3"
+          className="rounded-2xl border border-slate-200/85 dark:border-white/12 bg-slate-50/95 dark:bg-[#14151a] p-4 space-y-3"
         >
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-slate-900 dark:text-white">
@@ -554,7 +554,7 @@ export function WeddingTeamAccessSettingsSection() {
                   return (
                     <div
                       key={w._id}
-                      className="rounded-xl bg-white dark:bg-[#1a1e28] border border-slate-200/75 dark:border-white/10 p-2.5 space-y-2"
+                      className="rounded-xl bg-white dark:bg-[#17181b] border border-slate-200/75 dark:border-white/10 p-2.5 space-y-2"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="text-xs font-medium text-slate-800 dark:text-zinc-200">
@@ -580,7 +580,7 @@ export function WeddingTeamAccessSettingsSection() {
                                 },
                               }));
                             }}
-                            className="h-7 rounded-lg bg-slate-50 dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 px-2 text-[11px]"
+                            className="h-7 rounded-lg bg-slate-50 dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 px-2 text-base md:text-[11px]"
                           >
                             {ROLE_OPTIONS.map((opt) => (
                               <option key={opt.value} value={opt.value}>
@@ -661,7 +661,7 @@ export function WeddingTeamAccessSettingsSection() {
 
       {/* Super Admin Card */}
       {superAdmin && (
-        <div className="rounded-2xl border border-slate-200/85 dark:border-white/12 bg-white/95 dark:bg-[#14171f] p-3.5 flex items-center justify-between gap-3">
+        <div className="rounded-2xl border border-slate-200/85 dark:border-white/12 bg-white/95 dark:bg-[#14151a] p-3.5 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-8 h-8 rounded-xl bg-teal-600/12 text-teal-700 dark:text-teal-300 flex items-center justify-center shrink-0">
               <Crown className="w-4 h-4" />
@@ -697,7 +697,7 @@ export function WeddingTeamAccessSettingsSection() {
           admins.map((admin) => (
             <div
               key={admin.userId}
-              className="rounded-2xl border border-slate-200/85 dark:border-white/12 bg-white/90 dark:bg-[#14171f] p-3.5 space-y-2.5"
+              className="rounded-2xl border border-slate-200/85 dark:border-white/12 bg-white/90 dark:bg-[#14151a] p-3.5 space-y-2.5"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5 min-w-0">
@@ -729,14 +729,14 @@ export function WeddingTeamAccessSettingsSection() {
                         <button
                           type="button"
                           onClick={() => setConfirmDeleteUserId(null)}
-                          className="h-7 px-2 rounded-lg border border-slate-200 dark:border-white/10 text-[11px] text-slate-600 dark:text-zinc-300 cursor-pointer"
+                          className="tahoe-touch-target relative h-7 px-2 rounded-lg border border-slate-200 dark:border-white/10 text-[11px] text-slate-600 dark:text-zinc-300 cursor-pointer"
                         >
                           Cancel
                         </button>
                         <button
                           type="button"
                           onClick={() => handleDeleteAdmin(admin.userId)}
-                          className="h-7 px-2.5 rounded-lg bg-rose-600 text-white text-[11px] font-semibold cursor-pointer"
+                          className="tahoe-touch-target relative h-7 px-2.5 rounded-lg bg-rose-600 text-white text-[11px] font-semibold cursor-pointer"
                         >
                           Confirm Remove
                         </button>
@@ -748,7 +748,7 @@ export function WeddingTeamAccessSettingsSection() {
                           onClick={() =>
                             editingUserId === admin.userId ? setEditingUserId(null) : openEditAdmin(admin)
                           }
-                          className="h-7 px-2.5 rounded-lg salon-tahoe-control-pill text-slate-700 dark:text-zinc-200 transition cursor-pointer inline-flex items-center gap-1 text-[11px] font-semibold"
+                          className="tahoe-touch-target relative h-7 px-2.5 rounded-lg salon-tahoe-control-pill text-slate-700 dark:text-zinc-200 transition cursor-pointer inline-flex items-center gap-1 text-[11px] font-semibold"
                         >
                           <Pencil className="w-3 h-3" />
                           <span>{editingUserId === admin.userId ? 'Close' : 'Edit Matrix'}</span>
@@ -757,7 +757,7 @@ export function WeddingTeamAccessSettingsSection() {
                           type="button"
                           disabled={busyId === `toggle:${admin.userId}`}
                           onClick={() => void handleToggleAdminActive(admin)}
-                          className="h-7 px-2 rounded-lg text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-white/10 transition cursor-pointer inline-flex items-center gap-1 text-[11px] font-medium"
+                          className="tahoe-touch-target relative h-7 px-2 rounded-lg text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-white/10 transition cursor-pointer inline-flex items-center gap-1 text-[11px] font-medium"
                         >
                           {admin.isActive !== false ? (
                             <>
@@ -775,7 +775,7 @@ export function WeddingTeamAccessSettingsSection() {
                           type="button"
                           onClick={() => setConfirmDeleteUserId(admin.userId)}
                           aria-label={`Remove ${admin.name}`}
-                          className="h-7 px-2 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition cursor-pointer inline-flex items-center gap-1 text-[11px]"
+                          className="tahoe-touch-target relative h-7 px-2 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition cursor-pointer inline-flex items-center gap-1 text-[11px]"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                           <span>Remove</span>
@@ -865,7 +865,7 @@ export function WeddingTeamAccessSettingsSection() {
                         return (
                           <div
                             key={w._id}
-                            className="rounded-xl bg-slate-50/90 dark:bg-[#1a1e28] border border-slate-200/75 dark:border-white/10 p-2.5 space-y-2"
+                            className="rounded-xl bg-slate-50/90 dark:bg-[#17181b] border border-slate-200/75 dark:border-white/10 p-2.5 space-y-2"
                           >
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <span className="text-xs font-medium text-slate-900 dark:text-white">
@@ -891,7 +891,7 @@ export function WeddingTeamAccessSettingsSection() {
                                       },
                                     }));
                                   }}
-                                  className="h-7 rounded-lg bg-white dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 px-2 text-[11px]"
+                                  className="h-7 rounded-lg bg-white dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 px-2 text-base md:text-[11px]"
                                 >
                                   {ROLE_OPTIONS.map((opt) => (
                                     <option key={opt.value} value={opt.value}>

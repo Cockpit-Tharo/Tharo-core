@@ -28,13 +28,13 @@
 }
 
 .matteDark {
-  background-color: #14171f;
+  background-color: #17181b;
   border: 1px solid rgba(255, 255, 255, 0.11);
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28);
 }
 
 .matteDark:hover {
-  background-color: #181c26;
+  background-color: #1b1d21;
   border-color: rgba(255, 255, 255, 0.17);
   box-shadow: 0 6px 18px -6px rgba(0, 0, 0, 0.48);
 }
@@ -50,47 +50,23 @@
   background-image: none;
 }
 
-/* ── Hero Spotlight Surfaces (Readiness Radar) ── */
-.spotlightTeal {
-  background-color: #0d6e68;
-  background-image: linear-gradient(135deg, #0f766e 0%, #0d9488 46%, #115e59 100%);
-  border: 1px solid rgba(153, 246, 228, 0.28);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.24),
-    0 12px 26px -14px rgba(13, 148, 136, 0.42);
-}
-
-.spotlightBlue {
-  background-color: #1d4ed8;
-  background-image: linear-gradient(135deg, #1d4ed8 0%, #2563eb 48%, #1e40af 100%);
-  border: 1px solid rgba(191, 219, 254, 0.28);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.22),
-    0 12px 26px -14px rgba(37, 99, 235, 0.42);
-}
-
-.spotlightPurple {
-  background-color: #5b21b6;
-  background-image: linear-gradient(135deg, #6d28d9 0%, #7c3aed 48%, #4c1d95 100%);
-  border: 1px solid rgba(233, 213, 255, 0.26);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.22),
-    0 12px 26px -14px rgba(109, 40, 217, 0.42);
-}
-
+/* ── Hero Spotlight Surfaces (Calm Neutral Obsidian / Alabaster, 1:1 Salon OS) ── */
+.spotlightTeal,
+.spotlightBlue,
+.spotlightPurple,
 .spotlightRose {
-  background-color: #be123c;
-  background-image: linear-gradient(135deg, #be123c 0%, #e11d48 48%, #9f1239 100%);
-  border: 1px solid rgba(254, 205, 211, 0.28);
+  background-color: #17181b;
+  background-image: none;
+  border: 1px solid rgba(255, 255, 255, 0.13);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.22),
-    0 12px 26px -14px rgba(225, 29, 72, 0.4);
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    0 12px 26px -14px rgba(0, 0, 0, 0.45);
 }
 
 .spotlightSubTile {
-  background-color: rgba(255, 255, 255, 0.14);
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  background-color: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
 /* ── Recessed Inner Sub-Tiles inside Bento Cards ── */
@@ -104,12 +80,12 @@
 }
 
 .innerTileDark {
-  background-color: #1a1e28;
+  background-color: #1b1d22;
   border: 1px solid rgba(255, 255, 255, 0.1);
 }
 
 .innerTileDark:hover {
-  background-color: #202533;
+  background-color: #202227;
 }
 
 @media (prefers-reduced-motion: reduce) {

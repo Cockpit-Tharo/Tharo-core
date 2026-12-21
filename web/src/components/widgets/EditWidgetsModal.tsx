@@ -7,6 +7,8 @@ import {
   WIDGET_SECTIONS,
   SALON_SMART_STACK_PRESETS,
   SALON_LAYOUT_PRESETS,
+  WEDDING_SMART_STACK_PRESETS,
+  WEDDING_LAYOUT_PRESETS,
   WidgetDefinition,
   WidgetSize,
   UserWidgetConfig
@@ -287,6 +289,14 @@ export const EditWidgetsModal: React.FC<EditWidgetsModalProps> = ({
     return counts;
   }, [verticalWidgets]);
 
+  const visibleSections = useMemo(
+    () =>
+      WIDGET_SECTIONS.filter(
+        (sec) => sec.id === 'all' || vertical === 'salon' || (sectionCounts[sec.id] || 0) > 0
+      ),
+    [vertical, sectionCounts]
+  );
+
   const activeWidgetMap = useMemo(() => {
     const map = new Map<string, UserWidgetConfig>();
     activeWidgets.forEach((w) => map.set(w.id, w));
@@ -335,6 +345,8 @@ export const EditWidgetsModal: React.FC<EditWidgetsModalProps> = ({
     () =>
       vertical === 'salon'
         ? SALON_SMART_STACK_PRESETS.filter((p) => !p.adminOnly || isSuperAdmin)
+        : vertical === 'wedding_os'
+        ? WEDDING_SMART_STACK_PRESETS.filter((p) => !p.adminOnly || isSuperAdmin)
         : [],
     [vertical, isSuperAdmin]
   );
@@ -343,6 +355,8 @@ export const EditWidgetsModal: React.FC<EditWidgetsModalProps> = ({
     () =>
       vertical === 'salon'
         ? SALON_LAYOUT_PRESETS.filter((p) => !p.adminOnly || isSuperAdmin)
+        : vertical === 'wedding_os'
+        ? WEDDING_LAYOUT_PRESETS.filter((p) => !p.adminOnly || isSuperAdmin)
         : [],
     [vertical, isSuperAdmin]
   );
@@ -494,7 +508,7 @@ export const EditWidgetsModal: React.FC<EditWidgetsModalProps> = ({
                 </div>
 
                 <nav aria-label="Widget Sections" className="flex-1 overflow-y-auto space-y-1 pr-0.5 [scrollbar-width:thin]">
-                  {WIDGET_SECTIONS.map((sec) => {
+                  {visibleSections.map((sec) => {
                     const isSelected = selectedCategory === sec.id;
                     const count = sectionCounts[sec.id] || 0;
                     return (
@@ -641,7 +655,7 @@ export const EditWidgetsModal: React.FC<EditWidgetsModalProps> = ({
                         )}
                       </div>
                       <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden pb-1">
-                        {WIDGET_SECTIONS.map((sec) => (
+                        {visibleSections.map((sec) => (
                           <button
                             key={sec.id}
                             type="button"
@@ -1621,6 +1635,7 @@ interface ConnectedEditWidgetsModalProps {
   onClose: () => void;
   vertical: IndustryVerticalId;
   branchId?: string;
+  weddingId?: string;
   isSuperAdmin?: boolean;
   isMultiBranch?: boolean;
   onOpenUpgradeModal?: () => void;
@@ -1632,6 +1647,7 @@ export const ConnectedEditWidgetsModal: React.FC<ConnectedEditWidgetsModalProps>
   onClose,
   vertical,
   branchId,
+  weddingId,
   isSuperAdmin = false,
   isMultiBranch = false,
   onOpenUpgradeModal,
@@ -1641,6 +1657,7 @@ export const ConnectedEditWidgetsModal: React.FC<ConnectedEditWidgetsModalProps>
     vertical,
     isSuperAdmin,
     branchId,
+    weddingId,
     isMultiBranch,
     skipTelemetryFetch: !isOpen,
   });

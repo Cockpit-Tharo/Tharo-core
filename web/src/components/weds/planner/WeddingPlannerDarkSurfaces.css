@@ -17,21 +17,21 @@
 .dark [data-wedding-surface="true"] .salon-tahoe-grid-card:not(.salon-card-selected),
 .dark [data-wedding-surface="true"] .salon-tahoe-table-shell,
 .dark [data-wedding-surface="true"] .salon-tahoe-toolbar {
-  background-color: #14171f;
+  background-color: #14151a;
   border-color: rgba(255, 255, 255, 0.11);
 }
 
 .dark #wedding-os-workspace .salon-tahoe-grid-card:not(.salon-card-selected):hover,
 .dark #wedding-chats-workspace .salon-tahoe-grid-card:not(.salon-card-selected):hover,
 .dark [data-wedding-surface="true"] .salon-tahoe-grid-card:not(.salon-card-selected):hover {
-  background-color: #181c26;
+  background-color: #181920;
 }
 
 .dark #wedding-os-workspace .salon-tahoe-grid-card.salon-card-selected,
 .dark #wedding-os-workspace .salon-tahoe-atlas-tile.salon-card-selected,
 .dark [data-wedding-surface="true"] .salon-tahoe-grid-card.salon-card-selected,
 .dark [data-wedding-surface="true"] .salon-tahoe-atlas-tile.salon-card-selected {
-  background-color: #202532;
+  background-color: #202227;
   border-color: rgba(255, 255, 255, 0.56);
   box-shadow:
     inset 0 0 0 0.5px rgba(255, 255, 255, 0.22),
@@ -41,19 +41,19 @@
 .dark #wedding-os-workspace .salon-tahoe-inset-well,
 .dark #wedding-chats-workspace .salon-tahoe-inset-well,
 .dark [data-wedding-surface="true"] .salon-tahoe-inset-well {
-  background-color: #1a1e28;
+  background-color: #17181b;
   border-color: rgba(255, 255, 255, 0.1);
 }
 
 .dark #wedding-os-workspace .salon-tahoe-control-pill,
 .dark #wedding-chats-workspace .salon-tahoe-control-pill,
 .dark [data-wedding-surface="true"] .salon-tahoe-control-pill {
-  background-color: #1b202b;
+  background-color: #1c1c22;
   border-color: rgba(255, 255, 255, 0.12);
 }
 
 .dark #wedding-os-workspace .salon-tahoe-control-pill:hover,
 .dark #wedding-chats-workspace .salon-tahoe-control-pill:hover,
 .dark [data-wedding-surface="true"] .salon-tahoe-control-pill:hover {
-  background-color: #232938;
+  background-color: #202227;
 }

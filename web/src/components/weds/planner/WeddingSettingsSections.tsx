@@ -64,7 +64,7 @@ function SectionNoticeBanner({
         notice.tone === 'error'
           ? 'bg-rose-50/90 dark:bg-rose-950/35 border-rose-200 dark:border-rose-500/30 text-rose-900 dark:text-rose-200'
           : notice.tone === 'info'
-          ? 'bg-amber-50/90 dark:bg-amber-950/35 border-amber-200 dark:border-amber-500/30 text-amber-900 dark:text-amber-200'
+          ? 'bg-amber-500/[0.08] dark:bg-amber-500/[0.11] border-amber-500/25 text-amber-900 dark:text-amber-200'
           : 'bg-emerald-50/90 dark:bg-emerald-950/35 border-emerald-200 dark:border-emerald-500/30 text-emerald-950 dark:text-emerald-200'
       }`}
     >
@@ -243,14 +243,14 @@ export function WeddingAgencyIdentitySettingsSection() {
       <SectionNoticeBanner notice={notice} onDismiss={() => setNotice(null)} />
 
       {!isSuperAdmin && (
-        <div className="rounded-xl px-3.5 py-2.5 text-xs font-medium bg-amber-50/90 dark:bg-amber-500/10 border border-amber-200/80 dark:border-amber-500/30 text-amber-900 dark:text-amber-200">
+        <div className="rounded-xl px-3.5 py-2.5 text-xs font-medium bg-amber-500/[0.08] dark:bg-amber-500/[0.11] border border-amber-500/25 text-amber-900 dark:text-amber-200">
           Read-only view: Only the Agency Super Admin can modify organization branding and white-label domains.
         </div>
       )}
 
       <div
         data-settings-anchor="wedding-agency-identity"
-        className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-4"
+        className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14151a]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-4"
       >
         <div className="flex items-start justify-between gap-3">
           <div>
@@ -347,7 +347,7 @@ export function WeddingAgencyIdentitySettingsSection() {
               }}
             />
             <div className="flex items-center gap-3">
-              <div className="w-12 h-12 rounded-xl border border-slate-200/85 dark:border-white/12 bg-slate-50 dark:bg-[#1a1e28] flex items-center justify-center overflow-hidden shrink-0">
+              <div className="w-12 h-12 rounded-xl border border-slate-200/85 dark:border-white/12 bg-slate-50 dark:bg-[#17181b] flex items-center justify-center overflow-hidden shrink-0">
                 {brandLogoPreviewUrl ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img src={brandLogoPreviewUrl} alt="Agency logo" className="w-full h-full object-contain p-1" />
@@ -405,7 +405,7 @@ export function WeddingAgencyIdentitySettingsSection() {
       {/* White-Label Custom Domain & Default Geography */}
       <div
         data-settings-anchor="wedding-whitelabel-domain"
-        className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-4"
+        className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14151a]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-4"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -458,7 +458,7 @@ export function WeddingAgencyIdentitySettingsSection() {
                   setDefaultTimezone(getTimezoneForCountry(nextCode, defaultTimezone));
                 }
               }}
-              className="w-full h-9 rounded-xl bg-white/95 dark:bg-[#1a1e28] border border-slate-200/85 dark:border-white/12 px-3 text-xs text-slate-900 dark:text-white"
+              className="w-full h-9 rounded-xl bg-white/95 dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 px-3 text-xs text-slate-900 dark:text-white"
             >
               {WEDDING_COUNTRY_TIMEZONES.map((c) => (
                 <option key={c.code} value={c.code}>
@@ -481,7 +481,7 @@ export function WeddingAgencyIdentitySettingsSection() {
         </div>
 
         {customDomain.trim() && (
-          <div className="rounded-xl bg-slate-50/90 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 p-3 text-[11px] text-slate-600 dark:text-zinc-300 space-y-1">
+          <div className="rounded-xl bg-slate-50/90 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3 text-[11px] text-slate-600 dark:text-zinc-300 space-y-1">
             <div className="font-semibold text-slate-800 dark:text-zinc-100">DNS CNAME Record Required</div>
             <p className="font-mono">
               HOST: <span className="text-teal-700 dark:text-teal-300">{customDomain.trim()}</span> → TARGET:{' '}
@@ -593,7 +593,7 @@ export function WeddingGovernanceDefaultsSettingsSection() {
 
       <div
         data-settings-anchor="wedding-governance-retention"
-        className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-4"
+        className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14151a]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-4"
       >
         <div className="flex items-start justify-between gap-3">
           <div>
@@ -665,7 +665,7 @@ export function WeddingGovernanceDefaultsSettingsSection() {
                   disabled={!isSuperAdmin}
                   value={quietStart}
                   onChange={(e) => setQuietStart(e.target.value)}
-                  className="w-full h-9 rounded-xl bg-white/95 dark:bg-[#1a1e28] border border-slate-200/85 dark:border-white/12 px-3 text-xs tabular-nums text-slate-900 dark:text-white"
+                  className="w-full h-9 rounded-xl bg-white/82 dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 px-3 text-base md:text-xs tabular-nums text-slate-900 dark:text-white"
                 >
                   {HALF_HOUR_OPTIONS.map((opt) => (
                     <option key={opt.value} value={opt.value}>
@@ -680,7 +680,7 @@ export function WeddingGovernanceDefaultsSettingsSection() {
                   disabled={!isSuperAdmin}
                   value={quietEnd}
                   onChange={(e) => setQuietEnd(e.target.value)}
-                  className="w-full h-9 rounded-xl bg-white/95 dark:bg-[#1a1e28] border border-slate-200/85 dark:border-white/12 px-3 text-xs tabular-nums text-slate-900 dark:text-white"
+                  className="w-full h-9 rounded-xl bg-white/82 dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 px-3 text-base md:text-xs tabular-nums text-slate-900 dark:text-white"
                 >
                   {HALF_HOUR_OPTIONS.map((opt) => (
                     <option key={opt.value} value={opt.value}>
@@ -712,7 +712,7 @@ export function WeddingGovernanceDefaultsSettingsSection() {
 
       <div
         data-settings-anchor="wedding-governance-hosts"
-        className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-3"
+        className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14151a]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-3"
       >
         <div>
           <h4 className="font-semibold text-sm text-slate-900 dark:text-white flex items-center gap-2">
@@ -882,7 +882,7 @@ export function WeddingBillingCreditsSettingsSection() {
       {/* Current Plan & Credits Overview */}
       <div
         data-settings-anchor="wedding-billing-credits"
-        className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-4"
+        className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14151a]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-4"
       >
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
@@ -900,26 +900,26 @@ export function WeddingBillingCreditsSettingsSection() {
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 tabular-nums">
-          <div className="rounded-xl bg-slate-50/90 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 p-3">
+          <div className="rounded-xl bg-slate-50/90 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3">
             <div className="text-[11px] text-slate-500 dark:text-zinc-400">Event Credits Left</div>
             <div className="text-lg font-bold text-slate-900 dark:text-white mt-0.5">
               {Number(ent.eventCreditsRemaining ?? 0)}
             </div>
           </div>
-          <div className="rounded-xl bg-slate-50/90 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 p-3">
+          <div className="rounded-xl bg-slate-50/90 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3">
             <div className="text-[11px] text-slate-500 dark:text-zinc-400">Active Weddings</div>
             <div className="text-lg font-bold text-slate-900 dark:text-white mt-0.5">
               {Number(ledgerData?.activeWeddingsCount ?? 0)}
               {Number(ent.maxActiveWeddings || 0) > 0 ? ` / ${ent.maxActiveWeddings}` : ''}
             </div>
           </div>
-          <div className="rounded-xl bg-slate-50/90 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 p-3">
+          <div className="rounded-xl bg-slate-50/90 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3">
             <div className="text-[11px] text-slate-500 dark:text-zinc-400">Guest Limit / Event</div>
             <div className="text-lg font-bold text-slate-900 dark:text-white mt-0.5">
               {Number(ent.maxGuestsPerWedding ?? 250).toLocaleString('en-IN')}
             </div>
           </div>
-          <div className="rounded-xl bg-slate-50/90 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 p-3">
+          <div className="rounded-xl bg-slate-50/90 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3">
             <div className="text-[11px] text-slate-500 dark:text-zinc-400">Est. Meta Spend</div>
             <div className="text-lg font-bold text-slate-900 dark:text-white mt-0.5">
               ₹{Number(totals.estimatedMetaInr || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
@@ -928,7 +928,7 @@ export function WeddingBillingCreditsSettingsSection() {
         </div>
 
         {/* Honest Cashfree Online Checkout Gate + Sandbox Plan Switcher */}
-        <div className="rounded-xl border border-slate-200/85 dark:border-white/10 bg-slate-50/85 dark:bg-[#1a1e28] p-3.5 space-y-3">
+        <div className="rounded-xl border border-slate-200/85 dark:border-white/10 bg-slate-50/85 dark:bg-[#17181b] p-3.5 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <CreditCard className="w-4 h-4 text-teal-600 dark:text-teal-400" />
@@ -968,7 +968,7 @@ export function WeddingBillingCreditsSettingsSection() {
                     className={`p-2.5 rounded-xl border text-left transition cursor-pointer ${
                       ent.planType === plan.planType
                         ? 'border-teal-600 dark:border-teal-400 bg-teal-50/80 dark:bg-teal-950/35'
-                        : 'border-slate-200/80 dark:border-white/10 bg-white dark:bg-[#14171f] hover:border-teal-500/50'
+                        : 'border-slate-200/80 dark:border-white/10 bg-white dark:bg-[#14151a] hover:border-teal-500/50'
                     }`}
                   >
                     <div className="text-xs font-semibold text-slate-900 dark:text-white">{plan.label}</div>
@@ -986,7 +986,7 @@ export function WeddingBillingCreditsSettingsSection() {
                     max={100}
                     value={customEventsCount}
                     onChange={(e) => setCustomEventsCount(e.target.value)}
-                    className="w-24 h-8 rounded-lg bg-white dark:bg-[#14171f] border border-slate-200/85 dark:border-white/12 px-2.5 text-xs tabular-nums"
+                    className="w-24 h-8 rounded-lg bg-white dark:bg-[#14151a] border border-slate-200/85 dark:border-white/12 px-2.5 text-base md:text-xs tabular-nums"
                   />
                 </label>
                 <label className="flex flex-col gap-1">
@@ -997,7 +997,7 @@ export function WeddingBillingCreditsSettingsSection() {
                     max={10000}
                     value={customMaxGuests}
                     onChange={(e) => setCustomMaxGuests(e.target.value)}
-                    className="w-28 h-8 rounded-lg bg-white dark:bg-[#14171f] border border-slate-200/85 dark:border-white/12 px-2.5 text-xs tabular-nums"
+                    className="w-28 h-8 rounded-lg bg-white dark:bg-[#14151a] border border-slate-200/85 dark:border-white/12 px-2.5 text-base md:text-xs tabular-nums"
                   />
                 </label>
                 <button
@@ -1021,7 +1021,7 @@ export function WeddingBillingCreditsSettingsSection() {
       </div>
 
       {/* Credit Consumption & Refund Audit Log */}
-      <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-3">
+      <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14151a]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-3">
         <div className="flex items-center justify-between gap-2">
           <div>
             <h4 className="font-semibold text-sm text-slate-900 dark:text-white flex items-center gap-2">
@@ -1089,7 +1089,7 @@ export function WeddingBillingCreditsSettingsSection() {
       {/* Per-Wedding Meta WhatsApp Spend Breakdown */}
       <div
         data-settings-anchor="wedding-meta-spend"
-        className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-3"
+        className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14151a]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-3"
       >
         <div>
           <h4 className="font-semibold text-sm text-slate-900 dark:text-white flex items-center gap-2">
@@ -1249,7 +1249,7 @@ export function WeddingWabaComplianceSettingsSection() {
       {/* WABA Compliance Policies */}
       <div
         data-settings-anchor="wedding-waba-compliance"
-        className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-4"
+        className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14151a]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-4"
       >
         <div className="flex items-start justify-between gap-3">
           <div>
@@ -1282,7 +1282,7 @@ export function WeddingWabaComplianceSettingsSection() {
               disabled={!isSuperAdmin}
               value={collisionPolicy}
               onChange={(e) => setCollisionPolicy(e.target.value as any)}
-              className="w-full h-9 rounded-xl bg-white/95 dark:bg-[#1a1e28] border border-slate-200/85 dark:border-white/12 px-3 text-xs text-slate-900 dark:text-white"
+              className="w-full h-9 rounded-xl bg-white/82 dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 px-3 text-base md:text-xs text-slate-900 dark:text-white"
             >
               <option value="tag_unassigned">Flag for Tagging (Recommended — zero cross-wedding leaks)</option>
               <option value="route_latest_active">Route to Latest Active Wedding Household</option>
@@ -1297,7 +1297,7 @@ export function WeddingWabaComplianceSettingsSection() {
               disabled={!isSuperAdmin}
               value={fallbackLocale}
               onChange={(e) => setFallbackLocale(e.target.value)}
-              className="w-full h-9 rounded-xl bg-white/95 dark:bg-[#1a1e28] border border-slate-200/85 dark:border-white/12 px-3 text-xs text-slate-900 dark:text-white"
+              className="w-full h-9 rounded-xl bg-white/82 dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 px-3 text-base md:text-xs text-slate-900 dark:text-white"
             >
               <option value="en">English (en)</option>
               <option value="hi">Hindi (hi)</option>
@@ -1331,7 +1331,7 @@ export function WeddingWabaComplianceSettingsSection() {
       </div>
 
       {/* Live WABA Health, Delivery Metrics & Webhook Registry */}
-      <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-4">
+      <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14151a]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-4">
         <div className="flex items-center justify-between gap-2">
           <h4 className="font-semibold text-sm text-slate-900 dark:text-white flex items-center gap-2">
             <Activity className="w-4 h-4 text-teal-600 dark:text-teal-400" />
@@ -1343,19 +1343,19 @@ export function WeddingWabaComplianceSettingsSection() {
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 tabular-nums text-xs">
-          <div className="rounded-xl bg-slate-50/90 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 p-3">
+          <div className="rounded-xl bg-slate-50/90 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3">
             <div className="text-[11px] text-slate-500 dark:text-zinc-400">Sent (7d)</div>
             <div className="text-base font-bold text-emerald-700 dark:text-emerald-400 mt-0.5">{Number(health.sent || 0)}</div>
           </div>
-          <div className="rounded-xl bg-slate-50/90 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 p-3">
+          <div className="rounded-xl bg-slate-50/90 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3">
             <div className="text-[11px] text-slate-500 dark:text-zinc-400">Queued</div>
             <div className="text-base font-bold text-slate-900 dark:text-white mt-0.5">{Number(health.queued || 0)}</div>
           </div>
-          <div className="rounded-xl bg-slate-50/90 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 p-3">
+          <div className="rounded-xl bg-slate-50/90 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3">
             <div className="text-[11px] text-slate-500 dark:text-zinc-400">Retried Jobs</div>
             <div className="text-base font-bold text-amber-700 dark:text-amber-300 mt-0.5">{Number(health.retriedCount || 0)}</div>
           </div>
-          <div className="rounded-xl bg-slate-50/90 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 p-3">
+          <div className="rounded-xl bg-slate-50/90 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3">
             <div className="text-[11px] text-slate-500 dark:text-zinc-400">Failed (7d)</div>
             <div className="text-base font-bold text-rose-600 dark:text-rose-400 mt-0.5">{Number(health.failed || 0)}</div>
           </div>
@@ -1374,7 +1374,7 @@ export function WeddingWabaComplianceSettingsSection() {
               {webhooks.map((wh) => (
                 <div
                   key={wh._id}
-                  className="rounded-xl bg-slate-50/90 dark:bg-[#1a1e28] border border-slate-200/75 dark:border-white/10 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
+                  className="rounded-xl bg-slate-50/90 dark:bg-[#17181b] border border-slate-200/75 dark:border-white/10 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
                 >
                   <div className="min-w-0">
                     <div className="font-semibold text-slate-900 dark:text-white">{wh.name}</div>
@@ -1403,7 +1403,7 @@ export function WeddingWabaComplianceSettingsSection() {
       {/* Agency WhatsApp Opt-Out Registry */}
       <div
         data-settings-anchor="wedding-waba-optouts"
-        className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-3"
+        className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14151a]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-3"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -1570,7 +1570,7 @@ export function WeddingCatalogsSettingsSection() {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <div
           data-settings-anchor="wedding-catalogs-dietary"
-          className="p-4 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-3"
+          className="p-4 rounded-2xl bg-white dark:bg-[#14151a]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-3"
         >
           <h4 className="font-semibold text-sm text-slate-900 dark:text-white flex items-center gap-2">
             <Utensils className="w-4 h-4 text-teal-600 dark:text-teal-400" />
@@ -1580,7 +1580,7 @@ export function WeddingCatalogsSettingsSection() {
             {dietaryOptions.map((d, idx) => (
               <div
                 key={d.key || idx}
-                className="rounded-xl bg-slate-50/90 dark:bg-[#1a1e28] border border-slate-200/75 dark:border-white/10 px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                className="rounded-xl bg-slate-50/90 dark:bg-[#17181b] border border-slate-200/75 dark:border-white/10 px-3 py-2 flex items-center justify-between gap-2 text-xs"
               >
                 <div className="min-w-0 flex items-center gap-2">
                   <input
@@ -1659,7 +1659,7 @@ export function WeddingCatalogsSettingsSection() {
           )}
         </div>
 
-        <div className="p-4 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-3">
+        <div className="p-4 rounded-2xl bg-white dark:bg-[#14151a]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-3">
           <h4 className="font-semibold text-sm text-slate-900 dark:text-white flex items-center gap-2">
             <Wine className="w-4 h-4 text-teal-600 dark:text-teal-400" />
             <span>Beverage &amp; Bar Catalog</span>
@@ -1668,7 +1668,7 @@ export function WeddingCatalogsSettingsSection() {
             {beverageOptions.map((b, idx) => (
               <div
                 key={b.key || idx}
-                className="rounded-xl bg-slate-50/90 dark:bg-[#1a1e28] border border-slate-200/75 dark:border-white/10 px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                className="rounded-xl bg-slate-50/90 dark:bg-[#17181b] border border-slate-200/75 dark:border-white/10 px-3 py-2 flex items-center justify-between gap-2 text-xs"
               >
                 <div className="min-w-0 flex items-center gap-2">
                   <input
@@ -1730,7 +1730,7 @@ export function WeddingCatalogsSettingsSection() {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <div
           data-settings-anchor="wedding-catalogs-tiers"
-          className="p-4 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-3"
+          className="p-4 rounded-2xl bg-white dark:bg-[#14151a]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-3"
         >
           <h4 className="font-semibold text-sm text-slate-900 dark:text-white flex items-center gap-2">
             <Tag className="w-4 h-4 text-teal-600 dark:text-teal-400" />
@@ -1740,7 +1740,7 @@ export function WeddingCatalogsSettingsSection() {
             {defaultInviteTiers.map((tier, idx) => (
               <div
                 key={tier.tierId || idx}
-                className="rounded-xl bg-slate-50/90 dark:bg-[#1a1e28] border border-slate-200/75 dark:border-white/10 px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                className="rounded-xl bg-slate-50/90 dark:bg-[#17181b] border border-slate-200/75 dark:border-white/10 px-3 py-2 flex items-center justify-between gap-2 text-xs"
               >
                 <div className="min-w-0">
                   <div className="font-semibold text-slate-900 dark:text-white">{tier.label}</div>
@@ -1772,7 +1772,7 @@ export function WeddingCatalogsSettingsSection() {
               <SalonSelect
                 value={newTierScope}
                 onChange={(e) => setNewTierScope(e.target.value as any)}
-                className="h-9 rounded-xl bg-white/95 dark:bg-[#1a1e28] border border-slate-200/85 dark:border-white/12 px-2 text-xs text-slate-900 dark:text-white"
+                className="h-9 rounded-xl bg-white/82 dark:bg-[#17181b] border border-slate-200/85 dark:border-white/12 px-2 text-base md:text-xs text-slate-900 dark:text-white"
               >
                 <option value="sahparivar">Sahparivar</option>
                 <option value="couple">Couple (2)</option>
@@ -1820,7 +1820,7 @@ export function WeddingCatalogsSettingsSection() {
           )}
         </div>
 
-        <div className="p-4 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-3">
+        <div className="p-4 rounded-2xl bg-white dark:bg-[#14151a]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-3">
           <h4 className="font-semibold text-sm text-slate-900 dark:text-white flex items-center gap-2">
             <Sparkles className="w-4 h-4 text-teal-600 dark:text-teal-400" />
             <span>Custom RSVP Question Presets</span>
@@ -1829,7 +1829,7 @@ export function WeddingCatalogsSettingsSection() {
             {rsvpQuestionPresets.map((q, idx) => (
               <div
                 key={q.key || idx}
-                className="rounded-xl bg-slate-50/90 dark:bg-[#1a1e28] border border-slate-200/75 dark:border-white/10 px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                className="rounded-xl bg-slate-50/90 dark:bg-[#17181b] border border-slate-200/75 dark:border-white/10 px-3 py-2 flex items-center justify-between gap-2 text-xs"
               >
                 <div className="min-w-0 flex items-center gap-2">
                   <input

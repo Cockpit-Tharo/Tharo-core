@@ -80,6 +80,7 @@ export async function POST(req: NextRequest) {
       vertical,
       branchId,
       branchName,
+      weddingId,
       isSuperAdmin = true,
       widgetIds,
       timeScope = 'week',
@@ -1178,44 +1179,119 @@ export async function POST(req: NextRequest) {
           }
         : null,
       wedding_confirmed_guests: {
-        formatted: '56 Pax',
-        subtext: '28 of 40 households confirmed',
-        percentage: 70
+        formatted: '0 Guests',
+        status: '0/0 families attending',
+        percentage: 0,
+        confirmedHh: 0,
+        partialHh: 0,
+        maybeHh: 0,
+        pendingHh: 0,
+        declinedHh: 0,
+        items: []
       },
       wedding_room_readiness: {
-        formatted: '5 / 15 Live',
-        subtext: '5 hidden from guests (draft)',
-        percentage: 67
+        formatted: '0/0',
+        status: '0 visible to guests',
+        percentage: 0,
+        totalRooms: 0,
+        publishedRooms: 0,
+        draftRooms: 0,
+        availableRooms: 0,
+        maintenanceRooms: 0,
+        items: []
       },
       wedding_reply_triage: {
-        formatted: '2 Unreviewed',
-        subtext: '1 voice metadata (zero download) · 1 text'
+        formatted: 'All Caught Up',
+        status: '0 voice · 0 text',
+        totalPending: 0,
+        audioReplies: 0,
+        textReplies: 0,
+        followUps: 0,
+        unlinkedNums: 0,
+        noReplyCount: 0,
+        items: []
       },
       wedding_ceremony_pulse: {
-        formatted: '4 Ceremonies',
-        subtext: 'Live Schedule active · 0m delay'
+        formatted: 'No Ceremonies Yet',
+        status: '0 ceremonies',
+        isLiveNow: false,
+        items: []
       },
       wedding_readiness_radar: {
-        formatted: 'Ready Check',
-        subtext: 'Rooms, travel & Host sign-off pulse'
+        formatted: '0 Blockers',
+        status: 'Syncing live readiness',
+        blockersCount: 0,
+        items: []
       },
       wedding_catering_dietary: {
-        formatted: '56 Plates',
-        subtext: 'Jain, Vegetarian & Elder care tracked'
+        formatted: '0 Plates',
+        status: 'No confirmed plates yet',
+        dietaryEntries: [],
+        maybePax: 0,
+        kidsCount: 0,
+        items: []
       },
       wedding_pickup_batches: {
-        formatted: '4 Shuttles',
-        subtext: 'UDR Terminal 1 · 1 active Crew Pass'
+        formatted: '0 Vehicles',
+        status: '0 active crew passes',
+        activePasses: 0,
+        batchesCount: 0,
+        completedBatches: 0,
+        items: []
       },
       wedding_host_approvals: {
-        formatted: 'Royal Rajasthani',
-        subtext: 'Host E-Sign & design status synced'
+        formatted: '0 Pending',
+        status: 'All approvals clear',
+        pendingCount: 0,
+        totalGates: 3,
+        items: []
+      },
+      wedding_id_and_tickets_tracker: {
+        formatted: '0 / 0 IDs',
+        status: '0 / 0 family tickets uploaded',
+        idUploaded: 0,
+        idMissing: 0,
+        outstationMembers: 0,
+        ticketsUploaded: 0,
+        ticketsPending: 0,
+        items: []
+      },
+      wedding_ground_crew_roster: {
+        formatted: '0 Active Crew',
+        status: '0 Free · 0 Busy · 0 Break',
+        freeCount: 0,
+        busyCount: 0,
+        breakCount: 0,
+        activeCount: 0,
+        waitingArrivals: 0,
+        items: []
+      },
+      wedding_moments_and_table_qr: {
+        formatted: '0 Approved',
+        status: '0 awaiting moderation · Table QR Active',
+        pendingCount: 0,
+        approvedCount: 0,
+        hiddenCount: 0,
+        tableQrEnabled: true,
+        daysToArchiveLock: 45,
+        items: []
+      },
+      wedding_whatsapp_delivery_health: {
+        formatted: '0 Sent Today',
+        status: '0 scheduled · 0 failed',
+        sentToday: 0,
+        scheduled24h: 0,
+        failedCount: 0,
+        optOutCount: 0,
+        approvedTemplatesCount: 0,
+        items: []
       }
     };
 
     const authHeader = req.headers.get('authorization');
+    const cookieHeader = req.headers.get('cookie');
     const tenantHeader = req.headers.get('x-tenant-id');
-    if (authHeader) {
+    if (authHeader || (vertical === 'wedding_os' && cookieHeader)) {
       try {
         const apiBase = (
           process.env.KERNEL_API_URL ||
@@ -1253,12 +1329,17 @@ export async function POST(req: NextRequest) {
             ...(staffEmail ? { staffEmail: String(staffEmail) } : {})
           });
           backendPath = `/api/real-estate/telemetry?${qs.toString()}`;
+        } else if (vertical === 'wedding_os') {
+          const wQs = new URLSearchParams({ timeScope });
+          if (weddingId) wQs.set('weddingId', String(weddingId));
+          backendPath = `/api/wedding/planner/widgets-telemetry?${wQs.toString()}`;
         }
 
         if (backendPath) {
           const liveRes = await fetch(`${apiBase}${backendPath}`, {
             headers: {
-              Authorization: authHeader,
+              ...(authHeader ? { Authorization: authHeader } : {}),
+              ...(cookieHeader ? { cookie: cookieHeader } : {}),
               ...(tenantHeader ? { 'x-tenant-id': tenantHeader } : {})
             },
             signal: AbortSignal.timeout(8000)
@@ -1311,11 +1392,13 @@ export async function GET(req: NextRequest) {
   const vertical = searchParams.get('vertical') || 'dental';
   const isSuperAdmin = searchParams.get('isSuperAdmin') === 'true';
   const timeScope = searchParams.get('timeScope') || 'week';
+  const weddingId = searchParams.get('weddingId') || undefined;
 
   return POST(
     new NextRequest(req.url, {
       method: 'POST',
-      body: JSON.stringify({ vertical, isSuperAdmin, timeScope })
+      headers: req.headers,
+      body: JSON.stringify({ vertical, isSuperAdmin, timeScope, weddingId })
     })
   );
 }

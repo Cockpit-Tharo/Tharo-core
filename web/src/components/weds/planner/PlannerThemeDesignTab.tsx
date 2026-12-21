@@ -372,7 +372,7 @@ export function PlannerThemeDesignTab({
 
       <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none space-y-3 pb-24 lg:pb-2">
         {pendingHostReq && (
-          <div className="rounded-2xl border border-amber-300/80 dark:border-amber-500/30 bg-amber-50/90 dark:bg-amber-950/35 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="rounded-2xl border border-amber-500/25 bg-amber-500/[0.08] dark:bg-amber-500/[0.11] p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-start gap-2.5">
               <AlertCircle className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0 mt-0.5" />
               <div className="text-xs text-amber-950 dark:text-amber-200 space-y-0.5">
@@ -450,7 +450,7 @@ export function PlannerThemeDesignTab({
                   <SalonSelect
                     value={tonePackKey}
                     onChange={(e) => handleToneChange(e.target.value)}
-                    className="w-full h-9 rounded-xl border border-slate-200/85 dark:border-white/12 bg-white/95 dark:bg-[#1a1e28] px-3 text-xs font-medium text-slate-900 dark:text-white"
+                    className="w-full h-9 rounded-xl border border-slate-200/85 dark:border-white/12 bg-white/82 dark:bg-[#17181b] px-3 text-base md:text-xs font-medium text-slate-900 dark:text-white"
                   >
                     {(tonePacks.length > 0
                       ? tonePacks
@@ -622,7 +622,7 @@ export function PlannerThemeDesignTab({
 
               <div className={`grid grid-cols-1 gap-3 ${inviteCardMode === 'layered_theme' ? 'sm:grid-cols-2 lg:grid-cols-3' : 'sm:grid-cols-2'}`}>
                 {/* Direct R2 Upload 1: Backdrop or Full Custom Designer Card */}
-                <div className="rounded-xl border border-slate-200/85 dark:border-white/10 bg-slate-50/80 dark:bg-[#1a1e28] p-3 space-y-2">
+                <div className="rounded-xl border border-slate-200/85 dark:border-white/10 bg-slate-50/80 dark:bg-[#17181b] p-3 space-y-2">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200">
                       {inviteCardMode === 'full_custom_designer'
@@ -689,7 +689,7 @@ export function PlannerThemeDesignTab({
 
                 {/* Direct R2 Upload 2: Optional Arch / Ornamental Frame Overlay (Layered Mode Only) */}
                 {inviteCardMode === 'layered_theme' && (
-                  <div className="rounded-xl border border-slate-200/85 dark:border-white/10 bg-slate-50/80 dark:bg-[#1a1e28] p-3 space-y-2">
+                  <div className="rounded-xl border border-slate-200/85 dark:border-white/10 bg-slate-50/80 dark:bg-[#17181b] p-3 space-y-2">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200">
                         Layer 2 · Arch Frame Overlay
@@ -751,7 +751,7 @@ export function PlannerThemeDesignTab({
                 )}
 
                 {/* Direct R2 Upload 3: Couple Monogram Crest */}
-                <div className="rounded-xl border border-slate-200/85 dark:border-white/10 bg-slate-50/80 dark:bg-[#1a1e28] p-3 space-y-2">
+                <div className="rounded-xl border border-slate-200/85 dark:border-white/10 bg-slate-50/80 dark:bg-[#17181b] p-3 space-y-2">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200">
                       {inviteCardMode === 'layered_theme'
@@ -924,7 +924,7 @@ export function PlannerThemeDesignTab({
                   <SalonSelect
                     value={venueSetting}
                     onChange={(e) => setVenueSetting(e.target.value as WeddingVenueSetting)}
-                    className="w-full h-9 rounded-xl border border-slate-200/85 dark:border-white/12 bg-white/95 dark:bg-[#1a1e28] px-3 text-xs font-medium text-slate-900 dark:text-white"
+                    className="w-full h-9 rounded-xl border border-slate-200/85 dark:border-white/12 bg-white/82 dark:bg-[#17181b] px-3 text-base md:text-xs font-medium text-slate-900 dark:text-white"
                   >
                     {VENUE_SETTING_OPTIONS.map((opt) => (
                       <option key={opt.key} value={opt.key}>
@@ -983,7 +983,7 @@ export function PlannerThemeDesignTab({
           />
 
           {/* Right Live Mobile Phone Preview Slate Panel */}
-          <aside className="rounded-2xl bg-[#eef1f6]/95 dark:bg-[#14171f] border border-slate-200/85 dark:border-white/12 p-4 space-y-3 xl:sticky xl:top-0 xl:max-h-[calc(100vh-116px)] xl:overflow-y-auto scrollbar-none">
+          <aside className="rounded-2xl bg-[#eef1f6]/95 dark:bg-[#14151a] border border-slate-200/85 dark:border-white/12 p-4 space-y-3 xl:sticky xl:top-0 xl:max-h-[calc(100vh-116px)] xl:overflow-y-auto scrollbar-none">
             <div className="space-y-0.5">
               <h4 className="text-xs font-semibold text-slate-900 dark:text-white">
                 Guest Phone Preview

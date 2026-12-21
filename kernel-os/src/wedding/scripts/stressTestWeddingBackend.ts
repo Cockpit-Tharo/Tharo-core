@@ -7245,6 +7245,53 @@ async function main() {
       assert.equal(clearHelpdeskJson178.wedding.rsvpConfig?.beverageConfig?.options?.[0]?.key, 'thandai');
 
       console.log('✓ 17.8v. Phase 4 Agency Settings, Ledger, Compliance, RBAC Matrix & Setup Fixes verified');
+
+      // 17.9v. Phase 5 Overview enrichment & 12-widget telemetry endpoint
+      const ovRes179 = await fetch(`${baseUrl}/planner/weddings/${inhWedId178}/overview`, {
+        headers: { Cookie: plannerCookie },
+      });
+      assert.equal(ovRes179.status, 200);
+      const ovJson179 = await ovRes179.json();
+      assert.equal(typeof ovJson179.momentsSummary?.tableQrEnabled, 'boolean');
+      assert.equal(typeof ovJson179.whatsappHealth?.sentToday, 'number');
+      assert.equal(typeof ovJson179.whatsappHealth?.scheduled24h, 'number');
+
+      const telRes179 = await fetch(
+        `${baseUrl}/planner/widgets-telemetry?weddingId=${encodeURIComponent(inhWedId178)}&timeScope=week`,
+        { headers: { Cookie: plannerCookie } }
+      );
+      assert.equal(telRes179.status, 200);
+      const telJson179 = await telRes179.json();
+      assert.equal(telJson179.success, true);
+      assert.equal(String(telJson179.weddingId), String(inhWedId178));
+      const expectedWidgetKeys179 = [
+        'wedding_confirmed_guests',
+        'wedding_room_readiness',
+        'wedding_reply_triage',
+        'wedding_ceremony_pulse',
+        'wedding_readiness_radar',
+        'wedding_catering_dietary',
+        'wedding_pickup_batches',
+        'wedding_host_approvals',
+        'wedding_id_and_tickets_tracker',
+        'wedding_ground_crew_roster',
+        'wedding_moments_and_table_qr',
+        'wedding_whatsapp_delivery_health',
+      ];
+      for (const k of expectedWidgetKeys179) {
+        assert.ok(telJson179.telemetry && telJson179.telemetry[k], `Missing widget telemetry key: ${k}`);
+        assert.equal(typeof telJson179.telemetry[k].formatted, 'string', `Expected formatted label for ${k}`);
+      }
+      assert.equal(typeof telJson179.telemetry.wedding_confirmed_guests.partialHh, 'number');
+      assert.equal(typeof telJson179.telemetry.wedding_confirmed_guests.maybeHh, 'number');
+      assert.equal(typeof telJson179.telemetry.wedding_catering_dietary.maybePax, 'number');
+      assert.equal(typeof telJson179.telemetry.wedding_catering_dietary.kidsCount, 'number');
+      assert.equal(typeof telJson179.telemetry.wedding_id_and_tickets_tracker.outstationMembers, 'number');
+      assert.equal(typeof telJson179.telemetry.wedding_ground_crew_roster.freeCount, 'number');
+      assert.equal(typeof telJson179.telemetry.wedding_moments_and_table_qr.daysToArchiveLock, 'number');
+      assert.equal(typeof telJson179.telemetry.wedding_whatsapp_delivery_health.sentToday, 'number');
+
+      console.log('✓ 17.9v. Phase 5 12-Widget Telemetry & Overview Enrichment verified');
     } finally {
       httpServer.close();
     }

@@ -60,6 +60,7 @@ import getGuestSessionModel from '../models/GuestSession';
 import getActivityLogModel from '../models/ActivityLog';
 import getMessageJobModel from '../models/MessageJob';
 import getWebhookSubscriptionModel from '../models/WebhookSubscription';
+import getWeddingTemplateModel from '../models/WeddingTemplate';
 import {
   assertCanCreateWedding,
   consumeCreditForWeddingCreation,
@@ -1755,16 +1756,60 @@ async function loadPlannerScopedWedding(req: Request) {
 router.get('/weddings/:weddingId/overview', async (req: Request, res: Response) => {
   try {
     const wedding = await loadPlannerScopedWedding(req);
-    const [catering, ceremonies, households, rooms, batches, triage] = await Promise.all([
+    const [catering, ceremonies, households, rooms, batches, triage, mediaAgg, msgAgg, approvedTemplatesCount] = await Promise.all([
       computeWeddingCateringSummary(String(wedding._id)),
       getCeremonyModel().find({ weddingId: wedding._id }).sort({ sortOrder: 1 }).lean(),
       getHouseholdModel()
         .find({ weddingId: wedding._id })
-        .select('householdName rsvpStatus members roomIds guestOrigin needsRoom needsPickup')
+        .select('householdName rsvpStatus members roomIds guestOrigin needsRoom needsPickup whatsappOptOut ticketAttachments')
         .lean(),
       getRoomModel().find({ weddingId: wedding._id }).select('visibility assignedHouseholdId').lean(),
       getTravelBatchModel().find({ weddingId: wedding._id }).select('status direction').lean(),
       getPlannerReplyTriage({ agencyId: String(wedding.agencyId), weddingId: String(wedding._id) }),
+      getMediaPostModel().aggregate([
+        { $match: { weddingId: wedding._id } },
+        { $group: { _id: '$moderationStatus', count: { $sum: 1 } } },
+      ]),
+      getMessageJobModel().aggregate([
+        { $match: { weddingId: wedding._id } },
+        {
+          $group: {
+            _id: null,
+            sentToday: {
+              $sum: {
+                $cond: [
+                  {
+                    $and: [
+                      { $eq: ['$status', 'sent'] },
+                      { $gte: [{ $ifNull: ['$sentAt', '$updatedAt'] }, new Date(Date.now() - 24 * 3600 * 1000)] },
+                    ],
+                  },
+                  1,
+                  0,
+                ],
+              },
+            },
+            scheduled24h: {
+              $sum: {
+                $cond: [
+                  {
+                    $and: [
+                      { $eq: ['$status', 'queued'] },
+                      { $lte: ['$scheduledFor', new Date(Date.now() + 24 * 3600 * 1000)] },
+                    ],
+                  },
+                  1,
+                  0,
+                ],
+              },
+            },
+            failedCount: {
+              $sum: { $cond: [{ $eq: ['$status', 'failed'] }, 1, 0] },
+            },
+          },
+        },
+      ]),
+      getWeddingTemplateModel().countDocuments({ agencyId: wedding.agencyId, status: 'APPROVED' }),
     ]);
 
     const confirmedWithoutRooms = households.filter((h: any) => {
@@ -1869,6 +1914,42 @@ router.get('/weddings/:weddingId/overview', async (req: Request, res: Response) 
         : buildStarterInviteTiersFromCeremonies(ceremonies);
     const signedThemeArtwork = await resolveSignedThemeArtworkUrls(wedding);
 
+    const mediaCountsMap = new Map<string, number>();
+    for (const row of mediaAgg as any[]) {
+      mediaCountsMap.set(String(row._id || ''), Number(row.count || 0));
+    }
+    const pendingMoments = mediaCountsMap.get('pending_review') || 0;
+    const approvedMoments = mediaCountsMap.get('published') || 0;
+    const hiddenMoments = mediaCountsMap.get('hidden') || 0;
+    const galleryWindowDays = Number(wedding.galleryRetentionDays || 45);
+    const purgeAtRaw = wedding.retentionState?.galleryPurgeScheduledFor
+      ? new Date(wedding.retentionState.galleryPurgeScheduledFor).getTime()
+      : wedding.endDate
+      ? new Date(wedding.endDate).getTime() + galleryWindowDays * 86400000
+      : null;
+    const daysToArchiveLock =
+      purgeAtRaw && Number.isFinite(purgeAtRaw)
+        ? Math.max(0, Math.ceil((purgeAtRaw - Date.now()) / 86400000))
+        : galleryWindowDays;
+    const momentsSummary = {
+      pendingCount: pendingMoments,
+      approvedCount: approvedMoments,
+      hiddenCount: hiddenMoments,
+      totalCount: pendingMoments + approvedMoments + hiddenMoments,
+      tableQrEnabled: wedding.tableQrEnabled !== false,
+      daysToArchiveLock,
+    };
+
+    const msgStats = (msgAgg as any[])[0] || {};
+    const optOutCount = (households as any[]).filter((h) => Boolean(h.whatsappOptOut)).length;
+    const whatsappHealth = {
+      sentToday: Number(msgStats.sentToday || 0),
+      scheduled24h: Number(msgStats.scheduled24h || 0),
+      failedCount: Number(msgStats.failedCount || 0),
+      optOutCount,
+      approvedTemplatesCount: Number(approvedTemplatesCount || 0),
+    };
+
     return res.json({
       wedding: {
         ...(typeof (wedding as any).toObject === 'function' ? (wedding as any).toObject() : wedding),
@@ -1884,11 +1965,471 @@ router.get('/weddings/:weddingId/overview', async (req: Request, res: Response) 
       inboxPreview,
       triageCounts: triage.counts,
       readinessRadar,
+      momentsSummary,
+      whatsappHealth,
     });
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message });
   }
 });
+
+router.get('/widgets-telemetry', async (req: Request, res: Response) => {
+  try {
+    const user = req.weddingUser!;
+    const agencyId = user.agencyId;
+    const requestedId = String(req.query.weddingId || '').trim();
+    const timeScope = String(req.query.timeScope || 'week');
+
+    let wedding: any = null;
+    if (requestedId && Types.ObjectId.isValid(requestedId)) {
+      const candidate = await getWeddingModelDef().findById(requestedId).lean();
+      if (candidate && canUserAccessWedding(user, String(candidate.agencyId), String(candidate._id))) {
+        wedding = candidate;
+      }
+    }
+    if (!wedding) {
+      const scopedQuery = buildScopedWeddingMongoQuery(user, { includeDemo: false });
+      wedding = await getWeddingModelDef().findOne(scopedQuery).sort({ createdAt: -1 }).lean();
+      if (!wedding && (user.agencyRole || 'super_admin') === 'super_admin') {
+        wedding = await getWeddingModelDef().findOne({ agencyId, isDemo: true }).sort({ createdAt: -1 }).lean();
+      }
+    }
+
+    if (!wedding) {
+      return res.json({
+        success: true,
+        weddingId: null,
+        telemetry: {
+          wedding_confirmed_guests: { formatted: '0 Guests', status: 'No active wedding yet', percentage: 0, confirmedHh: 0, partialHh: 0, maybeHh: 0, pendingHh: 0, declinedHh: 0, items: [] },
+          wedding_room_readiness: { formatted: '0/0', status: '0 visible to guests', percentage: 0, totalRooms: 0, publishedRooms: 0, draftRooms: 0, availableRooms: 0, maintenanceRooms: 0, items: [] },
+          wedding_reply_triage: { formatted: 'All Caught Up', status: '0 voice · 0 text', totalPending: 0, audioReplies: 0, textReplies: 0, followUps: 0, unlinkedNums: 0, noReplyCount: 0, items: [] },
+          wedding_ceremony_pulse: { formatted: 'No Ceremonies Yet', status: '0 ceremonies', isLiveNow: false, items: [] },
+          wedding_readiness_radar: { formatted: '0 Blockers', status: 'Create a wedding to start', blockersCount: 0, items: [] },
+          wedding_catering_dietary: { formatted: '0 Plates', status: 'No confirmed plates yet', dietaryEntries: [], maybePax: 0, kidsCount: 0, items: [] },
+          wedding_pickup_batches: { formatted: '0 Vehicles', status: '0 active crew passes', activePasses: 0, batchesCount: 0, completedBatches: 0, items: [] },
+          wedding_host_approvals: { formatted: '0 Pending', status: 'All approvals clear', pendingCount: 0, totalGates: 3, items: [] },
+          wedding_id_and_tickets_tracker: { formatted: '0 / 0 IDs', status: 'No outstation guests yet', idUploaded: 0, idMissing: 0, outstationMembers: 0, ticketsUploaded: 0, ticketsPending: 0, items: [] },
+          wedding_ground_crew_roster: { formatted: '0 Active Crew', status: '0 Free · 0 Busy · 0 Break', freeCount: 0, busyCount: 0, breakCount: 0, activeCount: 0, waitingArrivals: 0, items: [] },
+          wedding_moments_and_table_qr: { formatted: '0 Approved', status: '0 awaiting review · Table QR Active', pendingCount: 0, approvedCount: 0, hiddenCount: 0, tableQrEnabled: true, daysToArchiveLock: 45, items: [] },
+          wedding_whatsapp_delivery_health: { formatted: '0 Sent Today', status: '0 scheduled · 0 failed', sentToday: 0, scheduled24h: 0, failedCount: 0, optOutCount: 0, approvedTemplatesCount: 0, items: [] },
+        },
+      });
+    }
+
+    const wid = String(wedding._id);
+    const nowMs = Date.now();
+    const todayEndMs = nowMs + 24 * 60 * 60 * 1000;
+    const weekEndMs = nowMs + 7 * 24 * 60 * 60 * 1000;
+    const inTimeScope = (dateVal?: string | Date | null) => {
+      if (timeScope === 'event' || !dateVal) return true;
+      const t = new Date(dateVal).getTime();
+      if (Number.isNaN(t)) return true;
+      if (timeScope === 'today') return t >= nowMs - 12 * 3600 * 1000 && t <= todayEndMs;
+      return t >= nowMs - 24 * 3600 * 1000 && t <= weekEndMs;
+    };
+
+    const [
+      catering,
+      ceremonies,
+      households,
+      rooms,
+      batches,
+      triage,
+      crewPasses,
+      mediaAgg,
+      msgAgg,
+      approvedTemplatesCount,
+    ] = await Promise.all([
+      computeWeddingCateringSummary(wid),
+      getCeremonyModel().find({ weddingId: wedding._id }).sort({ sortOrder: 1 }).lean(),
+      getHouseholdModel()
+        .find({ weddingId: wedding._id })
+        .select('householdName side rsvpStatus familyInviteCode members roomIds guestOrigin needsRoom needsPickup whatsappOptOut ticketAttachments')
+        .lean(),
+      getRoomModel().find({ weddingId: wedding._id }).select('hotelName roomNumber roomType visibility assignedHouseholdId').lean(),
+      getTravelBatchModel().find({ weddingId: wedding._id }).select('vehicleLabel batchLabel mode status windowStart memberStops').lean(),
+      getPlannerReplyTriage({ agencyId: String(wedding.agencyId), weddingId: wid }),
+      getCrewPassModel().find({ weddingId: wedding._id, revokedAt: null }).select('label role availabilityStatus expiresAt').lean(),
+      getMediaPostModel().aggregate([
+        { $match: { weddingId: wedding._id } },
+        { $group: { _id: '$moderationStatus', count: { $sum: 1 } } },
+      ]),
+      getMessageJobModel().aggregate([
+        { $match: { weddingId: wedding._id } },
+        {
+          $group: {
+            _id: null,
+            sentToday: {
+              $sum: {
+                $cond: [
+                  {
+                    $and: [
+                      { $eq: ['$status', 'sent'] },
+                      { $gte: [{ $ifNull: ['$sentAt', '$updatedAt'] }, new Date(nowMs - 24 * 3600 * 1000)] },
+                    ],
+                  },
+                  1,
+                  0,
+                ],
+              },
+            },
+            scheduled24h: {
+              $sum: {
+                $cond: [
+                  {
+                    $and: [
+                      { $eq: ['$status', 'queued'] },
+                      { $lte: ['$scheduledFor', new Date(nowMs + 24 * 3600 * 1000)] },
+                    ],
+                  },
+                  1,
+                  0,
+                ],
+              },
+            },
+            failedCount: {
+              $sum: { $cond: [{ $eq: ['$status', 'failed'] }, 1, 0] },
+            },
+          },
+        },
+      ]),
+      getWeddingTemplateModel().countDocuments({ agencyId: wedding.agencyId, status: 'APPROVED' }),
+    ]);
+
+    const scopedCeremonies = (ceremonies as any[]).filter((c) => inTimeScope(c.startTime));
+    const displayCeremonies = scopedCeremonies.length > 0 || timeScope === 'event' ? scopedCeremonies : (ceremonies as any[]);
+    const scopedBatches = (batches as any[]).filter((b) => inTimeScope(b.windowStart));
+    const displayBatches = scopedBatches.length > 0 || timeScope === 'event' ? scopedBatches : (batches as any[]);
+
+    const totalHouseholds = households.length;
+    const confirmedHh = households.filter((h: any) => h.rsvpStatus === 'confirmed').length;
+    const partialHh = households.filter((h: any) => h.rsvpStatus === 'partial').length;
+    const maybeHh = households.filter((h: any) => h.rsvpStatus === 'maybe').length;
+    const declinedHh = households.filter((h: any) => h.rsvpStatus === 'declined').length;
+    const pendingHh = Math.max(0, totalHouseholds - confirmedHh - partialHh - maybeHh - declinedHh);
+    const confirmedPax = catering?.totalAttendingPax ?? 0;
+    const rsvpPct = totalHouseholds > 0 ? Math.round(((confirmedHh + partialHh) / totalHouseholds) * 100) : 0;
+
+    const assignedRooms = rooms.filter((r: any) => Boolean(r.assignedHouseholdId)).length;
+    const revealedRooms = rooms.filter((r: any) => r.visibility === 'published' || r.visibility === 'checked_in').length;
+    const draftRooms = rooms.filter((r: any) => r.visibility === 'draft_assigned').length;
+    const maintenanceRooms = rooms.filter((r: any) => r.visibility === 'maintenance').length;
+    const availableRooms = rooms.filter((r: any) => !r.assignedHouseholdId && r.visibility !== 'maintenance').length;
+    const roomPct = rooms.length > 0 ? Math.round((assignedRooms / rooms.length) * 100) : 0;
+
+    const hhNameById = new Map<string, string>(
+      households.map((h: any) => [String(h._id), String(h.householdName || '')])
+    );
+    const audioReplies =
+      typeof triage?.counts?.unreviewed_audio === 'number'
+        ? triage.counts.unreviewed_audio
+        : (triage?.audioReplies || []).filter((r: any) => r.hasUnreviewedReply || r.reviewStatus === 'unreviewed').length;
+    const textReplies =
+      typeof triage?.counts?.unreviewed_text === 'number'
+        ? triage.counts.unreviewed_text
+        : (triage?.textReplies || []).filter((r: any) => r.hasUnreviewedReply || r.reviewStatus === 'unreviewed').length;
+    const followUps = triage?.changedFollowUp?.length ?? 0;
+    const unlinkedNums = triage?.unlinkedNumbers?.length ?? 0;
+    const totalPendingTriage =
+      typeof triage?.counts?.unreviewed_total === 'number'
+        ? triage.counts.unreviewed_total
+        : followUps + unlinkedNums;
+
+    const liveCeremony = displayCeremonies.find((c) => c.state === 'live');
+    const nextCeremony = displayCeremonies.find((c) => c.state !== 'ended' && c.state !== 'completed') || displayCeremonies[0];
+    const activeDelay = wedding.liveOverride?.delayMinutes || 0;
+    const fmtCeremonyTime = (iso?: string) => {
+      if (!iso) return 'Time TBD';
+      try {
+        return new Date(iso).toLocaleTimeString('en-IN', {
+          hour: 'numeric',
+          minute: '2-digit',
+          hour12: true,
+          timeZone: wedding.venueTimezone || 'Asia/Kolkata',
+        });
+      } catch {
+        return 'Time TBD';
+      }
+    };
+
+    const unassignedConfirmed = households.filter((h: any) => {
+      if (h.rsvpStatus !== 'confirmed' && h.rsvpStatus !== 'partial') return false;
+      if (Array.isArray(h.roomIds) && h.roomIds.length > 0) return false;
+      if (h.needsRoom === 'yes') return true;
+      if (h.needsRoom === 'own_stay' || h.needsRoom === 'not_needed') return false;
+      return h.guestOrigin !== 'local';
+    }).length;
+    const pendingHostDesign = wedding.hostDesignRequest?.status === 'pending' ? 1 : 0;
+    const pendingESign = wedding.eSignApproval?.approved ? 0 : 1;
+    const pendingDrafts = wedding.customInviteMedia?.status === 'host_draft' ? 1 : 0;
+    const hostApprovalsPending = pendingHostDesign + pendingESign + pendingDrafts;
+    const blockersCount = (unassignedConfirmed > 0 ? 1 : 0) + (audioReplies > 0 ? 1 : 0) + hostApprovalsPending;
+
+    const dietaryEntries = Object.entries(catering?.dietaryTotals || {})
+      .filter(([, count]) => Number(count) > 0)
+      .map(([label, count]) => ({ label, count: Number(count) }));
+
+    const activeCrew = (crewPasses as any[]).filter(
+      (p) => !p.expiresAt || new Date(p.expiresAt).getTime() > nowMs
+    );
+    const freeCount = activeCrew.filter((p) => (p.availabilityStatus || 'free') === 'free').length;
+    const busyCount = activeCrew.filter((p) => p.availabilityStatus === 'busy').length;
+    const breakCount = activeCrew.filter((p) => p.availabilityStatus === 'break').length;
+
+    let readyToClusterCount = 0;
+    let outstationMembers = 0;
+    let idUploaded = 0;
+    let travelNeedsCount = 0;
+    let ticketsUploaded = 0;
+    for (const h of households as any[]) {
+      const isOutstation = h.guestOrigin !== 'local';
+      const hasHouseholdTicket = Array.isArray(h.ticketAttachments) && h.ticketAttachments.length > 0;
+      let hasMemberTicket = false;
+      for (const m of h.members || []) {
+        if (isOutstation) {
+          outstationMembers += 1;
+          if (m.idDocKey) idUploaded += 1;
+        }
+        if (m.ticketStorageKey) hasMemberTicket = true;
+        for (const leg of m.travelLegs || []) {
+          if ((leg.direction || 'arrival') === 'arrival' && (leg.arrivalTime || leg.departureTime) && !leg.batchId) {
+            readyToClusterCount += 1;
+          }
+        }
+      }
+      if (h.needsPickup !== 'not_needed' && h.needsPickup !== 'self_arranged' && (isOutstation || h.needsPickup === 'yes')) {
+        travelNeedsCount += 1;
+        if (hasHouseholdTicket || hasMemberTicket) ticketsUploaded += 1;
+      }
+    }
+    const idMissing = Math.max(0, outstationMembers - idUploaded);
+    const ticketsPending = Math.max(0, travelNeedsCount - ticketsUploaded);
+
+    const completedBatchesCount = displayBatches.filter((b: any) =>
+      ['picked_up', 'reached_hotel', 'completed'].includes(String(b.status || ''))
+    ).length;
+
+    const mediaCountsMap = new Map<string, number>();
+    for (const row of mediaAgg as any[]) {
+      mediaCountsMap.set(String(row._id || ''), Number(row.count || 0));
+    }
+    const pendingMoments = mediaCountsMap.get('pending_review') || 0;
+    const approvedMoments = mediaCountsMap.get('published') || 0;
+    const hiddenMoments = mediaCountsMap.get('hidden') || 0;
+    const galleryWindowDays = Number(wedding.galleryRetentionDays || 45);
+    const purgeAtRaw = wedding.retentionState?.galleryPurgeScheduledFor
+      ? new Date(wedding.retentionState.galleryPurgeScheduledFor).getTime()
+      : wedding.endDate
+      ? new Date(wedding.endDate).getTime() + galleryWindowDays * 86400000
+      : null;
+    const daysToArchiveLock =
+      purgeAtRaw && Number.isFinite(purgeAtRaw)
+        ? Math.max(0, Math.ceil((purgeAtRaw - nowMs) / 86400000))
+        : galleryWindowDays;
+
+    const msgStats = (msgAgg as any[])[0] || {};
+    const optOutCount = (households as any[]).filter((h) => Boolean(h.whatsappOptOut)).length;
+    const sentToday = Number(msgStats.sentToday || 0);
+    const scheduled24h = Number(msgStats.scheduled24h || 0);
+    const failedCount = Number(msgStats.failedCount || 0);
+
+    return res.json({
+      success: true,
+      weddingId: wid,
+      telemetry: {
+        wedding_confirmed_guests: {
+          formatted: `${confirmedPax} ${confirmedPax === 1 ? 'Guest' : 'Guests'}`,
+          status: `${confirmedHh + partialHh}/${totalHouseholds} ${totalHouseholds === 1 ? 'family' : 'families'} attending`,
+          percentage: rsvpPct,
+          confirmedHh,
+          partialHh,
+          maybeHh,
+          pendingHh,
+          declinedHh,
+          items: households.slice(0, 4).map((h: any) => ({
+            name: h.householdName,
+            category: `${h.side || 'common'} · ${h.members?.length || 0} guests`,
+            status: h.rsvpStatus || 'pending',
+            time: h.familyInviteCode || '',
+          })),
+        },
+        wedding_room_readiness: {
+          formatted: `${assignedRooms}/${rooms.length}`,
+          status: `${revealedRooms} visible to guests`,
+          percentage: roomPct,
+          totalRooms: rooms.length,
+          publishedRooms: revealedRooms,
+          draftRooms,
+          availableRooms,
+          maintenanceRooms,
+          items: rooms.slice(0, 4).map((r: any) => ({
+            name: `${r.hotelName} · ${r.roomNumber}`,
+            category: r.roomType || 'suite',
+            status:
+              r.visibility === 'published' || r.visibility === 'checked_in'
+                ? 'Visible'
+                : r.visibility === 'draft_assigned'
+                ? 'Hidden'
+                : r.visibility === 'maintenance'
+                ? 'Maintenance'
+                : 'Open',
+            time: (r.assignedHouseholdId && hhNameById.get(String(r.assignedHouseholdId))) || 'Unassigned',
+          })),
+        },
+        wedding_reply_triage: {
+          formatted: totalPendingTriage > 0 ? `${totalPendingTriage} Unread` : 'All Caught Up',
+          status: `${audioReplies} voice · ${textReplies} text`,
+          totalPending: totalPendingTriage,
+          audioReplies,
+          textReplies,
+          followUps,
+          unlinkedNums,
+          noReplyCount: pendingHh,
+          items: inboxPreviewMockless(triage),
+        },
+        wedding_ceremony_pulse: {
+          formatted: liveCeremony ? liveCeremony.title : nextCeremony?.title || 'No Ceremonies Yet',
+          status: activeDelay > 0 ? `+${activeDelay}m delay` : `${displayCeremonies.length} ceremonies`,
+          nextTime: nextCeremony ? fmtCeremonyTime(nextCeremony.startTime) : '',
+          isLiveNow: Boolean(liveCeremony),
+          upcomingNext: nextCeremony?.venueName || wedding.venueCity || 'Venue ready',
+          items: displayCeremonies.slice(0, 5).map((c) => ({
+            name: c.title,
+            phaseKey: c.phaseKey,
+            category: c.usingBackupVenue ? `${c.activeNoticeReason || 'Alternate Venue'}: ${c.backupVenueName}` : c.venueName,
+            status: c.state || 'scheduled',
+            time: c.delayMinutes ? `+${c.delayMinutes}m` : fmtCeremonyTime(c.startTime),
+          })),
+        },
+        wedding_readiness_radar: {
+          formatted: `${blockersCount} ${blockersCount === 1 ? 'Blocker' : 'Blockers'}`,
+          status: blockersCount === 0 ? 'All systems ready' : 'Action needed before ceremony',
+          blockersCount,
+          unassignedConfirmed,
+          availableRooms,
+          pendingTriage: totalPendingTriage,
+          unansweredHouseholds: pendingHh,
+          pendingApprovals: hostApprovalsPending,
+          confirmedPax,
+          confirmedHh,
+          pendingHh,
+          publishedRooms: revealedRooms,
+          pickupBatchesCount: displayBatches.length,
+          items: [
+            { name: 'Confirmed Families Needing Rooms', category: 'Rooms & Keys', status: unassignedConfirmed > 0 ? `${unassignedConfirmed} waiting` : 'Clear' },
+            { name: 'Host E-Sign Verification', category: 'Family Host Portal', status: pendingESign ? 'Pending' : 'Signed' },
+            { name: 'Pending Host Design Request', category: 'Theme Studio', status: pendingHostDesign ? 'Review' : 'Clear' },
+            { name: 'Inbound Voice Replies', category: 'WhatsApp Chats', status: audioReplies > 0 ? `${audioReplies} waiting` : 'Clear' },
+          ],
+        },
+        wedding_catering_dietary: {
+          formatted: `${confirmedPax} ${confirmedPax === 1 ? 'Plate' : 'Plates'}`,
+          status: dietaryEntries.length > 0 ? dietaryEntries.map((e) => `${e.label} ${e.count}`).join(' · ') : 'No confirmed plates yet',
+          dietaryEntries,
+          chauviharCount: Number(catering?.chauviharCount || 0),
+          maybePax: Number(catering?.totalMaybePax || 0),
+          kidsCount: Number(catering?.kidsCount || 0),
+          elderCount: Number(catering?.ageTotals?.elder || 0),
+          items: dietaryEntries.map((e) => ({ name: e.label, category: 'Confirmed meal count', status: `${e.count}` })),
+        },
+        wedding_pickup_batches: {
+          formatted: `${displayBatches.length} ${displayBatches.length === 1 ? 'Vehicle' : 'Vehicles'}`,
+          status: `${activeCrew.length} active 72h crew passes`,
+          activePasses: activeCrew.length,
+          batchesCount: displayBatches.length,
+          completedBatches: completedBatchesCount,
+          readyToClusterCount,
+          items: displayBatches.slice(0, 4).map((b: any) => ({
+            name: b.vehicleLabel || b.batchLabel || `${b.mode || 'flight'} Transfer`,
+            category: `${b.memberStops?.length || 0} stops`,
+            status: b.status || 'scheduled',
+          })),
+        },
+        wedding_host_approvals: {
+          formatted: `${hostApprovalsPending} Pending`,
+          status: hostApprovalsPending === 0 ? 'All Host approvals complete' : `${hostApprovalsPending} items need Host or Planner review`,
+          pendingCount: hostApprovalsPending,
+          totalGates: 3,
+          items: [
+            ...(pendingESign ? [{ name: 'Pre-Broadcast E-Sign', category: 'Waiting Host proof', status: 'Pending' }] : []),
+            ...(pendingHostDesign ? [{ name: 'Host Theme Request', category: 'Theme Studio review', status: 'Review' }] : []),
+            ...(pendingDrafts ? [{ name: 'Host Custom Invite Draft', category: 'Memories & Archive publish', status: 'Draft' }] : []),
+          ],
+        },
+        wedding_id_and_tickets_tracker: {
+          formatted: `${idUploaded} / ${outstationMembers} IDs`,
+          status: `${ticketsUploaded} / ${travelNeedsCount} family tickets uploaded`,
+          idUploaded,
+          idMissing,
+          outstationMembers,
+          ticketsUploaded,
+          ticketsPending,
+          items: [
+            { name: 'Guest ID Proofs Uploaded', category: `${outstationMembers} outstation members`, status: `${idUploaded}` },
+            { name: 'Travel Tickets Uploaded', category: `${travelNeedsCount} shuttle-eligible families`, status: `${ticketsUploaded}` },
+          ],
+        },
+        wedding_ground_crew_roster: {
+          formatted: `${activeCrew.length} Active Crew`,
+          status: `${freeCount} Free · ${busyCount} Busy · ${breakCount} Break`,
+          freeCount,
+          busyCount,
+          breakCount,
+          activeCount: activeCrew.length,
+          waitingArrivals: readyToClusterCount,
+          items: activeCrew.slice(0, 4).map((p: any) => ({
+            name: p.label || 'Crew Desk',
+            category: p.role || 'coordinator',
+            status: p.availabilityStatus || 'free',
+          })),
+        },
+        wedding_moments_and_table_qr: {
+          formatted: `${approvedMoments} Approved`,
+          status: `${pendingMoments} awaiting moderation · Table QR ${wedding.tableQrEnabled !== false ? 'Active' : 'Paused'}`,
+          pendingCount: pendingMoments,
+          approvedCount: approvedMoments,
+          hiddenCount: hiddenMoments,
+          tableQrEnabled: wedding.tableQrEnabled !== false,
+          daysToArchiveLock,
+          items: [
+            { name: 'Pending Moderation Queue', category: 'Table QR & Guest Cam', status: `${pendingMoments}` },
+            { name: 'Published Moments', category: 'Visible to guests', status: `${approvedMoments}` },
+          ],
+        },
+        wedding_whatsapp_delivery_health: {
+          formatted: `${sentToday} Sent Today`,
+          status: `${scheduled24h} scheduled · ${failedCount} failed`,
+          sentToday,
+          scheduled24h,
+          failedCount,
+          optOutCount,
+          approvedTemplatesCount: Number(approvedTemplatesCount || 0),
+          items: [
+            { name: 'Scheduled Next 24h', category: 'Rolling reminders & blasts', status: `${scheduled24h}` },
+            { name: 'Opted-Out Households', category: 'Automatic DND skip', status: `${optOutCount}` },
+          ],
+        },
+      },
+    });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+function inboxPreviewMockless(triage: any) {
+  return [
+    ...(triage?.audioReplies || []).slice(0, 2).map((m: any) => ({
+      name: m.householdName || m.senderProfileName || m.fromPhoneE164,
+      category: 'Voice note awaiting review',
+      status: 'Voice',
+    })),
+    ...(triage?.textReplies || []).slice(0, 2).map((m: any) => ({
+      name: m.householdName || m.senderProfileName || m.fromPhoneE164,
+      category: String(m.textBody || 'Text reply').slice(0, 72),
+      status: 'Text',
+    })),
+  ].slice(0, 2);
+}
 
 function parseHexColorRgb(hex: string): [number, number, number] | null {
   const raw = String(hex || '').trim().replace(/^#/, '');

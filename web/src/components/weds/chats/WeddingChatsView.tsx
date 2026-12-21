@@ -367,7 +367,7 @@ export function WeddingChatsView({
       <section
         className={`${
           mobileOpen ? 'hidden md:flex' : 'flex'
-        } w-full md:w-[276px] xl:w-[308px] shrink-0 h-full flex-col border-r border-slate-200/80 dark:border-white/[0.08] bg-white/92 dark:bg-[#14171f] overflow-hidden`}
+        } w-full md:w-[276px] xl:w-[308px] shrink-0 h-full flex-col border-r border-slate-200/80 dark:border-white/[0.08] bg-white/92 dark:bg-[#14151a] overflow-hidden`}
       >
         <div className="p-3 space-y-2 border-b border-slate-200/70 dark:border-white/[0.06] shrink-0">
           {/* Row 1: Monochrome Search Well + Filter Popover + Refresh */}
@@ -379,14 +379,14 @@ export function WeddingChatsView({
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search wedding families"
-                className="flex-1 min-w-0 bg-transparent text-xs text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none"
+                className="flex-1 min-w-0 bg-transparent text-base md:text-xs text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none"
               />
               {search && (
                 <button
                   type="button"
                   onClick={() => setSearch('')}
                   aria-label="Clear search"
-                  className="w-4 h-4 rounded-full bg-slate-900/10 dark:bg-white/15 inline-flex items-center justify-center text-slate-600 dark:text-zinc-300 cursor-pointer"
+                  className="tahoe-touch-target relative w-4 h-4 rounded-full bg-slate-900/10 dark:bg-white/15 inline-flex items-center justify-center text-slate-600 dark:text-zinc-300 cursor-pointer"
                 >
                   <X className="w-2.5 h-2.5" />
                 </button>
@@ -483,7 +483,7 @@ export function WeddingChatsView({
                     key={opt.value}
                     type="button"
                     onClick={() => setSideFilter(opt.value)}
-                    className={`h-7 px-2.5 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
+                    className={`tahoe-touch-target relative h-7 px-2.5 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
                       sideFilter === opt.value
                         ? 'bg-teal-700 text-white'
                         : 'bg-slate-100 dark:bg-white/[0.07] text-slate-700 dark:text-zinc-200 hover:bg-slate-200/80 dark:hover:bg-white/[0.12]'
@@ -627,7 +627,7 @@ export function WeddingChatsView({
         ) : (
           <>
             {/* Floating 56px Specular Header */}
-            <header className="h-[56px] shrink-0 px-3 sm:px-4 bg-white/92 dark:bg-[#14161c]/92 backdrop-blur-md border-b border-slate-200/80 dark:border-white/[0.08] flex items-center justify-between gap-2 z-10">
+            <header className="h-[56px] shrink-0 px-3 sm:px-4 bg-white/92 dark:bg-[#14151a]/92 backdrop-blur-md border-b border-slate-200/80 dark:border-white/[0.08] flex items-center justify-between gap-2 z-10">
               <div className="flex items-center gap-2.5 min-w-0 flex-1">
                 <button
                   type="button"
@@ -831,7 +831,7 @@ export function WeddingChatsView({
             </header>
 
             {inChatSearchOpen && (
-              <div className="relative z-10 shrink-0 px-3 sm:px-5 py-2 bg-white/92 dark:bg-[#14161c]/92 border-b border-slate-200/75 dark:border-white/[0.08] flex items-center gap-2">
+              <div className="relative z-10 shrink-0 px-3 sm:px-5 py-2 bg-white/92 dark:bg-[#14151a]/92 border-b border-slate-200/75 dark:border-white/[0.08] flex items-center gap-2">
                 <div className="salon-tahoe-search-well flex-1 h-8 rounded-xl px-2.5 flex items-center gap-1.5">
                   <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                   <input
@@ -840,7 +840,7 @@ export function WeddingChatsView({
                     value={inChatQuery}
                     onChange={(e) => setInChatQuery(e.target.value)}
                     placeholder="Find messages in this chat"
-                    className="flex-1 min-w-0 bg-transparent text-xs text-slate-900 dark:text-white focus:outline-none"
+                    className="flex-1 min-w-0 bg-transparent text-base md:text-xs text-slate-900 dark:text-white focus:outline-none"
                   />
                   {inChatQuery && (
                     <span className="text-[10.5px] font-semibold text-slate-500 tabular-nums">
@@ -855,7 +855,7 @@ export function WeddingChatsView({
                     setInChatQuery('');
                   }}
                   aria-label="Close search"
-                  className="w-7 h-7 rounded-lg hover:bg-slate-900/[0.06] dark:hover:bg-white/10 inline-flex items-center justify-center text-slate-500 cursor-pointer"
+                  className="tahoe-touch-target relative w-7 h-7 rounded-lg hover:bg-slate-900/[0.06] dark:hover:bg-white/10 inline-flex items-center justify-center text-slate-500 cursor-pointer"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -865,14 +865,14 @@ export function WeddingChatsView({
             {/* Message Feed */}
             <div className="relative z-10 flex-1 min-h-0 overflow-y-auto px-3 sm:px-6 py-4 space-y-2.5 scrollbar-none">
               <div className="flex justify-center">
-                <span className="px-3 py-1 rounded-full bg-white/85 dark:bg-[#1a1d24]/90 border border-slate-200/75 dark:border-white/[0.08] text-[10.5px] font-semibold text-slate-600 dark:text-zinc-300 shadow-2xs">
+                <span className="px-3 py-1 rounded-full bg-white/85 dark:bg-[#17181b]/90 border border-slate-200/75 dark:border-white/[0.08] text-[10.5px] font-semibold text-slate-600 dark:text-zinc-300 shadow-2xs">
                   {wedding?.title || 'Wedding Celebration'} · Guest Thread
                 </span>
               </div>
 
               {displayedMessages.length === 0 ? (
                 <div className="pt-8 text-center">
-                  <span className="inline-block px-3.5 py-2 rounded-2xl bg-white/85 dark:bg-[#1a1d24]/90 border border-slate-200/75 dark:border-white/[0.08] text-xs text-slate-500 dark:text-zinc-400">
+                  <span className="inline-block px-3.5 py-2 rounded-2xl bg-white/85 dark:bg-[#17181b]/90 border border-slate-200/75 dark:border-white/[0.08] text-xs text-slate-500 dark:text-zinc-400">
                     {inChatQuery.trim()
                       ? 'No messages match that search.'
                       : `No messages exchanged with ${activeThread.title} yet.`}
@@ -910,7 +910,7 @@ export function WeddingChatsView({
                         </div>
                       ) : m.direction === 'inbound' ? (
                         <div className={`group flex items-center justify-start gap-1.5 ${m.plannerReaction ? 'mb-2.5' : ''}`}>
-                          <div className="relative max-w-[82%] sm:max-w-[70%] rounded-2xl rounded-tl-md bg-white dark:bg-[#1a1e28] border border-slate-200/75 dark:border-white/[0.08] px-3.5 py-2 shadow-2xs space-y-1.5">
+                          <div className="relative max-w-[82%] sm:max-w-[70%] rounded-2xl rounded-tl-md bg-white dark:bg-[#17181b] border border-slate-200/75 dark:border-white/[0.08] px-3.5 py-2 shadow-2xs space-y-1.5">
                             {/* WhatsApp-style top-right hover/touch chevron menu */}
                             <button
                               type="button"
@@ -920,7 +920,7 @@ export function WeddingChatsView({
                                 setMsgMenuState({ message: m, anchorEl: e.currentTarget });
                               }}
                               aria-label="Message actions"
-                              className="opacity-0 [@media(pointer:coarse)]:opacity-90 group-hover:opacity-100 focus:opacity-100 transition-opacity absolute top-1 right-1 w-6 h-6 rounded-full bg-white/95 dark:bg-[#1a1e28] text-slate-500 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white inline-flex items-center justify-center cursor-pointer"
+                              className="tahoe-touch-target opacity-0 [@media(pointer:coarse)]:opacity-90 group-hover:opacity-100 focus:opacity-100 transition-opacity absolute top-1 right-1 w-6 h-6 rounded-full bg-white/95 dark:bg-[#17181b] text-slate-500 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white inline-flex items-center justify-center cursor-pointer"
                             >
                               <ChevronDown className="w-3.5 h-3.5" />
                             </button>
@@ -938,7 +938,7 @@ export function WeddingChatsView({
                                     href={m.whatsappOpenLink}
                                     target="_blank"
                                     rel="noopener noreferrer"
-                                    className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-lg bg-[#008069] hover:bg-[#006b57] text-white text-[11px] font-semibold transition"
+                                    className="tahoe-touch-target relative inline-flex items-center gap-1.5 h-7 px-2.5 rounded-lg bg-[#008069] hover:bg-[#006b57] text-white text-[11px] font-semibold transition"
                                   >
                                     <span>Listen in WhatsApp</span>
                                     <ExternalLink className="w-3 h-3" />
@@ -959,7 +959,7 @@ export function WeddingChatsView({
                                 type="button"
                                 onClick={() => void handleToggleReaction(m, m.plannerReaction!)}
                                 title="Click to remove reaction"
-                                className="absolute -bottom-3 left-2.5 h-5 px-1.5 rounded-full bg-white dark:bg-[#1a1e28] border border-slate-200/90 dark:border-white/15 shadow-xs text-[11px] leading-none inline-flex items-center justify-center cursor-pointer"
+                                className="tahoe-touch-target absolute -bottom-3 left-2.5 h-5 px-1.5 rounded-full bg-white dark:bg-[#17181b] border border-slate-200/90 dark:border-white/15 shadow-xs text-[11px] leading-none inline-flex items-center justify-center cursor-pointer"
                               >
                                 {m.plannerReaction}
                               </button>
@@ -976,20 +976,20 @@ export function WeddingChatsView({
                                 setReactionTargetId((prev) => (prev === m.id ? null : m.id));
                               }}
                               aria-label="React to message"
-                              className={`w-7 h-7 rounded-full bg-white/90 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 text-slate-500 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white inline-flex items-center justify-center shadow-2xs cursor-pointer transition-opacity ${
+                              className={`tahoe-touch-target relative w-7 h-7 rounded-full bg-white/90 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 text-slate-500 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white inline-flex items-center justify-center shadow-2xs cursor-pointer transition-opacity ${
                                 reactionOpenHere ? 'opacity-100' : 'opacity-0 [@media(pointer:coarse)]:opacity-85 group-hover:opacity-100 focus:opacity-100'
                               }`}
                             >
                               <Smile className="w-3.5 h-3.5" />
                             </button>
                             {reactionOpenHere && (
-                              <div className="absolute left-0 bottom-8 z-30 flex items-center gap-0.5 px-1.5 py-1 rounded-full bg-white dark:bg-[#1a1e28] border border-slate-200/90 dark:border-white/15 shadow-lg">
+                              <div className="absolute left-0 bottom-8 z-30 flex items-center gap-0.5 px-1.5 py-1 rounded-full bg-white dark:bg-[#17181b] border border-slate-200/90 dark:border-white/15 shadow-lg">
                                 {QUICK_REACTIONS.map((emoji) => (
                                   <button
                                     key={emoji}
                                     type="button"
                                     onClick={() => void handleToggleReaction(m, emoji)}
-                                    className={`w-7 h-7 rounded-full hover:bg-slate-100 dark:hover:bg-white/10 text-sm inline-flex items-center justify-center cursor-pointer transition-transform hover:scale-110 ${
+                                    className={`tahoe-touch-target relative w-7 h-7 rounded-full hover:bg-slate-100 dark:hover:bg-white/10 text-sm inline-flex items-center justify-center cursor-pointer transition-transform hover:scale-110 ${
                                       m.plannerReaction === emoji ? 'bg-teal-500/15' : ''
                                     }`}
                                   >
@@ -1012,20 +1012,20 @@ export function WeddingChatsView({
                                 setReactionTargetId((prev) => (prev === m.id ? null : m.id));
                               }}
                               aria-label="React to message"
-                              className={`w-7 h-7 rounded-full bg-white/90 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 text-slate-500 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white inline-flex items-center justify-center shadow-2xs cursor-pointer transition-opacity ${
+                              className={`tahoe-touch-target relative w-7 h-7 rounded-full bg-white/90 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 text-slate-500 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white inline-flex items-center justify-center shadow-2xs cursor-pointer transition-opacity ${
                                 reactionOpenHere ? 'opacity-100' : 'opacity-0 [@media(pointer:coarse)]:opacity-85 group-hover:opacity-100 focus:opacity-100'
                               }`}
                             >
                               <Smile className="w-3.5 h-3.5" />
                             </button>
                             {reactionOpenHere && (
-                              <div className="absolute right-0 bottom-8 z-30 flex items-center gap-0.5 px-1.5 py-1 rounded-full bg-white dark:bg-[#1a1e28] border border-slate-200/90 dark:border-white/15 shadow-lg">
+                              <div className="absolute right-0 bottom-8 z-30 flex items-center gap-0.5 px-1.5 py-1 rounded-full bg-white dark:bg-[#17181b] border border-slate-200/90 dark:border-white/15 shadow-lg">
                                 {QUICK_REACTIONS.map((emoji) => (
                                   <button
                                     key={emoji}
                                     type="button"
                                     onClick={() => void handleToggleReaction(m, emoji)}
-                                    className={`w-7 h-7 rounded-full hover:bg-slate-100 dark:hover:bg-white/10 text-sm inline-flex items-center justify-center cursor-pointer transition-transform hover:scale-110 ${
+                                    className={`tahoe-touch-target relative w-7 h-7 rounded-full hover:bg-slate-100 dark:hover:bg-white/10 text-sm inline-flex items-center justify-center cursor-pointer transition-transform hover:scale-110 ${
                                       m.plannerReaction === emoji ? 'bg-teal-500/15' : ''
                                     }`}
                                   >
@@ -1046,7 +1046,7 @@ export function WeddingChatsView({
                                 setMsgMenuState({ message: m, anchorEl: e.currentTarget });
                               }}
                               aria-label="Message actions"
-                              className="opacity-0 [@media(pointer:coarse)]:opacity-90 group-hover:opacity-100 focus:opacity-100 transition-opacity absolute top-1 right-1 w-6 h-6 rounded-full bg-[#dcf8c6]/95 dark:bg-[#0d4d42]/95 text-slate-600 dark:text-teal-100 hover:text-slate-950 dark:hover:text-white inline-flex items-center justify-center cursor-pointer"
+                              className="tahoe-touch-target opacity-0 [@media(pointer:coarse)]:opacity-90 group-hover:opacity-100 focus:opacity-100 transition-opacity absolute top-1 right-1 w-6 h-6 rounded-full bg-[#dcf8c6]/95 dark:bg-[#0d4d42]/95 text-slate-600 dark:text-teal-100 hover:text-slate-950 dark:hover:text-white inline-flex items-center justify-center cursor-pointer"
                             >
                               <ChevronDown className="w-3.5 h-3.5" />
                             </button>
@@ -1153,7 +1153,7 @@ export function WeddingChatsView({
               {/* Contextual Inline RSVP Strip: ONLY shown for unreviewed replies from Pending families */}
               {showContextualRsvpStrip && (
                 <div className="pt-1 flex justify-center">
-                  <div className="max-w-lg w-full rounded-2xl bg-white/95 dark:bg-[#191d26]/95 border border-teal-500/30 px-3.5 py-2.5 shadow-sm flex flex-wrap items-center justify-between gap-2">
+                  <div className="max-w-lg w-full rounded-2xl bg-white/95 dark:bg-[#17181b]/95 border border-teal-500/30 px-3.5 py-2.5 shadow-sm flex flex-wrap items-center justify-between gap-2">
                     <span className="text-xs font-semibold text-slate-800 dark:text-zinc-100">
                       Update {activeThread.title}&apos;s RSVP from this reply?
                     </span>
@@ -1162,7 +1162,7 @@ export function WeddingChatsView({
                         type="button"
                         disabled={rsvpBusy}
                         onClick={() => void handleContextualRsvp('attending')}
-                        className="h-7 px-2.5 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                        className="tahoe-touch-target relative h-7 px-2.5 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50"
                       >
                         Attending
                       </button>
@@ -1170,7 +1170,7 @@ export function WeddingChatsView({
                         type="button"
                         disabled={rsvpBusy}
                         onClick={() => void handleContextualRsvp('maybe')}
-                        className="h-7 px-2.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-900 dark:text-amber-200 text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                        className="tahoe-touch-target relative h-7 px-2.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-900 dark:text-amber-200 text-[11px] font-semibold cursor-pointer disabled:opacity-50"
                       >
                         Maybe
                       </button>
@@ -1178,7 +1178,7 @@ export function WeddingChatsView({
                         type="button"
                         disabled={rsvpBusy}
                         onClick={() => void handleContextualRsvp('declined')}
-                        className="h-7 px-2.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-800 dark:text-rose-200 text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                        className="tahoe-touch-target relative h-7 px-2.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-800 dark:text-rose-200 text-[11px] font-semibold cursor-pointer disabled:opacity-50"
                       >
                         Declined
                       </button>
@@ -1227,7 +1227,6 @@ export function WeddingChatsView({
         isOpen={drawerOpen && Boolean(activeThread) && !useFloatingDrawerOverlay}
         panelKey={activeThread ? `chat-family-${activeThread.key}` : 'closed'}
         onClose={() => setDrawerOpen(false)}
-        surface="slate"
         size="compact"
         workspaceId="wedding-os-workspace"
         ariaLabel="Family chat details and RSVP drawer"

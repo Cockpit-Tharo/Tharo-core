@@ -140,17 +140,17 @@ const STATUS_META: Record<BatchStatus, { label: string; badgeClass: string }> = 
   en_route: {
     label: 'En Route',
     badgeClass:
-      'bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 border border-blue-500/25',
+      'bg-blue-500/12 text-blue-700 dark:text-blue-300 border border-blue-500/25',
   },
   picked_up: {
     label: 'Picked Up',
     badgeClass:
-      'bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border border-amber-500/25',
+      'bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/25',
   },
   dropped: {
     label: 'Dropped Off',
     badgeClass:
-      'bg-teal-50 dark:bg-teal-950/40 text-teal-700 dark:text-teal-300 border border-teal-500/25',
+      'bg-teal-500/12 text-teal-800 dark:text-teal-300 border border-teal-500/25',
   },
 };
 
@@ -222,7 +222,7 @@ export function WeddingPickupsView({
   const [activeTab, setActiveTab] = useState<'arrivals' | 'departures' | 'crew'>('arrivals');
   const [viewMode, setViewMode] = useState<'table' | 'grid' | 'atlas'>('grid');
   const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'all' | BatchStatus>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'completed' | BatchStatus>('all');
   const [vehicleTypeFilter, setVehicleTypeFilter] = useState<'all' | VehicleType>('all');
   const [driverFilter, setDriverFilter] = useState<'all' | 'assigned' | 'unassigned'>('all');
   const [crewRoleFilter, setCrewRoleFilter] = useState<string>('all');
@@ -415,7 +415,19 @@ export function WeddingPickupsView({
   const filteredBatches = useMemo(() => {
     const q = search.trim().toLowerCase();
     return directionBatches.filter((b) => {
-      if (statusFilter !== 'all' && String(b.status || 'scheduled') !== statusFilter) return false;
+      if (
+        statusFilter === 'completed' &&
+        !['picked_up', 'dropped'].includes(String(b.status || 'scheduled'))
+      ) {
+        return false;
+      }
+      if (
+        statusFilter !== 'all' &&
+        statusFilter !== 'completed' &&
+        String(b.status || 'scheduled') !== statusFilter
+      ) {
+        return false;
+      }
       if (vehicleTypeFilter !== 'all' && String(b.vehicleType || 'suv') !== vehicleTypeFilter) return false;
       const hasDriver =
         Boolean(b.driverName) &&
@@ -932,7 +944,7 @@ export function WeddingPickupsView({
                 aria-label="Trip direction"
                 value={vehDirection}
                 onChange={(e) => setVehDirection(e.target.value as 'arrival' | 'departure')}
-                className="w-full h-9 rounded-xl bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
+                className="w-full h-9 rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
               >
                 <option value="arrival">Arrival Pickup</option>
                 <option value="departure">Departure Drop</option>
@@ -948,7 +960,7 @@ export function WeddingPickupsView({
                   setVehType(next);
                   setVehCapacity(String(VEHICLE_DEFAULT_CAPACITY[next] || 6));
                 }}
-                className="w-full h-9 rounded-xl bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
+                className="w-full h-9 rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
               >
                 <option value="sedan">Sedan (4 pax)</option>
                 <option value="suv">SUV / Innova (6 pax)</option>
@@ -1088,7 +1100,7 @@ export function WeddingPickupsView({
                 aria-label="Dispatch status"
                 value={vehStatus}
                 onChange={(e) => setVehStatus(e.target.value as BatchStatus)}
-                className="w-full h-9 rounded-xl bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
+                className="w-full h-9 rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
               >
                 <option value="scheduled">Scheduled</option>
                 <option value="en_route">En Route</option>
@@ -1116,7 +1128,7 @@ export function WeddingPickupsView({
                 Assign Guest Families ({vehSelectedHouseholdIds.length} selected)
               </span>
             </div>
-            <div className="max-h-36 overflow-y-auto scrollbar-none space-y-1 rounded-xl bg-white/85 dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 p-1.5">
+            <div className="max-h-36 overflow-y-auto scrollbar-none space-y-1 rounded-xl bg-white/85 dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 p-1.5">
               {assignableHouseholds.map((hh) => {
                 const hhId = String(hh._id);
                 const selected = vehSelectedHouseholdIds.includes(hhId);
@@ -1132,7 +1144,7 @@ export function WeddingPickupsView({
                     className={`w-full px-2.5 py-1.5 rounded-lg text-left text-[11.5px] font-medium flex items-center justify-between gap-2 transition cursor-pointer ${
                       selected
                         ? 'bg-teal-700 dark:bg-teal-600 text-white'
-                        : 'hover:bg-slate-100/90 dark:hover:bg-[#1a1e28] text-slate-800 dark:text-zinc-200'
+                        : 'hover:bg-slate-100/90 dark:hover:bg-[#17181b] text-slate-800 dark:text-zinc-200'
                     }`}
                   >
                     <span className="truncate">
@@ -1181,7 +1193,7 @@ export function WeddingPickupsView({
               aria-label="Crew Desk Role"
               value={crewRole}
               onChange={(e) => setCrewRole(e.target.value as any)}
-              className="w-full h-9 rounded-xl bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
+              className="w-full h-9 rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
             >
               <option value="airport_desk">Airport &amp; Station Runner Desk</option>
               <option value="hotel_desk">Hotel Check-In &amp; Hamper Desk</option>
@@ -1264,7 +1276,7 @@ export function WeddingPickupsView({
                             className={`w-full px-3 py-2 rounded-xl text-left text-xs font-medium flex items-center justify-between border transition cursor-pointer ${
                               on
                                 ? 'bg-teal-700 dark:bg-teal-600 text-white border-teal-700 dark:border-teal-600'
-                                : 'bg-white/85 dark:bg-[#1a1e28] text-slate-800 dark:text-zinc-200 border-slate-200/80 dark:border-white/10'
+                                : 'bg-white/85 dark:bg-[#17181b] text-slate-800 dark:text-zinc-200 border-slate-200/80 dark:border-white/10'
                             }`}
                           >
                             <span>{h}</span>
@@ -1305,7 +1317,7 @@ export function WeddingPickupsView({
                             className={`w-full px-3 py-2 rounded-xl text-left text-xs font-medium flex items-center justify-between border transition cursor-pointer ${
                               on
                                 ? 'bg-teal-700 dark:bg-teal-600 text-white border-teal-700 dark:border-teal-600'
-                                : 'bg-white/85 dark:bg-[#1a1e28] text-slate-800 dark:text-zinc-200 border-slate-200/80 dark:border-white/10'
+                                : 'bg-white/85 dark:bg-[#17181b] text-slate-800 dark:text-zinc-200 border-slate-200/80 dark:border-white/10'
                             }`}
                           >
                             <span className="truncate">{b.vehicleLabel || b.batchLabel}</span>
@@ -1331,7 +1343,7 @@ export function WeddingPickupsView({
   // Filter Drawer Content
   const filterDrawerContent = (
     <div className="flex flex-col h-full min-h-0 overflow-hidden">
-      <div className="p-3 pb-2.5 flex items-center justify-between gap-2 shrink-0 border-b border-slate-200/70 dark:border-white/[0.08]">
+      <div className="p-3 pb-2 flex items-center justify-between gap-2 shrink-0">
         <span className="text-[13.5px] font-semibold tracking-tight text-slate-900 dark:text-white truncate">Filters</span>
         <div className="flex items-center gap-1 shrink-0">
           {(activeFilterCount > 0 || search.trim() !== '') && (
@@ -1388,10 +1400,10 @@ export function WeddingPickupsView({
                     key={opt.value}
                     type="button"
                     onClick={() => setCrewRoleFilter(opt.value)}
-                    className={`w-full px-2.5 py-1.5 rounded-lg text-left text-xs transition cursor-pointer ${
+                    className={`tahoe-touch-target relative w-full min-h-[40px] lg:min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
                       crewRoleFilter === opt.value
-                        ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
-                        : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
+                        ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
+                        : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
                     }`}
                   >
                     {opt.label}
@@ -1416,10 +1428,10 @@ export function WeddingPickupsView({
                     key={opt.value}
                     type="button"
                     onClick={() => setCrewAvailabilityFilter(opt.value)}
-                    className={`w-full px-2.5 py-1.5 rounded-lg text-left text-xs transition cursor-pointer ${
+                    className={`tahoe-touch-target relative w-full min-h-[40px] lg:min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
                       crewAvailabilityFilter === opt.value
-                        ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
-                        : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
+                        ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
+                        : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
                     }`}
                   >
                     {opt.label}
@@ -1434,6 +1446,19 @@ export function WeddingPickupsView({
               title="Dispatch Status"
               isOpen={statusSectionOpen}
               onToggle={() => setStatusSectionOpen((v) => !v)}
+              summary={
+                statusFilter === 'all'
+                  ? 'All'
+                  : statusFilter === 'scheduled'
+                  ? 'Scheduled'
+                  : statusFilter === 'en_route'
+                  ? 'En Route'
+                  : statusFilter === 'picked_up'
+                  ? 'Picked Up'
+                  : statusFilter === 'dropped'
+                  ? 'Dropped Off'
+                  : 'Picked Up / Dropped'
+              }
             >
               <div className="space-y-1">
                 {(
@@ -1443,16 +1468,17 @@ export function WeddingPickupsView({
                     { value: 'en_route', label: 'En Route' },
                     { value: 'picked_up', label: 'Picked Up' },
                     { value: 'dropped', label: 'Dropped Off' },
+                    { value: 'completed', label: 'Picked Up / Dropped' },
                   ] as const
                 ).map((opt) => (
                   <button
                     key={opt.value}
                     type="button"
                     onClick={() => setStatusFilter(opt.value)}
-                    className={`w-full px-2.5 py-1.5 rounded-lg text-left text-xs transition cursor-pointer ${
+                    className={`tahoe-touch-target relative w-full min-h-[40px] lg:min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
                       statusFilter === opt.value
-                        ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
-                        : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
+                        ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
+                        : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
                     }`}
                   >
                     {opt.label}
@@ -1481,10 +1507,10 @@ export function WeddingPickupsView({
                     key={opt.value}
                     type="button"
                     onClick={() => setVehicleTypeFilter(opt.value)}
-                    className={`w-full px-2.5 py-1.5 rounded-lg text-left text-xs transition cursor-pointer ${
+                    className={`tahoe-touch-target relative w-full min-h-[40px] lg:min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
                       vehicleTypeFilter === opt.value
-                        ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
-                        : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
+                        ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
+                        : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
                     }`}
                   >
                     {opt.label}
@@ -1510,10 +1536,10 @@ export function WeddingPickupsView({
                     key={opt.value}
                     type="button"
                     onClick={() => setDriverFilter(opt.value)}
-                    className={`w-full px-2.5 py-1.5 rounded-lg text-left text-xs transition cursor-pointer ${
+                    className={`tahoe-touch-target relative w-full min-h-[40px] lg:min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
                       driverFilter === opt.value
-                        ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
-                        : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
+                        ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
+                        : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
                     }`}
                   >
                     {opt.label}
@@ -1537,10 +1563,10 @@ export function WeddingPickupsView({
                     key={opt.value}
                     type="button"
                     onClick={() => setSortBy(opt.value)}
-                    className={`w-full px-2.5 py-1.5 rounded-lg text-left text-xs transition cursor-pointer ${
+                    className={`tahoe-touch-target relative w-full min-h-[40px] lg:min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
                       sortBy === opt.value
-                        ? 'bg-white/95 dark:bg-white/[0.1] font-semibold text-teal-700 dark:text-teal-300 shadow-2xs'
-                        : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
+                        ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
+                        : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
                     }`}
                   >
                     {opt.label}
@@ -1600,11 +1626,11 @@ export function WeddingPickupsView({
           label="Picked Up / Dropped"
           value={`${completedCount} / ${batches.length}`}
           subtext={batches.length > 0 ? `${completedPct}% live dispatch progress` : 'No vehicles dispatched yet'}
-          tone="purple"
-          isActive={statusFilter === 'picked_up'}
+          tone="blue"
+          isActive={statusFilter === 'completed'}
           onClick={() => {
             if (activeTab === 'crew') setActiveTab('arrivals');
-            setStatusFilter((prev) => (prev === 'picked_up' ? 'all' : 'picked_up'));
+            setStatusFilter((prev) => (prev === 'completed' ? 'all' : 'completed'));
             setCurrentPage(1);
           }}
           bottomVisual={
@@ -1761,14 +1787,14 @@ export function WeddingPickupsView({
           </SalonToolbarBar>
 
           {notice && (
-            <div className="shrink-0 rounded-xl bg-amber-50/90 dark:bg-amber-950/40 border border-amber-200/80 dark:border-amber-500/25 px-3.5 py-2 text-xs font-medium text-amber-950 dark:text-amber-200 flex items-center justify-between gap-2">
+            <div className="shrink-0 rounded-xl bg-amber-500/[0.08] dark:bg-amber-500/[0.11] border border-amber-500/25 px-3.5 py-2 text-xs font-medium text-amber-950 dark:text-amber-200 flex items-center justify-between gap-2">
               <span>{notice}</span>
               <button
                 type="button"
                 aria-label="Dismiss notice"
                 data-tahoe-tooltip="Dismiss"
                 onClick={() => setNotice(null)}
-                className="cursor-pointer"
+                className="tahoe-touch-target relative cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -1776,7 +1802,7 @@ export function WeddingPickupsView({
           )}
 
           {lastIssuedPass && activeTab === 'crew' && (
-            <div className="shrink-0 rounded-2xl bg-white/95 dark:bg-[#14171f] border border-teal-500/30 p-3 text-xs flex flex-wrap items-center justify-between gap-2">
+            <div className="shrink-0 rounded-2xl bg-white/95 dark:bg-[#14151a] border border-teal-500/30 p-3 text-xs flex flex-wrap items-center justify-between gap-2">
               <p className="font-semibold text-slate-900 dark:text-white">
                 Issued Pass: {lastIssuedPass.label} (PIN:{' '}
                 <span className="font-mono text-teal-700 dark:text-teal-300 tabular-nums">
@@ -1797,7 +1823,7 @@ export function WeddingPickupsView({
                 <button
                   type="button"
                   onClick={() => copyCrewUrl(lastIssuedPass.passToken)}
-                  className="h-7 px-2.5 rounded-lg bg-white dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/15 font-semibold text-slate-800 dark:text-white inline-flex items-center gap-1 cursor-pointer"
+                  className="tahoe-touch-target relative h-7 px-2.5 rounded-lg bg-white dark:bg-[#17181b] border border-slate-200/80 dark:border-white/15 font-semibold text-slate-800 dark:text-white inline-flex items-center gap-1 cursor-pointer"
                 >
                   {copiedUrl === lastIssuedPass.passToken ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
                   <span>Copy Link</span>
@@ -1848,7 +1874,7 @@ export function WeddingPickupsView({
                       return (
                         <div
                           key={`${item.householdId}-${item.travelLegId || idx}`}
-                          className="w-[260px] shrink-0 rounded-xl bg-white/95 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 p-2.5 flex flex-col justify-between gap-2"
+                          className="w-[260px] shrink-0 rounded-xl bg-white/95 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-2.5 flex flex-col justify-between gap-2"
                         >
                           <div className="space-y-0.5 min-w-0">
                             <div className="flex items-center justify-between gap-2">
@@ -1884,7 +1910,7 @@ export function WeddingPickupsView({
                                       `Assigned ${item.householdName} to vehicle.`
                                     );
                                   }}
-                                  className="w-full h-8 rounded-lg bg-white dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 px-2.5 text-[11.5px] font-medium whitespace-nowrap"
+                                  className="w-full h-8 rounded-lg bg-white dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-[11.5px] font-medium whitespace-nowrap"
                                 >
                                   <option value="">Assign vehicle</option>
                                   {directionBatches.map((b) => (
@@ -1920,7 +1946,7 @@ export function WeddingPickupsView({
                     return (
                       <div
                         key={`${item.householdId}-pending-${idx}`}
-                        className="w-[260px] shrink-0 rounded-xl bg-amber-50/85 dark:bg-[#1f1a14] border border-amber-200/80 dark:border-amber-500/25 p-2.5 flex flex-col justify-between gap-2"
+                        className="w-[260px] shrink-0 rounded-xl bg-amber-500/[0.08] dark:bg-amber-500/[0.11] border border-amber-500/25 p-2.5 flex flex-col justify-between gap-2"
                       >
                         <div className="space-y-0.5 min-w-0">
                           <div className="flex items-center justify-between gap-2">
@@ -1951,7 +1977,7 @@ export function WeddingPickupsView({
                               onClick={() => openCreateVehicle([item.householdId])}
                               aria-label={`Assign ${item.householdName} manually`}
                               data-tahoe-tooltip="Assign to new vehicle"
-                              className="h-8 w-8 rounded-lg bg-white dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/15 inline-flex items-center justify-center text-slate-700 dark:text-zinc-200 cursor-pointer shrink-0"
+                              className="h-8 w-8 rounded-lg bg-white dark:bg-[#17181b] border border-slate-200/80 dark:border-white/15 inline-flex items-center justify-center text-slate-700 dark:text-zinc-200 cursor-pointer shrink-0"
                             >
                               <Plus className="w-3.5 h-3.5" />
                             </button>
@@ -2092,10 +2118,10 @@ export function WeddingPickupsView({
                             const av = String(p.availabilityStatus || 'free');
                             const avBadgeClass =
                               av === 'free'
-                                ? 'bg-teal-50 text-teal-700 dark:bg-teal-950/40 dark:text-teal-300'
+                                ? 'bg-teal-500/12 text-teal-800 dark:text-teal-300'
                                 : av === 'busy'
-                                ? 'bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300'
-                                : 'bg-purple-50 text-purple-700 dark:bg-purple-950/40 dark:text-purple-300';
+                                ? 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
+                                : 'bg-slate-500/12 text-slate-700 dark:text-zinc-300';
                             return (
                               <tr
                                 key={String(p._id)}
@@ -2195,10 +2221,10 @@ export function WeddingPickupsView({
                       const av = String(p.availabilityStatus || 'free');
                       const avBadgeClass =
                         av === 'free'
-                          ? 'bg-teal-50 text-teal-700 dark:bg-teal-950/40 dark:text-teal-300'
+                          ? 'bg-teal-500/12 text-teal-800 dark:text-teal-300'
                           : av === 'busy'
-                          ? 'bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300'
-                          : 'bg-purple-50 text-purple-700 dark:bg-purple-950/40 dark:text-purple-300';
+                          ? 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
+                          : 'bg-slate-500/12 text-slate-700 dark:text-zinc-300';
                       return (
                         <article
                           key={String(p._id)}
@@ -2253,7 +2279,7 @@ export function WeddingPickupsView({
                                 type="button"
                                 disabled={busy}
                                 onClick={() => handleResetCrewPin(String(p._id), p.label)}
-                                className="h-7 px-2.5 rounded-lg border border-slate-200/85 dark:border-white/10 bg-white dark:bg-[#1a1e28] text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
+                                className="h-7 px-2.5 rounded-lg border border-slate-200/85 dark:border-white/10 bg-white dark:bg-[#17181b] text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer tahoe-touch-target relative"
                               >
                                 <KeyRound className="w-3 h-3" />
                                 <span>Reset PIN</span>
@@ -2262,7 +2288,7 @@ export function WeddingPickupsView({
                             <button
                               type="button"
                               onClick={() => copyCrewUrl(p.passToken)}
-                              className="h-7 px-2.5 rounded-lg border border-slate-200/85 dark:border-white/10 bg-white dark:bg-[#1a1e28] text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
+                              className="h-7 px-2.5 rounded-lg border border-slate-200/85 dark:border-white/10 bg-white dark:bg-[#17181b] text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer tahoe-touch-target relative"
                             >
                               {copiedUrl === p.passToken ? <Check className="w-3 h-3 text-teal-600" /> : <Copy className="w-3 h-3" />}
                               <span>Copy Link</span>
@@ -2271,7 +2297,7 @@ export function WeddingPickupsView({
                               href={buildWeddingHref(host, wedding.subdomainSlug, `crew/${encodeURIComponent(p.passToken)}`)}
                               target="_blank"
                               rel="noreferrer"
-                              className="ml-auto h-7 px-2.5 rounded-lg bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-[11px] font-semibold inline-flex items-center gap-1"
+                              className="tahoe-touch-target relative ml-auto h-7 px-2.5 rounded-lg bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-[11px] font-semibold inline-flex items-center gap-1"
                             >
                               <span>Open</span>
                               <ExternalLink className="w-3 h-3" />
@@ -2510,7 +2536,7 @@ export function WeddingPickupsView({
           </div>
         </div>
 
-        {/* Right Split Inspector (`surface="slate"`) */}
+        {/* Right Split Inspector */}
         <SalonSplitInspector
           isOpen={isInspectorOpen}
           panelKey={
@@ -2526,7 +2552,6 @@ export function WeddingPickupsView({
             setInspectorMode(null);
             setConfirmDeleteOpen(false);
           }}
-          surface="slate"
           size="standard"
           workspaceId="wedding-os-workspace"
           ariaLabel={
@@ -2578,7 +2603,7 @@ export function WeddingPickupsView({
                     aria-label="Close vehicle inspector"
                     data-tahoe-tooltip="Close"
                     onClick={() => setInspectorMode(null)}
-                    className="w-7 h-7 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer shrink-0"
+                    className="tahoe-touch-target relative w-7 h-7 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer shrink-0"
                   >
                     <X className="w-4 h-4 text-slate-600 dark:text-zinc-300" />
                   </button>
@@ -2587,7 +2612,7 @@ export function WeddingPickupsView({
 
               <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3 scrollbar-none">
                 {/* Live Dispatch Status Switcher */}
-                <div className="rounded-xl bg-white/90 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 p-3 space-y-2">
+                <div className="rounded-xl bg-white/90 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3 space-y-2">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
                       Live Dispatch Status
@@ -2607,7 +2632,7 @@ export function WeddingPickupsView({
                         `Vehicle status updated to ${e.target.value.replace(/_/g, ' ')}.`
                       )
                     }
-                    className="w-full h-9 rounded-xl bg-white dark:bg-[#14171f] border border-slate-200/80 dark:border-white/15 px-2.5 text-xs font-semibold"
+                    className="w-full h-9 rounded-xl bg-white dark:bg-[#14151a] border border-slate-200/80 dark:border-white/15 px-2.5 text-base md:text-xs font-semibold"
                   >
                     <option value="scheduled">Scheduled</option>
                     <option value="en_route">En Route</option>
@@ -2619,7 +2644,7 @@ export function WeddingPickupsView({
                 {/* Structured Driver & Schedule Overview */}
                 <SalonInspectorOverviewCard
                   title="Driver & Schedule Overview"
-                  className="dark:!bg-[#1a1e28]"
+                  className="dark:!bg-[#17181b]"
                 >
                   <SalonInspectorKvRow
                     label="Driver"
@@ -2678,7 +2703,7 @@ export function WeddingPickupsView({
                       {(selectedBatch.memberStops || []).map((stop: any, idx: number) => (
                         <div
                           key={`${stop.householdId || idx}-${idx}`}
-                          className="rounded-xl bg-white/90 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 p-2.5 flex items-center justify-between gap-2"
+                          className="rounded-xl bg-white/90 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-2.5 flex items-center justify-between gap-2"
                         >
                           <div className="min-w-0">
                             <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
@@ -2695,7 +2720,7 @@ export function WeddingPickupsView({
                               onClick={() => openWhatsAppDriverCard(selectedBatch, stop)}
                               aria-label={`Send driver details to ${stop.householdName || stop.memberName}`}
                               data-tahoe-tooltip="Send Driver & Cab Details on WhatsApp"
-                              className="h-7 px-2 rounded-lg bg-[#008069] hover:bg-[#006b57] text-white text-[10.5px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                              className="tahoe-touch-target relative h-7 px-2 rounded-lg bg-[#008069] hover:bg-[#006b57] text-white text-[10.5px] font-semibold inline-flex items-center gap-1 cursor-pointer"
                             >
                               <MessageCircle className="w-3 h-3" />
                               <span>Share</span>
@@ -2713,7 +2738,7 @@ export function WeddingPickupsView({
                                 }
                                 aria-label={`Remove ${stop.householdName || 'family'}`}
                                 data-tahoe-tooltip="Remove from vehicle"
-                                className="h-7 w-7 rounded-lg bg-white dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 text-slate-600 dark:text-zinc-300 hover:text-rose-600 inline-flex items-center justify-center cursor-pointer"
+                                className="tahoe-touch-target relative h-7 w-7 rounded-lg bg-white dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 text-slate-600 dark:text-zinc-300 hover:text-rose-600 inline-flex items-center justify-center cursor-pointer"
                               >
                                 <UserMinus className="w-3.5 h-3.5" />
                               </button>
@@ -2723,7 +2748,7 @@ export function WeddingPickupsView({
                       ))}
                     </div>
                   ) : (
-                    <p className="text-xs text-slate-500 dark:text-zinc-400 rounded-xl bg-white/80 dark:bg-[#1a1e28] border border-slate-200/75 dark:border-white/10 p-3 text-center">
+                    <p className="text-xs text-slate-500 dark:text-zinc-400 rounded-xl bg-white/80 dark:bg-[#17181b] border border-slate-200/75 dark:border-white/10 p-3 text-center">
                       No guest families assigned to this vehicle yet.
                     </p>
                   )}
@@ -2734,7 +2759,7 @@ export function WeddingPickupsView({
                         aria-label="Add family to vehicle"
                         value={quickAssignHhId}
                         onChange={(e) => setQuickAssignHhId(e.target.value)}
-                        className="flex-1 h-8 rounded-xl bg-white/85 dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
+                        className="flex-1 h-8 rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
                       >
                         <option value="">Add a family to this vehicle</option>
                         {assignableHouseholds
@@ -2815,7 +2840,7 @@ export function WeddingPickupsView({
                   onClick={() =>
                     setInspectorMode(inspectorMode === 'edit_batch' && selectedBatch ? 'view_batch' : null)
                   }
-                  className="w-7 h-7 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer"
+                  className="tahoe-touch-target relative w-7 h-7 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer"
                 >
                   <X className="w-4 h-4 text-slate-600 dark:text-zinc-300" />
                 </button>
@@ -2829,7 +2854,7 @@ export function WeddingPickupsView({
                 }
                 cancelLabel="Cancel"
                 submitLabel={inspectorMode === 'create_batch' ? 'Add Vehicle' : 'Save Changes'}
-                submittingLabel="Saving..."
+                submittingLabel="Saving"
                 isSubmitting={busy}
                 submitDisabled={!vehLabel.trim()}
                 bodyClassName="px-4 py-2"
@@ -2852,7 +2877,7 @@ export function WeddingPickupsView({
                   aria-label="Close crew pass drawer"
                   data-tahoe-tooltip="Close"
                   onClick={() => setInspectorMode(null)}
-                  className="w-7 h-7 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer"
+                  className="tahoe-touch-target relative w-7 h-7 rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer"
                 >
                   <X className="w-4 h-4 text-slate-600 dark:text-zinc-300" />
                 </button>
@@ -2864,7 +2889,7 @@ export function WeddingPickupsView({
                 onCancel={() => setInspectorMode(null)}
                 cancelLabel="Cancel"
                 submitLabel="Issue 72h Pass"
-                submittingLabel="Issuing..."
+                submittingLabel="Issuing"
                 isSubmitting={busy}
                 submitDisabled={!crewLabel.trim()}
                 bodyClassName="px-4 py-2"
