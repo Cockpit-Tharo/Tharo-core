@@ -58,6 +58,23 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+## Wedding OS Entry 026 (19 December 2026)
+
+### Wedding OS Solo Sequential Completion — Slices 4.1.5 through 5.2 (`.agents/rules/` + Apple HIG Integration)
+* **Author / Contributor**: Ronak Rathod
+* **Date**: 19 December 2026
+* **Feature / Modification**:
+  1. **Slice 4.1.5 (`6bc0c1a`)**: Built Households-First hub (`PlannerHouseholdsTab.tsx`, `WeddingContactsView.tsx`), multi-recipient WhatsApp resolution (`resolveHouseholdWhatsAppRecipients`, max 8 unique phones/family + `billablePhoneCount`), `allowPlusOneRequests` gating on hard-capped families vs open `Sahparivar`, safe `syncHouseholdRecipientsToContacts`, multi-ticket PDF attachments & member CRUD, and chat polish (`Suite 17.5v`).
+  2. **Slice 4.2 (`f0cea21`)**: Rebuilt `WeddingLiveControlView.tsx` with 5-module On-Ground Outer Layer, removed `Auto`/`Pin` (chronological `upNextCeremony` fallback), defaulted `shiftLaterCeremonies` to `false`, added `/weddings/:weddingId/live` (`chained-send` 1 consolidated message per phone, `response-overview`, atomic `walk-in`/`+1`, `caterer-link`), added zero-PII read-only `/weds/[slug]/caterer`, relocated queue diagnostics to Top-Bar Automate, updated `WeddingBroadcastView.tsx` (`Campaigns | New Broadcast`, `Sub-Tag` filter), and hardened `getUserWeddingAccessLevel` fail-closed RBAC (`Suite 18v`).
+  3. **Slice 4.3 (`99e8f21`)**: Delivered Guest Family Head self-service (`GuestMyInfoSheet.tsx`), venue-timezone conversion + separate `departureTime` binding, multi-ticket PDF/image uploader, staggered pickup display, Hindi/English `t(...)` keys + `>= 44px` touch targets, `?view=invite&replay=1`, and Host Lounge sync (`HostCelebrationView.tsx`, stripped storage keys in `hostRoutes.ts`, unified `cateringBreakdown`, paginated moderation).
+  4. **Slice 5.1 (`a670dd5`)**: Built offline-first 72h Ground Crew PWA (`CrewOfflineDeskView.tsx`, `crewOfflineRoutes.ts`, `pickupClusterService.ts`, `CrewPass.ts` 7-day post-expiry TTL + `availabilityStatus`), Unified-OTP cookie bridge, strict role/batch/room/hotel sync enforcement, `passToken`-keyed IndexedDB, synchronous tap snapshots, `pdfjs-dist` `<canvas>` PDF previews, `:crew` SSE, Gate QR verification, and 4 high-contrast dark-slate tabs (`Tasks | Arrivals | Schedule | Team`) (`Suite 19v`).
+  5. **Slice 5.1.5 (`2ae4bcf`)**: Applied `.agents/rules/` polish sweep, scrubbed all visible `"DPDP"` / `"Reveal Lock"` UI jargon (replaced with `"Guest ID Proof"` / `"Hidden from Guests"` while preserving internal error code `'DPDP_CONSENT_REQUIRED'`), fixed `entitlementService.ts:117` active-wedding cap (`<=` → `<`), fixed `mediaAndArchiveService.ts:1256` retention lock (`900` → `21600` seconds), fixed `WeddingPlannerHubView.tsx` 0-assigned-weddings `admin` empty state, and fixed `kernel-os/src/server.ts:4116` Wedding dispatch lock (`55_000` → `55` seconds).
+  6. **Isolation & Verification**: `git diff --name-only 1708ffd..HEAD` verified 52 code files changed with **0 Salon OS, `SALON_OS_CONTEXT.md`, `Salon*` primitive, `globals.css`, or `web/src/components/chats/**` edits** (only `server.ts:4116` touched outside Wedding directories). Verified `kernel-os` `tsc --noEmit && npm run build`, **Suites `1–19v`**, and `web` `next typegen && tsc --noEmit && next build` all pass (`exit 0`). Local commits on `develop` only (`git push` locked pending user approval).
+* **Why Added / Business Necessity**: Completes the end-to-end Wedding OS operational stack (Planner, Host, Guest, and Ground Crew) with safe multi-recipient WhatsApp billing visibility, venue-timezone accuracy, offline-resilient ground execution, and strict zero-regression isolation from Salon OS.
+* **Decision Rationale & Architecture**: Executed sequentially on `develop` under a single-branch solo protocol to eliminate merge drift across shared Wedding models (`Household`, `Wedding`, `CrewPass`), paired with automated suites (`1–19v`) and strict fail-closed lock/RBAC checks. Live interactive 4-viewport browser QA and production infra checks (`.tharo.tech` cookie domain, R2 CORS, Meta WABA live credentials) remain explicitly listed as pre-push/cutover verification items in `WEDDING_CHANGELOG.md`.
+
+---
+
 ## Release: v3.12.6-dev (19 December 2026)
 
 ### Master Rules Consolidation, OS-Agnostic Abstraction & Single Source of Truth (`.agents/rules/`, `CLAUDE.md`, `context.md`, `README.md`, `kernel-os/MASTER_SYSTEM_PROMPT.md`)
