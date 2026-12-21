@@ -105,7 +105,7 @@ export const WEDDING_ACTIVE_CHANGED_EVENT = 'tharo:wedding-active-changed';
 export const DEFAULT_WEDDING_SENDER_CONFIG: WeddingSenderConfig = {
   mode: 'platform_shared',
   brandName: 'Wedding Invite',
-  phoneNumber: '+91 98765 43210',
+  phoneNumber: '',
   phoneNumberId: '',
   wabaId: '',
   hasAccessToken: false,
@@ -125,8 +125,8 @@ export function mapApiWabaConfig(apiCfg: any): WeddingSenderConfig {
         : String(apiCfg.brandName || 'Wedding Studio'),
     phoneNumber:
       mode === 'platform_shared'
-        ? '+91 98765 43210'
-        : String(apiCfg.displayPhoneNumber || '+91 90123 45678'),
+        ? ''
+        : String(apiCfg.displayPhoneNumber || ''),
     phoneNumberId: String(apiCfg.phoneNumberId || ''),
     wabaId: String(apiCfg.wabaId || ''),
     hasAccessToken: Boolean(apiCfg.hasAccessToken),

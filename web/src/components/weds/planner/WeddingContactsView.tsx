@@ -140,14 +140,18 @@ export function WeddingContactsView({
   const [addSide, setAddSide] = useState<'bride' | 'groom' | 'both' | 'vip'>('bride');
   const [addOrigin, setAddOrigin] = useState<'local' | 'outstation' | 'nri'>('outstation');
   const [addTag, setAddTag] = useState('');
+  const [addCustomTags, setAddCustomTags] = useState('');
 
   // Edit Contact state
   const [editName, setEditName] = useState('');
+  const [editPhone, setEditPhone] = useState('');
   const [editEmail, setEditEmail] = useState('');
   const [editSide, setEditSide] = useState<'bride' | 'groom' | 'both' | 'vip'>('bride');
   const [editOrigin, setEditOrigin] = useState<'local' | 'outstation' | 'nri'>('outstation');
   const [editFamilyTag, setEditFamilyTag] = useState('');
+  const [editCustomTags, setEditCustomTags] = useState('');
   const [editNotes, setEditNotes] = useState('');
+  const actionsMenuWrapRef = useRef<HTMLDivElement | null>(null);
 
   const activeWeddingId = activeWedding?._id ? String(activeWedding._id) : '';
 
@@ -158,7 +162,6 @@ export function WeddingContactsView({
       if (activeWeddingId) {
         qs.set('weddingId', activeWeddingId);
       }
-      qs.set('sort', sortBy);
       const res = await weddingApiFetch(`/planner/contacts?${qs.toString()}`);
       setAllContacts(Array.isArray(res?.contacts) ? res.contacts : []);
       setTotalServerCount(typeof res?.totalCount === 'number' ? res.totalCount : Array.isArray(res?.contacts) ? res.contacts.length : 0);
@@ -170,7 +173,7 @@ export function WeddingContactsView({
     } finally {
       setLoading(false);
     }
-  }, [activeWeddingId, sortBy]);
+  }, [activeWeddingId]);
 
   useEffect(() => {
     void loadContacts();
@@ -187,7 +190,7 @@ export function WeddingContactsView({
 
   const contacts = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return allContacts.filter((c) => {
+    const filtered = allContacts.filter((c) => {
       if (statusFilter === 'promoted' && !isAlreadyInActiveWedding(c)) return false;
       if (statusFilter === 'unpromoted' && isAlreadyInActiveWedding(c)) return false;
       if (sideFilter !== 'all' && String(c.defaultSide || 'bride') !== sideFilter) return false;
@@ -204,6 +207,14 @@ export function WeddingContactsView({
         (c.customTags || []).some((t: string) => String(t || '').toLowerCase().includes(q))
       );
     });
+    return [...filtered].sort((a, b) => {
+      if (sortBy === 'newest') {
+        const ta = new Date(a?.createdAt || 0).getTime();
+        const tb = new Date(b?.createdAt || 0).getTime();
+        return tb - ta;
+      }
+      return String(a?.fullName || '').localeCompare(String(b?.fullName || ''));
+    });
   }, [
     allContacts,
     statusFilter,
@@ -213,6 +224,7 @@ export function WeddingContactsView({
     tagFilter,
     subTagFilter,
     search,
+    sortBy,
     isAlreadyInActiveWedding,
   ]);
 
@@ -270,6 +282,10 @@ export function WeddingContactsView({
     [allContacts, isAlreadyInActiveWedding]
   );
   const invitedCount = Math.max(0, allContacts.length - readyCount);
+  const filteredReadyCount = useMemo(
+    () => contacts.filter((c) => !isAlreadyInActiveWedding(c)).length,
+    [contacts, isAlreadyInActiveWedding]
+  );
 
   const resetAllContactFilters = () => {
     setStatusFilter('all');
@@ -316,10 +332,14 @@ export function WeddingContactsView({
   const openEditContact = (contact: any) => {
     setInspectingContact(contact);
     setEditName(contact.fullName || '');
+    setEditPhone(contact.phoneE164 || '');
     setEditEmail(contact.email || '');
     setEditSide(contact.defaultSide || 'bride');
     setEditOrigin(contact.defaultOrigin || 'outstation');
     setEditFamilyTag(contact.familyTag || '');
+    setEditCustomTags(
+      Array.isArray(contact.customTags) ? contact.customTags.join(', ') : ''
+    );
     setEditNotes(contact.notes || '');
     setDrawerMode('edit');
   };
@@ -436,6 +456,14 @@ export function WeddingContactsView({
     setBusy(true);
     setNotice(null);
     try {
+      const customTags = Array.from(
+        new Set(
+          addCustomTags
+            .split(',')
+            .map((t) => t.trim())
+            .filter(Boolean)
+        )
+      );
       await weddingApiFetch('/planner/contacts', {
         method: 'POST',
         body: JSON.stringify({
@@ -445,6 +473,7 @@ export function WeddingContactsView({
           defaultSide: addSide,
           defaultOrigin: addOrigin,
           familyTag: addTag.trim() || undefined,
+          customTags,
           isDemo: Boolean(activeWedding?.isDemo),
         }),
       });
@@ -452,6 +481,7 @@ export function WeddingContactsView({
       setAddPhone('');
       setAddEmail('');
       setAddTag('');
+      setAddCustomTags('');
       setDrawerMode(null);
       setNotice('Contact saved to Agency Phonebook.');
       await loadContacts();
@@ -464,20 +494,30 @@ export function WeddingContactsView({
 
   const handleEditContact = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!inspectingContact?._id || !editName.trim()) return;
+    if (!inspectingContact?._id || !editName.trim() || !editPhone.trim()) return;
     setBusy(true);
     setNotice(null);
     try {
+      const customTags = Array.from(
+        new Set(
+          editCustomTags
+            .split(',')
+            .map((t) => t.trim())
+            .filter(Boolean)
+        )
+      );
       const res = await weddingApiFetch(
         `/planner/contacts/${encodeURIComponent(String(inspectingContact._id))}`,
         {
           method: 'PATCH',
           body: JSON.stringify({
             fullName: editName.trim(),
+            phoneE164: editPhone.trim(),
             email: editEmail.trim(),
             defaultSide: editSide,
             defaultOrigin: editOrigin,
             familyTag: editFamilyTag.trim(),
+            customTags,
             notes: editNotes.trim(),
           }),
         }
@@ -530,6 +570,17 @@ export function WeddingContactsView({
               className={WEDDING_SLATE_INPUT_CLASS}
             />
           </label>
+          <label className="flex flex-col gap-1">
+            <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">WhatsApp Mobile</span>
+            <input
+              type="tel"
+              required
+              value={editPhone}
+              onChange={(e) => setEditPhone(e.target.value)}
+              placeholder="+91 98201 11222"
+              className={`${WEDDING_SLATE_INPUT_CLASS} font-mono`}
+            />
+          </label>
           <div className="grid grid-cols-2 gap-2">
             <label className="flex flex-col gap-1">
               <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Family Side</span>
@@ -564,6 +615,18 @@ export function WeddingContactsView({
               value={editFamilyTag}
               onChange={(e) => setEditFamilyTag(e.target.value)}
               placeholder="e.g. Mama Side, Jaipur Office"
+              className={WEDDING_SLATE_INPUT_CLASS}
+            />
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">
+              Sub-Tags (comma-separated)
+            </span>
+            <input
+              type="text"
+              value={editCustomTags}
+              onChange={(e) => setEditCustomTags(e.target.value)}
+              placeholder="e.g. VIP Flight, Haldi Dance"
               className={WEDDING_SLATE_INPUT_CLASS}
             />
           </label>
@@ -746,6 +809,18 @@ export function WeddingContactsView({
               value={addTag}
               onChange={(e) => setAddTag(e.target.value)}
               placeholder="e.g. Mama Side, Jaipur Office, College Friends"
+              className={WEDDING_SLATE_INPUT_CLASS}
+            />
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">
+              Sub-Tags (Optional, comma-separated)
+            </span>
+            <input
+              type="text"
+              value={addCustomTags}
+              onChange={(e) => setAddCustomTags(e.target.value)}
+              placeholder="e.g. NRI Desk, Sangeet Lead"
               className={WEDDING_SLATE_INPUT_CLASS}
             />
           </label>
@@ -1114,13 +1189,13 @@ export function WeddingContactsView({
                   activeCount={activeFilterCount}
                 />
               )}
-              {!isReadOnly && readyCount > 0 && (
+              {!isReadOnly && filteredReadyCount > 0 && (
                 <button
                   type="button"
                   onClick={selectedIds.length > 0 ? () => setSelectedIds([]) : selectAllReady}
                   className="h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-[11px] font-semibold text-slate-700 dark:text-zinc-200 cursor-pointer shrink-0 tabular-nums whitespace-nowrap"
                 >
-                  {selectedIds.length > 0 ? `Clear (${selectedIds.length})` : `Select Ready (${readyCount})`}
+                  {selectedIds.length > 0 ? `Clear (${selectedIds.length})` : `Select Ready (${filteredReadyCount})`}
                 </button>
               )}
             </div>
@@ -1506,6 +1581,18 @@ export function WeddingContactsView({
                               {c.defaultSide || 'bride'} side · {c.defaultOrigin || 'outstation'}
                               {c.familyTag ? ` · ${c.familyTag}` : ''}
                             </p>
+                            {Array.isArray(c.customTags) && c.customTags.length > 0 && (
+                              <div className="flex flex-wrap gap-1 pt-0.5">
+                                {c.customTags.slice(0, 3).map((tag: string) => (
+                                  <span
+                                    key={tag}
+                                    className="px-1.5 py-0.5 rounded-md bg-teal-500/10 text-teal-800 dark:text-teal-300 text-[10px] font-semibold"
+                                  >
+                                    {tag}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
                           </div>
 
                           <div className="mt-auto pt-2.5 border-t border-slate-200/70 dark:border-white/[0.07] flex items-center justify-between gap-2">
@@ -1580,42 +1667,44 @@ export function WeddingContactsView({
               </div>
               <div className="flex items-center gap-1 shrink-0">
                 {drawerMode === 'view' && inspectingContact && !isReadOnly && (
-                  <SalonDrawerActionsMenu
-                    ariaLabel="Contact actions"
-                    actions={[
-                      {
-                        id: 'edit-contact',
-                        label: 'Edit Contact',
-                        icon: <Pencil className="w-3.5 h-3.5" />,
-                        onSelect: () => openEditContact(inspectingContact),
-                      },
-                      ...(!isAlreadyInActiveWedding(inspectingContact) && activeWedding
-                        ? [
-                            {
-                              id: 'promote-contact',
-                              label: 'Promote to Wedding',
-                              icon: <Send className="w-3.5 h-3.5" />,
-                              onSelect: () => {
-                                setSelectedIds([String(inspectingContact._id)]);
-                                setDrawerMode('promote');
+                  <div ref={actionsMenuWrapRef}>
+                    <SalonDrawerActionsMenu
+                      ariaLabel="Contact actions"
+                      actions={[
+                        {
+                          id: 'edit-contact',
+                          label: 'Edit Contact',
+                          icon: <Pencil className="w-3.5 h-3.5" />,
+                          onSelect: () => openEditContact(inspectingContact),
+                        },
+                        ...(!isAlreadyInActiveWedding(inspectingContact) && activeWedding
+                          ? [
+                              {
+                                id: 'promote-contact',
+                                label: 'Promote to Wedding',
+                                icon: <Send className="w-3.5 h-3.5" />,
+                                onSelect: () => {
+                                  setSelectedIds([String(inspectingContact._id)]);
+                                  setDrawerMode('promote');
+                                },
                               },
-                            },
-                          ]
-                        : []),
-                      {
-                        id: 'delete-contact',
-                        label: 'Delete Contact',
-                        icon: <Trash2 className="w-3.5 h-3.5" />,
-                        tone: 'danger',
-                        onSelect: () =>
-                          setDeleteTarget({
-                            id: String(inspectingContact._id),
-                            name: inspectingContact.fullName,
-                            anchorEl: null,
-                          }),
-                      },
-                    ]}
-                  />
+                            ]
+                          : []),
+                        {
+                          id: 'delete-contact',
+                          label: 'Delete Contact',
+                          icon: <Trash2 className="w-3.5 h-3.5" />,
+                          tone: 'danger',
+                          onSelect: () =>
+                            setDeleteTarget({
+                              id: String(inspectingContact._id),
+                              name: inspectingContact.fullName,
+                              anchorEl: actionsMenuWrapRef.current,
+                            }),
+                        },
+                      ]}
+                    />
+                  </div>
                 )}
                 <button
                   type="button"
@@ -1644,6 +1733,25 @@ export function WeddingContactsView({
                     value={<span className="capitalize">{inspectingContact.defaultOrigin || 'outstation'}</span>}
                   />
                   <SalonInspectorKvRow label="Family Tag" value={inspectingContact.familyTag || '—'} />
+                  <SalonInspectorKvRow
+                    label="Sub-Tags"
+                    value={
+                      Array.isArray(inspectingContact.customTags) && inspectingContact.customTags.length > 0 ? (
+                        <div className="flex flex-wrap justify-end gap-1">
+                          {inspectingContact.customTags.map((tag: string) => (
+                            <span
+                              key={tag}
+                              className="px-1.5 py-0.5 rounded-md bg-teal-500/10 text-teal-800 dark:text-teal-300 text-[10.5px] font-semibold"
+                            >
+                              {tag}
+                            </span>
+                          ))}
+                        </div>
+                      ) : (
+                        '—'
+                      )
+                    }
+                  />
                   <SalonInspectorKvRow label="Email" value={inspectingContact.email || '—'} />
                   <SalonInspectorKvRow label="Source List" value={inspectingContact.sourceFile || 'Manual'} />
                   <SalonInspectorKvRow

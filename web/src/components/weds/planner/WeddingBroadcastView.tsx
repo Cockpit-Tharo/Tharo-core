@@ -269,6 +269,20 @@ export function WeddingBroadcastView({
     setPage(1);
   }, [pipelineTab, audienceFilter, sortBy, search]);
 
+  useEffect(() => {
+    setDryRunPreview(null);
+  }, [
+    audienceMode,
+    selectedGroupId,
+    filterSide,
+    filterRsvp,
+    filterVip,
+    filterCustomTag,
+    filterCeremonyId,
+    ceremonyGateMode,
+    retargetHouseholdIds,
+  ]);
+
   const inspectorOpen = viewMode === 'pipeline' && Boolean(selectedPipelineItem);
 
   const filterController = useSalonFilterController(
@@ -477,6 +491,13 @@ export function WeddingBroadcastView({
     if (filterCustomTag) adHocFilter.customTags = [filterCustomTag];
     const scheduledFor = computeScheduledIso();
     return {
+      campaignTitle: campaignTitle.trim() || undefined,
+      pricingCategory:
+        pricingCategory === 'UTILITY'
+          ? 'UTILITY'
+          : pricingCategory === 'AUTHENTICATION'
+          ? 'SERVICE'
+          : 'MARKETING',
       audienceMode,
       messageTemplate,
       groupId: selectedGroupId || undefined,

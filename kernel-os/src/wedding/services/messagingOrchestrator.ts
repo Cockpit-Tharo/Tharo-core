@@ -513,6 +513,8 @@ export async function queueCustomGroupDispatch(input: {
   agencyId: string;
   weddingId: string;
   campaignId: string;
+  campaignTitle?: string;
+  pricingCategory?: 'UTILITY' | 'MARKETING' | 'SERVICE';
   audienceMode: 'household' | 'individual_member';
   messageTemplate: string;
   groupId?: string;
@@ -534,12 +536,21 @@ export async function queueCustomGroupDispatch(input: {
   let queuedCount = 0;
   let dedupedCount = 0;
   const scheduledFor = input.scheduledFor || new Date();
+  const cleanTitle = input.campaignTitle ? String(input.campaignTitle).trim().slice(0, 120) : undefined;
+  const validPricing =
+    input.pricingCategory === 'MARKETING' ||
+    input.pricingCategory === 'SERVICE' ||
+    input.pricingCategory === 'UTILITY'
+      ? input.pricingCategory
+      : undefined;
 
   if (preview.targets.length > 0) {
     const docsToInsert = preview.targets.map((t) => ({
       agencyId: input.agencyId,
       weddingId: input.weddingId,
       campaignId: input.campaignId,
+      ...(cleanTitle ? { campaignTitle: cleanTitle } : {}),
+      ...(validPricing ? { pricingCategory: validPricing } : {}),
       householdId: t.householdId,
       memberId: t.memberId,
       ceremonyId: input.ceremonyId ? new Types.ObjectId(input.ceremonyId) : undefined,
@@ -1208,6 +1219,15 @@ export async function syncWeddingAutomatedReminders(input: {
   const startMs = new Date(wedding.startDate).getTime();
   const nudgeDocs: any[] = [];
 
+  const effectiveRsvp = resolveEffectiveRsvpConfigForWedding(wedding);
+  const nudgeEnabled = effectiveRsvp.autoRsvpNudgeEnabled !== false;
+  if (!nudgeEnabled) {
+    await MessageJob.updateMany(
+      { weddingId: wedding._id, triggerType: 'auto', autoStage: 'rsvp_nudge', status: 'queued' },
+      { $set: { status: 'cancelled', lastError: 'AUTO_RSVP_PAUSED' } }
+    );
+  }
+
   for (const hh of households) {
     const prepOut = await syncHouseholdPrepReminders({
       wedding,
@@ -1219,7 +1239,7 @@ export async function syncWeddingAutomatedReminders(input: {
     prepCancelled += prepOut.cancelled;
     prepReactivated += prepOut.reactivated || 0;
 
-    if (hh.rsvpStatus === 'pending' && !hh.whatsappOptOut) {
+    if (nudgeEnabled && hh.rsvpStatus === 'pending' && !hh.whatsappOptOut) {
       const tone = resolveWeddingToneCopy(wedding, hh.preferredLocale || wedding.defaultLocale, {
         salutation: hh.salutation,
         householdName: hh.householdName,
@@ -1914,6 +1934,8 @@ export async function listWeddingCampaigns(input: { agencyId: string; weddingId:
     {
       $group: {
         _id: { $ifNull: ['$campaignId', '$autoStage'] },
+        campaignTitle: { $first: '$campaignTitle' },
+        pricingCategory: { $first: '$pricingCategory' },
         autoStage: { $first: '$autoStage' },
         triggerType: { $first: '$triggerType' },
         sampleBody: { $first: '$resolvedBody' },
@@ -1937,7 +1959,12 @@ export async function listWeddingCampaigns(input: { agencyId: string; weddingId:
 
   return rows.map((r: any) => ({
     id: String(r._id),
-    name: stageTitleMap[r.autoStage] || (String(r._id).startsWith('cmp_') ? 'Grouped Broadcast' : String(r._id)),
+    name:
+      r.campaignTitle ||
+      stageTitleMap[r.autoStage] ||
+      (String(r._id).startsWith('cmp_') ? 'Grouped Broadcast' : String(r._id)),
+    pricingCategory:
+      r.pricingCategory || (r.autoStage === 'invite' ? 'MARKETING' : 'UTILITY'),
     autoStage: r.autoStage,
     triggerType: r.triggerType,
     recipientCount: r.recipientCount,
@@ -2281,6 +2308,67 @@ export async function deleteWeddingTemplate(agencyId: string, templateId: string
   const Model = getWeddingTemplateModel();
   await Model.deleteOne({ _id: templateId, agencyId, isSystemPreset: false });
   return { deleted: true };
+}
+
+export async function syncWeddingTemplatesWithMeta(agencyId: string) {
+  const Model = getWeddingTemplateModel();
+  const [agency, localTemplates] = await Promise.all([
+    getWeddingAgencyModel().findById(agencyId).lean(),
+    Model.find({ agencyId }).sort({ isSystemPreset: -1, createdAt: -1 }),
+  ]);
+
+  const wc: any = agency?.wabaConfig || {};
+  const wabaId = String(wc.wabaId || '').trim();
+  const token = decryptSecret(typeof wc.accessToken === 'string' ? wc.accessToken : '') || '';
+  let updatedCount = 0;
+  let mode: 'meta_graph' | 'local_cache' = 'local_cache';
+
+  if (wabaId && token) {
+    try {
+      const resp = await fetch(
+        `https://graph.facebook.com/v20.0/${encodeURIComponent(wabaId)}/message_templates?fields=id,name,status,language,category&limit=100`,
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      if (resp.ok) {
+        const json: any = await resp.json().catch(() => null);
+        const rows = Array.isArray(json?.data) ? json.data : [];
+        const byName = new Map<string, any>();
+        for (const r of rows) {
+          if (r?.name) byName.set(String(r.name).toLowerCase(), r);
+        }
+        mode = 'meta_graph';
+        const statusMap: Record<string, WeddingTemplateStatus> = {
+          APPROVED: 'APPROVED',
+          REJECTED: 'REJECTED',
+          PENDING: 'PENDING_META',
+          IN_APPEAL: 'PENDING_META',
+          PAUSED: 'REJECTED',
+          DISABLED: 'REJECTED',
+        };
+        for (const doc of localTemplates) {
+          const remote = byName.get(String(doc.name).toLowerCase());
+          if (!remote) continue;
+          const mapped = statusMap[String(remote.status || '').toUpperCase()];
+          if (mapped && doc.status !== mapped) {
+            doc.status = mapped;
+            if (remote.id) doc.metaTemplateId = String(remote.id);
+            await doc.save();
+            updatedCount += 1;
+          }
+        }
+      }
+    } catch {
+      // Preserve local cache statuses cleanly when Meta Graph is unreachable
+    }
+  }
+
+  const templates = await listWeddingTemplates(agencyId);
+  return {
+    syncedCount: templates.length,
+    updatedCount,
+    mode,
+    templates,
+  };
 }
 
 /**

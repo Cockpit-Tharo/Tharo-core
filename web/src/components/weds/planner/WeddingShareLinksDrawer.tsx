@@ -41,7 +41,7 @@ export const WeddingShareLinksDrawer: React.FC<WeddingShareLinksDrawerProps> = (
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [resettingPassId, setResettingPassId] = useState<string | null>(null);
   const [revealedPins, setRevealedPins] = useState<Record<string, string>>({});
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ text: string; tone: 'success' | 'error' | 'info' } | null>(null);
   const qrContainerRef = useRef<HTMLDivElement | null>(null);
 
   if (!wedding) return null;
@@ -62,7 +62,7 @@ export const WeddingShareLinksDrawer: React.FC<WeddingShareLinksDrawerProps> = (
       setCopiedKey(key);
       setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 2000);
     } catch {
-      setNotice('Could not access clipboard. Please copy the link manually.');
+      setNotice({ text: 'Could not access clipboard. Please copy the link manually.', tone: 'error' });
     }
   };
 
@@ -82,7 +82,7 @@ export const WeddingShareLinksDrawer: React.FC<WeddingShareLinksDrawerProps> = (
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
     } catch {
-      setNotice('Unable to download QR right now.');
+      setNotice({ text: 'Unable to download QR right now.', tone: 'error' });
     }
   };
 
@@ -99,11 +99,11 @@ export const WeddingShareLinksDrawer: React.FC<WeddingShareLinksDrawerProps> = (
       );
       if (res.plainPin) {
         setRevealedPins((prev) => ({ ...prev, [passId]: String(res.plainPin) }));
-        setNotice(`New 4-digit PIN issued for "${label}": ${res.plainPin}`);
+        setNotice({ text: `New 4-digit PIN issued for "${label}": ${res.plainPin}`, tone: 'success' });
       }
       onRefresh();
     } catch (err: any) {
-      setNotice(err?.message || 'Unable to reset crew pass PIN.');
+      setNotice({ text: err?.message || 'Unable to reset crew pass PIN.', tone: 'error' });
     } finally {
       setResettingPassId(null);
     }
@@ -150,8 +150,16 @@ export const WeddingShareLinksDrawer: React.FC<WeddingShareLinksDrawerProps> = (
 
         <div className="flex-1 overflow-y-auto px-4 py-3.5 pb-[max(1.5rem,env(safe-area-inset-bottom))] space-y-3.5 scrollbar-none">
           {notice && (
-            <div className="rounded-xl border border-amber-200/80 dark:border-amber-500/30 bg-amber-50/95 dark:bg-amber-950/40 px-3 py-2 text-xs text-amber-950 dark:text-amber-100 flex items-center justify-between gap-2">
-              <span>{notice}</span>
+            <div
+              className={`rounded-xl border px-3 py-2 text-xs flex items-center justify-between gap-2 ${
+                notice.tone === 'error'
+                  ? 'border-rose-200/90 dark:border-rose-500/35 bg-rose-50/95 dark:bg-rose-950/40 text-rose-950 dark:text-rose-100'
+                  : notice.tone === 'success'
+                  ? 'border-teal-200/90 dark:border-teal-500/35 bg-teal-50/95 dark:bg-teal-950/40 text-teal-950 dark:text-teal-100'
+                  : 'border-amber-200/80 dark:border-amber-500/30 bg-amber-50/95 dark:bg-amber-950/40 text-amber-950 dark:text-amber-100'
+              }`}
+            >
+              <span>{notice.text}</span>
               <button type="button" onClick={() => setNotice(null)} aria-label="Dismiss notice" className="tahoe-touch-target relative cursor-pointer">
                 <X className="w-3.5 h-3.5" />
               </button>

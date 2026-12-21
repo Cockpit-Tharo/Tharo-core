@@ -30,11 +30,14 @@ import { TahoeAnchoredPopover } from '@/components/shared/TahoeAnchoredPopover';
 import { TahoeDelegatedTooltips } from '@/components/shared/TahoeHoverPill';
 import { SalonNoticeToast } from '@/components/salon/shared/SalonConfirmPopover';
 import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
+import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { SalonSplitInspector } from '@/components/salon/shared/SalonSplitInspector';
 import {
   paginateSalonItems,
   SalonListPagination,
+  useSalonDynamicPageSize,
 } from '@/components/salon/shared/SalonToolbarPrimitives';
+import { copyTextSafe } from '@/weds/lib/routing';
 import {
   formatChatClock,
   formatChatDayChip,
@@ -102,6 +105,8 @@ export function WeddingChatsView({
   const {
     wedding,
     households,
+    ceremonies,
+    availableWeddings,
     templates,
     loading,
     threads,
@@ -112,6 +117,8 @@ export function WeddingChatsView({
     updateThreadMeta,
     applyRsvpStatus,
     linkOrCreateHousehold,
+    actOnUnlinkedThread,
+    assignThreadToWedding,
     refresh,
   } = useWeddingChats(controlledWeddingSlug);
 
@@ -136,10 +143,13 @@ export function WeddingChatsView({
   } | null>(null);
   const [sending, setSending] = useState(false);
   const [rsvpBusy, setRsvpBusy] = useState(false);
+  const [assignWeddingId, setAssignWeddingId] = useState('');
+  const [assignBusy, setAssignBusy] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
   const filterBtnRef = useRef<HTMLButtonElement | null>(null);
   const moreBtnRef = useRef<HTMLButtonElement | null>(null);
+  const threadListContainerRef = useRef<HTMLDivElement | null>(null);
   const feedEndRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -189,9 +199,40 @@ export function WeddingChatsView({
     setPage(1);
   }, [queueTab, sideFilter, voiceOnly, search]);
 
+  useEffect(() => {
+    if (!reactionTargetId) return;
+    const onPointerDown = () => setReactionTargetId(null);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setReactionTargetId(null);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [reactionTargetId]);
+
+  const { workspaceWidth, isDesktopViewport } = useAdaptiveWorkspaceLayout('wedding-os-workspace', {
+    isRightInspectorOpen: drawerOpen,
+  });
+  const useFloatingDrawerOverlay =
+    isDesktopViewport && workspaceWidth > 0 && workspaceWidth < 1240;
+
+  const threadPageSize = useSalonDynamicPageSize({
+    layoutKey: 'wedding-chats-threads',
+    viewMode: 'table',
+    isFilterRailDocked: false,
+    isRightInspectorOpen: drawerOpen && !useFloatingDrawerOverlay,
+    hasKpiRow: false,
+    tableRowHeight: 62,
+    mobileCardHeight: 62,
+    containerRef: threadListContainerRef,
+  });
+
   const { pagedItems: pagedThreads, safePage } = useMemo(
-    () => paginateSalonItems(filteredThreads, page, 18),
-    [filteredThreads, page]
+    () => paginateSalonItems(filteredThreads, page, threadPageSize),
+    [filteredThreads, page, threadPageSize]
   );
 
   // Keep a valid desktop selection without auto-opening mobile thread
@@ -230,6 +271,7 @@ export function WeddingChatsView({
     setMsgMenuState(null);
     setInChatSearchOpen(false);
     setInChatQuery('');
+    setAssignWeddingId('');
     // Keep Family Drawer closed by default when switching chats
     if (typeof window !== 'undefined' && window.innerWidth < 1280) {
       setDrawerOpen(false);
@@ -313,12 +355,6 @@ export function WeddingChatsView({
   );
 
   // Switch Family Drawer to non-dimming floating overlay on 1024px–1240px workspaces so Column 2 never squishes
-  const { workspaceWidth, isDesktopViewport } = useAdaptiveWorkspaceLayout('wedding-os-workspace', {
-    isRightInspectorOpen: drawerOpen,
-  });
-  const useFloatingDrawerOverlay =
-    isDesktopViewport && workspaceWidth > 0 && workspaceWidth < 1240;
-
   useEffect(() => {
     if (!useFloatingDrawerOverlay || !drawerOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -520,7 +556,10 @@ export function WeddingChatsView({
         </TahoeAnchoredPopover>
 
         {/* Thread List */}
-        <div className="flex-1 min-h-0 overflow-y-auto p-2 space-y-1 pb-24 lg:pb-2 scrollbar-none">
+        <div
+          ref={threadListContainerRef}
+          className="flex-1 min-h-0 overflow-y-auto p-2 space-y-1 pb-24 lg:pb-2 scrollbar-none"
+        >
           {pagedThreads.length === 0 ? (
             <div className="p-6 text-center space-y-1.5">
               <MessageSquare className="w-7 h-7 text-slate-300 dark:text-zinc-600 mx-auto" />
@@ -569,6 +608,11 @@ export function WeddingChatsView({
                         <span className="truncate">{t.lastSnippet}</span>
                       </span>
                       <div className="flex items-center gap-1 shrink-0">
+                        {t.needsWeddingTag && (
+                          <span className="px-1.5 py-0.5 rounded-md bg-teal-500/15 text-teal-800 dark:text-teal-300 text-[9.5px] font-semibold">
+                            Tag
+                          </span>
+                        )}
                         {t.isUnlinked ? (
                           <span className="px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-800 dark:text-amber-300 text-[9.5px] font-semibold">
                             Unlisted
@@ -588,7 +632,7 @@ export function WeddingChatsView({
         </div>
 
         {/* Subtle Footer Pagination */}
-        {filteredThreads.length > 18 && (
+        {filteredThreads.length > threadPageSize && (
           <div className="px-3 py-1.5 border-t border-slate-200/70 dark:border-white/[0.06] flex items-center justify-between shrink-0">
             <span className="text-[10.5px] text-slate-500 dark:text-zinc-400 truncate">
               {wedding?.title || 'Wedding Inbox'}
@@ -596,7 +640,7 @@ export function WeddingChatsView({
             <SalonListPagination
               totalItems={filteredThreads.length}
               currentPage={safePage}
-              pageSize={18}
+              pageSize={threadPageSize}
               onPageChange={setPage}
               compact
             />
@@ -650,6 +694,11 @@ export function WeddingChatsView({
                       <h2 className="text-[13.5px] font-semibold text-slate-900 dark:text-white truncate group-hover:underline">
                         {activeThread.title}
                       </h2>
+                      {activeThread.needsWeddingTag && (
+                        <span className="px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-800 dark:text-amber-300 text-[10px] font-semibold shrink-0">
+                          Needs Wedding Tag
+                        </span>
+                      )}
                       {activeThread.resolved && (
                         <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[10px] font-semibold shrink-0">
                           Resolved
@@ -705,16 +754,22 @@ export function WeddingChatsView({
                   </a>
                 )}
 
-                {!activeThread.isUnlinked && activeThread.householdId && (
+                {(activeThread.householdId || activeThread.isUnlinked) && (
                   <button
                     type="button"
-                    onClick={() =>
+                    onClick={() => {
+                      if (activeThread.isUnlinked) {
+                        void actOnUnlinkedThread(activeThread.phone, 'resolve').then(() =>
+                          showNotice('Unlisted thread marked resolved')
+                        );
+                        return;
+                      }
                       void updateThreadMeta(activeThread.householdId!, {
                         resolved: !activeThread.resolved,
                       }).then(() =>
                         showNotice(activeThread.resolved ? 'Thread reopened' : 'Thread marked resolved')
-                      )
-                    }
+                      );
+                    }}
                     data-tahoe-tooltip={activeThread.resolved ? 'Reopen thread' : 'Mark resolved'}
                     aria-label={activeThread.resolved ? 'Reopen thread' : 'Mark resolved'}
                     className={`hidden @[480px]:inline-flex h-8 px-2.5 rounded-xl salon-tahoe-control-pill text-xs font-semibold items-center gap-1 cursor-pointer ${
@@ -774,11 +829,17 @@ export function WeddingChatsView({
                         <Phone className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
                       </a>
                     )}
-                    {!activeThread.isUnlinked && activeThread.householdId && (
+                    {(activeThread.householdId || activeThread.isUnlinked) && (
                       <button
                         type="button"
                         onClick={() => {
                           setMoreOpen(false);
+                          if (activeThread.isUnlinked) {
+                            void actOnUnlinkedThread(activeThread.phone, 'resolve').then(() =>
+                              showNotice('Unlisted thread marked resolved')
+                            );
+                            return;
+                          }
                           void updateThreadMeta(activeThread.householdId!, {
                             resolved: !activeThread.resolved,
                           }).then(() =>
@@ -802,11 +863,17 @@ export function WeddingChatsView({
                       <span>Family &amp; Contact Info</span>
                       <Info className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
                     </button>
-                    {!activeThread.isUnlinked && activeThread.householdId && activeThread.unreadCount > 0 && (
+                    {(activeThread.householdId || activeThread.isUnlinked) && activeThread.unreadCount > 0 && (
                       <button
                         type="button"
                         onClick={() => {
                           setMoreOpen(false);
+                          if (activeThread.isUnlinked) {
+                            void actOnUnlinkedThread(activeThread.phone, 'mark_read').then(() =>
+                              showNotice('Marked unlisted replies as read')
+                            );
+                            return;
+                          }
                           void markThreadRead(activeThread.householdId!).then(() =>
                             showNotice('Marked replies as read')
                           );
@@ -829,6 +896,49 @@ export function WeddingChatsView({
                 </TahoeAnchoredPopover>
               </div>
             </header>
+
+            {activeThread.needsWeddingTag && (availableWeddings || []).length > 1 && (
+              <div className="relative z-10 shrink-0 px-3 sm:px-4 py-2 bg-amber-50/95 dark:bg-amber-950/40 border-b border-amber-300/70 dark:border-amber-500/30 flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold text-amber-950 dark:text-amber-100">
+                  Shared sender matched multiple weddings — assign this conversation to a wedding:
+                </span>
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <SalonSelect
+                    aria-label="Assign target wedding"
+                    value={assignWeddingId}
+                    onChange={(e) => setAssignWeddingId(e.target.value)}
+                    className="h-8 rounded-lg bg-white dark:bg-[#17181b] border border-amber-300/80 dark:border-white/15 px-2 text-base md:text-xs min-w-[160px]"
+                  >
+                    <option value="">Choose wedding</option>
+                    {availableWeddings.map((w: any) => (
+                      <option key={String(w._id)} value={String(w._id)}>
+                        {w.title}
+                      </option>
+                    ))}
+                  </SalonSelect>
+                  <button
+                    type="button"
+                    disabled={assignBusy || !assignWeddingId || !activeThread.phone}
+                    onClick={async () => {
+                      if (!assignWeddingId || !activeThread.phone) return;
+                      setAssignBusy(true);
+                      try {
+                        await assignThreadToWedding(activeThread.phone, assignWeddingId);
+                        setAssignWeddingId('');
+                        showNotice('Thread assigned to selected wedding');
+                      } catch (err: any) {
+                        showNotice(err?.message || 'Unable to assign wedding');
+                      } finally {
+                        setAssignBusy(false);
+                      }
+                    }}
+                    className="h-8 px-2.5 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50 shrink-0"
+                  >
+                    {assignBusy ? 'Assigning' : 'Assign'}
+                  </button>
+                </div>
+              </div>
+            )}
 
             {inChatSearchOpen && (
               <div className="relative z-10 shrink-0 px-3 sm:px-5 py-2 bg-white/92 dark:bg-[#14151a]/92 border-b border-slate-200/75 dark:border-white/[0.08] flex items-center gap-2">
@@ -983,7 +1093,10 @@ export function WeddingChatsView({
                               <Smile className="w-3.5 h-3.5" />
                             </button>
                             {reactionOpenHere && (
-                              <div className="absolute left-0 bottom-8 z-30 flex items-center gap-0.5 px-1.5 py-1 rounded-full bg-white dark:bg-[#17181b] border border-slate-200/90 dark:border-white/15 shadow-lg">
+                              <div
+                                onPointerDown={(e) => e.stopPropagation()}
+                                className="absolute left-0 bottom-8 z-30 max-w-[calc(100vw-2rem)] overflow-x-auto scrollbar-none flex items-center gap-0.5 px-1.5 py-1 rounded-full bg-white dark:bg-[#17181b] border border-slate-200/90 dark:border-white/15 shadow-lg"
+                              >
                                 {QUICK_REACTIONS.map((emoji) => (
                                   <button
                                     key={emoji}
@@ -1019,7 +1132,10 @@ export function WeddingChatsView({
                               <Smile className="w-3.5 h-3.5" />
                             </button>
                             {reactionOpenHere && (
-                              <div className="absolute right-0 bottom-8 z-30 flex items-center gap-0.5 px-1.5 py-1 rounded-full bg-white dark:bg-[#17181b] border border-slate-200/90 dark:border-white/15 shadow-lg">
+                              <div
+                                onPointerDown={(e) => e.stopPropagation()}
+                                className="absolute right-0 bottom-8 z-30 max-w-[calc(100vw-2rem)] overflow-x-auto scrollbar-none flex items-center gap-0.5 px-1.5 py-1 rounded-full bg-white dark:bg-[#17181b] border border-slate-200/90 dark:border-white/15 shadow-lg"
+                              >
                                 {QUICK_REACTIONS.map((emoji) => (
                                   <button
                                     key={emoji}
@@ -1124,7 +1240,7 @@ export function WeddingChatsView({
                     <button
                       type="button"
                       onClick={() => {
-                        void navigator.clipboard?.writeText(msgMenuState.message.text);
+                        void copyTextSafe(msgMenuState.message.text);
                         setMsgMenuState(null);
                         showNotice('Message copied');
                       }}
@@ -1195,6 +1311,8 @@ export function WeddingChatsView({
               <WeddingComposerQuickBar
                 thread={activeThread}
                 weddingTitle={wedding?.title || 'Wedding Celebration'}
+                ceremonies={ceremonies || []}
+                venueTimezone={venueTimezone}
                 templates={templates || []}
                 sending={sending}
                 replyingTo={replyingTo}

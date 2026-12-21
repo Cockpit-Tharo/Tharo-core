@@ -287,7 +287,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
     [onSubTabChange, onNavigateToChats]
   );
 
-  const loadPortfolio = useCallback(async () => {
+  const loadPortfolio = useCallback(async (preferredWeddingId?: string) => {
     const [agencyRes, weddingsRes, presetsRes] = await Promise.all([
       weddingApiFetch('/planner/agency'),
       weddingApiFetch('/planner/weddings'),
@@ -317,6 +317,22 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
     setThemes(presetsRes.themes || []);
     setTonePacks(presetsRes.tonePacks || []);
 
+    if (preferredWeddingId) {
+      const preferredMatch = allKnown.find((w) => String(w._id) === String(preferredWeddingId));
+      if (preferredMatch?._id) {
+        const idStr = String(preferredMatch._id);
+        setActiveWeddingId(idStr);
+        try {
+          window.localStorage.setItem(ACTIVE_WEDDING_STORAGE_KEY, idStr);
+          window.dispatchEvent(new Event(WEDDING_ACTIVE_CHANGED_EVENT));
+        } catch {}
+        if (preferredMatch.subdomainSlug) {
+          onWeddingSlugChange?.(preferredMatch.subdomainSlug);
+        }
+        return;
+      }
+    }
+
     const targetSlug =
       controlledWeddingSlug !== undefined ? controlledWeddingSlug : initialSlug || undefined;
 
@@ -338,10 +354,10 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
         return preferred?._id ? String(preferred._id) : null;
       });
     }
-  }, [controlledWeddingSlug, initialSlug]);
+  }, [controlledWeddingSlug, initialSlug, onWeddingSlugChange]);
 
   const selectWeddingContext = useCallback(
-    (nextWeddingId: string | null) => {
+    (nextWeddingId: string | null, fallbackWeddingObj?: any) => {
       if (!nextWeddingId) {
         setActiveWeddingId(null);
         setOverview(null);
@@ -353,7 +369,8 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
         return;
       }
       const allKnown = demoWedding ? [...weddings, demoWedding] : weddings;
-      const match = allKnown.find((w) => String(w._id) === String(nextWeddingId));
+      const match =
+        allKnown.find((w) => String(w._id) === String(nextWeddingId)) || fallbackWeddingObj;
       setActiveWeddingId(String(nextWeddingId));
       try {
         window.localStorage.setItem(ACTIVE_WEDDING_STORAGE_KEY, String(nextWeddingId));
@@ -1899,14 +1916,14 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                   selectWeddingContext(id);
                   navigateSubTab('dashboard');
                 }}
-                onWeddingCreated={(created) => {
-                  void loadPortfolio();
-                  selectWeddingContext(String(created._id));
+                onWeddingCreated={async (created) => {
+                  selectWeddingContext(String(created._id), created);
+                  await loadPortfolio(String(created._id));
                   navigateSubTab('wedding_setup');
                 }}
                 onOpenDemoWorkspace={(dw) => {
                   setDemoWedding(dw);
-                  selectWeddingContext(String(dw._id));
+                  selectWeddingContext(String(dw._id), dw);
                   navigateSubTab('dashboard');
                 }}
                 onRefresh={async () => {

@@ -22,6 +22,8 @@ export interface IMessageJob extends Document {
   agencyId: Types.ObjectId;
   weddingId: Types.ObjectId;
   campaignId?: string;
+  campaignTitle?: string;
+  pricingCategory?: 'UTILITY' | 'MARKETING' | 'SERVICE';
   householdId?: Types.ObjectId;
   memberId?: Types.ObjectId;
   recipientPhoneE164: string;
@@ -58,6 +60,8 @@ const MessageJobSchema = new Schema<IMessageJob>(
     agencyId: { type: Schema.Types.ObjectId, required: true, index: true },
     weddingId: { type: Schema.Types.ObjectId, required: true, index: true },
     campaignId: { type: String, index: true, sparse: true },
+    campaignTitle: { type: String, trim: true },
+    pricingCategory: { type: String, enum: ['UTILITY', 'MARKETING', 'SERVICE'] },
     householdId: { type: Schema.Types.ObjectId, index: true },
     memberId: { type: Schema.Types.ObjectId },
     recipientPhoneE164: { type: String, required: true, trim: true, index: true },

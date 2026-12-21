@@ -785,6 +785,90 @@ export async function createCrewPass(input: {
   };
 }
 
+export async function updateCrewPass(input: {
+  agencyId: string;
+  weddingId: string;
+  passId: string;
+  role?: CrewRole;
+  label?: string;
+  phone?: string | null;
+  email?: string | null;
+  pinRequired?: boolean;
+  assignedBatchIds?: string[];
+  assignedHotelNames?: string[];
+  assignedRoomIds?: string[];
+  assignedCeremonyIds?: string[];
+}) {
+  if (!Types.ObjectId.isValid(input.passId)) {
+    throw Object.assign(new Error('Invalid crew pass ID.'), { status: 400 });
+  }
+  const pass = await getCrewPassModel().findOne({
+    _id: input.passId,
+    weddingId: input.weddingId,
+    agencyId: input.agencyId,
+  });
+  if (!pass) {
+    throw Object.assign(new Error('Crew pass not found.'), { status: 404 });
+  }
+  if (pass.revokedAt) {
+    throw Object.assign(new Error('Cannot edit a revoked crew pass.'), { status: 400 });
+  }
+
+  const validRoles: CrewRole[] = [
+    'airport_desk',
+    'hotel_desk',
+    'ceremony_runner',
+    'bts_uploader',
+    'family_helper',
+  ];
+  if (input.role !== undefined && validRoles.includes(input.role)) {
+    pass.role = input.role;
+  }
+  if (input.label !== undefined) {
+    const cleanLabel = String(input.label).trim();
+    if (!cleanLabel) throw Object.assign(new Error('Crew pass label is required.'), { status: 400 });
+    pass.label = cleanLabel.slice(0, 80);
+  }
+  if (input.phone !== undefined) {
+    const raw = input.phone === null ? '' : String(input.phone).trim();
+    if (!raw) {
+      pass.phoneE164 = undefined;
+    } else {
+      const normalized = normalizeToE164(raw, 'IN');
+      if (!normalized) throw Object.assign(new Error('Valid phone number is required.'), { status: 400 });
+      pass.phoneE164 = normalized;
+    }
+  }
+  if (input.email !== undefined) {
+    const rawEmail = input.email === null ? '' : String(input.email).trim().toLowerCase();
+    pass.email = rawEmail || undefined;
+  }
+  if (input.pinRequired !== undefined) {
+    pass.pinRequired = Boolean(input.pinRequired);
+  }
+  if (Array.isArray(input.assignedBatchIds)) {
+    pass.assignedBatchIds = input.assignedBatchIds
+      .filter((id) => Types.ObjectId.isValid(String(id)))
+      .map((id) => new Types.ObjectId(String(id)));
+  }
+  if (Array.isArray(input.assignedHotelNames)) {
+    pass.assignedHotelNames = input.assignedHotelNames.map((h) => String(h).trim()).filter(Boolean);
+  }
+  if (Array.isArray(input.assignedRoomIds)) {
+    pass.assignedRoomIds = input.assignedRoomIds
+      .filter((id) => Types.ObjectId.isValid(String(id)))
+      .map((id) => new Types.ObjectId(String(id)));
+  }
+  if (Array.isArray(input.assignedCeremonyIds)) {
+    pass.assignedCeremonyIds = input.assignedCeremonyIds
+      .filter((id) => Types.ObjectId.isValid(String(id)))
+      .map((id) => new Types.ObjectId(String(id)));
+  }
+
+  await pass.save();
+  return { pass };
+}
+
 /**
  * Computes scoped live task telemetry (completedTasks / totalTasks & human scope summary)
  * per CrewPass for Planner Ground Crew Roster transparency and Crew PWA headers.

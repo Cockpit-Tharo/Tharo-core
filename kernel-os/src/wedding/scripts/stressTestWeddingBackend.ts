@@ -7292,11 +7292,282 @@ async function main() {
       assert.equal(typeof telJson179.telemetry.wedding_whatsapp_delivery_health.sentToday, 'number');
 
       console.log('✓ 17.9v. Phase 5 12-Widget Telemetry & Overview Enrichment verified');
+
+      // 17.10v. Phase 6 Planner Drawers, Ceremony Validation, Automation Toggles, Crew Edit, Contacts & Chats Routing
+      const hhCreateRes1710 = await fetch(`${baseUrl}/planner/weddings/${inhWedId178}/households`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+        body: JSON.stringify({
+          householdName: 'Mehta Suite 1710',
+          salutation: 'Shri',
+          primaryPhoneE164: '+919820001710',
+          side: 'groom',
+          guestOrigin: 'outstation',
+          inviteScope: 'couple',
+          invitedSeatCap: 2,
+          members: [{ fullName: 'Rohan Mehta', isAdult: true }],
+        }),
+      });
+      assert.equal(hhCreateRes1710.status, 201);
+      const hhJson1710 = await hhCreateRes1710.json();
+      const hh1710Id = String(hhJson1710.household?._id || hhJson1710._id);
+
+      const badCerRes1710 = await fetch(`${baseUrl}/planner/weddings/${inhWedId178}/ceremonies`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+        body: JSON.stringify({
+          title: 'Invalid Time Ceremony',
+          startTime: '2027-03-10T18:00:00.000Z',
+          endTime: '2027-03-10T16:00:00.000Z',
+          venueName: 'Crystal Hall',
+        }),
+      });
+      assert.equal(badCerRes1710.status, 400, 'POST /ceremonies must reject endTime earlier than startTime');
+
+      const goodCerRes1710 = await fetch(`${baseUrl}/planner/weddings/${inhWedId178}/ceremonies`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+        body: JSON.stringify({
+          title: 'Phase 6 Haldi Ceremony',
+          startTime: '2027-03-10T10:00:00.000Z',
+          endTime: '2027-03-10T13:00:00.000Z',
+          venueName: 'Courtyard Lawn',
+          invitedHouseholdIds: [hh1710Id],
+        }),
+      });
+      assert.equal(goodCerRes1710.status, 201);
+      const cerJson1710 = await goodCerRes1710.json();
+      const cer1710Id = String(cerJson1710.ceremony?._id || cerJson1710._id);
+      const hhAfterCer1710 = await getHouseholdModel().findById(hh1710Id).lean();
+      assert.ok(
+        hhAfterCer1710?.members?.[0]?.invitedCeremonyIds?.some((id: any) => String(id) === cer1710Id),
+        'POST /ceremonies invitedHouseholdIds must invite targeted household members'
+      );
+
+      const badCerPatchRes1710 = await fetch(
+        `${baseUrl}/planner/weddings/${inhWedId178}/ceremonies/${cer1710Id}`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+          body: JSON.stringify({
+            startTime: '2027-03-10T14:00:00.000Z',
+            endTime: '2027-03-10T12:00:00.000Z',
+          }),
+        }
+      );
+      assert.equal(badCerPatchRes1710.status, 400, 'PATCH /ceremonies must reject endTime earlier than startTime');
+
+      const autoOffRes1710 = await fetch(`${baseUrl}/planner/weddings/${inhWedId178}/invite-config`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+        body: JSON.stringify({
+          rsvpConfig: {
+            autoRsvpNudgeEnabled: false,
+            autoRoomRevealGuardEnabled: false,
+          },
+        }),
+      });
+      assert.equal(autoOffRes1710.status, 200);
+      const autoOffJson1710 = await autoOffRes1710.json();
+      assert.equal(autoOffJson1710.wedding.rsvpConfig?.autoRsvpNudgeEnabled, false);
+      assert.equal(autoOffJson1710.wedding.rsvpConfig?.autoRoomRevealGuardEnabled, false);
+
+      const remSyncRes1710 = await fetch(`${baseUrl}/planner/weddings/${inhWedId178}/reminders/sync`, {
+        method: 'POST',
+        headers: { Cookie: plannerCookie },
+      });
+      assert.equal(remSyncRes1710.status, 200);
+
+      const autoOnRes1710 = await fetch(`${baseUrl}/planner/weddings/${inhWedId178}/invite-config`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+        body: JSON.stringify({
+          rsvpConfig: {
+            autoRsvpNudgeEnabled: true,
+            autoRoomRevealGuardEnabled: true,
+          },
+        }),
+      });
+      assert.equal(autoOnRes1710.status, 200);
+      const autoOnJson1710 = await autoOnRes1710.json();
+      assert.equal(autoOnJson1710.wedding.rsvpConfig?.autoRsvpNudgeEnabled, true);
+      assert.equal(autoOnJson1710.wedding.rsvpConfig?.autoRoomRevealGuardEnabled, true);
+
+      const crewCreateRes1710 = await fetch(`${baseUrl}/planner/weddings/${inhWedId178}/crew-passes`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+        body: JSON.stringify({
+          label: 'Airport Gate Team 1710',
+          role: 'airport_desk',
+          phone: '+919820001711',
+          pinRequired: false,
+        }),
+      });
+      assert.equal(crewCreateRes1710.status, 201);
+      const crewCreateJson1710 = await crewCreateRes1710.json();
+      const pass1710Id = String(crewCreateJson1710.pass._id);
+
+      const crewEditRes1710 = await fetch(
+        `${baseUrl}/planner/weddings/${inhWedId178}/crew-passes/${pass1710Id}`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+          body: JSON.stringify({
+            label: 'VIP Airport Desk 1710',
+            role: 'hotel_desk',
+            pinRequired: true,
+          }),
+        }
+      );
+      assert.equal(crewEditRes1710.status, 200);
+      const crewEditJson1710 = await crewEditRes1710.json();
+      assert.equal(crewEditJson1710.pass.label, 'VIP Airport Desk 1710');
+      assert.equal(crewEditJson1710.pass.role, 'hotel_desk');
+      assert.equal(crewEditJson1710.pass.pinRequired, true);
+
+      const crewRevokeRes1710 = await fetch(
+        `${baseUrl}/planner/weddings/${inhWedId178}/crew-passes/${pass1710Id}/revoke`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+          body: JSON.stringify({}),
+        }
+      );
+      assert.equal(crewRevokeRes1710.status, 200);
+
+      const revokedEditRes1710 = await fetch(
+        `${baseUrl}/planner/weddings/${inhWedId178}/crew-passes/${pass1710Id}`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+          body: JSON.stringify({ label: 'Should Fail On Revoked' }),
+        }
+      );
+      assert.ok(revokedEditRes1710.status >= 400 && revokedEditRes1710.status < 500, 'PATCH on revoked crew pass must fail');
+
+      const c1Res1710 = await fetch(`${baseUrl}/planner/contacts`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+        body: JSON.stringify({ fullName: 'Aarav Test 1710', phone: '+919820001712' }),
+      });
+      assert.equal(c1Res1710.status, 201);
+      const c1Id1710 = String((await c1Res1710.json()).contact._id);
+
+      const c2Res1710 = await fetch(`${baseUrl}/planner/contacts`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+        body: JSON.stringify({ fullName: 'Aarav Test 1710', phone: '+919820001713' }),
+      });
+      assert.equal(c2Res1710.status, 201);
+
+      const cPatchRes1710 = await fetch(`${baseUrl}/planner/contacts/${c1Id1710}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+        body: JSON.stringify({
+          phoneE164: '+919820001714',
+          customTags: ['VIP Flight', 'Sangeet Lead'],
+        }),
+      });
+      assert.equal(cPatchRes1710.status, 200);
+      const cPatchJson1710 = await cPatchRes1710.json();
+      assert.equal(cPatchJson1710.contact.phoneE164, '+919820001714');
+      assert.deepEqual(cPatchJson1710.contact.customTags, ['VIP Flight', 'Sangeet Lead']);
+
+      const cCollisionRes1710 = await fetch(`${baseUrl}/planner/contacts/${c1Id1710}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+        body: JSON.stringify({ phoneE164: '+919820001713' }),
+      });
+      assert.equal(cCollisionRes1710.status, 409, 'PATCH /contacts must reject duplicate phoneE164 + fullName with 409');
+
+      const tplSyncRes1710 = await fetch(`${baseUrl}/planner/templates/sync`, {
+        method: 'POST',
+        headers: { Cookie: plannerCookie },
+      });
+      assert.equal(tplSyncRes1710.status, 200);
+      const tplSyncJson1710 = await tplSyncRes1710.json();
+      assert.equal(typeof tplSyncJson1710.syncedCount, 'number');
+
+      const cmpSendRes1710 = await fetch(`${baseUrl}/planner/weddings/${inhWedId178}/messages/custom/send`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+        body: JSON.stringify({
+          campaignTitle: 'Phase 6 Utility Blast',
+          pricingCategory: 'UTILITY',
+          audienceMode: 'household',
+          messageTemplate: 'Hi {{household_name}}, shuttle update.',
+        }),
+      });
+      assert.equal(cmpSendRes1710.status, 200);
+
+      const cmpListRes1710 = await fetch(`${baseUrl}/planner/weddings/${inhWedId178}/campaigns`, {
+        headers: { Cookie: plannerCookie },
+      });
+      assert.equal(cmpListRes1710.status, 200);
+      const cmpListJson1710 = await cmpListRes1710.json();
+      const matchedCmp1710 = (cmpListJson1710.campaigns || []).find(
+        (c: any) => c.name === 'Phase 6 Utility Blast'
+      );
+      assert.ok(matchedCmp1710, 'Campaign must persist campaignTitle as campaign name');
+      assert.equal(matchedCmp1710.pricingCategory, 'UTILITY');
+
+      await getInboundReplyModel().create({
+        agencyId: inhWed178.agencyId,
+        weddingId: inhWedId178,
+        fromPhoneE164: '+919820001715',
+        senderProfileName: 'Unlinked Guest 1710',
+        wamid: 'wamid_1710_unlinked',
+        channelPhoneNumberId: 'phone_1710',
+        replyType: 'text',
+        textBody: 'Need pickup info',
+        whatsappOpenLink: 'https://wa.me/919820001715',
+        needsWeddingTag: true,
+        isUnlinkedNumber: true,
+        reviewStatus: 'unreviewed',
+      });
+
+      const unlinkedReadRes1710 = await fetch(
+        `${baseUrl}/planner/weddings/${inhWedId178}/replies/unlinked-action`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+          body: JSON.stringify({ fromPhoneE164: '+919820001715', action: 'mark_read' }),
+        }
+      );
+      assert.equal(unlinkedReadRes1710.status, 200);
+      const replyAfterRead1710 = await getInboundReplyModel().findOne({ wamid: 'wamid_1710_unlinked' }).lean();
+      assert.equal(replyAfterRead1710?.reviewStatus, 'dismissed');
+
+      const assignWedRes1710 = await fetch(
+        `${baseUrl}/planner/weddings/${inhWedId178}/replies/assign-wedding`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+          body: JSON.stringify({ fromPhoneE164: '+919820001715', targetWeddingId: inhWedId178 }),
+        }
+      );
+      assert.equal(assignWedRes1710.status, 200);
+      const replyAfterAssign1710 = await getInboundReplyModel().findOne({ wamid: 'wamid_1710_unlinked' }).lean();
+      assert.equal(replyAfterAssign1710?.needsWeddingTag, false);
+
+      const unlinkedResolveRes1710 = await fetch(
+        `${baseUrl}/planner/weddings/${inhWedId178}/replies/unlinked-action`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+          body: JSON.stringify({ fromPhoneE164: '+919820001715', action: 'resolve' }),
+        }
+      );
+      assert.equal(unlinkedResolveRes1710.status, 200);
+      const replyAfterResolve1710 = await getInboundReplyModel().findOne({ wamid: 'wamid_1710_unlinked' }).lean();
+      assert.equal(replyAfterResolve1710?.isUnlinkedNumber, false);
+
+      console.log('✓ 17.10v. Phase 6 Planner Drawers, Ceremonies Validation, Automations, Crew Edit, Contacts & Chats verified');
     } finally {
       httpServer.close();
     }
 
-    console.log('\nALL 13 PHASE 1.5 STRESS TEST SUITES + ENTRY 024 & ENTRY 025 + SLICE 1.1–4.1.5 SUITES PASSED SUCCESSFULLY (ZERO FAILURES).');
+    console.log('\nALL 13 PHASE 1.5 STRESS TEST SUITES + ENTRY 024 & ENTRY 025 + SLICE 1.1–4.1.5 + PHASE 6 SUITES PASSED SUCCESSFULLY (ZERO FAILURES).');
   } finally {
     await mongoose.disconnect();
     await mongod.stop();

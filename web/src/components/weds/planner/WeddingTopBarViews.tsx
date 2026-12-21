@@ -173,6 +173,7 @@ export function WeddingTemplatesView({
   const [viewMode, setViewMode] = useState<'grid' | 'table' | 'atlas'>('grid');
   const [page, setPage] = useState(1);
   const listContainerRef = useRef<HTMLDivElement | null>(null);
+  const tplActionsMenuWrapRef = useRef<HTMLDivElement | null>(null);
   const [highlightedTplId, triggerTplPulse] = useSalonAtlasReturnPulse();
 
   const [catOpen, setCatOpen] = useState(true);
@@ -402,6 +403,38 @@ export function WeddingTemplatesView({
     }
   };
 
+  const handleSyncMetaTemplates = async () => {
+    setSavingTpl(true);
+    try {
+      const res = await weddingApiFetch('/planner/templates/sync', {
+        method: 'POST',
+      });
+      await silentReload();
+      setTplNotice({
+        id: String(Date.now()),
+        message: `Synced ${res?.syncedCount ?? 0} Meta template status updates${
+          res?.liveMetaChecked ? '' : ' (local status ledger)'
+        }`,
+        tone: 'success',
+      });
+    } catch (err: any) {
+      setTplNotice({
+        id: String(Date.now()),
+        message: err?.message || 'Unable to sync Meta template statuses',
+        tone: 'error',
+      });
+    } finally {
+      setSavingTpl(false);
+    }
+  };
+
+  useEffect(() => {
+    setSelectedTemplate((prev) => {
+      if (!prev) return null;
+      return templates.find((t) => t.id === prev.id) || prev;
+    });
+  }, [templates]);
+
   const defaultSampleFor = (token: string): string => {
     if (sampleOverrides[token] !== undefined) return sampleOverrides[token];
     switch (token) {
@@ -412,7 +445,7 @@ export function WeddingTemplatesView({
       case '{{member_name}}':
         return 'Vikram Verma';
       case '{{portal_link}}':
-        return buildWeddingAbsoluteUrl(wedding?.subdomainSlug || 'ananyakabir', 'g/demo');
+        return buildWeddingAbsoluteUrl(wedding?.subdomainSlug || 'wedding', 'g/demo');
       default:
         return token.replace(/\{\{|\}\}/g, '');
     }
@@ -716,7 +749,10 @@ export function WeddingTemplatesView({
                   <button
                     key={opt.value}
                     type="button"
-                    onClick={() => setSortBy(opt.value as any)}
+                    onClick={() => {
+                      setSortBy(opt.value as any);
+                      setPage(1);
+                    }}
                     className={`tahoe-touch-target relative w-full min-h-[40px] lg:min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
                       sortBy === opt.value
                         ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
@@ -773,7 +809,15 @@ export function WeddingTemplatesView({
                     { value: 'grid', label: 'Grid View', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
                   ]),
                 }}
-                items={[]}
+                items={[
+                  {
+                    id: 'sync-meta-templates',
+                    label: savingTpl ? 'Syncing Meta' : 'Sync Meta Statuses',
+                    icon: <RefreshCw className="w-3.5 h-3.5" />,
+                    disabled: savingTpl,
+                    onClick: () => void handleSyncMetaTemplates(),
+                  },
+                ]}
               />
               <SalonToolbarPrimaryButton
                 label="Create Template"
@@ -1201,43 +1245,45 @@ export function WeddingTemplatesView({
                   </p>
                 </div>
                 <div className="flex items-center gap-1 shrink-0">
-                  <SalonDrawerActionsMenu
-                    ariaLabel="Template actions"
-                    actions={[
-                      ...(selectedTemplate.isCustom
-                        ? [
-                            {
-                              id: 'edit-tpl',
-                              label: 'Edit Template',
-                              icon: <Pencil className="w-3.5 h-3.5" />,
-                              onSelect: () => openEditTemplate(selectedTemplate),
-                            },
-                          ]
-                        : []),
-                      {
-                        id: 'dup-tpl',
-                        label: 'Duplicate Template',
-                        icon: <Copy className="w-3.5 h-3.5" />,
-                        onSelect: () => void handleDuplicateTemplate(selectedTemplate),
-                      },
-                      ...(selectedTemplate.isCustom
-                        ? [
-                            {
-                              id: 'del-tpl',
-                              label: 'Delete Template',
-                              icon: <Trash2 className="w-3.5 h-3.5" />,
-                              tone: 'danger' as const,
-                              onSelect: () =>
-                                setDeleteTarget({
-                                  id: selectedTemplate.id,
-                                  title: selectedTemplate.title,
-                                  anchorEl: null,
-                                }),
-                            },
-                          ]
-                        : []),
-                    ]}
-                  />
+                  <div ref={tplActionsMenuWrapRef}>
+                    <SalonDrawerActionsMenu
+                      ariaLabel="Template actions"
+                      actions={[
+                        ...(selectedTemplate.isCustom
+                          ? [
+                              {
+                                id: 'edit-tpl',
+                                label: 'Edit Template',
+                                icon: <Pencil className="w-3.5 h-3.5" />,
+                                onSelect: () => openEditTemplate(selectedTemplate),
+                              },
+                            ]
+                          : []),
+                        {
+                          id: 'dup-tpl',
+                          label: 'Duplicate Template',
+                          icon: <Copy className="w-3.5 h-3.5" />,
+                          onSelect: () => void handleDuplicateTemplate(selectedTemplate),
+                        },
+                        ...(selectedTemplate.isCustom
+                          ? [
+                              {
+                                id: 'del-tpl',
+                                label: 'Delete Template',
+                                icon: <Trash2 className="w-3.5 h-3.5" />,
+                                tone: 'danger' as const,
+                                onSelect: () =>
+                                  setDeleteTarget({
+                                    id: selectedTemplate.id,
+                                    title: selectedTemplate.title,
+                                    anchorEl: tplActionsMenuWrapRef.current,
+                                  }),
+                              },
+                            ]
+                          : []),
+                      ]}
+                    />
+                  </div>
                   <button
                     type="button"
                     onClick={() => setSelectedTemplate(null)}
@@ -1482,8 +1528,8 @@ export function WeddingConnectorsView({
     activePanel !== null && viewMode !== 'atlas'
   );
 
-  const [brandName, setBrandName] = useState('Ananya Weds Kabir');
-  const [ownPhone, setOwnPhone] = useState('+91 90123 45678');
+  const [brandName, setBrandName] = useState('');
+  const [ownPhone, setOwnPhone] = useState('');
   const [phoneNumberId, setPhoneNumberId] = useState('');
   const [wabaId, setWabaId] = useState('');
   const [accessTokenInput, setAccessTokenInput] = useState('');
@@ -1525,12 +1571,18 @@ export function WeddingConnectorsView({
 
   useEffect(() => {
     if (senderCfg.mode === 'agency_waba') {
-      if (senderCfg.brandName && senderCfg.brandName !== 'Wedding Invite') {
-        setBrandName(senderCfg.brandName);
-      }
-      if (senderCfg.phoneNumber) setOwnPhone(senderCfg.phoneNumber);
+      setBrandName(
+        senderCfg.brandName && senderCfg.brandName !== 'Wedding Invite'
+          ? senderCfg.brandName
+          : wedding?.title || 'Wedding Studio'
+      );
+      setOwnPhone(senderCfg.phoneNumber || '');
     } else if (wedding?.coupleNames) {
       setBrandName(`${wedding.coupleNames.partner1} Weds ${wedding.coupleNames.partner2}`);
+      setOwnPhone(senderCfg.phoneNumber || '');
+    } else {
+      setBrandName(wedding?.title || 'Wedding Studio');
+      setOwnPhone(senderCfg.phoneNumber || '');
     }
     setPhoneNumberId(senderCfg.phoneNumberId || '');
     setWabaId(senderCfg.wabaId || '');
@@ -1543,6 +1595,7 @@ export function WeddingConnectorsView({
     senderCfg.wabaId,
     senderCfg.coExHandReply,
     wedding?.coupleNames,
+    wedding?.title,
   ]);
 
   const selectSharedNumber = async () => {
@@ -1630,6 +1683,35 @@ export function WeddingConnectorsView({
       );
     } catch (err: any) {
       notifyConnector(err?.message || 'Failed to save WABA configuration', 'error');
+    } finally {
+      setSavingSender(false);
+    }
+  };
+
+  const saveBrandNameOnly = async () => {
+    const trimmed = brandName.trim();
+    if (trimmed.length < 2) {
+      setValidationErr({
+        anchorEl: brandRef.current,
+        fieldLabel: 'Display Brand Name',
+        message: 'Enter a couple or agency display name (min 2 chars)',
+      });
+      return;
+    }
+    setSavingSender(true);
+    try {
+      await weddingApiFetch('/planner/waba-config', {
+        method: 'PATCH',
+        body: JSON.stringify({
+          brandName: trimmed,
+          ...(senderCfg.mode === 'agency_waba' ? { mode: 'agency_waba' } : {}),
+        }),
+      });
+      await silentReload();
+      if (typeof window !== 'undefined') window.dispatchEvent(new Event(WEDDING_SENDER_EVENT));
+      notifyConnector(`Saved Display Brand Name "${trimmed}"`, 'success');
+    } catch (err: any) {
+      notifyConnector(err?.message || 'Unable to save Display Brand Name', 'error');
     } finally {
       setSavingSender(false);
     }
@@ -1728,7 +1810,7 @@ export function WeddingConnectorsView({
         statusLabel: senderCfg.mode === 'platform_shared' ? 'Active Sender' : 'Available',
         isActiveSender: senderCfg.mode === 'platform_shared',
         tagline: 'Instant dispatch with zero Meta registration, no new SIM, and verified Wedding Invite branding',
-        detail: 'Wedding Invite · +91 98765 43210',
+        detail: 'Wedding Invite · Shared Platform Sender',
         specs: ['Included on all plans', 'Zero setup wait'],
         icon: <Zap className="w-5 h-5 text-rose-700 dark:text-rose-300" />,
         iconBg: 'bg-rose-500/10',
@@ -1737,12 +1819,21 @@ export function WeddingConnectorsView({
         id: 'own_number' as const,
         category: 'senders' as const,
         name: 'Your Own Number (Couple Brand)',
-        statusLabel: senderCfg.mode === 'agency_waba' ? 'Active Sender' : 'Ready to Link',
+        statusLabel:
+          senderCfg.mode === 'agency_waba'
+            ? 'Active Sender'
+            : senderCfg.hasAccessToken || Boolean(senderCfg.phoneNumberId)
+            ? 'Linked'
+            : 'Not Linked',
         isActiveSender: senderCfg.mode === 'agency_waba',
         tagline: 'Display couple initials/photo in guest chat lists with hand-reply CoEx team support',
-        detail: `${brandName} · ${ownPhone}`,
+        detail: [brandName || wedding?.title || 'Couple Brand', ownPhone].filter(Boolean).join(' · '),
         specs: [
-          senderCfg.hasAccessToken ? `Encrypted ${senderCfg.accessTokenMask || 'Linked'}` : 'Meta Token Optional in Demo',
+          senderCfg.hasAccessToken
+            ? `Encrypted ${senderCfg.accessTokenMask || 'Linked'}`
+            : Boolean(senderCfg.phoneNumberId)
+            ? 'Phone ID Saved · Access Token Needed'
+            : 'Connect via Coex QR or Manual Token',
           coEx ? 'CoEx Echo Sync On' : 'Cloud API Only',
         ],
         icon: <Phone className="w-5 h-5 text-teal-700 dark:text-teal-300" />,
@@ -1752,8 +1843,8 @@ export function WeddingConnectorsView({
         id: 'meta_webhook' as const,
         category: 'sync' as const,
         name: 'Meta Cloud API Webhook',
-        statusLabel: 'Live Endpoint',
-        isActiveSender: true,
+        statusLabel: webhookCallbackUrl ? 'Configured' : 'Inactive',
+        isActiveSender: Boolean(webhookCallbackUrl),
         tagline: 'Inbound WhatsApp delivery receipts, CoEx echoes, and reply triage webhook callback URL',
         detail: webhookCallbackUrl,
         specs: ['HMAC-SHA256 Signed', 'Fail-Closed Verify Token'],
@@ -1764,12 +1855,14 @@ export function WeddingConnectorsView({
         id: 'ics_feed' as const,
         category: 'sync' as const,
         name: 'Apple & Google Calendar (.ics)',
-        statusLabel: 'Connected',
-        isActiveSender: true,
+        statusLabel: wedding?.subdomainSlug ? 'Live Feed' : 'Pending Slug',
+        isActiveSender: Boolean(wedding?.subdomainSlug),
         tagline: 'Live subscription calendar pushing timing updates and venue switches to guest phones',
-        detail: `${typeof window !== 'undefined' ? window.location.host : 'weds.tharo.tech'}${
-          typeof window !== 'undefined' && (window.location.host.startsWith('weds.') ? '' : '/weds')
-        }/${wedding?.subdomainSlug || 'ananyakabir'}/calendar.ics`,
+        detail: wedding?.subdomainSlug
+          ? `${typeof window !== 'undefined' ? window.location.host : 'weds.tharo.tech'}${
+              typeof window !== 'undefined' && (window.location.host.startsWith('weds.') ? '' : '/weds')
+            }/${wedding.subdomainSlug}/calendar.ics`
+          : 'Configure wedding subdomain slug in Setup to publish .ics feed',
         specs: ['Dynamic Delay Sync', 'Gate 1 Filtered'],
         icon: <CalendarDays className="w-5 h-5 text-teal-700 dark:text-teal-300" />,
         iconBg: 'bg-teal-500/12',
@@ -2500,6 +2593,9 @@ export function WeddingConnectorsView({
                           }
                         );
                         await silentReload();
+                        if (typeof window !== 'undefined') {
+                          window.dispatchEvent(new Event(WEDDING_SENDER_EVENT));
+                        }
                         notifyConnector(
                           entryId
                             ? `Assigned dedicated WABA sender to ${wedding.title}`
@@ -2633,7 +2729,7 @@ export function WeddingConnectorsView({
                     WI
                   </div>
                   <div className="text-sm font-semibold">Wedding Invite</div>
-                  <div className="text-[11px] text-zinc-400 tabular-nums">+91 98765 43210</div>
+                  <div className="text-[11px] text-zinc-400">Verified Platform Channel</div>
                   <div className="text-[10.5px] text-zinc-500">~Wedding Invite</div>
                 </div>
               </div>
@@ -2676,24 +2772,41 @@ export function WeddingConnectorsView({
 
               <div className="rounded-xl bg-[#111b21] text-white p-3.5 text-center space-y-1">
                 <div className="w-10 h-10 rounded-full bg-teal-800/70 border border-white/15 flex items-center justify-center mx-auto text-xs font-semibold">
-                  {(brandName || 'AK').slice(0, 2).toUpperCase()}
+                  {(brandName || wedding?.title || 'WS').slice(0, 2).toUpperCase()}
                 </div>
-                <div className="text-sm font-semibold">{brandName}</div>
-                <div className="text-[11px] text-zinc-400 tabular-nums">{ownPhone}</div>
+                <div className="text-sm font-semibold">{brandName || wedding?.title || 'Couple Brand'}</div>
+                <div className="text-[11px] text-zinc-400 tabular-nums">
+                  {ownPhone || 'Link WhatsApp Business number below'}
+                </div>
               </div>
 
-              <label className="block space-y-1">
-                <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+              <div className="block space-y-1">
+                <label
+                  htmlFor="connector-brand-name-input"
+                  className="block text-[11px] font-semibold text-slate-600 dark:text-zinc-300"
+                >
                   Display Brand Name
-                </span>
-                <input
-                  ref={brandRef}
-                  type="text"
-                  value={brandName}
-                  onChange={(e) => setBrandName(e.target.value)}
-                  className="w-full h-9 rounded-xl bg-white/82 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 px-3 text-base md:text-xs text-slate-900 dark:text-white"
-                />
-              </label>
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    id="connector-brand-name-input"
+                    ref={brandRef}
+                    type="text"
+                    value={brandName}
+                    onChange={(e) => setBrandName(e.target.value)}
+                    placeholder={wedding?.title || 'e.g. Kapoor Wedding Desk'}
+                    className="flex-1 min-w-0 h-9 rounded-xl bg-white/82 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 px-3 text-base md:text-xs text-slate-900 dark:text-white"
+                  />
+                  <button
+                    type="button"
+                    disabled={savingSender || brandName.trim().length < 2}
+                    onClick={() => void saveBrandNameOnly()}
+                    className="h-9 px-3 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-semibold cursor-pointer shrink-0 disabled:opacity-50"
+                  >
+                    {savingSender ? 'Saving' : 'Save Name'}
+                  </button>
+                </div>
+              </div>
 
               {/* Primary 1-Click Meta v5 QR Connect + Coex Checklist */}
               <div className="rounded-xl bg-white/85 dark:bg-white/[0.05] border border-teal-500/25 p-3 space-y-2.5">
@@ -3004,6 +3117,8 @@ export function WeddingAutomationsView({
   const { wedding, households, ceremonies, wabaConfig, silentReload } = useActiveWeddingBundle();
   const rsvpCfg = wedding?.rsvpConfig || {};
   const prepEnabled = rsvpCfg.prepReminderEnabled !== false;
+  const autoRsvpEnabled = rsvpCfg.autoRsvpNudgeEnabled !== false;
+  const autoRoomGuardEnabled = rsvpCfg.autoRoomRevealGuardEnabled !== false;
   const prepLeadMins = Number(rsvpCfg.prepReminderLeadMinutes ?? 120);
   const gate3Enabled = rsvpCfg.gate3TravelFilterEnabled !== false;
   const transitMins = Number(rsvpCfg.transitBufferMinutes ?? 45);
@@ -3034,7 +3149,7 @@ export function WeddingAutomationsView({
         timingValue: 'D-7 & D-2 auto-nudge',
         desc: 'Sends personalized reminder via active WhatsApp sender to undecided households cleanly excluding Declined.',
         targetTab: 'live_control',
-        enabled: true,
+        enabled: autoRsvpEnabled,
       },
       {
         id: 'auto_pickup',
@@ -3058,7 +3173,7 @@ export function WeddingAutomationsView({
         timingValue: 'Instant Lock Hold',
         desc: 'Hides hotel suite numbers from guests and host exports until explicitly lifted in Rooms studio.',
         targetTab: 'rooms',
-        enabled: true,
+        enabled: autoRoomGuardEnabled,
       },
       {
         id: 'auto_retention',
@@ -3073,13 +3188,24 @@ export function WeddingAutomationsView({
         enabled: true,
       },
     ],
-    [prepEnabled, prepLeadMins, gate3Enabled, transitMins, idRetDays, galleryRetDays, wabaConfig]
+    [
+      prepEnabled,
+      autoRsvpEnabled,
+      autoRoomGuardEnabled,
+      prepLeadMins,
+      gate3Enabled,
+      transitMins,
+      idRetDays,
+      galleryRetDays,
+      wabaConfig,
+    ]
   );
 
   const [catFilter, setCatFilter] = useState<'all' | 'rsvp' | 'logistics' | 'privacy'>('all');
   const [stateFilter, setStateFilter] = useState<'all' | 'enabled' | 'paused'>('all');
   const [search, setSearch] = useState('');
   const [libOpen, setLibOpen] = useState(true);
+  const [triggerStateOpen, setTriggerStateOpen] = useState(true);
   const [selectedRuleId, setSelectedRuleId] = useState<string | null>(null);
   const [logsPanelOpen, setLogsPanelOpen] = useState(false);
   const [inspectorTab, setInspectorTab] = useState<'config' | 'dry_run' | 'logs'>('config');
@@ -3217,10 +3343,24 @@ export function WeddingAutomationsView({
       );
       return;
     }
+    if (rule.id === 'auto_rsvp') {
+      await persistRsvpConfigPatch(
+        { autoRsvpNudgeEnabled: !rule.enabled },
+        !rule.enabled ? 'Auto RSVP Reminders Enabled' : 'Auto RSVP Reminders Paused'
+      );
+      return;
+    }
     if (rule.id === 'auto_pickup') {
       await persistRsvpConfigPatch(
         { gate3TravelFilterEnabled: !rule.enabled },
         !rule.enabled ? 'Gate 3 Travel Guard Enabled' : 'Gate 3 Travel Guard Paused'
+      );
+      return;
+    }
+    if (rule.id === 'auto_reveal') {
+      await persistRsvpConfigPatch(
+        { autoRoomRevealGuardEnabled: !rule.enabled },
+        !rule.enabled ? 'Room Reveal Privacy Guard Enabled' : 'Room Reveal Privacy Guard Paused'
       );
       return;
     }
@@ -3231,12 +3371,15 @@ export function WeddingAutomationsView({
     if (!wedding?._id) return;
     setSavingAuto(true);
     try {
-      const [syncRes, logRes] = await Promise.all([
-        weddingApiFetch(`/planner/weddings/${encodeURIComponent(wedding._id)}/reminders/sync`, {
+      const syncRes = await weddingApiFetch(
+        `/planner/weddings/${encodeURIComponent(wedding._id)}/reminders/sync`,
+        {
           method: 'POST',
-        }),
-        weddingApiFetch(`/planner/weddings/${encodeURIComponent(wedding._id)}/reminders/log`),
-      ]);
+        }
+      );
+      const logRes = await weddingApiFetch(
+        `/planner/weddings/${encodeURIComponent(wedding._id)}/reminders/log`
+      );
       setRunLogData(logRes);
       const jobsCount = Array.isArray(logRes?.recentJobs) ? logRes.recentJobs.length : 0;
       const queuedCount = syncRes?.queuedCount ?? 0;
@@ -3500,8 +3643,8 @@ export function WeddingAutomationsView({
 
               <SalonFilterDisclosureSection
                 title="Trigger State"
-                isOpen
-                onToggle={() => {}}
+                isOpen={triggerStateOpen}
+                onToggle={() => setTriggerStateOpen((v) => !v)}
                 summary={stateFilter === 'all' ? 'All' : stateFilter === 'enabled' ? 'Active' : 'Paused'}
               >
                 {[
@@ -3578,7 +3721,7 @@ export function WeddingAutomationsView({
             ) : (
             filteredRules.map((r) => {
               const isSelected = selectedRuleId === r.id;
-              const isToggleable = r.id === 'auto_prep' || r.id === 'auto_pickup';
+              const isToggleable = r.id !== 'auto_retention';
               return (
                 <article
                   key={r.id}
@@ -3619,7 +3762,7 @@ export function WeddingAutomationsView({
                         </button>
                       ) : (
                         <span className="h-7 px-2.5 rounded-lg text-[11px] font-semibold bg-teal-700/12 dark:bg-teal-400/15 text-teal-800 dark:text-teal-200 inline-flex items-center">
-                          Always Active
+                          Protected Privacy Default
                         </span>
                       )}
                     </div>

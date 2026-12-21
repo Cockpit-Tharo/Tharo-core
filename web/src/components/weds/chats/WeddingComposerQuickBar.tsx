@@ -19,6 +19,8 @@ import type { WeddingChatMessageItem, WeddingChatThread } from './useWeddingChat
 interface WeddingComposerQuickBarProps {
   thread: WeddingChatThread;
   weddingTitle?: string;
+  ceremonies?: any[];
+  venueTimezone?: string;
   templates: any[];
   sending: boolean;
   replyingTo?: WeddingChatMessageItem | null;
@@ -58,6 +60,8 @@ const QUICK_SNIPPETS = [
 export function WeddingComposerQuickBar({
   thread,
   weddingTitle = 'Wedding Celebration',
+  ceremonies = [],
+  venueTimezone = 'Asia/Kolkata',
   templates,
   sending,
   replyingTo,
@@ -130,14 +134,34 @@ export function WeddingComposerQuickBar({
 
   const applyTemplate = (tpl: any) => {
     const primaryMember = thread.household?.members?.[0]?.fullName || thread.title;
+    const activeCeremony =
+      ceremonies.find((c) => c?.liveState === 'live') ||
+      ceremonies.find((c) => c?.liveState === 'upcoming') ||
+      ceremonies[0] ||
+      null;
+    const formattedCeremonyTime = activeCeremony?.startTime
+      ? (() => {
+          try {
+            return new Date(activeCeremony.startTime).toLocaleTimeString('en-IN', {
+              timeZone: venueTimezone,
+              hour: 'numeric',
+              minute: '2-digit',
+              hour12: true,
+            });
+          } catch {
+            return 'Evening';
+          }
+        })()
+      : 'Evening';
     const rendered = String(tpl.body || '')
       .replaceAll('{{salutation}}', thread.household?.salutation || 'Dear')
       .replaceAll('{{household_name}}', thread.household?.householdName || thread.title)
       .replaceAll('{{member_name}}', primaryMember)
       .replaceAll('{{wedding_title}}', weddingTitle)
-      .replaceAll('{{ceremony_title}}', 'Wedding Ceremony')
-      .replaceAll('{{venue}}', 'Wedding Venue')
-      .replaceAll('{{start_time}}', 'Evening')
+      .replaceAll('{{ceremony_title}}', activeCeremony?.title || 'Wedding Ceremony')
+      .replaceAll('{{venue}}', activeCeremony?.venueName || 'Wedding Venue')
+      .replaceAll('{{start_time}}', formattedCeremonyTime)
+      .replaceAll('{{dress_code}}', activeCeremony?.dressCode || 'Festive Indian')
       .replaceAll('{{portal_link}}', thread.portalUrl || '');
     setSelectedTemplate(tpl);
     setIsPrivateNote(false);

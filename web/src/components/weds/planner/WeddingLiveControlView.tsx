@@ -18,7 +18,6 @@ import {
   Radio,
   RefreshCw,
   Send,
-  SlidersHorizontal,
   UserPlus,
   Users,
   UtensilsCrossed,
@@ -26,10 +25,11 @@ import {
 } from 'lucide-react';
 import { weddingApiFetch } from '@/weds/lib/apiClient';
 import { SalonKpiCard, SalonKpiStrip } from '@/components/salon/shared/SalonKpiStrip';
-import { SalonToolbarBar, SalonToolbarOverflowMenu, SalonToolbarPrimaryButton } from '@/components/salon/shared/SalonToolbarPrimitives';
+import { SalonToolbarBar, SalonToolbarPrimaryButton } from '@/components/salon/shared/SalonToolbarPrimitives';
 import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { SalonSplitInspector } from '@/components/salon/shared/SalonSplitInspector';
+import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
 import {
   WEDDING_SLATE_INPUT_CLASS,
   WEDDING_SLATE_TEXTAREA_CLASS,
@@ -136,6 +136,25 @@ export function WeddingLiveControlView({
   // Hand Off Lead Control State
   const [teamCandidates, setTeamCandidates] = useState<any[]>([]);
   const [selectedLeadUserId, setSelectedLeadUserId] = useState('');
+  const [confirmState, setConfirmState] = useState<{
+    anchorEl: HTMLElement | null;
+    title: string;
+    description: string;
+    confirmLabel: string;
+    tone: 'danger' | 'primary';
+    onConfirm: () => Promise<void> | void;
+  } | null>(null);
+
+  const configuredDietOptions = useMemo(() => {
+    const raw = wedding?.rsvpConfig?.dietaryOptions;
+    if (Array.isArray(raw) && raw.length > 0) {
+      const enabled = raw
+        .filter((d: any) => d && d.enabled !== false && String(d.label || '').trim())
+        .map((d: any) => String(d.label).trim());
+      if (enabled.length > 0) return enabled;
+    }
+    return DIET_OPTIONS;
+  }, [wedding?.rsvpConfig?.dietaryOptions]);
 
   const venueTz = wedding?.venueTimezone || 'Asia/Kolkata';
 
@@ -211,8 +230,23 @@ export function WeddingLiveControlView({
         token: wedding.catererLinkToken,
         sharePath: `/weds/${wedding.subdomainSlug}/caterer?t=${encodeURIComponent(wedding.catererLinkToken)}`,
       });
+    } else {
+      setCatererLinkState(null);
     }
-  }, [wedding?.catererLinkEnabled, wedding?.catererLinkToken, wedding?.subdomainSlug]);
+  }, [wedding?._id, wedding?.catererLinkEnabled, wedding?.catererLinkToken, wedding?.subdomainSlug]);
+
+  useEffect(() => {
+    setDrawerMode(null);
+    setConfirmState(null);
+    setNotice(null);
+    setChainStep(1);
+    setChainCeremonyIds([]);
+    setChainGroupIds([]);
+    setChainCustomTags([]);
+    setChainExcludeHhIds([]);
+    setChainPreview(null);
+    setChainSendResult(null);
+  }, [wedding?._id]);
 
   const activeCeremony = ceremonies.find((c) => String(c._id) === selectedCeremonyId) || ceremonies[0];
 
@@ -236,7 +270,7 @@ export function WeddingLiveControlView({
     setWalkInName('');
     setWalkInPhone('');
     setWalkInSide('both');
-    setWalkInDiets(['Pure Veg']);
+    setWalkInDiets([configuredDietOptions[0] || 'Pure Veg']);
     setWalkInHouseholdId(households[0]?._id ? String(households[0]._id) : '');
     setWalkInCeremonyIds(activeCeremony?._id ? [String(activeCeremony._id)] : ceremonies.map((c) => String(c._id)));
     setDrawerMode('walk_in');
@@ -308,8 +342,7 @@ export function WeddingLiveControlView({
     }
   };
 
-  const handleApplyAdjustForm = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const executeAdjustForm = async () => {
     if (!activeCeremony) return;
     if (adjustTab === 'delay') {
       await runOverride('delay', Math.max(5, Number(customDelayMins || 15)), String(activeCeremony._id), {
@@ -328,9 +361,42 @@ export function WeddingLiveControlView({
     setDrawerMode(null);
   };
 
+  const handleApplyAdjustForm = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!activeCeremony) return;
+    if (notifyWhatsApp) {
+      const submitBtn = e.currentTarget.querySelector('button[type="submit"]') as HTMLElement | null;
+      const cid = String(activeCeremony._id);
+      const attendingPhonesCount = households.filter((hh) =>
+        (hh.members || []).some((m: any) =>
+          (m.ceremonyRsvps || []).some(
+            (r: any) => String(r.ceremonyId) === cid && (r.status === 'attending' || (adjustTab === 'venue' && includePendingVenue && r.status === 'pending'))
+          )
+        )
+      ).length;
+      setConfirmState({
+        anchorEl: submitBtn,
+        title:
+          adjustTab === 'delay'
+            ? `Apply +${customDelayMins}m delay & notify on WhatsApp?`
+            : `Switch venue & notify on WhatsApp?`,
+        description: `Updates "${activeCeremony.title}" and queues WhatsApp alerts for ~${attendingPhonesCount} matching ${pluralize(attendingPhonesCount, 'household')}.`,
+        confirmLabel: adjustTab === 'delay' ? `Apply +${customDelayMins}m & Send` : 'Switch Venue & Send',
+        tone: 'primary',
+        onConfirm: executeAdjustForm,
+      });
+      return;
+    }
+    await executeAdjustForm();
+  };
+
   const handleWalkInSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!walkInName.trim()) return;
+    if (walkInMode === 'add_plus_one' && !walkInHouseholdId) {
+      setNotice({ text: 'Please select an existing household first.', tone: 'error' });
+      return;
+    }
     setBusy(true);
     setNotice(null);
     try {
@@ -386,29 +452,51 @@ export function WeddingLiveControlView({
     }
   };
 
-  const handleDelegateLead = async (e: React.FormEvent) => {
+  const handleDelegateLead = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!selectedLeadUserId) return;
-    setBusy(true);
-    try {
-      await weddingApiFetch(`/planner/weddings/${encodeURIComponent(wedding._id)}/delegate-lead`, {
-        method: 'POST',
-        body: JSON.stringify({ targetUserId: selectedLeadUserId }),
-      });
-      setNotice({ tone: 'success', text: 'Acting Lead control handed off cleanly.' });
-      setDrawerMode(null);
-      await onRefresh();
-    } catch (err: any) {
-      setNotice({ text: err?.message || 'Unable to delegate lead control.', tone: 'error' });
-    } finally {
-      setBusy(false);
-    }
+    const candidate = teamCandidates.find((u: any) => String(u.userId || u._id) === selectedLeadUserId);
+    const submitBtn = e.currentTarget.querySelector('button[type="submit"]') as HTMLElement | null;
+    setConfirmState({
+      anchorEl: submitBtn,
+      title: `Hand off Acting Lead to ${candidate?.name || 'selected planner'}?`,
+      description: 'Live acting lead notifications and quick escalation ownership will transfer immediately.',
+      confirmLabel: 'Hand Off Control',
+      tone: 'primary',
+      onConfirm: async () => {
+        setBusy(true);
+        try {
+          await weddingApiFetch(`/planner/weddings/${encodeURIComponent(wedding._id)}/delegate-lead`, {
+            method: 'POST',
+            body: JSON.stringify({ targetUserId: selectedLeadUserId }),
+          });
+          setNotice({ tone: 'success', text: 'Acting Lead control handed off cleanly.' });
+          setDrawerMode(null);
+          await onRefresh();
+        } catch (err: any) {
+          setNotice({ text: err?.message || 'Unable to delegate lead control.', tone: 'error' });
+        } finally {
+          setBusy(false);
+        }
+      },
+    });
   };
 
   // Chained Event Send Helpers
   const matchingHouseholdsForStep2 = useMemo(() => {
     const q = chainHhSearch.trim().toLowerCase();
+    const selectedGroupHouseholdSet =
+      chainGroupIds.length > 0
+        ? new Set(
+            groups
+              .filter((g) => chainGroupIds.includes(String(g._id)))
+              .flatMap((g) => (Array.isArray(g.householdIds) ? g.householdIds.map(String) : []))
+          )
+        : null;
     return households.filter((hh) => {
+      if (selectedGroupHouseholdSet && selectedGroupHouseholdSet.size > 0 && !selectedGroupHouseholdSet.has(String(hh._id))) {
+        return false;
+      }
       if (chainCustomTags.length > 0) {
         const hhTags = Array.isArray(hh.customTags) ? hh.customTags : [];
         if (!chainCustomTags.some((t) => hhTags.includes(t))) return false;
@@ -416,7 +504,7 @@ export function WeddingLiveControlView({
       if (q && !String(hh.householdName || '').toLowerCase().includes(q)) return false;
       return true;
     });
-  }, [households, chainCustomTags, chainHhSearch]);
+  }, [households, groups, chainGroupIds, chainCustomTags, chainHhSearch]);
 
   const runChainedPreview = useCallback(async () => {
     if (!wedding?._id || chainCeremonyIds.length === 0) return;
@@ -659,24 +747,6 @@ export function WeddingLiveControlView({
               </button>
             </>
           )}
-          <SalonToolbarOverflowMenu
-            items={[
-              {
-                id: 'live-caterer-link',
-                label: 'Live Caterer Link',
-                icon: <UtensilsCrossed className="w-3.5 h-3.5 shrink-0" />,
-                isActive: drawerMode === 'caterer',
-                onClick: () => setDrawerMode('caterer'),
-              },
-              {
-                id: 'live-handoff-lead',
-                label: 'Hand Off Lead Control',
-                icon: <Link2 className="w-3.5 h-3.5 shrink-0" />,
-                isActive: drawerMode === 'handoff',
-                onClick: () => void openLeadHandoffDrawer(),
-              },
-            ]}
-          />
           <SalonToolbarPrimaryButton
             label="Walk-In / +1"
             icon={<UserPlus className="w-3.5 h-3.5" />}
@@ -783,7 +853,17 @@ export function WeddingLiveControlView({
                         data-wedding-mutating="true"
                         onClick={(e) => {
                           e.stopPropagation();
-                          void runOverride(isLive ? 'mark_ended' : 'live_now', undefined, String(c._id));
+                          const el = e.currentTarget;
+                          setConfirmState({
+                            anchorEl: el,
+                            title: isLive ? `Mark "${c.title}" Ended?` : `Start "${c.title}" Live Now?`,
+                            description: isLive
+                              ? 'Moves live spotlight automatically to the next upcoming ceremony.'
+                              : 'Marks this ceremony Live Now across guest portals (no WhatsApp blast sent).',
+                            confirmLabel: isLive ? 'Mark Ended' : 'Start Live',
+                            tone: 'primary',
+                            onConfirm: () => runOverride(isLive ? 'mark_ended' : 'live_now', undefined, String(c._id)),
+                          });
                         }}
                         className={`min-h-[36px] px-3 rounded-lg text-[11px] font-semibold cursor-pointer transition ${
                           isLive
@@ -1074,7 +1154,19 @@ export function WeddingLiveControlView({
                     <button
                       type="button"
                       disabled={busy || !chainPreview?.billablePhoneCount}
-                      onClick={() => void handleSendChainedConsolidated()}
+                      data-wedding-mutating="true"
+                      onClick={(e) => {
+                        const phoneCount = chainPreview?.billablePhoneCount ?? 0;
+                        const famCount = chainPreview?.householdCount ?? 0;
+                        setConfirmState({
+                          anchorEl: e.currentTarget,
+                          title: `Send consolidated WhatsApp to ${phoneCount} ${pluralize(phoneCount, 'phone')}?`,
+                          description: `Sends 1 combined message across ${chainCeremonyIds.length} ${pluralize(chainCeremonyIds.length, 'event')} covering ${famCount} ${pluralize(famCount, 'family', 'families')}.`,
+                          confirmLabel: `Send to ${phoneCount} ${pluralize(phoneCount, 'phone')}`,
+                          tone: 'primary',
+                          onConfirm: handleSendChainedConsolidated,
+                        });
+                      }}
                       className="h-9 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                     >
                       <Send className="w-3.5 h-3.5" />
@@ -1462,17 +1554,23 @@ export function WeddingLiveControlView({
               {walkInMode === 'add_plus_one' && (
                 <label className="block space-y-1">
                   <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">Existing Household</span>
-                  <SalonSelect
-                    value={walkInHouseholdId}
-                    onChange={(e) => setWalkInHouseholdId(e.target.value)}
-                    className="w-full h-9 rounded-xl bg-white dark:bg-[#17181b] border border-slate-200 dark:border-white/12 px-2.5 text-base md:text-xs"
-                  >
-                    {households.map((hh) => (
-                      <option key={String(hh._id)} value={String(hh._id)}>
-                        {hh.householdName}
-                      </option>
-                    ))}
-                  </SalonSelect>
+                  {households.length === 0 ? (
+                    <p className="text-[11px] text-amber-700 dark:text-amber-300">
+                      No existing households added yet. Switch to New Walk-In to create one live.
+                    </p>
+                  ) : (
+                    <SalonSelect
+                      value={walkInHouseholdId}
+                      onChange={(e) => setWalkInHouseholdId(e.target.value)}
+                      className="w-full h-9 rounded-xl bg-white dark:bg-[#17181b] border border-slate-200 dark:border-white/12 px-2.5 text-base md:text-xs"
+                    >
+                      {households.map((hh) => (
+                        <option key={String(hh._id)} value={String(hh._id)}>
+                          {hh.householdName}
+                        </option>
+                      ))}
+                    </SalonSelect>
+                  )}
                 </label>
               )}
 
@@ -1518,7 +1616,7 @@ export function WeddingLiveControlView({
               <div className="space-y-1">
                 <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">Meal Preference</span>
                 <div className="flex flex-wrap gap-1.5">
-                  {DIET_OPTIONS.map((diet) => {
+                  {configuredDietOptions.map((diet) => {
                     const active = walkInDiets.includes(diet);
                     return (
                       <button
@@ -1541,13 +1639,50 @@ export function WeddingLiveControlView({
                   })}
                 </div>
               </div>
+
+              {ceremonies.length > 0 && (
+                <div className="space-y-1">
+                  <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                    Attending Ceremonies ({walkInCeremonyIds.length}/{ceremonies.length})
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {ceremonies.map((c) => {
+                      const cid = String(c._id);
+                      const checked = walkInCeremonyIds.includes(cid);
+                      return (
+                        <button
+                          key={cid}
+                          type="button"
+                          onClick={() =>
+                            setWalkInCeremonyIds((prev) =>
+                              prev.includes(cid) ? prev.filter((x) => x !== cid) : [...prev, cid]
+                            )
+                          }
+                          className={`h-8 px-2.5 rounded-lg text-[11px] font-semibold border cursor-pointer ${
+                            checked
+                              ? 'bg-teal-700 dark:bg-teal-600 text-white border-teal-700 dark:border-teal-600'
+                              : 'bg-white dark:bg-[#17181b] border-slate-200 dark:border-white/12 text-slate-700 dark:text-zinc-200'
+                          }`}
+                        >
+                          {c.title}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
               </div>
 
               <div className="px-4 py-3 border-t border-slate-200/70 dark:border-white/[0.08] flex justify-end gap-2 shrink-0">
                 <button type="button" onClick={() => setDrawerMode(null)} className="h-9 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold cursor-pointer">
                   Cancel
                 </button>
-                <button type="submit" disabled={busy} className="h-9 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-50">
+                <button
+                  type="submit"
+                  disabled={busy || (walkInMode === 'add_plus_one' && !walkInHouseholdId)}
+                  data-wedding-mutating="true"
+                  className="h-9 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                >
                   {busy ? 'Adding' : 'Add Guest Live'}
                 </button>
               </div>
@@ -1605,7 +1740,16 @@ export function WeddingLiveControlView({
                       type="button"
                       disabled={busy}
                       data-wedding-mutating="true"
-                      onClick={() => void handleToggleCatererLink(true, true)}
+                      onClick={(e) =>
+                        setConfirmState({
+                          anchorEl: e.currentTarget,
+                          title: 'Rotate public Caterer Link?',
+                          description: 'Immediately invalidates the previous caterer URL and generates a fresh secret token.',
+                          confirmLabel: 'Rotate Link',
+                          tone: 'danger',
+                          onConfirm: () => handleToggleCatererLink(true, true),
+                        })
+                      }
                       className="h-9 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold cursor-pointer"
                     >
                       Rotate Link
@@ -1657,6 +1801,22 @@ export function WeddingLiveControlView({
             </form>
           )}
         </SalonSplitInspector>
+        <TahoeConfirmPopover
+          open={Boolean(confirmState)}
+          anchorEl={confirmState?.anchorEl}
+          title={confirmState?.title || ''}
+          description={confirmState?.description}
+          confirmLabel={confirmState?.confirmLabel || 'Confirm'}
+          tone={confirmState?.tone || 'primary'}
+          isBusy={busy}
+          onConfirm={async () => {
+            if (!confirmState) return;
+            const fn = confirmState.onConfirm;
+            setConfirmState(null);
+            await fn();
+          }}
+          onCancel={() => setConfirmState(null)}
+        />
       </div>
     </div>
   );

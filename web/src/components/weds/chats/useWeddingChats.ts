@@ -3,7 +3,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { weddingApiFetch } from '@/weds/lib/apiClient';
 import { buildWeddingAbsoluteUrl } from '@/weds/lib/routing';
-import { useActiveWeddingBundle } from '../planner/weddingTopBarShared';
+import {
+  useActiveWeddingBundle,
+  WEDDING_ACTIVE_CHANGED_EVENT,
+} from '../planner/weddingTopBarShared';
 
 export type WeddingChatQueueTab = 'all' | 'unread' | 'unlinked' | 'resolved';
 
@@ -100,13 +103,14 @@ export function formatChatDayChip(iso?: string, venueTimezone = 'Asia/Kolkata'):
   }
 }
 
-export function useWeddingChats(_controlledWeddingSlug?: string | null) {
+export function useWeddingChats(controlledWeddingSlug?: string | null) {
   const bundle = useActiveWeddingBundle();
   const {
     wedding,
     households,
     rooms,
     triage,
+    ceremonies,
     batches,
     wabaConfig,
     templates,
@@ -117,6 +121,35 @@ export function useWeddingChats(_controlledWeddingSlug?: string | null) {
   } = bundle;
 
   const [optimisticReactions, setOptimisticReactions] = useState<Record<string, string>>({});
+  const [availableWeddings, setAvailableWeddings] = useState<any[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    void weddingApiFetch('/planner/weddings')
+      .then((res) => {
+        if (!active) return;
+        const list = Array.isArray(res?.weddings) ? res.weddings : [];
+        const demo = res?.demoWedding ? [res.demoWedding] : [];
+        setAvailableWeddings([...list, ...demo]);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [wedding?._id]);
+
+  useEffect(() => {
+    if (!controlledWeddingSlug || typeof window === 'undefined') return;
+    const match = availableWeddings.find(
+      (w) => String(w?.subdomainSlug || '').toLowerCase() === controlledWeddingSlug.toLowerCase()
+    );
+    if (!match?._id) return;
+    const targetId = String(match._id);
+    if (String(wedding?._id || '') !== targetId) {
+      window.localStorage.setItem('tharo_wedding_active_id', targetId);
+      window.dispatchEvent(new Event(WEDDING_ACTIVE_CHANGED_EVENT));
+    }
+  }, [controlledWeddingSlug, availableWeddings, wedding?._id]);
 
   const timelineJobs = chatTimeline?.outboundMessages || [];
   const timelineReplies = chatTimeline?.inboundMessages || [];
@@ -286,6 +319,9 @@ export function useWeddingChats(_controlledWeddingSlug?: string | null) {
       const latestTs = new Date(latest.receivedAt || latest.createdAt || 0).getTime();
       const is24hOpen = latestTs >= cutoff24h;
       const unreviewed = sorted.filter((r) => r.reviewStatus === 'unreviewed' || r.hasUnreviewedReply);
+      const isUnlinkedResolved =
+        sorted.length > 0 &&
+        sorted.every((r) => r.reviewStatus === 'dismissed' && r.isUnlinkedNumber === false);
 
       list.push({
         key: `unlinked:${phone}`,
@@ -302,7 +338,7 @@ export function useWeddingChats(_controlledWeddingSlug?: string | null) {
         inviteCode: '',
         portalUrl: '',
         deskTag: '',
-        resolved: false,
+        resolved: isUnlinkedResolved,
         notes: '',
         unreadCount: unreviewed.length,
         hasVoiceReply: sorted.some((r) => r.replyType === 'audio'),
@@ -535,9 +571,41 @@ export function useWeddingChats(_controlledWeddingSlug?: string | null) {
     [wedding?._id, silentReload]
   );
 
+  const actOnUnlinkedThread = useCallback(
+    async (fromPhoneE164: string, action: 'mark_read' | 'resolve') => {
+      if (!wedding?._id || !fromPhoneE164) return;
+      await weddingApiFetch(
+        `/planner/weddings/${encodeURIComponent(wedding._id)}/replies/unlinked-action`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ fromPhoneE164, action }),
+        }
+      );
+      await silentReload();
+    },
+    [wedding?._id, silentReload]
+  );
+
+  const assignThreadToWedding = useCallback(
+    async (fromPhoneE164: string, targetWeddingId: string) => {
+      if (!wedding?._id || !fromPhoneE164 || !targetWeddingId) return;
+      await weddingApiFetch(
+        `/planner/weddings/${encodeURIComponent(wedding._id)}/replies/assign-wedding`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ fromPhoneE164, targetWeddingId }),
+        }
+      );
+      await silentReload();
+    },
+    [wedding?._id, silentReload]
+  );
+
   return {
     wedding,
     households,
+    ceremonies: ceremonies || [],
+    availableWeddings,
     templates,
     wabaConfig,
     loading,
@@ -549,6 +617,8 @@ export function useWeddingChats(_controlledWeddingSlug?: string | null) {
     updateThreadMeta,
     applyRsvpStatus,
     linkOrCreateHousehold,
+    actOnUnlinkedThread,
+    assignThreadToWedding,
     refresh: async () => {
       await reload();
     },

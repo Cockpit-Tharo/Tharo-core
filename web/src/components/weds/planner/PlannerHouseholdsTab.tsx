@@ -150,6 +150,14 @@ export function PlannerHouseholdsTab({
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
   const [actionBusy, setActionBusy] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const actionsMenuWrapRef = useRef<HTMLDivElement | null>(null);
+
+  // Inspector Editable Household Identity fields
+  const [editHhName, setEditHhName] = useState('');
+  const [editHhSalutation, setEditHhSalutation] = useState('');
+  const [editHhPhone, setEditHhPhone] = useState('');
+  const [editHhSide, setEditHhSide] = useState<'bride' | 'groom' | 'both' | 'vip'>('both');
+  const [editHhVipTier, setEditHhVipTier] = useState<'standard' | 'vip' | 'vvip'>('standard');
 
   // CSV / XLSX Staging Import state
   const [stagedImport, setStagedImport] = useState<any | null>(null);
@@ -304,6 +312,24 @@ export function PlannerHouseholdsTab({
     [households, selectedId]
   );
 
+  useEffect(() => {
+    setTicketMemberIds([]);
+    if (selectedHousehold) {
+      setEditHhName(String(selectedHousehold.householdName || ''));
+      setEditHhSalutation(String(selectedHousehold.salutation || ''));
+      setEditHhPhone(String(selectedHousehold.primaryPhoneE164 || ''));
+      setEditHhSide((selectedHousehold.side || 'both') as any);
+      setEditHhVipTier((selectedHousehold.vipTier || 'standard') as any);
+    }
+  }, [selectedHousehold?._id, selectedHousehold?.householdName, selectedHousehold?.salutation, selectedHousehold?.primaryPhoneE164, selectedHousehold?.side, selectedHousehold?.vipTier]);
+
+  useEffect(() => {
+    setSelectedId(null);
+    setActiveDrawer(null);
+    setInspectorEditMode(false);
+    setTicketMemberIds([]);
+  }, [wedding?._id]);
+
   const metrics = useMemo(() => {
     let confirmed = 0;
     let maybe = 0;
@@ -353,6 +379,7 @@ export function PlannerHouseholdsTab({
     setInspectorEditMode(false);
     setShowAddMemberForm(false);
     setEditingMemberId(null);
+    setTicketMemberIds([]);
     setActiveDrawer('inspector');
   };
 
@@ -360,6 +387,7 @@ export function PlannerHouseholdsTab({
     setInspectorEditMode(false);
     setShowAddMemberForm(false);
     setEditingMemberId(null);
+    setTicketMemberIds([]);
     setActiveDrawer(null);
     setSelectedId(null);
   };
@@ -758,11 +786,14 @@ export function PlannerHouseholdsTab({
           }),
         }
       );
-      await fetch(signed.uploadUrl, {
+      const putRes = await fetch(signed.uploadUrl, {
         method: 'PUT',
         headers: { 'Content-Type': file.type || 'application/pdf', ...(signed.headers || {}) },
         body: file,
       });
+      if (!putRes.ok) {
+        throw new Error(`Ticket upload failed (${putRes.status}). Please retry.`);
+      }
       await weddingApiFetch(
         `/planner/weddings/${encodeURIComponent(wedding._id)}/households/${encodeURIComponent(householdId)}/tickets`,
         {
@@ -800,11 +831,14 @@ export function PlannerHouseholdsTab({
           }),
         }
       );
-      await fetch(signed.uploadUrl, {
+      const putRes = await fetch(signed.uploadUrl, {
         method: 'PUT',
         headers: { 'Content-Type': file.type || 'image/jpeg', ...(signed.headers || {}) },
         body: file,
       });
+      if (!putRes.ok) {
+        throw new Error(`Guest ID Proof upload failed (${putRes.status}). Please retry.`);
+      }
       await weddingApiFetch(
         `/planner/weddings/${encodeURIComponent(wedding._id)}/households/${encodeURIComponent(
           householdId
@@ -1161,17 +1195,20 @@ export function PlannerHouseholdsTab({
                   onChange={setNewHhNotifyAllPhones}
                   label="Notify all members with phone (max 8)"
                   description={`Billable WhatsApp recipients: ${pluralize(
-                    Math.min(
-                      8,
-                      1 +
-                        newHhMembers.filter(
-                          (m, idx) =>
-                            idx > 0 &&
-                            m.phoneE164.trim() &&
-                            m.phoneE164.trim() !== newHhPhone.trim() &&
-                            (newHhNotifyAllPhones || m.whatsappRecipient)
-                        ).length
-                    ),
+                    (() => {
+                      const phones = new Set<string>();
+                      if (newHhPhone.trim()) phones.add(newHhPhone.trim());
+                      newHhMembers.forEach((m, idx) => {
+                        if (
+                          idx > 0 &&
+                          m.phoneE164.trim() &&
+                          (newHhNotifyAllPhones || m.whatsappRecipient)
+                        ) {
+                          phones.add(m.phoneE164.trim());
+                        }
+                      });
+                      return Math.min(8, Math.max(1, phones.size));
+                    })(),
                     'phone'
                   )}`}
                 />
@@ -2022,9 +2059,21 @@ export function PlannerHouseholdsTab({
                           <div className="space-y-2">
                             <div className="flex items-start justify-between gap-2">
                               <div className="min-w-0">
-                                <h3 className="text-sm font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
-                                  {hh.salutation} {hh.householdName}
-                                </h3>
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <h3 className="text-sm font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
+                                    {hh.salutation} {hh.householdName}
+                                  </h3>
+                                  {hh.isIndividualGuest && (
+                                    <span className="px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-slate-100 dark:bg-white/10 text-slate-600 dark:text-zinc-300">
+                                      Solo
+                                    </span>
+                                  )}
+                                  {hh.earlyArrivalRequested && (
+                                    <span className="px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-amber-500/15 text-amber-800 dark:text-amber-300">
+                                      Early Check-In
+                                    </span>
+                                  )}
+                                </div>
                                 <p className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5">
                                   {hh.primaryPhoneE164} · <span className="capitalize">{hh.side}</span> · {formatGuestOriginLabel(hh.guestOrigin)}
                                 </p>
@@ -2041,6 +2090,19 @@ export function PlannerHouseholdsTab({
                                 {hh.rsvpStatus}
                               </span>
                             </div>
+
+                            {(hh.customTags || []).length > 0 && (
+                              <div className="flex flex-wrap gap-1">
+                                {(hh.customTags || []).slice(0, 3).map((tag: string) => (
+                                  <span
+                                    key={tag}
+                                    className="px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-slate-100 dark:bg-white/[0.08] text-slate-600 dark:text-zinc-300"
+                                  >
+                                    {tag}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
 
                             <div className="grid grid-cols-2 gap-2 pt-1 text-[11px]">
                               <div className="salon-tahoe-inset-well rounded-xl px-2.5 py-1.5">
@@ -2060,7 +2122,7 @@ export function PlannerHouseholdsTab({
 
                           <div className="mt-auto pt-2.5 border-t border-slate-200/70 dark:border-white/[0.07] flex items-center justify-between gap-2 text-xs">
                             <span className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
-                              {pluralize((hh.roomIds || []).length, 'room')} allotted
+                              {pluralize(computeBillablePhoneCount(hh), 'phone')} · {pluralize((hh.roomIds || []).length, 'room')} allotted
                             </span>
                             <SalonViewActionButton
                               onClick={(e) => {
@@ -2459,7 +2521,7 @@ export function PlannerHouseholdsTab({
                     {selectedHousehold.primaryPhoneE164} · {selectedHousehold.side} side
                   </p>
                 </div>
-                <div className="flex items-center gap-1 shrink-0">
+                <div ref={actionsMenuWrapRef} className="flex items-center gap-1 shrink-0">
                   {!isReadOnly && inspectorEditMode && (
                     <button
                       type="button"
@@ -2539,7 +2601,7 @@ export function PlannerHouseholdsTab({
                                 setDeleteConfirmTarget({
                                   householdId: String(selectedHousehold._id),
                                   householdName: String(selectedHousehold.householdName || 'this household'),
-                                  anchorEl: null,
+                                  anchorEl: actionsMenuWrapRef.current,
                                 }),
                             },
                           ]
@@ -2667,6 +2729,96 @@ export function PlannerHouseholdsTab({
 
                 {inspectorEditMode && !isReadOnly && (
                   <>
+                    {/* Household Identity (Name, Salutation, Primary Phone, Side & VIP Tier) */}
+                    <div className="rounded-xl bg-white/90 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3 space-y-2.5">
+                      <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200 block">
+                        Household Identity
+                      </span>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        <label className="flex flex-col gap-1">
+                          <span className="text-[10.5px] font-medium text-slate-500 dark:text-zinc-400">Salutation</span>
+                          <input
+                            type="text"
+                            value={editHhSalutation}
+                            onChange={(e) => setEditHhSalutation(e.target.value)}
+                            placeholder="Shri & Smt."
+                            className="h-8 rounded-lg bg-slate-50 dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 px-2 text-base md:text-xs text-slate-900 dark:text-zinc-100"
+                          />
+                        </label>
+                        <label className="sm:col-span-2 flex flex-col gap-1">
+                          <span className="text-[10.5px] font-medium text-slate-500 dark:text-zinc-400">Household / Family Name</span>
+                          <input
+                            type="text"
+                            value={editHhName}
+                            onChange={(e) => setEditHhName(e.target.value)}
+                            placeholder="Sharma Family"
+                            className="h-8 rounded-lg bg-slate-50 dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 px-2 text-base md:text-xs text-slate-900 dark:text-zinc-100"
+                          />
+                        </label>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        <label className="flex flex-col gap-1">
+                          <span className="text-[10.5px] font-medium text-slate-500 dark:text-zinc-400">Primary WhatsApp</span>
+                          <input
+                            type="tel"
+                            value={editHhPhone}
+                            onChange={(e) => setEditHhPhone(e.target.value)}
+                            placeholder="+91 98201 11222"
+                            className="h-8 rounded-lg bg-slate-50 dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 px-2 text-base md:text-xs tabular-nums text-slate-900 dark:text-zinc-100"
+                          />
+                        </label>
+                        <label className="flex flex-col gap-1">
+                          <span className="text-[10.5px] font-medium text-slate-500 dark:text-zinc-400">Family Side</span>
+                          <SalonSelect
+                            aria-label="Edit Household Side"
+                            value={editHhSide}
+                            onChange={(e) => setEditHhSide(e.target.value as any)}
+                            className="h-8 rounded-lg bg-slate-50 dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 px-2 text-base md:text-[11px]"
+                          >
+                            <option value="bride">Bride Side</option>
+                            <option value="groom">Groom Side</option>
+                            <option value="both">Both / Common</option>
+                            <option value="vip">VIP</option>
+                          </SalonSelect>
+                        </label>
+                        <label className="flex flex-col gap-1">
+                          <span className="text-[10.5px] font-medium text-slate-500 dark:text-zinc-400">VIP Tier</span>
+                          <SalonSelect
+                            aria-label="Edit Household VIP Tier"
+                            value={editHhVipTier}
+                            onChange={(e) => setEditHhVipTier(e.target.value as any)}
+                            className="h-8 rounded-lg bg-slate-50 dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 px-2 text-base md:text-[11px]"
+                          >
+                            <option value="standard">Standard</option>
+                            <option value="vip">VIP</option>
+                            <option value="vvip">VVIP</option>
+                          </SalonSelect>
+                        </label>
+                      </div>
+                      <div className="flex justify-end">
+                        <button
+                          type="button"
+                          disabled={actionBusy || !editHhName.trim()}
+                          onClick={() =>
+                            void handlePatchHousehold(
+                              String(selectedHousehold._id),
+                              {
+                                householdName: editHhName.trim(),
+                                salutation: editHhSalutation.trim(),
+                                primaryPhoneE164: editHhPhone.trim(),
+                                side: editHhSide,
+                                vipTier: editHhVipTier,
+                              },
+                              'Updated household identity'
+                            )
+                          }
+                          className="h-7 px-3 rounded-lg bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                        >
+                          Save Identity
+                        </button>
+                      </div>
+                    </div>
+
                     {/* Wave, WhatsApp Mute & Stay/Pickup Overrides */}
                     <div className="rounded-xl bg-white/90 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3 space-y-2.5">
                       <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200 block">
@@ -3400,16 +3552,23 @@ export function PlannerHouseholdsTab({
                                         type="button"
                                         disabled={actionBusy}
                                         onClick={async () => {
-                                          await weddingApiFetch(
-                                            `/planner/weddings/${encodeURIComponent(
-                                              wedding._id
-                                            )}/households/${encodeURIComponent(
-                                              selectedHousehold._id
-                                            )}/members/${encodeURIComponent(memberIdStr)}/id-proof`,
-                                            { method: 'DELETE' }
-                                          );
-                                          setStatusMsg('Removed Guest ID Proof');
-                                          await onRefresh();
+                                          setActionBusy(true);
+                                          try {
+                                            await weddingApiFetch(
+                                              `/planner/weddings/${encodeURIComponent(
+                                                wedding._id
+                                              )}/households/${encodeURIComponent(
+                                                selectedHousehold._id
+                                              )}/members/${encodeURIComponent(memberIdStr)}/id-proof`,
+                                              { method: 'DELETE' }
+                                            );
+                                            setStatusMsg('Removed Guest ID Proof');
+                                            await onRefresh();
+                                          } catch (err: any) {
+                                            setStatusMsg(err?.message || 'Could not remove Guest ID Proof');
+                                          } finally {
+                                            setActionBusy(false);
+                                          }
                                         }}
                                         aria-label="Delete Guest ID Proof"
                                         className="text-rose-600 dark:text-rose-400 hover:opacity-80 cursor-pointer"
@@ -3493,30 +3652,42 @@ export function PlannerHouseholdsTab({
                               label="View ticket"
                               tooltip="View ticket"
                               onClick={async () => {
-                                const res = await weddingApiFetch<{ url?: string }>(
-                                  `/planner/weddings/${encodeURIComponent(
-                                    wedding._id
-                                  )}/households/${encodeURIComponent(
-                                    selectedHousehold._id
-                                  )}/tickets/${encodeURIComponent(att._id)}/url`
-                                );
-                                if (res?.url) window.open(res.url, '_blank');
+                                try {
+                                  const res = await weddingApiFetch<{ url?: string }>(
+                                    `/planner/weddings/${encodeURIComponent(
+                                      wedding._id
+                                    )}/households/${encodeURIComponent(
+                                      selectedHousehold._id
+                                    )}/tickets/${encodeURIComponent(att._id)}/url`
+                                  );
+                                  if (res?.url) window.open(res.url, '_blank');
+                                } catch (err: any) {
+                                  setStatusMsg(err?.message || 'Could not open travel ticket');
+                                }
                               }}
                             />
                             {!isReadOnly && inspectorEditMode && (
                               <button
                                 type="button"
+                                disabled={actionBusy}
                                 onClick={async () => {
-                                  await weddingApiFetch(
-                                    `/planner/weddings/${encodeURIComponent(
-                                      wedding._id
-                                    )}/households/${encodeURIComponent(
-                                      selectedHousehold._id
-                                    )}/tickets/${encodeURIComponent(att._id)}`,
-                                    { method: 'DELETE' }
-                                  );
-                                  setStatusMsg('Removed ticket attachment');
-                                  await onRefresh();
+                                  setActionBusy(true);
+                                  try {
+                                    await weddingApiFetch(
+                                      `/planner/weddings/${encodeURIComponent(
+                                        wedding._id
+                                      )}/households/${encodeURIComponent(
+                                        selectedHousehold._id
+                                      )}/tickets/${encodeURIComponent(att._id)}`,
+                                      { method: 'DELETE' }
+                                    );
+                                    setStatusMsg('Removed ticket attachment');
+                                    await onRefresh();
+                                  } catch (err: any) {
+                                    setStatusMsg(err?.message || 'Could not remove ticket attachment');
+                                  } finally {
+                                    setActionBusy(false);
+                                  }
                                 }}
                                 aria-label="Delete ticket"
                                 className="tahoe-touch-target relative w-6 h-6 rounded-md hover:bg-rose-100 dark:hover:bg-rose-500/20 inline-flex items-center justify-center text-rose-600 dark:text-rose-400 cursor-pointer"

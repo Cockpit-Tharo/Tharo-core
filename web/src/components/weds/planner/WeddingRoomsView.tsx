@@ -160,6 +160,7 @@ export function WeddingRoomsView({
   const [highlightedRoomId, triggerRoomPulse] = useSalonAtlasReturnPulse();
   const listContainerRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const actionsMenuWrapRef = useRef<HTMLDivElement | null>(null);
 
   // Swap mode & Drawer state (strict View vs Edit separation)
   const [swapMode, setSwapMode] = useState(false);
@@ -171,6 +172,13 @@ export function WeddingRoomsView({
   // Add Room Range / Specific Numbers state
   const [rangeInputType, setRangeInputType] = useState<'range' | 'list'>('range');
   const [addHotelName, setAddHotelName] = useState(() => wedding?.venueName || 'Main Resort');
+
+  useEffect(() => {
+    setAddHotelName(wedding?.venueName || 'Main Resort');
+    setDrawerMode(null);
+    setSelectedRoomId(null);
+    setDeleteTarget(null);
+  }, [wedding?._id, wedding?.venueName]);
   const [addWing, setAddWing] = useState('Main Wing');
   const [addFloor, setAddFloor] = useState('1st Floor');
   const [addUnitType, setAddUnitType] = useState<StayUnitType>('room');
@@ -889,6 +897,21 @@ export function WeddingRoomsView({
               </SalonSelect>
             </label>
           </div>
+          {editUnitType === 'room' && (
+            <label className="flex flex-col gap-1">
+              <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Room Tier</span>
+              <SalonSelect
+                aria-label="Edit Room Tier"
+                value={editCategory}
+                onChange={(e) => setEditCategory(e.target.value as 'standard' | 'deluxe' | 'suite')}
+                className="h-9 w-full rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
+              >
+                <option value="standard">Standard</option>
+                <option value="deluxe">Deluxe</option>
+                <option value="suite">Suite</option>
+              </SalonSelect>
+            </label>
+          )}
           <label className="flex flex-col gap-1">
             <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Host / Desk Note</span>
             <input
@@ -1625,7 +1648,7 @@ export function WeddingRoomsView({
                       {selectedRoom.hotelName} · {selectedRoom.wing} · {selectedRoom.floor}
                     </p>
                   </div>
-                  <div className="flex items-center gap-1 shrink-0">
+                  <div ref={actionsMenuWrapRef} className="flex items-center gap-1 shrink-0">
                     {!isReadOnly && (
                       <SalonDrawerActionsMenu
                         ariaLabel="Room actions"
@@ -1657,11 +1680,10 @@ export function WeddingRoomsView({
                             icon: <Trash2 className="w-3.5 h-3.5" />,
                             tone: 'danger',
                             onSelect: () => {
-                              const el = document.activeElement as HTMLElement | null;
                               setDeleteTarget({
                                 id: String(selectedRoom._id),
                                 label: `${formatUnitType(selectedRoom.unitType)} ${selectedRoom.roomNumber}`,
-                                anchorEl: el || document.body,
+                                anchorEl: actionsMenuWrapRef.current || document.body,
                               });
                             },
                           },
@@ -1813,6 +1835,7 @@ export function WeddingRoomsView({
                 onCancel={() => setDrawerMode(null)}
                 submitLabel="Create Rooms"
                 isSubmitting={busy}
+                submitDisabled={rangeInputType === 'list' && !addSpecificList.trim()}
                 bodyClassName="px-4 py-2"
                 footerClassName="!bg-transparent !border-t-0 px-4 py-3"
               />

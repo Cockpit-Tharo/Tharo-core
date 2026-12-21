@@ -18,6 +18,7 @@ import {
   WeddingTahoeToggle,
 } from './WeddingFormControls';
 import type { WeddingTemplateItem } from './weddingTopBarShared';
+import { normalizeApiTemplate } from './weddingTopBarShared';
 
 interface WeddingPaperTemplateEditorProps {
   initialTemplate?: WeddingTemplateItem | null;
@@ -172,7 +173,7 @@ export function WeddingPaperTemplateEditor({
         }),
       });
       await onSaved(
-        res.template,
+        normalizeApiTemplate(res.template),
         submitToMeta
           ? `"${title.trim()}" submitted for Meta approval`
           : `"${title.trim()}" saved as draft`
@@ -353,11 +354,22 @@ export function WeddingPaperTemplateEditor({
             <label className="block space-y-1">
               <div className="flex items-center justify-between text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
                 <span>Message Body</span>
-                <span className="tabular-nums opacity-70">{body.length}/1024</span>
+                <span
+                  className={`tabular-nums ${
+                    body.length >= 1024
+                      ? 'text-rose-600 dark:text-rose-400 font-bold'
+                      : body.length >= 960
+                      ? 'text-amber-600 dark:text-amber-300 font-semibold'
+                      : 'opacity-70'
+                  }`}
+                >
+                  {body.length}/1024
+                </span>
               </div>
               <textarea
                 ref={textareaRef}
                 rows={6}
+                maxLength={1024}
                 value={body}
                 onChange={(e) => setBody(e.target.value)}
                 className={WEDDING_SLATE_TEXTAREA_CLASS}

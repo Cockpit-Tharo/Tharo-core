@@ -116,6 +116,7 @@ import {
   deleteTravelBatch,
   getPickupQueuesForWedding,
   resetCrewPassPin,
+  updateCrewPass,
   updateTravelBatchStatus,
 } from '../services/pickupClusterService';
 import {
@@ -136,6 +137,7 @@ import {
   sendWeddingChatReaction,
   sendWeddingDirectChatMessage,
   syncWeddingAutomatedReminders,
+  syncWeddingTemplatesWithMeta,
   updateWeddingChatMeta,
   upsertWeddingTemplate,
 } from '../services/messagingOrchestrator';
@@ -3397,6 +3399,12 @@ router.post('/weddings/:weddingId/ceremonies', async (req: Request, res: Respons
     const end = req.body?.endTime
       ? new Date(req.body.endTime)
       : new Date(start.getTime() + 4 * 3600 * 1000);
+    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
+      return res.status(400).json({ error: 'Valid ceremony start and end times are required.' });
+    }
+    if (end.getTime() < start.getTime()) {
+      return res.status(400).json({ error: 'Ceremony end time cannot be earlier than start time.' });
+    }
 
     const customPrepLead =
       req.body?.customPrepLeadMinutes !== undefined &&
@@ -3448,6 +3456,24 @@ router.post('/weddings/:weddingId/ceremonies', async (req: Request, res: Respons
       ...(Array.isArray(req.body?.contingencies) ? { contingencies: req.body.contingencies } : {}),
       themeTokens: skin,
     });
+
+    if (Array.isArray(req.body?.invitedHouseholdIds)) {
+      const targetIds = new Set(req.body.invitedHouseholdIds.map(String));
+      const hhList = await getHouseholdModel().find({ weddingId: wedding._id });
+      for (const hh of hhList) {
+        if (!targetIds.has(String(hh._id))) continue;
+        let changed = false;
+        for (const member of hh.members) {
+          const hasCid = member.invitedCeremonyIds.some((id) => String(id) === String(ceremony._id));
+          if (!hasCid) {
+            member.invitedCeremonyIds.push(ceremony._id as Types.ObjectId);
+            member.ceremonyRsvps.push({ ceremonyId: ceremony._id as Types.ObjectId, status: 'pending' });
+            changed = true;
+          }
+        }
+        if (changed) await hh.save();
+      }
+    }
 
     await emitWeddingDomainEvent({
       agencyId: String(wedding.agencyId),
@@ -3507,8 +3533,18 @@ router.patch('/weddings/:weddingId/ceremonies/:ceremonyId', async (req: Request,
         };
       }
     }
-    if (req.body?.startTime) ceremony.startTime = new Date(req.body.startTime);
-    if (req.body?.endTime) ceremony.endTime = new Date(req.body.endTime);
+    if (req.body?.startTime || req.body?.endTime) {
+      const nextStart = req.body?.startTime ? new Date(req.body.startTime) : new Date(ceremony.startTime);
+      const nextEnd = req.body?.endTime ? new Date(req.body.endTime) : new Date(ceremony.endTime);
+      if (Number.isNaN(nextStart.getTime()) || Number.isNaN(nextEnd.getTime())) {
+        return res.status(400).json({ error: 'Valid ceremony start and end times are required.' });
+      }
+      if (nextEnd.getTime() < nextStart.getTime()) {
+        return res.status(400).json({ error: 'Ceremony end time cannot be earlier than start time.' });
+      }
+      ceremony.startTime = nextStart;
+      ceremony.endTime = nextEnd;
+    }
     if (req.body?.venueName !== undefined) ceremony.venueName = String(req.body.venueName).trim();
     if (req.body?.venueMode === 'in_property' || req.body?.venueMode === 'external_map') {
       ceremony.venueMode = req.body.venueMode;
@@ -3962,6 +3998,14 @@ router.patch('/weddings/:weddingId/invite-config', async (req: Request, res: Res
           nextCfg.allowPlusOneRequests !== undefined
             ? Boolean(nextCfg.allowPlusOneRequests)
             : (current.allowPlusOneRequests !== false),
+        autoRsvpNudgeEnabled:
+          nextCfg.autoRsvpNudgeEnabled !== undefined
+            ? Boolean(nextCfg.autoRsvpNudgeEnabled)
+            : (current.autoRsvpNudgeEnabled !== false),
+        autoRoomRevealGuardEnabled:
+          nextCfg.autoRoomRevealGuardEnabled !== undefined
+            ? Boolean(nextCfg.autoRoomRevealGuardEnabled)
+            : (current.autoRoomRevealGuardEnabled !== false),
         prepReminderEnabled:
           nextCfg.prepReminderEnabled !== undefined
             ? Boolean(nextCfg.prepReminderEnabled)
@@ -5452,6 +5496,29 @@ router.patch('/weddings/:weddingId/pickups/:batchId/status', async (req: Request
   }
 });
 
+router.patch('/weddings/:weddingId/crew-passes/:passId', async (req: Request, res: Response) => {
+  try {
+    await loadPlannerScopedWedding(req);
+    const out = await updateCrewPass({
+      agencyId: req.weddingUser!.agencyId,
+      weddingId: String(req.params.weddingId),
+      passId: String(req.params.passId),
+      role: req.body?.role,
+      label: req.body?.label,
+      phone: req.body?.phone,
+      email: req.body?.email,
+      pinRequired: req.body?.pinRequired,
+      assignedBatchIds: req.body?.assignedBatchIds,
+      assignedHotelNames: req.body?.assignedHotelNames,
+      assignedRoomIds: req.body?.assignedRoomIds,
+      assignedCeremonyIds: req.body?.assignedCeremonyIds,
+    });
+    return res.json(out);
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
 router.post('/weddings/:weddingId/crew-passes/:passId/revoke', async (req: Request, res: Response) => {
   try {
     const wedding = await loadPlannerScopedWedding(req);
@@ -5569,6 +5636,10 @@ router.post('/weddings/:weddingId/messages/custom/send', async (req: Request, re
       agencyId: req.weddingUser!.agencyId,
       weddingId: String(req.params.weddingId),
       campaignId: req.body.campaignId || `cmp_${generateUrlToken(6)}`,
+      campaignTitle: req.body.campaignTitle ? String(req.body.campaignTitle).trim() : undefined,
+      pricingCategory: ['UTILITY', 'MARKETING', 'SERVICE'].includes(String(req.body.pricingCategory || '').toUpperCase())
+        ? (String(req.body.pricingCategory).toUpperCase() as 'UTILITY' | 'MARKETING' | 'SERVICE')
+        : undefined,
       audienceMode: req.body.audienceMode || 'household',
       messageTemplate: req.body.messageTemplate,
       groupId: req.body.groupId,
@@ -5770,6 +5841,15 @@ router.delete('/templates/:templateId', requireWeddingSuperAdmin, async (req: Re
   }
 });
 
+router.post('/templates/sync', requireWeddingSuperAdmin, async (req: Request, res: Response) => {
+  try {
+    const out = await syncWeddingTemplatesWithMeta(req.weddingUser!.agencyId);
+    return res.json(out);
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
 router.get('/weddings/:weddingId/campaigns', async (req: Request, res: Response) => {
   try {
     await loadPlannerScopedWedding(req);
@@ -5863,6 +5943,152 @@ router.post('/weddings/:weddingId/households/:householdId/mark-read', async (req
       householdId: String(req.params.householdId),
     });
     return res.json(out);
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+router.post('/weddings/:weddingId/replies/unlinked-action', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    const rawPhone = String(req.body?.fromPhoneE164 || '').trim();
+    const defaultCountry = resolveCountryIso2((wedding as any).venueCountry);
+    const normalizedPhone =
+      normalizeToE164(rawPhone, defaultCountry) || normalizeToE164(rawPhone, 'IN') || rawPhone;
+    if (!normalizedPhone) {
+      return res.status(400).json({ error: 'Phone number is required.' });
+    }
+    const action = String(req.body?.action || 'mark_read').toLowerCase();
+    const last10 = normalizedPhone.replace(/\D/g, '').slice(-10);
+    const phoneMatch = last10
+      ? { $or: [{ fromPhoneE164: normalizedPhone }, { fromPhoneE164: { $regex: `${last10}$` } }] }
+      : { fromPhoneE164: normalizedPhone };
+    const updateSet: Record<string, any> =
+      action === 'resolve'
+        ? { reviewStatus: 'dismissed', isUnlinkedNumber: false }
+        : { reviewStatus: 'dismissed' };
+    const result = await getInboundReplyModel().updateMany(
+      {
+        agencyId: wedding.agencyId,
+        $and: [
+          phoneMatch,
+          {
+            $or: [
+              { weddingId: wedding._id },
+              { weddingId: null },
+              { weddingId: { $exists: false } },
+              { needsWeddingTag: true },
+            ],
+          },
+        ],
+      },
+      { $set: updateSet }
+    );
+    await emitWeddingDomainEvent({
+      agencyId: String(wedding.agencyId),
+      weddingId: String(wedding._id),
+      eventName: 'chat.message_updated',
+      audience: 'planner',
+      data: { unlinkedPhone: normalizedPhone, action },
+    }).catch(() => null);
+    return res.json({ ok: true, action, updatedCount: result.modifiedCount || 0 });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+router.post('/weddings/:weddingId/replies/assign-wedding', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    const targetWeddingId = String(req.body?.targetWeddingId || '').trim();
+    if (!Types.ObjectId.isValid(targetWeddingId)) {
+      return res.status(400).json({ error: 'Valid target wedding ID is required.' });
+    }
+    const targetWedding = await getWeddingModelDef()
+      .findOne({ _id: targetWeddingId, agencyId: wedding.agencyId })
+      .lean();
+    if (
+      !targetWedding ||
+      !canUserAccessWedding(req.weddingUser!, String(targetWedding.agencyId), String(targetWedding._id))
+    ) {
+      return res.status(404).json({ error: 'Target wedding not found or outside access scope.' });
+    }
+
+    const rawPhone = String(req.body?.fromPhoneE164 || '').trim();
+    const defaultCountry = resolveCountryIso2((targetWedding as any).venueCountry || wedding.venueCountry);
+    const normalizedPhone =
+      normalizeToE164(rawPhone, defaultCountry) || normalizeToE164(rawPhone, 'IN') || rawPhone;
+    if (!normalizedPhone) {
+      return res.status(400).json({ error: 'Phone number is required.' });
+    }
+
+    const last10 = normalizedPhone.replace(/\D/g, '').slice(-10);
+    const phoneMatch = last10
+      ? { $or: [{ fromPhoneE164: normalizedPhone }, { fromPhoneE164: { $regex: `${last10}$` } }] }
+      : { fromPhoneE164: normalizedPhone };
+    const hhPhoneMatch = last10
+      ? {
+          $or: [
+            { primaryPhoneE164: normalizedPhone },
+            { primaryPhoneE164: { $regex: `${last10}$` } },
+            { 'members.phoneE164': normalizedPhone },
+            { 'members.phoneE164': { $regex: `${last10}$` } },
+          ],
+        }
+      : { $or: [{ primaryPhoneE164: normalizedPhone }, { 'members.phoneE164': normalizedPhone }] };
+
+    const matchedHh = await getHouseholdModel()
+      .findOne({ weddingId: targetWedding._id, ...hhPhoneMatch })
+      .select('_id')
+      .lean();
+
+    const result = await getInboundReplyModel().updateMany(
+      {
+        agencyId: wedding.agencyId,
+        $and: [
+          phoneMatch,
+          {
+            $or: [
+              { weddingId: wedding._id },
+              { weddingId: null },
+              { weddingId: { $exists: false } },
+              { needsWeddingTag: true },
+            ],
+          },
+        ],
+      },
+      {
+        $set: {
+          weddingId: targetWedding._id,
+          needsWeddingTag: false,
+          ...(matchedHh ? { householdId: matchedHh._id, isUnlinkedNumber: false } : {}),
+        },
+      }
+    );
+
+    await emitWeddingDomainEvent({
+      agencyId: String(wedding.agencyId),
+      weddingId: String(wedding._id),
+      eventName: 'chat.message_updated',
+      audience: 'planner',
+      data: { assignedWeddingId: String(targetWedding._id), fromPhoneE164: normalizedPhone },
+    }).catch(() => null);
+    if (String(targetWedding._id) !== String(wedding._id)) {
+      await emitWeddingDomainEvent({
+        agencyId: String(wedding.agencyId),
+        weddingId: String(targetWedding._id),
+        eventName: 'chat.message_updated',
+        audience: 'planner',
+        data: { assignedWeddingId: String(targetWedding._id), fromPhoneE164: normalizedPhone },
+      }).catch(() => null);
+    }
+
+    return res.json({
+      ok: true,
+      assignedWeddingId: String(targetWedding._id),
+      linkedHouseholdId: matchedHh ? String(matchedHh._id) : null,
+      updatedCount: result.modifiedCount || 0,
+    });
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message });
   }
@@ -7650,6 +7876,13 @@ router.patch('/contacts/:contactId', async (req: Request, res: Response) => {
     if (req.body?.fullName !== undefined && String(req.body.fullName).trim()) {
       contact.fullName = String(req.body.fullName).trim();
     }
+    if (req.body?.phoneE164 !== undefined) {
+      const normPhone = normalizeToE164(String(req.body.phoneE164), 'IN');
+      if (!normPhone) {
+        return res.status(400).json({ error: 'Valid phone number is required.' });
+      }
+      contact.phoneE164 = normPhone;
+    }
     if (req.body?.salutation !== undefined) contact.salutation = String(req.body.salutation).trim();
     if (req.body?.email !== undefined) {
       contact.email = String(req.body.email || '').trim().toLowerCase() || undefined;
@@ -7675,6 +7908,9 @@ router.patch('/contacts/:contactId', async (req: Request, res: Response) => {
     await contact.save();
     return res.json({ contact });
   } catch (err: any) {
+    if (err?.code === 11000) {
+      return res.status(409).json({ error: 'Another contact with this phone number and name already exists.' });
+    }
     return res.status(err.status || 400).json({ error: err.message });
   }
 });

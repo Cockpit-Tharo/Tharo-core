@@ -147,7 +147,16 @@ export function WeddingCeremoniesView({
     }>
   >([]);
   const [contingencySuggestions, setContingencySuggestions] = useState<any[]>([]);
-  const [deleteCeremonyAnchor, setDeleteCeremonyAnchor] = useState<HTMLElement | null>(null);
+  const [contingenciesOpen, setContingenciesOpen] = useState(false);
+  const actionsMenuWrapRef = useRef<HTMLDivElement | null>(null);
+
+  const cateringPerCeremonyById = useMemo(() => {
+    const m = new Map<string, any>();
+    for (const pc of catering?.perCeremony || []) {
+      m.set(String(pc.ceremonyId), pc);
+    }
+    return m;
+  }, [catering]);
 
   useEffect(() => {
     let active = true;
@@ -198,13 +207,13 @@ export function WeddingCeremoniesView({
     return [...list].sort((a, b) => {
       if (sortBy === 'title') return String(a.title || '').localeCompare(String(b.title || ''));
       if (sortBy === 'attendance') {
-        const ha = (catering?.perCeremony || []).find((pc: any) => String(pc.ceremonyId) === String(a._id));
-        const hb = (catering?.perCeremony || []).find((pc: any) => String(pc.ceremonyId) === String(b._id));
+        const ha = cateringPerCeremonyById.get(String(a._id));
+        const hb = cateringPerCeremonyById.get(String(b._id));
         return (hb?.attendingCount ?? hb?.confirmedPax ?? 0) - (ha?.attendingCount ?? ha?.confirmedPax ?? 0);
       }
       return new Date(a.startTime || 0).getTime() - new Date(b.startTime || 0).getTime();
     });
-  }, [ceremonies, search, privacyFilter, phaseFilter, stateFilter, sortBy, catering]);
+  }, [ceremonies, search, privacyFilter, phaseFilter, stateFilter, sortBy, cateringPerCeremonyById]);
 
   useEffect(() => {
     setCurrentPage(1);
@@ -356,6 +365,14 @@ export function WeddingCeremoniesView({
       setNotice('Please enter a ceremony title.');
       return;
     }
+    if (startTimeInput && endTimeInput) {
+      const sMs = new Date(startTimeInput).getTime();
+      const eMs = new Date(endTimeInput).getTime();
+      if (!Number.isNaN(sMs) && !Number.isNaN(eMs) && eMs < sMs) {
+        setNotice('Ceremony end time cannot be earlier than start time.');
+        return;
+      }
+    }
     setBusy(true);
     setNotice(null);
     try {
@@ -363,6 +380,17 @@ export function WeddingCeremoniesView({
         customPrepLeadMinutes.trim() && Number.isFinite(Number(customPrepLeadMinutes))
           ? Math.max(15, Math.min(360, Number(customPrepLeadMinutes)))
           : null;
+      const cleanedContingencies = contingencies
+        .filter((p) => p && String(p.label || '').trim())
+        .map((p, idx) => ({
+          planId: String(p.planId || `plan_${idx + 1}`).trim(),
+          label: String(p.label).trim(),
+          category: p.category || 'custom',
+          ...(p.venueName?.trim() ? { venueName: p.venueName.trim() } : {}),
+          ...(p.venueMapUrl?.trim() ? { venueMapUrl: p.venueMapUrl.trim() } : {}),
+          delayMinutes: Number(p.delayMinutes || 0),
+          ...(p.guestNoticeTemplate?.trim() ? { guestNoticeTemplate: p.guestNoticeTemplate.trim() } : {}),
+        }));
       const payload = {
         title: title.trim(),
         phaseKey,
@@ -381,13 +409,16 @@ export function WeddingCeremoniesView({
         customPrepLeadMinutes: parsedLead,
         programNotes: programNotes.trim() || undefined,
         rsvpOverrides: { pureVegOnly, barDisabled, skipRsvp },
-        contingencies,
+        contingencies: cleanedContingencies,
       };
 
       if (drawerMode === 'create') {
         await weddingApiFetch(`/planner/weddings/${encodeURIComponent(wedding._id)}/ceremonies`, {
           method: 'POST',
-          body: JSON.stringify(payload),
+          body: JSON.stringify({
+            ...payload,
+            ...(households.length > 0 && invitedHouseholdIds.length > 0 ? { invitedHouseholdIds } : {}),
+          }),
         });
         setNotice(`Added ceremony "${title.trim()}"`);
       } else if (drawerMode === 'edit' && editingId) {
@@ -676,6 +707,143 @@ export function WeddingCeremoniesView({
               </div>
             )}
           </div>
+          <div className="rounded-xl bg-white/75 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setContingenciesOpen((v) => !v)}
+              className="w-full px-3 py-2 flex items-center justify-between text-xs font-semibold text-slate-700 dark:text-zinc-200 cursor-pointer"
+            >
+              <span>Contingency Plans ({contingencies.length})</span>
+              {contingenciesOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+            </button>
+            {contingenciesOpen && (
+              <div className="px-3 pb-3 pt-2 border-t border-slate-200/60 dark:border-white/[0.06] space-y-2.5">
+                {contingencySuggestions.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {contingencySuggestions.map((preset: any) => {
+                      const already = contingencies.some(
+                        (c) => c.label.toLowerCase() === String(preset.label || '').toLowerCase()
+                      );
+                      return (
+                        <button
+                          key={preset.planId || preset.label}
+                          type="button"
+                          disabled={already}
+                          onClick={() =>
+                            setContingencies((prev) => [
+                              ...prev,
+                              {
+                                planId: preset.planId || `plan_${Date.now()}`,
+                                label: String(preset.label || 'Backup Plan'),
+                                category: preset.category || 'custom',
+                                venueName: preset.venueName || backupVenueName || '',
+                                delayMinutes: Number(preset.delayMinutes || 0),
+                                guestNoticeTemplate: preset.guestNoticeTemplate || '',
+                              },
+                            ])
+                          }
+                          className="h-7 px-2 rounded-lg border border-slate-200/80 dark:border-white/12 bg-white dark:bg-[#14151a] text-[10.5px] font-semibold text-slate-700 dark:text-zinc-200 hover:border-teal-400 disabled:opacity-45 cursor-pointer"
+                        >
+                          + {preset.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+                {contingencies.map((plan, pIdx) => (
+                  <div
+                    key={plan.planId || pIdx}
+                    className="rounded-lg border border-slate-200/80 dark:border-white/10 bg-white dark:bg-[#14151a] p-2.5 space-y-2"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <input
+                        type="text"
+                        value={plan.label}
+                        onChange={(e) =>
+                          setContingencies((prev) =>
+                            prev.map((item, idx) => (idx === pIdx ? { ...item, label: e.target.value } : item))
+                          )
+                        }
+                        placeholder="Plan label (e.g. Rain Backup Ballroom)"
+                        className="flex-1 h-8 rounded-lg bg-slate-50 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2 text-xs text-slate-900 dark:text-white"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setContingencies((prev) => prev.filter((_, idx) => idx !== pIdx))}
+                        aria-label="Remove contingency plan"
+                        className="w-7 h-7 rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 inline-flex items-center justify-center cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <SalonSelect
+                        value={plan.category || 'custom'}
+                        onChange={(e) =>
+                          setContingencies((prev) =>
+                            prev.map((item, idx) => (idx === pIdx ? { ...item, category: e.target.value } : item))
+                          )
+                        }
+                        className="h-8 rounded-lg bg-slate-50 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2 text-xs"
+                      >
+                        <option value="weather">Weather / Rain</option>
+                        <option value="heat">Heat / Shade</option>
+                        <option value="curfew">Sound Curfew</option>
+                        <option value="timing">Timing Delay</option>
+                        <option value="overflow">Crowd Overflow</option>
+                        <option value="vip">VIP Protocol</option>
+                        <option value="custom">Custom</option>
+                      </SalonSelect>
+                      <input
+                        type="number"
+                        min={0}
+                        max={360}
+                        value={plan.delayMinutes ?? 0}
+                        onChange={(e) =>
+                          setContingencies((prev) =>
+                            prev.map((item, idx) =>
+                              idx === pIdx ? { ...item, delayMinutes: Number(e.target.value) || 0 } : item
+                            )
+                          )
+                        }
+                        placeholder="Delay (mins)"
+                        className="h-8 rounded-lg bg-slate-50 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2 text-xs tabular-nums"
+                      />
+                    </div>
+                    <input
+                      type="text"
+                      value={plan.venueName || ''}
+                      onChange={(e) =>
+                        setContingencies((prev) =>
+                          prev.map((item, idx) => (idx === pIdx ? { ...item, venueName: e.target.value } : item))
+                        )
+                      }
+                      placeholder="Backup venue name (optional)"
+                      className="w-full h-8 rounded-lg bg-slate-50 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 px-2 text-xs"
+                    />
+                  </div>
+                ))}
+                <button
+                  type="button"
+                  onClick={() =>
+                    setContingencies((prev) => [
+                      ...prev,
+                      {
+                        planId: `plan_${Date.now()}_${prev.length + 1}`,
+                        label: '',
+                        category: 'weather',
+                        venueName: backupVenueName || '',
+                        delayMinutes: 0,
+                      },
+                    ])
+                  }
+                  className="w-full h-8 rounded-lg border border-dashed border-slate-300 dark:border-white/20 text-[11px] font-semibold text-teal-700 dark:text-teal-300 hover:bg-teal-500/8 cursor-pointer"
+                >
+                  + Add Custom Contingency Plan
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       ),
     },
@@ -786,7 +954,7 @@ export function WeddingCeremoniesView({
         </div>
       ),
     },
-    ...(drawerMode === 'edit' && households.length > 0
+    ...(households.length > 0
       ? [
           {
             id: 'ceremony-invited-households',
@@ -1288,9 +1456,7 @@ export function WeddingCeremoniesView({
                         </thead>
                         <tbody>
                           {pagedCeremonies.map((c) => {
-                            const headcount = (catering?.perCeremony || []).find(
-                              (pc: any) => String(pc.ceremonyId) === String(c._id)
-                            );
+                            const headcount = cateringPerCeremonyById.get(String(c._id));
                             const isSelected = (drawerMode === 'view' || drawerMode === 'edit') && String(c._id) === editingId;
                             return (
                               <tr
@@ -1397,9 +1563,7 @@ export function WeddingCeremoniesView({
                 <SalonZoomCanvas modeKey="wedding-ceremonies-grid" className={viewMode === 'table' ? 'lg:hidden' : ''}>
                   <div className={viewMode === 'grid' ? SALON_STANDARD_GRID_COLS_CLASS : SALON_MOBILE_CARD_GRID_CLASS}>
                     {pagedCeremonies.map((c) => {
-                      const headcount = (catering?.perCeremony || []).find(
-                        (pc: any) => String(pc.ceremonyId) === String(c._id)
-                      );
+                      const headcount = cateringPerCeremonyById.get(String(c._id));
                       const isSelected = (drawerMode === 'view' || drawerMode === 'edit') && String(c._id) === editingId;
                       return (
                         <div
@@ -1504,7 +1668,7 @@ export function WeddingCeremoniesView({
             const viewCer = ceremonies.find((x) => String(x._id) === editingId);
             if (!viewCer) return null;
             const cid = String(viewCer._id);
-            const headcount = (catering?.perCeremony || []).find((pc: any) => String(pc.ceremonyId) === cid);
+            const headcount = cateringPerCeremonyById.get(cid);
             const invitedFams = households.filter((h) =>
               (h.members || []).some((m: any) =>
                 (m.invitedCeremonyIds || []).some((id: any) => String(id) === cid)
@@ -1532,7 +1696,7 @@ export function WeddingCeremoniesView({
                       })}
                     </p>
                   </div>
-                  <div className="flex items-center gap-1 shrink-0">
+                  <div ref={actionsMenuWrapRef} className="flex items-center gap-1 shrink-0">
                     {!isReadOnly && (
                       <SalonDrawerActionsMenu
                         ariaLabel="Ceremony actions"
@@ -1549,8 +1713,10 @@ export function WeddingCeremoniesView({
                             icon: <Trash2 className="w-3.5 h-3.5" />,
                             tone: 'danger',
                             onSelect: () => {
-                              const el = document.activeElement as HTMLElement | null;
-                              void requestDeleteCeremony(viewCer, el || document.body);
+                              void requestDeleteCeremony(
+                                viewCer,
+                                actionsMenuWrapRef.current || document.body
+                              );
                             },
                           },
                         ]}
@@ -1571,7 +1737,13 @@ export function WeddingCeremoniesView({
                 <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none px-4 py-3 space-y-3 text-xs">
                   <SalonInspectorOverviewCard title="Ceremony Overview" className="dark:!bg-[#17181b]">
                     <SalonInspectorKvRow label="State" value={String(viewCer.state || 'scheduled')} emphasis />
-                    <SalonInspectorKvRow label="Venue" value={viewCer.usingBackupVenue && viewCer.backupVenueName ? `${viewCer.backupVenueName} (Backup)` : viewCer.venueName} />
+                    <SalonInspectorKvRow
+                      label={viewCer.usingBackupVenue && viewCer.backupVenueName ? 'Active Venue' : 'Venue'}
+                      value={viewCer.usingBackupVenue && viewCer.backupVenueName ? `${viewCer.backupVenueName} (Backup Active)` : viewCer.venueName}
+                    />
+                    {viewCer.usingBackupVenue && viewCer.backupVenueName && viewCer.venueName && (
+                      <SalonInspectorKvRow label="Primary Venue" value={viewCer.venueName} />
+                    )}
                     <SalonInspectorKvRow label="Wayfinding" value={viewCer.wayfindingNote} />
                     <SalonInspectorKvRow label="Backup Venue" value={viewCer.backupVenueName} />
                     <SalonInspectorKvRow label="Access" value={viewCer.isPrivate ? 'Selected Families Only' : 'All Guests'} />
@@ -1621,6 +1793,39 @@ export function WeddingCeremoniesView({
                           >
                             {t.label}
                           </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {Array.isArray(viewCer.contingencies) && viewCer.contingencies.length > 0 && (
+                    <div className="rounded-2xl bg-white/90 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-3 space-y-1.5">
+                      <span className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
+                        Contingency Plans ({viewCer.contingencies.length})
+                      </span>
+                      <div className="space-y-1.5">
+                        {viewCer.contingencies.map((plan: any, idx: number) => (
+                          <div
+                            key={plan.planId || idx}
+                            className="rounded-lg bg-slate-50/90 dark:bg-[#14151a] border border-slate-200/70 dark:border-white/10 px-2.5 py-1.5 text-[11px]"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-semibold text-slate-800 dark:text-zinc-100">{plan.label}</span>
+                              <span className="text-[10px] uppercase tracking-wide text-teal-700 dark:text-teal-300 font-semibold">
+                                {plan.category || 'custom'}
+                              </span>
+                            </div>
+                            {(plan.venueName || Number(plan.delayMinutes) > 0) && (
+                              <p className="text-[10.5px] text-slate-500 dark:text-zinc-400 mt-0.5 tabular-nums">
+                                {[
+                                  plan.venueName ? `Venue: ${plan.venueName}` : '',
+                                  Number(plan.delayMinutes) > 0 ? `+${plan.delayMinutes}m delay` : '',
+                                ]
+                                  .filter(Boolean)
+                                  .join(' · ')}
+                              </p>
+                            )}
+                          </div>
                         ))}
                       </div>
                     </div>

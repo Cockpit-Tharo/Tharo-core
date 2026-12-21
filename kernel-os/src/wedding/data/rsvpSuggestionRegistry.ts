@@ -403,6 +403,12 @@ export function buildDefaultRsvpConfig(tonePackKey?: string): IWeddingRsvpConfig
     allowMaybeRsvp: (src as any).allowMaybeRsvp !== undefined ? Boolean((src as any).allowMaybeRsvp) : true,
     allowDanceOptIn: (src as any).allowDanceOptIn !== undefined ? Boolean((src as any).allowDanceOptIn) : false,
     allowPlusOneRequests: (src as any).allowPlusOneRequests !== undefined ? Boolean((src as any).allowPlusOneRequests) : true,
+    autoRsvpNudgeEnabled:
+      (src as any).autoRsvpNudgeEnabled !== undefined ? Boolean((src as any).autoRsvpNudgeEnabled) : true,
+    autoRoomRevealGuardEnabled:
+      (src as any).autoRoomRevealGuardEnabled !== undefined
+        ? Boolean((src as any).autoRoomRevealGuardEnabled)
+        : true,
     prepReminderEnabled: src.prepReminderEnabled !== undefined ? Boolean(src.prepReminderEnabled) : true,
     prepReminderLeadMinutes:
       src.prepReminderLeadMinutes !== undefined ? Math.max(15, Math.min(360, Number(src.prepReminderLeadMinutes))) : 120,
@@ -511,6 +517,14 @@ export function resolveEffectiveRsvpConfigForWedding(wedding: {
     allowPlusOneRequests:
       cfg.allowPlusOneRequests !== undefined
         ? Boolean(cfg.allowPlusOneRequests)
+        : true,
+    autoRsvpNudgeEnabled:
+      cfg.autoRsvpNudgeEnabled !== undefined
+        ? Boolean(cfg.autoRsvpNudgeEnabled)
+        : true,
+    autoRoomRevealGuardEnabled:
+      cfg.autoRoomRevealGuardEnabled !== undefined
+        ? Boolean(cfg.autoRoomRevealGuardEnabled)
         : true,
     prepReminderEnabled:
       cfg.prepReminderEnabled !== undefined

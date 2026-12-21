@@ -26,6 +26,7 @@ import {
   WEDDING_SLATE_INPUT_CLASS,
   WEDDING_SLATE_TEXTAREA_CLASS,
 } from '../planner/WeddingFormControls';
+import { copyTextSafe } from '@/weds/lib/routing';
 import type { WeddingChatThread } from './useWeddingChats';
 
 interface WeddingFamilyDrawerProps {
@@ -86,8 +87,8 @@ export function WeddingFamilyDrawer({
   }, [thread.key, thread.deskTag, thread.notes, thread.isUnlinked, thread.title]);
 
   const copyText = (value: string, label: string) => {
-    if (!value || typeof navigator === 'undefined') return;
-    void navigator.clipboard?.writeText(value);
+    if (!value) return;
+    void copyTextSafe(value);
     onToast(`${label} copied`);
   };
 
