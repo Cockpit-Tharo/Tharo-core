@@ -62,6 +62,7 @@ export function HostPlannerConciergeSheet({
   host,
   wedding,
 }: HostPlannerConciergeSheetProps) {
+  const { t } = useWeddingLocale();
   const coupleTitle = `${wedding?.coupleNames?.partner1 || ''} & ${wedding?.coupleNames?.partner2 || ''}`.trim();
   const qrValue = buildWeddingAbsoluteUrl(slug, 'host', host);
   const directoryEntries = buildHospitalityEntries(wedding, `${coupleTitle} (Host)`);
@@ -70,14 +71,14 @@ export function HostPlannerConciergeSheet({
     <GuestBottomSheet
       open={open}
       onClose={onClose}
-      title="Planner Concierge"
-      subtitle="Host VIP Gate Pass & direct support desks"
+      title={t('title_planner_concierge')}
+      subtitle={t('sub_planner_concierge')}
       maxWidth="md"
     >
       <section className="rounded-[24px] bg-[color:var(--wed-surface)] border border-[color:var(--wed-accent)]/30 p-4 sm:p-5 flex flex-col items-center text-center gap-3.5">
         <span className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.16em] bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)]">
           <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-          <span>Host VIP Gate Pass</span>
+          <span>{t('badge_host_vip_pass')}</span>
         </span>
         <h4 className="weds-editorial-heading text-xl font-semibold text-[color:var(--wed-ink)]">
           {coupleTitle || wedding?.title}
@@ -92,24 +93,24 @@ export function HostPlannerConciergeSheet({
           />
         </div>
         <p className="text-xs text-[color:var(--wed-muted-ink)]">
-          Priority venue &amp; backstage access for Couple &amp; Parents
+          {t('label_priority_vip_access')}
         </p>
       </section>
 
       <section className="space-y-2.5">
         <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[color:var(--wed-muted-ink)] px-1">
-          Direct Contacts
+          {t('label_direct_contacts')}
         </p>
 
         {directoryEntries.length === 0 ? (
           <div className="rounded-2xl bg-[color:var(--wed-surface)] border border-[color:var(--wed-accent)]/25 p-4 text-center text-sm text-[color:var(--wed-muted-ink)]">
-            Your Lead Planner &amp; hospitality desk numbers will appear here once added in Wedding Setup.
+            {t('msg_no_helpdesk_host')}
           </div>
         ) : (
           <div className="space-y-2.5">
             {directoryEntries.map((entry) => {
               const Icon = getDeskIcon(entry.category);
-              const label = entry.category === 'planner' ? 'Lead Planner' : entry.label;
+              const label = entry.category === 'planner' ? t('nav_planner_short') : entry.label;
               return (
                 <div
                   key={entry.id}
@@ -134,7 +135,7 @@ export function HostPlannerConciergeSheet({
                       className="min-h-[44px] px-3 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-xs font-semibold inline-flex items-center justify-center gap-1.5"
                     >
                       <Phone className="w-3.5 h-3.5 shrink-0" />
-                      <span>Call</span>
+                      <span>{t('cta_call')}</span>
                     </a>
                     <a
                       href={entry.whatsappHref}
@@ -143,7 +144,7 @@ export function HostPlannerConciergeSheet({
                       className="min-h-[44px] px-3 rounded-full border border-[color:var(--wed-accent)]/40 bg-[color:var(--wed-bg)] text-[color:var(--wed-ink)] text-xs font-semibold inline-flex items-center justify-center gap-1.5"
                     >
                       <MessageCircle className="w-3.5 h-3.5 shrink-0" />
-                      <span>WhatsApp</span>
+                      <span>{t('cta_whatsapp')}</span>
                     </a>
                   </div>
                 </div>
@@ -179,6 +180,7 @@ interface HostMyPassSheetProps {
   } | null;
   onRefreshDashboard?: () => Promise<void> | void;
   isPlannerPreview: boolean;
+  canEditHostSettings?: boolean;
   onSignOut: () => Promise<void>;
 }
 
@@ -193,6 +195,7 @@ export function HostMyPassSheet({
   senderStatus,
   onRefreshDashboard,
   isPlannerPreview,
+  canEditHostSettings = true,
   onSignOut,
 }: HostMyPassSheetProps) {
   const { t } = useWeddingLocale();
@@ -267,7 +270,7 @@ export function HostMyPassSheet({
         </div>
         <div className="min-w-0 space-y-1">
           <span className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)]">
-            VIP Host Pass
+            {t('badge_vip_host_pass')}
           </span>
           <p className="weds-editorial-heading text-lg font-semibold leading-snug truncate">
             {coupleTitle || wedding?.title}
@@ -283,7 +286,7 @@ export function HostMyPassSheet({
         <section className="rounded-[22px] bg-[color:var(--wed-surface)] border border-[color:var(--wed-accent)]/25 p-4 space-y-2.5">
           <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-[color:var(--wed-primary)]">
             <CalendarDays className="w-4 h-4 shrink-0" />
-            <span>Upcoming Ceremonies</span>
+            <span>{t('label_upcoming_ceremonies')}</span>
           </div>
           <div className="space-y-2">
             {upcoming.map((c) => {
@@ -341,12 +344,12 @@ export function HostMyPassSheet({
           </div>
         )}
 
-        {!isPlannerPreview && weddingId && (
+        {!isPlannerPreview && weddingId && canEditHostSettings ? (
           <div className="space-y-2 pt-1">
             <div className="rounded-xl bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/20 p-2.5 text-[11px] text-[color:var(--wed-muted-ink)] space-y-0.5">
               <div className="font-semibold text-[color:var(--wed-ink)] flex items-center gap-1.5">
                 <Info className="w-3.5 h-3.5 shrink-0 text-[color:var(--wed-primary)]" />
-                <span>Before scanning the Meta QR</span>
+                <span>{t('msg_before_meta_qr')}</span>
               </div>
               <ul className="list-disc pl-4 space-y-0.5">
                 <li>Use an updated, active WhatsApp Business App on your phone.</li>
@@ -359,7 +362,7 @@ export function HostMyPassSheet({
               value={senderLabel}
               onChange={(e) => setSenderLabel(e.target.value)}
               placeholder="Display Label (e.g. Ananya & Kabir)"
-              className="w-full min-h-[44px] px-3.5 rounded-xl border border-[color:var(--wed-accent)]/30 bg-[color:var(--wed-bg)] text-xs sm:text-sm text-[color:var(--wed-ink)]"
+              className="w-full min-h-[44px] px-3.5 rounded-xl border border-[color:var(--wed-accent)]/30 bg-[color:var(--wed-bg)] text-base sm:text-sm text-[color:var(--wed-ink)]"
             />
             <button
               type="button"
@@ -368,10 +371,14 @@ export function HostMyPassSheet({
               className="w-full min-h-[44px] px-4 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-xs font-semibold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
             >
               <Smartphone className="w-3.5 h-3.5 shrink-0" />
-              <span>{connectingWa ? t('label_sending') : senderStatus?.displayPhoneNumber ? 'Switch / Re-link Own WhatsApp (QR)' : t('cta_connect_whatsapp')}</span>
+              <span>{connectingWa ? t('label_sending') : senderStatus?.displayPhoneNumber ? t('label_switch_relink_wa') : t('cta_connect_whatsapp')}</span>
             </button>
           </div>
-        )}
+        ) : !isPlannerPreview && !canEditHostSettings ? (
+          <p className="text-xs font-medium text-[color:var(--wed-muted-ink)] pt-1">
+            {t('msg_managed_by_planner')}
+          </p>
+        ) : null}
       </section>
 
       {/* Calm Quick Views & Sign Out */}
@@ -381,7 +388,7 @@ export function HostMyPassSheet({
           className="w-full min-h-[46px] px-4 rounded-full border border-[color:var(--wed-accent)]/35 bg-[color:var(--wed-surface)] text-[color:var(--wed-ink)] text-sm font-semibold inline-flex items-center justify-center gap-2"
         >
           <Eye className="w-4 h-4 text-[color:var(--wed-primary)] shrink-0" />
-          <span>Preview as Guest</span>
+          <span>{t('cta_preview_as_guest')}</span>
         </Link>
 
         {isPlannerPreview ? (
@@ -390,7 +397,7 @@ export function HostMyPassSheet({
             className="w-full min-h-[46px] px-4 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-sm font-semibold inline-flex items-center justify-center gap-2"
           >
             <Home className="w-4 h-4 shrink-0" />
-            <span>Return to Planner View</span>
+            <span>{t('cta_return_planner')}</span>
           </a>
         ) : (
           <button
@@ -407,7 +414,7 @@ export function HostMyPassSheet({
             className="w-full min-h-[46px] px-4 rounded-full border border-[color:var(--wed-accent)]/35 bg-[color:var(--wed-bg)] text-[color:var(--wed-ink)] text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
           >
             <LogOut className="w-4 h-4 shrink-0" />
-            <span>{signingOut ? 'Signing Out...' : 'Sign Out'}</span>
+            <span>{signingOut ? `${t('label_signing_out')}...` : t('label_sign_out')}</span>
           </button>
         )}
       </div>
@@ -683,6 +690,7 @@ export function HostThemeConfirmSheet({
   onConfirmTheme,
   saving,
 }: HostThemeConfirmSheetProps) {
+  const { t } = useWeddingLocale();
   const [picked, setPicked] = useState(() => normalizeThemeKey(currentThemeKey));
 
   useEffect(() => {
@@ -693,8 +701,8 @@ export function HostThemeConfirmSheet({
     <GuestBottomSheet
       open={open}
       onClose={onClose}
-      title="Invitation Theme & Palette"
-      subtitle="Select & confirm the design guests see across the portal"
+      title={t('label_invite_theme_design')}
+      subtitle={t('sub_select_confirm_theme')}
       maxWidth="lg"
     >
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -744,7 +752,7 @@ export function HostThemeConfirmSheet({
         className="w-full min-h-[46px] rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
       >
         <Palette className="w-4 h-4 shrink-0" />
-        <span>{saving ? 'Confirming Theme...' : 'Confirm & Apply Theme'}</span>
+        <span>{saving ? t('label_saving') : t('cta_confirm_apply_theme')}</span>
       </button>
     </GuestBottomSheet>
   );

@@ -46,8 +46,23 @@ function MinimalIvoryInviteCover({
 }: WeddingCoverThemeProps) {
   const crest = (cover.sacredCrest !== undefined ? cover.sacredCrest : resolvedBlessing || '').trim();
   const start = new Date(cover.startDate);
-  const dd = Number.isFinite(start.getTime()) ? String(start.getDate()).padStart(2, '0') : '14';
-  const mm = Number.isFinite(start.getTime()) ? String(start.getMonth() + 1).padStart(2, '0') : '11';
+  const venueTz = cover.venueTimezone || 'Asia/Kolkata';
+  let dd = '14';
+  let mm = '11';
+  if (Number.isFinite(start.getTime())) {
+    try {
+      const parts = new Intl.DateTimeFormat('en-GB', {
+        timeZone: venueTz,
+        day: '2-digit',
+        month: '2-digit',
+      }).formatToParts(start);
+      dd = parts.find((p) => p.type === 'day')?.value || String(start.getUTCDate()).padStart(2, '0');
+      mm = parts.find((p) => p.type === 'month')?.value || String(start.getUTCMonth() + 1).padStart(2, '0');
+    } catch {
+      dd = String(start.getUTCDate()).padStart(2, '0');
+      mm = String(start.getUTCMonth() + 1).padStart(2, '0');
+    }
+  }
 
   return (
     <div className="min-h-[100dvh] w-full flex flex-col items-center px-4 py-6 sm:px-8 sm:py-10 bg-[color:var(--wed-bg)]">

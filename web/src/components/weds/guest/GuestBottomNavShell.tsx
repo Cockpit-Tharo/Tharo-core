@@ -61,7 +61,7 @@ export function GuestBottomNavShell({
   onInfoSheetClosed,
   children,
 }: GuestBottomNavShellProps) {
-  const { activeScript, largeText, toggleLargeText, t } = useWeddingLocale();
+  const { largeText, toggleLargeText, t } = useWeddingLocale();
   const [previewSuffix, setPreviewSuffix] = useState('');
   const [helpdeskOpen, setHelpdeskOpen] = useState(false);
   const [infoOpen, setInfoOpen] = useState(false);
@@ -73,7 +73,6 @@ export function GuestBottomNavShell({
   const hasUrgentUpdate = guestUpdates.some(
     (u) => u?.severity === 'urgent' || String(u?.type || '').includes('delay')
   );
-  const isHindi = activeScript === 'hi';
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -155,7 +154,7 @@ export function GuestBottomNavShell({
             <nav aria-label="Wedding navigation" className="hidden lg:flex items-center gap-1">
               <Link
                 href={homeHref}
-                className={`px-3.5 py-2 rounded-full text-sm font-semibold inline-flex items-center gap-1.5 transition-colors ${activeTab === 'home'
+                className={`min-h-[44px] px-3.5 py-2 rounded-full text-sm font-semibold inline-flex items-center gap-1.5 transition-colors ${activeTab === 'home'
                   ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)]'
                   : 'text-[color:var(--wed-ink)]/80 hover:bg-[color:var(--wed-surface)]'
                   }`}
@@ -165,7 +164,7 @@ export function GuestBottomNavShell({
               </Link>
               <Link
                 href={scheduleHref}
-                className={`px-3.5 py-2 rounded-full text-sm font-semibold inline-flex items-center gap-1.5 transition-colors ${activeTab === 'timetable'
+                className={`min-h-[44px] px-3.5 py-2 rounded-full text-sm font-semibold inline-flex items-center gap-1.5 transition-colors ${activeTab === 'timetable'
                   ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)]'
                   : 'text-[color:var(--wed-ink)]/80 hover:bg-[color:var(--wed-surface)]'
                   }`}
@@ -176,14 +175,14 @@ export function GuestBottomNavShell({
               <button
                 type="button"
                 onClick={openHelpdesk}
-                className="px-3.5 py-2 rounded-full text-sm font-semibold inline-flex items-center gap-1.5 text-[color:var(--wed-primary)] bg-[color:var(--wed-primary)]/10 hover:bg-[color:var(--wed-primary)]/18 transition-colors cursor-pointer"
+                className="min-h-[44px] px-3.5 py-2 rounded-full text-sm font-semibold inline-flex items-center gap-1.5 text-[color:var(--wed-primary)] bg-[color:var(--wed-primary)]/10 hover:bg-[color:var(--wed-primary)]/18 transition-colors cursor-pointer"
               >
                 <Headphones className="w-4 h-4" />
                 <span>{t('nav_helpdesk')}</span>
               </button>
               <Link
                 href={venueHref}
-                className={`px-3.5 py-2 rounded-full text-sm font-semibold inline-flex items-center gap-1.5 transition-colors ${activeTab === 'venue'
+                className={`min-h-[44px] px-3.5 py-2 rounded-full text-sm font-semibold inline-flex items-center gap-1.5 transition-colors ${activeTab === 'venue'
                   ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)]'
                   : 'text-[color:var(--wed-ink)]/80 hover:bg-[color:var(--wed-surface)]'
                   }`}
@@ -193,7 +192,7 @@ export function GuestBottomNavShell({
               </Link>
               <Link
                 href={momentsHref}
-                className={`px-3.5 py-2 rounded-full text-sm font-semibold inline-flex items-center gap-1.5 transition-colors ${activeTab === 'moments'
+                className={`min-h-[44px] px-3.5 py-2 rounded-full text-sm font-semibold inline-flex items-center gap-1.5 transition-colors ${activeTab === 'moments'
                   ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)]'
                   : 'text-[color:var(--wed-ink)]/80 hover:bg-[color:var(--wed-surface)]'
                   }`}
@@ -204,7 +203,7 @@ export function GuestBottomNavShell({
             </nav>
           )}
 
-          {/* Right: Elder Aa Toggle, Locale Pill, Updates Bell & My Info & Pass */}
+          {/* Right: Elder Aa Toggle, Locale Pill (>=430px), Updates Bell & My Info & Pass */}
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
@@ -212,7 +211,7 @@ export function GuestBottomNavShell({
               aria-pressed={largeText}
               aria-label={largeText ? 'Switch to standard text size' : 'Switch to larger easy-read text'}
               title={largeText ? 'Standard text size' : 'Larger text for easy reading'}
-              className={`min-h-[44px] min-w-[44px] px-2.5 rounded-full border text-xs font-bold transition-colors cursor-pointer ${
+              className={`hidden min-[430px]:inline-flex items-center justify-center min-h-[44px] min-w-[44px] px-2.5 rounded-full border text-xs font-bold transition-colors cursor-pointer ${
                 largeText
                   ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] border-transparent'
                   : 'border-[color:var(--wed-accent)]/35 bg-[color:var(--wed-surface)] text-[color:var(--wed-ink)] hover:bg-[color:var(--wed-accent)]/12'
@@ -221,7 +220,7 @@ export function GuestBottomNavShell({
               Aa
             </button>
 
-            <div>
+            <div className="hidden min-[430px]:block">
               <LocalePillSwitcher />
             </div>
 
@@ -295,7 +294,7 @@ export function GuestBottomNavShell({
               }`}
             >
               <Home className="w-[19px] h-[19px]" />
-              <span>{t('nav_home')}</span>
+              <span className="truncate max-w-full px-0.5">{t('nav_home')}</span>
             </Link>
 
             {/* Slot 2: Schedule */}
@@ -308,19 +307,19 @@ export function GuestBottomNavShell({
               }`}
             >
               <CalendarDays className="w-[19px] h-[19px]" />
-              <span>{t('title_schedule')}</span>
+              <span className="truncate max-w-full px-0.5">{t('nav_schedule_short')}</span>
             </Link>
 
             {/* Slot 3: Center Elevated [Helpdesk] Concierge Capsule */}
-            <div className="flex items-center justify-center">
+            <div className="flex items-center justify-center min-w-0">
               <button
                 type="button"
                 onClick={openHelpdesk}
                 aria-label="Open Helpdesk & Gate QR Pass"
-                className="w-full min-h-[48px] px-2 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] shadow-md flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold cursor-pointer active:scale-95 transition-transform"
+                className="w-full min-h-[48px] px-1.5 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] shadow-md flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold cursor-pointer active:scale-95 transition-transform"
               >
-                <Headphones className="w-4 h-4" />
-                <span>{t('nav_helpdesk')}</span>
+                <Headphones className="w-4 h-4 shrink-0" />
+                <span className="truncate max-w-full">{t('nav_helpdesk_short')}</span>
               </button>
             </div>
 
@@ -334,7 +333,7 @@ export function GuestBottomNavShell({
               }`}
             >
               <MapPin className="w-[19px] h-[19px]" />
-              <span>{t('nav_venue')}</span>
+              <span className="truncate max-w-full px-0.5">{t('nav_venue_short')}</span>
             </Link>
 
             {/* Slot 5: Moments */}
@@ -347,7 +346,7 @@ export function GuestBottomNavShell({
               }`}
             >
               <Camera className="w-[19px] h-[19px]" />
-              <span>{t('nav_moments')}</span>
+              <span className="truncate max-w-full px-0.5">{t('nav_moments_short')}</span>
             </Link>
           </div>
         </nav>

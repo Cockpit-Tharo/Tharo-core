@@ -350,11 +350,11 @@ export function GuestIdMaskingModal({
         <div className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-4 flex items-center justify-center bg-neutral-900/90">
           {loading ? (
             <div className="text-center text-sm text-neutral-200 py-10 space-y-2">
-              <p className="font-medium">Preparing safe preview on your device...</p>
-              <p className="text-xs text-neutral-400">Optimizing resolution for smooth mobile masking</p>
+              <p className="font-medium">{t('msg_preparing_safe_preview')}</p>
+              <p className="text-xs text-neutral-400">{t('msg_optimizing_resolution')}</p>
             </div>
           ) : loadError ? (
-            <div className="max-w-sm rounded-2xl bg-red-950/70 border border-red-400/40 p-4 text-center text-sm text-red-100">
+            <div className="max-w-sm rounded-2xl bg-[color:var(--wed-badge-danger-bg)] border border-[color:var(--wed-badge-danger-ink)]/35 p-4 text-center text-sm text-[color:var(--wed-badge-danger-ink)]">
               {loadError}
             </div>
           ) : (
@@ -372,8 +372,8 @@ export function GuestIdMaskingModal({
                 <Eraser className="w-3.5 h-3.5" />
                 <span>
                   {rects.length === 0
-                    ? 'Draw across sensitive numbers or tap Auto-Mask above'
-                    : `${rects.length} blackout bar${rects.length === 1 ? '' : 's'} applied`}
+                    ? t('msg_draw_mask_hint')
+                    : `${rects.length} ${t('label_blackout_bars_applied')}`}
                 </span>
               </p>
             </div>

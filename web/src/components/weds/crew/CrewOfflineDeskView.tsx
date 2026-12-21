@@ -122,6 +122,13 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
   const [gateCodeInput, setGateCodeInput] = useState('');
   const [gateResult, setGateResult] = useState<any | null>(null);
   const [gateBusy, setGateBusy] = useState(false);
+  const [scannerOpen, setScannerOpen] = useState(false);
+  const [scannerError, setScannerError] = useState<string | null>(null);
+  const [sseState, setSseState] = useState<'live' | 'reconnecting' | 'offline'>('offline');
+  const [hasOfflineOtpVault, setHasOfflineOtpVault] = useState(false);
+  const scannerVideoRef = useRef<HTMLVideoElement | null>(null);
+  const scannerStreamRef = useRef<MediaStream | null>(null);
+  const scannerRafRef = useRef<number | null>(null);
   const syncInFlightRef = useRef(false);
   const otpCheckedRef = useRef(false);
 
@@ -161,7 +168,14 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
     householdId: string;
     householdName: string;
     memberName?: string;
-    tickets: Array<{ ticketId: string; label?: string; fileName?: string; legType?: string; mimeType?: string }>;
+    tickets: Array<{
+      ticketId: string;
+      householdId?: string;
+      label?: string;
+      fileName?: string;
+      legType?: string;
+      mimeType?: string;
+    }>;
   } | null>(null);
   const [activeTicketIndex, setActiveTicketIndex] = useState(0);
   const [ticketLoading, setTicketLoading] = useState(false);
@@ -254,6 +268,7 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
         setManifest(data);
         setAvailability(data?.pass?.availabilityStatus || 'free');
         setUnlockedPin(resolvedPinMarker);
+        setHasOfflineOtpVault(resolvedPinMarker === '__OTP__');
         await saveCrewManifest(passToken, passToken, data, pinHash);
         await refreshLocalState();
       } catch (err: any) {
@@ -263,6 +278,7 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
           await clearCrewVault(passToken, passToken);
           setManifest(null);
           setUnlockedPin(null);
+          setHasOfflineOtpVault(false);
           setQueue([]);
           setReceipts([]);
           setError(err.message || 'Invalid PIN or revoked/expired crew pass. Local cache cleared.');
@@ -274,7 +290,13 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
           ? new Date(cached.manifest.pass.expiresAt).getTime()
           : null;
         const candidateHash = await hashCrewPinClient(passToken, usePin);
-        const pinMatchesOffline = Boolean(cached?.pinSha256 && cached.pinSha256 === candidateHash);
+        const otpHash = await hashCrewPinClient(passToken, '__OTP__');
+        const pinMatchesOffline = Boolean(
+          cached?.pinSha256 &&
+            (cached.pinSha256 === candidateHash ||
+              (usePin === '__OTP__' &&
+                (cached.pinSha256 === otpHash || cached.manifest?.pass?.authMode === 'otp_session')))
+        );
         if (cached?.manifest && (!cachedExp || Date.now() < cachedExp)) {
           if (!pinMatchesOffline) {
             setError('Incorrect offline PIN. Please enter the 4-digit PIN for this crew pass.');
@@ -289,6 +311,7 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
         } else {
           if (cachedExp && Date.now() >= cachedExp) {
             await clearCrewVault(passToken, passToken);
+            setHasOfflineOtpVault(false);
           }
           setError(err?.message || 'Invalid PIN or expired 72-hour crew pass.');
         }
@@ -299,12 +322,59 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
     [passToken, slug, refreshLocalState]
   );
 
-  // Silent OTP cookie / PIN-less auto-unlock attempt on mount
+  const handleUnlockOfflineOtp = useCallback(async () => {
+    const cached = await readCrewManifest(passToken, passToken);
+    const cachedExp = cached?.manifest?.pass?.expiresAt
+      ? new Date(cached.manifest.pass.expiresAt).getTime()
+      : null;
+    if (!cached?.manifest || (cachedExp && Date.now() >= cachedExp)) {
+      if (cachedExp && Date.now() >= cachedExp) {
+        await clearCrewVault(passToken, passToken);
+      }
+      setHasOfflineOtpVault(false);
+      setError('No active cached OTP session found on this device. Please connect briefly to sign in.');
+      return;
+    }
+    const otpHash = await hashCrewPinClient(passToken, '__OTP__');
+    const isOtpSession =
+      cached.pinSha256 === otpHash || cached.manifest?.pass?.authMode === 'otp_session';
+    if (!isOtpSession) {
+      setError('This pass requires its 4-digit Crew PIN to unlock offline.');
+      return;
+    }
+    setManifest(cached.manifest);
+    setWeddingId(cached.weddingId || String(cached.manifest?.wedding?._id || slug));
+    setAvailability(cached.manifest?.pass?.availabilityStatus || 'free');
+    setUnlockedPin('__OTP__');
+    await refreshLocalState();
+    setStatusBanner('Offline OTP cache unlocked — updates sync automatically on reconnect.');
+  }, [passToken, slug, refreshLocalState]);
+
+  // Silent OTP cookie auto-unlock online, or cached OTP resume offline when unexpired
   useEffect(() => {
-    if (otpCheckedRef.current || manifest || isOffline) return;
+    if (otpCheckedRef.current || manifest) return;
     otpCheckedRef.current = true;
-    void fetchManifest('', { silent: true });
-  }, [fetchManifest, manifest, isOffline]);
+    void (async () => {
+      const cached = await readCrewManifest(passToken, passToken);
+      const cachedExp = cached?.manifest?.pass?.expiresAt
+        ? new Date(cached.manifest.pass.expiresAt).getTime()
+        : null;
+      const otpHash = await hashCrewPinClient(passToken, '__OTP__');
+      const validOtpCache = Boolean(
+        cached?.manifest &&
+          (!cachedExp || Date.now() < cachedExp) &&
+          (cached.pinSha256 === otpHash || cached.manifest?.pass?.authMode === 'otp_session')
+      );
+      setHasOfflineOtpVault(validOtpCache);
+      if (isOffline) {
+        if (validOtpCache) {
+          await handleUnlockOfflineOtp();
+        }
+        return;
+      }
+      await fetchManifest('', { silent: true });
+    })();
+  }, [fetchManifest, handleUnlockOfflineOtp, isOffline, manifest, passToken]);
 
   const syncPendingActions = useCallback(
     async (explicitPin?: string) => {
@@ -402,15 +472,21 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
 
   // Live Crew SSE (`:crew`) + 30s fallback poll when unlocked and online
   useEffect(() => {
-    if (!unlockedPin || isOffline) return;
+    if (!unlockedPin || isOffline) {
+      setSseState('offline');
+      return;
+    }
     const wirePin = effectivePinHeader(unlockedPin);
     const qs = wirePin ? `?pin=${encodeURIComponent(wirePin)}` : '';
     let es: EventSource | null = null;
     try {
       if (typeof EventSource !== 'undefined') {
+        setSseState('reconnecting');
         es = new EventSource(`${WEDDING_API_BASE}/crew/${encodeURIComponent(passToken)}/events/stream${qs}`, {
           withCredentials: true,
         });
+        es.onopen = () => setSseState('live');
+        es.onerror = () => setSseState('reconnecting');
         const refresh = () => void fetchManifest(unlockedPin, { silent: true });
         es.addEventListener('ceremony.status_changed', refresh);
         es.addEventListener('pickup.updated', refresh);
@@ -418,15 +494,18 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
         es.addEventListener('room.published', refresh);
         es.addEventListener('crew.availability_changed', refresh);
         es.addEventListener('crew.gate_checkin', refresh);
+      } else {
+        setSseState('reconnecting');
       }
     } catch {
-      // fallback poll covers restricted environments
+      setSseState('reconnecting');
     }
     const pollId = window.setInterval(() => {
       void fetchManifest(unlockedPin, { silent: true });
     }, 30_000);
     return () => {
       es?.close();
+      setSseState('offline');
       window.clearInterval(pollId);
     };
   }, [unlockedPin, isOffline, passToken, effectivePinHeader, fetchManifest]);
@@ -497,6 +576,33 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
     }
   };
 
+  const stopQrScanner = useCallback(() => {
+    if (scannerRafRef.current !== null) {
+      window.cancelAnimationFrame(scannerRafRef.current);
+      scannerRafRef.current = null;
+    }
+    if (scannerStreamRef.current) {
+      for (const track of scannerStreamRef.current.getTracks()) {
+        track.stop();
+      }
+      scannerStreamRef.current = null;
+    }
+    if (scannerVideoRef.current) {
+      scannerVideoRef.current.srcObject = null;
+    }
+    setScannerOpen(false);
+  }, []);
+
+  useEffect(() => {
+    if (isOffline || mainTab !== 'tasks' || activeTab !== 'active') {
+      stopQrScanner();
+    }
+  }, [isOffline, mainTab, activeTab, stopQrScanner]);
+
+  useEffect(() => {
+    return () => stopQrScanner();
+  }, [stopQrScanner]);
+
   const handleVerifyGateCode = async (e?: React.FormEvent, overrideCode?: string) => {
     e?.preventDefault();
     const code = (overrideCode ?? gateCodeInput).trim();
@@ -513,6 +619,67 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
       setGateResult({ valid: false, error: err?.message || 'Pass not found for this wedding.' });
     } finally {
       setGateBusy(false);
+    }
+  };
+
+  const handleStartQrScanner = async () => {
+    if (scannerOpen) {
+      stopQrScanner();
+      return;
+    }
+    setScannerError(null);
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+      setScannerError('Camera access is not available here — enter the family code manually below.');
+      return;
+    }
+    const BarcodeDetectorCtor = (window as any).BarcodeDetector;
+    if (typeof BarcodeDetectorCtor !== 'function') {
+      setScannerError('Live QR scanning is not supported on this browser — enter the family code manually below.');
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: 'environment' } },
+        audio: false,
+      });
+      scannerStreamRef.current = stream;
+      setScannerOpen(true);
+
+      const detector = new BarcodeDetectorCtor({ formats: ['qr_code'] });
+      let detecting = false;
+
+      window.setTimeout(() => {
+        const video = scannerVideoRef.current;
+        if (!video || !scannerStreamRef.current) return;
+        video.srcObject = stream;
+        void video.play().catch(() => null);
+
+        const scanFrame = async () => {
+          if (!scannerStreamRef.current || !scannerVideoRef.current) return;
+          if (video.readyState >= 2 && !detecting) {
+            detecting = true;
+            try {
+              const codes = await detector.detect(video);
+              const raw = String(codes?.[0]?.rawValue || '').trim();
+              if (raw) {
+                stopQrScanner();
+                setGateCodeInput(raw);
+                void handleVerifyGateCode(undefined, raw);
+                return;
+              }
+            } catch {
+              // ignore transient frame read errors
+            } finally {
+              detecting = false;
+            }
+          }
+          scannerRafRef.current = window.requestAnimationFrame(() => void scanFrame());
+        };
+        scannerRafRef.current = window.requestAnimationFrame(() => void scanFrame());
+      }, 60);
+    } catch {
+      stopQrScanner();
+      setScannerError('Could not open camera (permission denied or unavailable). Enter the family code below.');
     }
   };
 
@@ -620,6 +787,7 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
               'Content-Type': 'application/json',
               'x-crew-pin': effectivePinHeader(unlockedPin),
             },
+            credentials: 'include',
             body: JSON.stringify({ pin: effectivePinHeader(unlockedPin) }),
             cache: 'no-store',
             signal: controller.signal,
@@ -902,12 +1070,20 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
     householdId: string;
     householdName: string;
     memberName?: string;
-    tickets: Array<{ ticketId: string; label?: string; fileName?: string; legType?: string; mimeType?: string }>;
+    tickets: Array<{
+      ticketId: string;
+      householdId?: string;
+      label?: string;
+      fileName?: string;
+      legType?: string;
+      mimeType?: string;
+    }>;
   }) => {
-    if (!target.householdId || target.tickets.length === 0) return;
+    const firstTicketHouseholdId = String(target.tickets[0]?.householdId || target.householdId || '');
+    if (!firstTicketHouseholdId || target.tickets.length === 0) return;
     setTicketModalTarget(target);
     setActiveTicketIndex(0);
-    void loadWatermarkedTicket(target.householdId, target.tickets[0].ticketId);
+    void loadWatermarkedTicket(firstTicketHouseholdId, target.tickets[0].ticketId);
   };
 
   const closeTicketModal = useCallback(() => {
@@ -1105,6 +1281,16 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
           >
             {loading ? 'Unlocking Desk...' : 'Unlock Crew Desk'}
           </button>
+
+          {hasOfflineOtpVault && (
+            <button
+              type="button"
+              onClick={() => void handleUnlockOfflineOtp()}
+              className="w-full min-h-[48px] rounded-2xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-emerald-300 font-bold text-xs cursor-pointer"
+            >
+              Resume Cached Offline Desk (OTP)
+            </button>
+          )}
         </form>
       </div>
     );
@@ -1135,6 +1321,24 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
               {isOffline ? <WifiOff className="w-3.5 h-3.5" /> : <Wifi className="w-3.5 h-3.5" />}
               <span className="hidden xs:inline sm:inline">{isOffline ? 'Offline' : 'Online'}</span>
             </span>
+
+            {!isOffline && (
+              <span
+                title={sseState === 'live' ? 'Real-time updates active' : 'Reconnecting live sync'}
+                className={`inline-flex items-center gap-1.5 px-2.5 min-h-[44px] rounded-xl text-[11px] font-bold border ${
+                  sseState === 'live'
+                    ? 'bg-slate-800 text-emerald-300 border-emerald-500/35'
+                    : 'bg-slate-800 text-amber-300 border-amber-400/35'
+                }`}
+              >
+                <span
+                  className={`w-2 h-2 rounded-full ${
+                    sseState === 'live' ? 'bg-emerald-400' : 'bg-amber-400 animate-pulse'
+                  }`}
+                />
+                <span className="hidden sm:inline">{sseState === 'live' ? 'Live' : 'Syncing'}</span>
+              </span>
+            )}
 
             <button
               type="button"
@@ -1168,10 +1372,10 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
 
         {/* 4 High-Contrast Field Tabs: Tasks | Arrivals | Schedule | Team */}
         <div className="max-w-5xl mx-auto">
-          <div className="grid grid-cols-4 gap-1.5 bg-slate-950 p-1 rounded-2xl border border-slate-800">
+          <div className="grid grid-cols-4 gap-1 bg-slate-950 p-1 rounded-2xl border border-slate-800">
             {[
-              { id: 'tasks', label: `Tasks (${activeCount})` },
-              { id: 'arrivals', label: `Arrivals (${(manifest?.arrivals || []).length})` },
+              { id: 'tasks', label: 'Tasks', count: activeCount },
+              { id: 'arrivals', label: 'Arrivals', count: (manifest?.arrivals || []).length },
               { id: 'schedule', label: 'Schedule' },
               { id: 'team', label: 'Team' },
             ].map((t) => (
@@ -1179,11 +1383,14 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
                 key={t.id}
                 type="button"
                 onClick={() => setMainTab(t.id as any)}
-                className={`min-h-[44px] px-2 rounded-xl text-xs sm:text-sm font-bold transition cursor-pointer tabular-nums truncate ${
+                className={`min-h-[44px] px-1.5 sm:px-3 rounded-xl text-[11px] sm:text-sm font-bold transition cursor-pointer tabular-nums flex flex-col sm:flex-row items-center justify-center sm:gap-1 leading-tight ${
                   mainTab === t.id ? 'bg-emerald-500 text-slate-950' : 'text-slate-300 hover:text-white'
                 }`}
               >
-                {t.label}
+                <span>{t.label}</span>
+                {typeof t.count === 'number' && (
+                  <span className="text-[10px] sm:text-xs opacity-80">({t.count})</span>
+                )}
               </button>
             ))}
           </div>
@@ -1263,7 +1470,7 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
                   value={taskSearch}
                   onChange={(e) => setTaskSearch(e.target.value)}
                   placeholder="Filter guest, room, driver..."
-                  className="w-full min-h-[44px] pl-9 pr-3 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white"
+                  className="w-full min-h-[44px] pl-9 pr-3 rounded-xl bg-slate-950 border border-slate-700 text-base text-white"
                 />
               </div>
             </div>
@@ -1487,13 +1694,44 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
           <div className="space-y-6">
             {/* Built-in Gate QR Pass Scanner / Verifier */}
             <section className="rounded-3xl bg-slate-900 border border-slate-700 p-4 space-y-3">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-sm font-bold text-white flex items-center gap-2">
                   <QrCode className="w-4 h-4 text-emerald-400" />
                   Gate QR Pass Check
                 </h2>
-                <span className="text-[11px] text-slate-400">Scan or enter family code</span>
+                {!isOffline && (
+                  <button
+                    type="button"
+                    onClick={() => void handleStartQrScanner()}
+                    className={`min-h-[44px] px-3.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer ${
+                      scannerOpen
+                        ? 'bg-rose-500/20 border-rose-400/50 text-rose-200'
+                        : 'bg-slate-800 border-slate-600 text-slate-200 hover:bg-slate-700'
+                    }`}
+                  >
+                    <Camera className="w-4 h-4 shrink-0" />
+                    <span>{scannerOpen ? 'Close Camera' : 'Scan QR'}</span>
+                  </button>
+                )}
               </div>
+              {scannerError && (
+                <p className="text-xs font-medium text-amber-300 bg-amber-500/10 border border-amber-400/30 rounded-xl px-3 py-2">
+                  {scannerError}
+                </p>
+              )}
+              {scannerOpen && !isOffline && (
+                <div className="rounded-2xl overflow-hidden bg-slate-950 border border-emerald-500/40 relative">
+                  <video
+                    ref={scannerVideoRef}
+                    playsInline
+                    muted
+                    className="w-full max-h-60 object-cover"
+                  />
+                  <div className="px-3 py-1.5 text-[11px] font-semibold text-emerald-300 bg-slate-950/90 text-center">
+                    Point rear camera at guest QR code
+                  </div>
+                </div>
+              )}
               {isOffline ? (
                 <div className="rounded-xl bg-amber-500/15 border border-amber-400/35 px-3.5 py-2.5 text-xs font-semibold text-amber-200">
                   Gate QR verification requires live signal. Check the Arrivals or Active Tasks list while offline.
@@ -1505,7 +1743,7 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
                     value={gateCodeInput}
                     onChange={(e) => setGateCodeInput(e.target.value)}
                     placeholder="Enter family code or QR URL"
-                    className="flex-1 min-w-[180px] h-12 rounded-xl bg-slate-950 border border-slate-700 px-3 text-sm text-white font-mono"
+                    className="flex-1 min-w-[180px] h-12 rounded-xl bg-slate-950 border border-slate-700 px-3 text-base text-white font-mono"
                   />
                   <button
                     type="submit"
@@ -1517,15 +1755,34 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
                 </form>
               )}
               {gateResult && (
-                <div className={`rounded-xl border px-3.5 py-2.5 text-xs ${
+                <div className={`rounded-xl border px-3.5 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2 ${
                   gateResult.valid
                     ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-200'
                     : 'bg-rose-500/15 border-rose-500/40 text-rose-200'
                 }`}>
                   {gateResult.valid ? (
-                    <span>
-                      <strong>ALLOWED:</strong> {gateResult.householdName} ({gateResult.memberCount}/{gateResult.invitedSeatCap} seats · {gateResult.vipTier?.toUpperCase()})
-                    </span>
+                    <>
+                      <span>
+                        <strong>ALLOWED:</strong> {gateResult.householdName} ({gateResult.memberCount}/{gateResult.invitedSeatCap} seats · {gateResult.vipTier?.toUpperCase()})
+                      </span>
+                      {gateResult.householdId && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void handleCrewTap(
+                              'gate_checked_in',
+                              String(gateResult.householdId),
+                              1,
+                              `Gate check-in: ${gateResult.householdName}`
+                            )
+                          }
+                          className="min-h-[44px] px-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+                        >
+                          <CheckCircle2 className="w-4 h-4 shrink-0" />
+                          <span>Check In at Gate</span>
+                        </button>
+                      )}
+                    </>
                   ) : (
                     <span><strong>CHECK REQUIRED:</strong> {gateResult.error || 'Not invited for selected event.'}</span>
                   )}
@@ -2170,10 +2427,23 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
             {idViewReady && (
               <button
                 type="button"
+                aria-pressed={idViewRevealed}
                 onPointerDown={() => setIdViewRevealed(true)}
                 onPointerUp={() => setIdViewRevealed(false)}
                 onPointerLeave={() => setIdViewRevealed(false)}
                 onPointerCancel={() => setIdViewRevealed(false)}
+                onKeyDown={(e) => {
+                  if (e.key === ' ' || e.key === 'Enter') {
+                    e.preventDefault();
+                    setIdViewRevealed(true);
+                  }
+                }}
+                onKeyUp={(e) => {
+                  if (e.key === ' ' || e.key === 'Enter') {
+                    setIdViewRevealed(false);
+                  }
+                }}
+                onBlur={() => setIdViewRevealed(false)}
                 style={{ touchAction: 'none' }}
                 className="w-full min-h-[50px] rounded-2xl bg-emerald-500 active:bg-emerald-400 text-slate-950 font-bold text-sm select-none cursor-pointer"
               >
@@ -2227,7 +2497,10 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
                     type="button"
                     onClick={() => {
                       setActiveTicketIndex(idx);
-                      void loadWatermarkedTicket(ticketModalTarget.householdId, tk.ticketId);
+                      void loadWatermarkedTicket(
+                        String(tk.householdId || ticketModalTarget.householdId),
+                        tk.ticketId
+                      );
                     }}
                     className={`min-h-[44px] px-3.5 rounded-xl text-xs font-bold shrink-0 cursor-pointer border ${
                       activeTicketIndex === idx
@@ -2268,7 +2541,12 @@ export function CrewOfflineDeskView({ slug, passToken }: CrewOfflineDeskViewProp
                     type="button"
                     onClick={() => {
                       const tk = ticketModalTarget.tickets[activeTicketIndex];
-                      if (tk) void loadWatermarkedTicket(ticketModalTarget.householdId, tk.ticketId);
+                      if (tk) {
+                        void loadWatermarkedTicket(
+                          String(tk.householdId || ticketModalTarget.householdId),
+                          tk.ticketId
+                        );
+                      }
                     }}
                     className="min-h-[48px] px-5 rounded-xl bg-slate-800 border border-slate-600 text-xs font-bold text-white cursor-pointer"
                   >

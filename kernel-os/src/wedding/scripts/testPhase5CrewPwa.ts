@@ -431,6 +431,7 @@ async function main() {
       const gateOkJson = (await gateOkRes.json()) as any;
       assert.equal(gateOkJson.valid, true);
       assert.equal(gateOkJson.invitedForCeremony, true);
+      assert.equal(gateOkJson.householdId, String(hh._id), 'gate-verify must return householdId for gate check-in');
 
       // (4b) B-03 Crew OTP Cross-Pass Access + B-05 Family Helper Scope Lockdown
       const crossPassManifestRes = await fetch(
@@ -489,6 +490,160 @@ async function main() {
         }
       );
       assert.equal(helperBtsPubRes.status, 403, 'family_helper must be blocked from auto-publishing BTS media');
+
+      // (4c) Phase 7: Scoped Arrivals (B-25), gate-verify RBAC/ceremony scoping, ObjectId guard & real gate_checked_in persistence
+      const hhUnassigned19v = await getHouseholdModel().create({
+        agencyId,
+        weddingId: wed._id,
+        householdName: 'Out-of-Scope Arrivals 19v',
+        accessToken: 'unassigned-arr-19v',
+        familyInviteCode: 'UNA19V',
+        salutation: 'Shri',
+        side: 'groom',
+        guestOrigin: 'outstation',
+        primaryPhoneE164: '+919820519009',
+        rsvpStatus: 'confirmed',
+        members: [
+          {
+            fullName: 'Suresh Unassigned',
+            salutation: 'Shri',
+            phoneE164: '+919820519009',
+            isPrimary: true,
+            ageGroup: 'adult',
+            invitedCeremonyIds: [cer._id],
+            ceremonyRsvps: [{ ceremonyId: cer._id, status: 'attending' }],
+            travelLegs: [
+              {
+                direction: 'arrival',
+                mode: 'flight',
+                carrierCode: 'AI-999',
+                arrivalTime: new Date(Date.now() + 5 * 3600 * 1000),
+                pickupStatus: 'pending',
+              },
+            ],
+          },
+        ],
+      });
+
+      const [scopedAirportRes, scopedHotelRes] = await Promise.all([
+        fetch(`${baseUrl}/crew/${encodeURIComponent(airportPassOut.pass.passToken)}/manifest`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: crewCookie },
+          body: JSON.stringify({}),
+        }),
+        fetch(`${baseUrl}/crew/${encodeURIComponent(hotelPassOut.pass.passToken)}/manifest`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ pin: '5678' }),
+        }),
+      ]);
+      assert.equal(scopedAirportRes.status, 200);
+      assert.equal(scopedHotelRes.status, 200);
+      const scopedAirportJson = (await scopedAirportRes.json()) as any;
+      const scopedHotelJson = (await scopedHotelRes.json()) as any;
+      assert.ok(
+        (scopedAirportJson.arrivals || []).some((a: any) => a.householdId === String(hh._id)) &&
+          !(scopedAirportJson.arrivals || []).some((a: any) => a.householdId === String(hhUnassigned19v._id)),
+        'airport_desk manifest arrivals must include assigned batch household and exclude unassigned households'
+      );
+      assert.ok(
+        (scopedHotelJson.arrivals || []).some((a: any) => a.householdId === String(hh._id)) &&
+          !(scopedHotelJson.arrivals || []).some((a: any) => a.householdId === String(hhUnassigned19v._id)),
+        'hotel_desk manifest arrivals must include assigned room household and exclude unassigned households'
+      );
+
+      const btsPassOut = await createCrewPass({
+        agencyId,
+        weddingId,
+        role: 'bts_uploader',
+        label: 'BTS Uploader 19v',
+        pin: '7788',
+        pinRequired: true,
+        createdByRole: 'planner',
+        createdByUserId: plannerAuth.user.userId,
+      });
+      const btsManifestRes = await fetch(
+        `${baseUrl}/crew/${encodeURIComponent(btsPassOut.pass.passToken)}/manifest`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ pin: '7788' }),
+        }
+      );
+      assert.equal(btsManifestRes.status, 200);
+      const btsManifestJson = (await btsManifestRes.json()) as any;
+      assert.equal((btsManifestJson.arrivals || []).length, 0, 'bts_uploader must receive 0 arrivals');
+
+      const btsGateRes = await fetch(
+        `${baseUrl}/crew/${encodeURIComponent(btsPassOut.pass.passToken)}/gate-verify`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-crew-pin': '7788' },
+          body: JSON.stringify({ code: 'KAP19V' }),
+        }
+      );
+      assert.equal(btsGateRes.status, 403, 'bts_uploader must be blocked from gate-verify');
+      assert.equal(((await btsGateRes.json()) as any).code, 'CREW_ROLE_FORBIDDEN');
+
+      const cerOther = await getCeremonyModel().create({
+        agencyId,
+        weddingId: wed._id,
+        title: 'Other Ceremony 19v',
+        phaseKey: 'haldi',
+        sortOrder: 2,
+        startTime: new Date(Date.now() + 9 * 3600 * 1000),
+        endTime: new Date(Date.now() + 11 * 3600 * 1000),
+        isPrivate: false,
+        venueName: 'Poolside',
+        themeTokens: wed.baseThemeTokens,
+      });
+      const scopedRunnerOut = await createCrewPass({
+        agencyId,
+        weddingId,
+        role: 'ceremony_runner',
+        label: 'Scoped Runner 19v',
+        pin: '3344',
+        pinRequired: true,
+        assignedCeremonyIds: [String(cer._id)],
+        createdByRole: 'planner',
+        createdByUserId: plannerAuth.user.userId,
+      });
+      const wrongCerGateRes = await fetch(
+        `${baseUrl}/crew/${encodeURIComponent(scopedRunnerOut.pass.passToken)}/gate-verify`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-crew-pin': '3344' },
+          body: JSON.stringify({ code: 'KAP19V', ceremonyId: String(cerOther._id) }),
+        }
+      );
+      assert.equal(wrongCerGateRes.status, 403, 'ceremony_runner must be blocked from out-of-scope ceremonyId in gate-verify');
+      assert.equal(((await wrongCerGateRes.json()) as any).code, 'CREW_CEREMONY_SCOPE_FORBIDDEN');
+
+      const phase7Sync = await syncOfflineCrewActions({
+        passToken: airportPassOut.pass.passToken,
+        pin: '1234',
+        actions: [
+          {
+            clientActionId: 'act_bad_id_19v',
+            actionType: 'room_checked_in',
+            targetId: 'not-a-valid-object-id',
+            expectedVersion: 1,
+            clientTimestamp: new Date().toISOString(),
+          },
+          {
+            clientActionId: 'act_gate_checkin_19v',
+            actionType: 'gate_checked_in',
+            targetId: String(hh._id),
+            expectedVersion: 1,
+            clientTimestamp: new Date().toISOString(),
+          },
+        ],
+      });
+      assert.equal(phase7Sync.results[0].status, 'not_found', 'Malformed ObjectId must return not_found instead of throwing CastError');
+      assert.equal(phase7Sync.results[1].status, 'applied', 'gate_checked_in must apply cleanly');
+      const hhCheckedIn = await getHouseholdModel().findById(hh._id).lean();
+      assert.ok(hhCheckedIn?.gateCheckedInAt, 'gate_checked_in sync must persist gateCheckedInAt on Household');
+      assert.equal(hhCheckedIn?.gateCheckedInBy, airportPassOut.pass.label, 'gate_checked_in sync must persist gateCheckedInBy');
 
       // (5) Expired pass runtime rejection (401) + Revoke endpoint
       await getCrewPassModel().updateOne(

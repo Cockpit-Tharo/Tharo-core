@@ -445,7 +445,7 @@ export function EnterCelebrationLoginCard({
             <button
               type="button"
               onClick={() => setIdentifierType('phone')}
-              className={`px-3 py-1.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 border cursor-pointer ${
+              className={`min-h-[44px] px-4 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 border cursor-pointer ${
                 identifierType === 'phone'
                   ? 'border-[color:var(--wed-primary)] bg-[color:var(--wed-primary)]/10 text-[color:var(--wed-primary)]'
                   : 'border-[color:var(--wed-accent)]/30 text-[color:var(--wed-muted-ink)]'
@@ -457,7 +457,7 @@ export function EnterCelebrationLoginCard({
             <button
               type="button"
               onClick={() => setIdentifierType('email')}
-              className={`px-3 py-1.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 border cursor-pointer ${
+              className={`min-h-[44px] px-4 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 border cursor-pointer ${
                 identifierType === 'email'
                   ? 'border-[color:var(--wed-primary)] bg-[color:var(--wed-primary)]/10 text-[color:var(--wed-primary)]'
                   : 'border-[color:var(--wed-accent)]/30 text-[color:var(--wed-muted-ink)]'

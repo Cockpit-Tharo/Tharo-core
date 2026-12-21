@@ -89,8 +89,7 @@ export function HostCelebrationView({
   isPlannerPreview = false,
 }: HostCelebrationViewProps) {
   const { setThemeTokens } = useWeddingTheme();
-  const { activeLocale, activeScript, largeText, toggleLargeText, t } = useWeddingLocale();
-  const isHindi = activeScript === 'hi';
+  const { activeLocale, largeText, toggleLargeText, t } = useWeddingLocale();
 
   const [activeTab, setActiveTab] = useState<HostTab>('home');
   const [guestPill, setGuestPill] = useState<HostGuestPill>('all');
@@ -166,13 +165,19 @@ export function HostCelebrationView({
       setSseConnected(false);
       return;
     }
-    const sseBase = (process.env.NEXT_PUBLIC_API_URL || '').trim().replace(/\/+$/, '');
-    const streamUrl = `${sseBase}/api/wedding/host/weddings/${encodeURIComponent(weddingId)}/events/stream`;
+    const streamUrl = `/api/wedding/host/weddings/${encodeURIComponent(weddingId)}/events/stream`;
     let closed = false;
     let es: EventSource | null = null;
     let retryTimer: number | null = null;
+    let debounceTimer: number | null = null;
     let retryDelayMs = 2000;
-    const refresh = () => loadHostDashboard();
+    const refresh = () => {
+      if (debounceTimer !== null) window.clearTimeout(debounceTimer);
+      debounceTimer = window.setTimeout(() => {
+        debounceTimer = null;
+        void loadHostDashboard();
+      }, 400);
+    };
 
     const connect = () => {
       if (closed) return;
@@ -210,6 +215,7 @@ export function HostCelebrationView({
       closed = true;
       setSseConnected(false);
       if (retryTimer !== null) window.clearTimeout(retryTimer);
+      if (debounceTimer !== null) window.clearTimeout(debounceTimer);
       es?.close();
     };
   }, [weddingId, loadHostDashboard]);
@@ -479,16 +485,20 @@ export function HostCelebrationView({
     return map;
   }, [rooms]);
 
-  const pickupByHouseholdName = useMemo(() => {
-    const map = new Map<string, any>();
+  const pickupLookup = useMemo(() => {
+    const byHouseholdId = new Map<string, any>();
+    const byHouseholdName = new Map<string, any>();
     for (const batch of pickups) {
       for (const stop of batch.memberStops || []) {
+        if (stop.householdId) {
+          byHouseholdId.set(String(stop.householdId), batch);
+        }
         if (stop.householdName) {
-          map.set(String(stop.householdName).toLowerCase(), batch);
+          byHouseholdName.set(String(stop.householdName).toLowerCase(), batch);
         }
       }
     }
-    return map;
+    return { byHouseholdId, byHouseholdName };
   }, [pickups]);
 
   const outstationArrivals = useMemo(() => {
@@ -503,12 +513,15 @@ export function HostCelebrationView({
       driverBatch?: any;
     }> = [];
     for (const hh of outstationHouseholds) {
-      const batch = pickupByHouseholdName.get(String(hh.householdName || '').toLowerCase());
+      const batch =
+        pickupLookup.byHouseholdId.get(String(hh._id)) ||
+        pickupLookup.byHouseholdName.get(String(hh.householdName || '').toLowerCase());
       const legsFound: any[] = [];
       for (const m of hh.members || []) {
-        const arr = (m.travelLegs || []).find((l: any) => l.direction !== 'departure');
-        if (arr) {
-          legsFound.push({ memberName: m.fullName, leg: arr });
+        for (const arr of m.travelLegs || []) {
+          if (arr && arr.direction !== 'departure') {
+            legsFound.push({ memberName: m.fullName, leg: arr });
+          }
         }
       }
       if (legsFound.length > 0) {
@@ -541,7 +554,7 @@ export function HostCelebrationView({
         new Date(a.arrivalTime || '2099-01-01').getTime() -
         new Date(b.arrivalTime || '2099-01-01').getTime()
     );
-  }, [outstationHouseholds, pickupByHouseholdName]);
+  }, [outstationHouseholds, pickupLookup]);
 
   const dayGroups = useMemo(() => groupCeremoniesByDay(ceremonies, venueTz), [ceremonies, venueTz]);
 
@@ -599,6 +612,12 @@ export function HostCelebrationView({
   const assignedRoomsCount = rooms.filter((r) => Boolean(r.assignedHouseholdId)).length;
   const activeThemeEntry = getThemeCatalogEntry(wedding.themePresetKey);
   const activeDayGroup = dayGroups.find((g) => g.dateKey === selectedDayKey) || dayGroups[0] || null;
+  const isViewOnlyHost = wedding.myAccess === 'view';
+  const canApproveThemes = !isViewOnlyHost && wedding.hostPermissions?.canApproveThemes !== false;
+  const canManageGuestRequests =
+    !isViewOnlyHost && wedding.hostPermissions?.canManageGuestRequests !== false;
+  const canModerateMoments = !isViewOnlyHost && wedding.hostPermissions?.canModerateMoments !== false;
+  const totalBlessingsAvailable = Math.max(blessings.length, Number(dashboard?.totalBlessingsCount || 0));
 
   return (
     <div className="min-h-[100dvh] flex flex-col bg-[color:var(--wed-bg)] text-[color:var(--wed-ink)]">
@@ -721,6 +740,13 @@ export function HostCelebrationView({
 
       {/* Main Content Area */}
       <main className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 pt-5 pb-28 lg:pb-12 space-y-5">
+        {isViewOnlyHost && (
+          <div className="rounded-2xl px-4 py-3 bg-[color:var(--wed-badge-warn-bg)] text-[color:var(--wed-badge-warn-ink)] text-xs sm:text-sm font-medium flex items-center gap-2">
+            <ShieldCheck className="w-4 h-4 shrink-0" />
+            <span>{t('msg_host_view_only')}</span>
+          </div>
+        )}
+
         {notice && (
           <div className="rounded-2xl px-4 py-3 bg-[color:var(--wed-badge-ok-bg)] text-[color:var(--wed-badge-ok-ink)] text-xs sm:text-sm font-semibold flex items-center justify-between gap-2">
             <span className="inline-flex items-center gap-2">
@@ -905,8 +931,8 @@ export function HostCelebrationView({
                     </span>
                   </div>
 
-                  <div className="flex flex-wrap gap-2.5">
-                    {!wedding.themeConfirmedByHost && (
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    {canApproveThemes && !wedding.themeConfirmedByHost && (
                       <button
                         type="button"
                         disabled={busy}
@@ -918,16 +944,18 @@ export function HostCelebrationView({
                       </button>
                     )}
 
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => setThemeSheetOpen(true)}
-                      className="min-h-[44px] px-4 rounded-full border border-[color:var(--wed-accent)]/40 bg-[color:var(--wed-bg)] text-[color:var(--wed-ink)] text-xs sm:text-sm font-semibold cursor-pointer"
-                    >
-                      {wedding.themeConfirmedByHost ? t('cta_change_theme') : t('cta_explore_themes')}
-                    </button>
+                    {canApproveThemes && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => setThemeSheetOpen(true)}
+                        className="min-h-[44px] px-4 rounded-full border border-[color:var(--wed-accent)]/40 bg-[color:var(--wed-bg)] text-[color:var(--wed-ink)] text-xs sm:text-sm font-semibold cursor-pointer"
+                      >
+                        {wedding.themeConfirmedByHost ? t('cta_change_theme') : t('cta_explore_themes')}
+                      </button>
+                    )}
 
-                    {!wedding.eSignApproval?.approved && (
+                    {!isViewOnlyHost && !wedding.eSignApproval?.approved && (
                       <button
                         type="button"
                         disabled={busy}
@@ -937,6 +965,13 @@ export function HostCelebrationView({
                         <ShieldCheck className="w-4 h-4 shrink-0" />
                         <span>{t('cta_approve_proof')}</span>
                       </button>
+                    )}
+
+                    {!canApproveThemes && (
+                      <span className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium bg-[color:var(--wed-badge-neutral-bg)] text-[color:var(--wed-badge-neutral-ink)]">
+                        <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                        <span>{t('msg_managed_by_planner')}</span>
+                      </span>
                     )}
                   </div>
                 </section>
@@ -991,17 +1026,24 @@ export function HostCelebrationView({
                   {t('msg_guests_rsvps_sub')}
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setVipRequestError(null);
-                  setVipRequestOpen(true);
-                }}
-                className="min-h-[44px] px-4 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
-              >
-                <UserPlus className="w-4 h-4 shrink-0" />
-                <span>{t('cta_request_vip_note')}</span>
-              </button>
+              {canManageGuestRequests ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setVipRequestError(null);
+                    setVipRequestOpen(true);
+                  }}
+                  className="min-h-[44px] px-4 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+                >
+                  <UserPlus className="w-4 h-4 shrink-0" />
+                  <span>{t('cta_request_vip_note')}</span>
+                </button>
+              ) : (
+                <span className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium bg-[color:var(--wed-badge-neutral-bg)] text-[color:var(--wed-badge-neutral-ink)] shrink-0">
+                  <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                  <span>{t('msg_managed_by_planner')}</span>
+                </span>
+              )}
             </div>
 
             {/* Catering & Dietary Snapshot Card */}
@@ -1018,13 +1060,15 @@ export function HostCelebrationView({
                     {cateringBreakdown.totalAttendingGuests} {t('label_attending_guests')}
                   </span>
                 </div>
-                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-center weds-tabular">
+                <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 text-center weds-tabular">
                   {[
-                    { label: t('label_diet_veg'), val: cateringBreakdown.vegCount },
-                    { label: t('label_diet_jain'), val: cateringBreakdown.jainCount },
-                    { label: t('label_diet_nonveg'), val: cateringBreakdown.nonVegCount },
-                    { label: t('label_diet_kids'), val: cateringBreakdown.kidsCount },
-                    { label: t('label_diet_bar'), val: cateringBreakdown.barGuestsCount },
+                    { label: t('label_diet_veg'), val: cateringBreakdown.vegCount ?? 0 },
+                    { label: t('label_diet_jain'), val: cateringBreakdown.jainCount ?? 0 },
+                    { label: t('label_chauvihar'), val: cateringBreakdown.chauviharCount ?? 0 },
+                    { label: t('label_diet_nonveg'), val: cateringBreakdown.nonVegCount ?? 0 },
+                    { label: t('label_diet_kids'), val: cateringBreakdown.kidsCount ?? 0 },
+                    { label: t('label_diet_bar'), val: cateringBreakdown.barGuestsCount ?? 0 },
+                    { label: t('pill_maybe_short'), val: cateringBreakdown.maybePax ?? catering.totalMaybePax ?? 0 },
                   ].map((item) => (
                     <div
                       key={item.label}
@@ -1403,22 +1447,28 @@ export function HostCelebrationView({
                         </div>
                       )}
 
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setRoomNoteTarget({
-                            roomId: assignedRoom ? String(assignedRoom._id) : undefined,
-                            householdName: hh.householdName,
-                            primaryPhoneE164: hh.primaryPhoneE164,
-                            roomLabel: roomLabel || undefined,
-                            existingNote: assignedRoom?.hostPreferenceNote || '',
-                          })
-                        }
-                        className="mt-auto min-h-[44px] px-4 rounded-full border border-[color:var(--wed-primary)]/40 bg-[color:var(--wed-bg)] text-[color:var(--wed-primary)] text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                      >
-                        <BedDouble className="w-3.5 h-3.5 shrink-0" />
-                        <span>{t('cta_request_room_note')}</span>
-                      </button>
+                      {canManageGuestRequests ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setRoomNoteTarget({
+                              roomId: assignedRoom ? String(assignedRoom._id) : undefined,
+                              householdName: hh.householdName,
+                              primaryPhoneE164: hh.primaryPhoneE164,
+                              roomLabel: roomLabel || undefined,
+                              existingNote: assignedRoom?.hostPreferenceNote || '',
+                            })
+                          }
+                          className="mt-auto min-h-[44px] px-4 rounded-full border border-[color:var(--wed-primary)]/40 bg-[color:var(--wed-bg)] text-[color:var(--wed-primary)] text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          <BedDouble className="w-3.5 h-3.5 shrink-0" />
+                          <span>{t('cta_request_room_note')}</span>
+                        </button>
+                      ) : (
+                        <p className="mt-auto text-[11px] font-medium text-[color:var(--wed-muted-ink)] pt-1">
+                          {t('msg_managed_by_planner')}
+                        </p>
+                      )}
                     </article>
                   );
                 })}
@@ -1622,24 +1672,30 @@ export function HostCelebrationView({
                         {copiedTableQr ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                         <span>{copiedTableQr ? t('cta_copied') : t('cta_copy_qr_link')}</span>
                       </button>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={handleToggleTableQr}
-                        className="min-h-[44px] px-4 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                      >
-                        {wedding.tableQrEnabled === false ? (
-                          <>
-                            <PlayCircle className="w-3.5 h-3.5" />
-                            <span>{t('cta_resume_uploads')}</span>
-                          </>
-                        ) : (
-                          <>
-                            <PauseCircle className="w-3.5 h-3.5" />
-                            <span>{t('cta_pause_qr')}</span>
-                          </>
-                        )}
-                      </button>
+                      {canModerateMoments ? (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={handleToggleTableQr}
+                          className="min-h-[44px] px-4 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                        >
+                          {wedding.tableQrEnabled === false ? (
+                            <>
+                              <PlayCircle className="w-3.5 h-3.5" />
+                              <span>{t('cta_resume_uploads')}</span>
+                            </>
+                          ) : (
+                            <>
+                              <PauseCircle className="w-3.5 h-3.5" />
+                              <span>{t('cta_pause_qr')}</span>
+                            </>
+                          )}
+                        </button>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-medium bg-[color:var(--wed-badge-neutral-bg)] text-[color:var(--wed-badge-neutral-ink)]">
+                          {t('msg_managed_by_planner')}
+                        </span>
+                      )}
                     </div>
                   </section>
                 )}
@@ -1710,30 +1766,32 @@ export function HostCelebrationView({
                                   {p.caption}
                                 </p>
                               )}
-                              <div className="mt-auto flex gap-2 pt-1">
-                                {p.moderationStatus !== 'published' && (
-                                  <button
-                                    type="button"
-                                    disabled={busy}
-                                    onClick={() => handleModeratePhoto(String(p._id), 'published')}
-                                    className="flex-1 min-h-[44px] rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-xs font-semibold inline-flex items-center justify-center gap-1 cursor-pointer"
-                                  >
-                                    <Eye className="w-3.5 h-3.5" />
-                                    <span>{t('cta_approve')}</span>
-                                  </button>
-                                )}
-                                {p.moderationStatus !== 'hidden' && (
-                                  <button
-                                    type="button"
-                                    disabled={busy}
-                                    onClick={() => handleModeratePhoto(String(p._id), 'hidden')}
-                                    className="flex-1 min-h-[44px] rounded-full border border-[color:var(--wed-accent)]/35 bg-[color:var(--wed-bg)] text-[color:var(--wed-ink)] text-xs font-semibold inline-flex items-center justify-center gap-1 cursor-pointer"
-                                  >
-                                    <EyeOff className="w-3.5 h-3.5" />
-                                    <span>{t('cta_hide')}</span>
-                                  </button>
-                                )}
-                              </div>
+                              {canModerateMoments && (
+                                <div className="mt-auto flex gap-2 pt-1">
+                                  {p.moderationStatus !== 'published' && (
+                                    <button
+                                      type="button"
+                                      disabled={busy}
+                                      onClick={() => handleModeratePhoto(String(p._id), 'published')}
+                                      className="flex-1 min-h-[44px] rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-xs font-semibold inline-flex items-center justify-center gap-1 cursor-pointer"
+                                    >
+                                      <Eye className="w-3.5 h-3.5" />
+                                      <span>{t('cta_approve')}</span>
+                                    </button>
+                                  )}
+                                  {p.moderationStatus !== 'hidden' && (
+                                    <button
+                                      type="button"
+                                      disabled={busy}
+                                      onClick={() => handleModeratePhoto(String(p._id), 'hidden')}
+                                      className="flex-1 min-h-[44px] rounded-full border border-[color:var(--wed-accent)]/35 bg-[color:var(--wed-bg)] text-[color:var(--wed-ink)] text-xs font-semibold inline-flex items-center justify-center gap-1 cursor-pointer"
+                                    >
+                                      <EyeOff className="w-3.5 h-3.5" />
+                                      <span>{t('cta_hide')}</span>
+                                    </button>
+                                  )}
+                                </div>
+                              )}
                             </div>
                           </article>
                         );
@@ -1751,7 +1809,7 @@ export function HostCelebrationView({
                             }}
                             className="min-h-[44px] px-5 rounded-full border border-[color:var(--wed-accent)]/35 bg-[color:var(--wed-surface)] text-xs font-semibold text-[color:var(--wed-ink)] cursor-pointer"
                           >
-                            {t('cta_show_more_photos')} ({Math.max(guestCamPhotos.length, dashboard?.totalMediaCount || 0) - photosVisibleCount} {t('label_remaining')})
+                            {t('cta_show_more_photos')} ({Math.max(0, Math.max(guestCamPhotos.length, dashboard?.totalMediaCount || 0) - photosVisibleCount)} {t('label_remaining')})
                           </button>
                         </div>
                       )}
@@ -1764,7 +1822,7 @@ export function HostCelebrationView({
                   <div className="flex items-center gap-2">
                     <HeartHandshake className="w-4 h-4 text-[color:var(--wed-primary)]" />
                     <h2 className="weds-editorial-heading text-xl font-semibold">
-                      {t('pill_blessings')} ({blessings.length})
+                      {t('pill_blessings')} ({totalBlessingsAvailable})
                     </h2>
                   </div>
 
@@ -1787,31 +1845,41 @@ export function HostCelebrationView({
                             <span className="font-semibold text-[color:var(--wed-primary)]">
                               — {b.authorName || b.householdName}
                             </span>
-                            <button
-                              type="button"
-                              disabled={busy}
-                              onClick={() =>
-                                handleModerateBlessing(
-                                  b.blessingId,
-                                  b.status === 'hidden' ? 'published' : 'hidden'
-                                )
-                              }
-                              className="min-h-[44px] px-3.5 rounded-full border border-[color:var(--wed-accent)]/30 bg-[color:var(--wed-bg)] text-[color:var(--wed-ink)] text-[11px] font-semibold cursor-pointer"
-                            >
-                              {b.status === 'hidden' ? t('cta_restore') : t('cta_hide')}
-                            </button>
+                            {canModerateMoments && (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() =>
+                                  handleModerateBlessing(
+                                    b.blessingId,
+                                    b.status === 'hidden' ? 'published' : 'hidden'
+                                  )
+                                }
+                                className="min-h-[44px] px-3.5 rounded-full border border-[color:var(--wed-accent)]/30 bg-[color:var(--wed-bg)] text-[color:var(--wed-ink)] text-[11px] font-semibold cursor-pointer"
+                              >
+                                {b.status === 'hidden' ? t('cta_restore') : t('cta_hide')}
+                              </button>
+                            )}
                           </div>
                         </article>
                       ))}
                       </div>
-                      {blessings.length > blessingsVisibleCount && (
+                      {(blessings.length > blessingsVisibleCount || Number(dashboard?.totalBlessingsCount || 0) > blessings.length) && (
                         <div className="text-center pt-1">
                           <button
                             type="button"
-                            onClick={() => setBlessingsVisibleCount((c) => c + 12)}
+                            onClick={() => {
+                              setBlessingsVisibleCount((c) => c + 12);
+                              if (
+                                blessingsVisibleCount + 12 >= blessings.length &&
+                                Number(dashboard?.totalBlessingsCount || 0) > blessingsFetchLimit
+                              ) {
+                                setBlessingsFetchLimit((l) => Math.min(500, l + 100));
+                              }
+                            }}
                             className="min-h-[44px] px-5 rounded-full border border-[color:var(--wed-accent)]/35 bg-[color:var(--wed-surface)] text-xs font-semibold text-[color:var(--wed-ink)] cursor-pointer"
                           >
-                            {t('cta_show_more_blessings')} ({blessings.length - blessingsVisibleCount} {t('label_remaining')})
+                            {t('cta_show_more_blessings')} ({Math.max(0, totalBlessingsAvailable - blessingsVisibleCount)} {t('label_remaining')})
                           </button>
                         </div>
                       )}
@@ -1839,7 +1907,7 @@ export function HostCelebrationView({
               }`}
           >
             <Home className="w-[19px] h-[19px]" />
-            <span>{isHindi ? 'होम' : 'Home'}</span>
+            <span>{t('nav_home')}</span>
           </button>
 
           <button
@@ -1851,7 +1919,7 @@ export function HostCelebrationView({
               }`}
           >
             <Users className="w-[19px] h-[19px]" />
-            <span>{isHindi ? 'मेहमान' : 'Guests'}</span>
+            <span>{t('nav_guests_short')}</span>
           </button>
 
           {/* Center Elevated [Planner] Concierge Capsule */}
@@ -1863,7 +1931,7 @@ export function HostCelebrationView({
               className="w-full min-h-[48px] px-2 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] shadow-md flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold cursor-pointer active:scale-95 transition-transform"
             >
               <Headphones className="w-4 h-4" />
-              <span>{isHindi ? 'प्लानर' : 'Planner'}</span>
+              <span>{t('nav_planner_short')}</span>
             </button>
           </div>
 
@@ -1877,7 +1945,7 @@ export function HostCelebrationView({
               }`}
           >
             <BedDouble className="w-[19px] h-[19px]" />
-            <span>{isHindi ? 'ठहराव' : 'Stays'}</span>
+            <span>{t('nav_stays_short')}</span>
           </button>
 
           <button
@@ -1890,7 +1958,7 @@ export function HostCelebrationView({
               }`}
           >
             <CalendarDays className="w-[19px] h-[19px]" />
-            <span>{isHindi ? 'इवेंट्स' : 'Events'}</span>
+            <span>{t('nav_events_short')}</span>
           </button>
         </div>
       </nav>
@@ -1913,6 +1981,7 @@ export function HostCelebrationView({
         wedding={wedding}
         ceremonies={ceremonies}
         senderStatus={dashboard?.senderStatus || null}
+        canEditHostSettings={!isViewOnlyHost}
         onRefreshDashboard={loadHostDashboard}
         isPlannerPreview={isPlannerPreview}
         onSignOut={handleSignOut}

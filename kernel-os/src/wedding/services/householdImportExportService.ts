@@ -762,7 +762,7 @@ export async function submitGuestRsvp(input: {
   agencyId: string;
   weddingId: string;
   householdId: string;
-  mode: 'attending' | 'maybe' | 'declined';
+  mode: 'attending' | 'maybe' | 'declined' | 'preserve';
   expectedVersion?: number;
   declineBlessingNote?: string;
   songRequest?: string;
@@ -895,7 +895,10 @@ export async function submitGuestRsvp(input: {
               : 'declined',
           };
         });
-      } else if (!input.memberUpdates || input.memberUpdates.length === 0) {
+      } else if (
+        input.mode !== 'preserve' &&
+        (!input.memberUpdates || input.memberUpdates.length === 0)
+      ) {
         member.ceremonyRsvps = member.invitedCeremonyIds.map((cid) => ({
           ceremonyId: cid,
           status: 'attending',
@@ -962,18 +965,20 @@ export async function submitGuestRsvp(input: {
       }
     }
 
-    if (anyAttending || anyMaybe || anyDeclined) {
-      if (anyAttending && (anyDeclined || anyMaybe)) {
-        household.rsvpStatus = 'partial';
-      } else if (anyAttending) {
-        household.rsvpStatus = 'confirmed';
-      } else if (anyMaybe) {
-        household.rsvpStatus = 'maybe';
-      } else {
-        household.rsvpStatus = 'declined';
+    if (input.mode !== 'preserve') {
+      if (anyAttending || anyMaybe || anyDeclined) {
+        if (anyAttending && (anyDeclined || anyMaybe)) {
+          household.rsvpStatus = 'partial';
+        } else if (anyAttending) {
+          household.rsvpStatus = 'confirmed';
+        } else if (anyMaybe) {
+          household.rsvpStatus = 'maybe';
+        } else {
+          household.rsvpStatus = 'declined';
+        }
       }
+      household.rsvpSource = input.source || 'portal';
     }
-    household.rsvpSource = input.source || 'portal';
   }
 
   if (input.songRequest !== undefined) {

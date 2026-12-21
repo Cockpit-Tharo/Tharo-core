@@ -83,6 +83,14 @@
   font-size: 1.18rem !important;
 }
 
+.weds-large-text .weds-floating-pill-dock,
+.weds-large-text .weds-floating-pill-dock a,
+.weds-large-text .weds-floating-pill-dock button,
+.weds-large-text .weds-floating-pill-dock span {
+  font-size: 12px !important;
+  line-height: 1.15 !important;
+}
+
 /* iOS / Android < 1024px Safari input anti-zoom */
 @media (max-width: 1023px) {
   .weds-theme-root input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
@@ -127,6 +135,16 @@
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
     background-color: var(--wed-surface);
+  }
+}
+
+@media (prefers-contrast: more) {
+  .weds-floating-pill-dock {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background-color: var(--wed-surface);
+    border-width: 2px;
+    border-color: var(--wed-ink);
   }
 }
 

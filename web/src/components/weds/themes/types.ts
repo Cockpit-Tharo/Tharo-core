@@ -21,6 +21,7 @@ export interface PublicInviteCoverData {
   startDate: string;
   endDate: string;
   venueCity: string;
+  venueTimezone?: string;
   venueSetting?: WeddingVenueSetting;
   sacredCrest?: string;
   tonePackKey?: string;

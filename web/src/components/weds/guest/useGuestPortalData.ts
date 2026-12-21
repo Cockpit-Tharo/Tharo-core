@@ -83,10 +83,9 @@ export function useGuestPortalData(slug: string, weddingId: string) {
     }
 
     const accessToken = data?.household?.accessToken;
-    const sseBase = (process.env.NEXT_PUBLIC_API_URL || '').trim().replace(/\/+$/, '');
     const streamUrl = accessToken
-      ? `${sseBase}/api/wedding/guest/portal/${encodeURIComponent(slug)}/g/${encodeURIComponent(accessToken)}/events/stream`
-      : `${sseBase}/api/wedding/guest/portal/${encodeURIComponent(slug)}/me/events/stream`;
+      ? `/api/wedding/guest/portal/${encodeURIComponent(slug)}/g/${encodeURIComponent(accessToken)}/events/stream`
+      : `/api/wedding/guest/portal/${encodeURIComponent(slug)}/me/events/stream`;
 
     let closed = false;
     let es: EventSource | null = null;

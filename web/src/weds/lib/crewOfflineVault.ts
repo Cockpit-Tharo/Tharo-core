@@ -5,7 +5,8 @@ export type CrewOfflineActionType =
   | 'pickup_dropped'
   | 'room_checked_in'
   | 'hamper_placed'
-  | 'room_published';
+  | 'room_published'
+  | 'gate_checked_in';
 
 export interface QueuedCrewAction {
   clientActionId: string;

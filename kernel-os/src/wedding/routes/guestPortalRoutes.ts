@@ -634,7 +634,9 @@ router.post('/portal/:slug/g/:accessToken/rsvp', async (req: Request, res: Respo
       agencyId: String(ctx.wedding.agencyId),
       weddingId: String(ctx.wedding._id),
       householdId: String(ctx.household._id),
-      mode: req.body.mode || 'attending',
+      mode: ['attending', 'maybe', 'declined', 'preserve'].includes(String(req.body.mode || ''))
+        ? req.body.mode
+        : 'attending',
       expectedVersion: req.body.expectedVersion,
       declineBlessingNote: req.body.declineBlessingNote,
       songRequest: req.body.songRequest,
@@ -1681,7 +1683,9 @@ router.post('/portal/:slug/me/rsvp', async (req: Request, res: Response) => {
       agencyId: String(ctx.wedding.agencyId),
       weddingId: String(ctx.wedding._id),
       householdId: String(ctx.household._id),
-      mode: req.body.mode || 'attending',
+      mode: ['attending', 'maybe', 'declined', 'preserve'].includes(String(req.body.mode || ''))
+        ? req.body.mode
+        : 'attending',
       expectedVersion: req.body.expectedVersion,
       declineBlessingNote: req.body.declineBlessingNote,
       songRequest: req.body.songRequest,

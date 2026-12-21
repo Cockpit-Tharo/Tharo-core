@@ -174,7 +174,7 @@ export function GuestBottomSheet({
           transform: dragY > 0 ? `translate3d(0, ${dragY}px, 0)` : undefined,
           transition: isDragging ? 'none' : 'transform 180ms cubic-bezier(0.22, 1, 0.36, 1)',
         }}
-        className={`weds-sheet-panel w-full ${widthClass} max-h-[92dvh] sm:max-h-[88dvh] flex flex-col rounded-t-[28px] sm:rounded-[28px] bg-[color:var(--wed-bg)] border-t sm:border border-[color:var(--wed-accent)]/35 shadow-2xl overflow-hidden text-[color:var(--wed-ink)]`}
+        className={`weds-sheet-panel w-full ${widthClass} max-h-[92dvh] sm:max-h-[88dvh] flex flex-col rounded-t-[24px] sm:rounded-[24px] bg-[color:var(--wed-bg)] border-t sm:border border-[color:var(--wed-accent)]/35 shadow-2xl overflow-hidden text-[color:var(--wed-ink)]`}
       >
         {/* Mobile grabber handle with native pointer swipe-to-dismiss */}
         <div

@@ -1,8 +1,10 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
-import { Camera, CheckCircle2, Clock, PauseCircle, Sparkles, Upload } from 'lucide-react';
+import { Camera, Check, CheckCircle2, ChevronDown, Clock, PauseCircle, Sparkles, Upload } from 'lucide-react';
 import { weddingApiFetch } from '@/weds/lib/apiClient';
+import { prepareMediaForUpload, putFileWithProgress } from '@/weds/lib/mediaUploadHelpers';
+import { GuestBottomSheet } from './GuestBottomSheet';
 import { useWeddingTheme } from '../WeddingThemeProvider';
 import { useWeddingLocale } from '../WeddingLocaleProvider';
 import { LocalePillSwitcher } from '../LocalePillSwitcher';
@@ -10,30 +12,6 @@ import { LocalePillSwitcher } from '../LocalePillSwitcher';
 interface TableQrUploadViewProps {
   slug: string;
   token: string;
-}
-
-async function compressPhotoIfNeeded(file: File): Promise<File> {
-  if (!file.type.startsWith('image/') || file.size <= 1.2 * 1024 * 1024) return file;
-  try {
-    const bitmap = await createImageBitmap(file);
-    const maxDim = 1920;
-    const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height));
-    const width = Math.max(1, Math.round(bitmap.width * scale));
-    const height = Math.max(1, Math.round(bitmap.height * scale));
-    const canvas = document.createElement('canvas');
-    canvas.width = width;
-    canvas.height = height;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return file;
-    ctx.drawImage(bitmap, 0, 0, width, height);
-    const blob = await new Promise<Blob | null>((resolve) =>
-      canvas.toBlob((b) => resolve(b), 'image/jpeg', 0.84)
-    );
-    if (!blob) return file;
-    return new File([blob], file.name.replace(/\.\w+$/, '.jpg'), { type: 'image/jpeg' });
-  } catch {
-    return file;
-  }
 }
 
 export function TableQrUploadView({ slug, token }: TableQrUploadViewProps) {
@@ -52,6 +30,8 @@ export function TableQrUploadView({ slug, token }: TableQrUploadViewProps) {
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
 
   const [uploading, setUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
+  const [ceremonyPickerOpen, setCeremonyPickerOpen] = useState(false);
   const [uploadCount, setUploadCount] = useState(0);
   const [successNote, setSuccessNote] = useState<string | null>(null);
 
@@ -105,13 +85,11 @@ export function TableQrUploadView({ slug, token }: TableQrUploadViewProps) {
     e.preventDefault();
     if (!selectedFile || !guestName.trim()) return;
     setUploading(true);
+    setUploadProgress(0);
     setErrorMsg(null);
     setSuccessNote(null);
     try {
-      const preparedFile = await compressPhotoIfNeeded(selectedFile);
-      if (preparedFile.type.startsWith('video/') && preparedFile.size > 50 * 1024 * 1024) {
-        throw new Error('Please keep short videos under 50 MB.');
-      }
+      const prepared = await prepareMediaForUpload(selectedFile);
 
       const signed = await weddingApiFetch<{ uploadUrl: string; storageKey: string }>(
         `/${encodeURIComponent(slug)}/table-qr/upload-url`,
@@ -119,21 +97,19 @@ export function TableQrUploadView({ slug, token }: TableQrUploadViewProps) {
           method: 'POST',
           body: JSON.stringify({
             token,
-            mimeType: preparedFile.type || 'image/jpeg',
-            fileName: preparedFile.name,
-            fileSizeBytes: preparedFile.size,
+            mimeType: prepared.mimeType,
+            fileName: prepared.file.name,
+            fileSizeBytes: prepared.file.size,
           }),
         }
       );
 
-      const putRes = await fetch(signed.uploadUrl, {
-        method: 'PUT',
-        headers: { 'Content-Type': preparedFile.type || 'image/jpeg' },
-        body: preparedFile,
-      });
-      if (!putRes.ok) {
-        throw new Error('Could not upload your file right now. Please try again.');
-      }
+      await putFileWithProgress(
+        signed.uploadUrl,
+        prepared.file,
+        prepared.mimeType,
+        (pct) => setUploadProgress(pct)
+      );
 
       await weddingApiFetch(`/${encodeURIComponent(slug)}/table-qr/media`, {
         method: 'POST',
@@ -143,8 +119,8 @@ export function TableQrUploadView({ slug, token }: TableQrUploadViewProps) {
           caption: caption.trim() || undefined,
           ceremonyId: ceremonyId || undefined,
           storageKey: signed.storageKey,
-          mimeType: preparedFile.type || 'image/jpeg',
-          fileSizeBytes: preparedFile.size,
+          mimeType: prepared.mimeType,
+          fileSizeBytes: prepared.file.size,
         }),
       });
 
@@ -152,11 +128,12 @@ export function TableQrUploadView({ slug, token }: TableQrUploadViewProps) {
       setSelectedFile(null);
       setCaption('');
       if (fileInputRef.current) fileInputRef.current.value = '';
-      setSuccessNote('Shared with the Hosts! Your moment will appear in the Wedding Gallery once approved.');
+      setSuccessNote(t('msg_table_qr_success'));
     } catch (err: any) {
       setErrorMsg(err?.message || 'Upload failed. Please try again.');
     } finally {
       setUploading(false);
+      setUploadProgress(0);
     }
   };
 
@@ -211,8 +188,8 @@ export function TableQrUploadView({ slug, token }: TableQrUploadViewProps) {
                 <div>
                   <p>{successNote}</p>
                   {uploadCount > 0 && (
-                    <p className="mt-1 opacity-85">
-                      Uploaded {uploadCount} moment{uploadCount === 1 ? '' : 's'} from this device.
+                    <p className="mt-1 opacity-85 weds-tabular">
+                      {t('msg_uploaded_count_prefix')} {uploadCount} {t('msg_uploaded_count_suffix')}
                     </p>
                   )}
                 </div>
@@ -238,23 +215,24 @@ export function TableQrUploadView({ slug, token }: TableQrUploadViewProps) {
             </label>
 
             {Array.isArray(statusData?.ceremonies) && statusData.ceremonies.length > 0 && (
-              <label className="block space-y-1.5">
-                <span className="text-xs font-semibold text-[color:var(--wed-ink)]">
+              <div className="block space-y-1.5">
+                <span className="text-xs font-semibold text-[color:var(--wed-ink)] block">
                   {t('label_celebration_opt')}
                 </span>
-                <select
-                  value={ceremonyId}
-                  onChange={(e) => setCeremonyId(e.target.value)}
-                  className="w-full min-h-[46px] px-3.5 rounded-2xl bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/30 text-sm text-[color:var(--wed-ink)] focus:outline-none focus:border-[color:var(--wed-primary)]"
+                <button
+                  type="button"
+                  onClick={() => setCeremonyPickerOpen(true)}
+                  className="w-full min-h-[48px] px-3.5 rounded-2xl bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/30 text-sm text-[color:var(--wed-ink)] flex items-center justify-between gap-2 cursor-pointer hover:border-[color:var(--wed-primary)]"
                 >
-                  <option value="">{t('label_general_moment')}</option>
-                  {statusData.ceremonies.map((c: any) => (
-                    <option key={c._id} value={c._id}>
-                      {c.title}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  <span className="truncate">
+                    {ceremonyId
+                      ? statusData.ceremonies.find((c: any) => String(c._id) === ceremonyId)?.title ||
+                        t('label_general_moment')
+                      : t('label_general_moment')}
+                  </span>
+                  <ChevronDown className="w-4 h-4 text-[color:var(--wed-muted-ink)] shrink-0" />
+                </button>
+              </div>
             )}
 
             <div className="space-y-2">
@@ -325,6 +303,21 @@ export function TableQrUploadView({ slug, token }: TableQrUploadViewProps) {
               />
             </label>
 
+            {uploading && (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-xs font-semibold text-[color:var(--wed-muted-ink)] weds-tabular">
+                  <span>{t('label_uploading_moment')}</span>
+                  <span>{uploadProgress}%</span>
+                </div>
+                <div className="w-full h-2 rounded-full bg-[color:var(--wed-bg)] overflow-hidden border border-[color:var(--wed-accent)]/20">
+                  <div
+                    className="h-full rounded-full bg-[color:var(--wed-primary)] transition-[width] duration-150"
+                    style={{ width: `${Math.max(4, uploadProgress)}%` }}
+                  />
+                </div>
+              </div>
+            )}
+
             <button
               type="submit"
               disabled={uploading || !selectedFile || !guestName.trim()}
@@ -333,7 +326,7 @@ export function TableQrUploadView({ slug, token }: TableQrUploadViewProps) {
               {uploading ? (
                 <>
                   <Clock className="w-4 h-4 animate-spin" />
-                  <span>{t('label_uploading_moment')}</span>
+                  <span>{t('label_uploading_moment')} ({uploadProgress}%)</span>
                 </>
               ) : (
                 <>
@@ -345,6 +338,51 @@ export function TableQrUploadView({ slug, token }: TableQrUploadViewProps) {
           </form>
         )}
       </div>
+
+      <GuestBottomSheet
+        open={ceremonyPickerOpen}
+        onClose={() => setCeremonyPickerOpen(false)}
+        title={t('label_choose_celebration')}
+      >
+        <div className="space-y-2 pb-2">
+          <button
+            type="button"
+            onClick={() => {
+              setCeremonyId('');
+              setCeremonyPickerOpen(false);
+            }}
+            className={`w-full min-h-[48px] px-4 rounded-2xl border text-left text-sm font-semibold flex items-center justify-between gap-2 cursor-pointer ${
+              !ceremonyId
+                ? 'border-[color:var(--wed-primary)] bg-[color:var(--wed-primary)]/10 text-[color:var(--wed-ink)]'
+                : 'border-[color:var(--wed-accent)]/25 bg-[color:var(--wed-surface)] text-[color:var(--wed-ink)]'
+            }`}
+          >
+            <span>{t('label_general_moment')}</span>
+            {!ceremonyId && <Check className="w-4 h-4 text-[color:var(--wed-primary)] shrink-0" />}
+          </button>
+          {(statusData?.ceremonies || []).map((c: any) => {
+            const active = ceremonyId === String(c._id);
+            return (
+              <button
+                key={String(c._id)}
+                type="button"
+                onClick={() => {
+                  setCeremonyId(String(c._id));
+                  setCeremonyPickerOpen(false);
+                }}
+                className={`w-full min-h-[48px] px-4 rounded-2xl border text-left text-sm font-semibold flex items-center justify-between gap-2 cursor-pointer ${
+                  active
+                    ? 'border-[color:var(--wed-primary)] bg-[color:var(--wed-primary)]/10 text-[color:var(--wed-ink)]'
+                    : 'border-[color:var(--wed-accent)]/25 bg-[color:var(--wed-surface)] text-[color:var(--wed-ink)]'
+                }`}
+              >
+                <span className="truncate">{c.title}</span>
+                {active && <Check className="w-4 h-4 text-[color:var(--wed-primary)] shrink-0" />}
+              </button>
+            );
+          })}
+        </div>
+      </GuestBottomSheet>
     </div>
   );
 }

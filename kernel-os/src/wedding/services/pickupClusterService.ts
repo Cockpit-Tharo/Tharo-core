@@ -1062,6 +1062,11 @@ export async function syncOfflineCrewActions(input: {
       continue;
     }
 
+    if (!Types.ObjectId.isValid(String(act.targetId))) {
+      results.push({ clientActionId: act.clientActionId, status: 'not_found' });
+      continue;
+    }
+
     if (act.actionType === 'pickup_picked_up' || act.actionType === 'pickup_dropped') {
       if (pass.role !== 'airport_desk' && pass.role !== 'family_helper') {
         results.push({ clientActionId: act.clientActionId, status: 'forbidden' });
@@ -1149,21 +1154,66 @@ export async function syncOfflineCrewActions(input: {
 
       results.push({ clientActionId: act.clientActionId, status: 'applied', serverState: snapshot });
     } else if (act.actionType === 'gate_checked_in') {
-      if (pass.role !== 'ceremony_runner' && pass.role !== 'hotel_desk' && pass.role !== 'family_helper') {
+      if (
+        pass.role !== 'ceremony_runner' &&
+        pass.role !== 'hotel_desk' &&
+        pass.role !== 'family_helper' &&
+        pass.role !== 'airport_desk'
+      ) {
         results.push({ clientActionId: act.clientActionId, status: 'forbidden' });
         continue;
       }
-      const snapshot = { targetId: String(act.targetId), checkedIn: true };
+      const hh = await Household.findOne({
+        _id: act.targetId,
+        agencyId: pass.agencyId,
+        weddingId: pass.weddingId,
+      });
+      if (!hh) {
+        results.push({ clientActionId: act.clientActionId, status: 'not_found' });
+        continue;
+      }
+      hh.gateCheckedInAt = new Date();
+      hh.gateCheckedInBy = pass.label;
+      await hh.save();
+      touchedHouseholdIds.add(String(hh._id));
+
+      const snapshot = {
+        householdId: String(hh._id),
+        householdName: hh.householdName,
+        checkedIn: true,
+        gateCheckedInAt: hh.gateCheckedInAt,
+      };
       await Receipt.create({
         agencyId: pass.agencyId,
         weddingId: pass.weddingId,
         crewPassId: pass._id,
         clientActionId: act.clientActionId,
         actionType: act.actionType,
-        targetId: new Types.ObjectId(String(act.targetId)),
+        targetId: hh._id,
         clientTimestamp: new Date(act.clientTimestamp),
         resultStatus: 'applied',
         responseSnapshot: snapshot,
+      });
+      await emitWeddingDomainEvent({
+        agencyId: String(pass.agencyId),
+        weddingId: String(pass.weddingId),
+        eventName: 'crew.gate_checkin',
+        audience: 'all',
+        data: {
+          householdId: String(hh._id),
+          householdName: hh.householdName,
+          checkedIn: true,
+          verifiedBy: pass.label,
+        },
+        activity: {
+          actorRole: 'crew',
+          actorId: String(pass._id),
+          actorName: pass.label,
+          summary: `${hh.householdName} checked in at gate (${pass.label})`,
+          entityType: 'household',
+          entityId: String(hh._id),
+          hostVisible: true,
+        },
       });
       results.push({ clientActionId: act.clientActionId, status: 'applied', serverState: snapshot });
     } else {

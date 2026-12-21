@@ -22,6 +22,7 @@ import {
 import { GuestBottomSheet } from './GuestBottomSheet';
 import { GuestIdMaskingModal } from './GuestIdMaskingModal';
 import { useWeddingLocale } from '../WeddingLocaleProvider';
+import { LocalePillSwitcher } from '../LocalePillSwitcher';
 import { weddingApiFetch } from '@/weds/lib/apiClient';
 import { buildWeddingHref, buildWeddingPlannerHref } from '@/weds/lib/routing';
 import { clearOfflineGuestPass } from '@/weds/lib/offlineVault';
@@ -114,7 +115,7 @@ export function GuestMyInfoSheet({
   reload,
   initialSection = null,
 }: GuestMyInfoSheetProps) {
-  const { t } = useWeddingLocale();
+  const { t, largeText, toggleLargeText } = useWeddingLocale();
   const wedding = data?.wedding;
   const household = data?.household;
   const role: string | null = data?.role || null;
@@ -189,6 +190,8 @@ export function GuestMyInfoSheet({
   const [requestingEarly, setRequestingEarly] = useState(false);
 
   // Travel state
+  const [travelTargetMemberId, setTravelTargetMemberId] = useState('');
+  const [applyTravelToAll, setApplyTravelToAll] = useState(false);
   const [arrivalMode, setArrivalMode] = useState<'flight' | 'train' | 'road'>('flight');
   const [arrivalCode, setArrivalCode] = useState('');
   const [arrivalDateTime, setArrivalDateTime] = useState('');
@@ -199,6 +202,11 @@ export function GuestMyInfoSheet({
   const [notice, setNotice] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [signingOut, setSigningOut] = useState(false);
+
+  const wasOpenRef = useRef(false);
+  const hasUnsavedChangesRef = useRef(false);
+  const travelTargetMemberIdRef = useRef('');
+  travelTargetMemberIdRef.current = travelTargetMemberId;
 
   const initialSnapshotRef = useRef<{
     draftJson: string;
@@ -212,9 +220,15 @@ export function GuestMyInfoSheet({
 
   useEffect(() => {
     if (!open) {
+      wasOpenRef.current = false;
+      hasUnsavedChangesRef.current = false;
       initialSnapshotRef.current = null;
       return;
     }
+    if (wasOpenRef.current && hasUnsavedChangesRef.current) {
+      return;
+    }
+    wasOpenRef.current = true;
     setNotice(null);
     setErrorMsg(null);
     const allRsvpCerIds = visibleCeremonies
@@ -256,7 +270,13 @@ export function GuestMyInfoSheet({
     setMemberDraft(nextDraft);
     setDanceOptIn(Boolean(household?.sangeetPerformanceOptIn));
 
-    const primaryMember = members[0];
+    const currentTargetId = travelTargetMemberIdRef.current;
+    const validTargetId =
+      currentTargetId && members.some((m) => String(m._id) === currentTargetId)
+        ? currentTargetId
+        : String(members[0]?._id || '');
+    setTravelTargetMemberId(validTargetId);
+    const primaryMember = members.find((m) => String(m._id) === validTargetId) || members[0];
     const arrival = (primaryMember?.travelLegs || []).find((l: any) => l.direction !== 'departure');
     const departure = (primaryMember?.travelLegs || []).find((l: any) => l.direction === 'departure');
     const nextArrivalMode: 'flight' | 'train' | 'road' = arrival?.mode || 'flight';
@@ -340,6 +360,8 @@ export function GuestMyInfoSheet({
           ? 'Saved as Will Decide Later — you can confirm anytime.'
           : 'Family RSVP & meal preferences saved.'
       );
+      hasUnsavedChangesRef.current = false;
+      initialSnapshotRef.current = null;
       await reload();
     } catch (err: any) {
       setErrorMsg(err?.message || 'Unable to save RSVP preferences.');
@@ -448,7 +470,7 @@ export function GuestMyInfoSheet({
       await weddingApiFetch(`/guest/portal/${encodeURIComponent(slug)}/me/rsvp`, {
         method: 'POST',
         body: JSON.stringify({
-          mode: household?.rsvpStatus === 'declined' ? 'declined' : 'attending',
+          mode: 'preserve',
           earlyArrivalRequested: true,
         }),
       });
@@ -486,20 +508,26 @@ export function GuestMyInfoSheet({
           departureTime: depIso,
         });
       }
+      const targetMemberId =
+        travelTargetMemberId && members.some((m) => String(m._id) === travelTargetMemberId)
+          ? travelTargetMemberId
+          : String(members[0]._id);
       await weddingApiFetch(`/guest/portal/${encodeURIComponent(slug)}/me/rsvp`, {
         method: 'POST',
         body: JSON.stringify({
-          mode: household?.rsvpStatus === 'declined' ? 'declined' : 'attending',
-          applyFirstTravelToAllMembers: true,
+          mode: 'preserve',
+          applyFirstTravelToAllMembers: applyTravelToAll,
           memberUpdates: [
             {
-              memberId: String(members[0]._id),
+              memberId: targetMemberId,
               travelLegs: legs,
             },
           ],
         }),
       });
       setNotice(`Travel details saved in ${venueCityLabel} Local Time (${venueTz}).`);
+      hasUnsavedChangesRef.current = false;
+      initialSnapshotRef.current = null;
       await reload();
     } catch (err: any) {
       setErrorMsg(err?.message || 'Unable to save travel details.');
@@ -686,6 +714,34 @@ export function GuestMyInfoSheet({
     departureCode,
     departureDateTime,
   ]);
+  hasUnsavedChangesRef.current = hasUnsavedChanges;
+
+  const handleSelectTravelMember = (memberId: string) => {
+    setTravelTargetMemberId(memberId);
+    const chosen = members.find((m) => String(m._id) === memberId);
+    const arr = (chosen?.travelLegs || []).find((l: any) => l.direction !== 'departure');
+    const dep = (chosen?.travelLegs || []).find((l: any) => l.direction === 'departure');
+    const nextMode: 'flight' | 'train' | 'road' = arr?.mode || 'flight';
+    const nextArrCode = arr?.carrierCode || '';
+    const nextArrTime = formatDatetimeLocalInTimeZone(arr?.arrivalTime, venueTz);
+    const nextDepCode = dep?.carrierCode || '';
+    const nextDepTime = formatDatetimeLocalInTimeZone(dep?.departureTime, venueTz);
+    setArrivalMode(nextMode);
+    setArrivalCode(nextArrCode);
+    setArrivalDateTime(nextArrTime);
+    setDepartureCode(nextDepCode);
+    setDepartureDateTime(nextDepTime);
+    if (initialSnapshotRef.current) {
+      initialSnapshotRef.current = {
+        ...initialSnapshotRef.current,
+        arrivalMode: nextMode,
+        arrivalCode: nextArrCode,
+        arrivalDateTime: nextArrTime,
+        departureCode: nextDepCode,
+        departureDateTime: nextDepTime,
+      };
+    }
+  };
 
   return (
     <>
@@ -701,6 +757,22 @@ export function GuestMyInfoSheet({
         }
         maxWidth="lg"
       >
+        <div className="min-[430px]:hidden flex items-center justify-between gap-2 pb-2 border-b border-[color:var(--wed-accent)]/15">
+          <button
+            type="button"
+            onClick={toggleLargeText}
+            aria-pressed={largeText}
+            title={largeText ? 'Standard text size' : 'Larger readable text'}
+            className={`min-h-[44px] px-3 rounded-full text-xs font-bold inline-flex items-center gap-1.5 border cursor-pointer ${
+              largeText
+                ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] border-[color:var(--wed-primary)]'
+                : 'bg-[color:var(--wed-surface)] text-[color:var(--wed-ink)] border-[color:var(--wed-accent)]/30'
+            }`}
+          >
+            <span>Aa</span>
+          </button>
+          <LocalePillSwitcher />
+        </div>
         {isReadOnlyPreview && (
           <div className="rounded-2xl px-3.5 py-2.5 bg-[color:var(--wed-badge-neutral-bg)] text-[color:var(--wed-badge-neutral-ink)] text-xs font-medium">
             {t('msg_preview_mode')}
@@ -733,7 +805,7 @@ export function GuestMyInfoSheet({
               </h4>
             </div>
             <span className="text-xs font-semibold text-[color:var(--wed-muted-ink)] weds-tabular">
-              {members.length} {members.length === 1 ? 'Member' : 'Members'}
+              {members.length} {members.length === 1 ? t('label_member_singular') : t('label_member_plural')}
             </span>
           </div>
 
@@ -1065,13 +1137,23 @@ export function GuestMyInfoSheet({
                     className="w-full min-h-[44px] rounded-xl px-3 text-sm bg-[color:var(--wed-surface)] border border-[color:var(--wed-accent)]/30 text-[color:var(--wed-ink)]"
                   />
                   {memberFormPhone.trim() && (
-                    <label className="flex items-center gap-2 text-xs text-[color:var(--wed-ink)] min-h-[44px] cursor-pointer">
+                    <label className="flex items-center gap-2.5 text-xs text-[color:var(--wed-ink)] min-h-[44px] cursor-pointer select-none">
                       <input
                         type="checkbox"
                         checked={memberFormWa}
                         onChange={(e) => setMemberFormWa(e.target.checked)}
-                        className="accent-[color:var(--wed-primary)] w-4 h-4"
+                        className="sr-only"
                       />
+                      <span
+                        aria-hidden="true"
+                        className={`w-5 h-5 rounded-md border inline-flex items-center justify-center shrink-0 transition-colors ${
+                          memberFormWa
+                            ? 'bg-[color:var(--wed-primary)] border-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)]'
+                            : 'bg-[color:var(--wed-bg)] border-[color:var(--wed-accent)]/40 text-transparent'
+                        }`}
+                      >
+                        <Check className="w-3.5 h-3.5" />
+                      </span>
                       <span>{t('label_wa_updates_member')}</span>
                     </label>
                   )}
@@ -1181,7 +1263,7 @@ export function GuestMyInfoSheet({
           >
             <div className="flex items-center gap-2">
               <BedDouble className="w-4 h-4 text-[color:var(--wed-primary)] shrink-0" />
-              <h4 className="weds-editorial-heading text-lg font-semibold">My Room &amp; Stay</h4>
+              <h4 className="weds-editorial-heading text-lg font-semibold">{t('label_my_room_stay')}</h4>
             </div>
 
             {primaryRoom ? (
@@ -1202,10 +1284,10 @@ export function GuestMyInfoSheet({
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[color:var(--wed-muted-ink)] pt-1 weds-tabular">
                   <span className="inline-flex items-center gap-1">
                     <Clock className="w-3.5 h-3.5 shrink-0" />
-                    Check-in: {checkInDateLabel} ({formatHour12(wedding?.rsvpConfig?.hotelCheckInHour ?? 14)})
+                    {t('label_checkin_colon')}: {checkInDateLabel} ({formatHour12(wedding?.rsvpConfig?.hotelCheckInHour ?? 14)})
                   </span>
                   <span>
-                    Check-out: {checkOutDateLabel} ({formatHour12(wedding?.rsvpConfig?.hotelCheckOutHour ?? 11)})
+                    {t('label_checkout_colon')}: {checkOutDateLabel} ({formatHour12(wedding?.rsvpConfig?.hotelCheckOutHour ?? 11)})
                   </span>
                 </div>
               </div>
@@ -1215,7 +1297,7 @@ export function GuestMyInfoSheet({
                   {wedding?.venueName || 'Celebration Property'}
                 </p>
                 <p className="text-xs text-[color:var(--wed-muted-ink)] leading-relaxed">
-                  Your suite number will unlock here on check-in morning ({checkInDateLabel} ·{' '}
+                  {t('msg_room_unlocks_prefix')} ({checkInDateLabel} ·{' '}
                   {formatHour12(wedding?.rsvpConfig?.hotelCheckInHour ?? 14)}).
                 </p>
               </div>
@@ -1263,7 +1345,7 @@ export function GuestMyInfoSheet({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <PlaneLanding className="w-4 h-4 text-[color:var(--wed-primary)] shrink-0" />
-                <h4 className="weds-editorial-heading text-lg font-semibold">My Travel &amp; Pickup</h4>
+                <h4 className="weds-editorial-heading text-lg font-semibold">{t('label_my_travel_pickup')}</h4>
               </div>
               <span className="px-2.5 py-1 rounded-full bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/25 text-[11px] font-semibold text-[color:var(--wed-muted-ink)] weds-tabular">
                 {venueCityLabel} Local Time ({venueTz})
@@ -1343,6 +1425,34 @@ export function GuestMyInfoSheet({
             )}
 
             <form onSubmit={handleSaveTravel} className="space-y-3">
+              {members.length > 1 && (
+                <div className="space-y-2">
+                  <p className="text-xs font-medium text-[color:var(--wed-muted-ink)]">
+                    {t('label_travel_for')}
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {members.map((m) => {
+                      const mId = String(m._id);
+                      const active = (travelTargetMemberId || String(members[0]?._id || '')) === mId;
+                      return (
+                        <button
+                          key={mId}
+                          type="button"
+                          onClick={() => handleSelectTravelMember(mId)}
+                          className={`min-h-[44px] px-3.5 rounded-full text-xs font-semibold border transition cursor-pointer ${
+                            active
+                              ? 'bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] border-[color:var(--wed-primary)]'
+                              : 'bg-[color:var(--wed-bg)] text-[color:var(--wed-ink)] border-[color:var(--wed-accent)]/25'
+                          }`}
+                        >
+                          {m.fullName}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
               <div className="inline-flex rounded-full p-0.5 bg-[color:var(--wed-bg)] border border-[color:var(--wed-accent)]/25">
                 {(['flight', 'train', 'road'] as const).map((m) => (
                   <button
@@ -1363,7 +1473,11 @@ export function GuestMyInfoSheet({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <label className="space-y-1 block">
                   <span className="text-xs font-medium text-[color:var(--wed-muted-ink)]">
-                    Arrival {arrivalMode === 'train' ? 'Train No.' : arrivalMode === 'road' ? 'Car / Note' : 'Flight No.'}
+                    {arrivalMode === 'train'
+                      ? t('label_arrival_train_no')
+                      : arrivalMode === 'road'
+                        ? t('label_arrival_road_note')
+                        : t('label_arrival_flight_no')}
                   </span>
                   <input
                     type="text"
@@ -1391,7 +1505,7 @@ export function GuestMyInfoSheet({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <label className="space-y-1 block">
                   <span className="text-xs font-medium text-[color:var(--wed-muted-ink)]">
-                    Return Flight / Train (Optional)
+                    {t('label_return_flight_opt')}
                   </span>
                   <input
                     type="text"
@@ -1416,6 +1530,28 @@ export function GuestMyInfoSheet({
                 </label>
               </div>
 
+              {members.length > 1 && !isReadOnlyPreview && (
+                <label className="flex items-center gap-2.5 text-xs text-[color:var(--wed-ink)] min-h-[44px] cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={applyTravelToAll}
+                    onChange={(e) => setApplyTravelToAll(e.target.checked)}
+                    className="sr-only"
+                  />
+                  <span
+                    aria-hidden="true"
+                    className={`w-5 h-5 rounded-md border inline-flex items-center justify-center shrink-0 transition-colors ${
+                      applyTravelToAll
+                        ? 'bg-[color:var(--wed-primary)] border-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)]'
+                        : 'bg-[color:var(--wed-bg)] border-[color:var(--wed-accent)]/40 text-transparent'
+                    }`}
+                  >
+                    <Check className="w-3.5 h-3.5" />
+                  </span>
+                  <span>{t('label_apply_travel_all')}</span>
+                </label>
+              )}
+
               {!isReadOnlyPreview && (
                 <button
                   type="submit"
@@ -1434,7 +1570,7 @@ export function GuestMyInfoSheet({
                   {t('label_travel_tickets')}
                 </h5>
                 <span className="text-[11px] text-[color:var(--wed-muted-ink)] weds-tabular">
-                  {ticketAttachments.length} attached
+                  {ticketAttachments.length} {t('label_attached')}
                 </span>
               </div>
 
@@ -1454,7 +1590,7 @@ export function GuestMyInfoSheet({
                             {att.fileName}
                           </p>
                           <p className="text-[11px] text-[color:var(--wed-muted-ink)] capitalize">
-                            {att.direction} · {names.length > 0 ? names.join(', ') : 'Family'}
+                            {att.direction} · {names.length > 0 ? names.join(', ') : t('label_family')}
                           </p>
                         </div>
                         <div className="flex items-center gap-1.5 shrink-0">
@@ -1472,7 +1608,7 @@ export function GuestMyInfoSheet({
                             }}
                             className="min-h-[44px] px-3.5 rounded-full border border-[color:var(--wed-accent)]/35 text-xs font-semibold text-[color:var(--wed-ink)] cursor-pointer"
                           >
-                            View
+                            {t('cta_view')}
                           </button>
                           {!isReadOnlyPreview && (
                             <button
@@ -1516,7 +1652,11 @@ export function GuestMyInfoSheet({
                       return (
                         <label
                           key={id}
-                          className="min-h-[44px] px-3.5 rounded-full border border-[color:var(--wed-accent)]/25 bg-[color:var(--wed-surface)] text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
+                          className={`min-h-[44px] px-3.5 rounded-full border text-xs font-medium inline-flex items-center gap-2 cursor-pointer select-none transition-colors ${
+                            checked
+                              ? 'border-[color:var(--wed-primary)] bg-[color:var(--wed-primary)]/12 text-[color:var(--wed-ink)]'
+                              : 'border-[color:var(--wed-accent)]/25 bg-[color:var(--wed-surface)] text-[color:var(--wed-muted-ink)]'
+                          }`}
                         >
                           <input
                             type="checkbox"
@@ -1526,8 +1666,18 @@ export function GuestMyInfoSheet({
                                 prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
                               )
                             }
-                            className="accent-[color:var(--wed-primary)] w-4 h-4"
+                            className="sr-only"
                           />
+                          <span
+                            aria-hidden="true"
+                            className={`w-4 h-4 rounded border inline-flex items-center justify-center shrink-0 transition-colors ${
+                              checked
+                                ? 'bg-[color:var(--wed-primary)] border-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)]'
+                                : 'bg-[color:var(--wed-bg)] border-[color:var(--wed-accent)]/40 text-transparent'
+                            }`}
+                          >
+                            <Check className="w-3 h-3" />
+                          </span>
                           <span>{m.fullName}</span>
                         </label>
                       );

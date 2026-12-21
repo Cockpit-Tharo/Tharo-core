@@ -131,6 +131,8 @@ export interface IHousehold extends Document {
   lastInboundAt?: Date;
   elderlyFlag: boolean;
   accessibilityNeeds: string[];
+  gateCheckedInAt?: Date | null;
+  gateCheckedInBy?: string;
   roomIds: Types.ObjectId[];
   customTags: string[];
   notifyAllMemberPhones?: boolean;
@@ -305,6 +307,8 @@ const HouseholdSchema = new Schema<IHousehold>(
     lastInboundAt: { type: Date },
     elderlyFlag: { type: Boolean, default: false },
     accessibilityNeeds: { type: [String], default: [] },
+    gateCheckedInAt: { type: Date, default: null },
+    gateCheckedInBy: { type: String, trim: true },
     roomIds: { type: [Schema.Types.ObjectId], default: [] },
     customTags: { type: [String], default: [] },
     notifyAllMemberPhones: { type: Boolean, default: false },

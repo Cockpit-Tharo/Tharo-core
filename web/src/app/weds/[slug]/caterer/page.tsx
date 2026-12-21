@@ -229,7 +229,7 @@ export default function LiveCatererSheetPage() {
 
         {loading && !data ? (
           <div className={`rounded-2xl border p-8 text-center text-sm ${cardCls} ${mutedTextCls}`}>
-            Loading live catering totals...
+            {t('msg_loading_caterer')}
           </div>
         ) : error ? (
           <div className="rounded-2xl bg-rose-50 dark:bg-rose-950/50 border border-rose-300 dark:border-rose-500/30 p-6 text-center text-sm font-medium text-rose-900 dark:text-rose-200">
@@ -247,7 +247,7 @@ export default function LiveCatererSheetPage() {
                   {
                     label: t('label_rsvp_confirmed'),
                     value: confirmedTotal,
-                    sub: '100% baseline',
+                    sub: t('label_confirmed_baseline'),
                     accent: nightMode ? 'text-teal-300' : 'text-teal-700',
                   },
                   {
@@ -259,19 +259,19 @@ export default function LiveCatererSheetPage() {
                   {
                     label: t('label_diet_veg'),
                     value: data.summary.vegCount,
-                    sub: `${pctShare(data.summary.vegCount, confirmedTotal)} share`,
+                    sub: `${pctShare(data.summary.vegCount, confirmedTotal)} ${t('label_share')}`,
                     accent: nightMode ? 'text-emerald-300' : 'text-emerald-700',
                   },
                   {
                     label: t('label_diet_jain'),
                     value: data.summary.jainCount,
-                    sub: `${pctShare(data.summary.jainCount, confirmedTotal)} share`,
+                    sub: `${pctShare(data.summary.jainCount, confirmedTotal)} ${t('label_share')}`,
                     accent: nightMode ? 'text-lime-300' : 'text-lime-700',
                   },
                   {
                     label: t('label_diet_nonveg'),
                     value: data.summary.nonVegCount,
-                    sub: `${pctShare(data.summary.nonVegCount, confirmedTotal)} share`,
+                    sub: `${pctShare(data.summary.nonVegCount, confirmedTotal)} ${t('label_share')}`,
                     accent: nightMode ? 'text-rose-300' : 'text-rose-700',
                   },
                 ].map((stat) => (
@@ -293,7 +293,7 @@ export default function LiveCatererSheetPage() {
               </h2>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 tabular-nums">
                 {[
-                  { label: 'Chauvihar', value: data.summary.chauviharCount },
+                  { label: t('label_chauvihar'), value: data.summary.chauviharCount },
                   { label: t('label_diet_kids'), value: data.summary.kidsCount },
                   { label: t('label_diet_bar'), value: data.summary.barGuestsCount },
                 ].map((stat) => (
@@ -335,7 +335,7 @@ export default function LiveCatererSheetPage() {
               <h2 className="text-sm font-bold">{t('label_per_ceremony_kitchen')}</h2>
 
               {/* Mobile & Tablet Kitchen Cards (< lg) */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 lg:hidden tabular-nums">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 lg:hidden print:hidden tabular-nums">
                 {data.summary.perCeremony.map((row) => (
                   <article key={row.ceremonyId} className={`rounded-2xl border p-4 space-y-3 ${cardCls}`}>
                     <div className="space-y-1">
@@ -352,7 +352,7 @@ export default function LiveCatererSheetPage() {
                       <p className={`text-xs flex flex-wrap items-center gap-1.5 ${mutedTextCls}`}>
                         <span>
                           {row.venueName}
-                          {row.usingBackupVenue ? ' (Backup)' : ''}
+                          {row.usingBackupVenue ? ` ${t('label_backup_short')}` : ''}
                         </span>
                         <span>·</span>
                         <span className="inline-flex items-center gap-1">
@@ -371,7 +371,7 @@ export default function LiveCatererSheetPage() {
                       {[
                         { l: t('label_diet_veg'), v: row.vegCount },
                         { l: t('label_diet_jain'), v: row.jainCount },
-                        { l: 'Chauvihar', v: row.chauviharCount },
+                        { l: t('label_chauvihar'), v: row.chauviharCount },
                         { l: t('label_diet_nonveg'), v: row.nonVegCount },
                         { l: t('label_diet_kids'), v: row.kidsCount },
                         { l: t('label_diet_bar'), v: row.barCount },
@@ -408,7 +408,7 @@ export default function LiveCatererSheetPage() {
                       <th className="px-3 py-3 font-semibold text-right">{t('label_max_ceiling')}</th>
                       <th className="px-3 py-3 font-semibold text-right">{t('label_diet_veg')}</th>
                       <th className="px-3 py-3 font-semibold text-right">{t('label_diet_jain')}</th>
-                      <th className="px-3 py-3 font-semibold text-right">Chauvihar</th>
+                      <th className="px-3 py-3 font-semibold text-right">{t('label_chauvihar')}</th>
                       <th className="px-3 py-3 font-semibold text-right">{t('label_diet_nonveg')}</th>
                       <th className="px-3 py-3 font-semibold text-right">{t('label_diet_kids')}</th>
                       <th className="px-3 py-3 font-semibold text-right">{t('label_diet_bar')}</th>
@@ -425,7 +425,7 @@ export default function LiveCatererSheetPage() {
                           <div className={`text-[11px] flex flex-wrap items-center gap-1.5 mt-0.5 ${mutedTextCls}`}>
                             <span>
                               {row.venueName}
-                              {row.usingBackupVenue ? ' (Backup)' : ''}
+                              {row.usingBackupVenue ? ` ${t('label_backup_short')}` : ''}
                             </span>
                             <span>·</span>
                             <span className="inline-flex items-center gap-1">
@@ -434,7 +434,7 @@ export default function LiveCatererSheetPage() {
                             </span>
                             {row.delayMinutes > 0 && (
                               <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-700 dark:text-amber-300 font-semibold">
-                                +{row.delayMinutes}m delay
+                                +{row.delayMinutes}m {t('label_delay_short')}
                               </span>
                             )}
                           </div>

@@ -7563,11 +7563,172 @@ async function main() {
       assert.equal(replyAfterResolve1710?.isUnlinkedNumber, false);
 
       console.log('✓ 17.10v. Phase 6 Planner Drawers, Ceremonies Validation, Automations, Crew Edit, Contacts & Chats verified');
+
+      // 17.11v. Phase 7 Guest Portal `preserve` RSVP Mode & Staggered Travel + Host Dashboard Metrics & View-Only Access
+      const hhCreateRes1711 = await fetch(`${baseUrl}/planner/weddings/${inhWedId178}/households`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+        body: JSON.stringify({
+          householdName: 'Agarwal Staggered 1711',
+          salutation: 'Shri',
+          primaryPhoneE164: '+919820001711',
+          side: 'bride',
+          guestOrigin: 'outstation',
+          inviteScope: 'couple',
+          invitedSeatCap: 2,
+          members: [
+            { fullName: 'Rakesh Agarwal', isAdult: true, phoneE164: '+919820001711' },
+            { fullName: 'Ananya Agarwal', isAdult: true },
+          ],
+        }),
+      });
+      assert.equal(hhCreateRes1711.status, 201);
+      const hh1711 = ((await hhCreateRes1711.json()) as any).household;
+      const hh1711Id = String(hh1711._id);
+      const m1Id1711 = String(hh1711.members[0]._id);
+      const m2Id1711 = String(hh1711.members[1]._id);
+
+      const { hashWeddingSecret: hashSecret1711 } = await import('../utils/cryptoUtils');
+      const { signWeddingUserJwt: signJwt1711 } = await import('../middleware/weddingAuth');
+      const guestTok1711 = 'guest_tok_1711_secret';
+      await getGuestSessionModel().create({
+        agencyId: inhWed178.agencyId,
+        weddingId: inhWed178._id,
+        householdId: hh1711._id,
+        role: 'GUEST',
+        deviceSessionId: 'dev-1711',
+        verifiedVia: 'phone',
+        verifiedIdentifier: '+919820001711',
+        tokenHash: hashSecret1711(guestTok1711, 'guest_session_v1'),
+        expiresAt: new Date(Date.now() + 86400000),
+      });
+      const guestCookie1711 = `wed_sid_${inhWedId178}=${guestTok1711}`;
+
+      const maybeRes1711 = await fetch(
+        `${baseUrl}/guest/portal/${encodeURIComponent(inhWed178.subdomainSlug)}/me/rsvp`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: guestCookie1711 },
+          body: JSON.stringify({
+            mode: 'maybe',
+            memberUpdates: [
+              { memberId: m1Id1711, attendingCeremonyIds: [], maybeCeremonyIds: [cer1710Id] },
+              { memberId: m2Id1711, attendingCeremonyIds: [], maybeCeremonyIds: [cer1710Id] },
+            ],
+          }),
+        }
+      );
+      assert.equal(maybeRes1711.status, 200);
+      assert.equal(((await maybeRes1711.json()) as any).household.rsvpStatus, 'maybe');
+
+      const preserveTravelRes1711 = await fetch(
+        `${baseUrl}/guest/portal/${encodeURIComponent(inhWed178.subdomainSlug)}/me/rsvp`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: guestCookie1711 },
+          body: JSON.stringify({
+            mode: 'preserve',
+            earlyArrivalRequested: true,
+            applyFirstTravelToAllMembers: false,
+            memberUpdates: [
+              {
+                memberId: m1Id1711,
+                travelLegs: [
+                  {
+                    direction: 'arrival',
+                    mode: 'flight',
+                    carrierCode: '6E-1711',
+                    arrivalTime: new Date(Date.now() + 36 * 3600 * 1000).toISOString(),
+                  },
+                ],
+              },
+            ],
+          }),
+        }
+      );
+      assert.equal(preserveTravelRes1711.status, 200);
+      const hhAfter1711 = await getHouseholdModel().findById(hh1711Id).lean();
+      assert.equal(
+        hhAfter1711?.rsvpStatus,
+        'maybe',
+        'mode: preserve must NOT clobber maybe RSVP back to confirmed on travel / early check-in save'
+      );
+      assert.equal(hhAfter1711?.earlyArrivalRequested, true);
+      assert.equal(
+        hhAfter1711?.members?.[0]?.ceremonyRsvps?.[0]?.status,
+        'maybe',
+        'mode: preserve must keep member ceremonyRsvps status intact'
+      );
+      assert.equal(hhAfter1711?.members?.[0]?.travelLegs?.length, 1);
+      assert.equal(hhAfter1711?.members?.[0]?.travelLegs?.[0]?.carrierCode, '6E-1711');
+      assert.equal(
+        hhAfter1711?.members?.[1]?.travelLegs?.length || 0,
+        0,
+        'applyFirstTravelToAllMembers: false must preserve staggered per-member travel legs'
+      );
+
+      const plannerHostDashRes1711 = await fetch(
+        `${baseUrl}/host/weddings/${inhWedId178}/dashboard?blessingsLimit=450`,
+        { headers: { Cookie: plannerCookie } }
+      );
+      assert.equal(plannerHostDashRes1711.status, 200);
+      const plannerHostDash1711 = (await plannerHostDashRes1711.json()) as any;
+      assert.equal(typeof plannerHostDash1711.cateringBreakdown?.chauviharCount, 'number');
+      assert.equal(typeof plannerHostDash1711.cateringBreakdown?.maybePax, 'number');
+      assert.equal(typeof plannerHostDash1711.totalBlessingsCount, 'number');
+      assert.ok(plannerHostDash1711.wedding?.hostPermissions, 'Host dashboard must return hostPermissions');
+      assert.equal(typeof plannerHostDash1711.wedding?.myAccess, 'string');
+
+      const viewHostUser1711 = await getWeddingUserModel().create({
+        agencyId: inhWed178.agencyId,
+        role: 'planner',
+        agencyRole: 'admin',
+        name: 'View Only Coordinator 1711',
+        phoneE164: '+919820001712',
+        allowedWeddingIds: [inhWed178._id],
+        weddingPermissions: [{ weddingId: inhWed178._id, access: 'view' }],
+        isActive: true,
+      });
+      const viewHostTok1711 = signJwt1711({
+        userId: String(viewHostUser1711._id),
+        agencyId: String(inhWed178.agencyId),
+        role: 'planner',
+        agencyRole: 'admin',
+        allowedWeddingIds: [inhWedId178],
+        weddingPermissions: [{ weddingId: inhWedId178, access: 'view' }],
+        name: viewHostUser1711.name,
+      });
+      const viewHostDashRes1711 = await fetch(
+        `${baseUrl}/host/weddings/${inhWedId178}/dashboard?blessingsLimit=450`,
+        { headers: { Cookie: `wed_planner_sid=${viewHostTok1711}` } }
+      );
+      assert.equal(viewHostDashRes1711.status, 200);
+      const viewHostDash1711 = (await viewHostDashRes1711.json()) as any;
+      assert.equal(viewHostDash1711.wedding?.myAccess, 'view', 'User with view permission must receive myAccess=view');
+
+      const previewHostTok1711 = signJwt1711({
+        userId: String(viewHostUser1711._id),
+        agencyId: String(inhWed178.agencyId),
+        role: 'host',
+        hostSide: 'both',
+        allowedWeddingIds: [inhWedId178],
+        isPreviewSession: true,
+        name: 'Host Preview Session 1711',
+      });
+      const previewHostDashRes1711 = await fetch(
+        `${baseUrl}/host/weddings/${inhWedId178}/dashboard`,
+        { headers: { Cookie: `wed_host_sid=${previewHostTok1711}` } }
+      );
+      assert.equal(previewHostDashRes1711.status, 200);
+      const previewHostDash1711 = (await previewHostDashRes1711.json()) as any;
+      assert.equal(previewHostDash1711.wedding?.myAccess, 'view', 'Preview session host must receive myAccess=view');
+
+      console.log('✓ 17.11v. Phase 7 Guest Portal preserve RSVP, Staggered Travel, Host Dashboard & View-Only Access verified');
     } finally {
       httpServer.close();
     }
 
-    console.log('\nALL 13 PHASE 1.5 STRESS TEST SUITES + ENTRY 024 & ENTRY 025 + SLICE 1.1–4.1.5 + PHASE 6 SUITES PASSED SUCCESSFULLY (ZERO FAILURES).');
+    console.log('\nALL 13 PHASE 1.5 STRESS TEST SUITES + ENTRY 024 & ENTRY 025 + SLICE 1.1–4.1.5 + PHASES 6–7 SUITES PASSED SUCCESSFULLY (ZERO FAILURES).');
   } finally {
     await mongoose.disconnect();
     await mongod.stop();

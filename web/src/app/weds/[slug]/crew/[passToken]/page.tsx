@@ -12,5 +12,9 @@ export default async function WeddingCrewPassPage({
   params: Promise<{ slug: string; passToken: string }>;
 }) {
   const { slug, passToken } = await params;
-  return <CrewOfflineDeskView slug={slug} passToken={passToken} />;
+  return (
+    <div className="weds-viewport-shell weds-theme-root">
+      <CrewOfflineDeskView slug={slug} passToken={passToken} />
+    </div>
+  );
 }

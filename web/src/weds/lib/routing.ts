@@ -109,10 +109,13 @@ export function buildWeddingAbsoluteUrl(
     return `${window.location.origin}${href}`;
   }
   const cleanHost = (hostOverride || 'weds.tharo.tech').replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+  const lowerHostOnly = cleanHost.split(':')[0].toLowerCase();
   const proto =
-    cleanHost.startsWith('localhost') ||
-    cleanHost.startsWith('127.0.0.1') ||
-    /^\d{1,3}(\.\d{1,3}){3}/.test(cleanHost)
+    lowerHostOnly === 'localhost' ||
+    lowerHostOnly.endsWith('.localhost') ||
+    lowerHostOnly === '127.0.0.1' ||
+    lowerHostOnly === 'weds.127.0.0.1' ||
+    /^\d{1,3}(\.\d{1,3}){3}$/.test(lowerHostOnly)
       ? 'http'
       : 'https';
   const href = buildWeddingHref(cleanHost, slug, subpath);

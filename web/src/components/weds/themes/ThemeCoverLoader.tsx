@@ -57,6 +57,10 @@ export function ThemeCoverLoader(props: WeddingCoverThemeProps) {
   const isFullCustomDesigner =
     props.cover.inviteCardMode === 'full_custom_designer' && Boolean(designerCardSrc);
 
+  const fullCustomCrest = (
+    props.cover.sacredCrest !== undefined ? props.cover.sacredCrest : props.resolvedBlessing || ''
+  ).trim();
+
   if (isFullCustomDesigner) {
     return (
       <div
@@ -80,9 +84,9 @@ export function ThemeCoverLoader(props: WeddingCoverThemeProps) {
             </div>
 
             <div className="px-5 py-6 sm:px-8 sm:py-7 text-center space-y-3 border-t border-[color:var(--wed-accent)]/25">
-              {(props.cover.sacredCrest || props.resolvedBlessing) && (
+              {fullCustomCrest && (
                 <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[color:var(--wed-primary)]">
-                  {props.cover.sacredCrest || props.resolvedBlessing}
+                  {fullCustomCrest}
                 </p>
               )}
               <h1 className="weds-editorial-heading text-3xl sm:text-4xl font-semibold tracking-tight leading-tight">

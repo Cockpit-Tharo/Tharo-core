@@ -162,8 +162,35 @@ router.post('/:passToken/manifest', async (req: Request, res: Response) => {
           appliesToMemberIds: (att.appliesToMemberIds || []).map((id: any) => String(id)),
         }));
 
+    // Enforce strict pass-role & assigned batch/room scope on Arrivals & ticket metadata (B-25)
+    let scopedOutstationHh = outstationHhForArrivals as any[];
+    if (pass.role === 'airport_desk' && pass.assignedBatchIds && pass.assignedBatchIds.length > 0) {
+      const allowedHhIds = new Set(
+        (batches as any[]).flatMap((b) =>
+          (b.memberStops || []).map((s: any) => (s.householdId ? String(s.householdId) : '')).filter(Boolean)
+        )
+      );
+      scopedOutstationHh = scopedOutstationHh.filter((hh) => allowedHhIds.has(String(hh._id)));
+    } else if (pass.role === 'hotel_desk' && hasExplicitRoomScope) {
+      const allowedHhIds = new Set(
+        (rawRooms as any[]).map((r) => (r.assignedHouseholdId ? String(r.assignedHouseholdId) : '')).filter(Boolean)
+      );
+      scopedOutstationHh = scopedOutstationHh.filter((hh) => allowedHhIds.has(String(hh._id)));
+    } else if (
+      pass.role === 'family_helper' &&
+      ((pass.assignedBatchIds && pass.assignedBatchIds.length > 0) || hasExplicitRoomScope)
+    ) {
+      const allowedHhIds = new Set([
+        ...(batches as any[]).flatMap((b) =>
+          (b.memberStops || []).map((s: any) => (s.householdId ? String(s.householdId) : '')).filter(Boolean)
+        ),
+        ...(rawRooms as any[]).map((r) => (r.assignedHouseholdId ? String(r.assignedHouseholdId) : '')).filter(Boolean),
+      ]);
+      scopedOutstationHh = scopedOutstationHh.filter((hh) => allowedHhIds.has(String(hh._id)));
+    }
+
     const outstationTicketMap = new Map<string, any[]>();
-    for (const hh of outstationHhForArrivals as any[]) {
+    for (const hh of scopedOutstationHh) {
       outstationTicketMap.set(String(hh._id), mapSafeTicketAttachments(hh));
     }
 
@@ -189,7 +216,7 @@ router.post('/:passToken/manifest', async (req: Request, res: Response) => {
       return { ...b, ticketAttachments: ticketList };
     });
 
-    const arrivals = (outstationHhForArrivals as any[])
+    const arrivals = scopedOutstationHh
       .flatMap((hh) =>
         (hh.members || []).flatMap((m: any) =>
           (m.travelLegs || [])
@@ -709,8 +736,28 @@ router.post('/:passToken/gate-verify', async (req: Request, res: Response) => {
   try {
     const pin = String(req.body?.pin || req.headers['x-crew-pin'] || '');
     const { pass } = await resolveCrewAuthContext(req, String(req.params.passToken), pin);
+    if (pass.role === 'bts_uploader') {
+      return res.status(403).json({
+        error: 'BTS Uploader passes are not authorized to verify Gate QR passes.',
+        code: 'CREW_ROLE_FORBIDDEN',
+      });
+    }
     const rawCode = String(req.body?.code || '').trim();
     if (!rawCode) return res.status(400).json({ error: 'QR code or invite code is required.' });
+
+    const activeCeremonyId = req.body?.ceremonyId ? String(req.body.ceremonyId) : '';
+    if (
+      pass.role === 'ceremony_runner' &&
+      Array.isArray(pass.assignedCeremonyIds) &&
+      pass.assignedCeremonyIds.length > 0 &&
+      activeCeremonyId &&
+      !pass.assignedCeremonyIds.some((id: any) => String(id) === activeCeremonyId)
+    ) {
+      return res.status(403).json({
+        error: 'Forbidden: this ceremony pass is scoped to a different ceremony.',
+        code: 'CREW_CEREMONY_SCOPE_FORBIDDEN',
+      });
+    }
 
     const tokenMatch = rawCode.match(/\/g\/([^/?#]+)/i);
     const candidate = tokenMatch ? decodeURIComponent(tokenMatch[1]) : rawCode;
@@ -726,7 +773,6 @@ router.post('/:passToken/gate-verify', async (req: Request, res: Response) => {
       return res.status(404).json({ valid: false, error: 'Pass not recognized for this wedding.' });
     }
 
-    const activeCeremonyId = req.body?.ceremonyId ? String(req.body.ceremonyId) : '';
     const invitedMatch = activeCeremonyId
       ? (hh.members || []).some((m: any) =>
           (m.invitedCeremonyIds || []).some((id: any) => String(id) === activeCeremonyId)
@@ -748,6 +794,7 @@ router.post('/:passToken/gate-verify', async (req: Request, res: Response) => {
 
     return res.json({
       valid: invitedMatch,
+      householdId: String(hh._id),
       householdName: `${hh.salutation ? `${hh.salutation} ` : ''}${hh.householdName}`,
       side: hh.side,
       vipTier: hh.vipTier,

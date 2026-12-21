@@ -39,12 +39,12 @@ interface GuestMomentsGamesPanelProps {
   reload: () => Promise<void>;
 }
 
-const GAME_TYPE_LABEL: Record<string, string> = {
-  trivia: 'Couple Trivia',
-  bingo: 'Wedding Bingo',
-  predictions: 'Live Poll',
-  this_or_that: 'This or That',
-  ispy: 'Photo Scavenger',
+const GAME_TYPE_LABEL_KEYS: Record<string, string> = {
+  trivia: 'label_game_trivia',
+  bingo: 'label_game_bingo',
+  predictions: 'label_game_poll',
+  this_or_that: 'label_game_this_or_that',
+  ispy: 'label_game_ispy',
 };
 
 export function GuestMomentsGamesPanel({
@@ -214,7 +214,7 @@ export function GuestMomentsGamesPanel({
             const hasAnswered = Boolean(g.myResponse);
             const markedTiles = bingoMarksByGame[gid] || [];
             const feedback = gameFeedback[gid];
-            const typeLabel = GAME_TYPE_LABEL[g.type] || 'Wedding Game';
+            const typeLabel = GAME_TYPE_LABEL_KEYS[g.type] ? t(GAME_TYPE_LABEL_KEYS[g.type] as any) : t('label_play_games');
 
             return (
               <article
@@ -240,7 +240,7 @@ export function GuestMomentsGamesPanel({
                   ) : hasAnswered ? (
                     <span className="inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-semibold bg-[color:var(--wed-badge-ok-bg)] text-[color:var(--wed-badge-ok-ink)] weds-tabular">
                       <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                      <span>{g.myResponse.score} pts</span>
+                      <span>{g.myResponse.score} {t('label_pts_short')}</span>
                     </span>
                   ) : null}
                 </div>
@@ -363,10 +363,10 @@ export function GuestMomentsGamesPanel({
                           <Camera className="w-4 h-4 shrink-0" />
                           <span>
                             {uploadingScavengerId === gid
-                              ? 'Optimizing Photo...'
+                              ? t('label_optimizing_photo')
                               : scavengerPhotoKey[gid]
-                              ? 'Photo Proof Attached (+20 pts)'
-                              : 'Attach Scavenger Photo (+20 bonus pts)'}
+                              ? t('label_scavenger_attached')
+                              : t('cta_attach_scavenger_photo')}
                           </span>
                           <input
                             type="file"
@@ -478,7 +478,7 @@ export function GuestMomentsGamesPanel({
                       <div className="min-w-0">
                         <p className="text-sm font-semibold text-[color:var(--wed-ink)] truncate">
                           {row.familyName}
-                          {isMine ? ' (You)' : ''}
+                          {isMine ? ` ${t('label_you_tag')}` : ''}
                         </p>
                         <div className="flex flex-wrap items-center gap-1 text-[10px] font-semibold text-[color:var(--wed-muted-ink)] mt-0.5">
                           {row.milestones?.rsvpDone && <span>RSVP ✓</span>}
@@ -490,7 +490,7 @@ export function GuestMomentsGamesPanel({
                     </div>
 
                     <span className="text-sm font-bold text-[color:var(--wed-primary)] weds-tabular shrink-0">
-                      {row.totalPoints} pts
+                      {row.totalPoints} {t('label_pts_short')}
                     </span>
                   </div>
                 );

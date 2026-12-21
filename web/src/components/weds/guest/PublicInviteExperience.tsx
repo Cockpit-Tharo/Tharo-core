@@ -75,7 +75,7 @@ export function PublicInviteExperience({
     }
     switch (personalized.inviteScope) {
       case 'sahparivar':
-        return `${base} — Sahparivar (${personalized.invitedSeatCap || 4} seats)`;
+        return `${base} — ${t('label_sahparivar_open')}`;
       case 'couple':
         return `${base} (Couple · 2 seats)`;
       case 'individual':
@@ -85,7 +85,7 @@ export function PublicInviteExperience({
       default:
         return base;
     }
-  }, [personalized]);
+  }, [personalized, t]);
 
   useEffect(() => {
     if (initialReplaySeal) {
@@ -149,10 +149,11 @@ export function PublicInviteExperience({
   const dateRangeLabel = useMemo(() => {
     const start = new Date(cover.startDate);
     const end = new Date(cover.endDate);
+    const timeZone = cover.venueTimezone || 'Asia/Kolkata';
     const fmt = (d: Date) =>
-      d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+      d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone });
     return `${fmt(start)} – ${fmt(end)}`;
-  }, [cover.startDate, cover.endDate]);
+  }, [cover.startDate, cover.endDate, cover.venueTimezone]);
 
   const daysToGo = useMemo(() => {
     const diff = Math.ceil((new Date(cover.startDate).getTime() - Date.now()) / (24 * 3600 * 1000));
@@ -200,7 +201,7 @@ export function PublicInviteExperience({
             href={buildWeddingHref(host, cover.slug, authenticatedDefaultSubpath)}
             className="min-h-[44px] px-3.5 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-xs font-semibold inline-flex items-center gap-1.5"
           >
-            <span>Return to Pass</span>
+            <span>{t('cta_return_to_pass')}</span>
             <ArrowRight className="w-3.5 h-3.5" />
           </Link>
         )}
@@ -211,7 +212,7 @@ export function PublicInviteExperience({
           className="min-h-[44px] px-3 rounded-full border border-[color:var(--wed-accent)]/40 bg-[color:var(--wed-surface)] text-[color:var(--wed-ink)] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
         >
           <RotateCcw className="w-3.5 h-3.5" />
-          <span className="hidden sm:inline">Seal</span>
+          <span className="hidden sm:inline">{t('cta_seal')}</span>
         </button>
         <button
           type="button"
@@ -223,7 +224,7 @@ export function PublicInviteExperience({
           className="min-h-[44px] px-3 rounded-full border border-[color:var(--wed-accent)]/40 bg-[color:var(--wed-surface)] text-[color:var(--wed-ink)] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
         >
           <QrCode className="w-3.5 h-3.5" />
-          <span className="hidden sm:inline">Share QR</span>
+          <span className="hidden sm:inline">{t('cta_share_qr')}</span>
         </button>
       </div>
       <div className="flex items-center gap-2">
@@ -237,11 +238,11 @@ export function PublicInviteExperience({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-xs font-semibold uppercase tracking-[0.14em] text-[color:var(--wed-primary)] inline-flex items-center gap-1.5">
           <Sparkles className="w-3.5 h-3.5 text-[color:var(--wed-accent)] shrink-0" />
-          What&apos;s Inside Your Pass
+          {t('label_whats_inside_pass')}
         </span>
         <span className="text-xs font-medium text-[color:var(--wed-muted-ink)] inline-flex items-center gap-1">
           <Lock className="w-3.5 h-3.5 shrink-0" />
-          Zero-App Private Family Access
+          {t('label_zero_app_access')}
         </span>
       </div>
 
@@ -250,7 +251,7 @@ export function PublicInviteExperience({
           className="rounded-2xl px-3.5 py-3 border bg-[color:var(--wed-bg)]/80"
           style={{ borderColor: 'color-mix(in srgb, var(--wed-accent) 28%, transparent)' }}
         >
-          <p className="text-xs font-semibold text-[color:var(--wed-primary)]">Celebrations</p>
+          <p className="text-xs font-semibold text-[color:var(--wed-primary)]">{t('label_celebrations')}</p>
           <p className="text-sm font-semibold text-[color:var(--wed-ink)] mt-0.5 leading-snug tabular-nums">
             {cover.publicCeremonyCount && cover.publicCeremonyCount > 0
               ? `${cover.publicCeremonyCount} Functions in ${cover.venueCity}`
@@ -263,12 +264,12 @@ export function PublicInviteExperience({
           className="rounded-2xl px-3.5 py-3 border bg-[color:var(--wed-bg)]/80"
           style={{ borderColor: 'color-mix(in srgb, var(--wed-accent) 28%, transparent)' }}
         >
-          <p className="text-xs font-semibold text-[color:var(--wed-primary)]">RSVP &amp; Dining</p>
+          <p className="text-xs font-semibold text-[color:var(--wed-primary)]">{t('label_rsvp_and_dining')}</p>
           <p className="text-sm font-semibold text-[color:var(--wed-ink)] mt-0.5 leading-snug">
-            Family Member Selection
+            {t('label_family_member_selection')}
           </p>
           <p className="text-xs text-[color:var(--wed-muted-ink)] mt-1 leading-snug">
-            Pick events per guest, dietary meals &amp; allergies
+            {t('msg_pick_events_dietary')}
           </p>
         </div>
 
@@ -276,9 +277,9 @@ export function PublicInviteExperience({
           className="rounded-2xl px-3.5 py-3 border bg-[color:var(--wed-bg)]/80"
           style={{ borderColor: 'color-mix(in srgb, var(--wed-accent) 28%, transparent)' }}
         >
-          <p className="text-xs font-semibold text-[color:var(--wed-primary)]">Stay &amp; Transfers</p>
+          <p className="text-xs font-semibold text-[color:var(--wed-primary)]">{t('label_stay_transfers')}</p>
           <p className="text-sm font-semibold text-[color:var(--wed-ink)] mt-0.5 leading-snug">
-            Room &amp; Chauffeur Pass
+            {t('label_room_chauffeur_pass')}
           </p>
           <p className="text-xs text-[color:var(--wed-muted-ink)] mt-1 leading-snug">
             {cover.hasWeddingGuide
@@ -291,7 +292,7 @@ export function PublicInviteExperience({
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[color:var(--wed-muted-ink)] pt-0.5">
         <span className="inline-flex items-center gap-1.5">
           <Utensils className="w-3.5 h-3.5 text-[color:var(--wed-accent)] shrink-0" />
-          Private venues &amp; timings unlock after quick phone OTP verification
+          {t('msg_private_unlock_otp')}
         </span>
         <button
           type="button"
@@ -301,7 +302,7 @@ export function PublicInviteExperience({
           }}
           className="min-h-[44px] px-2 font-semibold text-[color:var(--wed-primary)] underline cursor-pointer inline-flex items-center"
         >
-          Open QR Invite Pass
+          {t('cta_open_qr_pass')}
         </button>
       </div>
     </div>
@@ -383,7 +384,7 @@ export function PublicInviteExperience({
               rows={2}
               value={blessingNote}
               onChange={(e) => setBlessingNote(e.target.value)}
-              placeholder="Warm blessings for the couple..."
+              placeholder={t('ph_blessing_wishes')}
               className="w-full rounded-xl p-3 text-base bg-[color:var(--wed-surface)] border border-[color:var(--wed-accent)]/30 text-[color:var(--wed-ink)] focus:outline-none"
             />
           </label>
@@ -418,7 +419,7 @@ export function PublicInviteExperience({
         <span>{t('cta_confirm_availability')}</span>
       </button>
       <p className="text-xs sm:text-sm text-[color:var(--wed-muted-ink)]">
-        RSVP, view ceremony timetable, or join using your Family Invite Code
+        {t('msg_rsvp_view_code_hint')}
       </p>
       <div className="w-full">{celebrationSummaryCard}</div>
     </div>
@@ -438,7 +439,7 @@ export function PublicInviteExperience({
           href={buildWeddingHref(host, cover.slug, authenticatedDefaultSubpath)}
           className="w-full sm:w-auto min-h-[48px] px-7 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] font-semibold text-base inline-flex items-center justify-center gap-2"
         >
-          <span>{isPlannerPreview ? 'Enter Guest Celebration' : t('cta_enter_portal')}</span>
+          <span>{isPlannerPreview ? t('cta_enter_guest_celebration') : t('cta_enter_portal')}</span>
           <ArrowRight className="w-4 h-4" />
         </Link>
         {isPlannerPreview && (
@@ -451,7 +452,7 @@ export function PublicInviteExperience({
             className="w-full sm:w-auto min-h-[48px] px-6 rounded-full border border-[color:var(--wed-accent)]/45 bg-[color:var(--wed-bg)] text-[color:var(--wed-ink)] font-semibold text-sm inline-flex items-center justify-center gap-2 cursor-pointer"
           >
             <CalendarCheck2 className="w-4 h-4" />
-            <span>Sign In via OTP / Code</span>
+            <span>{t('cta_sign_in_otp_code')}</span>
           </button>
         )}
       </div>
@@ -459,7 +460,7 @@ export function PublicInviteExperience({
   ) : (
     <div className="weds-ornamental-card rounded-[26px] p-5 sm:p-6 text-center space-y-3">
       <p className="text-sm font-medium text-[color:var(--wed-muted-ink)]">
-        Ready to respond for your family or enter with a Family / Moments code?
+        {t('msg_ready_to_respond')}
       </p>
       <button
         type="button"

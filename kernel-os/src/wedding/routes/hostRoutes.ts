@@ -178,7 +178,7 @@ router.get('/weddings/:weddingId/dashboard', async (req: Request, res: Response)
       : { weddingId: wedding._id };
 
     const mediaLimit = Math.max(10, Math.min(300, Number(req.query.mediaLimit || 80) || 80));
-    const blessingsLimit = Math.max(10, Math.min(300, Number(req.query.blessingsLimit || 100) || 100));
+    const blessingsLimit = Math.max(10, Math.min(500, Number(req.query.blessingsLimit || 100) || 100));
 
     const households = await getHouseholdModel()
       .find(householdSideQuery)

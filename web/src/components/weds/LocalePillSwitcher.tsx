@@ -7,7 +7,12 @@ import { useWeddingLocale } from './WeddingLocaleProvider';
 function getCompactMobileBadge(code: string, label: string): string {
   const normalized = code.toLowerCase();
   if (normalized === 'hi') return 'हिं';
-  if (normalized === 'en' || normalized.endsWith('_en')) return 'EN';
+  if (normalized === 'en') return 'EN';
+  if (normalized === 'marwari_en') return 'MAR';
+  if (normalized === 'jain_en') return 'JAI';
+  if (normalized === 'gujarati_en') return 'GUJ';
+  if (normalized === 'punjabi_en') return 'PUN';
+  if (normalized.endsWith('_en')) return label.slice(0, 3).toUpperCase();
   if (normalized === 'gu') return 'ગુ';
   if (normalized === 'mr') return 'म';
   if (normalized === 'bn') return 'বা';

@@ -13,7 +13,7 @@ export default async function DirectWeddingCrewPassPage({
 }) {
   const { passToken } = await params;
   return (
-    <div className="weds-viewport-shell">
+    <div className="weds-viewport-shell weds-theme-root">
       <CrewOfflineDeskView slug="crew" passToken={passToken} />
     </div>
   );
