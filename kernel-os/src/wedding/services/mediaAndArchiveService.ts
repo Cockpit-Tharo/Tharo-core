@@ -73,8 +73,8 @@ const ALLOWED_MEDIA_MIME_TYPES = new Set([
  */
 export async function issuePresignedUploadUrl(input: {
   agencyId: string;
-  weddingId: string;
-  category: 'id_doc' | 'travel_ticket' | 'bts_media' | 'guest_cam' | 'custom_invite';
+  weddingId?: string;
+  category: 'id_doc' | 'travel_ticket' | 'bts_media' | 'guest_cam' | 'custom_invite' | 'agency_logo';
   fileName: string;
   mimeType: string;
   householdId?: string;
@@ -129,7 +129,11 @@ export async function issuePresignedUploadUrl(input: {
   const scopePrefix = input.category === 'id_doc' || input.category === 'travel_ticket'
     ? 'private-sensitive'
     : 'wedding-media';
-  const storageKey = `wedding/${input.agencyId}/${input.weddingId}/${scopePrefix}/${input.category}/${Date.now()}-${generateUrlToken(4)}-${safeName}`;
+  const weddingScopeSegment =
+    input.weddingId && String(input.weddingId).trim()
+      ? String(input.weddingId).trim()
+      : 'agency-branding';
+  const storageKey = `wedding/${input.agencyId}/${weddingScopeSegment}/${scopePrefix}/${input.category}/${Date.now()}-${generateUrlToken(4)}-${safeName}`;
 
   const uploadUrl = await getStorageAdapter().createPresignedUploadUrl(
     storageKey,
@@ -141,7 +145,9 @@ export async function issuePresignedUploadUrl(input: {
 
   await getPendingMediaUploadModel().create({
     agencyId: input.agencyId,
-    weddingId: input.weddingId,
+    ...(input.weddingId && Types.ObjectId.isValid(String(input.weddingId))
+      ? { weddingId: input.weddingId }
+      : {}),
     householdId: input.householdId,
     storageKey,
     category: input.category,

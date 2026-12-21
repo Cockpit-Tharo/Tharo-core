@@ -6,11 +6,12 @@ export type PendingUploadCategory =
   | 'travel_ticket'
   | 'bts_media'
   | 'guest_cam'
-  | 'custom_invite';
+  | 'custom_invite'
+  | 'agency_logo';
 
 export interface IPendingMediaUpload extends Document {
   agencyId: Types.ObjectId;
-  weddingId: Types.ObjectId;
+  weddingId?: Types.ObjectId | null;
   householdId?: Types.ObjectId | null;
   storageKey: string;
   category: PendingUploadCategory;
@@ -25,12 +26,12 @@ export interface IPendingMediaUpload extends Document {
 const PendingMediaUploadSchema = new Schema<IPendingMediaUpload>(
   {
     agencyId: { type: Schema.Types.ObjectId, required: true, index: true },
-    weddingId: { type: Schema.Types.ObjectId, required: true, index: true },
+    weddingId: { type: Schema.Types.ObjectId, required: false, default: null, index: true },
     householdId: { type: Schema.Types.ObjectId, default: null },
     storageKey: { type: String, required: true, unique: true },
     category: {
       type: String,
-      enum: ['id_doc', 'travel_ticket', 'bts_media', 'guest_cam', 'custom_invite'],
+      enum: ['id_doc', 'travel_ticket', 'bts_media', 'guest_cam', 'custom_invite', 'agency_logo'],
       required: true,
     },
     mimeType: { type: String, required: true },

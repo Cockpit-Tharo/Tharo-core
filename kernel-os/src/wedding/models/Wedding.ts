@@ -47,7 +47,7 @@ export interface IHostDesignRequest {
   note?: string;
   requestedAt?: Date;
   requestedByName?: string;
-  status: 'pending' | 'published';
+  status: 'pending' | 'published' | 'declined';
 }
 
 export type InviteScope = 'individual' | 'couple' | 'sahparivar' | 'named_only';
@@ -561,7 +561,7 @@ const WeddingSchema = new Schema<IWedding>(
       note: { type: String },
       requestedAt: { type: Date },
       requestedByName: { type: String },
-      status: { type: String, enum: ['pending', 'published'] },
+      status: { type: String, enum: ['pending', 'published', 'declined'] },
     },
     customInviteMedia: {
       url: { type: String },

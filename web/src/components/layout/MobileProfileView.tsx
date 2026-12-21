@@ -27,6 +27,7 @@ import {
   Percent,
   Package,
   Headphones,
+  Utensils,
   LogOut
 } from 'lucide-react';
 import { useBranch, PresenceStatus } from '@/context/BranchContext';
@@ -194,6 +195,10 @@ export const MobileProfileView: React.FC<MobileProfileViewProps> = ({
     },
     integrations: {
       icon: <MessageSquare className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
+      bg: 'bg-teal-50 dark:bg-teal-950/50 border-teal-200/80 dark:border-teal-800/60'
+    },
+    wedding_catalogs: {
+      icon: <Utensils className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
       bg: 'bg-teal-50 dark:bg-teal-950/50 border-teal-200/80 dark:border-teal-800/60'
     },
     payments_gst: {

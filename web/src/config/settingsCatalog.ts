@@ -4,6 +4,7 @@ export type SettingsSectionId =
   | 'roles'
   | 'clinic'
   | 'integrations'
+  | 'wedding_catalogs'
   | 'billing'
   | 'security'
   | 'ai_receptionist'
@@ -51,6 +52,67 @@ export function buildSettingsCatalog(
 ): SettingsModuleMeta[] {
   const permCount = verticalConfig?.permissionModules?.length ?? 12;
   const isWeddingOs = verticalConfig?.id === 'wedding_os';
+
+  if (isWeddingOs) {
+    return [
+      {
+        id: 'clinic',
+        groupId: 'team_workspace',
+        title: 'Agency Identity & White-Labeling',
+        shortSubtitle: 'Agency name, GSTIN, letterhead logo, WhatsApp footer & custom domain',
+        keywords: ['agency', 'legal name', 'gstin', 'logo', 'letterhead', 'white label', 'custom domain', 'country', 'timezone', 'footer']
+      },
+      {
+        id: 'roles',
+        groupId: 'team_workspace',
+        title: 'Team & Per-Wedding RBAC',
+        shortSubtitle: 'Super Admin, Event Leads, per-wedding roles & granular module toggles',
+        keywords: ['team', 'staff', 'roles', 'rbac', 'permissions', 'invite', 'suspend', 'lead planner', 'co-planner', 'hospitality', 'transport']
+      },
+      {
+        id: 'operating_hours',
+        groupId: 'team_workspace',
+        title: 'Agency Governance Defaults',
+        shortSubtitle: 'Default ID auto-purge days, gallery window, quiet hours & host guardrails',
+        keywords: ['governance', 'retention', 'purge', 'quiet hours', 'dnd', 'e-sign', 'co-planner', 'host permissions', 'defaults']
+      },
+      {
+        id: 'integrations',
+        groupId: 'ai_messaging',
+        title: 'WhatsApp & WABA Compliance',
+        shortSubtitle: 'Shared-WABA collision policy, fallback language, retries & opt-out registry',
+        keywords: ['whatsapp', 'waba', 'meta', 'collision', 'retry', 'backoff', 'webhooks', 'opt out', 'opt-out', 'compliance']
+      },
+      {
+        id: 'wedding_catalogs',
+        groupId: 'ai_messaging',
+        title: 'Dietary, Beverage & Invite Catalogs',
+        shortSubtitle: 'Reusable meal tags, bar options, default invite tiers & RSVP question presets',
+        keywords: ['dietary', 'jain', 'veg', 'beverage', 'bar', 'invite tier', 'sahparivar', 'rsvp questions', 'catalog']
+      },
+      {
+        id: 'billing',
+        groupId: 'billing_security',
+        title: 'Billing, Event Credits & Meta Spend',
+        shortSubtitle: 'Plan tier, event credit audit ledger & per-wedding Meta conversation spend',
+        keywords: ['billing', 'plan', 'event credits', 'ledger', 'meta spend', 'cashfree', 'single event', 'season pack', 'pro agency']
+      },
+      {
+        id: 'security',
+        groupId: 'billing_security',
+        title: 'Security, 2FA & Sessions',
+        shortSubtitle: 'TOTP authenticator 2FA, active login devices, IP allowlist & SSO policy',
+        keywords: ['security', '2fa', 'totp', 'qr', 'sessions', 'devices', 'ip allowlist', 'sso', 'support access']
+      },
+      {
+        id: 'help_support',
+        groupId: 'billing_security',
+        title: 'Help & Contact Support',
+        shortSubtitle: 'Raise a ticket, message the Tharo team, or reach support email & phone',
+        keywords: ['help', 'support', 'contact', 'ticket', 'raise ticket', 'message', 'email', 'phone']
+      }
+    ];
+  }
 
   return [
     {
@@ -361,6 +423,128 @@ export function buildSettingsSearchItems(
   const isWeddingOs = verticalConfig?.id === 'wedding_os';
   const modules = buildSettingsCatalog(terminology, verticalConfig);
   const titleOf = (id: SettingsSectionId) => modules.find((m) => m.id === id)?.title || 'Settings';
+
+  if (isWeddingOs) {
+    return [
+      {
+        id: 'deep-wed-agency-identity',
+        sectionId: 'clinic',
+        anchorId: 'wedding-agency-identity',
+        title: 'Agency Name, GSTIN & Letterhead Logo',
+        sectionTitle: titleOf('clinic'),
+        subtitle: 'Configure legal agency identity, GSTIN, R2 letterhead logo & WhatsApp footer',
+        keywords: ['agency', 'legal name', 'gstin', 'logo', 'letterhead', 'whatsapp footer']
+      },
+      {
+        id: 'deep-wed-whitelabel-domain',
+        sectionId: 'clinic',
+        anchorId: 'wedding-whitelabel-domain',
+        title: 'White-Label Custom Domain & Default Clock',
+        sectionTitle: titleOf('clinic'),
+        subtitle: 'Custom guest/host hostname DNS status, default country & venue timezone',
+        keywords: ['white label', 'custom domain', 'cname', 'country', 'timezone']
+      },
+      {
+        id: 'deep-wed-roles-matrix',
+        sectionId: 'roles',
+        anchorId: 'roles-permissions',
+        title: 'Event Leads & Per-Wedding RBAC Matrix',
+        sectionTitle: titleOf('roles'),
+        subtitle: 'Invite, edit, suspend Event Leads & set Lead Planner / Desk / View-Only permissions',
+        keywords: ['team', 'rbac', 'roles', 'suspend', 'id vault', 'csv export', 'permissions']
+      },
+      {
+        id: 'deep-wed-governance-retention',
+        sectionId: 'operating_hours',
+        anchorId: 'wedding-governance-retention',
+        title: 'Default Retention, Quiet Hours & E-Sign Guardrails',
+        sectionTitle: titleOf('operating_hours'),
+        subtitle: 'Set agency-wide Guest ID Proof auto-purge days, quiet hours & approval gates',
+        keywords: ['retention', 'id proof', 'auto purge', 'quiet hours', 'dnd', 'e-sign', 'co-planner']
+      },
+      {
+        id: 'deep-wed-governance-hosts',
+        sectionId: 'operating_hours',
+        anchorId: 'wedding-governance-hosts',
+        title: 'Default Family Host Portal Permissions',
+        sectionTitle: titleOf('operating_hours'),
+        subtitle: 'Configure default theme approval, +1 review, blast & live override bounds',
+        keywords: ['host permissions', 'broadcasts', 'overrides', 'theme approval', 'defaults']
+      },
+      {
+        id: 'deep-wed-waba-compliance',
+        sectionId: 'integrations',
+        anchorId: 'wedding-waba-compliance',
+        title: 'Shared-WABA Collision & Retry Policy',
+        sectionTitle: titleOf('integrations'),
+        subtitle: 'Inbound multi-wedding routing rule, fallback template language & retry cadence',
+        keywords: ['waba', 'whatsapp', 'collision', 'retry', 'backoff', 'fallback', 'webhooks']
+      },
+      {
+        id: 'deep-wed-waba-optouts',
+        sectionId: 'integrations',
+        anchorId: 'wedding-waba-optouts',
+        title: 'Agency WhatsApp Opt-Out Registry',
+        sectionTitle: titleOf('integrations'),
+        subtitle: 'Audit households opted out of automated WhatsApp messages across weddings',
+        keywords: ['opt out', 'opt-out', 'unsubscribe', 'mute', 'whatsapp']
+      },
+      {
+        id: 'deep-wed-catalogs-dietary',
+        sectionId: 'wedding_catalogs',
+        anchorId: 'wedding-catalogs-dietary',
+        title: 'Agency Dietary & Beverage Catalogs',
+        sectionTitle: titleOf('wedding_catalogs'),
+        subtitle: 'Maintain reusable Veg, Jain, Non-Veg & Bar options for new weddings',
+        keywords: ['dietary', 'jain', 'veg', 'beverage', 'bar', 'catering']
+      },
+      {
+        id: 'deep-wed-catalogs-tiers',
+        sectionId: 'wedding_catalogs',
+        anchorId: 'wedding-catalogs-tiers',
+        title: 'Default Invite Tiers & RSVP Questions',
+        sectionTitle: titleOf('wedding_catalogs'),
+        subtitle: 'Reusable VIP/Sahparivar tier templates & custom RSVP prompt presets',
+        keywords: ['invite tiers', 'sahparivar', 'vip', 'rsvp questions', 'presets']
+      },
+      {
+        id: 'deep-wed-billing-credits',
+        sectionId: 'billing',
+        anchorId: 'wedding-billing-credits',
+        title: 'Event Credits Plan & Credit Audit Ledger',
+        sectionTitle: titleOf('billing'),
+        subtitle: 'View remaining event credits, plan tier, consumption/refund ledger & Cashfree status',
+        keywords: ['event credits', 'plan', 'single event', 'season pack', 'pro agency', 'cashfree', 'ledger']
+      },
+      {
+        id: 'deep-wed-meta-spend',
+        sectionId: 'billing',
+        anchorId: 'wedding-meta-spend',
+        title: 'Per-Wedding Meta WhatsApp Spend Breakdown',
+        sectionTitle: titleOf('billing'),
+        subtitle: 'Inspect Marketing, Utility & 24h Service WhatsApp volume per wedding',
+        keywords: ['meta spend', 'marketing', 'utility', 'whatsapp cost', 'billing']
+      },
+      {
+        id: 'deep-wed-security-2fa',
+        sectionId: 'security',
+        anchorId: 'security-2fa',
+        title: 'Two-Factor Authentication (TOTP QR) & Sessions',
+        sectionTitle: titleOf('security'),
+        subtitle: 'Scan authenticator QR, verify 6-digit TOTP & manage active login devices',
+        keywords: ['2fa', 'two factor', 'totp', 'qr', 'authenticator', 'sessions', 'devices', 'security']
+      },
+      {
+        id: 'deep-wed-support-ticket',
+        sectionId: 'help_support',
+        anchorId: 'support-ticket-form',
+        title: 'Raise Support Ticket & Direct Helpline',
+        sectionTitle: titleOf('help_support'),
+        subtitle: 'Message the Tharo team directly, view ticket replies, or call/email support',
+        keywords: ['support', 'contact', 'ticket', 'help', 'email', 'phone', 'message']
+      }
+    ];
+  }
 
   return [
     {

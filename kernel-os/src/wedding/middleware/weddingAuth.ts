@@ -42,7 +42,20 @@ export interface WeddingUserJwtPayload {
   weddingPermissions?: Array<{
     weddingId: string;
     access: 'view' | 'edit';
-    weddingRole?: 'lead_planner' | 'co_planner' | 'coordinator';
+    weddingRole?:
+      | 'lead_planner'
+      | 'co_planner'
+      | 'hospitality_desk'
+      | 'transport_head'
+      | 'view_only'
+      | 'coordinator';
+    modules?: {
+      idVault?: boolean;
+      roomVisibility?: boolean;
+      liveBroadcasts?: boolean;
+      csvExport?: boolean;
+      canDelete?: boolean;
+    };
   }>;
   name: string;
   isPreviewSession?: boolean;
@@ -55,21 +68,54 @@ export function normalizeWeddingUserPayload(user: {
   agencyRole?: string;
   hostSide?: string;
   allowedWeddingIds?: any[];
-  weddingPermissions?: Array<{ weddingId: any; access?: string; weddingRole?: string }>;
+  weddingPermissions?: Array<{
+    weddingId: any;
+    access?: string;
+    weddingRole?: string;
+    modules?: {
+      idVault?: boolean;
+      roomVisibility?: boolean;
+      liveBroadcasts?: boolean;
+      csvExport?: boolean;
+      canDelete?: boolean;
+    };
+  }>;
   name: string;
 }): WeddingUserJwtPayload {
+  const validRoles = new Set([
+    'lead_planner',
+    'co_planner',
+    'hospitality_desk',
+    'transport_head',
+    'view_only',
+    'coordinator',
+  ]);
   const perms = Array.isArray(user.weddingPermissions)
     ? user.weddingPermissions
         .filter((p) => Boolean(p?.weddingId))
-        .map((p) => ({
-          weddingId: String(p.weddingId),
-          access: (p.access === 'edit' ? 'edit' : 'view') as 'view' | 'edit',
-          weddingRole: (
-            p.weddingRole === 'lead_planner' || p.weddingRole === 'coordinator'
-              ? p.weddingRole
-              : 'co_planner'
-          ) as 'lead_planner' | 'co_planner' | 'coordinator',
-        }))
+        .map((p) => {
+          const normalizedRole = (
+            p.weddingRole && validRoles.has(p.weddingRole) ? p.weddingRole : 'co_planner'
+          ) as NonNullable<WeddingUserJwtPayload['weddingPermissions']>[number]['weddingRole'];
+          return {
+            weddingId: String(p.weddingId),
+            access: (
+              normalizedRole === 'view_only' ? 'view' : p.access === 'edit' ? 'edit' : 'view'
+            ) as 'view' | 'edit',
+            weddingRole: normalizedRole,
+            ...(p.modules
+              ? {
+                  modules: {
+                    idVault: Boolean(p.modules.idVault),
+                    roomVisibility: p.modules.roomVisibility !== false,
+                    liveBroadcasts: p.modules.liveBroadcasts !== false,
+                    csvExport: Boolean(p.modules.csvExport),
+                    canDelete: Boolean(p.modules.canDelete),
+                  },
+                }
+              : {}),
+          };
+        })
     : [];
   const allowedIds = Array.from(
     new Set([

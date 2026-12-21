@@ -28,6 +28,7 @@ import { ThemeMobilePreviewFrame } from '../themes/ThemeMobilePreviewFrame';
 import { SalonKpiCard, SalonKpiStrip } from '@/components/salon/shared/SalonKpiStrip';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
+import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
 import { WEDDING_SLATE_INPUT_CLASS } from './WeddingFormControls';
 
 interface PlannerThemeDesignTabProps {
@@ -93,6 +94,8 @@ export function PlannerThemeDesignTab({
   const [previewPhase, setPreviewPhase] = useState<CeremonyPhaseKey>('pre_wedding');
   const [previewSeal, setPreviewSeal] = useState<boolean>(false);
   const [saving, setSaving] = useState(false);
+  const [decliningHostReq, setDecliningHostReq] = useState(false);
+  const [lowContrastAnchorEl, setLowContrastAnchorEl] = useState<HTMLElement | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -270,6 +273,24 @@ export function PlannerThemeDesignTab({
     setFeedback('Auto-suggested matching tradition theme and sacred crest — override freely below');
   };
 
+  const handleDeclineHostRequest = async () => {
+    setDecliningHostReq(true);
+    setError(null);
+    setFeedback(null);
+    try {
+      await weddingApiFetch(
+        `/planner/weddings/${encodeURIComponent(wedding._id)}/host-design-request/decline`,
+        { method: 'POST', body: JSON.stringify({}) }
+      );
+      setFeedback('Declined family host theme request — keeping current planner theme live.');
+      await onPublished();
+    } catch (err: any) {
+      setError(err?.message || 'Unable to decline host design request');
+    } finally {
+      setDecliningHostReq(false);
+    }
+  };
+
   const handlePublish = async (overridePayload?: {
     themePresetKey?: string;
     sacredCrest?: string;
@@ -381,7 +402,16 @@ export function PlannerThemeDesignTab({
               <button
                 type="button"
                 data-wedding-mutating="true"
-                disabled={saving}
+                disabled={saving || decliningHostReq}
+                onClick={() => void handleDeclineHostRequest()}
+                className="h-8 px-3 rounded-xl border border-rose-300/80 dark:border-rose-500/35 bg-white dark:bg-rose-950/30 text-rose-700 dark:text-rose-200 text-xs font-semibold cursor-pointer disabled:opacity-50"
+              >
+                {decliningHostReq ? 'Declining' : 'Decline Request'}
+              </button>
+              <button
+                type="button"
+                data-wedding-mutating="true"
+                disabled={saving || decliningHostReq}
                 onClick={() =>
                   handlePublish({
                     themePresetKey: pendingHostReq.themeKey || themeKey,
@@ -390,7 +420,7 @@ export function PlannerThemeDesignTab({
                     approveHostRequest: true,
                   })
                 }
-                className="h-8 px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold cursor-pointer"
+                className="h-8 px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
               >
                 Approve &amp; Publish
               </button>
@@ -921,7 +951,13 @@ export function PlannerThemeDesignTab({
                   type="button"
                   data-wedding-mutating="true"
                   disabled={saving}
-                  onClick={() => handlePublish()}
+                  onClick={(e) => {
+                    if (contrastMetrics.ratio !== null && !contrastMetrics.passesAa) {
+                      setLowContrastAnchorEl(e.currentTarget);
+                      return;
+                    }
+                    void handlePublish();
+                  }}
                   className="h-9 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center gap-2 disabled:opacity-60 cursor-pointer"
                 >
                   <Send className="w-3.5 h-3.5" />
@@ -930,6 +966,21 @@ export function PlannerThemeDesignTab({
               </div>
             </section>
           </div>
+
+          <TahoeConfirmPopover
+            open={Boolean(lowContrastAnchorEl)}
+            anchorEl={lowContrastAnchorEl}
+            title={`Low contrast ratio (${contrastMetrics.ratio ?? '—'}:1)`}
+            description="Text contrast against the background is below WCAG AA (4.5:1) and may be difficult for elder guests to read. Publish anyway?"
+            confirmLabel="Publish Anyway"
+            tone="warning"
+            isBusy={saving}
+            onCancel={() => setLowContrastAnchorEl(null)}
+            onConfirm={() => {
+              setLowContrastAnchorEl(null);
+              void handlePublish();
+            }}
+          />
 
           {/* Right Live Mobile Phone Preview Slate Panel */}
           <aside className="rounded-2xl bg-[#eef1f6]/95 dark:bg-[#14171f] border border-slate-200/85 dark:border-white/12 p-4 space-y-3 xl:sticky xl:top-0 xl:max-h-[calc(100vh-116px)] xl:overflow-y-auto scrollbar-none">

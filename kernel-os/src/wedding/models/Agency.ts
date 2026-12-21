@@ -9,6 +9,84 @@ export type WeddingPlanType =
   | 'custom_plan';
 export type WeddingModuleKey = 'bts' | 'games' | 'custom_domain' | 'extra_wa_pack' | 'crew_pwa';
 
+export interface IAgencyGovernanceDefaults {
+  defaultIdRetentionDays: number;
+  defaultGalleryRetentionDays: number;
+  whatsappQuietHoursEnabled: boolean;
+  whatsappQuietHoursStart: string; // HH:mm in venue local time
+  whatsappQuietHoursEnd: string;   // HH:mm in venue local time
+  requireHostESignBeforeBroadcast: boolean;
+  requireCoPlannerConfirmForHighRisk: boolean;
+  defaultHostPermissions: {
+    canOverrideCeremonies: boolean;
+    canSendBroadcasts: boolean;
+    canApproveThemes: boolean;
+    canModerateMoments: boolean;
+    canManageGuestRequests: boolean;
+  };
+}
+
+export interface IAgencyWabaCompliance {
+  sharedWabaCollisionPolicy: 'tag_unassigned' | 'route_latest_active' | 'route_first_match';
+  defaultFallbackTemplateLocale: string;
+  maxRetryAttempts: number;
+  retryBackoffMinutes: number;
+}
+
+export interface IAgencyCatalogDietaryOption {
+  key: string;
+  label: string;
+  enabled: boolean;
+  isNonVeg?: boolean;
+  isChauviharEarlyMeal?: boolean;
+}
+
+export interface IAgencyCatalogBeverageOption {
+  key: string;
+  label: string;
+  enabled: boolean;
+}
+
+export interface IAgencyCatalogInviteTier {
+  tierId: string;
+  label: string;
+  description?: string;
+  defaultInviteScope: 'individual' | 'couple' | 'sahparivar' | 'named_only';
+  defaultSeatCap: number;
+  vipTier?: 'standard' | 'vip' | 'vvip';
+}
+
+export interface IAgencyCatalogQuestionPreset {
+  key: string;
+  label: string;
+  enabled: boolean;
+}
+
+export interface IAgencyCatalogs {
+  dietaryOptions: IAgencyCatalogDietaryOption[];
+  beverageOptions: IAgencyCatalogBeverageOption[];
+  defaultInviteTiers: IAgencyCatalogInviteTier[];
+  rsvpQuestionPresets: IAgencyCatalogQuestionPreset[];
+}
+
+export type AgencyCreditLedgerType =
+  | 'plan_upgrade'
+  | 'credit_pack'
+  | 'wedding_consumed'
+  | 'wedding_refunded'
+  | 'manual_adjustment';
+
+export interface IAgencyCreditLedgerEntry {
+  entryId: string;
+  type: AgencyCreditLedgerType;
+  deltaCredits: number;
+  balanceAfter: number;
+  note: string;
+  weddingId?: Types.ObjectId;
+  actorName?: string;
+  createdAt: Date;
+}
+
 export interface IAgencyEntitlements {
   planType: WeddingPlanType;
   eventCreditsRemaining: number;
@@ -47,10 +125,22 @@ export interface IWeddingAgency extends Document {
   name: string;
   slug: string;
   coreTenantId?: Types.ObjectId;
+  legalName?: string;
+  gstin?: string;
   brandLogoUrl?: string;
+  brandLogoStorageKey?: string;
   brandAccentHex?: string;
+  defaultWhatsappFooter?: string;
+  customDomain?: string;
+  customDomainStatus?: 'unconfigured' | 'pending_dns' | 'verified';
+  defaultCountry?: string;
+  defaultTimezone?: string;
   wabaConfig: IAgencyWabaConfig;
   wabaPool?: IAgencyWabaPoolEntry[];
+  governanceDefaults?: IAgencyGovernanceDefaults;
+  wabaCompliance?: IAgencyWabaCompliance;
+  catalogs?: IAgencyCatalogs;
+  creditLedger?: IAgencyCreditLedgerEntry[];
   entitlements: IAgencyEntitlements;
   processedEntitlementKeys: string[];
   isActive: boolean;
@@ -63,8 +153,20 @@ const AgencySchema = new Schema<IWeddingAgency>(
     name: { type: String, required: true, trim: true },
     slug: { type: String, required: true, unique: true, lowercase: true, trim: true },
     coreTenantId: { type: Schema.Types.ObjectId, ref: 'Tenant' },
+    legalName: { type: String, trim: true },
+    gstin: { type: String, trim: true, uppercase: true },
     brandLogoUrl: { type: String },
+    brandLogoStorageKey: { type: String, trim: true },
     brandAccentHex: { type: String, default: '#B45309' },
+    defaultWhatsappFooter: { type: String, trim: true },
+    customDomain: { type: String, trim: true, lowercase: true },
+    customDomainStatus: {
+      type: String,
+      enum: ['unconfigured', 'pending_dns', 'verified'],
+      default: 'unconfigured',
+    },
+    defaultCountry: { type: String, trim: true, uppercase: true, default: 'IN' },
+    defaultTimezone: { type: String, trim: true, default: 'Asia/Kolkata' },
     wabaConfig: {
       mode: { type: String, enum: ['platform_shared', 'agency_waba'], default: 'platform_shared' },
       brandName: { type: String, trim: true },
@@ -88,6 +190,138 @@ const AgencySchema = new Schema<IWeddingAgency>(
           coExEnabled: { type: Boolean, default: true },
           isDefault: { type: Boolean, default: false },
           connectedAt: { type: Date, default: Date.now },
+        },
+      ],
+      default: [],
+    },
+    governanceDefaults: {
+      defaultIdRetentionDays: { type: Number, default: 10, min: 1, max: 365 },
+      defaultGalleryRetentionDays: { type: Number, default: 45, min: 1, max: 365 },
+      whatsappQuietHoursEnabled: { type: Boolean, default: true },
+      whatsappQuietHoursStart: { type: String, default: '22:00' },
+      whatsappQuietHoursEnd: { type: String, default: '07:00' },
+      requireHostESignBeforeBroadcast: { type: Boolean, default: false },
+      requireCoPlannerConfirmForHighRisk: { type: Boolean, default: false },
+      defaultHostPermissions: {
+        canOverrideCeremonies: { type: Boolean, default: false },
+        canSendBroadcasts: { type: Boolean, default: false },
+        canApproveThemes: { type: Boolean, default: true },
+        canModerateMoments: { type: Boolean, default: true },
+        canManageGuestRequests: { type: Boolean, default: true },
+      },
+    },
+    wabaCompliance: {
+      sharedWabaCollisionPolicy: {
+        type: String,
+        enum: ['tag_unassigned', 'route_latest_active', 'route_first_match'],
+        default: 'tag_unassigned',
+      },
+      defaultFallbackTemplateLocale: { type: String, trim: true, default: 'en' },
+      maxRetryAttempts: { type: Number, default: 3, min: 1, max: 5 },
+      retryBackoffMinutes: { type: Number, default: 5, min: 1, max: 60 },
+    },
+    catalogs: {
+      dietaryOptions: {
+        type: [
+          {
+            _id: false,
+            key: { type: String, required: true, trim: true },
+            label: { type: String, required: true, trim: true },
+            enabled: { type: Boolean, default: true },
+            isNonVeg: { type: Boolean, default: false },
+            isChauviharEarlyMeal: { type: Boolean, default: false },
+          },
+        ],
+        default: [
+          { key: 'veg', label: 'Pure Veg', enabled: true },
+          { key: 'jain', label: 'Jain (No Onion/Garlic)', enabled: true, isChauviharEarlyMeal: true },
+          { key: 'vegan', label: 'Vegan / Dairy-Free', enabled: true },
+          { key: 'non_veg', label: 'Non-Veg', enabled: false, isNonVeg: true },
+          { key: 'kids_meal', label: 'Kids Meal', enabled: true },
+        ],
+      },
+      beverageOptions: {
+        type: [
+          {
+            _id: false,
+            key: { type: String, required: true, trim: true },
+            label: { type: String, required: true, trim: true },
+            enabled: { type: Boolean, default: true },
+          },
+        ],
+        default: [
+          { key: 'mocktails', label: 'Mocktails & Masala Chai / Juices', enabled: true },
+          { key: 'wine_beer', label: 'Beer & Wine', enabled: false },
+          { key: 'spirits', label: 'Cocktails & Spirits', enabled: false },
+        ],
+      },
+      defaultInviteTiers: {
+        type: [
+          {
+            _id: false,
+            tierId: { type: String, required: true, trim: true },
+            label: { type: String, required: true, trim: true },
+            description: { type: String, trim: true },
+            defaultInviteScope: {
+              type: String,
+              enum: ['individual', 'couple', 'sahparivar', 'named_only'],
+              default: 'sahparivar',
+            },
+            defaultSeatCap: { type: Number, default: 6, min: 1, max: 30 },
+            vipTier: { type: String, enum: ['standard', 'vip', 'vvip'], default: 'standard' },
+          },
+        ],
+        default: [
+          {
+            tierId: 'vip_family',
+            label: 'VIP Immediate Family',
+            description: 'Full celebration access with hospitality stay',
+            defaultInviteScope: 'sahparivar',
+            defaultSeatCap: 8,
+            vipTier: 'vip',
+          },
+          {
+            tierId: 'friends_couple',
+            label: 'Friends & Couple Pass',
+            description: 'Ceremony & Reception pass for couples',
+            defaultInviteScope: 'couple',
+            defaultSeatCap: 2,
+            vipTier: 'standard',
+          },
+        ],
+      },
+      rsvpQuestionPresets: {
+        type: [
+          {
+            _id: false,
+            key: { type: String, required: true, trim: true },
+            label: { type: String, required: true, trim: true },
+            enabled: { type: Boolean, default: true },
+          },
+        ],
+        default: [
+          { key: 'song_request', label: 'Sangeet Song / Performance Request', enabled: true },
+          { key: 'wheelchair_need', label: 'Elder Care / Wheelchair Assistance', enabled: true },
+          { key: 'crib_need', label: 'Baby Crib / Child Care Need', enabled: true },
+        ],
+      },
+    },
+    creditLedger: {
+      type: [
+        {
+          _id: false,
+          entryId: { type: String, required: true, trim: true },
+          type: {
+            type: String,
+            enum: ['plan_upgrade', 'credit_pack', 'wedding_consumed', 'wedding_refunded', 'manual_adjustment'],
+            required: true,
+          },
+          deltaCredits: { type: Number, required: true },
+          balanceAfter: { type: Number, required: true },
+          note: { type: String, required: true, trim: true },
+          weddingId: { type: Schema.Types.ObjectId },
+          actorName: { type: String, trim: true },
+          createdAt: { type: Date, default: Date.now },
         },
       ],
       default: [],
@@ -121,6 +355,9 @@ AgencySchema.index({ 'wabaPool.phoneNumberId': 1 }, { sparse: true });
 AgencySchema.pre('save', function (next) {
   if (Array.isArray(this.processedEntitlementKeys) && this.processedEntitlementKeys.length > 500) {
     this.processedEntitlementKeys = this.processedEntitlementKeys.slice(-500);
+  }
+  if (Array.isArray(this.creditLedger) && this.creditLedger.length > 200) {
+    this.creditLedger = this.creditLedger.slice(-200);
   }
   next();
 });

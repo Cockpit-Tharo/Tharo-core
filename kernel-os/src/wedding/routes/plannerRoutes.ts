@@ -59,6 +59,7 @@ import getWeddingUserModel from '../models/WeddingUser';
 import getGuestSessionModel from '../models/GuestSession';
 import getActivityLogModel from '../models/ActivityLog';
 import getMessageJobModel from '../models/MessageJob';
+import getWebhookSubscriptionModel from '../models/WebhookSubscription';
 import {
   assertCanCreateWedding,
   consumeCreditForWeddingCreation,
@@ -173,12 +174,103 @@ import {
 
 function normalizeHospitalityDirectoryInput(raw: any) {
   if (!raw || typeof raw !== 'object') return undefined;
-  const norm = (v: any) => (v ? normalizeToE164(String(v), 'IN') || undefined : undefined);
+  const norm = (v: any) =>
+    v !== undefined && v !== null && String(v).trim()
+      ? normalizeToE164(String(v).trim(), 'IN') || undefined
+      : undefined;
   return {
     hotelDeskPhone: norm(raw.hotelDeskPhone),
     transportDeskPhone: norm(raw.transportDeskPhone),
     medicalDeskPhone: norm(raw.medicalDeskPhone),
     plannerConciergePhone: norm(raw.plannerConciergePhone),
+  };
+}
+
+const VALID_PER_EVENT_ROLES = new Set([
+  'lead_planner',
+  'co_planner',
+  'hospitality_desk',
+  'transport_head',
+  'view_only',
+  'coordinator',
+]);
+
+function normalizeAdminWeddingPermissions(permsInput: any, grantedByUserId: string) {
+  if (!Array.isArray(permsInput)) return [];
+  return permsInput
+    .filter((p: any) => p?.weddingId && Types.ObjectId.isValid(String(p.weddingId)))
+    .map((p: any) => {
+      const weddingRole = VALID_PER_EVENT_ROLES.has(String(p.weddingRole || ''))
+        ? (String(p.weddingRole) as
+            | 'lead_planner'
+            | 'co_planner'
+            | 'hospitality_desk'
+            | 'transport_head'
+            | 'view_only'
+            | 'coordinator')
+        : 'co_planner';
+      const access: 'view' | 'edit' =
+        weddingRole === 'view_only' ? 'view' : p.access === 'edit' ? 'edit' : 'view';
+      const rawMods = p.modules && typeof p.modules === 'object' ? p.modules : null;
+      const defaultVault = weddingRole === 'lead_planner' || weddingRole === 'hospitality_desk';
+      const defaultExport = weddingRole === 'lead_planner';
+      const defaultDelete = weddingRole === 'lead_planner';
+      return {
+        weddingId: new Types.ObjectId(String(p.weddingId)),
+        access,
+        weddingRole,
+        modules: {
+          idVault: rawMods ? Boolean(rawMods.idVault) : defaultVault,
+          roomVisibility: rawMods ? rawMods.roomVisibility !== false : weddingRole !== 'transport_head',
+          liveBroadcasts: rawMods ? rawMods.liveBroadcasts !== false : weddingRole !== 'view_only',
+          csvExport: rawMods ? Boolean(rawMods.csvExport) : defaultExport,
+          canDelete: rawMods ? Boolean(rawMods.canDelete) : defaultDelete,
+        },
+        grantedAt: new Date(),
+        grantedByUserId: new Types.ObjectId(grantedByUserId),
+      };
+    });
+}
+
+async function serializeAgencyForClient(agency: any) {
+  if (!agency) return null;
+  const obj = typeof agency.toObject === 'function' ? agency.toObject() : { ...agency };
+  let brandLogoSignedUrl = '';
+  if (obj.brandLogoStorageKey) {
+    brandLogoSignedUrl = await getStorageAdapter()
+      .createPresignedDownloadUrl(String(obj.brandLogoStorageKey), 3600)
+      .catch(() => '');
+  }
+  const safeWabaConfig = obj.wabaConfig
+    ? {
+        mode: obj.wabaConfig.mode,
+        brandName: obj.wabaConfig.brandName,
+        wabaId: obj.wabaConfig.wabaId,
+        phoneNumberId: obj.wabaConfig.phoneNumberId,
+        displayPhoneNumber: obj.wabaConfig.displayPhoneNumber,
+        coExEnabled: obj.wabaConfig.coExEnabled,
+        hasToken: Boolean(obj.wabaConfig.accessToken),
+      }
+    : undefined;
+  const safeWabaPool = Array.isArray(obj.wabaPool)
+    ? obj.wabaPool.map((p: any) => ({
+        entryId: p.entryId,
+        label: p.label,
+        brandName: p.brandName,
+        wabaId: p.wabaId,
+        phoneNumberId: p.phoneNumberId,
+        displayPhoneNumber: p.displayPhoneNumber,
+        coExEnabled: p.coExEnabled,
+        isDefault: p.isDefault,
+        connectedAt: p.connectedAt,
+        hasToken: Boolean(p.accessToken),
+      }))
+    : [];
+  return {
+    ...obj,
+    wabaConfig: safeWabaConfig,
+    wabaPool: safeWabaPool,
+    ...(brandLogoSignedUrl ? { brandLogoSignedUrl } : {}),
   };
 }
 
@@ -353,12 +445,527 @@ router.get('/agency', async (req: Request, res: Response) => {
         : Promise.resolve(0),
     ]);
     return res.json({
-      agency: agency ? agency.toObject() : null,
+      agency: await serializeAgencyForClient(agency),
       user: req.weddingUser,
       demoVisibility: demoVis,
       isDevMode,
       maxAdminSeats: getAgencyMaxAdminSeats(agency?.entitlements),
       pendingEditRequestsCount,
+    });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+router.post('/agency/logo/upload-url', requireWeddingSuperAdmin, async (req: Request, res: Response) => {
+  try {
+    const agencyId = req.weddingUser!.agencyId;
+    const mimeType = String(req.body?.mimeType || 'image/webp').trim().toLowerCase();
+    if (!['image/webp', 'image/png', 'image/jpeg', 'image/jpg'].includes(mimeType)) {
+      return res.status(400).json({ error: 'Only WEBP, PNG, or JPG letterhead logos are supported.' });
+    }
+    const fileName = String(req.body?.fileName || 'agency-logo.webp').trim();
+    const fileSizeBytes =
+      req.body?.fileSizeBytes !== undefined ? Number(req.body.fileSizeBytes) : undefined;
+    const upload = await issuePresignedUploadUrl({
+      agencyId,
+      category: 'agency_logo',
+      fileName,
+      mimeType,
+      fileSizeBytes,
+    });
+    return res.json(upload);
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
+  }
+});
+
+router.patch('/agency', requireWeddingSuperAdmin, async (req: Request, res: Response) => {
+  try {
+    const agencyId = req.weddingUser!.agencyId;
+    const agency = await getAgencyModel().findById(agencyId);
+    if (!agency) return res.status(404).json({ error: 'Agency not found.' });
+
+    const body = req.body || {};
+    let syncCoreName = false;
+    if (body.name !== undefined) {
+      const nextName = String(body.name || '').trim().slice(0, 120);
+      if (!nextName) return res.status(400).json({ error: 'Agency display name cannot be empty.' });
+      if (nextName !== agency.name) syncCoreName = true;
+      agency.name = nextName;
+    }
+    if (body.legalName !== undefined) {
+      agency.legalName = String(body.legalName || '').trim().slice(0, 160) || undefined;
+    }
+    if (body.gstin !== undefined) {
+      const cleanGst = String(body.gstin || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 15);
+      agency.gstin = cleanGst || undefined;
+    }
+    if (body.brandAccentHex !== undefined) {
+      const hex = String(body.brandAccentHex || '').trim();
+      if (!/^#[0-9a-fA-F]{3,8}$/.test(hex)) {
+        return res.status(400).json({ error: 'Brand accent must be a valid hex color (e.g. #B45309).' });
+      }
+      agency.brandAccentHex = hex;
+    }
+    if (body.brandLogoStorageKey !== undefined) {
+      const rawKey = String(body.brandLogoStorageKey || '').trim();
+      if (!rawKey) {
+        agency.brandLogoStorageKey = undefined;
+        agency.brandLogoUrl = undefined;
+      } else {
+        const cleanKey = assertValidWeddingStorageKey(rawKey, { agencyId });
+        agency.brandLogoStorageKey = cleanKey;
+        await markPendingUploadsAttached([cleanKey]).catch(() => null);
+      }
+    }
+    if (body.brandLogoUrl !== undefined) {
+      const rawUrl = String(body.brandLogoUrl || '').trim().slice(0, 400);
+      if (!rawUrl) {
+        agency.brandLogoUrl = undefined;
+      } else if (/^https?:\/\//i.test(rawUrl)) {
+        agency.brandLogoUrl = rawUrl;
+      } else {
+        return res.status(400).json({ error: 'Brand logo URL must start with http:// or https://.' });
+      }
+    }
+    if (body.defaultWhatsappFooter !== undefined) {
+      agency.defaultWhatsappFooter = String(body.defaultWhatsappFooter || '').trim().slice(0, 180) || undefined;
+    }
+    if (body.customDomain !== undefined) {
+      const stripped = String(body.customDomain || '')
+        .trim()
+        .toLowerCase()
+        .replace(/^https?:\/\//, '')
+        .split('/')[0]
+        .split(':')[0]
+        .trim();
+      if (!stripped) {
+        agency.customDomain = undefined;
+        agency.customDomainStatus = 'unconfigured';
+      } else if (!/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/.test(stripped)) {
+        return res.status(400).json({ error: 'Enter a valid custom hostname (e.g. weds.youragency.com).' });
+      } else {
+        if (agency.customDomain !== stripped || !agency.customDomainStatus || agency.customDomainStatus === 'unconfigured') {
+          agency.customDomainStatus = 'pending_dns';
+        }
+        agency.customDomain = stripped;
+      }
+    }
+    if (body.defaultCountry !== undefined) {
+      agency.defaultCountry = String(body.defaultCountry || 'IN').trim().toUpperCase().slice(0, 4) || 'IN';
+    }
+    if (body.defaultTimezone !== undefined) {
+      agency.defaultTimezone = String(body.defaultTimezone || 'Asia/Kolkata').trim().slice(0, 64) || 'Asia/Kolkata';
+    }
+
+    if (body.governanceDefaults && typeof body.governanceDefaults === 'object') {
+      const cur = agency.governanceDefaults || {
+        defaultIdRetentionDays: 10,
+        defaultGalleryRetentionDays: 45,
+        whatsappQuietHoursEnabled: true,
+        whatsappQuietHoursStart: '22:00',
+        whatsappQuietHoursEnd: '07:00',
+        requireHostESignBeforeBroadcast: false,
+        requireCoPlannerConfirmForHighRisk: false,
+        defaultHostPermissions: { ...DEFAULT_HOST_PERMISSIONS },
+      };
+      const g = body.governanceDefaults;
+      const clampDays = (v: any, fallback: number) => {
+        const n = Number(v);
+        return Number.isFinite(n) ? Math.max(1, Math.min(365, Math.floor(n))) : fallback;
+      };
+      const hhmm = (v: any, fallback: string) => {
+        const s = String(v || '').trim();
+        return /^([01]\d|2[0-3]):[0-5]\d$/.test(s) ? s : fallback;
+      };
+      const nextHostPerms = {
+        ...DEFAULT_HOST_PERMISSIONS,
+        ...(cur.defaultHostPermissions || {}),
+        ...(g.defaultHostPermissions && typeof g.defaultHostPermissions === 'object'
+          ? {
+              ...(g.defaultHostPermissions.canOverrideCeremonies !== undefined
+                ? { canOverrideCeremonies: Boolean(g.defaultHostPermissions.canOverrideCeremonies) }
+                : {}),
+              ...(g.defaultHostPermissions.canSendBroadcasts !== undefined
+                ? { canSendBroadcasts: Boolean(g.defaultHostPermissions.canSendBroadcasts) }
+                : {}),
+              ...(g.defaultHostPermissions.canApproveThemes !== undefined
+                ? { canApproveThemes: Boolean(g.defaultHostPermissions.canApproveThemes) }
+                : {}),
+              ...(g.defaultHostPermissions.canModerateMoments !== undefined
+                ? { canModerateMoments: Boolean(g.defaultHostPermissions.canModerateMoments) }
+                : {}),
+              ...(g.defaultHostPermissions.canManageGuestRequests !== undefined
+                ? { canManageGuestRequests: Boolean(g.defaultHostPermissions.canManageGuestRequests) }
+                : {}),
+            }
+          : {}),
+      };
+      agency.governanceDefaults = {
+        defaultIdRetentionDays:
+          g.defaultIdRetentionDays !== undefined
+            ? clampDays(g.defaultIdRetentionDays, cur.defaultIdRetentionDays)
+            : cur.defaultIdRetentionDays,
+        defaultGalleryRetentionDays:
+          g.defaultGalleryRetentionDays !== undefined
+            ? clampDays(g.defaultGalleryRetentionDays, cur.defaultGalleryRetentionDays)
+            : cur.defaultGalleryRetentionDays,
+        whatsappQuietHoursEnabled:
+          g.whatsappQuietHoursEnabled !== undefined
+            ? Boolean(g.whatsappQuietHoursEnabled)
+            : cur.whatsappQuietHoursEnabled,
+        whatsappQuietHoursStart:
+          g.whatsappQuietHoursStart !== undefined
+            ? hhmm(g.whatsappQuietHoursStart, cur.whatsappQuietHoursStart)
+            : cur.whatsappQuietHoursStart,
+        whatsappQuietHoursEnd:
+          g.whatsappQuietHoursEnd !== undefined
+            ? hhmm(g.whatsappQuietHoursEnd, cur.whatsappQuietHoursEnd)
+            : cur.whatsappQuietHoursEnd,
+        requireHostESignBeforeBroadcast:
+          g.requireHostESignBeforeBroadcast !== undefined
+            ? Boolean(g.requireHostESignBeforeBroadcast)
+            : cur.requireHostESignBeforeBroadcast,
+        requireCoPlannerConfirmForHighRisk:
+          g.requireCoPlannerConfirmForHighRisk !== undefined
+            ? Boolean(g.requireCoPlannerConfirmForHighRisk)
+            : cur.requireCoPlannerConfirmForHighRisk,
+        defaultHostPermissions: nextHostPerms,
+      };
+      agency.markModified('governanceDefaults');
+    }
+
+    if (body.wabaCompliance && typeof body.wabaCompliance === 'object') {
+      const cur = agency.wabaCompliance || {
+        sharedWabaCollisionPolicy: 'tag_unassigned' as const,
+        defaultFallbackTemplateLocale: 'en',
+        maxRetryAttempts: 3,
+        retryBackoffMinutes: 5,
+      };
+      const wc = body.wabaCompliance;
+      const validPolicies = new Set(['tag_unassigned', 'route_latest_active', 'route_first_match']);
+      agency.wabaCompliance = {
+        sharedWabaCollisionPolicy: validPolicies.has(String(wc.sharedWabaCollisionPolicy || ''))
+          ? wc.sharedWabaCollisionPolicy
+          : cur.sharedWabaCollisionPolicy,
+        defaultFallbackTemplateLocale:
+          wc.defaultFallbackTemplateLocale !== undefined
+            ? String(wc.defaultFallbackTemplateLocale || 'en').trim().slice(0, 10) || 'en'
+            : cur.defaultFallbackTemplateLocale,
+        maxRetryAttempts:
+          wc.maxRetryAttempts !== undefined && Number.isFinite(Number(wc.maxRetryAttempts))
+            ? Math.max(1, Math.min(5, Math.floor(Number(wc.maxRetryAttempts))))
+            : cur.maxRetryAttempts,
+        retryBackoffMinutes:
+          wc.retryBackoffMinutes !== undefined && Number.isFinite(Number(wc.retryBackoffMinutes))
+            ? Math.max(1, Math.min(60, Math.floor(Number(wc.retryBackoffMinutes))))
+            : cur.retryBackoffMinutes,
+      };
+      agency.markModified('wabaCompliance');
+    }
+
+    if (body.catalogs && typeof body.catalogs === 'object') {
+      const cur = agency.catalogs || {
+        dietaryOptions: [],
+        beverageOptions: [],
+        defaultInviteTiers: [],
+        rsvpQuestionPresets: [],
+      };
+      const cat = body.catalogs;
+      const slugKey = (label: string, idx: number) =>
+        label
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '_')
+          .replace(/^_+|_+$/g, '')
+          .slice(0, 40) || `item_${idx + 1}`;
+      const validScopes = new Set(['individual', 'couple', 'sahparivar', 'named_only']);
+      const validVips = new Set(['standard', 'vip', 'vvip']);
+      agency.catalogs = {
+        dietaryOptions: Array.isArray(cat.dietaryOptions)
+          ? cat.dietaryOptions
+              .slice(0, 30)
+              .map((d: any, idx: number) => {
+                const label = String(d?.label || '').trim().slice(0, 80);
+                if (!label) return null;
+                return {
+                  key: String(d?.key || '').trim() || slugKey(label, idx),
+                  label,
+                  enabled: d?.enabled !== false,
+                  isNonVeg: Boolean(d?.isNonVeg),
+                  isChauviharEarlyMeal: Boolean(d?.isChauviharEarlyMeal),
+                };
+              })
+              .filter(Boolean)
+          : cur.dietaryOptions,
+        beverageOptions: Array.isArray(cat.beverageOptions)
+          ? cat.beverageOptions
+              .slice(0, 30)
+              .map((b: any, idx: number) => {
+                const label = String(b?.label || '').trim().slice(0, 80);
+                if (!label) return null;
+                return {
+                  key: String(b?.key || '').trim() || slugKey(label, idx),
+                  label,
+                  enabled: b?.enabled !== false,
+                };
+              })
+              .filter(Boolean)
+          : cur.beverageOptions,
+        defaultInviteTiers: Array.isArray(cat.defaultInviteTiers)
+          ? cat.defaultInviteTiers
+              .slice(0, 20)
+              .map((t: any, idx: number) => {
+                const label = String(t?.label || '').trim().slice(0, 80);
+                if (!label) return null;
+                const scope = validScopes.has(String(t?.defaultInviteScope || ''))
+                  ? String(t.defaultInviteScope)
+                  : 'sahparivar';
+                return {
+                  tierId: String(t?.tierId || '').trim() || `tier_${slugKey(label, idx)}`,
+                  label,
+                  description: t?.description ? String(t.description).trim().slice(0, 180) : undefined,
+                  defaultInviteScope: scope as any,
+                  defaultSeatCap:
+                    scope === 'individual'
+                      ? 1
+                      : scope === 'couple'
+                      ? 2
+                      : Math.max(1, Math.min(30, Math.floor(Number(t?.defaultSeatCap || 4)))),
+                  vipTier: (validVips.has(String(t?.vipTier || '')) ? String(t.vipTier) : 'standard') as any,
+                };
+              })
+              .filter(Boolean)
+          : cur.defaultInviteTiers,
+        rsvpQuestionPresets: Array.isArray(cat.rsvpQuestionPresets)
+          ? cat.rsvpQuestionPresets
+              .slice(0, 25)
+              .map((q: any, idx: number) => {
+                const label = String(q?.label || '').trim().slice(0, 120);
+                if (!label) return null;
+                return {
+                  key: String(q?.key || '').trim() || slugKey(label, idx),
+                  label,
+                  enabled: q?.enabled !== false,
+                };
+              })
+              .filter(Boolean)
+          : cur.rsvpQuestionPresets,
+      };
+      agency.markModified('catalogs');
+    }
+
+    await agency.save();
+    if (syncCoreName) {
+      await syncAgencyToCoreTenant(agency).catch(() => null);
+    }
+    return res.json({ agency: await serializeAgencyForClient(agency) });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+router.get('/agency/billing-ledger', async (req: Request, res: Response) => {
+  try {
+    const agencyId = req.weddingUser!.agencyId;
+    const agency = await getAgencyModel().findById(agencyId).lean();
+    if (!agency) return res.status(404).json({ error: 'Agency not found.' });
+
+    const [weddings, jobAgg] = await Promise.all([
+      getWeddingModelDef()
+        .find({ agencyId })
+        .select('_id title subdomainSlug status isDemo createdAt')
+        .sort({ createdAt: -1 })
+        .lean(),
+      getMessageJobModel().aggregate([
+        { $match: { agencyId: agency._id } },
+        {
+          $group: {
+            _id: {
+              weddingId: '$weddingId',
+              templateCategory: '$templateCategory',
+              autoStage: '$autoStage',
+              status: '$status',
+            },
+            count: { $sum: 1 },
+          },
+        },
+      ]),
+    ]);
+
+    const spendByWedding = new Map<
+      string,
+      {
+        weddingId: string;
+        weddingTitle: string;
+        status: string;
+        isDemo: boolean;
+        marketingSent: number;
+        utilitySent: number;
+        authSent: number;
+        serviceSent: number;
+        failedCount: number;
+        estimatedMetaInr: number;
+      }
+    >();
+
+    for (const w of weddings) {
+      spendByWedding.set(String(w._id), {
+        weddingId: String(w._id),
+        weddingTitle: String(w.title || 'Untitled Wedding'),
+        status: String(w.status || 'draft'),
+        isDemo: Boolean(w.isDemo),
+        marketingSent: 0,
+        utilitySent: 0,
+        authSent: 0,
+        serviceSent: 0,
+        failedCount: 0,
+        estimatedMetaInr: 0,
+      });
+    }
+
+    for (const row of jobAgg) {
+      const wid = String(row?._id?.weddingId || '');
+      if (!wid) continue;
+      const bucket = spendByWedding.get(wid) || {
+        weddingId: wid,
+        weddingTitle: 'Archived Wedding',
+        status: 'archived',
+        isDemo: false,
+        marketingSent: 0,
+        utilitySent: 0,
+        authSent: 0,
+        serviceSent: 0,
+        failedCount: 0,
+        estimatedMetaInr: 0,
+      };
+      const count = Number(row.count || 0);
+      const st = String(row?._id?.status || '');
+      if (st === 'failed') {
+        bucket.failedCount += count;
+      } else if (st === 'sent') {
+        const cat = String(row?._id?.templateCategory || 'utility_template');
+        const stage = String(row?._id?.autoStage || '');
+        if (cat === 'service_24h') {
+          bucket.serviceSent += count;
+        } else if (stage === 'invite' || stage === 'custom_group') {
+          bucket.marketingSent += count;
+          bucket.estimatedMetaInr += count * 0.88;
+        } else {
+          bucket.utilitySent += count;
+          bucket.estimatedMetaInr += count * 0.12;
+        }
+      }
+      spendByWedding.set(wid, bucket);
+    }
+
+    const perWeddingMetaSpend = Array.from(spendByWedding.values()).map((item) => ({
+      ...item,
+      estimatedMetaInr: Number(item.estimatedMetaInr.toFixed(2)),
+    }));
+    const activeWeddingsCount = weddings.filter(
+      (w) => !w.isDemo && ['draft', 'active', 'live'].includes(String(w.status))
+    ).length;
+    const totals = perWeddingMetaSpend.reduce(
+      (acc, cur) => ({
+        marketingSent: acc.marketingSent + cur.marketingSent,
+        utilitySent: acc.utilitySent + cur.utilitySent,
+        authSent: acc.authSent + cur.authSent,
+        serviceSent: acc.serviceSent + cur.serviceSent,
+        failedCount: acc.failedCount + cur.failedCount,
+        estimatedMetaInr: Number((acc.estimatedMetaInr + cur.estimatedMetaInr).toFixed(2)),
+      }),
+      { marketingSent: 0, utilitySent: 0, authSent: 0, serviceSent: 0, failedCount: 0, estimatedMetaInr: 0 }
+    );
+
+    const serialized = await serializeAgencyForClient(agency);
+    return res.json({
+      entitlements: serialized?.entitlements || agency.entitlements,
+      maxAdminSeats: getAgencyMaxAdminSeats(agency.entitlements),
+      activeWeddingsCount,
+      creditLedger: [...(agency.creditLedger || [])].reverse(),
+      perWeddingMetaSpend,
+      totals,
+    });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+router.get('/agency/compliance-status', async (req: Request, res: Response) => {
+  try {
+    const agencyId = req.weddingUser!.agencyId;
+    const agency = await getAgencyModel().findById(agencyId).lean();
+    if (!agency) return res.status(404).json({ error: 'Agency not found.' });
+
+    const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+    const [webhooks, deliveryStatsRaw, optOuts, weddings] = await Promise.all([
+      getWebhookSubscriptionModel()
+        .find({ agencyId: agency._id })
+        .select('_id name targetUrl events isActive lastDeliveredAt failureCount createdAt')
+        .sort({ createdAt: -1 })
+        .lean(),
+      getMessageJobModel().aggregate([
+        { $match: { agencyId: agency._id, createdAt: { $gte: sevenDaysAgo } } },
+        {
+          $group: {
+            _id: '$status',
+            count: { $sum: 1 },
+            retriedCount: { $sum: { $cond: [{ $gt: ['$attempts', 1] }, 1, 0] } },
+          },
+        },
+      ]),
+      getHouseholdModel()
+        .find({ agencyId: agency._id, whatsappOptOut: true })
+        .select('_id weddingId householdName primaryPhoneE164 updatedAt')
+        .sort({ updatedAt: -1 })
+        .limit(100)
+        .lean(),
+      getWeddingModelDef()
+        .find({ agencyId: agency._id })
+        .select('_id title subdomainSlug')
+        .lean(),
+    ]);
+
+    const weddingTitleMap = new Map(weddings.map((w) => [String(w._id), String(w.title || 'Wedding')]));
+    const deliveryHealth7d = { queued: 0, processing: 0, sent: 0, failed: 0, cancelled: 0, simulated: 0, retriedCount: 0 };
+    for (const row of deliveryStatsRaw) {
+      const st = String(row?._id || '');
+      const count = Number(row.count || 0);
+      if (st in deliveryHealth7d) {
+        (deliveryHealth7d as any)[st] = count;
+      }
+      deliveryHealth7d.retriedCount += Number(row.retriedCount || 0);
+    }
+
+    const serialized = await serializeAgencyForClient(agency);
+    return res.json({
+      wabaConfig: serialized?.wabaConfig || null,
+      wabaPool: serialized?.wabaPool || [],
+      wabaCompliance: agency.wabaCompliance || {
+        sharedWabaCollisionPolicy: 'tag_unassigned',
+        defaultFallbackTemplateLocale: 'en',
+        maxRetryAttempts: 3,
+        retryBackoffMinutes: 5,
+      },
+      webhooks: webhooks.map((wh) => ({
+        _id: String(wh._id),
+        name: wh.name,
+        targetUrl: wh.targetUrl,
+        events: wh.events || ['*'],
+        isActive: wh.isActive !== false,
+        lastDeliveredAt: wh.lastDeliveredAt || null,
+        failureCount: Number(wh.failureCount || 0),
+      })),
+      deliveryHealth7d,
+      optOutRegistry: optOuts.map((hh) => ({
+        householdId: String(hh._id),
+        weddingId: String(hh.weddingId),
+        weddingTitle: weddingTitleMap.get(String(hh.weddingId)) || 'Wedding',
+        householdName: hh.householdName,
+        phoneE164: hh.primaryPhoneE164 || '',
+        updatedAt: hh.updatedAt,
+      })),
     });
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message });
@@ -375,7 +982,7 @@ router.post('/agency/plan', requireWeddingSuperAdmin, async (req: Request, res: 
       customEventsCount,
       maxGuestsPerWedding,
     });
-    return res.json({ agency });
+    return res.json({ agency: await serializeAgencyForClient(agency) });
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message });
   }
@@ -524,15 +1131,16 @@ router.post('/weddings', requireWeddingSuperAdmin, async (req: Request, res: Res
     community = 'hindu',
     customCommunityLabel,
     dietaryPreset = 'custom',
-    venueCountry = 'IN',
+    venueCountry,
     venueTimezone,
     sacredCrest,
     themePresetKey = 'royal_rajasthani',
     tonePackKey = 'pack_modern_en',
     enabledLocales = ['en', 'hi'],
     defaultLocale = 'en',
-    idRetentionDays = 10,
-    galleryRetentionDays = 45,
+    idRetentionDays,
+    galleryRetentionDays,
+    hostPermissions,
     leadPartnerName,
     leadPartnerPhone,
     leadPartnerPhoneE164,
@@ -591,10 +1199,20 @@ router.post('/weddings', requireWeddingSuperAdmin, async (req: Request, res: Res
 
     const start = new Date(startDate);
     const end = new Date(endDate);
+    const agencyDocForDefaults = await getAgencyModel().findById(agencyId).lean();
+    const gov = agencyDocForDefaults?.governanceDefaults;
+    const effectiveIdRetentionDays =
+      idRetentionDays !== undefined
+        ? Number(idRetentionDays)
+        : Number(gov?.defaultIdRetentionDays || 10);
+    const effectiveGalleryRetentionDays =
+      galleryRetentionDays !== undefined
+        ? Number(galleryRetentionDays)
+        : Number(gov?.defaultGalleryRetentionDays || 45);
     const retSchedule = computeRetentionSchedule(
       end,
-      Number(idRetentionDays || 10),
-      Number(galleryRetentionDays || 45)
+      effectiveIdRetentionDays || 10,
+      effectiveGalleryRetentionDays || 45
     );
 
     const cleanLeadPartnerName = leadPartnerName ? String(leadPartnerName).trim().slice(0, 100) : undefined;
@@ -605,12 +1223,53 @@ router.post('/weddings', requireWeddingSuperAdmin, async (req: Request, res: Res
     const cleanDir = normalizeHospitalityDirectoryInput(hospitalityDirectory);
     const syncedContacts = buildHelpdeskContactsFromDirectory(cleanDir, venueName, cleanLeadPartnerName);
 
-    const cleanCountry = String(venueCountry || 'IN').trim().toUpperCase().slice(0, 4) || 'IN';
+    const effectiveCountrySource =
+      venueCountry !== undefined ? venueCountry : agencyDocForDefaults?.defaultCountry || 'IN';
+    const cleanCountry = String(effectiveCountrySource || 'IN').trim().toUpperCase().slice(0, 4) || 'IN';
+    const effectiveTimezone =
+      venueTimezone !== undefined
+        ? String(venueTimezone || '').trim()
+        : String(agencyDocForDefaults?.defaultTimezone || 'Asia/Kolkata');
     const cleanDietaryPreset: 'pure_veg' | 'jain' | 'non_veg_bar' | 'custom' =
       dietaryPreset === 'pure_veg' || dietaryPreset === 'jain' || dietaryPreset === 'non_veg_bar'
         ? dietaryPreset
         : 'custom';
     const baseRsvp = buildDefaultRsvpConfig(tonePackKey);
+    if (cleanDietaryPreset === 'custom' && agencyDocForDefaults?.catalogs) {
+      const cat = agencyDocForDefaults.catalogs;
+      if (Array.isArray(cat.dietaryOptions) && cat.dietaryOptions.length > 0) {
+        baseRsvp.dietaryOptions = cat.dietaryOptions.map((d: any, idx: number) => ({
+          key: String(d.key),
+          label: String(d.label),
+          enabled: d.enabled !== false,
+          ...(d.isNonVeg ? { isNonVeg: true } : {}),
+          ...(d.isChauviharEarlyMeal ? { isChauviharEarlyMeal: true } : {}),
+          sortOrder: idx + 1,
+        }));
+      }
+      if (Array.isArray(cat.beverageOptions) && cat.beverageOptions.length > 0) {
+        baseRsvp.beverageConfig = {
+          ...(baseRsvp.beverageConfig || { enabled: false, label: 'Bar & Beverages', options: [] }),
+          options: cat.beverageOptions.map((b: any) => ({
+            key: String(b.key),
+            label: String(b.label),
+            enabled: b.enabled !== false,
+          })),
+        };
+      }
+      if (Array.isArray(cat.rsvpQuestionPresets) && cat.rsvpQuestionPresets.length > 0 && Array.isArray(baseRsvp.questions)) {
+        const presetMap = new Map(cat.rsvpQuestionPresets.map((q: any) => [String(q.key), q]));
+        baseRsvp.questions = baseRsvp.questions.map((q: any) => {
+          const hit = presetMap.get(String(q.key));
+          return hit ? { ...q, enabled: hit.enabled !== false, label: hit.label || q.label } : q;
+        });
+      }
+    }
+    const effectiveHostPerms = {
+      ...DEFAULT_HOST_PERMISSIONS,
+      ...(gov?.defaultHostPermissions || {}),
+      ...(hostPermissions && typeof hostPermissions === 'object' ? hostPermissions : {}),
+    };
     if (cleanDietaryPreset === 'pure_veg') {
       baseRsvp.dietaryOptions = [
         { key: 'veg', label: 'Pure Veg', enabled: true, sortOrder: 1 },
@@ -650,7 +1309,7 @@ router.post('/weddings', requireWeddingSuperAdmin, async (req: Request, res: Res
       ...(customCommunityLabel ? { customCommunityLabel: String(customCommunityLabel).trim().slice(0, 80) } : {}),
       dietaryPreset: cleanDietaryPreset,
       venueCountry: cleanCountry,
-      ...(venueTimezone ? { venueTimezone: String(venueTimezone).trim().slice(0, 64) } : {}),
+      ...(effectiveTimezone ? { venueTimezone: String(effectiveTimezone).trim().slice(0, 64) } : {}),
       venueName: venueName ? String(venueName).trim().slice(0, 160) : undefined,
       venueMapUrl: venueMapUrl && /^https?:\/\//i.test(String(venueMapUrl).trim()) ? String(venueMapUrl).trim() : undefined,
       subdomainSlug: cleanSlug,
@@ -669,6 +1328,7 @@ router.post('/weddings', requireWeddingSuperAdmin, async (req: Request, res: Res
         : {}),
       ...(cleanLeadPartnerName ? { leadPartnerName: cleanLeadPartnerName } : {}),
       ...(cleanLeadPartnerPhone ? { leadPartnerPhoneE164: cleanLeadPartnerPhone } : {}),
+      hostPermissions: effectiveHostPerms,
       isDemo: Boolean(req.body?.isDemo) && process.env.NODE_ENV !== 'production',
       status: 'active',
       themePresetKey: preset.presetKey,
@@ -1477,8 +2137,12 @@ router.patch('/weddings/:weddingId/theme-design', async (req: Request, res: Resp
       wedding.enabledLocales = req.body.enabledLocales.map((l: any) => String(l).trim()).filter(Boolean);
     }
 
-    if (wedding.hostDesignRequest && (req.body?.approveHostRequest || wedding.hostDesignRequest.status === 'pending')) {
-      wedding.hostDesignRequest.status = 'published';
+    if (wedding.hostDesignRequest) {
+      if (req.body?.declineHostRequest === true) {
+        wedding.hostDesignRequest.status = 'declined';
+      } else if (req.body?.approveHostRequest || wedding.hostDesignRequest.status === 'pending') {
+        wedding.hostDesignRequest.status = 'published';
+      }
     }
 
     await wedding.save();
@@ -1514,6 +2178,47 @@ router.patch('/weddings/:weddingId/theme-design', async (req: Request, res: Resp
       wedding: {
         ...(typeof (wedding as any).toObject === 'function' ? (wedding as any).toObject() : wedding),
         ...signedArtwork,
+      },
+    });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+router.post('/weddings/:weddingId/host-design-request/decline', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    if (!wedding.hostDesignRequest) {
+      return res.status(404).json({ error: 'No host design request found on this wedding.' });
+    }
+    wedding.hostDesignRequest.status = 'declined';
+    await wedding.save();
+    await cacheDel(`wed:slug:${wedding.subdomainSlug}`).catch(() => null);
+
+    await emitWeddingDomainEvent({
+      agencyId: String(wedding.agencyId),
+      weddingId: String(wedding._id),
+      eventName: 'wedding.theme_request_declined',
+      audience: 'host',
+      data: {
+        status: 'declined',
+        reason: req.body?.reason ? String(req.body.reason).trim().slice(0, 240) : undefined,
+      },
+      activity: {
+        actorRole: 'planner',
+        actorId: req.weddingUser!.userId,
+        actorName: req.weddingUser!.name || 'Planner',
+        summary: 'Declined pending family host theme request.',
+        entityType: 'wedding',
+        entityId: String(wedding._id),
+        hostVisible: true,
+      },
+    });
+
+    return res.json({
+      wedding: {
+        _id: String(wedding._id),
+        hostDesignRequest: wedding.hostDesignRequest,
       },
     });
   } catch (err: any) {
@@ -1863,6 +2568,89 @@ router.post('/weddings/:weddingId/delegate-lead', async (req: Request, res: Resp
         leadPartnerPhoneE164: targetUser.phoneE164 || '',
       },
       actingLead: normalizeWeddingUserPayload(targetUser as any),
+    });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+router.patch('/weddings/:weddingId/hosts/:hostId', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    const hostId = String(req.params.hostId || '');
+    if (!Types.ObjectId.isValid(hostId)) {
+      return res.status(404).json({ error: 'Host not found.' });
+    }
+    const WeddingUser = getWeddingUserModel();
+    const host = await WeddingUser.findOne({
+      _id: hostId,
+      agencyId: wedding.agencyId,
+      role: 'host',
+      allowedWeddingIds: wedding._id,
+    });
+    if (!host) return res.status(404).json({ error: 'Host not found for this wedding.' });
+
+    if (req.body?.name !== undefined) {
+      const nextName = String(req.body.name || '').trim().slice(0, 100);
+      if (!nextName) return res.status(400).json({ error: 'Host name cannot be empty.' });
+      host.name = nextName;
+    }
+    if (req.body?.phone !== undefined) {
+      const rawPhone = String(req.body.phone || '').trim();
+      if (!rawPhone) {
+        host.phoneE164 = undefined;
+      } else {
+        const norm = normalizeToE164(rawPhone, 'IN');
+        if (!norm) return res.status(400).json({ error: 'Enter a valid WhatsApp phone number.' });
+        const collision = await WeddingUser.findOne({
+          _id: { $ne: host._id },
+          agencyId: wedding.agencyId,
+          role: 'host',
+          phoneE164: norm,
+        }).lean();
+        if (collision) {
+          return res.status(409).json({ error: 'Another host already uses this WhatsApp phone number.' });
+        }
+        host.phoneE164 = norm;
+      }
+    }
+    if (req.body?.email !== undefined) {
+      const nextEmail = String(req.body.email || '').trim().toLowerCase();
+      if (!nextEmail) {
+        host.email = undefined;
+      } else {
+        const collision = await WeddingUser.findOne({
+          _id: { $ne: host._id },
+          agencyId: wedding.agencyId,
+          role: 'host',
+          email: nextEmail,
+        }).lean();
+        if (collision) {
+          return res.status(409).json({ error: 'Another host already uses this email address.' });
+        }
+        host.email = nextEmail;
+      }
+    }
+    if (!host.phoneE164 && !host.email) {
+      return res.status(400).json({ error: 'Host must retain a WhatsApp phone number or email.' });
+    }
+    if (req.body?.hostSide === 'bride' || req.body?.hostSide === 'groom' || req.body?.hostSide === 'both') {
+      host.hostSide = req.body.hostSide;
+    }
+    await host.save();
+    await syncWeddingUserToCoreMembership(host).catch(() => null);
+
+    return res.json({
+      host: {
+        _id: String(host._id),
+        name: host.name,
+        phoneE164: host.phoneE164 || '',
+        email: host.email || '',
+        hostSide: host.hostSide || 'both',
+        isActive: host.isActive !== false,
+        lastLoginAt: host.lastLoginAt || null,
+        createdAt: host.createdAt,
+      },
     });
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message });
@@ -2730,21 +3518,27 @@ router.patch('/weddings/:weddingId/invite-config', async (req: Request, res: Res
         sanitizedContacts.find((c: any) => c.category === 'hotel_desk') ||
         sanitizedContacts.find((c: any) => c.category === 'planner_desk') ||
         sanitizedContacts[0];
-      if (primaryDesk) {
-        wedding.hospitalityDeskPhoneE164 = (primaryDesk as any).phoneE164;
-      }
+      wedding.hospitalityDeskPhoneE164 = primaryDesk ? (primaryDesk as any).phoneE164 : undefined;
     }
 
     if (req.body?.hospitalityDirectory !== undefined) {
       const cleanDir = normalizeHospitalityDirectoryInput(req.body.hospitalityDirectory);
       wedding.hospitalityDirectory = cleanDir;
+      wedding.markModified('hospitalityDirectory');
+      const synced = buildHelpdeskContactsFromDirectory(cleanDir, wedding.venueName, wedding.leadPartnerName);
       if (!Array.isArray(req.body?.helpdeskContacts)) {
-        const synced = buildHelpdeskContactsFromDirectory(cleanDir, wedding.venueName, wedding.leadPartnerName);
-        if (synced.length > 0) wedding.helpdeskContacts = synced as any;
+        const dirIds = new Set(['hd_hotel_desk', 'hd_transport', 'hd_medical', 'hd_planner']);
+        const customEntries = (wedding.helpdeskContacts || []).filter(
+          (c: any) => !dirIds.has(String(c?.contactId || ''))
+        );
+        wedding.helpdeskContacts = [...synced, ...customEntries] as any;
       }
-      if (cleanDir?.hotelDeskPhone || cleanDir?.plannerConciergePhone) {
-        wedding.hospitalityDeskPhoneE164 = cleanDir.hotelDeskPhone || cleanDir.plannerConciergePhone;
-      }
+      const nextPrimaryPhone =
+        cleanDir?.hotelDeskPhone ||
+        cleanDir?.plannerConciergePhone ||
+        (wedding.helpdeskContacts?.[0] as any)?.phoneE164 ||
+        undefined;
+      wedding.hospitalityDeskPhoneE164 = nextPrimaryPhone;
     }
 
     if (req.body?.allowCrewWatermarkedIdView !== undefined) {
@@ -5734,17 +6528,7 @@ router.post('/team/admins', requireWeddingSuperAdmin, async (req: Request, res: 
       return res.status(409).json({ error: 'A team member with this phone or email already exists.' });
     }
 
-    const permsInput = Array.isArray(req.body?.weddingPermissions)
-      ? req.body.weddingPermissions
-      : [];
-    const perms = permsInput
-      .filter((p: any) => p?.weddingId && Types.ObjectId.isValid(String(p.weddingId)))
-      .map((p: any) => ({
-        weddingId: new Types.ObjectId(String(p.weddingId)),
-        access: (p.access === 'edit' ? 'edit' : 'view') as 'view' | 'edit',
-        grantedAt: new Date(),
-        grantedByUserId: new Types.ObjectId(req.weddingUser!.userId),
-      }));
+    const perms = normalizeAdminWeddingPermissions(req.body?.weddingPermissions, req.weddingUser!.userId);
 
     const admin = await WeddingUser.create({
       agencyId,
@@ -5776,41 +6560,99 @@ router.post('/team/admins', requireWeddingSuperAdmin, async (req: Request, res: 
 
 router.patch('/team/admins/:userId', requireWeddingSuperAdmin, async (req: Request, res: Response) => {
   try {
+    const agencyId = req.weddingUser!.agencyId;
     const WeddingUser = getWeddingUserModel();
     const admin = await WeddingUser.findOne({
       _id: req.params.userId,
-      agencyId: req.weddingUser!.agencyId,
+      agencyId,
       role: 'planner',
       agencyRole: 'admin',
     });
     if (!admin) return res.status(404).json({ error: 'Admin user not found.' });
 
     if (typeof req.body?.name === 'string' && req.body.name.trim()) {
-      admin.name = req.body.name.trim();
+      admin.name = req.body.name.trim().slice(0, 100);
+    }
+    if (req.body?.phone !== undefined) {
+      const rawPhone = String(req.body.phone || '').trim();
+      if (!rawPhone) {
+        admin.phoneE164 = undefined;
+      } else {
+        const nextPhone = normalizeToE164(rawPhone, 'IN');
+        if (!nextPhone) return res.status(400).json({ error: 'Invalid mobile phone format.' });
+        const collision = await WeddingUser.findOne({
+          _id: { $ne: admin._id },
+          agencyId,
+          role: 'planner',
+          phoneE164: nextPhone,
+        }).lean();
+        if (collision) {
+          return res.status(409).json({ error: 'Another team member already uses this phone number.' });
+        }
+        admin.phoneE164 = nextPhone;
+      }
+    }
+    if (req.body?.email !== undefined) {
+      const nextEmail = String(req.body.email || '').trim().toLowerCase();
+      if (!nextEmail) {
+        admin.email = undefined;
+      } else {
+        const collision = await WeddingUser.findOne({
+          _id: { $ne: admin._id },
+          agencyId,
+          role: 'planner',
+          email: nextEmail,
+        }).lean();
+        if (collision) {
+          return res.status(409).json({ error: 'Another team member already uses this email address.' });
+        }
+        admin.email = nextEmail;
+      }
+    }
+    if (!admin.phoneE164 && !admin.email) {
+      return res.status(400).json({ error: 'Event Lead must keep a mobile number or email.' });
     }
     if (typeof req.body?.isActive === 'boolean') {
+      if (admin.isActive === false && req.body.isActive === true) {
+        const agency = await getAgencyModel().findById(agencyId).lean();
+        const maxAdminSeats = getAgencyMaxAdminSeats(agency?.entitlements);
+        const currentActiveAdmins = await WeddingUser.countDocuments({
+          _id: { $ne: admin._id },
+          agencyId,
+          role: 'planner',
+          agencyRole: 'admin',
+          isActive: true,
+        });
+        if (currentActiveAdmins >= maxAdminSeats) {
+          return res.status(402).json({
+            code: 'ADMIN_SEAT_LIMIT_REACHED',
+            error: `Admin seat limit reached (${currentActiveAdmins}/${maxAdminSeats}). Upgrade your plan before reactivating.`,
+          });
+        }
+      }
       admin.isActive = req.body.isActive;
     }
     if (Array.isArray(req.body?.weddingPermissions)) {
-      const nextPerms = req.body.weddingPermissions
-        .filter((p: any) => p?.weddingId && Types.ObjectId.isValid(String(p.weddingId)))
-        .map((p: any) => ({
-          weddingId: new Types.ObjectId(String(p.weddingId)),
-          access: (p.access === 'edit' ? 'edit' : 'view') as 'view' | 'edit',
-          grantedAt: new Date(),
-          grantedByUserId: new Types.ObjectId(req.weddingUser!.userId),
-        }));
+      const nextPerms = normalizeAdminWeddingPermissions(req.body.weddingPermissions, req.weddingUser!.userId);
       admin.weddingPermissions = nextPerms;
       admin.allowedWeddingIds = nextPerms.map((p: any) => p.weddingId);
     }
 
     await admin.save();
     if (admin.isActive === false) {
-      await revokeWeddingUserFromCoreMembership(req.weddingUser!.agencyId, admin).catch(() => null);
+      await revokeWeddingUserFromCoreMembership(agencyId, admin).catch(() => null);
     } else {
       await syncWeddingUserToCoreMembership(admin).catch(() => null);
     }
-    return res.json({ admin: normalizeWeddingUserPayload(admin as any) });
+    return res.json({
+      admin: {
+        ...normalizeWeddingUserPayload(admin as any),
+        phoneE164: admin.phoneE164 || '',
+        email: admin.email || '',
+        isActive: admin.isActive !== false,
+        lastLoginAt: admin.lastLoginAt || null,
+      },
+    });
   } catch (err: any) {
     return res.status(400).json({ error: err.message });
   }

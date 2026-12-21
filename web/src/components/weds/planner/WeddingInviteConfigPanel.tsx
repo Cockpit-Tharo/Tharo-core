@@ -35,6 +35,7 @@ interface WeddingInviteConfigPanelProps {
   wedding: any;
   ceremonies: any[];
   themes?: any[];
+  isReadOnly?: boolean;
   onNavigateSubTab?: (subTab: string) => void;
   onSaved: () => Promise<void> | void;
 }
@@ -75,6 +76,7 @@ function hydrateDietaryOptions(existing: any[] | undefined): any[] {
 export function WeddingInviteConfigPanel({
   wedding,
   ceremonies,
+  isReadOnly = false,
   onSaved,
 }: WeddingInviteConfigPanelProps) {
   const [activeTab, setActiveTab] = useState<SetupSubTab>('core');
@@ -125,6 +127,7 @@ export function WeddingInviteConfigPanel({
 
   const [newDietLabel, setNewDietLabel] = useState('');
   const [newDietEarly, setNewDietEarly] = useState(false);
+  const [newBeverageLabel, setNewBeverageLabel] = useState('');
   const [newQuestionLabel, setNewQuestionLabel] = useState('');
   const [newQuestionType, setNewQuestionType] = useState<'boolean' | 'text'>('boolean');
   const [saving, setSaving] = useState(false);
@@ -359,10 +362,10 @@ export function WeddingInviteConfigPanel({
             : Math.min(30, Math.max(1, Number(t.defaultSeatCap) || 4)),
       }));
       const hospitalityDirectory = {
-        hotelDeskPhone: hotelDeskPhone.trim() || undefined,
-        transportDeskPhone: transportDeskPhone.trim() || undefined,
-        medicalDeskPhone: medicalDeskPhone.trim() || undefined,
-        plannerConciergePhone: plannerConciergePhone.trim() || undefined,
+        hotelDeskPhone: hotelDeskPhone.trim() || null,
+        transportDeskPhone: transportDeskPhone.trim() || null,
+        medicalDeskPhone: medicalDeskPhone.trim() || null,
+        plannerConciergePhone: plannerConciergePhone.trim() || null,
       };
       const invitePayload: Record<string, any> = {
         inviteTiers: clampedTiers,
@@ -375,20 +378,30 @@ export function WeddingInviteConfigPanel({
         venueTimezone: resolvedTimezone,
       };
 
-      await Promise.all([
-        weddingApiFetch(`/planner/weddings/${encodeURIComponent(wedding._id)}/invite-config`, {
-          method: 'PATCH',
-          body: JSON.stringify(invitePayload),
-        }),
-        weddingApiFetch(`/planner/weddings/${encodeURIComponent(wedding._id)}`, {
+      await weddingApiFetch(`/planner/weddings/${encodeURIComponent(wedding._id)}/invite-config`, {
+        method: 'PATCH',
+        body: JSON.stringify(invitePayload),
+      });
+
+      try {
+        await weddingApiFetch(`/planner/weddings/${encodeURIComponent(wedding._id)}`, {
           method: 'PATCH',
           body: JSON.stringify({
             venueCountry: venueCountry === 'CUSTOM' ? 'CUSTOM' : venueCountry,
             venueTimezone: resolvedTimezone,
             dietaryPreset,
           }),
-        }),
-      ]);
+        });
+      } catch (secondErr: any) {
+        setNotice({
+          text: `Guest setup & helpdesk saved, but country/timezone update failed: ${
+            secondErr?.message || 'Unknown error'
+          }. Please retry Save Setup.`,
+          tone: 'error',
+        });
+        await onSaved();
+        return;
+      }
 
       setNotice({ text: 'Saved wedding setup, dietary tags, helpdesk contacts, and guest privacy settings.', tone: 'success' });
       await onSaved();
@@ -463,6 +476,8 @@ export function WeddingInviteConfigPanel({
         </button>
       </div>
 
+      {/* TAB 1..4 inside fieldset guard for view-only setup enforcement */}
+      <fieldset disabled={isReadOnly} className="min-w-0 space-y-3 border-0 p-0 m-0">
       {/* TAB 1: CORE & DIETARY */}
       {activeTab === 'core' && (
         <div className="grid grid-cols-1 xl:grid-cols-2 gap-3 items-start">
@@ -544,6 +559,7 @@ export function WeddingInviteConfigPanel({
                     <button
                       key={preset.key}
                       type="button"
+                      data-wedding-mutating="true"
                       onClick={() => applyFamilyDietaryPreset(preset.key)}
                       className={`text-left rounded-xl p-2.5 border transition cursor-pointer ${selected
                         ? 'bg-teal-50/90 dark:bg-teal-950/40 border-teal-600/70 dark:border-teal-400/50'
@@ -605,6 +621,7 @@ export function WeddingInviteConfigPanel({
                       )}
                       <button
                         type="button"
+                        data-wedding-mutating="true"
                         aria-label={`Remove ${opt.label}`}
                         data-tahoe-tooltip="Remove meal tag"
                         onClick={() => {
@@ -633,6 +650,7 @@ export function WeddingInviteConfigPanel({
                 />
                 <button
                   type="button"
+                  data-wedding-mutating="true"
                   onClick={() => setNewDietEarly((v) => !v)}
                   className={`h-8 px-2.5 rounded-xl text-[11px] font-semibold cursor-pointer border transition ${newDietEarly
                     ? 'bg-amber-100/90 dark:bg-amber-950/40 border-amber-300 dark:border-amber-500/40 text-amber-900 dark:text-amber-200'
@@ -643,6 +661,7 @@ export function WeddingInviteConfigPanel({
                 </button>
                 <button
                   type="button"
+                  data-wedding-mutating="true"
                   onClick={addCustomDietaryOption}
                   className="h-8 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center gap-1 cursor-pointer"
                 >
@@ -651,7 +670,7 @@ export function WeddingInviteConfigPanel({
                 </button>
               </div>
 
-              <div className="pt-2 border-t border-slate-200/70 dark:border-white/[0.08]">
+              <div className="pt-2 border-t border-slate-200/70 dark:border-white/[0.08] space-y-2.5">
                 <WeddingTahoeToggle
                   compact
                   checked={beverageEnabled}
@@ -676,6 +695,124 @@ export function WeddingInviteConfigPanel({
                   label="Bar / Drinks Option on RSVP"
                   description="Keep off for dry celebrations; individual dry ceremonies can also override this"
                 />
+
+                {beverageEnabled && (
+                  <div className="salon-tahoe-inset-well rounded-xl p-3 space-y-2">
+                    <label className="block space-y-1">
+                      <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                        Beverage Section Label on Guest RSVP
+                      </span>
+                      <input
+                        type="text"
+                        value={rsvpConfig?.beverageConfig?.label || 'Bar / Drinks Preference'}
+                        onChange={(e) =>
+                          setRsvpConfig({
+                            ...rsvpConfig,
+                            beverageConfig: {
+                              ...rsvpConfig?.beverageConfig,
+                              enabled: true,
+                              label: e.target.value,
+                            },
+                          })
+                        }
+                        className="w-full h-8 rounded-lg bg-white dark:bg-[#1a1e28] border border-slate-200/80 dark:border-white/10 px-2.5 text-xs"
+                      />
+                    </label>
+                    <div className="space-y-1.5">
+                      {(rsvpConfig?.beverageConfig?.options || []).map((bOpt: any, bIdx: number) => (
+                        <div
+                          key={bOpt.key || bIdx}
+                          className="rounded-lg bg-white/85 dark:bg-[#14171f] border border-slate-200/75 dark:border-white/10 px-2.5 py-1.5 flex items-center justify-between gap-2 text-xs"
+                        >
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={bOpt.enabled !== false}
+                            onClick={() => {
+                              const nextOpts = [...(rsvpConfig?.beverageConfig?.options || [])];
+                              nextOpts[bIdx] = { ...bOpt, enabled: !(bOpt.enabled !== false) };
+                              setRsvpConfig({
+                                ...rsvpConfig,
+                                beverageConfig: { ...rsvpConfig.beverageConfig, options: nextOpts },
+                              });
+                            }}
+                            className={`w-7 h-4 rounded-full inline-flex items-center transition-colors shrink-0 cursor-pointer ${
+                              bOpt.enabled !== false ? 'bg-teal-600' : 'bg-slate-300 dark:bg-white/20'
+                            }`}
+                          >
+                            <span
+                              className={`w-3 h-3 rounded-full bg-white shadow-sm transition-transform ${
+                                bOpt.enabled !== false ? 'translate-x-[13px]' : 'translate-x-[2px]'
+                              }`}
+                            />
+                          </button>
+                          <input
+                            type="text"
+                            value={bOpt.label || ''}
+                            onChange={(e) => {
+                              const nextOpts = [...(rsvpConfig?.beverageConfig?.options || [])];
+                              nextOpts[bIdx] = { ...bOpt, label: e.target.value };
+                              setRsvpConfig({
+                                ...rsvpConfig,
+                                beverageConfig: { ...rsvpConfig.beverageConfig, options: nextOpts },
+                              });
+                            }}
+                            className="flex-1 min-w-0 bg-transparent text-xs font-medium text-slate-900 dark:text-white focus:outline-none"
+                          />
+                          <button
+                            type="button"
+                            data-wedding-mutating="true"
+                            aria-label={`Remove beverage option ${bOpt.label}`}
+                            onClick={() => {
+                              const nextOpts = (rsvpConfig?.beverageConfig?.options || []).filter(
+                                (_: any, i: number) => i !== bIdx
+                              );
+                              setRsvpConfig({
+                                ...rsvpConfig,
+                                beverageConfig: { ...rsvpConfig.beverageConfig, options: nextOpts },
+                              });
+                            }}
+                            className="text-slate-400 hover:text-rose-600 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        value={newBeverageLabel}
+                        onChange={(e) => setNewBeverageLabel(e.target.value)}
+                        placeholder="Add beverage option (e.g. Zero-Proof Mocktails)"
+                        className="flex-1 h-8 rounded-lg bg-white/85 dark:bg-[#1a1e28] border border-slate-200/85 dark:border-white/10 px-2.5 text-xs"
+                      />
+                      <button
+                        type="button"
+                        data-wedding-mutating="true"
+                        onClick={() => {
+                          const label = newBeverageLabel.trim();
+                          if (!label) return;
+                          const key = label.toLowerCase().replace(/[^a-z0-9]+/g, '_') || `bev_${Date.now()}`;
+                          const existingOpts = rsvpConfig?.beverageConfig?.options || [];
+                          setRsvpConfig({
+                            ...rsvpConfig,
+                            beverageConfig: {
+                              ...rsvpConfig?.beverageConfig,
+                              enabled: true,
+                              options: [...existingOpts, { key, label, enabled: true }],
+                            },
+                          });
+                          setNewBeverageLabel('');
+                        }}
+                        className="h-8 px-3 rounded-lg salon-tahoe-control-pill text-xs font-semibold text-slate-800 dark:text-zinc-100 inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Plus className="w-3 h-3" />
+                        <span>Add</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             </section>
           </div>
@@ -841,6 +978,7 @@ export function WeddingInviteConfigPanel({
                       </span>
                       <button
                         type="button"
+                        data-wedding-mutating="true"
                         aria-label={`Remove question ${q.label}`}
                         data-tahoe-tooltip="Remove question"
                         onClick={() =>
@@ -876,6 +1014,7 @@ export function WeddingInviteConfigPanel({
                 </SalonSelect>
                 <button
                   type="button"
+                  data-wedding-mutating="true"
                   onClick={addCustomQuestion}
                   className="h-8 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-800 dark:text-zinc-100 cursor-pointer"
                 >
@@ -890,6 +1029,13 @@ export function WeddingInviteConfigPanel({
                   onChange={(v) => setRsvpConfig({ ...rsvpConfig, allowMomentsViewerSharing: v })}
                   label="Read-Only Moments Viewer Pass (0 Physical Seats)"
                   description="Lets confirmed families share a BTS highlights & blessings pass with distant relatives"
+                />
+                <WeddingTahoeToggle
+                  compact
+                  checked={rsvpConfig?.allowDeclinedGuestMomentsAccess !== false}
+                  onChange={(v) => setRsvpConfig({ ...rsvpConfig, allowDeclinedGuestMomentsAccess: v })}
+                  label="Allow Declined Guests to View Moments"
+                  description="Let invited families who cannot attend in person still browse approved wedding photos & blessings."
                 />
                 {rsvpConfig?.allowMomentsViewerSharing && (
                   <div className="salon-tahoe-inset-well rounded-xl p-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
@@ -933,6 +1079,7 @@ export function WeddingInviteConfigPanel({
                     <button
                       key={p.presetKey}
                       type="button"
+                      data-wedding-mutating="true"
                       onClick={() => applyPresetSuggestion(p)}
                       className={`h-8 px-3 rounded-xl text-xs font-semibold transition cursor-pointer ${rsvpConfig?.presetSource === p.presetKey
                         ? 'bg-teal-700 text-white'
@@ -1164,6 +1311,7 @@ export function WeddingInviteConfigPanel({
               </div>
               <button
                 type="button"
+                data-wedding-mutating="true"
                 onClick={() =>
                   setHelpdeskContacts((prev) => [
                     ...prev,
@@ -1267,6 +1415,7 @@ export function WeddingInviteConfigPanel({
                       </SalonSelect>
                       <button
                         type="button"
+                        data-wedding-mutating="true"
                         aria-label="Remove helpdesk contact"
                         data-tahoe-tooltip="Remove contact"
                         onClick={() =>
@@ -1564,6 +1713,7 @@ export function WeddingInviteConfigPanel({
           />
         </section>
       )}
+      </fieldset>
     </div>
   );
 }

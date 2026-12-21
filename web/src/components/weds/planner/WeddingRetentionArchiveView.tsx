@@ -20,6 +20,7 @@ import { buildWeddingAbsoluteUrl } from '@/weds/lib/routing';
 import { WeddingQrCode } from '@/weds/lib/qrSvg';
 import { buildWeddingThemeCssVars, resolveThemeTokens } from '@/weds/lib/themeEngine';
 import { SalonKpiCard, SalonKpiStrip } from '@/components/salon/shared/SalonKpiStrip';
+import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
 import { WEDDING_SLATE_INPUT_CLASS, WeddingTahoeToggle, pluralize } from './WeddingFormControls';
 
 interface WeddingRetentionArchiveViewProps {
@@ -55,14 +56,13 @@ export function WeddingRetentionArchiveView({
     () => wedding?.masterArchive || null
   );
   const [ceremonyZipState, setCeremonyZipState] = useState<Record<string, any>>({});
+  const [keepsakeAnchorEl, setKeepsakeAnchorEl] = useState<HTMLElement | null>(null);
   const pollTimerRef = useRef<Record<string, number>>({});
 
   useEffect(() => {
     setMasterArchiveState(wedding?.masterArchive || null);
-    if (wedding?.masterArchive?.consentAcceptedAt) {
-      setMasterConsent(true);
-    }
-  }, [wedding?.masterArchive]);
+    setMasterConsent(Boolean(wedding?.masterArchive?.consentAcceptedAt));
+  }, [wedding?._id, wedding?.masterArchive]);
 
   useEffect(() => {
     const timers = pollTimerRef.current;
@@ -72,6 +72,11 @@ export function WeddingRetentionArchiveView({
   }, []);
 
   useEffect(() => {
+    Object.values(pollTimerRef.current).forEach((id) => window.clearTimeout(id));
+    pollTimerRef.current = {};
+    setCeremonyZipState({});
+    setKeepsakeAnchorEl(null);
+    setMasterConsent(Boolean(wedding?.masterArchive?.consentAcceptedAt));
     setIdDaysInput(String(wedding.idRetentionDays || 10));
     setGalleryDaysInput(String(wedding.galleryRetentionDays || 45));
     setOfficialAlbumLabel(wedding.officialAlbumLabel || 'Official Photographer Gallery');
@@ -814,7 +819,7 @@ export function WeddingRetentionArchiveView({
                 type="button"
                 data-wedding-mutating="true"
                 disabled={busy || isReadOnly || wedding.status === 'post_wedding'}
-                onClick={handlePublishMemories}
+                onClick={(e) => setKeepsakeAnchorEl(e.currentTarget)}
                 className="h-8 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed"
               >
                 <CheckCircle2 className="w-3.5 h-3.5" />
@@ -953,6 +958,21 @@ export function WeddingRetentionArchiveView({
           )}
         </section>
       </div>
+
+      <TahoeConfirmPopover
+        open={Boolean(keepsakeAnchorEl)}
+        anchorEl={keepsakeAnchorEl}
+        title="Activate Post-Wedding Keepsake Mode?"
+        description="This switches guest & host portals permanently to post-wedding Highlights and ZIP archive mode and cannot be undone from this toggle."
+        confirmLabel="Activate Keepsake Mode"
+        tone="warning"
+        isBusy={busy}
+        onCancel={() => setKeepsakeAnchorEl(null)}
+        onConfirm={() => {
+          setKeepsakeAnchorEl(null);
+          void handlePublishMemories();
+        }}
+      />
     </div>
   );
 }

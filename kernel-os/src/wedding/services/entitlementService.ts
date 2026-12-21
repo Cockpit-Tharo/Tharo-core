@@ -129,6 +129,26 @@ export async function consumeCreditForWeddingCreation(
   ).lean();
 
   if (decremented) {
+    await Agency.updateOne(
+      { _id: agencyId },
+      {
+        $push: {
+          creditLedger: {
+            $each: [
+              {
+                entryId: `cl_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+                type: 'wedding_consumed',
+                deltaCredits: -1,
+                balanceAfter: Number(decremented.entitlements?.eventCreditsRemaining || 0),
+                note: 'Consumed 1 event credit for new wedding workspace creation',
+                createdAt: new Date(),
+              },
+            ],
+            $slice: -200,
+          },
+        },
+      }
+    ).catch(() => null);
     return { consumedCredit: true };
   }
 
@@ -152,13 +172,40 @@ export async function refundCreditForWeddingCreation(
   consumedCredit = true
 ): Promise<void> {
   if (!consumedCredit) return;
-  await getWeddingAgencyModel().updateOne(
-    { _id: agencyId },
-    {
-      $inc: { 'entitlements.eventCreditsRemaining': 1 },
-      $set: { 'entitlements.updatedAt': new Date() },
-    }
-  );
+  const refunded = await getWeddingAgencyModel()
+    .findOneAndUpdate(
+      { _id: agencyId },
+      {
+        $inc: { 'entitlements.eventCreditsRemaining': 1 },
+        $set: { 'entitlements.updatedAt': new Date() },
+      },
+      { new: true }
+    )
+    .lean();
+  if (refunded) {
+    await getWeddingAgencyModel()
+      .updateOne(
+        { _id: agencyId },
+        {
+          $push: {
+            creditLedger: {
+              $each: [
+                {
+                  entryId: `cl_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+                  type: 'wedding_refunded',
+                  deltaCredits: 1,
+                  balanceAfter: Number(refunded.entitlements?.eventCreditsRemaining || 0),
+                  note: 'Refunded 1 event credit after failed wedding creation',
+                  createdAt: new Date(),
+                },
+              ],
+              $slice: -200,
+            },
+          },
+        }
+      )
+      .catch(() => null);
+  }
 }
 
 export interface PlannerPlanUpgradeInput {
@@ -194,6 +241,7 @@ export async function upgradeAgencyPlanOrCustomCredits(
     throw err;
   }
 
+  const prevCredits = Number(agency.entitlements?.eventCreditsRemaining || 0);
   if (input.action === 'dev_topup') {
     agency.entitlements.planType = 'pro_agency';
     agency.entitlements.eventCreditsRemaining = Math.max(
@@ -263,6 +311,24 @@ export async function upgradeAgencyPlanOrCustomCredits(
 
   agency.entitlements.enabledModules = ['bts', 'games', 'custom_domain', 'extra_wa_pack', 'crew_pwa'];
   agency.entitlements.updatedAt = new Date();
+  const nextCredits = Number(agency.entitlements.eventCreditsRemaining || 0);
+  const delta = nextCredits - prevCredits;
+  agency.creditLedger = [
+    ...(agency.creditLedger || []),
+    {
+      entryId: `cl_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      type: input.action === 'add_custom_events' ? 'credit_pack' : 'plan_upgrade',
+      deltaCredits: delta,
+      balanceAfter: nextCredits,
+      note:
+        input.action === 'dev_topup'
+          ? 'Dev/Admin sandbox top-up (+10 Pro Agency credits)'
+          : input.action === 'add_custom_events'
+          ? `Added ${Math.max(0, delta)} custom event credits`
+          : `Updated plan to ${agency.entitlements.planType}`,
+      createdAt: new Date(),
+    },
+  ];
   await agency.save();
   return agency.toObject();
 }
@@ -410,6 +476,35 @@ export async function applyInternalEntitlementUpdate(input: ApplyEntitlementUpda
       deduped: true,
       entitlements: existing.entitlements,
     };
+  }
+
+  const deltaForLog =
+    setEventCredits !== undefined
+      ? 0
+      : addEventCredits !== undefined
+      ? addEventCredits
+      : 0;
+  if (input.planType || setEventCredits !== undefined || deltaForLog > 0) {
+    await Agency.updateOne(
+      { _id: input.agencyId },
+      {
+        $push: {
+          creditLedger: {
+            $each: [
+              {
+                entryId: `cl_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+                type: 'plan_upgrade',
+                deltaCredits: deltaForLog,
+                balanceAfter: Number(updated.entitlements?.eventCreditsRemaining || 0),
+                note: `Entitlement sync (${input.idempotencyKey})${input.planType ? ` · ${input.planType}` : ''}`,
+                createdAt: new Date(),
+              },
+            ],
+            $slice: -200,
+          },
+        },
+      }
+    ).catch(() => null);
   }
 
   return {

@@ -4,13 +4,28 @@ import { getWeddingModel } from '../db/weddingConnection';
 export type WeddingUserRole = 'planner' | 'host';
 export type WeddingAgencyRole = 'super_admin' | 'admin';
 export type WeddingAccessLevel = 'view' | 'edit';
-export type WeddingPerEventRole = 'lead_planner' | 'co_planner' | 'coordinator';
+export type WeddingPerEventRole =
+  | 'lead_planner'
+  | 'co_planner'
+  | 'hospitality_desk'
+  | 'transport_head'
+  | 'view_only'
+  | 'coordinator';
 export type WeddingHostSide = 'bride' | 'groom' | 'both';
+
+export interface IWeddingModuleAccess {
+  idVault?: boolean;
+  roomVisibility?: boolean;
+  liveBroadcasts?: boolean;
+  csvExport?: boolean;
+  canDelete?: boolean;
+}
 
 export interface IWeddingPermissionEntry {
   weddingId: Types.ObjectId;
   access: WeddingAccessLevel;
   weddingRole?: WeddingPerEventRole;
+  modules?: IWeddingModuleAccess;
   grantedAt?: Date;
   grantedByUserId?: Types.ObjectId;
 }
@@ -39,8 +54,26 @@ const WeddingPermissionSubSchema = new Schema<IWeddingPermissionEntry>(
     access: { type: String, enum: ['view', 'edit'], default: 'view' },
     weddingRole: {
       type: String,
-      enum: ['lead_planner', 'co_planner', 'coordinator'],
+      enum: [
+        'lead_planner',
+        'co_planner',
+        'hospitality_desk',
+        'transport_head',
+        'view_only',
+        'coordinator',
+      ],
       default: 'co_planner',
+    },
+    modules: {
+      type: {
+        _id: false,
+        idVault: { type: Boolean, default: false },
+        roomVisibility: { type: Boolean, default: true },
+        liveBroadcasts: { type: Boolean, default: true },
+        csvExport: { type: Boolean, default: false },
+        canDelete: { type: Boolean, default: false },
+      },
+      default: undefined,
     },
     grantedAt: { type: Date, default: Date.now },
     grantedByUserId: { type: Schema.Types.ObjectId },
@@ -79,16 +112,38 @@ WeddingUserSchema.pre('save', function (next) {
   if (this.role === 'planner') {
     if (!this.agencyRole) this.agencyRole = 'admin';
     if (Array.isArray(this.weddingPermissions) && this.weddingPermissions.length > 0) {
+      const validRoles = new Set<WeddingPerEventRole>([
+        'lead_planner',
+        'co_planner',
+        'hospitality_desk',
+        'transport_head',
+        'view_only',
+        'coordinator',
+      ]);
       const seen = new Map<string, IWeddingPermissionEntry>();
       for (const entry of this.weddingPermissions) {
         if (!entry?.weddingId) continue;
+        const normalizedRole: WeddingPerEventRole =
+          entry.weddingRole && validRoles.has(entry.weddingRole)
+            ? entry.weddingRole
+            : 'co_planner';
+        const effectiveAccess: WeddingAccessLevel =
+          normalizedRole === 'view_only' ? 'view' : entry.access === 'edit' ? 'edit' : 'view';
         seen.set(String(entry.weddingId), {
           weddingId: entry.weddingId,
-          access: entry.access === 'edit' ? 'edit' : 'view',
-          weddingRole:
-            entry.weddingRole === 'lead_planner' || entry.weddingRole === 'coordinator'
-              ? entry.weddingRole
-              : 'co_planner',
+          access: effectiveAccess,
+          weddingRole: normalizedRole,
+          ...(entry.modules
+            ? {
+                modules: {
+                  idVault: Boolean(entry.modules.idVault),
+                  roomVisibility: entry.modules.roomVisibility !== false,
+                  liveBroadcasts: entry.modules.liveBroadcasts !== false,
+                  csvExport: Boolean(entry.modules.csvExport),
+                  canDelete: Boolean(entry.modules.canDelete),
+                },
+              }
+            : {}),
           grantedAt: entry.grantedAt || new Date(),
           ...(entry.grantedByUserId ? { grantedByUserId: entry.grantedByUserId } : {}),
         });

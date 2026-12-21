@@ -6998,6 +6998,253 @@ async function main() {
       assert.equal(mixedGate.eligible, true, 'Mixed local + late arrival household must stay eligible under Gate 3');
 
       console.log('✓ 17.7v. Phase 2 Math, Multi-Room Sahparivar, Table QR Reel & Unicode PDF Watermark verified');
+
+      // 17.8v. Phase 4 Enterprise Agency Settings, RBAC Matrix & Wedding Setup Wiring
+      console.log('17.8v. Testing Phase 4 Agency Settings, Ledger, Compliance, RBAC Matrix & Setup Fixes...');
+      const devTopupRes178 = await fetch(`${baseUrl}/planner/agency/plan`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+        body: JSON.stringify({ action: 'dev_topup' }),
+      });
+      assert.equal(devTopupRes178.status, 200, 'Dev entitlement topup must succeed');
+
+      const agBefore178 = await fetch(`${baseUrl}/planner/agency`, {
+        headers: { Cookie: plannerCookie },
+      }).then((r) => r.json());
+      assert.ok(agBefore178?.agency?._id, 'GET /planner/agency must return agency');
+      assert.equal(agBefore178?.agency?.wabaConfig?.accessToken, undefined, 'Raw WABA token must never be exposed');
+
+      const agPatchRes178 = await fetch(`${baseUrl}/planner/agency`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+        body: JSON.stringify({
+          legalName: 'Tharo Royal Celebrations LLP',
+          gstin: '27aaact1234a1z9',
+          defaultWhatsappFooter: 'Hospitality Desk · Royal Celebrations',
+          customDomain: 'weds.royalphase4.example.com',
+          defaultCountry: 'AE',
+          defaultTimezone: 'Asia/Dubai',
+          governanceDefaults: {
+            defaultIdRetentionDays: 14,
+            defaultGalleryRetentionDays: 60,
+            whatsappQuietHoursEnabled: true,
+            whatsappQuietHoursStart: '23:00',
+            whatsappQuietHoursEnd: '08:00',
+            requireHostESignBeforeBroadcast: true,
+            requireCoPlannerConfirmForHighRisk: true,
+            defaultHostPermissions: {
+              canOverrideCeremonies: false,
+              canSendBroadcasts: true,
+              canApproveThemes: true,
+              canModerateMoments: true,
+              canManageGuestRequests: true,
+            },
+          },
+          wabaCompliance: {
+            sharedWabaCollisionPolicy: 'route_latest_active',
+            defaultFallbackTemplateLocale: 'hi',
+            maxRetryAttempts: 4,
+            retryBackoffMinutes: 10,
+          },
+          catalogs: {
+            dietaryOptions: [
+              { key: 'veg', label: 'Pure Veg', enabled: true },
+              { key: 'jain', label: 'Jain (No Onion/Garlic)', enabled: true, isChauviharEarlyMeal: true },
+            ],
+            beverageOptions: [{ key: 'chai_bar', label: 'Artisan Masala Chai Bar', enabled: true }],
+            defaultInviteTiers: [
+              {
+                tierId: 'vip_family',
+                label: 'VIP Family',
+                defaultInviteScope: 'sahparivar',
+                defaultSeatCap: 8,
+                vipTier: 'vip',
+              },
+            ],
+            rsvpQuestionPresets: [{ key: 'song_request', label: 'Sangeet Song Request', enabled: true }],
+          },
+        }),
+      });
+      assert.equal(agPatchRes178.status, 200, 'PATCH /planner/agency must succeed');
+      const agPatchJson178 = await agPatchRes178.json();
+      assert.equal(agPatchJson178.agency.gstin, '27AAACT1234A1Z9');
+      assert.equal(agPatchJson178.agency.customDomain, 'weds.royalphase4.example.com');
+      assert.equal(agPatchJson178.agency.customDomainStatus, 'pending_dns');
+      assert.equal(agPatchJson178.agency.governanceDefaults.defaultIdRetentionDays, 14);
+      assert.equal(agPatchJson178.agency.wabaCompliance.sharedWabaCollisionPolicy, 'route_latest_active');
+      assert.equal(agPatchJson178.agency.catalogs.beverageOptions[0].key, 'chai_bar');
+
+      const [ledgerRes178, compRes178] = await Promise.all([
+        fetch(`${baseUrl}/planner/agency/billing-ledger`, { headers: { Cookie: plannerCookie } }),
+        fetch(`${baseUrl}/planner/agency/compliance-status`, { headers: { Cookie: plannerCookie } }),
+      ]);
+      assert.equal(ledgerRes178.status, 200);
+      assert.equal(compRes178.status, 200);
+      const ledgerJson178 = await ledgerRes178.json();
+      const compJson178 = await compRes178.json();
+      assert.ok(Array.isArray(ledgerJson178.creditLedger) && ledgerJson178.creditLedger.length >= 1, 'Credit ledger must record transactions');
+      assert.ok(Array.isArray(ledgerJson178.perWeddingMetaSpend), 'Billing ledger must include perWeddingMetaSpend');
+      assert.ok(Array.isArray(compJson178.optOutRegistry) && compJson178.deliveryHealth7d, 'Compliance status must return optOutRegistry and deliveryHealth7d');
+
+      // New wedding must inherit agency governance defaults & catalogs
+      const inheritedWedRes178 = await fetch(`${baseUrl}/planner/weddings`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+        body: JSON.stringify({
+          title: 'Phase 4 Inherited Defaults Wedding',
+          partner1: 'Rhea',
+          partner2: 'Kabir',
+          startDate: new Date(Date.now() + 10 * 86400000).toISOString(),
+          endDate: new Date(Date.now() + 12 * 86400000).toISOString(),
+          venueCity: 'Dubai',
+          autoSeedCeremonies: false,
+        }),
+      });
+      assert.equal(inheritedWedRes178.status, 201, 'POST /planner/weddings must succeed with dev credits');
+      const inheritedWedJson178 = await inheritedWedRes178.json();
+      const inhWed178 = inheritedWedJson178.wedding;
+      const inhWedId178 = String(inhWed178._id);
+      assert.equal(inhWed178.idRetentionDays, 14, 'Wedding must inherit agency defaultIdRetentionDays');
+      assert.equal(inhWed178.galleryRetentionDays, 60, 'Wedding must inherit agency defaultGalleryRetentionDays');
+      assert.equal(inhWed178.venueCountry, 'AE', 'Wedding must inherit agency defaultCountry');
+      assert.equal(inhWed178.venueTimezone, 'Asia/Dubai', 'Wedding must inherit agency defaultTimezone');
+      assert.equal(inhWed178.hostPermissions?.canSendBroadcasts, true, 'Wedding must inherit agency defaultHostPermissions');
+      assert.equal(inhWed178.rsvpConfig?.beverageConfig?.options?.[0]?.key, 'chai_bar', 'Custom wedding must inherit agency beverage catalog');
+
+      // Team RBAC Matrix + suspend/reactivate
+      const createLeadRes178 = await fetch(`${baseUrl}/planner/team/admins`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+        body: JSON.stringify({
+          name: 'Meera Coordinator',
+          phone: '+919820799088',
+          weddingPermissions: [{ weddingId: inhWedId178, access: 'view', weddingRole: 'co_planner' }],
+        }),
+      });
+      assert.equal(createLeadRes178.status, 201);
+      const createLeadJson178 = await createLeadRes178.json();
+      const leadUserId178 = String(createLeadJson178.admin.userId);
+
+      const suspendRes178 = await fetch(`${baseUrl}/planner/team/admins/${leadUserId178}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+        body: JSON.stringify({ isActive: false }),
+      });
+      assert.equal(suspendRes178.status, 200);
+      assert.equal((await suspendRes178.json()).admin.isActive, false);
+
+      const reactivateRes178 = await fetch(`${baseUrl}/planner/team/admins/${leadUserId178}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+        body: JSON.stringify({
+          isActive: true,
+          weddingPermissions: [
+            {
+              weddingId: inhWedId178,
+              access: 'edit',
+              weddingRole: 'hospitality_desk',
+              modules: {
+                idVault: true,
+                roomVisibility: true,
+                liveBroadcasts: false,
+                csvExport: true,
+                canDelete: false,
+              },
+            },
+          ],
+        }),
+      });
+      assert.equal(reactivateRes178.status, 200);
+      const reactivatedAdmin178 = (await reactivateRes178.json()).admin;
+      assert.equal(reactivatedAdmin178.isActive, true);
+      assert.equal(reactivatedAdmin178.weddingPermissions[0].weddingRole, 'hospitality_desk');
+      assert.equal(reactivatedAdmin178.weddingPermissions[0].modules.idVault, true);
+      assert.equal(reactivatedAdmin178.weddingPermissions[0].modules.liveBroadcasts, false);
+
+      // Edit Authorized Host
+      const invHostRes178 = await fetch(`${baseUrl}/planner/weddings/${inhWedId178}/hosts/invite`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+        body: JSON.stringify({ name: 'Old Host Name', phone: '+919820799077', hostSide: 'bride' }),
+      });
+      assert.equal(invHostRes178.status, 201);
+      const hostId178 = String((await invHostRes178.json()).host._id);
+
+      const patchHostRes178 = await fetch(`${baseUrl}/planner/weddings/${inhWedId178}/hosts/${hostId178}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+        body: JSON.stringify({ name: 'Updated Host Name', hostSide: 'both' }),
+      });
+      assert.equal(patchHostRes178.status, 200);
+      const patchHostJson178 = await patchHostRes178.json();
+      assert.equal(patchHostJson178.host.name, 'Updated Host Name');
+      assert.equal(patchHostJson178.host.hostSide, 'both');
+
+      // Decline Host Design Request
+      await Wedding.updateOne(
+        { _id: inhWedId178 },
+        {
+          $set: {
+            hostDesignRequest: {
+              themeKey: 'royal_marigold',
+              venueSetting: 'palace_fort',
+              status: 'pending',
+              requestedByName: 'Updated Host Name',
+              requestedAt: new Date(),
+            },
+          },
+        }
+      );
+      const declineDesignRes178 = await fetch(
+        `${baseUrl}/planner/weddings/${inhWedId178}/host-design-request/decline`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+          body: JSON.stringify({ reason: 'Keeping planner stationery proof' }),
+        }
+      );
+      assert.equal(declineDesignRes178.status, 200);
+      assert.equal((await Wedding.findById(inhWedId178).lean())?.hostDesignRequest?.status, 'declined');
+
+      // Cleared Helpdesk phones via null + allowDeclinedGuestMomentsAccess + custom beverageOptions
+      const setHelpdeskRes178 = await fetch(`${baseUrl}/planner/weddings/${inhWedId178}/invite-config`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+        body: JSON.stringify({
+          hospitalityDirectory: { hotelDeskPhone: '+919820799066' },
+        }),
+      });
+      assert.equal(setHelpdeskRes178.status, 200);
+      assert.equal((await setHelpdeskRes178.json()).wedding.hospitalityDirectory.hotelDeskPhone, '+919820799066');
+
+      const clearHelpdeskRes178 = await fetch(`${baseUrl}/planner/weddings/${inhWedId178}/invite-config`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+        body: JSON.stringify({
+          hospitalityDirectory: {
+            hotelDeskPhone: null,
+            transportDeskPhone: null,
+            medicalDeskPhone: null,
+            plannerConciergePhone: null,
+          },
+          rsvpConfig: {
+            allowDeclinedGuestMomentsAccess: false,
+            beverageConfig: {
+              enabled: true,
+              label: 'Beverage Counters',
+              options: [{ key: 'thandai', label: 'Kesar Thandai', enabled: true }],
+            },
+          },
+        }),
+      });
+      assert.equal(clearHelpdeskRes178.status, 200);
+      const clearHelpdeskJson178 = await clearHelpdeskRes178.json();
+      assert.equal(clearHelpdeskJson178.wedding.hospitalityDirectory?.hotelDeskPhone, undefined, 'Cleared phone via null must unset cleanly');
+      assert.equal(clearHelpdeskJson178.wedding.hospitalityDeskPhoneE164, undefined, 'Primary desk fallback phone must clear when directory is cleared');
+      assert.equal(clearHelpdeskJson178.wedding.rsvpConfig?.allowDeclinedGuestMomentsAccess, false);
+      assert.equal(clearHelpdeskJson178.wedding.rsvpConfig?.beverageConfig?.options?.[0]?.key, 'thandai');
+
+      console.log('✓ 17.8v. Phase 4 Agency Settings, Ledger, Compliance, RBAC Matrix & Setup Fixes verified');
     } finally {
       httpServer.close();
     }

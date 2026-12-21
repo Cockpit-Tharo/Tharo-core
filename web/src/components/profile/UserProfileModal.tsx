@@ -40,6 +40,13 @@ import {
 } from '@/config/settingsCatalog';
 import { SectionRolesPermissions } from './RolesPermissionsSection';
 import { WeddingTeamAccessSettingsSection } from '@/components/weds/planner/WeddingTeamAccessSettingsSection';
+import {
+  WeddingAgencyIdentitySettingsSection,
+  WeddingBillingCreditsSettingsSection,
+  WeddingCatalogsSettingsSection,
+  WeddingGovernanceDefaultsSettingsSection,
+  WeddingWabaComplianceSettingsSection,
+} from '@/components/weds/planner/WeddingSettingsSections';
 import { TeamRoutingChannelsCard } from './TeamRoutingChannelsCard';
 import { AiAgentsSettingsSection } from './AiAgentsSettingsSection';
 import { SupportContactSection } from './SupportContactSection';
@@ -107,6 +114,7 @@ import {
   Package,
   Headphones,
   Unlock,
+  Utensils,
   Landmark
 } from 'lucide-react';
 
@@ -167,6 +175,29 @@ export const PersonalProfileModal: React.FC<PersonalProfileModalProps> = ({
   const [discardAnchorEl, setDiscardAnchorEl] = useState<HTMLElement | null>(null);
   const [isMobileViewport, setIsMobileViewport] = useState(false);
   const [verifiedRole, setVerifiedRole] = useState<string>(() => getVerifiedUserRole());
+  const [weddingAgencyName, setWeddingAgencyName] = useState<string>(() => {
+    if (typeof window === 'undefined') return 'Wedding Agency';
+    return window.localStorage.getItem('tharo_wedding_agency_name') || 'Wedding Agency';
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const syncAgency = (ev?: Event) => {
+      const detailName = (ev as CustomEvent<{ name?: string }> | undefined)?.detail?.name;
+      if (detailName) {
+        setWeddingAgencyName(detailName);
+      } else {
+        const stored = window.localStorage.getItem('tharo_wedding_agency_name');
+        if (stored) setWeddingAgencyName(stored);
+      }
+    };
+    window.addEventListener('tharo:wedding-agency-updated', syncAgency as EventListener);
+    window.addEventListener('tharo:wedding-session-updated', syncAgency as EventListener);
+    return () => {
+      window.removeEventListener('tharo:wedding-agency-updated', syncAgency as EventListener);
+      window.removeEventListener('tharo:wedding-session-updated', syncAgency as EventListener);
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -341,6 +372,29 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const contentScrollRef = useRef<HTMLDivElement>(null);
   const [isMobileViewport, setIsMobileViewport] = useState(false);
   const [verifiedRole, setVerifiedRole] = useState<string>(() => getVerifiedUserRole());
+  const [weddingAgencyName, setWeddingAgencyName] = useState<string>(() => {
+    if (typeof window === 'undefined') return 'Wedding Agency';
+    return window.localStorage.getItem('tharo_wedding_agency_name') || 'Wedding Agency';
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const syncAgency = (ev?: Event) => {
+      const detailName = (ev as CustomEvent<{ name?: string }> | undefined)?.detail?.name;
+      if (detailName) {
+        setWeddingAgencyName(detailName);
+      } else {
+        const stored = window.localStorage.getItem('tharo_wedding_agency_name');
+        if (stored) setWeddingAgencyName(stored);
+      }
+    };
+    window.addEventListener('tharo:wedding-agency-updated', syncAgency as EventListener);
+    window.addEventListener('tharo:wedding-session-updated', syncAgency as EventListener);
+    return () => {
+      window.removeEventListener('tharo:wedding-agency-updated', syncAgency as EventListener);
+      window.removeEventListener('tharo:wedding-session-updated', syncAgency as EventListener);
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -471,6 +525,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       integrations: {
         icon: <MessageSquare className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
         iconBg: 'bg-teal-50 dark:bg-white/[0.06] border-teal-200 dark:border-white/[0.12]'
+      },
+      wedding_catalogs: {
+        icon: <Utensils className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
+        iconBg: 'bg-teal-50 dark:bg-teal-950/60 border-teal-200 dark:border-teal-800'
       },
       billing: {
         icon: <Wallet className="w-4 h-4 text-amber-600 dark:text-amber-400" />,
@@ -621,6 +679,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         aria-modal="false"
         aria-label="Workspace Settings"
         data-salon-mobile-modal="true"
+        data-tharo-workspace={activeVertical === 'wedding_os' ? 'true' : undefined}
+        data-salon-mint-selects={activeVertical === 'wedding_os' ? 'true' : undefined}
         onClick={(e) => e.stopPropagation()}
         className="fixed z-[120] lg:z-50 left-3 right-3 lg:left-[60px] lg:right-auto top-[max(0.75rem,env(safe-area-inset-top))] bottom-[calc(max(1.25rem,env(safe-area-inset-bottom))+var(--keyboard-inset,0px))] lg:top-3 lg:bottom-3 lg:w-[min(940px,calc(100vw-76px))] bg-white/95 dark:bg-[#121216]/95 backdrop-blur-2xl rounded-[24px] border border-slate-200/80 dark:border-white/10 shadow-[0_20px_50px_rgba(0,0,0,0.28)] overflow-hidden flex flex-col animate-in fade-in slide-in-from-left-4 duration-200"
       >
@@ -645,7 +705,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <span className="flex items-center gap-1 truncate text-[11.5px]">
                   <Building2 className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400 shrink-0" />
                   <span className="font-medium text-slate-700 dark:text-zinc-300 truncate">
-                    {currentBranch?.name || terminology.orgEntityNameDefault}
+                    {activeVertical === 'wedding_os'
+                      ? weddingAgencyName
+                      : currentBranch?.name || terminology.orgEntityNameDefault}
                   </span>
                 </span>
                 <span className="hidden sm:inline">·</span>
@@ -766,10 +828,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <>
                   {SETTINGS_GROUPS.map((grp) => {
                     const items = settingsCatalog.filter((m) => m.groupId === grp.id);
+                    const groupLabel =
+                      activeVertical === 'wedding_os'
+                        ? grp.id === 'team_workspace'
+                          ? 'Agency & Team'
+                          : grp.id === 'ai_messaging'
+                          ? 'WhatsApp & Catalogs'
+                          : 'Billing, Security & Support'
+                        : grp.label;
                     return (
                       <div key={grp.id} className="space-y-1">
                         <div className="px-2.5 pt-1 text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
-                          {grp.label}
+                          {groupLabel}
                         </div>
                         {items.map((mod) => {
                           const isSelected = activeSection === mod.id;
@@ -877,7 +947,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       type="text"
                       value={settingsQuery}
                       onChange={(e) => setSettingsQuery(e.target.value)}
-                      placeholder="Search settings (GST, WhatsApp, API key)"
+                      placeholder={
+                        activeVertical === 'wedding_os'
+                          ? 'Search settings (Agency, RBAC, WhatsApp, Credits)'
+                          : 'Search settings (GST, WhatsApp, API key)'
+                      }
                       aria-label="Search settings"
                       className={`w-full h-full bg-transparent pl-8 ${
                         settingsQuery ? 'pr-7' : 'pr-3'
@@ -904,6 +978,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
                     {normalizedQuery
                       ? 'Pick a matching section or jump directly to the specific configuration card'
+                      : activeVertical === 'wedding_os'
+                      ? 'Manage your wedding agency identity, per-wedding RBAC, governance defaults, WhatsApp compliance & credits'
                       : `Manage your ${terminology.orgLabel.toLowerCase()} locations, team access, AI, WhatsApp, billing & security`}
                   </p>
                 </div>
@@ -946,10 +1022,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     {SETTINGS_GROUPS.map((grp) => {
                       const groupMods = filteredModules.filter((m) => m.groupId === grp.id);
                       if (groupMods.length === 0) return null;
+                      const groupLabel =
+                        activeVertical === 'wedding_os'
+                          ? grp.id === 'team_workspace'
+                            ? 'Agency & Team'
+                            : grp.id === 'ai_messaging'
+                            ? 'WhatsApp & Catalogs'
+                            : 'Billing, Security & Support'
+                          : grp.label;
                       return (
                         <div key={grp.id} className="space-y-2.5">
                           <div className="text-[11.5px] font-semibold text-slate-500 dark:text-zinc-400">
-                            {grp.label}
+                            {groupLabel}
                           </div>
                           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
                             {groupMods.map((mod) => {
@@ -989,7 +1073,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       No settings found for &ldquo;{settingsQuery.trim()}&rdquo;
                     </p>
                     <p className="text-xs text-slate-500 dark:text-zinc-400">
-                      Try searching for WhatsApp, GSTIN, Razorpay, Round Robin, Holidays, 2FA, or API keys.
+                      {activeVertical === 'wedding_os'
+                        ? 'Try searching for Agency, GSTIN, RBAC, Quiet Hours, Dietary, Credits, Meta Spend, or 2FA.'
+                        : 'Try searching for WhatsApp, GSTIN, Razorpay, Round Robin, Holidays, 2FA, or API keys.'}
                     </p>
                     <button
                       type="button"
@@ -1026,37 +1112,58 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
 
                 {/* Render Selected Section */}
-                {activeSection === 'roles' && (
-                  <div data-settings-anchor="roles-permissions">
-                    {activeVertical === 'wedding_os' ? (
-                      <WeddingTeamAccessSettingsSection />
-                    ) : (
-                      <SectionRolesPermissions />
+                {activeVertical === 'wedding_os' ? (
+                  <>
+                    {activeSection === 'roles' && (
+                      <div data-settings-anchor="roles-permissions">
+                        <WeddingTeamAccessSettingsSection />
+                      </div>
                     )}
-                  </div>
+                    {activeSection === 'clinic' && <WeddingAgencyIdentitySettingsSection />}
+                    {(activeSection === 'integrations' ||
+                      activeSection === 'ai_receptionist' ||
+                      activeSection === 'ai_keys') && <WeddingWabaComplianceSettingsSection />}
+                    {activeSection === 'wedding_catalogs' && <WeddingCatalogsSettingsSection />}
+                    {(activeSection === 'billing' || activeSection === 'payments_gst') && (
+                      <WeddingBillingCreditsSettingsSection />
+                    )}
+                    {activeSection === 'operating_hours' && (
+                      <WeddingGovernanceDefaultsSettingsSection />
+                    )}
+                    {activeSection === 'security' && <SectionSecurityPrivacy tenant={tenant} />}
+                    {activeSection === 'help_support' && <SupportContactSection />}
+                  </>
+                ) : (
+                  <>
+                    {activeSection === 'roles' && (
+                      <div data-settings-anchor="roles-permissions">
+                        <SectionRolesPermissions />
+                      </div>
+                    )}
+                    {activeSection === 'clinic' && <SectionClinicOrganisation tenant={tenant} />}
+                    {activeSection === 'integrations' && <SectionIntegrations tenant={tenant} />}
+                    {activeSection === 'billing' && <SectionBillingSubscription tenant={tenant} />}
+                    {activeSection === 'security' && <SectionSecurityPrivacy tenant={tenant} />}
+                    {activeSection === 'ai_receptionist' && (
+                      <SectionAIReceptionist
+                        tenant={tenant}
+                        onOpenAiKeys={() => handleSelectSection('ai_keys')}
+                      />
+                    )}
+                    {activeSection === 'ai_keys' && (
+                      <AiAgentsSettingsSection tenant={tenant} userRole={effectiveUserRole} />
+                    )}
+                    {activeSection === 'payments_gst' && <SectionPaymentsGst tenant={tenant} />}
+                    {activeSection === 'operating_hours' && <SectionOperatingHours tenant={tenant} />}
+                    {activeSection === 'payroll_commissions' && (
+                      <SectionSalonPayrollCommissions tenant={tenant} />
+                    )}
+                    {activeSection === 'loyalty_inventory' && (
+                      <SectionSalonLoyaltyInventory tenant={tenant} />
+                    )}
+                    {activeSection === 'help_support' && <SupportContactSection />}
+                  </>
                 )}
-                {activeSection === 'clinic' && <SectionClinicOrganisation tenant={tenant} />}
-                {activeSection === 'integrations' && <SectionIntegrations tenant={tenant} />}
-                {activeSection === 'billing' && <SectionBillingSubscription tenant={tenant} />}
-                {activeSection === 'security' && <SectionSecurityPrivacy tenant={tenant} />}
-                {activeSection === 'ai_receptionist' && (
-                  <SectionAIReceptionist
-                    tenant={tenant}
-                    onOpenAiKeys={() => handleSelectSection('ai_keys')}
-                  />
-                )}
-                {activeSection === 'ai_keys' && (
-                  <AiAgentsSettingsSection tenant={tenant} userRole={effectiveUserRole} />
-                )}
-                {activeSection === 'payments_gst' && <SectionPaymentsGst tenant={tenant} />}
-                {activeSection === 'operating_hours' && <SectionOperatingHours tenant={tenant} />}
-                {activeSection === 'payroll_commissions' && (
-                  <SectionSalonPayrollCommissions tenant={tenant} />
-                )}
-                {activeSection === 'loyalty_inventory' && (
-                  <SectionSalonLoyaltyInventory tenant={tenant} />
-                )}
-                {activeSection === 'help_support' && <SupportContactSection />}
               </div>
             )}
           </div>
@@ -1065,9 +1172,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         {/* ── CALM MODAL FOOTER ── */}
         <div className="px-5 py-2.5 border-t border-slate-200/70 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.02] flex items-center justify-between gap-3 shrink-0">
           <div className="text-[11.5px] text-slate-500 dark:text-zinc-400 font-medium truncate">
-            Active Location:{' '}
+            {activeVertical === 'wedding_os' ? 'Active Agency: ' : 'Active Location: '}
             <span className="font-semibold text-slate-800 dark:text-zinc-200">
-              {currentBranch?.name || terminology.orgEntityNameDefault}
+              {activeVertical === 'wedding_os'
+                ? weddingAgencyName
+                : currentBranch?.name || terminology.orgEntityNameDefault}
             </span>
           </div>
 
@@ -4637,120 +4746,122 @@ function SectionSecurityPrivacy({ tenant }: { tenant: Tenant | null }) {
         }}
       />
 
-      {/* Read-Only PII Unmask Audit Trail */}
-      <div
-        data-settings-anchor="security-pii-audit"
-        className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-3"
-      >
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <div>
-            <div className="flex items-center gap-2">
-              <Eye className="w-4 h-4 text-[#0f766e] dark:text-teal-400" />
-              <h4 className="font-semibold text-sm text-slate-900 dark:text-white">
-                PII Unmask Audit Trail
-              </h4>
-              {unmaskTotal > 0 && (
-                <span className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400 tabular-nums">
-                  ({unmaskTotal})
-                </span>
-              )}
+      {/* Read-Only PII Unmask Audit Trail (omitted in Wedding OS where ID proofs use Wedding Retention Vault) */}
+      {activeVertical !== 'wedding_os' && (
+        <div
+          data-settings-anchor="security-pii-audit"
+          className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-3"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <div className="flex items-center gap-2">
+                <Eye className="w-4 h-4 text-[#0f766e] dark:text-teal-400" />
+                <h4 className="font-semibold text-sm text-slate-900 dark:text-white">
+                  PII Unmask Audit Trail
+                </h4>
+                {unmaskTotal > 0 && (
+                  <span className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400 tabular-nums">
+                    ({unmaskTotal})
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+                Immutable read-only log of staff reveals for masked phone numbers and PII/PHI fields
+              </p>
             </div>
-            <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
-              Immutable read-only log of staff reveals for masked phone numbers and PII/PHI fields
-            </p>
+            <button
+              type="button"
+              onClick={() => void loadUnmaskAuditLogs()}
+              disabled={loadingUnmaskLogs}
+              className="h-8 px-2.5 rounded-xl bg-slate-100 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 hover:bg-slate-200/70 dark:hover:bg-white/10 text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <RefreshCw className={`w-3 h-3 ${loadingUnmaskLogs ? 'animate-spin' : ''}`} />
+              <span>Refresh</span>
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={() => void loadUnmaskAuditLogs()}
-            disabled={loadingUnmaskLogs}
-            className="h-8 px-2.5 rounded-xl bg-slate-100 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 hover:bg-slate-200/70 dark:hover:bg-white/10 text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            <RefreshCw className={`w-3 h-3 ${loadingUnmaskLogs ? 'animate-spin' : ''}`} />
-            <span>Refresh</span>
-          </button>
-        </div>
 
-        {unmaskLogsError && (
-          <div className="px-3 py-2 rounded-xl text-xs font-medium bg-amber-50/80 dark:bg-amber-500/10 border border-amber-200/80 dark:border-amber-400/20 text-amber-900 dark:text-amber-200">
-            {unmaskLogsError}
-          </div>
-        )}
+          {unmaskLogsError && (
+            <div className="px-3 py-2 rounded-xl text-xs font-medium bg-amber-50/80 dark:bg-amber-500/10 border border-amber-200/80 dark:border-amber-400/20 text-amber-900 dark:text-amber-200">
+              {unmaskLogsError}
+            </div>
+          )}
 
-        <div className="overflow-x-auto rounded-xl border border-slate-200/80 dark:border-white/[0.08] bg-slate-50/40 dark:bg-white/[0.02]">
-          <table className="w-full text-xs border-collapse">
-            <thead>
-              <tr className="bg-slate-50/90 dark:bg-white/[0.04] text-slate-600 dark:text-zinc-400 border-b border-slate-200/80 dark:border-white/[0.08]">
-                <th className="px-3 py-2.5 text-center align-middle font-semibold text-[11px] whitespace-nowrap">
-                  Timestamp
-                </th>
-                <th className="px-3 py-2.5 text-center align-middle font-semibold text-[11px] whitespace-nowrap">
-                  Staff Member
-                </th>
-                <th className="px-3 py-2.5 text-center align-middle font-semibold text-[11px] whitespace-nowrap">
-                  Field Type
-                </th>
-                <th className="px-3 py-2.5 text-center align-middle font-semibold text-[11px] whitespace-nowrap">
-                  Customer Ref
-                </th>
-                <th className="px-3 py-2.5 text-center align-middle font-semibold text-[11px] whitespace-nowrap">
-                  Reason &amp; IP
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-200/70 dark:divide-white/[0.06]">
-              {loadingUnmaskLogs ? (
-                <tr>
-                  <td
-                    colSpan={5}
-                    className="px-3 py-6 text-center text-xs text-slate-500 dark:text-zinc-400"
-                  >
-                    Loading PII unmask audit trail
-                  </td>
+          <div className="overflow-x-auto rounded-xl border border-slate-200/80 dark:border-white/[0.08] bg-slate-50/40 dark:bg-white/[0.02]">
+            <table className="w-full text-xs border-collapse">
+              <thead>
+                <tr className="bg-slate-50/90 dark:bg-white/[0.04] text-slate-600 dark:text-zinc-400 border-b border-slate-200/80 dark:border-white/[0.08]">
+                  <th className="px-3 py-2.5 text-center align-middle font-semibold text-[11px] whitespace-nowrap">
+                    Timestamp
+                  </th>
+                  <th className="px-3 py-2.5 text-center align-middle font-semibold text-[11px] whitespace-nowrap">
+                    Staff Member
+                  </th>
+                  <th className="px-3 py-2.5 text-center align-middle font-semibold text-[11px] whitespace-nowrap">
+                    Field Type
+                  </th>
+                  <th className="px-3 py-2.5 text-center align-middle font-semibold text-[11px] whitespace-nowrap">
+                    Customer Ref
+                  </th>
+                  <th className="px-3 py-2.5 text-center align-middle font-semibold text-[11px] whitespace-nowrap">
+                    Reason &amp; IP
+                  </th>
                 </tr>
-              ) : unmaskLogs.length === 0 ? (
-                <tr>
-                  <td
-                    colSpan={5}
-                    className="px-3 py-6 text-center text-xs text-slate-500 dark:text-zinc-400"
-                  >
-                    No PII unmask events recorded yet
-                  </td>
-                </tr>
-              ) : (
-                unmaskLogs.map((entry) => (
-                  <tr
-                    key={entry._id}
-                    className="hover:bg-white/80 dark:hover:bg-white/[0.03] transition-colors"
-                  >
-                    <td className="px-3 py-2.5 text-center align-middle text-[11px] text-slate-600 dark:text-zinc-300 tabular-nums whitespace-nowrap">
-                      {new Date(entry.createdAt).toLocaleString()}
-                    </td>
-                    <td className="px-3 py-2.5 text-left align-middle font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
-                      {entry.userName || 'Unknown Staff'}
-                    </td>
-                    <td className="px-3 py-2.5 text-center align-middle">
-                      <span className="inline-flex px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-slate-100 text-slate-700 dark:bg-white/10 dark:text-zinc-200">
-                        {entry.fieldType || 'all'}
-                      </span>
-                    </td>
-                    <td className="px-3 py-2.5 text-center align-middle font-mono text-[11px] text-slate-600 dark:text-zinc-300 tabular-nums">
-                      {entry.customerId ? String(entry.customerId).slice(-8) : '—'}
-                    </td>
-                    <td className="px-3 py-2.5 text-left align-middle text-[11px] text-slate-600 dark:text-zinc-300 whitespace-normal break-words">
-                      <div>{entry.reason || 'Manual unmask reveal'}</div>
-                      {entry.ip && (
-                        <div className="text-[10.5px] font-mono text-slate-400 dark:text-zinc-500 tabular-nums">
-                          IP: {entry.ip}
-                        </div>
-                      )}
+              </thead>
+              <tbody className="divide-y divide-slate-200/70 dark:divide-white/[0.06]">
+                {loadingUnmaskLogs ? (
+                  <tr>
+                    <td
+                      colSpan={5}
+                      className="px-3 py-6 text-center text-xs text-slate-500 dark:text-zinc-400"
+                    >
+                      Loading PII unmask audit trail
                     </td>
                   </tr>
-                ))
-              )}
-            </tbody>
-          </table>
+                ) : unmaskLogs.length === 0 ? (
+                  <tr>
+                    <td
+                      colSpan={5}
+                      className="px-3 py-6 text-center text-xs text-slate-500 dark:text-zinc-400"
+                    >
+                      No PII unmask events recorded yet
+                    </td>
+                  </tr>
+                ) : (
+                  unmaskLogs.map((entry) => (
+                    <tr
+                      key={entry._id}
+                      className="hover:bg-white/80 dark:hover:bg-white/[0.03] transition-colors"
+                    >
+                      <td className="px-3 py-2.5 text-center align-middle text-[11px] text-slate-600 dark:text-zinc-300 tabular-nums whitespace-nowrap">
+                        {new Date(entry.createdAt).toLocaleString()}
+                      </td>
+                      <td className="px-3 py-2.5 text-left align-middle font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
+                        {entry.userName || 'Unknown Staff'}
+                      </td>
+                      <td className="px-3 py-2.5 text-center align-middle">
+                        <span className="inline-flex px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-slate-100 text-slate-700 dark:bg-white/10 dark:text-zinc-200">
+                          {entry.fieldType || 'all'}
+                        </span>
+                      </td>
+                      <td className="px-3 py-2.5 text-center align-middle font-mono text-[11px] text-slate-600 dark:text-zinc-300 tabular-nums">
+                        {entry.customerId ? String(entry.customerId).slice(-8) : '—'}
+                      </td>
+                      <td className="px-3 py-2.5 text-left align-middle text-[11px] text-slate-600 dark:text-zinc-300 whitespace-normal break-words">
+                        <div>{entry.reason || 'Manual unmask reveal'}</div>
+                        {entry.ip && (
+                          <div className="text-[10.5px] font-mono text-slate-400 dark:text-zinc-500 tabular-nums">
+                            IP: {entry.ip}
+                          </div>
+                        )}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }

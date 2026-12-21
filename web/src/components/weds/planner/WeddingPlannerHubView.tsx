@@ -1943,6 +1943,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                   wedding={activeWedding}
                   ceremonies={ceremonies}
                   themes={themes}
+                  isReadOnly={isSetupReadOnly}
                   onNavigateSubTab={navigateSubTab}
                   onSaved={() => loadActiveWeddingDetails(activeWeddingId)}
                 />

@@ -28,6 +28,7 @@ import {
   Percent,
   Package,
   Headphones,
+  Utensils,
   LogOut
 } from 'lucide-react';
 import {
@@ -222,6 +223,7 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
     ai_receptionist: <Sparkles className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
     ai_keys: <Key className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
     integrations: <MessageSquare className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
+    wedding_catalogs: <Utensils className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
     payments_gst: <CreditCard className="w-4 h-4 text-sky-600 dark:text-sky-400" />,
     loyalty_inventory: <Package className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
     billing: <Wallet className="w-4 h-4 text-amber-600 dark:text-amber-400" />,

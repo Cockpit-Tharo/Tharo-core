@@ -5,6 +5,9 @@ import {
   Check,
   CheckCircle2,
   Crown,
+  PauseCircle,
+  Pencil,
+  PlayCircle,
   Plus,
   RefreshCw,
   ShieldAlert,
@@ -14,8 +17,48 @@ import {
   X,
 } from 'lucide-react';
 import { weddingApiFetch } from '@/weds/lib/apiClient';
+import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
-import { WEDDING_SLATE_INPUT_CLASS } from './WeddingFormControls';
+import { WEDDING_SLATE_INPUT_CLASS, WeddingTahoeToggle } from './WeddingFormControls';
+
+type PerWeddingRole =
+  | 'lead_planner'
+  | 'co_planner'
+  | 'hospitality_desk'
+  | 'transport_head'
+  | 'view_only'
+  | 'coordinator';
+
+interface WeddingModuleSet {
+  idVault: boolean;
+  roomVisibility: boolean;
+  liveBroadcasts: boolean;
+  csvExport: boolean;
+  canDelete: boolean;
+}
+
+interface EditablePermRow {
+  access: 'none' | 'view' | 'edit';
+  weddingRole: PerWeddingRole;
+  modules: WeddingModuleSet;
+}
+
+const DEFAULT_MODULES_BY_ROLE: Record<PerWeddingRole, WeddingModuleSet> = {
+  lead_planner: { idVault: true, roomVisibility: true, liveBroadcasts: true, csvExport: true, canDelete: true },
+  co_planner: { idVault: false, roomVisibility: true, liveBroadcasts: true, csvExport: false, canDelete: false },
+  hospitality_desk: { idVault: true, roomVisibility: true, liveBroadcasts: true, csvExport: false, canDelete: false },
+  transport_head: { idVault: false, roomVisibility: false, liveBroadcasts: true, csvExport: false, canDelete: false },
+  view_only: { idVault: false, roomVisibility: true, liveBroadcasts: false, csvExport: false, canDelete: false },
+  coordinator: { idVault: false, roomVisibility: true, liveBroadcasts: true, csvExport: false, canDelete: false },
+};
+
+const ROLE_OPTIONS: Array<{ value: PerWeddingRole; label: string }> = [
+  { value: 'lead_planner', label: 'Lead Planner' },
+  { value: 'co_planner', label: 'Co-Planner' },
+  { value: 'hospitality_desk', label: 'Hospitality Desk' },
+  { value: 'transport_head', label: 'Transport Head' },
+  { value: 'view_only', label: 'View Only' },
+];
 
 interface TeamAdminUser {
   userId: string;
@@ -29,7 +72,8 @@ interface TeamAdminUser {
   weddingPermissions: Array<{
     weddingId: string;
     access: 'view' | 'edit';
-    weddingRole?: 'lead_planner' | 'co_planner' | 'coordinator';
+    weddingRole?: PerWeddingRole;
+    modules?: Partial<WeddingModuleSet>;
   }>;
 }
 
@@ -71,8 +115,16 @@ export function WeddingTeamAccessSettingsSection() {
   const [inviteName, setInviteName] = useState('');
   const [invitePhone, setInvitePhone] = useState('');
   const [inviteEmail, setInviteEmail] = useState('');
-  const [invitePerms, setInvitePerms] = useState<Record<string, 'none' | 'view' | 'edit'>>({});
+  const [invitePerms, setInvitePerms] = useState<Record<string, EditablePermRow>>({});
   const [confirmDeleteUserId, setConfirmDeleteUserId] = useState<string | null>(null);
+
+  // Inline Edit Event Lead state
+  const [editingUserId, setEditingUserId] = useState<string | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editPhone, setEditPhone] = useState('');
+  const [editEmail, setEditEmail] = useState('');
+  const [editIsActive, setEditIsActive] = useState(true);
+  const [editPerms, setEditPerms] = useState<Record<string, EditablePermRow>>({});
 
   const loadTeam = useCallback(async () => {
     setLoading(true);
@@ -136,8 +188,13 @@ export function WeddingTeamAccessSettingsSection() {
     setBusyId('invite');
     try {
       const perms = Object.entries(invitePerms)
-        .filter(([, acc]) => acc === 'view' || acc === 'edit')
-        .map(([weddingId, access]) => ({ weddingId, access }));
+        .filter(([, row]) => row.access === 'view' || row.access === 'edit')
+        .map(([weddingId, row]) => ({
+          weddingId,
+          access: row.weddingRole === 'view_only' ? 'view' : row.access,
+          weddingRole: row.weddingRole,
+          modules: row.modules,
+        }));
 
       await weddingApiFetch('/planner/team/admins', {
         method: 'POST',
@@ -157,6 +214,90 @@ export function WeddingTeamAccessSettingsSection() {
       notify('Event Lead invited cleanly', 'success');
     } catch (err: any) {
       notify(err?.message || 'Unable to invite Event Lead', 'error');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const openEditAdmin = (admin: TeamAdminUser) => {
+    setEditingUserId(admin.userId);
+    setEditName(admin.name || '');
+    setEditPhone(admin.phoneE164 || '');
+    setEditEmail(admin.email || '');
+    setEditIsActive(admin.isActive !== false);
+    const map: Record<string, EditablePermRow> = {};
+    for (const w of weddings) {
+      const match = (admin.weddingPermissions || []).find((p) => String(p.weddingId) === String(w._id));
+      const role: PerWeddingRole = match?.weddingRole || 'co_planner';
+      const defaults = DEFAULT_MODULES_BY_ROLE[role] || DEFAULT_MODULES_BY_ROLE.co_planner;
+      map[w._id] = match
+        ? {
+            access: role === 'view_only' ? 'view' : match.access,
+            weddingRole: role,
+            modules: {
+              idVault: match.modules?.idVault ?? defaults.idVault,
+              roomVisibility: match.modules?.roomVisibility ?? defaults.roomVisibility,
+              liveBroadcasts: match.modules?.liveBroadcasts ?? defaults.liveBroadcasts,
+              csvExport: match.modules?.csvExport ?? defaults.csvExport,
+              canDelete: match.modules?.canDelete ?? defaults.canDelete,
+            },
+          }
+        : {
+            access: 'none',
+            weddingRole: 'co_planner',
+            modules: { ...DEFAULT_MODULES_BY_ROLE.co_planner },
+          };
+    }
+    setEditPerms(map);
+  };
+
+  const handleSaveEditAdmin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingUserId) return;
+    setBusyId(`save:${editingUserId}`);
+    try {
+      const perms = Object.entries(editPerms)
+        .filter(([, row]) => row.access === 'view' || row.access === 'edit')
+        .map(([weddingId, row]) => ({
+          weddingId,
+          access: row.weddingRole === 'view_only' ? 'view' : row.access,
+          weddingRole: row.weddingRole,
+          modules: row.modules,
+        }));
+      await weddingApiFetch(`/planner/team/admins/${encodeURIComponent(editingUserId)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          name: editName.trim(),
+          phone: editPhone.trim(),
+          email: editEmail.trim(),
+          isActive: editIsActive,
+          weddingPermissions: perms,
+        }),
+      });
+      setEditingUserId(null);
+      await loadTeam();
+      broadcastSessionRefresh();
+      notify('Event Lead role & module permissions updated', 'success');
+    } catch (err: any) {
+      notify(err?.message || 'Unable to update Event Lead', 'error');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleToggleAdminActive = async (admin: TeamAdminUser) => {
+    const nextActive = !(admin.isActive !== false);
+    setBusyId(`toggle:${admin.userId}`);
+    try {
+      await weddingApiFetch(`/planner/team/admins/${encodeURIComponent(admin.userId)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ isActive: nextActive }),
+      });
+      await loadTeam();
+      broadcastSessionRefresh();
+      notify(nextActive ? `${admin.name} reactivated` : `${admin.name} seat suspended`, 'success');
+    } catch (err: any) {
+      notify(err?.message || 'Unable to update seat status', 'error');
     } finally {
       setBusyId(null);
     }
@@ -401,35 +542,104 @@ export function WeddingTeamAccessSettingsSection() {
           {weddings.length > 0 && (
             <div className="space-y-1.5">
               <div className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
-                Initial Wedding Permissions
+                Initial Wedding Roles &amp; Permissions
               </div>
-              <div className="space-y-1.5">
+              <div className="space-y-2">
                 {weddings.map((w) => {
-                  const val = invitePerms[w._id] || 'none';
+                  const row: EditablePermRow = invitePerms[w._id] || {
+                    access: 'none',
+                    weddingRole: 'co_planner',
+                    modules: { ...DEFAULT_MODULES_BY_ROLE.co_planner },
+                  };
                   return (
                     <div
                       key={w._id}
-                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white dark:bg-[#1a1e28] border border-slate-200/75 dark:border-white/10 px-3 py-2"
+                      className="rounded-xl bg-white dark:bg-[#1a1e28] border border-slate-200/75 dark:border-white/10 p-2.5 space-y-2"
                     >
-                      <span className="text-xs font-medium text-slate-800 dark:text-zinc-200">
-                        {w.title}
-                      </span>
-                      <SalonSegmentedControl
-                        ariaLabel={`Permission for ${w.title}`}
-                        layoutId={`invite-perm-${w._id}`}
-                        value={val}
-                        onChange={(nextVal) =>
-                          setInvitePerms((prev) => ({
-                            ...prev,
-                            [w._id]: nextVal as 'none' | 'view' | 'edit',
-                          }))
-                        }
-                        options={[
-                          { value: 'none', label: 'None' },
-                          { value: 'view', label: 'View' },
-                          { value: 'edit', label: 'Edit' },
-                        ]}
-                      />
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-medium text-slate-800 dark:text-zinc-200">
+                          {w.title}
+                        </span>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <SalonSelect
+                            aria-label={`Role for ${w.title}`}
+                            value={row.weddingRole}
+                            onChange={(e) => {
+                              const nextRole = e.target.value as PerWeddingRole;
+                              setInvitePerms((prev) => ({
+                                ...prev,
+                                [w._id]: {
+                                  access:
+                                    nextRole === 'view_only'
+                                      ? 'view'
+                                      : row.access === 'none'
+                                      ? 'edit'
+                                      : row.access,
+                                  weddingRole: nextRole,
+                                  modules: { ...DEFAULT_MODULES_BY_ROLE[nextRole] },
+                                },
+                              }));
+                            }}
+                            className="h-7 rounded-lg bg-slate-50 dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 px-2 text-[11px]"
+                          >
+                            {ROLE_OPTIONS.map((opt) => (
+                              <option key={opt.value} value={opt.value}>
+                                {opt.label}
+                              </option>
+                            ))}
+                          </SalonSelect>
+                          <SalonSegmentedControl
+                            ariaLabel={`Permission for ${w.title}`}
+                            layoutId={`invite-perm-${w._id}`}
+                            value={row.access}
+                            onChange={(nextVal) =>
+                              setInvitePerms((prev) => ({
+                                ...prev,
+                                [w._id]: {
+                                  ...row,
+                                  access: nextVal as 'none' | 'view' | 'edit',
+                                },
+                              }))
+                            }
+                            options={[
+                              { value: 'none', label: 'None' },
+                              { value: 'view', label: 'View' },
+                              { value: 'edit', label: 'Edit' },
+                            ]}
+                          />
+                        </div>
+                      </div>
+                      {row.access !== 'none' && (
+                        <div className="flex flex-wrap gap-3 pt-1 border-t border-slate-200/60 dark:border-white/[0.06] text-[11px] text-slate-600 dark:text-zinc-300">
+                          {(
+                            [
+                              ['idVault', 'ID Vault'],
+                              ['roomVisibility', 'Rooms'],
+                              ['liveBroadcasts', 'Broadcasts'],
+                              ['csvExport', 'CSV Export'],
+                              ['canDelete', 'Delete'],
+                            ] as const
+                          ).map(([modKey, label]) => (
+                            <label key={modKey} className="inline-flex items-center gap-1.5 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={Boolean(row.modules[modKey])}
+                                onChange={(e) =>
+                                  setInvitePerms((prev) => ({
+                                    ...prev,
+                                    [w._id]: {
+                                      ...row,
+                                      modules: { ...row.modules, [modKey]: e.target.checked },
+                                    },
+                                  }))
+                                }
+                                className="rounded accent-teal-600"
+                              />
+                              <span>{label}</span>
+                            </label>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   );
                 })}
@@ -495,8 +705,17 @@ export function WeddingTeamAccessSettingsSection() {
                     <ShieldCheck className="w-4 h-4" />
                   </div>
                   <div className="min-w-0">
-                    <div className="text-xs font-semibold text-slate-900 dark:text-white">
-                      {admin.name}
+                    <div className="text-xs font-semibold text-slate-900 dark:text-white inline-flex items-center gap-1.5 flex-wrap">
+                      <span>{admin.name}</span>
+                      <span
+                        className={`px-1.5 py-0.5 rounded-full text-[10px] font-semibold ${
+                          admin.isActive !== false
+                            ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                            : 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
+                        }`}
+                      >
+                        {admin.isActive !== false ? 'Active' : 'Suspended'}
+                      </span>
                     </div>
                     <div className="text-[11px] text-slate-500 dark:text-zinc-400">
                       {admin.phoneE164 || admin.email || 'OTP Invite Ready'}
@@ -504,7 +723,7 @@ export function WeddingTeamAccessSettingsSection() {
                   </div>
                 </div>
                 {isSuperAdmin && (
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     {confirmDeleteUserId === admin.userId ? (
                       <div className="flex items-center gap-1.5">
                         <button
@@ -523,15 +742,45 @@ export function WeddingTeamAccessSettingsSection() {
                         </button>
                       </div>
                     ) : (
-                      <button
-                        type="button"
-                        onClick={() => setConfirmDeleteUserId(admin.userId)}
-                        aria-label={`Remove ${admin.name}`}
-                        className="h-7 px-2 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition cursor-pointer inline-flex items-center gap-1 text-[11px]"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        <span>Remove</span>
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            editingUserId === admin.userId ? setEditingUserId(null) : openEditAdmin(admin)
+                          }
+                          className="h-7 px-2.5 rounded-lg salon-tahoe-control-pill text-slate-700 dark:text-zinc-200 transition cursor-pointer inline-flex items-center gap-1 text-[11px] font-semibold"
+                        >
+                          <Pencil className="w-3 h-3" />
+                          <span>{editingUserId === admin.userId ? 'Close' : 'Edit Matrix'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busyId === `toggle:${admin.userId}`}
+                          onClick={() => void handleToggleAdminActive(admin)}
+                          className="h-7 px-2 rounded-lg text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-white/10 transition cursor-pointer inline-flex items-center gap-1 text-[11px] font-medium"
+                        >
+                          {admin.isActive !== false ? (
+                            <>
+                              <PauseCircle className="w-3.5 h-3.5 text-amber-600" />
+                              <span>Suspend</span>
+                            </>
+                          ) : (
+                            <>
+                              <PlayCircle className="w-3.5 h-3.5 text-emerald-600" />
+                              <span>Reactivate</span>
+                            </>
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteUserId(admin.userId)}
+                          aria-label={`Remove ${admin.name}`}
+                          className="h-7 px-2 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition cursor-pointer inline-flex items-center gap-1 text-[11px]"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Remove</span>
+                        </button>
+                      </>
                     )}
                   </div>
                 )}
@@ -543,10 +792,190 @@ export function WeddingTeamAccessSettingsSection() {
                   {(admin.weddingPermissions || []).length === 1 ? 'wedding' : 'weddings'}
                 </span>
                 <span className="text-slate-500 dark:text-zinc-400">
-                  Manage per-wedding roles &amp; Acting Lead delegation in each wedding&apos;s{' '}
-                  <strong className="text-slate-700 dark:text-zinc-200">Setup → Team &amp; Hosts</strong>
+                  {(admin.weddingPermissions || [])
+                    .map((p) => {
+                      const w = weddings.find((wd) => String(wd._id) === String(p.weddingId));
+                      const roleLabel =
+                        ROLE_OPTIONS.find((r) => r.value === p.weddingRole)?.label ||
+                        (p.access === 'edit' ? 'Edit' : 'View');
+                      return w ? `${w.title} (${roleLabel})` : null;
+                    })
+                    .filter(Boolean)
+                    .join(' · ') || 'No weddings assigned yet'}
                 </span>
               </div>
+
+              {isSuperAdmin && editingUserId === admin.userId && (
+                <form
+                  onSubmit={handleSaveEditAdmin}
+                  className="mt-2 pt-3 border-t border-slate-200/80 dark:border-white/10 space-y-3"
+                >
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <label className="flex flex-col gap-1">
+                      <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">Name</span>
+                      <input
+                        type="text"
+                        required
+                        value={editName}
+                        onChange={(e) => setEditName(e.target.value)}
+                        className={WEDDING_SLATE_INPUT_CLASS}
+                      />
+                    </label>
+                    <label className="flex flex-col gap-1">
+                      <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">Mobile</span>
+                      <input
+                        type="tel"
+                        value={editPhone}
+                        onChange={(e) => setEditPhone(e.target.value)}
+                        placeholder="+91 98201 11222"
+                        className={`${WEDDING_SLATE_INPUT_CLASS} tabular-nums`}
+                      />
+                    </label>
+                    <label className="flex flex-col gap-1">
+                      <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">Email</span>
+                      <input
+                        type="email"
+                        value={editEmail}
+                        onChange={(e) => setEditEmail(e.target.value)}
+                        placeholder="lead@agency.in"
+                        className={WEDDING_SLATE_INPUT_CLASS}
+                      />
+                    </label>
+                  </div>
+
+                  <WeddingTahoeToggle
+                    compact
+                    checked={editIsActive}
+                    onChange={setEditIsActive}
+                    label="Seat Active (Can Sign In)"
+                    description="Turn off to suspend login access without deleting historical audit attribution."
+                  />
+
+                  {weddings.length > 0 && (
+                    <div className="space-y-2">
+                      <div className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                        Per-Wedding Role &amp; Granular Module Matrix
+                      </div>
+                      {weddings.map((w) => {
+                        const row: EditablePermRow = editPerms[w._id] || {
+                          access: 'none',
+                          weddingRole: 'co_planner',
+                          modules: { ...DEFAULT_MODULES_BY_ROLE.co_planner },
+                        };
+                        return (
+                          <div
+                            key={w._id}
+                            className="rounded-xl bg-slate-50/90 dark:bg-[#1a1e28] border border-slate-200/75 dark:border-white/10 p-2.5 space-y-2"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="text-xs font-medium text-slate-900 dark:text-white">
+                                {w.title}
+                              </span>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <SalonSelect
+                                  aria-label={`Edit role for ${w.title}`}
+                                  value={row.weddingRole}
+                                  onChange={(e) => {
+                                    const nextRole = e.target.value as PerWeddingRole;
+                                    setEditPerms((prev) => ({
+                                      ...prev,
+                                      [w._id]: {
+                                        access:
+                                          nextRole === 'view_only'
+                                            ? 'view'
+                                            : row.access === 'none'
+                                            ? 'edit'
+                                            : row.access,
+                                        weddingRole: nextRole,
+                                        modules: { ...DEFAULT_MODULES_BY_ROLE[nextRole] },
+                                      },
+                                    }));
+                                  }}
+                                  className="h-7 rounded-lg bg-white dark:bg-[#14171f] border border-slate-200/80 dark:border-white/10 px-2 text-[11px]"
+                                >
+                                  {ROLE_OPTIONS.map((opt) => (
+                                    <option key={opt.value} value={opt.value}>
+                                      {opt.label}
+                                    </option>
+                                  ))}
+                                </SalonSelect>
+                                <SalonSegmentedControl
+                                  ariaLabel={`Edit access for ${w.title}`}
+                                  layoutId={`edit-perm-${admin.userId}-${w._id}`}
+                                  value={row.access}
+                                  onChange={(nextVal) =>
+                                    setEditPerms((prev) => ({
+                                      ...prev,
+                                      [w._id]: {
+                                        ...row,
+                                        access: nextVal as 'none' | 'view' | 'edit',
+                                      },
+                                    }))
+                                  }
+                                  options={[
+                                    { value: 'none', label: 'None' },
+                                    { value: 'view', label: 'View' },
+                                    { value: 'edit', label: 'Edit' },
+                                  ]}
+                                />
+                              </div>
+                            </div>
+
+                            {row.access !== 'none' && (
+                              <div className="flex flex-wrap gap-3 pt-1 border-t border-slate-200/60 dark:border-white/[0.06] text-[11px] text-slate-600 dark:text-zinc-300">
+                                {(
+                                  [
+                                    ['idVault', 'ID Vault Access'],
+                                    ['roomVisibility', 'Room Visibility'],
+                                    ['liveBroadcasts', 'Live Broadcasts'],
+                                    ['csvExport', 'CSV Export'],
+                                    ['canDelete', 'Delete Records'],
+                                  ] as const
+                                ).map(([modKey, label]) => (
+                                  <label key={modKey} className="inline-flex items-center gap-1.5 cursor-pointer">
+                                    <input
+                                      type="checkbox"
+                                      checked={Boolean(row.modules[modKey])}
+                                      onChange={(e) =>
+                                        setEditPerms((prev) => ({
+                                          ...prev,
+                                          [w._id]: {
+                                            ...row,
+                                            modules: { ...row.modules, [modKey]: e.target.checked },
+                                          },
+                                        }))
+                                      }
+                                      className="rounded accent-teal-600"
+                                    />
+                                    <span>{label}</span>
+                                  </label>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  <div className="flex justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setEditingUserId(null)}
+                      className="h-8 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200 cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={busyId === `save:${admin.userId}`}
+                      className="h-8 px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                    >
+                      {busyId === `save:${admin.userId}` ? 'Saving' : 'Save Permissions'}
+                    </button>
+                  </div>
+                </form>
+              )}
             </div>
           ))
         )}
