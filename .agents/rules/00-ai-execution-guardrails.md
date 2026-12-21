@@ -1,0 +1,61 @@
+# 00 — AI Execution Guardrails, Anti-Hallucination & 3-Zone Isolation Constitution
+
+> **PRIORITY:** Highest-priority rule file in `rules/`. Applies automatically to **every OS vertical** in `tharo-core`. Read and obey before planning, auditing, or editing any code.
+
+---
+
+## 1. Zero Hallucination & Ground-Truth Verification
+- **Inspect Before Acting:** Never assume a file, route, prop, schema field, CSS token, or component exists until you have directly opened and verified it in the codebase.
+- **No Fabricated Implementations:** Never leave placeholder stubs, fake/mocked data, silent `no-op` handlers, or hardcoded values pretending to be connected backend logic. If a backend endpoint or dependency is missing, explicitly report it and ask before mocking.
+- **Zero Cross-OS Domain Leakage:** All design, layout, backend, and security rules in `rules/` are **universal and domain-agnostic**. Never copy or leak terminology, entity names, routes, or business logic from one OS vertical (e.g., Salon OS) into another OS vertical (e.g., Wedding OS, Real Estate OS, etc.).
+
+---
+
+## 2. Zero Unauthorized Deletions, Hiding or Functional Alterations
+- **Preserve All Existing Functionality:** During any UI/UX, styling, layout, or refactoring pass, **NEVER delete, hide, comment out, disable, or silently alter** any existing button, icon, tab, view mode, drawer control, input field, API contract, or working business logic.
+- **No Silent Displacements:** Never move a visible button into a hidden overflow menu, collapse a view mode, or relocate toolbar controls into a filter drawer without explicit user approval.
+
+---
+
+## 3. Strict 3-Zone Isolation & Shared Platform Rule
+1. **Zone 1 — Frozen Verticals (NEVER TOUCH):** Never edit domain files of another OS vertical (`models/salon/**`, `core/salon/**`, `web/src/components/salon/**`, `web/src/components/chats/**`, `SALON_OS_CONTEXT.md`) or mutate any existing `.salon-*` rule inside `web/src/app/globals.css`.
+2. **Zone 2 — Shared Platform Core (Additive Opt-In Only):**
+   - **Shared CSS & Visual DNA:** Never duplicate platform-wide focus, selection, mint-hover, or Obsidian surface rules per vertical and never edit existing rules in `globals.css`. Place shared multi-OS platform CSS inside `web/src/styles/tharo-platform.css` scoped to `[data-tharo-workspace="true"]`, and apply `data-tharo-workspace="true" data-salon-mint-selects="true"` on every new OS workspace root.
+   - **Shared Shell Components (`Header`, `FloatingNavRail`, `UtilitySidePanels`, `MobileProfileView`, `UserProfileModal`, `EditWidgetsModal`, `CommandSearchModal`, `PipoAIDrawer`, `api/widgets/telemetry`):** Never hardcode `activeVertical === 'salon'` for universal platform actions (Sign Out, Switch Account, Appearance). For vertical-specific panels (Settings tabs, Widget presets/telemetry, Suggestions, Pipo AI), extend additively via a **Vertical Registry / explicit `activeVertical` branch**—leaving the `salon` branch 100% untouched.
+3. **Zone 3 — Active Vertical Sandbox:** Keep all domain logic, routes, models, and vertical-specific themes strictly inside the active vertical's directory.
+4. **Mandatory Zero-Impact Proof:** After every task touching a Zone 2 shared file, verify via `git diff` that ZERO Salon-specific code paths, styles, or behaviors were altered.
+
+---
+
+## 4. Mandatory "Ask First" Gate (Before Big Changes)
+**STOP and ask for explicit user approval BEFORE executing any of the following:**
+1. Deleting, hiding, or displacing any existing button, feature, tab, or view mode.
+2. Making major architectural refactors, changing database schemas/field names, or altering existing API contracts/URLs.
+3. Changing core business workflows, permission defaults (RBAC), or multi-tenant scoping rules.
+4. Adding heavy new dependencies or replacing core UI primitives.
+5. Running `git push`, force-pushing, or rewriting shared git history (default is **local commit only** until cleared).
+
+*If you see an optional UX improvement (like moving or removing a button), keep the existing control intact and list your suggestion at the end under **`Suggestions Awaiting User Approval`**.*
+
+---
+
+## 5. Non-Negotiable UI/UX, Layout & Visual Integrity Standards
+Every screen, bar, card, table, modal, and drawer MUST satisfy all of the following before a task is marked complete:
+- **Zero Overlaps:** Zero overlapping pills, toolbars, headers, badges, popovers, sticky footers, or z-index collisions with drawers or floating mobile docks.
+- **Zero Unintended Overflows:** Enforce proper `@container` boundaries, `min-w-0`, clean truncation/wrapping, horizontal scroll *only* on dense data tables where intended, and safe-area bottom clearance above floating docks.
+- **Concentric Geometry & Shadows:** Zero pointed, clipped, or irregular corners (`overflow-hidden` + concentric `rounded-*` matching `rules/`), crisp hairline borders, proper Light & Dark Mode shadows, and opaque Dark Mode card/drawer surfaces (zero background bleed-through).
+- **Interactive Clarity & 60fps Smoothness:** Proper hover, focus-visible, selected, and active highlights across List, Grid, Atlas views, Status Bentos, and Dynamic Pagination. Zero heavy blur or unmemoized re-render lag on scrolling lists/grids.
+- **Strict 4-Viewport Verification:** Every change must be clean and usable across:
+  1. **Mobile (`360px–430px`)** — `>= 44px` touch targets, floating dock clearance, WebView safe.
+  2. **iPad / Tablet (`768px–1024px`)** — Balanced split/2-column layouts, clean slide-over drawers.
+  3. **Hybrid Laptop (`1024px–1366px`, e.g., `1280px` with sidebar/drawer open)** — Zero toolbar squish, touch + pointer ergonomics.
+  4. **Full-Screen Desktop (`1440px–1920px+`)** — Clean alignment, docked drawers, balanced density.
+
+---
+
+## 6. Mandatory Iterative Self-Verification Loop (Before Reporting "Done")
+Never finish on the first draft. Before declaring any task complete, loop and verify:
+1. **Diff & Restoration Check:** Run `git diff` to confirm zero unintended deletions, zero hidden buttons, and zero cross-vertical file leaks.
+2. **Wiring & Math Check:** Verify every touched button, Filter Drawer, Dynamic Pagination control, Add/Edit/View drawer, and KPI/statistic formula is wired end-to-end with zero `NaN`, broken states, or stale caches.
+3. **Build & Test Gate:** Pass TypeScript typecheck (`tsc --noEmit`), full frontend + backend builds, and all relevant automated test suites.
+4. **Honest Reporting:** If anything could not be tested (e.g., live browser check or production credentials), state it plainly—never claim an unrun check passed.

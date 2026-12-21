@@ -1,6 +1,6 @@
 ---
 trigger: always_on
-description: Master Single Source of Truth (SSoT) routing index for all 39 Tharo OS rules covering UI/UX, Tahoe Liquid Glass, shell, drawers, Upper Bar, Pipo AI, Settings, telemetry, backend, DB, security, business logic, and integrations.
+description: Master Single Source of Truth (SSoT) routing index for the Priority 0 AI Execution Guardrails Constitution (00-ai-execution-guardrails.md) and all 39 Tharo OS rules covering UI/UX, Tahoe Liquid Glass, shell, drawers, Upper Bar, Pipo AI, Settings, telemetry, backend, DB, security, business logic, and integrations.
 ---
 
 # Tharo OS — Master Rules Index & Blueprint (SSoT)
@@ -26,14 +26,17 @@ description: Master Single Source of Truth (SSoT) routing index for all 39 Tharo
 
 ---
 
-## 2. Complete 39-File Master Rule Map
+## 2. Priority 0 Constitution & Complete 39-File Master Rule Map
 
-Load only the rules matching your task—never duplicate specs across files.
+> **Priority 0 Mandatory Constitution:** Read and obey [00-ai-execution-guardrails.md](./00-ai-execution-guardrails.md) first on every task across every OS vertical before planning, auditing, or editing any code.
 
-### Group A — Master Index & Baseline (2)
+Load only the remaining rules matching your task—never duplicate specs across files.
+
+### Group A — Priority 0 Constitution, Master Index & Baseline (3)
 
 | File | Trigger | When to Load |
 |---|---|---|
+| [00-ai-execution-guardrails.md](./00-ai-execution-guardrails.md) | `always_on` (Priority 0) | Mandatory Constitution — zero hallucination, zero unauthorized deletions/edits, 3-zone isolation, Ask-First gate, 4-viewport & self-verification law |
 | [rules-index.md](./rules-index.md) | `always_on` | SSoT index, glossary, tech stack, OS core/vertical split, 4-step replication guide |
 | [ui-design-rules.md](./ui-design-rules.md) | `model_decision` | 4-file UI baseline, `Page->Sub-Page->Sub-Feature`, 5-vertical matrix, 10-point DoD |
 
@@ -108,7 +111,7 @@ Load only the rules matching your task—never duplicate specs across files.
 
 ```text
 Tharo-core/
-├── .agents/rules/          # 39-file SSoT (rules-index.md + 38 rule files)
+├── .agents/rules/          # 40-file SSoT (Priority 0 constitution + rules-index.md + 38 rule files)
 ├── kernel-os/src/
 │   ├── server.ts           # Bootstrap, 13 limiters, runtime status & routes
 │   ├── core/               # Auth, HQ, security, messaging, pipo, queue, webhook, media, vertical routers
