@@ -1,5 +1,48 @@
 import { parsePhoneNumberFromString, CountryCode } from 'libphonenumber-js';
 
+const COUNTRY_TO_ISO2: Record<string, CountryCode> = {
+  india: 'IN',
+  in: 'IN',
+  uae: 'AE',
+  'united arab emirates': 'AE',
+  dubai: 'AE',
+  ae: 'AE',
+  usa: 'US',
+  'united states': 'US',
+  'united states of america': 'US',
+  us: 'US',
+  uk: 'GB',
+  'united kingdom': 'GB',
+  gb: 'GB',
+  canada: 'CA',
+  ca: 'CA',
+  australia: 'AU',
+  au: 'AU',
+  singapore: 'SG',
+  sg: 'SG',
+  thailand: 'TH',
+  th: 'TH',
+  indonesia: 'ID',
+  bali: 'ID',
+  id: 'ID',
+  italy: 'IT',
+  it: 'IT',
+  oman: 'OM',
+  om: 'OM',
+  turkey: 'TR',
+  tr: 'TR',
+  mauritius: 'MU',
+  mu: 'MU',
+};
+
+/**
+ * Resolves a wedding's venueCountry string into an ISO-3166 alpha-2 CountryCode (defaults to 'IN').
+ */
+export function resolveCountryIso2(venueCountry?: string | null): CountryCode {
+  const key = String(venueCountry || '').trim().toLowerCase();
+  return COUNTRY_TO_ISO2[key] || 'IN';
+}
+
 /**
  * Normalizes any Indian or international phone number into strict E.164 format (e.g. `+919820112233`).
  * Returns `null` if invalid or unparseable.

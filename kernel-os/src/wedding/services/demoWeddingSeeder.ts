@@ -1250,7 +1250,7 @@ async function seedDemoWeddingData(agencyId: string, preserveSlug?: string): Pro
         isAudioHousehold || isTextHousehold || hasChangedFollowUp
           ? new Date(now - (idx + 1) * 1800 * 1000)
           : undefined,
-      blessingNote: declined
+      declineBlessingNote: declined
         ? 'Warmest blessings to Ananya & Kabir — unable to travel due to prior family commitments!'
         : undefined,
       elderlyFlag: idx % 5 === 0,

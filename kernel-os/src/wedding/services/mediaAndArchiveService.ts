@@ -18,6 +18,36 @@ import {
   WEDDING_MAX_DOC_UPLOAD_BYTES,
   WEDDING_MAX_MEDIA_UPLOAD_BYTES,
 } from '../adapters/storage/PrivateR2WeddingAdapter';
+
+function appendStreamSequentially(
+  archive: ZipArchive,
+  stream: NodeJS.ReadableStream,
+  name: string
+): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    let settled = false;
+    const done = (err?: any) => {
+      if (settled) return;
+      settled = true;
+      stream.removeListener('end', onEnd);
+      stream.removeListener('close', onClose);
+      stream.removeListener('error', onError);
+      archive.removeListener('error', onArchiveError);
+      if (err) reject(err);
+      else resolve();
+    };
+    const onEnd = () => done();
+    const onClose = () => done();
+    const onError = (err: Error) => done(err);
+    const onArchiveError = (err: Error) => done(err);
+
+    stream.once('end', onEnd);
+    stream.once('close', onClose);
+    stream.once('error', onError);
+    archive.once('error', onArchiveError);
+    archive.append(stream as any, { name });
+  });
+}
 import { acquireLock } from '../../core/resilience/redisClient';
 import { generateUrlToken } from '../utils/cryptoUtils';
 import { emitWeddingDomainEvent } from '../adapters/events/WeddingEventBus';
@@ -378,9 +408,11 @@ export async function buildCeremonyZipArchive(input: {
           if (objStream) {
             const ext = guessMediaExt(itemKey, kIdx === 0 ? p.mimeType : undefined);
             const itemSuffix = postKeys.length > 1 ? `-${String(kIdx + 1).padStart(2, '0')}` : '';
-            archive.append(objStream, {
-              name: `${String(i + 1).padStart(3, '0')}${itemSuffix}-${safeFileSegment(p.authorName)}.${ext}`,
-            });
+            await appendStreamSequentially(
+              archive,
+              objStream,
+              `${String(i + 1).padStart(3, '0')}${itemSuffix}-${safeFileSegment(p.authorName)}.${ext}`
+            );
             includedFiles += 1;
           }
         }
@@ -588,9 +620,11 @@ export async function buildOrGetMasterKeepsakeArchive(input: {
           if (objStream) {
             const ext = guessMediaExt(itemKey, kIdx === 0 ? p.mimeType : undefined);
             const itemSuffix = postKeys.length > 1 ? `-${String(kIdx + 1).padStart(2, '0')}` : '';
-            archive.append(objStream, {
-              name: `${folder}/${String(i + 1).padStart(3, '0')}${itemSuffix}-${safeFileSegment(p.authorName)}.${ext}`,
-            });
+            await appendStreamSequentially(
+              archive,
+              objStream,
+              `${folder}/${String(i + 1).padStart(3, '0')}${itemSuffix}-${safeFileSegment(p.authorName)}.${ext}`
+            );
             includedFiles += 1;
           }
         }
@@ -1712,7 +1746,7 @@ export async function streamPlannerHotelCheckInPackZip(input: {
       const ext = extMatch ? extMatch[1].toLowerCase() : 'jpg';
       const memberLabel = safeFileSegment(m.fullName);
       const entryName = `IDs/${roomPrefix}_${hhLabel}_${memberLabel}.${ext}`;
-      archive.append(stream, { name: entryName });
+      await appendStreamSequentially(archive, stream, entryName);
       includedIdCount += 1;
     }
   }
@@ -1907,7 +1941,7 @@ export async function commitTableQrMediaPost(input: {
     ceremonyId: validCeremonyId,
     authorType: 'guest',
     authorName: cleanName,
-    kind: isVideo ? 'reel' : 'guest_cam',
+    mediaType: isVideo ? 'reel' : 'photo',
     storageKey: input.storageKey,
     mimeType: mime,
     sizeBytes: Number(input.fileSizeBytes) > 0 ? Number(input.fileSizeBytes) : 1024,

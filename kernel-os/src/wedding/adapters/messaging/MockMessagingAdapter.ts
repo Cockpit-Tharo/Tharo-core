@@ -22,13 +22,22 @@ export interface SimulatedSendRecord {
  * MockMessagingAdapter: Used strictly for `isDemo: true` weddings and test/local dev runs.
  * Guarantees zero external Meta API calls and zero paid WhatsApp charges.
  */
+const MAX_SIMULATED_SENT_LOG = 500;
+
 export class MockMessagingAdapter implements IWeddingMessagingAdapter {
   readonly adapterName = 'mock_wedding_messaging';
   public readonly sentLog: SimulatedSendRecord[] = [];
 
+  private appendSentRecord(record: SimulatedSendRecord): void {
+    this.sentLog.push(record);
+    if (this.sentLog.length > MAX_SIMULATED_SENT_LOG) {
+      this.sentLog.splice(0, this.sentLog.length - MAX_SIMULATED_SENT_LOG);
+    }
+  }
+
   async sendTemplate(input: MessagingSendTemplateInput): Promise<MessagingSendResult> {
     const wamid = `wamid.sim.${crypto.randomUUID()}`;
-    this.sentLog.push({
+    this.appendSentRecord({
       kind: 'template',
       toPhoneE164: input.toPhoneE164,
       templateName: input.templateName,
@@ -41,7 +50,7 @@ export class MockMessagingAdapter implements IWeddingMessagingAdapter {
 
   async sendFreeForm(input: MessagingSendFreeFormInput): Promise<MessagingSendResult> {
     const wamid = `wamid.sim.${crypto.randomUUID()}`;
-    this.sentLog.push({
+    this.appendSentRecord({
       kind: 'free_form',
       toPhoneE164: input.toPhoneE164,
       body: input.text,
@@ -53,7 +62,7 @@ export class MockMessagingAdapter implements IWeddingMessagingAdapter {
 
   async sendReaction(input: MessagingSendReactionInput): Promise<MessagingSendResult> {
     const wamid = `wamid.sim.react.${crypto.randomUUID()}`;
-    this.sentLog.push({
+    this.appendSentRecord({
       kind: 'reaction',
       toPhoneE164: input.toPhoneE164,
       body: `${input.emoji} -> ${input.targetWamid}`,

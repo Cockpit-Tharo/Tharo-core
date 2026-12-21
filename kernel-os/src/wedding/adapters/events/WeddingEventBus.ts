@@ -16,6 +16,7 @@ weddingEmitter.setMaxListeners(1000);
 
 const WEDDING_SSE_REDIS_CHANNEL = 'wed:sse:pubsub';
 const REPLAY_BUFFER_MAX = 100;
+const MAX_REPLAY_CHANNELS = 500;
 const REPLAY_TTL_SECONDS = 300;
 const memoryReplayBuffers = new Map<string, WeddingDomainEventPayload[]>();
 let eventSeq = 0;
@@ -28,10 +29,19 @@ function nextWeddingEventId(): string {
 }
 
 function appendMemoryReplay(channelKey: string, payload: WeddingDomainEventPayload): void {
-  const buf = memoryReplayBuffers.get(channelKey) || [];
+  const existing = memoryReplayBuffers.get(channelKey);
+  const buf = existing || [];
   buf.push(payload);
   if (buf.length > REPLAY_BUFFER_MAX) {
     buf.splice(0, buf.length - REPLAY_BUFFER_MAX);
+  }
+  if (existing) {
+    memoryReplayBuffers.delete(channelKey);
+  } else if (memoryReplayBuffers.size >= MAX_REPLAY_CHANNELS) {
+    const oldestKey = memoryReplayBuffers.keys().next().value;
+    if (oldestKey !== undefined) {
+      memoryReplayBuffers.delete(oldestKey);
+    }
   }
   memoryReplayBuffers.set(channelKey, buf);
 }

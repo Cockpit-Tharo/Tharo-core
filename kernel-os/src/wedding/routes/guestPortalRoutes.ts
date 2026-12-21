@@ -793,21 +793,52 @@ router.post('/portal/:slug/g/:accessToken/media/:postId/react', async (req: Requ
 
   const reaction = req.body.reaction === 'fire' ? 'fire' : req.body.reaction === 'pray' ? 'pray' : 'heart';
   const reactKey = `${String(ctx.household._id)}:${reaction}`;
-  const existing = await getMediaPostModel().findOne({
-    _id: req.params.postId,
-    weddingId: ctx.wedding._id,
-    moderationStatus: 'published',
-  });
-  if (!existing) return res.status(404).json({ error: 'Post not found.' });
-  const already = Array.isArray(existing.reactedByKeys) && existing.reactedByKeys.includes(reactKey);
-  const post = await getMediaPostModel().findOneAndUpdate(
-    { _id: existing._id },
-    already
-      ? { $pull: { reactedByKeys: reactKey }, $inc: { [`reactions.${reaction}`]: -1 } }
-      : { $addToSet: { reactedByKeys: reactKey }, $inc: { [`reactions.${reaction}`]: 1 } },
+  const reactionField = `reactions.${reaction}`;
+  const MediaPost = getMediaPostModel();
+
+  let post = await MediaPost.findOneAndUpdate(
+    {
+      _id: req.params.postId,
+      weddingId: ctx.wedding._id,
+      moderationStatus: 'published',
+      reactedByKeys: { $ne: reactKey },
+    },
+    { $addToSet: { reactedByKeys: reactKey }, $inc: { [reactionField]: 1 } },
     { new: true }
   );
-  return res.json({ reactions: post?.reactions, viewerHasLiked: !already });
+  let viewerHasLiked = true;
+
+  if (!post) {
+    post = await MediaPost.findOneAndUpdate(
+      {
+        _id: req.params.postId,
+        weddingId: ctx.wedding._id,
+        moderationStatus: 'published',
+        reactedByKeys: reactKey,
+      },
+      [
+        {
+          $set: {
+            reactedByKeys: {
+              $filter: {
+                input: { $ifNull: ['$reactedByKeys', []] },
+                as: 'k',
+                cond: { $ne: ['$$k', reactKey] },
+              },
+            },
+            [reactionField]: {
+              $max: [0, { $subtract: [{ $ifNull: [`$${reactionField}`, 0] }, 1] }],
+            },
+          },
+        },
+      ] as any,
+      { new: true }
+    );
+    viewerHasLiked = false;
+  }
+
+  if (!post) return res.status(404).json({ error: 'Post not found.' });
+  return res.json({ reactions: post.reactions, viewerHasLiked });
 });
 
 router.post('/portal/:slug/g/:accessToken/games/:gameId/submit', async (req: Request, res: Response) => {

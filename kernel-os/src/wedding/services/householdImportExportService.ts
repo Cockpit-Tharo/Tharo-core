@@ -15,8 +15,7 @@ import getRoomModel from '../models/Room';
 import getTravelBatchModel from '../models/TravelBatch';
 import getGuestSessionModel from '../models/GuestSession';
 import getWeddingContactModel from '../models/WeddingContact';
-import { normalizeToE164 } from '../utils/phoneUtils';
-import { CountryCode } from 'libphonenumber-js';
+import { normalizeToE164, resolveCountryIso2 } from '../utils/phoneUtils';
 import { generateUrlToken } from '../utils/cryptoUtils';
 import { emitWeddingDomainEvent } from '../adapters/events/WeddingEventBus';
 import { assertWithinGuestQuota } from './entitlementService';
@@ -42,58 +41,39 @@ export interface GuestImportRow {
   preferredLocale?: string;
 }
 
-const COUNTRY_TO_ISO2: Record<string, CountryCode> = {
-  india: 'IN',
-  in: 'IN',
-  uae: 'AE',
-  'united arab emirates': 'AE',
-  dubai: 'AE',
-  ae: 'AE',
-  usa: 'US',
-  'united states': 'US',
-  us: 'US',
-  uk: 'GB',
-  'united kingdom': 'GB',
-  gb: 'GB',
-  canada: 'CA',
-  ca: 'CA',
-  singapore: 'SG',
-  sg: 'SG',
-  thailand: 'TH',
-  th: 'TH',
-  indonesia: 'ID',
-  bali: 'ID',
-  id: 'ID',
-  italy: 'IT',
-  it: 'IT',
-  oman: 'OM',
-  om: 'OM',
-  turkey: 'TR',
-  tr: 'TR',
-  mauritius: 'MU',
-  mu: 'MU',
-};
-
-export function resolveCountryIso2(venueCountry?: string | null): CountryCode {
-  const key = String(venueCountry || '').trim().toLowerCase();
-  return COUNTRY_TO_ISO2[key] || 'IN';
-}
+export { resolveCountryIso2 };
 
 export function recomputeHouseholdRsvpStatusFromMembers(hh: any): void {
   let anyAttending = false;
   let anyMaybe = false;
   let anyDeclined = false;
+  let anyPending = false;
+
   for (const m of hh?.members || []) {
-    for (const r of m?.ceremonyRsvps || []) {
-      if (r.status === 'attending') anyAttending = true;
-      else if (r.status === 'maybe') anyMaybe = true;
-      else if (r.status === 'declined') anyDeclined = true;
+    const rsvps = Array.isArray(m?.ceremonyRsvps) ? m.ceremonyRsvps : [];
+    const rsvpByCid = new Map<string, string>();
+    for (const r of rsvps) {
+      if (!r?.ceremonyId) continue;
+      const status = String(r.status || 'pending');
+      rsvpByCid.set(String(r.ceremonyId), status);
+      if (status === 'attending') anyAttending = true;
+      else if (status === 'maybe') anyMaybe = true;
+      else if (status === 'declined') anyDeclined = true;
+      else anyPending = true;
+    }
+    const invitedIds = Array.isArray(m?.invitedCeremonyIds) ? m.invitedCeremonyIds : [];
+    for (const cid of invitedIds) {
+      if (!rsvpByCid.has(String(cid))) {
+        anyPending = true;
+      }
     }
   }
-  if (anyAttending && (anyMaybe || anyDeclined)) hh.rsvpStatus = 'partial';
-  else if (anyAttending) hh.rsvpStatus = 'confirmed';
+
+  if (anyAttending && !anyPending && !anyMaybe && !anyDeclined) hh.rsvpStatus = 'confirmed';
+  else if (anyAttending) hh.rsvpStatus = 'partial';
   else if (anyMaybe) hh.rsvpStatus = 'maybe';
-  else if (anyDeclined) hh.rsvpStatus = 'declined';
+  else if (anyDeclined && !anyPending) hh.rsvpStatus = 'declined';
+  else if (anyDeclined && anyPending) hh.rsvpStatus = 'partial';
   else hh.rsvpStatus = 'pending';
 }
 
@@ -1159,16 +1139,41 @@ export async function submitGuestRsvp(input: {
   return household;
 }
 
+function isNonVegDietaryTag(lower: string, nonVegKeys: Set<string>): boolean {
+  return (
+    nonVegKeys.has(lower) ||
+    lower.includes('non-veg') ||
+    lower.includes('non veg') ||
+    lower.includes('nonveg') ||
+    lower.includes('halal')
+  );
+}
+
+function dedupeDietaryTagsForMember(tags: string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of tags) {
+    const clean = String(raw || '').trim();
+    if (!clean) continue;
+    const lower = clean.toLowerCase();
+    if (seen.has(lower)) continue;
+    seen.add(lower);
+    out.push(clean);
+  }
+  return out;
+}
+
 /**
  * Computes real-time Ceremony & Catering Headcount Aggregation across the 3-level household graph.
  */
 export async function computeWeddingCateringSummary(
   weddingId: string,
-  opts?: { sideFilter?: 'bride' | 'groom' }
+  opts?: { sideFilter?: 'bride' | 'groom'; viewerHostSide?: 'bride' | 'groom' }
 ) {
   const householdFilter: Record<string, any> = { weddingId };
-  if (opts?.sideFilter === 'bride' || opts?.sideFilter === 'groom') {
-    householdFilter.side = { $in: [opts.sideFilter, 'both'] };
+  const effectiveSide = opts?.sideFilter || opts?.viewerHostSide;
+  if (effectiveSide === 'bride' || effectiveSide === 'groom') {
+    householdFilter.side = { $in: [effectiveSide, 'both'] };
   }
   const [wedding, ceremonies, households] = await Promise.all([
     getWeddingModelDef().findById(weddingId).select('rsvpConfig tonePackKey').lean(),
@@ -1283,33 +1288,35 @@ export async function computeWeddingCateringSummary(
           memberAttendingAny = true;
           if (m.ageGroup === 'child') entry.kidsCount += 1;
 
-          const effectiveCeremonyTags = ceremonyObj?.rsvpOverrides?.pureVegOnly
-            ? rawTags.map((t: string) =>
-                nonVegKeys.has(t.toLowerCase()) || t.toLowerCase().includes('non-veg')
-                  ? defaultFallbackTag
-                  : t
-              )
-            : rawTags;
+          const effectiveCeremonyTags = dedupeDietaryTagsForMember(
+            ceremonyObj?.rsvpOverrides?.pureVegOnly
+              ? rawTags.map((t: string) =>
+                  isNonVegDietaryTag(String(t || '').toLowerCase(), nonVegKeys)
+                    ? defaultFallbackTag
+                    : t
+                )
+              : rawTags
+          );
 
-          let countedDietCategory = false;
+          let isChauvihar = false;
+          let isJain = false;
+          let isNonVeg = false;
           for (const tag of effectiveCeremonyTags) {
             entry.dietarySplit[tag] = (entry.dietarySplit[tag] || 0) + 1;
             const lower = tag.toLowerCase();
             if (chauviharKeys.has(lower) || lower.includes('chauvihar')) {
-              entry.chauviharCount += 1;
+              isChauvihar = true;
             }
             if (lower.includes('jain')) {
-              entry.jainCount += 1;
-              countedDietCategory = true;
-            } else if (nonVegKeys.has(lower) || lower.includes('non-veg') || lower.includes('non veg') || lower.includes('halal')) {
-              entry.nonVegCount += 1;
-              countedDietCategory = true;
-            } else if (lower.includes('veg') || lower.includes('satvik')) {
-              entry.vegCount += 1;
-              countedDietCategory = true;
+              isJain = true;
+            } else if (isNonVegDietaryTag(lower, nonVegKeys)) {
+              isNonVeg = true;
             }
           }
-          if (!countedDietCategory) entry.vegCount += 1;
+          if (isChauvihar) entry.chauviharCount += 1;
+          if (isJain) entry.jainCount += 1;
+          else if (isNonVeg) entry.nonVegCount += 1;
+          else entry.vegCount += 1;
 
           if (
             effectiveRsvp.beverageConfig.enabled &&
@@ -1338,25 +1345,26 @@ export async function computeWeddingCateringSummary(
         ageTotals[ag] = (ageTotals[ag] || 0) + 1;
         if (ag === 'child') kidsCount += 1;
 
-        let countedDiet = false;
-        for (const tag of rawTags) {
+        const dedupedMemberTags = dedupeDietaryTagsForMember(rawTags);
+        let isChauvihar = false;
+        let isJain = false;
+        let isNonVeg = false;
+        for (const tag of dedupedMemberTags) {
           dietaryTotals[tag] = (dietaryTotals[tag] || 0) + 1;
           const lower = tag.toLowerCase();
           if (chauviharKeys.has(lower) || lower.includes('chauvihar')) {
-            chauviharCount += 1;
+            isChauvihar = true;
           }
           if (lower.includes('jain')) {
-            jainCount += 1;
-            countedDiet = true;
-          } else if (nonVegKeys.has(lower) || lower.includes('non-veg') || lower.includes('non veg') || lower.includes('halal')) {
-            nonVegCount += 1;
-            countedDiet = true;
-          } else if (lower.includes('veg') || lower.includes('satvik')) {
-            vegCount += 1;
-            countedDiet = true;
+            isJain = true;
+          } else if (isNonVegDietaryTag(lower, nonVegKeys)) {
+            isNonVeg = true;
           }
         }
-        if (!countedDiet) vegCount += 1;
+        if (isChauvihar) chauviharCount += 1;
+        if (isJain) jainCount += 1;
+        else if (isNonVeg) nonVegCount += 1;
+        else vegCount += 1;
 
         if (effectiveRsvp.beverageConfig.enabled && m.beverageChoice) {
           beverageTotals[m.beverageChoice] = (beverageTotals[m.beverageChoice] || 0) + 1;

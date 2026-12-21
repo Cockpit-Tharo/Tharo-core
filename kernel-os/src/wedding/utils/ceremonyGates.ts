@@ -152,6 +152,15 @@ export function evaluateCeremonyGates(
       return { eligible: true };
     }
 
+    // Do not suppress an entire household when at least one attending/eligible member is local
+    // or has no constrained late arrival time (matches test expectations for mixed local+outstation households).
+    const hasUnconstrainedMember = attendingOrEligibleMembers.some(
+      (m) => !(m.travelLegs || []).some((l) => l.direction === 'arrival' && Boolean(l.arrivalTime))
+    );
+    if (hasUnconstrainedMember) {
+      return { eligible: true };
+    }
+
     const earliestArrival = arrivalLegs
       .filter((l) => Boolean(l.arrivalTime))
       .map((l) => new Date(l.arrivalTime!).getTime())

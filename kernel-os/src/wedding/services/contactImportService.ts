@@ -337,34 +337,61 @@ export async function commitAgencyContactsImport(input: {
   let updated = 0;
   let skipped = 0;
 
-  for (const r of input.rows) {
-    const phoneE164 = normalizeToE164(r.phoneE164, 'IN');
-    const fullName = String(r.fullName || '').trim();
+  const normalizedRows = input.rows.map((r) => ({
+    raw: r,
+    phoneE164: normalizeToE164(r.phoneE164, 'IN'),
+    fullName: String(r.fullName || '').trim(),
+  }));
+  const uniquePhones = Array.from(
+    new Set(normalizedRows.map((x) => x.phoneE164).filter((p): p is string => Boolean(p)))
+  );
+  const existingContacts =
+    uniquePhones.length > 0
+      ? await WeddingContact.find({ agencyId: input.agencyId, phoneE164: { $in: uniquePhones } })
+          .select('_id phoneE164 fullName')
+          .lean()
+      : [];
+  const existingByCaseKey = new Map<string, Types.ObjectId>();
+  for (const ec of existingContacts) {
+    existingByCaseKey.set(`${ec.phoneE164}::${String(ec.fullName || '').trim().toLowerCase()}`, ec._id as Types.ObjectId);
+  }
+
+  for (const item of normalizedRows) {
+    const { raw: r, phoneE164, fullName } = item;
     if (!phoneE164 || !fullName) {
       skipped += 1;
       continue;
     }
 
-    const res = await WeddingContact.updateOne(
-      { agencyId: input.agencyId, phoneE164, fullName },
-      {
-        $set: {
-          salutation: String(r.salutation || 'Dear').trim() || 'Dear',
-          ...(r.email ? { email: String(r.email).trim().toLowerCase() } : {}),
-          ...(input.sourceFile ? { sourceFile: input.sourceFile } : {}),
-          sourceType: input.sourceType || 'manual',
-          defaultSide: r.defaultSide || 'bride',
-          defaultOrigin: r.defaultOrigin || 'outstation',
-          ...(r.familyTag ? { familyTag: String(r.familyTag).trim().slice(0, 80) } : {}),
-          ...(r.notes ? { notes: String(r.notes).trim().slice(0, 400) } : {}),
-          ...(input.isDemo !== undefined ? { isDemo: Boolean(input.isDemo) } : {}),
-        },
-        $setOnInsert: {
-          linkedWeddingIds: [],
-        },
-      },
-      { upsert: true }
-    );
+    const caseKey = `${phoneE164}::${fullName.toLowerCase()}`;
+    const existingId = existingByCaseKey.get(caseKey);
+    const setPayload: Record<string, any> = {
+      salutation: String(r.salutation || 'Dear').trim() || 'Dear',
+      ...(r.email ? { email: String(r.email).trim().toLowerCase() } : {}),
+      ...(input.sourceFile ? { sourceFile: input.sourceFile } : {}),
+      sourceType: input.sourceType || 'manual',
+      defaultSide: r.defaultSide || 'bride',
+      defaultOrigin: r.defaultOrigin || 'outstation',
+      ...(r.familyTag ? { familyTag: String(r.familyTag).trim().slice(0, 80) } : {}),
+      ...(r.notes ? { notes: String(r.notes).trim().slice(0, 400) } : {}),
+      ...(input.isDemo !== undefined ? { isDemo: Boolean(input.isDemo) } : {}),
+    };
+
+    const res = existingId
+      ? await WeddingContact.updateOne({ _id: existingId }, { $set: setPayload })
+      : await WeddingContact.updateOne(
+          { agencyId: input.agencyId, phoneE164, fullName },
+          {
+            $set: setPayload,
+            $setOnInsert: {
+              linkedWeddingIds: [],
+            },
+          },
+          { upsert: true }
+        );
+    if (!existingId && res.upsertedId) {
+      existingByCaseKey.set(caseKey, res.upsertedId as Types.ObjectId);
+    }
     if (res.upsertedCount > 0) created += 1;
     else if (res.modifiedCount > 0) updated += 1;
     else skipped += 1;
@@ -448,7 +475,7 @@ export async function promoteContactsToHouseholds(input: {
         const alreadyMember = existingHh.members.some(
           (m) => String(m.fullName || '').trim().toLowerCase() === String(c.fullName || '').trim().toLowerCase()
         );
-        if (alreadyMember) {
+        if (alreadyMember || existingHh.members.length >= 30) {
           skippedDuplicates += 1;
           continue;
         }
@@ -472,6 +499,12 @@ export async function promoteContactsToHouseholds(input: {
         if (existingHh.members.length > existingHh.invitedSeatCap) {
           existingHh.invitedSeatCap = Math.min(30, existingHh.members.length);
           existingHh.maxMembersCap = existingHh.invitedSeatCap;
+          if (
+            (existingHh.inviteScope === 'individual' && existingHh.invitedSeatCap > 1) ||
+            (existingHh.inviteScope === 'couple' && existingHh.invitedSeatCap > 2)
+          ) {
+            existingHh.inviteScope = 'named_only';
+          }
         }
         await existingHh.save();
         mergedIntoExisting += 1;

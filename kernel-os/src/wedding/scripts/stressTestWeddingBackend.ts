@@ -6715,6 +6715,289 @@ async function main() {
       assert.equal(draftOtpRes.status, 404);
 
       console.log('✓ 17.6v. Phase 1 AppSec (B-01–B-07, B-17, B-19, B-20, B-31, B-32, B-40) Regression Suite verified');
+
+      // 17.7v. Phase 2 Math, Business Logic, Multi-Room & OOM/PDF Hardening
+      console.log('17.7v. Testing Phase 2 Math, Multi-Room Sahparivar, Table QR Reel & Unicode PDF Watermark...');
+      const { recomputeHouseholdRsvpStatusFromMembers } = await import('../services/householdImportExportService');
+      const { assignOrUnassignRoom } = await import('../services/roomAllocatorService');
+      const { buildWatermarkedIdAsset } = await import('../adapters/storage/PrivateR2WeddingAdapter');
+      const { commitTableQrMediaPost } = await import('../services/mediaAndArchiveService');
+
+      const mathWed = await Wedding.create({
+        agencyId,
+        title: 'Phase 2 Math & Room Regression',
+        coupleNames: { partner1: 'Arjun', partner2: 'Meera' },
+        subdomainSlug: `phase2-math-${Date.now()}`,
+        venueCity: 'Jaipur',
+        startDate: new Date(Date.now() + 3 * 86400000),
+        endDate: new Date(Date.now() + 5 * 86400000),
+        status: 'active',
+        isDemo: false,
+        tableQrEnabled: true,
+        tableQrToken: 'table-qr-token-177v',
+        baseThemeTokens: wed15v!.baseThemeTokens,
+        toneCopy: { default: {} },
+        rsvpConfig: {
+          dietaryOptions: [
+            { key: 'veg', label: 'Pure Veg', enabled: true },
+            { key: 'jain', label: 'Jain (No Onion/Garlic/Roots)', enabled: true },
+            { key: 'jain_chauvihar', label: 'Jain Chauvihar', enabled: true, isChauviharEarlyMeal: true },
+            { key: 'non_veg', label: 'Non-Veg', enabled: true, isNonVeg: true },
+          ],
+          customDietaryTags: [],
+          beverageConfig: { enabled: false, options: [], allowBarExclusionPerCeremony: false },
+          allowMaybeRsvp: true,
+          allowDanceOptIn: false,
+          prepReminderEnabled: true,
+          prepReminderLeadMinutes: 120,
+          gate3TravelFilterEnabled: true,
+          transitBufferMinutes: 45,
+          minAttendanceWindowMinutes: 60,
+          allowPlusOneRequests: true,
+        },
+      });
+      const mathCer = await Ceremony.create({
+        agencyId,
+        weddingId: mathWed._id,
+        title: 'Sangeet Pure Veg',
+        phaseKey: 'sangeet',
+        sortOrder: 1,
+        startTime: new Date(Date.now() + 4 * 86400000),
+        endTime: new Date(Date.now() + 4 * 86400000 + 4 * 3600000),
+        venueName: 'Durbar Hall',
+        rsvpOverrides: { pureVegOnly: true, skipRsvp: false, barDisabled: true },
+        themeTokens: wed15v!.baseThemeTokens,
+      });
+
+      // B-22 + B-23: Multi-tag dietary non-double-counting, pureVegOnly Non Veg/Halal exclusion, anyPending rollup
+      const [hhJainMulti, hhNonVegSpace, hhHalal, hhPartialDecline] = await Household.insertMany([
+        {
+          agencyId,
+          weddingId: mathWed._id,
+          householdName: 'Multi-Tag Jain Household',
+          accessToken: 'p2-jain-177v',
+          primaryPhoneE164: '+919820799001',
+          inviteScope: 'sahparivar',
+          invitedSeatCap: 10,
+          members: [
+            {
+              fullName: 'Hitesh Sanghvi',
+              isPrimary: true,
+              ageGroup: 'adult',
+              invitedCeremonyIds: [mathCer._id],
+              ceremonyRsvps: [{ ceremonyId: mathCer._id, status: 'attending' }],
+              dietaryTags: ['Jain (No Onion/Garlic/Roots)', 'Jain Chauvihar'],
+            },
+            {
+              fullName: 'Meena Sanghvi',
+              isPrimary: false,
+              ageGroup: 'adult',
+              invitedCeremonyIds: [mathCer._id],
+              ceremonyRsvps: [{ ceremonyId: mathCer._id, status: 'pending' }],
+              dietaryTags: ['Veg'],
+            },
+          ],
+        },
+        {
+          agencyId,
+          weddingId: mathWed._id,
+          householdName: 'Non Veg Space Household',
+          accessToken: 'p2-nv-177v',
+          primaryPhoneE164: '+919820799002',
+          members: [
+            {
+              fullName: 'Kabir Gill',
+              isPrimary: true,
+              ageGroup: 'adult',
+              invitedCeremonyIds: [mathCer._id],
+              ceremonyRsvps: [{ ceremonyId: mathCer._id, status: 'attending' }],
+              dietaryTags: ['Non Veg'],
+            },
+          ],
+        },
+        {
+          agencyId,
+          weddingId: mathWed._id,
+          householdName: 'Halal PureVeg Test',
+          accessToken: 'p2-halal-177v',
+          primaryPhoneE164: '+919820799003',
+          members: [
+            {
+              fullName: 'Zoya Khan',
+              isPrimary: true,
+              ageGroup: 'adult',
+              invitedCeremonyIds: [mathCer._id],
+              ceremonyRsvps: [{ ceremonyId: mathCer._id, status: 'attending' }],
+              dietaryTags: ['Halal'],
+            },
+          ],
+        },
+        {
+          agencyId,
+          weddingId: mathWed._id,
+          householdName: 'Mixed Decline Pending',
+          accessToken: 'p2-decl-177v',
+          primaryPhoneE164: '+919820799004',
+          members: [
+            {
+              fullName: 'Member One',
+              isPrimary: true,
+              ageGroup: 'adult',
+              invitedCeremonyIds: [mathCer._id],
+              ceremonyRsvps: [{ ceremonyId: mathCer._id, status: 'declined' }],
+            },
+            {
+              fullName: 'Member Two',
+              isPrimary: false,
+              ageGroup: 'adult',
+              invitedCeremonyIds: [mathCer._id],
+              ceremonyRsvps: [{ ceremonyId: mathCer._id, status: 'pending' }],
+            },
+          ],
+        },
+      ]);
+      recomputeHouseholdRsvpStatusFromMembers(hhJainMulti);
+      assert.equal(hhJainMulti.rsvpStatus, 'partial', '1 attending + 1 pending must resolve to partial (not confirmed)');
+      recomputeHouseholdRsvpStatusFromMembers(hhPartialDecline);
+      assert.equal(hhPartialDecline.rsvpStatus, 'partial', '1 declined + 1 pending must resolve to partial (not declined)');
+
+      const mathCatering = await computeWeddingCateringSummary(String(mathWed._id));
+      const cerSummary = mathCatering.perCeremony[0];
+      assert.equal(cerSummary.jainCount, 1, 'Multi-tag Jain+Chauvihar member must count once in jainCount');
+      assert.equal(cerSummary.chauviharCount, 1, 'Multi-tag Jain+Chauvihar member must count once in chauviharCount');
+      assert.equal(cerSummary.nonVegCount, 0, 'pureVegOnly ceremony must convert Non Veg & Halal to veg');
+      assert.equal(cerSummary.vegCount, 2, 'Two non-veg/halal attending guests on pureVegOnly ceremony become 2 veg plates');
+
+      // B-24: Multi-room Sahparivar allocation (8 pax across 2-pax rooms -> 4 rooms) + CAS 409 check
+      const eightPaxHh = await Household.create({
+        agencyId,
+        weddingId: mathWed._id,
+        householdName: 'Eight Pax Joint Family',
+        accessToken: 'p2-8pax-177v',
+        primaryPhoneE164: '+919820799005',
+        guestOrigin: 'outstation',
+        needsRoom: 'yes',
+        rsvpStatus: 'confirmed',
+        inviteScope: 'sahparivar',
+        invitedSeatCap: 10,
+        members: Array.from({ length: 8 }, (_, idx) => ({
+          fullName: `Family Member ${idx + 1}`,
+          isPrimary: idx === 0,
+          ageGroup: 'adult',
+          invitedCeremonyIds: [mathCer._id],
+          ceremonyRsvps: [{ ceremonyId: mathCer._id, status: 'attending' }],
+        })),
+      });
+      await Household.updateMany(
+        { _id: { $in: [hhJainMulti._id, hhNonVegSpace._id, hhHalal._id, hhPartialDecline._id] } },
+        { $set: { needsRoom: 'not_needed' } }
+      );
+      const roomDocsP2 = await Room.insertMany(
+        Array.from({ length: 5 }, (_, idx) => ({
+          agencyId,
+          weddingId: mathWed._id,
+          hotelName: 'Heritage Haveli',
+          wing: 'East',
+          floor: '1',
+          roomNumber: `E-10${idx + 1}`,
+          roomType: 'deluxe',
+          capacity: 2,
+          visibility: 'available',
+          version: 1,
+        }))
+      );
+      const allocP2 = await autoSuggestRoomAllotment({ agencyId, weddingId: String(mathWed._id) });
+      const eightPaxAlloc = allocP2.assignments.find((a) => a.householdId === String(eightPaxHh._id));
+      assert.ok(eightPaxAlloc && eightPaxAlloc.roomIds.length === 4, '8-pax family across 2-pax rooms must receive 4 rooms (not capped at 2)');
+
+      await assert.rejects(
+        () =>
+          assignOrUnassignRoom({
+            agencyId,
+            weddingId: String(mathWed._id),
+            roomId: String(roomDocsP2[4]._id),
+            assignedHouseholdId: String(eightPaxHh._id),
+            expectedVersion: 999,
+            actorName: 'Planner QA',
+          }),
+        (err: any) => err?.status === 409 && err?.code === 'ROOM_VERSION_CONFLICT'
+      );
+
+      // B-21: Table QR Video persists mediaType: 'reel'
+      const tableQrPost = await commitTableQrMediaPost({
+        wedding: mathWed,
+        token: 'table-qr-token-177v',
+        ceremonyId: String(mathCer._id),
+        guestName: 'Meera Guest',
+        storageKey: `wedding/${agencyId}/${String(mathWed._id)}/wedding-media/guest_cam/reel-test.mp4`,
+        mimeType: 'video/mp4',
+        fileSizeBytes: 2048,
+      });
+      assert.equal(tableQrPost.mediaType, 'reel', 'Table QR video commit must persist mediaType: reel');
+
+      // B-36: approveHostESignProof persists actual hostUserId (not agencyId)
+      const esignHostId = new mongoose.Types.ObjectId();
+      await approveHostESignProof({
+        agencyId,
+        weddingId: String(mathWed._id),
+        hostUserId: String(esignHostId),
+        hostName: 'Host ESign Verifier',
+      });
+      const mathWedSigned = (await Wedding.findById(mathWed._id).lean())!;
+      assert.equal(
+        String(mathWedSigned.eSignApproval?.approvedByUserId),
+        String(esignHostId),
+        'approveHostESignProof must store hostUserId (not agencyId)'
+      );
+
+      // B-40: Unicode Hindi Devanagari PDF watermark must succeed without WinAnsi throw
+      const blankPdfDoc = await PDFDocument.create();
+      blankPdfDoc.addPage([400, 300]);
+      const blankPdfBytes = Buffer.from(await blankPdfDoc.save());
+      const wmPdfRes = await buildWatermarkedIdAsset(
+        blankPdfBytes,
+        'application/pdf',
+        'अन्या & कबीर विवाह — HOTEL CHECK-IN PREVIEW',
+        'अतिथि पहचान पत्र — HOTEL VERIFICATION'
+      );
+      assert.equal(wmPdfRes.contentType, 'application/pdf');
+      assert.equal(wmPdfRes.buffer.subarray(0, 5).toString('ascii'), '%PDF-');
+
+      // B-42: Mixed local (no travelLegs) + late-arrival household must not suppress entire household in Gate 3
+      const mixedGate = evaluateCeremonyGates({
+        household: {
+          rsvpStatus: 'confirmed',
+          members: [
+            {
+              fullName: 'Local Sibling',
+              invitedCeremonyIds: [mathCer._id],
+              ceremonyRsvps: [{ ceremonyId: mathCer._id, status: 'attending' }],
+              travelLegs: [],
+            },
+            {
+              fullName: 'Late Flyer',
+              invitedCeremonyIds: [mathCer._id],
+              ceremonyRsvps: [{ ceremonyId: mathCer._id, status: 'attending' }],
+              travelLegs: [
+                {
+                  direction: 'arrival',
+                  arrivalTime: new Date(Date.now() + 10 * 86400000),
+                  pickupStatus: 'pending',
+                },
+              ],
+            },
+          ],
+        } as any,
+        ceremony: {
+          _id: mathCer._id,
+          startTime: mathCer.startTime,
+          endTime: mathCer.endTime,
+        },
+        stage: 'prep_t2h',
+      });
+      assert.equal(mixedGate.eligible, true, 'Mixed local + late arrival household must stay eligible under Gate 3');
+
+      console.log('✓ 17.7v. Phase 2 Math, Multi-Room Sahparivar, Table QR Reel & Unicode PDF Watermark verified');
     } finally {
       httpServer.close();
     }

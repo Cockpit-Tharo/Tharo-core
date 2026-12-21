@@ -1563,33 +1563,74 @@ router.get('/weddings/:weddingId/pickups', async (req: Request, res: Response) =
 router.get('/weddings/:weddingId/groups', async (req: Request, res: Response) => {
   try {
     const wedding = await loadPlannerScopedWedding(req);
-    const groups = await getGuestGroupModel()
-      .find({ weddingId: wedding._id })
-      .sort({ createdAt: -1 })
-      .lean();
-    const enrichedGroups = await Promise.all(
-      groups.map(async (g) => {
-        const matched = await resolveGroupHouseholds({
-          weddingId: String(wedding._id),
-          groupId: String(g._id),
-        }).catch(() => []);
-        const householdCount = matched.length;
-        const memberPhoneCount = matched.reduce((acc, hh) => {
-          const phones = new Set<string>();
-          for (const m of hh.members || []) {
-            if (m.phoneE164) phones.add(m.phoneE164);
+    const [groups, allHouseholds] = await Promise.all([
+      getGuestGroupModel().find({ weddingId: wedding._id }).sort({ createdAt: -1 }).lean(),
+      getHouseholdModel()
+        .find({ weddingId: wedding._id })
+        .select(
+          '_id side vipTier rsvpStatus primaryPhoneE164 members.phoneE164 members.invitedCeremonyIds replyChannels hasUnreviewedReply customTags lastInboundAt'
+        )
+        .lean(),
+    ]);
+
+    const hhById = new Map(allHouseholds.map((hh: any) => [String(hh._id), hh]));
+    const cutoff24hMs = Date.now() - 24 * 60 * 60 * 1000;
+
+    const enrichedGroups = groups.map((g: any) => {
+      let matched: any[] = [];
+      if (g.kind === 'static') {
+        matched = (g.householdIds || [])
+          .map((id: any) => hhById.get(String(id)))
+          .filter(Boolean);
+      } else {
+        const f = g.filterCriteria || {};
+        const tagsList = Array.isArray(f.customTags)
+          ? f.customTags.map((t: any) => String(t).trim()).filter(Boolean)
+          : [];
+        matched = allHouseholds.filter((hh: any) => {
+          if (f.side && hh.side !== f.side) return false;
+          if (f.vipTier && hh.vipTier !== f.vipTier) return false;
+          if (f.rsvpStatus && hh.rsvpStatus !== f.rsvpStatus) return false;
+          if (f.ceremonyId) {
+            const targetCid = String(f.ceremonyId);
+            const hasCer = (hh.members || []).some((m: any) =>
+              (m.invitedCeremonyIds || []).some((id: any) => String(id) === targetCid)
+            );
+            if (!hasCer) return false;
           }
-          if (phones.size === 0 && hh.primaryPhoneE164) phones.add(hh.primaryPhoneE164);
-          return acc + phones.size;
-        }, 0);
-        return {
-          ...g,
-          householdCount,
-          memberPhoneCount,
-          estimatedCount: householdCount,
-        };
-      })
-    );
+          if (f.replyChannel && !(hh.replyChannels || []).includes(f.replyChannel)) return false;
+          if (typeof f.hasUnreviewedReply === 'boolean' && Boolean(hh.hasUnreviewedReply) !== f.hasUnreviewedReply) {
+            return false;
+          }
+          if (tagsList.length > 0) {
+            const hhTags = hh.customTags || [];
+            if (!tagsList.some((t: string) => hhTags.includes(t))) return false;
+          } else if (f.customTag && !(hh.customTags || []).includes(f.customTag)) {
+            return false;
+          }
+          if (f.within24hWindow) {
+            if (!hh.lastInboundAt || new Date(hh.lastInboundAt).getTime() < cutoff24hMs) return false;
+          }
+          return true;
+        });
+      }
+
+      const householdCount = matched.length;
+      const memberPhoneCount = matched.reduce((acc, hh) => {
+        const phones = new Set<string>();
+        for (const m of hh.members || []) {
+          if (m.phoneE164) phones.add(m.phoneE164);
+        }
+        if (phones.size === 0 && hh.primaryPhoneE164) phones.add(hh.primaryPhoneE164);
+        return acc + phones.size;
+      }, 0);
+      return {
+        ...g,
+        householdCount,
+        memberPhoneCount,
+        estimatedCount: householdCount,
+      };
+    });
     return res.json({ groups: enrichedGroups });
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message });
@@ -2096,6 +2137,8 @@ router.post('/weddings/:weddingId/ceremonies', async (req: Request, res: Respons
       },
     });
 
+    await cacheDel(`wed:slug:${wedding.subdomainSlug}`).catch(() => {});
+
     return res.status(201).json({ ceremony });
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message });
@@ -2276,6 +2319,8 @@ router.patch('/weddings/:weddingId/ceremonies/:ceremonyId', async (req: Request,
       },
     });
 
+    await cacheDel(`wed:slug:${wedding.subdomainSlug}`).catch(() => {});
+
     return res.json({ ceremony });
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message });
@@ -2401,6 +2446,8 @@ router.delete('/weddings/:weddingId/ceremonies/:ceremonyId', async (req: Request
         hostVisible: true,
       },
     });
+
+    await cacheDel(`wed:slug:${wedding.subdomainSlug}`).catch(() => {});
 
     return res.json({ deleted: true, ceremonyId: String(cidObj) });
   } catch (err: any) {
@@ -4502,6 +4549,13 @@ router.post('/weddings/:weddingId/replies/link-household', async (req: Request, 
     const Household = getHouseholdModel();
     const InboundReply = getInboundReplyModel();
     const MessageJob = getMessageJobModel();
+    const publicCeremonies = await getCeremonyModel()
+      .find({ weddingId: wedding._id, isPrivate: { $ne: true } })
+      .select('_id')
+      .lean();
+    const defaultCeremonyIds = publicCeremonies.map((c: any) => c._id as Types.ObjectId);
+    const buildPendingRsvps = () =>
+      defaultCeremonyIds.map((cid) => ({ ceremonyId: cid, status: 'pending' as const }));
 
     let household: any = null;
     if (mode === 'create') {
@@ -4542,9 +4596,13 @@ router.post('/weddings/:weddingId/replies/link-household', async (req: Request, 
           members: [
             {
               fullName: memberName,
+              salutation: String(req.body?.salutation || 'Dear').trim() || 'Dear',
               phoneE164: normalizedPhone,
+              whatsappRecipient: true,
+              isPrimary: true,
               ageGroup: 'adult',
-              rsvpStatus: 'pending',
+              invitedCeremonyIds: defaultCeremonyIds,
+              ceremonyRsvps: buildPendingRsvps(),
               dietaryTags: [defaultDiet],
               accessibilityTags: [],
               travelLegs: [],
@@ -4565,16 +4623,36 @@ router.post('/weddings/:weddingId/replies/link-household', async (req: Request, 
         household.primaryPhoneE164 === normalizedPhone ||
         (household.members || []).some((m: any) => m.phoneE164 === normalizedPhone);
       if (!alreadyHasPhone && req.body?.addAsMember !== false) {
+        if (household.members.length >= 30) {
+          return res.status(400).json({ error: 'Maximum 30 members per household reached.' });
+        }
         const defaultDiet = wedding.rsvpConfig?.dietaryOptions?.[0]?.label || 'Veg';
+        const baseCeremonyIds: Types.ObjectId[] = household.members?.[0]?.invitedCeremonyIds?.length
+          ? household.members[0].invitedCeremonyIds
+          : defaultCeremonyIds;
         household.members.push({
+          _id: new Types.ObjectId(),
           fullName: String(req.body?.memberName || `Family Member (${normalizedPhone.slice(-4)})`).trim(),
           phoneE164: normalizedPhone,
+          whatsappRecipient: true,
+          isPrimary: false,
           ageGroup: 'adult',
-          rsvpStatus: 'pending',
+          invitedCeremonyIds: baseCeremonyIds,
+          ceremonyRsvps: baseCeremonyIds.map((cid) => ({ ceremonyId: cid, status: 'pending' as const })),
           dietaryTags: [defaultDiet],
           accessibilityTags: [],
           travelLegs: [],
         } as any);
+        if (household.members.length > (household.invitedSeatCap || 1)) {
+          household.invitedSeatCap = Math.min(30, household.members.length);
+          household.maxMembersCap = household.invitedSeatCap;
+          if (
+            (household.inviteScope === 'individual' && household.invitedSeatCap > 1) ||
+            (household.inviteScope === 'couple' && household.invitedSeatCap > 2)
+          ) {
+            household.inviteScope = 'named_only';
+          }
+        }
       }
       household.lastInboundAt = new Date();
       await household.save();

@@ -29,7 +29,7 @@ export async function autoClusterArrivalBatches(input: {
     .find({
       agencyId: input.agencyId,
       weddingId: input.weddingId,
-      rsvpStatus: { $in: ['confirmed', 'partial'] },
+      rsvpStatus: { $in: ['confirmed', 'partial', 'pending', 'maybe'] },
     })
     .lean();
 
@@ -79,6 +79,9 @@ export async function autoClusterArrivalBatches(input: {
     const match = clusters.find((group) => {
       if (group.length >= 4) return false; // 4 passengers max per SUV batch
       const first = group[0];
+      const termA = String(first.terminalOrStation || '').trim().toLowerCase();
+      const termB = String(leg.terminalOrStation || '').trim().toLowerCase();
+      if (termA && termB && termA !== termB) return false;
       const deltaMs = Math.abs(leg.scheduledTime.getTime() - first.scheduledTime.getTime());
       const sameRealCarrier =
         first.carrierCode !== 'GENERIC' &&
@@ -450,10 +453,49 @@ export async function assignHouseholdsToTravelBatch(input: {
       weddingId: input.weddingId,
     });
     for (const hh of hhs) {
-      const existingStop = (batch.memberStops || []).some((s) => String(s.householdId) === String(hh._id));
+      const members = Array.isArray(hh.members) ? hh.members : [];
+      if (members.length === 0) continue;
+
+      const memberLegsToBind: Array<{ member: any; leg: any; paxCount: number }> = [];
+      for (const m of members) {
+        const matchingUnbatched = (m.travelLegs || []).filter(
+          (l: any) => l.direction === batch.direction && !l.batchId
+        );
+        for (const l of matchingUnbatched) {
+          memberLegsToBind.push({ member: m, leg: l, paxCount: 1 });
+        }
+      }
+
+      if (memberLegsToBind.length > 0) {
+        let modifiedHh = false;
+        for (const item of memberLegsToBind) {
+          const stopExists = (batch.memberStops || []).some(
+            (s) =>
+              String(s.householdId) === String(hh._id) &&
+              String(s.travelLegId) === String(item.leg._id)
+          );
+          if (stopExists) continue;
+          item.leg.batchId = batch._id as Types.ObjectId;
+          modifiedHh = true;
+          batch.memberStops.push({
+            householdId: hh._id as Types.ObjectId,
+            memberId: item.member._id as Types.ObjectId,
+            travelLegId: item.leg._id as Types.ObjectId,
+            memberName: item.member.fullName,
+            householdName: hh.householdName,
+            paxCount: memberLegsToBind.length === 1 ? Math.max(1, members.length) : 1,
+            arrivalTime: item.leg.arrivalTime || item.leg.departureTime || batch.windowStart,
+          });
+        }
+        if (modifiedHh) await hh.save();
+        continue;
+      }
+
+      const existingStop = (batch.memberStops || []).some(
+        (s) => String(s.householdId) === String(hh._id)
+      );
       if (existingStop) continue;
-      const primaryMember = hh.members?.[0];
-      if (!primaryMember) continue;
+      const primaryMember = members[0];
       let matchingLeg = (primaryMember.travelLegs || []).find((l) => l.direction === batch.direction);
       if (!matchingLeg) {
         const newLegId = new Types.ObjectId();
@@ -478,7 +520,7 @@ export async function assignHouseholdsToTravelBatch(input: {
         travelLegId: matchingLeg._id as Types.ObjectId,
         memberName: primaryMember.fullName,
         householdName: hh.householdName,
-        paxCount: Math.max(1, hh.members.length),
+        paxCount: Math.max(1, members.length),
         arrivalTime: matchingLeg.arrivalTime || matchingLeg.departureTime || batch.windowStart,
       });
     }
@@ -486,6 +528,15 @@ export async function assignHouseholdsToTravelBatch(input: {
 
   batch.version += 1;
   await batch.save();
+
+  const totalPax = (batch.memberStops || []).reduce(
+    (sum, s) => sum + Math.max(1, Number(s.paxCount || 1)),
+    0
+  );
+  const capacityWarning =
+    totalPax > (batch.capacity || 4)
+      ? `Assigned ${totalPax} passengers exceeds vehicle capacity (${batch.capacity || 4}).`
+      : undefined;
 
   await emitWeddingDomainEvent({
     agencyId: input.agencyId,
@@ -496,7 +547,7 @@ export async function assignHouseholdsToTravelBatch(input: {
     dispatchOutboundWebhooks: false,
   });
 
-  return { batch };
+  return { batch, ...(capacityWarning ? { capacityWarning } : {}) };
 }
 
 /**
@@ -587,6 +638,7 @@ export async function updateTravelBatchStatus(input: {
   }
   if (input.vehicleLabel !== undefined) batch.vehicleLabel = String(input.vehicleLabel).trim();
   if (input.pickupGate !== undefined) batch.pickupGate = String(input.pickupGate).trim();
+  batch.version += 1;
   await batch.save();
 
   const Household = getHouseholdModel();

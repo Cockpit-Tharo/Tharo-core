@@ -53,6 +53,19 @@ export function assertValidWeddingStorageKey(
   return trimmed;
 }
 
+function sanitizePdfWinAnsiText(raw: string, fallback: string): string {
+  const normalized = String(raw || '')
+    .replace(/[\u2014\u2013\u2212]/g, '-')
+    .replace(/[\u2022\u00B7]/g, '-')
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[\u201C\u201D]/g, '"')
+    .replace(/\u2026/g, '...')
+    .replace(/[^\x20-\x7E\xA0-\xFF]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return normalized || fallback;
+}
+
 /**
  * Burns a repeating diagonal verification watermark directly into image pixels (rasterized `image/png`)
  * or PDF pages (`application/pdf` via `pdf-lib`) so unwatermarked raw ID bytes are NEVER served or embedded.
@@ -63,8 +76,23 @@ export async function buildWatermarkedIdAsset(
   watermarkText: string,
   purposeSubtitle = 'HOTEL CHECK-IN VERIFICATION ONLY'
 ): Promise<{ buffer: Buffer; contentType: 'image/png' | 'application/pdf' }> {
+  if (!Buffer.isBuffer(rawBuffer) || rawBuffer.length === 0) {
+    const err: any = new Error('Empty document buffer cannot be watermarked.');
+    err.status = 400;
+    throw err;
+  }
+  if (rawBuffer.length > WEDDING_MAX_DOC_UPLOAD_BYTES) {
+    const err: any = new Error(
+      `Document exceeds maximum allowed size (${Math.round(WEDDING_MAX_DOC_UPLOAD_BYTES / (1024 * 1024))} MB).`
+    );
+    err.status = 413;
+    throw err;
+  }
+
   const cleanText = String(watermarkText || 'CONFIDENTIAL CHECK-IN PREVIEW').slice(0, 120);
   const cleanSubtitle = String(purposeSubtitle || 'HOTEL CHECK-IN VERIFICATION ONLY').slice(0, 80);
+  const pdfSafeText = sanitizePdfWinAnsiText(cleanText, 'CONFIDENTIAL CHECK-IN PREVIEW');
+  const pdfSafeSubtitle = sanitizePdfWinAnsiText(cleanSubtitle, 'HOTEL CHECK-IN VERIFICATION ONLY');
   const safeXmlText = cleanText
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
@@ -90,7 +118,7 @@ export async function buildWatermarkedIdAsset(
       const stepY = Math.max(90, Math.round(height / 5));
       for (let y = 40; y < height; y += stepY) {
         for (let x = 20; x < width; x += Math.max(220, Math.round(width / 2))) {
-          page.drawText(cleanText, {
+          page.drawText(pdfSafeText, {
             x,
             y,
             size: fontSize,
@@ -99,7 +127,7 @@ export async function buildWatermarkedIdAsset(
             opacity: 0.32,
             rotate: degrees(28),
           });
-          page.drawText(cleanSubtitle, {
+          page.drawText(pdfSafeSubtitle, {
             x: x + 8,
             y: Math.max(12, y - 16),
             size: Math.max(8, fontSize - 3),
@@ -116,7 +144,7 @@ export async function buildWatermarkedIdAsset(
   }
 
   // Image pipeline: resize/normalize to bounded readable dimensions, then composite exact-size SVG watermark -> PNG
-  const preMeta = await sharp(rawBuffer, { failOn: 'none' })
+  const preMeta = await sharp(rawBuffer, { failOn: 'none', limitInputPixels: 40_000_000 })
     .rotate()
     .metadata()
     .catch(() => ({ width: 900, height: 600 }));
@@ -128,7 +156,7 @@ export async function buildWatermarkedIdAsset(
       : Math.max(rawW, rawH) < 480
       ? 480 / Math.max(rawW, rawH)
       : 1;
-  const resized = await sharp(rawBuffer, { failOn: 'none' })
+  const resized = await sharp(rawBuffer, { failOn: 'none', limitInputPixels: 40_000_000 })
     .rotate()
     .resize({
       width: Math.max(1, Math.round(rawW * targetScale)),

@@ -20,5 +20,7 @@ export { default as getActivityLogModel } from './ActivityLog';
 export { default as getWebhookSubscriptionModel } from './WebhookSubscription';
 export { default as getWeddingTemplateModel } from './WeddingTemplate';
 export { default as getHostGuestRequestModel } from './HostGuestRequest';
+export { default as getEditAccessRequestModel } from './EditAccessRequest';
+export { default as getPendingMediaUploadModel } from './PendingMediaUpload';
 export { default as getWeddingBlessingModel } from './WeddingBlessing';
 export { default as getWeddingContactModel } from './WeddingContact';

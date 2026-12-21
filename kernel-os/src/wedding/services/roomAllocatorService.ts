@@ -448,18 +448,29 @@ export async function autoSuggestRoomAllotment(input: {
     }
 
     const assignedRoomIds = [chosen._id];
-    let remainingPax = pax - chosen.capacity;
+    let remainingPax = pax - Math.max(1, Number(chosen.capacity || 2));
     let extraBeds = 0;
 
-    if (remainingPax === 1) {
-      extraBeds = 1;
-      remainingPax = 0;
-    } else if (remainingPax > 1 && pool.length > 0) {
-      const adjIdx = pool.findIndex(
+    while (remainingPax > 0) {
+      if (remainingPax === 1 && (extraBeds === 0 && (assignedRoomIds.length === 1 || pool.length === 0))) {
+        extraBeds = 1;
+        remainingPax = 0;
+        break;
+      }
+      if (pool.length === 0) break;
+
+      let adjIdx = pool.findIndex(
         (r) => r.hotelName === chosen.hotelName && r.wing === chosen.wing && r.floor === chosen.floor
       );
-      const second = adjIdx >= 0 ? pool.splice(adjIdx, 1)[0] : pool.shift()!;
-      assignedRoomIds.push(second._id);
+      if (adjIdx < 0) {
+        adjIdx = pool.findIndex((r) => r.hotelName === chosen.hotelName && r.wing === chosen.wing);
+      }
+      if (adjIdx < 0) {
+        adjIdx = pool.findIndex((r) => r.hotelName === chosen.hotelName);
+      }
+      const nextRoom = adjIdx >= 0 ? pool.splice(adjIdx, 1)[0] : pool.shift()!;
+      assignedRoomIds.push(nextRoom._id);
+      remainingPax -= Math.max(1, Number(nextRoom.capacity || 2));
     }
 
     await Room.updateMany(
@@ -531,12 +542,12 @@ export async function assignOrUnassignRoom(input: {
   const Room = getRoomModel();
   const Household = getHouseholdModel();
 
-  const room = await Room.findOne({
+  const currentRoom = await Room.findOne({
     _id: input.roomId,
     weddingId: input.weddingId,
     agencyId: input.agencyId,
-  });
-  if (!room) {
+  }).lean();
+  if (!currentRoom) {
     const err: any = new Error('Room not found.');
     err.status = 404;
     throw err;
@@ -545,7 +556,7 @@ export async function assignOrUnassignRoom(input: {
   if (
     input.expectedVersion !== undefined &&
     Number.isFinite(Number(input.expectedVersion)) &&
-    room.version !== Number(input.expectedVersion)
+    currentRoom.version !== Number(input.expectedVersion)
   ) {
     const err: any = new Error('Another planner just updated this room. Please refresh and try again.');
     err.status = 409;
@@ -553,7 +564,7 @@ export async function assignOrUnassignRoom(input: {
     throw err;
   }
 
-  const prevHouseholdId = room.assignedHouseholdId ? String(room.assignedHouseholdId) : null;
+  const prevHouseholdId = currentRoom.assignedHouseholdId ? String(currentRoom.assignedHouseholdId) : null;
   const hasAssignChange = input.assignedHouseholdId !== undefined;
   const nextHouseholdId = hasAssignChange
     ? input.assignedHouseholdId
@@ -561,79 +572,109 @@ export async function assignOrUnassignRoom(input: {
       : null
     : prevHouseholdId;
 
+  const updateFields: Record<string, any> = {};
+  let effectiveAssignedId: any = currentRoom.assignedHouseholdId || null;
+  let effectiveVisibility: RoomVisibility = currentRoom.visibility;
+
   if (hasAssignChange) {
     if (nextHouseholdId) {
-      const targetHh = await Household.findOne({ _id: nextHouseholdId, weddingId: input.weddingId }).select('_id').lean();
+      const targetHh = await Household.findOne({ _id: nextHouseholdId, weddingId: input.weddingId })
+        .select('_id')
+        .lean();
       if (!targetHh) {
         const err: any = new Error('Selected household not found.');
         err.status = 404;
         throw err;
       }
-      room.assignedHouseholdId = new Types.ObjectId(nextHouseholdId);
-      room.visibility =
+      effectiveAssignedId = new Types.ObjectId(nextHouseholdId);
+      effectiveVisibility =
         input.visibility && input.visibility !== 'available'
           ? input.visibility
-          : room.visibility === 'published'
+          : currentRoom.visibility === 'published'
           ? 'published'
           : 'draft_assigned';
+      updateFields.assignedHouseholdId = effectiveAssignedId;
+      updateFields.visibility = effectiveVisibility;
     } else {
-      room.assignedHouseholdId = null;
-      room.visibility = 'available';
+      effectiveAssignedId = null;
+      effectiveVisibility = 'available';
+      updateFields.assignedHouseholdId = null;
+      updateFields.visibility = 'available';
     }
   } else if (input.visibility) {
-    room.visibility = input.visibility;
+    effectiveVisibility = input.visibility;
+    updateFields.visibility = input.visibility;
   }
 
   if (input.hotelName !== undefined && String(input.hotelName).trim()) {
-    room.hotelName = String(input.hotelName).trim();
+    updateFields.hotelName = String(input.hotelName).trim();
   }
   if (input.wing !== undefined && String(input.wing).trim()) {
-    room.wing = String(input.wing).trim();
+    updateFields.wing = String(input.wing).trim();
   }
   if (input.floor !== undefined && String(input.floor).trim()) {
-    room.floor = String(input.floor).trim();
+    updateFields.floor = String(input.floor).trim();
   }
   if (input.unitType && ['room', 'villa', 'cottage', 'suite', 'tent'].includes(input.unitType)) {
-    room.unitType = input.unitType;
+    updateFields.unitType = input.unitType;
   }
   if (input.roomType && ['standard', 'deluxe', 'suite'].includes(input.roomType)) {
-    room.roomType = input.roomType;
+    updateFields.roomType = input.roomType;
   }
   if (input.capacity !== undefined && Number.isFinite(Number(input.capacity))) {
-    room.capacity = Math.max(1, Math.min(10, Number(input.capacity)));
+    updateFields.capacity = Math.max(1, Math.min(10, Number(input.capacity)));
   }
   if (input.extraBedCount !== undefined && Number.isFinite(Number(input.extraBedCount))) {
-    room.extraBedCount = Math.max(0, Math.min(5, Number(input.extraBedCount)));
+    updateFields.extraBedCount = Math.max(0, Math.min(5, Number(input.extraBedCount)));
   }
-  if (input.isAccessible !== undefined) room.isAccessible = Boolean(input.isAccessible);
-  if (input.elderFriendly !== undefined) room.elderFriendly = Boolean(input.elderFriendly);
+  if (input.isAccessible !== undefined) updateFields.isAccessible = Boolean(input.isAccessible);
+  if (input.elderFriendly !== undefined) updateFields.elderFriendly = Boolean(input.elderFriendly);
   if (input.preferredSide && ['any', 'bride', 'groom', 'vip'].includes(input.preferredSide)) {
-    room.preferredSide = input.preferredSide;
+    updateFields.preferredSide = input.preferredSide;
   }
   if (input.earlyArrivalReserved !== undefined) {
-    room.earlyArrivalReserved = Boolean(input.earlyArrivalReserved);
+    updateFields.earlyArrivalReserved = Boolean(input.earlyArrivalReserved);
   }
   if (input.lateCheckoutReserved !== undefined) {
-    room.lateCheckoutReserved = Boolean(input.lateCheckoutReserved);
+    updateFields.lateCheckoutReserved = Boolean(input.lateCheckoutReserved);
   }
   if (input.hostPreferenceNote !== undefined) {
-    room.hostPreferenceNote = String(input.hostPreferenceNote).trim().slice(0, 240);
+    updateFields.hostPreferenceNote = String(input.hostPreferenceNote).trim().slice(0, 240);
   }
   if (input.hamperPlaced !== undefined) {
-    room.hamperPlaced = Boolean(input.hamperPlaced);
+    updateFields.hamperPlaced = Boolean(input.hamperPlaced);
   }
   if (input.keyHandedOver !== undefined) {
-    room.keyHandedOver = Boolean(input.keyHandedOver);
-    room.keyHandedOverAt = room.keyHandedOver ? new Date() : null;
-    if (room.keyHandedOver && room.assignedHouseholdId) {
-      room.visibility = 'checked_in';
-    } else if (!room.keyHandedOver && room.visibility === 'checked_in' && room.assignedHouseholdId) {
-      room.visibility = 'published';
+    const keyHandedOver = Boolean(input.keyHandedOver);
+    updateFields.keyHandedOver = keyHandedOver;
+    updateFields.keyHandedOverAt = keyHandedOver ? new Date() : null;
+    if (keyHandedOver && effectiveAssignedId) {
+      updateFields.visibility = 'checked_in';
+    } else if (!keyHandedOver && effectiveVisibility === 'checked_in' && effectiveAssignedId) {
+      updateFields.visibility = 'published';
     }
   }
 
-  room.version += 1;
-  await room.save();
+  const casFilter: Record<string, any> = {
+    _id: input.roomId,
+    weddingId: input.weddingId,
+    agencyId: input.agencyId,
+    version:
+      input.expectedVersion !== undefined && Number.isFinite(Number(input.expectedVersion))
+        ? Number(input.expectedVersion)
+        : currentRoom.version,
+  };
+  const room = await Room.findOneAndUpdate(
+    casFilter,
+    { $set: updateFields, $inc: { version: 1 } },
+    { new: true }
+  );
+  if (!room) {
+    const err: any = new Error('Another planner just updated this room. Please refresh and try again.');
+    err.status = 409;
+    err.code = 'ROOM_VERSION_CONFLICT';
+    throw err;
+  }
 
   if (hasAssignChange && prevHouseholdId && prevHouseholdId !== nextHouseholdId) {
     const prevRooms = await Room.find({
@@ -707,24 +748,44 @@ export async function swapAssignedRooms(input: {
   const Room = getRoomModel();
   const Household = getHouseholdModel();
 
-  const [roomA, roomB] = await Promise.all([
-    Room.findOne({ _id: input.roomIdA, weddingId: input.weddingId, agencyId: input.agencyId }),
-    Room.findOne({ _id: input.roomIdB, weddingId: input.weddingId, agencyId: input.agencyId }),
+  const [rawA, rawB] = await Promise.all([
+    Room.findOne({ _id: input.roomIdA, weddingId: input.weddingId, agencyId: input.agencyId }).lean(),
+    Room.findOne({ _id: input.roomIdB, weddingId: input.weddingId, agencyId: input.agencyId }).lean(),
   ]);
-  if (!roomA || !roomB) throw new Error('One or both rooms not found.');
+  if (!rawA || !rawB) throw new Error('One or both rooms not found.');
 
-  const hhA = roomA.assignedHouseholdId ? new Types.ObjectId(roomA.assignedHouseholdId) : null;
-  const hhB = roomB.assignedHouseholdId ? new Types.ObjectId(roomB.assignedHouseholdId) : null;
+  const hhA = rawA.assignedHouseholdId ? new Types.ObjectId(rawA.assignedHouseholdId) : null;
+  const hhB = rawB.assignedHouseholdId ? new Types.ObjectId(rawB.assignedHouseholdId) : null;
+  const nextVisA = hhB ? (rawA.visibility === 'available' ? 'draft_assigned' : rawA.visibility) : 'available';
+  const nextVisB = hhA ? (rawB.visibility === 'available' ? 'draft_assigned' : rawB.visibility) : 'available';
 
-  roomA.assignedHouseholdId = hhB;
-  roomA.visibility = hhB ? (roomA.visibility === 'available' ? 'draft_assigned' : roomA.visibility) : 'available';
-  roomA.version += 1;
+  const roomA = await Room.findOneAndUpdate(
+    { _id: rawA._id, weddingId: input.weddingId, agencyId: input.agencyId, version: rawA.version },
+    { $set: { assignedHouseholdId: hhB, visibility: nextVisA }, $inc: { version: 1 } },
+    { new: true }
+  );
+  if (!roomA) {
+    const err: any = new Error('Another planner just updated one of these rooms. Please refresh and try again.');
+    err.status = 409;
+    err.code = 'ROOM_VERSION_CONFLICT';
+    throw err;
+  }
 
-  roomB.assignedHouseholdId = hhA;
-  roomB.visibility = hhA ? (roomB.visibility === 'available' ? 'draft_assigned' : roomB.visibility) : 'available';
-  roomB.version += 1;
-
-  await Promise.all([roomA.save(), roomB.save()]);
+  const roomB = await Room.findOneAndUpdate(
+    { _id: rawB._id, weddingId: input.weddingId, agencyId: input.agencyId, version: rawB.version },
+    { $set: { assignedHouseholdId: hhA, visibility: nextVisB }, $inc: { version: 1 } },
+    { new: true }
+  );
+  if (!roomB) {
+    await Room.updateOne(
+      { _id: rawA._id, weddingId: input.weddingId, agencyId: input.agencyId },
+      { $set: { assignedHouseholdId: hhA, visibility: rawA.visibility }, $inc: { version: 1 } }
+    );
+    const err: any = new Error('Another planner just updated one of these rooms. Please refresh and try again.');
+    err.status = 409;
+    err.code = 'ROOM_VERSION_CONFLICT';
+    throw err;
+  }
 
   if (hhA) {
     const roomsA = await Room.find({

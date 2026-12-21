@@ -1,4 +1,6 @@
+import { Types } from 'mongoose';
 import getWeddingModelDef, { IWedding } from '../models/Wedding';
+import { cacheDel } from '../../core/resilience/redisClient';
 import getCeremonyModel, { ICeremony } from '../models/Ceremony';
 import getMessageJobModel from '../models/MessageJob';
 import getHouseholdModel, { IHousehold } from '../models/Household';
@@ -528,6 +530,8 @@ export async function applyPlannerCeremonyOverride(input: {
     });
   }
 
+  await cacheDel(`wed:slug:${wedding.subdomainSlug}`).catch(() => {});
+
   return { wedding, ceremony, shiftedCeremonyIds, rescheduledJobs, reactivatedPrepJobs, queuedAlerts };
 }
 
@@ -568,7 +572,9 @@ export async function approveHostESignProof(input: {
   wedding.eSignApproval = {
     approved: true,
     approvedAt: new Date(),
-    approvedByUserId: wedding.agencyId, // normalized below
+    approvedByUserId: Types.ObjectId.isValid(input.hostUserId)
+      ? new Types.ObjectId(input.hostUserId)
+      : wedding.agencyId,
     approvedByName: input.hostName,
     snapshotHash,
     snapshot,

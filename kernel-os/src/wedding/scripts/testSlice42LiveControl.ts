@@ -521,12 +521,17 @@ async function main() {
         body: JSON.stringify({
           ceremonyIds: [String(c1._id), String(c2._id), String(c3._id)],
           householdIds: [String(hhMultiPhone._id)],
-          customMessage: 'Heads up family — consolidated timing update:',
+          customMessage: 'Heads up family ({{couple_names}}) — consolidated timing update:',
         }),
       });
       assert.equal(sendChainedRes.status, 200);
       const sendChainedJson = (await sendChainedRes.json()) as any;
       assert.equal(sendChainedJson.queuedCount, 2);
+      assert.ok(
+        !sendChainedJson.sampleMessage.includes('[object Object]') &&
+          sendChainedJson.sampleMessage.includes('Kabir & Tara'),
+        '{{couple_names}} must render partner names cleanly without [object Object]'
+      );
       const chainedJobsInDb = await getMessageJobModel()
         .find({ weddingId: wed._id, autoStage: 'live_chained_update' })
         .lean();
@@ -543,6 +548,91 @@ async function main() {
       assert.equal(overviewJson.maybe, 1);
       assert.equal(overviewJson.noReply, 1);
       assert.equal(overviewJson.pending, 0);
+
+      // B-18 & B-23: Chained Send skips whatsappOptOut, dispatches without GATE1/GATE2 cancellation,
+      // and Ceremony Response Overview excludes uninvited households without overall rsvpStatus fallback
+      const [hhC1Only, hhOptOut18v] = await Household.insertMany([
+        {
+          agencyId,
+          weddingId: wed._id,
+          householdName: 'C1 Only Private Family',
+          accessToken: 'c1-only-18v',
+          salutation: 'Ji',
+          side: 'bride',
+          primaryPhoneE164: '+919820425001',
+          rsvpStatus: 'confirmed',
+          members: [
+            {
+              fullName: 'Alok Jain',
+              salutation: 'Shri',
+              phoneE164: '+919820425001',
+              whatsappRecipient: true,
+              isPrimary: true,
+              ageGroup: 'adult',
+              invitedCeremonyIds: [c1._id],
+              ceremonyRsvps: [{ ceremonyId: c1._id, status: 'attending' }],
+              dietaryTags: ['Jain'],
+            },
+          ],
+        },
+        {
+          agencyId,
+          weddingId: wed._id,
+          householdName: 'OptOut Kapoor Family',
+          accessToken: 'optout-18v',
+          salutation: 'Ji',
+          side: 'groom',
+          primaryPhoneE164: '+919820426001',
+          whatsappOptOut: true,
+          rsvpStatus: 'confirmed',
+          members: [
+            {
+              fullName: 'Suresh Kapoor',
+              salutation: 'Shri',
+              phoneE164: '+919820426001',
+              whatsappRecipient: true,
+              isPrimary: true,
+              ageGroup: 'adult',
+              invitedCeremonyIds: [c2._id],
+              ceremonyRsvps: [{ ceremonyId: c2._id, status: 'attending' }],
+              dietaryTags: ['Pure Veg'],
+            },
+          ],
+        },
+      ]);
+
+      const overviewAfterC1Res = await fetch(
+        `${baseUrl}/planner/weddings/${weddingId}/live/live-response-overview?ceremonyIds=${String(c2._id)}`,
+        { headers: { Cookie: plannerCookie } }
+      );
+      assert.equal(overviewAfterC1Res.status, 200);
+      const overviewAfterC1Json = (await overviewAfterC1Res.json()) as any;
+      assert.ok(
+        !overviewAfterC1Json.households.some((h: any) => String(h._id) === String(hhC1Only._id)),
+        'Uninvited c1-only household must not appear in c2 overview'
+      );
+
+      const b18SendRes = await fetch(`${baseUrl}/planner/weddings/${weddingId}/live/chained-send`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+        body: JSON.stringify({
+          ceremonyIds: [String(c1._id), String(c2._id)],
+          householdIds: [String(hhPublicOnly._id), String(hhMaybe._id), String(hhOptOut18v._id)],
+          customMessage: 'Live update for {{couple_names}}',
+        }),
+      });
+      assert.equal(b18SendRes.status, 200);
+      const b18SendJson = (await b18SendRes.json()) as any;
+      assert.equal(b18SendJson.householdCount, 2, 'whatsappOptOut household must be excluded');
+      assert.equal(b18SendJson.queuedCount, 2, 'Only non-opted-out households should queue');
+      const b18Jobs = await getMessageJobModel()
+        .find({ weddingId: wed._id, campaignId: b18SendJson.batchToken })
+        .lean();
+      assert.equal(b18Jobs.length, 2);
+      assert.ok(
+        b18Jobs.every((j: any) => j.status === 'simulated' && String(j.ceremonyId) === String(c2._id)),
+        'Chained send jobs for hhPublicOnly & hhMaybe must dispatch (not cancel GATE1/GATE2) tagged with eligible c2'
+      );
 
       // (6) Quick Walk-In & +1 with Blank Phone Skip + Cross-Wedding familyTag Preservation
       const otherWeddingId = new mongoose.Types.ObjectId();

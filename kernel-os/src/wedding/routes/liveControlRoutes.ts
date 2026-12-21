@@ -58,14 +58,28 @@ function formatVenueLocalTime(dateVal: Date | string, timeZone: string): string 
   }
 }
 
+function formatWeddingCoupleNames(wedding: any): string {
+  const cn = wedding?.coupleNames;
+  if (typeof cn === 'string' && cn.trim()) return cn.trim();
+  if (cn && typeof cn === 'object') {
+    const joined = [cn.partner1, cn.partner2]
+      .map((s: any) => String(s || '').trim())
+      .filter(Boolean)
+      .join(' & ');
+    if (joined) return joined;
+  }
+  return String(wedding?.title || 'the couple').trim() || 'the couple';
+}
+
 function renderTemplateIntroForHousehold(templateBody: string, wedding: any, hh: any): string {
   const portalLink = buildGuestPortalUrl(wedding, hh.accessToken);
+  const coupleNamesLabel = formatWeddingCoupleNames(wedding);
   return String(templateBody || '')
     .replace(/\{\{salutation\}\}/gi, hh.salutation || 'Dear')
     .replace(/\{\{household_name\}\}/gi, hh.householdName || 'Guest Family')
     .replace(/\{\{guest_name\}\}/gi, hh.members?.[0]?.fullName || hh.householdName || 'Guest')
     .replace(/\{\{wedding_title\}\}/gi, wedding.title || 'Wedding Celebration')
-    .replace(/\{\{couple_names\}\}/gi, wedding.coupleNames || wedding.title || 'Couple')
+    .replace(/\{\{couple_names\}\}/gi, coupleNamesLabel)
     .replace(/\{\{portal_link\}\}/gi, portalLink)
     .trim();
 }
@@ -191,6 +205,7 @@ liveControlRouter.post('/chained-send', async (req: Request, res: Response) => {
       .lean();
     const recentPhoneSet = new Set(recentReplies.map((r: any) => String(r.fromPhoneE164)));
 
+    const defaultCountry = resolveCountryIso2(wedding.venueCountry);
     const matchedHouseholdIds = new Set<string>();
     const targetsByPhone = new Map<
       string,
@@ -199,6 +214,7 @@ liveControlRouter.post('/chained-send', async (req: Request, res: Response) => {
         householdId: any;
         householdName: string;
         memberId?: any;
+        firstEligibleCeremonyId: any;
         recipientName: string;
         portalLink: string;
         isWithin24hWindow: boolean;
@@ -208,6 +224,7 @@ liveControlRouter.post('/chained-send', async (req: Request, res: Response) => {
     >();
 
     for (const hh of candidateHouseholds) {
+      if (hh.whatsappOptOut) continue;
       const invitedSet = new Set<string>();
       for (const m of hh.members || []) {
         for (const cid of m.invitedCeremonyIds || []) invitedSet.add(String(cid));
@@ -219,7 +236,7 @@ liveControlRouter.post('/chained-send', async (req: Request, res: Response) => {
       });
       if (visibleSelected.length === 0) continue;
 
-      const recipients = resolveHouseholdWhatsAppRecipients(hh, { maxRecipients: 8 });
+      const recipients = resolveHouseholdWhatsAppRecipients(hh, { maxRecipients: 8, defaultCountry });
       if (recipients.length === 0) continue;
 
       matchedHouseholdIds.add(String(hh._id));
@@ -250,6 +267,7 @@ liveControlRouter.post('/chained-send', async (req: Request, res: Response) => {
           householdId: hh._id,
           householdName: hh.householdName,
           memberId: rec.memberId,
+          firstEligibleCeremonyId: visibleSelected[0]._id,
           recipientName: rec.isPrimary ? hh.householdName : `${rec.recipientName} (${hh.householdName})`,
           portalLink,
           isWithin24hWindow: recentPhoneSet.has(rec.phoneE164),
@@ -287,34 +305,42 @@ liveControlRouter.post('/chained-send', async (req: Request, res: Response) => {
     const now = new Date();
     let queuedCount = 0;
 
-    for (const t of targets) {
-      const idempotencyKey = `live_chained:${String(wedding._id)}:${batchToken}:${t.phoneE164}`;
+    if (targets.length > 0) {
+      const jobsToInsert = targets.map((t) => ({
+        agencyId: wedding.agencyId,
+        weddingId: wedding._id,
+        campaignId: batchToken,
+        householdId: t.householdId,
+        ...(t.memberId ? { memberId: t.memberId } : {}),
+        ceremonyId: t.firstEligibleCeremonyId,
+        recipientPhoneE164: t.phoneE164,
+        recipientName: t.recipientName,
+        idempotencyKey: `live_chained:${String(wedding._id)}:${batchToken}:${t.phoneE164}`,
+        triggerType: 'manual_custom',
+        autoStage: 'live_chained_update',
+        templateCategory: t.isWithin24hWindow ? 'service_24h' : 'utility_template',
+        templateName: t.isWithin24hWindow ? undefined : resolvedTemplateName,
+        resolvedBody: t.renderedMessage,
+        templateVariables: [wedding.title, ceremonyTitles.join(', '), t.portalLink],
+        portalLink: t.portalLink,
+        scheduledFor: now,
+        priority: 1,
+        status: 'queued',
+        isDemoSimulated: Boolean(wedding.isDemo),
+      }));
+
       try {
-        await MessageJob.create({
-          agencyId: wedding.agencyId,
-          weddingId: wedding._id,
-          campaignId: batchToken,
-          householdId: t.householdId,
-          ...(t.memberId ? { memberId: t.memberId } : {}),
-          ceremonyId: selectedCeremonies[0]._id,
-          recipientPhoneE164: t.phoneE164,
-          recipientName: t.recipientName,
-          idempotencyKey,
-          triggerType: 'manual_custom',
-          autoStage: 'live_chained_update',
-          templateCategory: t.isWithin24hWindow ? 'service_24h' : 'utility_template',
-          templateName: t.isWithin24hWindow ? undefined : resolvedTemplateName,
-          resolvedBody: t.renderedMessage,
-          templateVariables: [wedding.title, ceremonyTitles.join(', '), t.portalLink],
-          portalLink: t.portalLink,
-          scheduledFor: now,
-          priority: 1,
-          status: 'queued',
-          isDemoSimulated: Boolean(wedding.isDemo),
-        });
-        queuedCount += 1;
+        const inserted = await MessageJob.insertMany(jobsToInsert, { ordered: false });
+        queuedCount = inserted.length;
       } catch (err: any) {
-        if (err?.code !== 11000) throw err;
+        if (err?.code === 11000 || Array.isArray(err?.writeErrors)) {
+          const writeErrors = Array.isArray(err?.writeErrors) ? err.writeErrors : [];
+          const nonDup = writeErrors.find((we: any) => we?.code !== 11000);
+          if (nonDup) throw err;
+          queuedCount = Number(err?.result?.insertedCount ?? Math.max(0, jobsToInsert.length - writeErrors.length));
+        } else {
+          throw err;
+        }
       }
     }
 
@@ -414,26 +440,73 @@ async function handleLiveResponseOverview(req: Request, res: Response) {
       });
     }
 
-    const hhRows = households.map((hh: any) => {
+    const defaultCountry = resolveCountryIso2(wedding.venueCountry);
+    const hasCeremonyFilter = ceremonyIds.length > 0;
+    const hhRows: Array<{
+      _id: string;
+      householdName: string;
+      side: string;
+      vipTier: string;
+      customTags: string[];
+      rsvpStatus: string;
+      responseBucket: 'confirmed' | 'maybe' | 'declined' | 'no_reply' | 'pending';
+      billablePhoneCount: number;
+      memberCount: number;
+      attendingCount: number;
+      maybeCount: number;
+      pendingCount: number;
+    }> = [];
+
+    for (const hh of households) {
+      const members = Array.isArray(hh.members) ? hh.members : [];
+      const hhInvitedSet = new Set<string>(
+        members.flatMap((m: any) => (m.invitedCeremonyIds || []).map((id: any) => String(id)))
+      );
+      const hhHasExplicitInvites = hhInvitedSet.size > 0;
+
       let hhAtt = 0;
       let hhMaybe = 0;
       let hhPending = 0;
       let hhDeclined = 0;
-      const members = Array.isArray(hh.members) ? hh.members : [];
-      totalMembers += members.length;
+      let hhRelevantMembers = 0;
 
       for (const m of members) {
         const relevant = (m.ceremonyRsvps || []).filter((r: any) =>
           selectedSet.size === 0 ? true : selectedSet.has(String(r.ceremonyId))
         );
+        const memberInvitedSet = new Set<string>((m.invitedCeremonyIds || []).map((id: any) => String(id)));
+        const memberInvitedSelected =
+          !hasCeremonyFilter ||
+          relevant.length > 0 ||
+          selectedCeremonies.some((c: any) => {
+            const cid = String(c._id);
+            if (c.isPrivate) return memberInvitedSet.has(cid);
+            return hhHasExplicitInvites ? memberInvitedSet.has(cid) : true;
+          });
+
+        if (hasCeremonyFilter && !memberInvitedSelected) {
+          continue;
+        }
+
+        hhRelevantMembers += 1;
+        totalMembers += 1;
         const statuses = relevant.map((r: any) => r.status);
+        const expectedInvitedCount = hasCeremonyFilter
+          ? selectedCeremonies.filter((c: any) => {
+              const cid = String(c._id);
+              if (c.isPrivate) return memberInvitedSet.has(cid);
+              return hhHasExplicitInvites ? memberInvitedSet.has(cid) : true;
+            }).length
+          : 0;
+        const hasMissingRsvpEntries = hasCeremonyFilter && expectedInvitedCount > relevant.length;
+
         if (statuses.includes('attending')) {
           hhAtt += 1;
           totalAttendingPax += 1;
         } else if (statuses.includes('maybe')) {
           hhMaybe += 1;
           totalMaybePax += 1;
-        } else if (statuses.length > 0 && statuses.every((s: string) => s === 'declined')) {
+        } else if (statuses.length > 0 && !hasMissingRsvpEntries && statuses.every((s: string) => s === 'declined')) {
           hhDeclined += 1;
         } else {
           hhPending += 1;
@@ -449,14 +522,25 @@ async function handleLiveResponseOverview(req: Request, res: Response) {
         }
       }
 
+      if (hasCeremonyFilter && hhRelevantMembers === 0) {
+        continue;
+      }
+
       let bucket: 'confirmed' | 'maybe' | 'declined' | 'no_reply' | 'pending' = 'pending';
-      if (hhAtt > 0 || hh.rsvpStatus === 'confirmed' || hh.rsvpStatus === 'partial') {
+      const hasAnyMemberStatus = hhAtt + hhMaybe + hhDeclined + hhPending > 0;
+      if (
+        hhAtt > 0 ||
+        (!hasCeremonyFilter && !hasAnyMemberStatus && (hh.rsvpStatus === 'confirmed' || hh.rsvpStatus === 'partial'))
+      ) {
         confirmed += 1;
         bucket = 'confirmed';
-      } else if (hhMaybe > 0 || hh.rsvpStatus === 'maybe') {
+      } else if (hhMaybe > 0 || (!hasCeremonyFilter && !hasAnyMemberStatus && hh.rsvpStatus === 'maybe')) {
         maybe += 1;
         bucket = 'maybe';
-      } else if (hhDeclined === members.length && members.length > 0) {
+      } else if (hhRelevantMembers > 0 && hhDeclined === hhRelevantMembers) {
+        declined += 1;
+        bucket = 'declined';
+      } else if (!hasCeremonyFilter && !hasAnyMemberStatus && hh.rsvpStatus === 'declined') {
         declined += 1;
         bucket = 'declined';
       } else if (contactedHhSet.has(String(hh._id))) {
@@ -467,8 +551,8 @@ async function handleLiveResponseOverview(req: Request, res: Response) {
         bucket = 'pending';
       }
 
-      const phones = resolveHouseholdWhatsAppRecipients(hh, { maxRecipients: 8 });
-      return {
+      const phones = resolveHouseholdWhatsAppRecipients(hh, { maxRecipients: 8, defaultCountry });
+      hhRows.push({
         _id: String(hh._id),
         householdName: hh.householdName,
         side: hh.side,
@@ -477,15 +561,15 @@ async function handleLiveResponseOverview(req: Request, res: Response) {
         rsvpStatus: hh.rsvpStatus,
         responseBucket: bucket,
         billablePhoneCount: phones.length,
-        memberCount: members.length,
+        memberCount: hasCeremonyFilter ? hhRelevantMembers : members.length,
         attendingCount: hhAtt,
         maybeCount: hhMaybe,
         pendingCount: hhPending,
-      };
-    });
+      });
+    }
 
     return res.json({
-      totalHouseholds: households.length,
+      totalHouseholds: hhRows.length,
       totalMembers,
       confirmed,
       maybe,
@@ -569,6 +653,9 @@ liveControlRouter.post('/walk-in', async (req: Request, res: Response) => {
       }
       const hh = await Household.findOne({ _id: householdId, weddingId: wedding._id });
       if (!hh) return res.status(404).json({ error: 'Household not found.' });
+      if (hh.members.length >= 30) {
+        return res.status(400).json({ error: 'Maximum 30 members per household reached.' });
+      }
 
       const baseInvites =
         hh.members[0]?.invitedCeremonyIds?.length ? hh.members[0].invitedCeremonyIds : targetCeremonyIds;
@@ -602,6 +689,13 @@ liveControlRouter.post('/walk-in', async (req: Request, res: Response) => {
 
       if (hh.members.length > (hh.invitedSeatCap || 1)) {
         hh.invitedSeatCap = Math.min(30, hh.members.length);
+        hh.maxMembersCap = hh.invitedSeatCap;
+        if (
+          (hh.inviteScope === 'individual' && hh.invitedSeatCap > 1) ||
+          (hh.inviteScope === 'couple' && hh.invitedSeatCap > 2)
+        ) {
+          hh.inviteScope = 'named_only';
+        }
       }
       hh.elderlyFlag = hh.members.some((m: any) => m.ageGroup === 'elder');
       recomputeHouseholdRsvpStatusFromMembers(hh);
