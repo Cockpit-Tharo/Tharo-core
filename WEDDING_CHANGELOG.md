@@ -1412,6 +1412,40 @@
   - `web`: `npx tsc --noEmit` & `npm run build` — **PASS (`exit 0`)**; locale parity **`539/539`**.
   - Isolation & Meta version checks: **`0` Zone 1 files modified**, **`0` `v21.0`/`v20.0` matches in Wedding OS**; committed locally on `develop` (**NO `git push`**).
 
+---
+
+## Entry 034 — 2026-12-22 — Phase 8.2: Wedding `Automate` Section (1:1 Salon OS UI/UX Parity + Wedding Automation Engine)
+
+- **Who:** User + AI Coding Assistant
+- **What Changed (strictly Zone 3 Wedding OS — `0` Zone 1 edits, `0` Zone 2 edits):**
+  1. **Isolated Wedding Automation Schema & Execution Logs (`WeddingAutomationRule.ts`, `WeddingAutomationRunLog.ts`, `MessageJob.ts`, `models/index.ts`):**
+     - Added `WeddingAutomationRule` (scoped strictly by `{ agencyId, weddingId }`, unique `{ agencyId, weddingId, ruleKey }`, scheduled query index `{ agencyId, weddingId, enabled, nextRunAt }`) supporting built-in blueprints and custom scheduled rules, audience filters (`rsvpStatus`, `side`, `ceremonyId`, `vipOnly`, `outstationOnly`, `missingTravel`, `missingId`), `venueTimezone` quiet hours, and immutable opt-out/private-venue/room-visibility flags.
+     - Added `WeddingAutomationRunLog` (90-day TTL retention, sorted `{ triggeredAt: -1, _id: -1 }`) recording targeted, sent, skipped, failed counts and structured skip reasons (`opted_out`, `quiet_hours`, `already_sent_idempotent`, `sender_offboarded`, `room_visibility_off`, `uninvited_ceremony`, `missing_album_url`, `zero_delta`), plus `'automation_rule'` `MessageJobAutoStage`.
+  2. **Deterministic Wedding Automation Engine & Cron Sweep (`weddingAutomationService.ts`, `webhookRoutes.ts`):**
+     - Auto-seeds all **8 Indian Wedding Blueprints** (`rsvp_gentle_chaser`, `ceremony_briefing`, `missing_travel_nudge`, `masked_id_proof_reminder`, `room_assignment_reveal`, `daily_host_digest`, `vendor_manifest_snapshots`, `post_wedding_album_blast`) safely via `$setOnInsert` without cross-wedding leakage or silent overwrites.
+     - Implemented timezone-aware `isWithinQuietHours` & `computeNextRunAt` in `wedding.venueTimezone`, bidirectional `syncRuleChangesToWeddingConfig` / `syncWeddingConfigToAutomationRules` sync with `Wedding.rsvpConfig` / `dailyHostDigestEnabled` / `vendorSnapshots`, read-only `previewWeddingAutomationAudience`, `sendWeddingAutomationTestPreview`, and Redis-locked `runWeddingAutomationSweep` (hooked into `POST /cron/tick` returning `automationStats`).
+     - Enforces explicit per-`(ruleId, householdId, phoneE164, runWindowKey)` idempotency (`MessageJob.exists` + unique index), `paused_sender_offboarded` skip protection, CoEx `<= 15 mps` throttle, private ceremony address masking, hidden room suppression (`visibility === 'draft_assigned'`), and blank album URL skip protection.
+  3. **Planner Automation REST APIs (`plannerRoutes.ts`):**
+     - Added RBAC-protected, wedding-scoped `GET /automations`, `POST /automations/sync`, `POST /automations`, `PATCH /automations/:ruleId`, `DELETE /automations/:ruleId` (`403 SYSTEM_BLUEPRINT_PROTECTED` on built-in blueprints), `GET /automations/:ruleId/audience-preview`, `POST /automations/:ruleId/test-send`, and paginated `GET /automations/:ruleId/logs` while preserving existing `/reminders/*` endpoints intact.
+  4. **1:1 Salon OS Responsive Wedding Automate UI (`WeddingAutomateView.tsx`, `WeddingAutomateRuleInspector.tsx`, `WeddingTopBarViews.tsx`):**
+     - Replaced legacy `WeddingAutomationsView` body by delegating cleanly to `WeddingAutomateView` (preserving Desktop Top-Bar `Automate` + Mobile Dock/Drawer entrypoints with zero shell edits).
+     - Implemented 4-card `SalonKpiStrip`, `SalonAdaptiveFilterDrawer`, horizontal-scroll category filter chips (`All`, `RSVP`, `Ceremonies`, `Logistics`, `Hosts & Vendors`, `Post-Wedding`), `SalonToolbarSearch`, opaque dark Obsidian (`#14151a` / `#17181b`) rule cards with `>= 44px` inline `WeddingTahoeToggle` switches, and `SalonSplitInspector` (desktop docked split pane, laptop floating overlay, swipe-to-dismiss mobile sheet with sticky footer) featuring live audience preview, quiet hours, template variable chips, 1-click Test Send, and paginated Execution Ledger with zero Salon copy or banned jargon.
+  5. **Automated Verification Suite (`testPhase82WeddingAutomate.ts` — Suite `22v`):**
+     - Verifies `isWithinQuietHours` across IST overnight windows, 8-blueprint seeding & cross-wedding `404` isolation, read-only audience preview zero-mutation math, private ceremony venue masking, hidden draft-room suppression & published-room unlock, blank album URL guard, quiet-hours & offboarded-sender skip logs, idempotent duplicate sweep (`0` extra sends), test-send preview dispatch, `403 SYSTEM_BLUEPRINT_PROTECTED`, bidirectional `dailyHostDigestEnabled` sync, custom rule CRUD, and paginated run logs.
+- **Verification Results:**
+  - `kernel-os`: `npm run type-check` (`tsc --noEmit`) & `npm run build` (`tsc`) — **PASS (`exit 0`)**.
+  - `testPhase82WeddingAutomate.ts` (**Suite `22v`**) — **PASS (`exit 0`)**.
+  - `testPhase81MetaSenderAndFlows.ts` (**Suite `21v`**) — **PASS (`exit 0`)**.
+  - `testMultiNumberInvitesAndCoexOnboarding.ts` — **PASS (`exit 0`)**.
+  - `stressTestWeddingBackend.ts` (**Suites `1–17.12v`**) — **PASS (`exit 0`, zero failures)**.
+  - `testSlice42LiveControl.ts` (**Suite `18v`**) — **PASS (`exit 0`)**.
+  - `testPhase5CrewPwa.ts` (**Suite `19v`**) — **PASS (`exit 0`)**.
+  - `testPhase8bOcrAndHotelPack.ts` (**Suite `20v`**) — **PASS (`exit 0`)**.
+  - `testP2ScaleAndWeddingBridge.ts` — **PASS (`exit 0`)**.
+  - `web`: `npx tsc --noEmit` & `npm run build` — **PASS (`exit 0`)**.
+  - Isolation check: **`0` Zone 1 or Zone 2 files modified**; **`0` user-visible Salon domain copy terms**; committed locally on `develop` (**NO `git push`**).
+
+
 
 
 

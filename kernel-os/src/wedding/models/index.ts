@@ -24,3 +24,5 @@ export { default as getEditAccessRequestModel } from './EditAccessRequest';
 export { default as getPendingMediaUploadModel } from './PendingMediaUpload';
 export { default as getWeddingBlessingModel } from './WeddingBlessing';
 export { default as getWeddingContactModel } from './WeddingContact';
+export { default as getWeddingAutomationRuleModel } from './WeddingAutomationRule';
+export { default as getWeddingAutomationRunLogModel } from './WeddingAutomationRunLog';

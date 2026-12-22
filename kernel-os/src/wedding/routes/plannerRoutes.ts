@@ -53,6 +53,23 @@ import getInboundReplyModel from '../models/InboundReply';
 import getCrewPassModel from '../models/CrewPass';
 import getWeddingContactModel from '../models/WeddingContact';
 import {
+  getWeddingAutomationRuleModel,
+  getWeddingAutomationRunLogModel,
+} from '../models';
+import type {
+  WeddingAutomationCategory,
+  WeddingAutomationTriggerType,
+} from '../models/WeddingAutomationRule';
+import {
+  computeNextRunAt,
+  ensureWeddingAutomationRulesSeeded,
+  previewWeddingAutomationAudience,
+  runWeddingAutomationSweep,
+  sendWeddingAutomationTestPreview,
+  syncRuleChangesToWeddingConfig,
+  syncWeddingConfigToAutomationRules,
+} from '../services/weddingAutomationService';
+import {
   commitAgencyContactsImport,
   promoteContactsToHouseholds,
   stageAgencyContactsImport,
@@ -4238,10 +4255,13 @@ router.patch('/weddings/:weddingId/invite-config', async (req: Request, res: Res
     await wedding.save();
     await cacheDel(`wed:slug:${wedding.subdomainSlug}`);
     if (req.body?.rsvpConfig) {
-      await syncWeddingAutomatedReminders({
-        agencyId: String(wedding.agencyId),
-        weddingId: String(wedding._id),
-      }).catch(() => null);
+      await Promise.all([
+        syncWeddingAutomatedReminders({
+          agencyId: String(wedding.agencyId),
+          weddingId: String(wedding._id),
+        }).catch(() => null),
+        syncWeddingConfigToAutomationRules(wedding).catch(() => null),
+      ]);
     }
     return res.json({
       wedding: {
@@ -8768,6 +8788,7 @@ router.patch('/weddings/:weddingId/host-digest', async (req: Request, res: Respo
       wedding.dailyHostDigestTime = t;
     }
     await wedding.save();
+    await syncWeddingConfigToAutomationRules(wedding).catch(() => null);
     return res.json({
       dailyHostDigestEnabled: Boolean(wedding.dailyHostDigestEnabled),
       dailyHostDigestTime: wedding.dailyHostDigestTime || '20:00',
@@ -8816,6 +8837,7 @@ router.patch('/weddings/:weddingId/vendor-snapshots/config', async (req: Request
     };
     wedding.markModified('vendorSnapshots');
     await wedding.save();
+    await syncWeddingConfigToAutomationRules(wedding).catch(() => null);
     return res.json({ vendorSnapshots: wedding.vendorSnapshots });
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message });
@@ -8895,6 +8917,410 @@ router.post('/weddings/:weddingId/crew-passes/:passId/send-briefing', async (req
     }
 
     return res.json({ sent: queued, briefingText, passUrl, waMeUrl, scopeText });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Phase 8.2: Wedding Automate Engine (8 Seeded Blueprints, Custom Rules, Preview, Test Send & Run Logs)
+// ---------------------------------------------------------------------------
+const VALID_AUTOMATION_CATEGORIES = new Set<WeddingAutomationCategory>([
+  'rsvp',
+  'ceremonies',
+  'logistics',
+  'vendors_hosts',
+  'post_wedding',
+]);
+
+const VALID_AUTOMATION_TRIGGERS = new Set<WeddingAutomationTriggerType>([
+  'rsvp_pending_chaser',
+  'ceremony_briefing',
+  'missing_travel_nudge',
+  'missing_id_nudge',
+  'room_reveal_alert',
+  'host_daily_digest',
+  'vendor_snapshots',
+  'post_wedding_album',
+  'custom_schedule',
+]);
+
+router.get('/weddings/:weddingId/automations', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    const [rules, agency, ceremonies] = await Promise.all([
+      ensureWeddingAutomationRulesSeeded(String(wedding.agencyId), String(wedding._id)),
+      getAgencyModel().findById(wedding.agencyId).lean(),
+      getCeremonyModel().find({ weddingId: wedding._id, agencyId: wedding.agencyId }).lean(),
+    ]);
+
+    const activeRules = rules.filter((r) => r.enabled).length;
+    const scheduledRuns = rules.filter((r) => r.enabled && Boolean(r.nextRunAt)).length;
+    const messagesSent = rules.reduce((sum, r) => sum + Number(r.sentCount || 0), 0);
+    const skippedProtected = rules.reduce((sum, r) => sum + Number(r.skippedCount || 0), 0);
+    const sender = resolveEffectiveWabaForWedding(agency, wedding);
+
+    return res.json({
+      rules: rules.map((r) => ({
+        ...r.toObject(),
+        _id: String(r._id),
+        agencyId: String(r.agencyId),
+        weddingId: String(r.weddingId),
+        nextRunAt: r.nextRunAt || computeNextRunAt(wedding, r, ceremonies) || null,
+      })),
+      kpis: {
+        activeRules,
+        scheduledRuns,
+        messagesSent,
+        skippedProtected,
+      },
+      venueTimezone: wedding.venueTimezone || 'Asia/Kolkata',
+      officialAlbumUrl: wedding.officialAlbumUrl || '',
+      senderStatus: {
+        senderMode: sender.senderMode,
+        connectionStatus: sender.connectionStatus,
+        label: sender.label,
+        displayPhoneNumber: sender.displayPhoneNumber,
+      },
+    });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+router.post('/weddings/:weddingId/automations/sync', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    const force = req.body?.force === true;
+    const dispatchNow = req.body?.dispatchNow === true;
+    const [legacySync, autoSweep] = await Promise.all([
+      syncWeddingAutomatedReminders({
+        agencyId: String(wedding.agencyId),
+        weddingId: String(wedding._id),
+      }),
+      runWeddingAutomationSweep(new Date(), {
+        weddingId: String(wedding._id),
+        force,
+      }),
+    ]);
+    const dispatchOut = dispatchNow
+      ? await dispatchDueWeddingMessageJobs(
+          Number(req.body?.limit || 50),
+          String(wedding._id)
+        )
+      : null;
+    return res.json({ legacySync, autoSweep, dispatchOut });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+router.post('/weddings/:weddingId/automations', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    const name = String(req.body?.name || '').trim().slice(0, 120);
+    if (name.length < 2) {
+      return res.status(400).json({ error: 'Automation rule name must be at least 2 characters.' });
+    }
+    const category = VALID_AUTOMATION_CATEGORIES.has(req.body?.category)
+      ? (req.body.category as WeddingAutomationCategory)
+      : 'ceremonies';
+    const triggerType = VALID_AUTOMATION_TRIGGERS.has(req.body?.triggerType)
+      ? (req.body.triggerType as WeddingAutomationTriggerType)
+      : 'custom_schedule';
+
+    const ceremonies = await getCeremonyModel()
+      .find({ weddingId: wedding._id, agencyId: wedding.agencyId })
+      .lean();
+    const rawFilter = req.body?.audienceFilter && typeof req.body.audienceFilter === 'object' ? req.body.audienceFilter : {};
+    const rawQuiet = req.body?.quietHours && typeof req.body.quietHours === 'object' ? req.body.quietHours : {};
+    const enabled = req.body?.enabled === true;
+    const offsetHours = Math.max(-720, Math.min(720, Number(req.body?.offsetHours ?? -24) || 0));
+    const scheduleTimeLocal = /^\d{2}:\d{2}$/.test(String(req.body?.scheduleTimeLocal || ''))
+      ? String(req.body.scheduleTimeLocal)
+      : '10:00';
+
+    const draftRule = {
+      triggerType,
+      enabled,
+      offsetHours,
+      scheduleTimeLocal,
+      audienceFilter: {
+        rsvpStatus: ['all', 'pending', 'maybe', 'confirmed'].includes(rawFilter.rsvpStatus)
+          ? rawFilter.rsvpStatus
+          : 'all',
+        side: ['all', 'bride', 'groom', 'vip'].includes(rawFilter.side) ? rawFilter.side : 'all',
+        ceremonyId:
+          rawFilter.ceremonyId && Types.ObjectId.isValid(String(rawFilter.ceremonyId))
+            ? String(rawFilter.ceremonyId)
+            : '',
+        vipOnly: Boolean(rawFilter.vipOnly),
+        outstationOnly: Boolean(rawFilter.outstationOnly),
+        missingTravel: Boolean(rawFilter.missingTravel),
+        missingId: Boolean(rawFilter.missingId),
+      },
+    };
+
+    const Rule = getWeddingAutomationRuleModel();
+    const created = await Rule.create({
+      agencyId: wedding.agencyId,
+      weddingId: wedding._id,
+      ruleKey: `custom_${generateUrlToken(5).toLowerCase()}`,
+      isSystemBlueprint: false,
+      category,
+      name,
+      description: String(req.body?.description || '').trim().slice(0, 500),
+      enabled,
+      triggerType,
+      offsetHours,
+      scheduleTimeLocal,
+      audienceFilter: draftRule.audienceFilter,
+      templateName: String(req.body?.templateName || 'tharo_wedding_utility_v1').trim().slice(0, 120),
+      templateLanguage: String(req.body?.templateLanguage || 'en').trim().slice(0, 16) || 'en',
+      customVariables:
+        req.body?.customVariables && typeof req.body.customVariables === 'object'
+          ? req.body.customVariables
+          : {},
+      messageBodyOverride: String(req.body?.messageBodyOverride || '').trim().slice(0, 1200),
+      quietHours: {
+        enabled: rawQuiet.enabled !== false,
+        startLocal: /^\d{2}:\d{2}$/.test(String(rawQuiet.startLocal || ''))
+          ? String(rawQuiet.startLocal)
+          : '22:00',
+        endLocal: /^\d{2}:\d{2}$/.test(String(rawQuiet.endLocal || ''))
+          ? String(rawQuiet.endLocal)
+          : '07:00',
+      },
+      respectOptOut: true,
+      respectPrivateVenues: true,
+      respectRoomVisibility: true,
+      targetSubTab: String(req.body?.targetSubTab || 'households').trim().slice(0, 40) || 'households',
+      nextRunAt: computeNextRunAt(wedding, draftRule, ceremonies),
+    });
+
+    return res.status(201).json({ rule: created });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+router.patch('/weddings/:weddingId/automations/:ruleId', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    const ruleId = String(req.params.ruleId || '');
+    if (!Types.ObjectId.isValid(ruleId)) {
+      return res.status(404).json({ error: 'Automation rule not found.' });
+    }
+    const Rule = getWeddingAutomationRuleModel();
+    const rule = await Rule.findOne({
+      _id: ruleId,
+      weddingId: wedding._id,
+      agencyId: wedding.agencyId,
+    });
+    if (!rule) return res.status(404).json({ error: 'Automation rule not found.' });
+
+    const body = req.body || {};
+    if (typeof body.enabled === 'boolean') rule.enabled = body.enabled;
+    if (typeof body.name === 'string' && body.name.trim().length >= 2) {
+      rule.name = body.name.trim().slice(0, 120);
+    }
+    if (typeof body.description === 'string') {
+      rule.description = body.description.trim().slice(0, 500);
+    }
+    if (body.offsetHours !== undefined && Number.isFinite(Number(body.offsetHours))) {
+      rule.offsetHours = Math.max(-720, Math.min(720, Number(body.offsetHours)));
+    }
+    if (typeof body.scheduleTimeLocal === 'string' && /^\d{2}:\d{2}$/.test(body.scheduleTimeLocal.trim())) {
+      rule.scheduleTimeLocal = body.scheduleTimeLocal.trim();
+    }
+    if (body.audienceFilter && typeof body.audienceFilter === 'object') {
+      const f = body.audienceFilter;
+      rule.audienceFilter = {
+        rsvpStatus: ['all', 'pending', 'maybe', 'confirmed'].includes(f.rsvpStatus)
+          ? f.rsvpStatus
+          : rule.audienceFilter?.rsvpStatus || 'all',
+        side: ['all', 'bride', 'groom', 'vip'].includes(f.side)
+          ? f.side
+          : rule.audienceFilter?.side || 'all',
+        ceremonyId:
+          f.ceremonyId === ''
+            ? ''
+            : f.ceremonyId && Types.ObjectId.isValid(String(f.ceremonyId))
+            ? String(f.ceremonyId)
+            : rule.audienceFilter?.ceremonyId || '',
+        vipOnly: f.vipOnly !== undefined ? Boolean(f.vipOnly) : Boolean(rule.audienceFilter?.vipOnly),
+        outstationOnly:
+          f.outstationOnly !== undefined
+            ? Boolean(f.outstationOnly)
+            : Boolean(rule.audienceFilter?.outstationOnly),
+        missingTravel:
+          f.missingTravel !== undefined
+            ? Boolean(f.missingTravel)
+            : Boolean(rule.audienceFilter?.missingTravel),
+        missingId:
+          f.missingId !== undefined ? Boolean(f.missingId) : Boolean(rule.audienceFilter?.missingId),
+      };
+    }
+    if (typeof body.templateName === 'string' && body.templateName.trim()) {
+      rule.templateName = body.templateName.trim().slice(0, 120);
+    }
+    if (typeof body.templateLanguage === 'string' && body.templateLanguage.trim()) {
+      rule.templateLanguage = body.templateLanguage.trim().slice(0, 16);
+    }
+    if (body.customVariables && typeof body.customVariables === 'object') {
+      rule.customVariables = body.customVariables;
+      rule.markModified('customVariables');
+    }
+    if (typeof body.messageBodyOverride === 'string') {
+      rule.messageBodyOverride = body.messageBodyOverride.trim().slice(0, 1200);
+    }
+    if (body.quietHours && typeof body.quietHours === 'object') {
+      const q = body.quietHours;
+      rule.quietHours = {
+        enabled: q.enabled !== undefined ? Boolean(q.enabled) : Boolean(rule.quietHours?.enabled),
+        startLocal:
+          typeof q.startLocal === 'string' && /^\d{2}:\d{2}$/.test(q.startLocal.trim())
+            ? q.startLocal.trim()
+            : rule.quietHours?.startLocal || '22:00',
+        endLocal:
+          typeof q.endLocal === 'string' && /^\d{2}:\d{2}$/.test(q.endLocal.trim())
+            ? q.endLocal.trim()
+            : rule.quietHours?.endLocal || '07:00',
+      };
+    }
+
+    // Privacy & opt-out guardrails are immutable
+    rule.respectOptOut = true;
+    rule.respectPrivateVenues = true;
+    rule.respectRoomVisibility = true;
+
+    const ceremonies = await getCeremonyModel()
+      .find({ weddingId: wedding._id, agencyId: wedding.agencyId })
+      .lean();
+    rule.nextRunAt = computeNextRunAt(wedding, rule, ceremonies);
+    await rule.save();
+    await syncRuleChangesToWeddingConfig(wedding, rule);
+
+    return res.json({ rule });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+router.delete('/weddings/:weddingId/automations/:ruleId', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    const ruleId = String(req.params.ruleId || '');
+    if (!Types.ObjectId.isValid(ruleId)) {
+      return res.status(404).json({ error: 'Automation rule not found.' });
+    }
+    const Rule = getWeddingAutomationRuleModel();
+    const rule = await Rule.findOne({
+      _id: ruleId,
+      weddingId: wedding._id,
+      agencyId: wedding.agencyId,
+    });
+    if (!rule) return res.status(404).json({ error: 'Automation rule not found.' });
+    if (rule.isSystemBlueprint) {
+      return res.status(403).json({
+        code: 'SYSTEM_BLUEPRINT_PROTECTED',
+        error: 'Built-in wedding blueprints cannot be deleted — pause the rule instead.',
+      });
+    }
+    await Promise.all([
+      Rule.deleteOne({ _id: rule._id, weddingId: wedding._id, agencyId: wedding.agencyId }),
+      getWeddingAutomationRunLogModel().deleteMany({
+        ruleId: rule._id,
+        weddingId: wedding._id,
+        agencyId: wedding.agencyId,
+      }),
+    ]);
+    return res.json({ deleted: true });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+router.get('/weddings/:weddingId/automations/:ruleId/audience-preview', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    const ruleId = String(req.params.ruleId || '');
+    if (!Types.ObjectId.isValid(ruleId)) {
+      return res.status(404).json({ error: 'Automation rule not found.' });
+    }
+    const rule = await getWeddingAutomationRuleModel()
+      .findOne({ _id: ruleId, weddingId: wedding._id, agencyId: wedding.agencyId })
+      .lean();
+    if (!rule) return res.status(404).json({ error: 'Automation rule not found.' });
+
+    const preview = await previewWeddingAutomationAudience({
+      agencyId: String(wedding.agencyId),
+      weddingId: String(wedding._id),
+      rule,
+    });
+    return res.json(preview);
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+router.post('/weddings/:weddingId/automations/:ruleId/test-send', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    const ruleId = String(req.params.ruleId || '');
+    if (!Types.ObjectId.isValid(ruleId)) {
+      return res.status(404).json({ error: 'Automation rule not found.' });
+    }
+    let targetPhone = String(req.body?.phone || '').trim();
+    if (!targetPhone && req.weddingUser?.userId) {
+      const me = await getWeddingUserModel()
+        .findById(req.weddingUser.userId)
+        .select('phoneE164')
+        .lean();
+      targetPhone = String(me?.phoneE164 || '').trim();
+    }
+    if (!targetPhone) {
+      return res.status(400).json({ error: 'Provide a destination WhatsApp phone number for test preview.' });
+    }
+    const out = await sendWeddingAutomationTestPreview({
+      agencyId: String(wedding.agencyId),
+      weddingId: String(wedding._id),
+      ruleId,
+      targetPhone,
+      plannerName: req.weddingUser?.name || 'Planner Preview',
+    });
+    return res.json(out);
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+router.get('/weddings/:weddingId/automations/:ruleId/logs', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    const ruleId = String(req.params.ruleId || '');
+    if (!Types.ObjectId.isValid(ruleId)) {
+      return res.status(404).json({ error: 'Automation rule not found.' });
+    }
+    const rule = await getWeddingAutomationRuleModel()
+      .findOne({ _id: ruleId, weddingId: wedding._id, agencyId: wedding.agencyId })
+      .select('_id')
+      .lean();
+    if (!rule) return res.status(404).json({ error: 'Automation rule not found.' });
+
+    const page = Math.max(1, Number(req.query.page || 1) || 1);
+    const limit = Math.min(50, Math.max(1, Number(req.query.limit || 15) || 15));
+    const RunLog = getWeddingAutomationRunLogModel();
+    const filter = { ruleId: rule._id, weddingId: wedding._id, agencyId: wedding.agencyId };
+    const [logs, total] = await Promise.all([
+      RunLog.find(filter)
+        .sort({ triggeredAt: -1, _id: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .lean(),
+      RunLog.countDocuments(filter),
+    ]);
+    return res.json({ logs, total, page, limit });
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message });
   }
