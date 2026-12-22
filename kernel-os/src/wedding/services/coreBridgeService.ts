@@ -839,3 +839,85 @@ export async function findCoreWeddingTenantByPhoneNumberId(phoneNumberId: string
 
   return { coreTenant, agency };
 }
+
+/**
+ * Rejects any WhatsApp `phoneNumberId` already claimed by a non-Wedding Core Tenant
+ * (Salon, Clinic, Dental, Real Estate, etc.) OR by another WeddingAgency / Wedding override.
+ * Prevents cross-vertical inbound webhook hijacking and cross-agency channel collisions.
+ */
+export async function assertWeddingPhoneNumberIdAvailable(input: {
+  phoneNumberId?: string | null;
+  currentAgencyId: string;
+  currentCoreTenantId?: string | null;
+}): Promise<void> {
+  const pid = String(input.phoneNumberId || '').trim();
+  if (!pid) return;
+
+  if (mongoose.connection.readyState === 1) {
+    const otherVerticalTenant = await Tenant.findOne({
+      'channels.phoneNumberId': pid,
+      vertical: { $ne: 'wedding' },
+    })
+      .select('_id vertical')
+      .lean();
+    if (otherVerticalTenant) {
+      const err: any = new Error(
+        'This WhatsApp Phone Number ID is already connected to another workspace vertical.'
+      );
+      err.status = 409;
+      err.code = 'WABA_NUMBER_IN_USE_BY_ANOTHER_VERTICAL';
+      throw err;
+    }
+
+    const coreTenantFilter: Record<string, any> = {
+      'channels.phoneNumberId': pid,
+      vertical: 'wedding',
+    };
+    if (input.currentCoreTenantId && Types.ObjectId.isValid(String(input.currentCoreTenantId))) {
+      coreTenantFilter._id = { $ne: new Types.ObjectId(String(input.currentCoreTenantId)) };
+    }
+    const otherWeddingCoreTenant = await Tenant.findOne(coreTenantFilter)
+      .select('_id')
+      .lean();
+    if (otherWeddingCoreTenant) {
+      const err: any = new Error(
+        'This WhatsApp Phone Number ID is already connected to another Wedding agency.'
+      );
+      err.status = 409;
+      err.code = 'WABA_NUMBER_IN_USE_BY_ANOTHER_AGENCY';
+      throw err;
+    }
+  }
+
+  if (Types.ObjectId.isValid(String(input.currentAgencyId))) {
+    const agencyObjId = new Types.ObjectId(String(input.currentAgencyId));
+    const [otherAgency, otherAgencyWedding] = await Promise.all([
+      getWeddingAgencyModel()
+        .findOne({
+          _id: { $ne: agencyObjId },
+          $or: [
+            { 'wabaConfig.phoneNumberId': pid },
+            { 'wabaPool.phoneNumberId': pid },
+          ],
+        })
+        .select('_id')
+        .lean(),
+      getWeddingModelDef()
+        .findOne({
+          agencyId: { $ne: agencyObjId },
+          'wabaOverride.phoneNumberId': pid,
+        })
+        .select('_id')
+        .lean(),
+    ]);
+
+    if (otherAgency || otherAgencyWedding) {
+      const err: any = new Error(
+        'This WhatsApp Phone Number ID is already connected to another Wedding agency.'
+      );
+      err.status = 409;
+      err.code = 'WABA_NUMBER_IN_USE_BY_ANOTHER_AGENCY';
+      throw err;
+    }
+  }
+}

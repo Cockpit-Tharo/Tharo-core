@@ -21,6 +21,7 @@ import {
 } from '../middleware/weddingAuth';
 import { decryptSecret, encryptSecret } from '../../core/security/secretCrypto';
 import {
+  assertWeddingPhoneNumberIdAvailable,
   revokeWeddingUserFromCoreMembership,
   syncAgencyToCoreTenant,
   syncWeddingUserToCoreMembership,
@@ -5709,6 +5710,15 @@ router.patch('/waba-config', requireWeddingSuperAdmin, async (req: Request, res:
     const agency = await getAgencyModel().findById(req.weddingUser!.agencyId);
     if (!agency) return res.status(404).json({ error: 'Agency not found.' });
     const prevPhoneId = agency.wabaConfig?.phoneNumberId;
+    const nextPhoneNumberId =
+      req.body?.phoneNumberId !== undefined
+        ? String(req.body.phoneNumberId).trim()
+        : agency.wabaConfig?.phoneNumberId;
+    await assertWeddingPhoneNumberIdAvailable({
+      phoneNumberId: nextPhoneNumberId,
+      currentAgencyId: String(agency._id),
+      currentCoreTenantId: agency.coreTenantId ? String(agency.coreTenantId) : null,
+    });
     const mode =
       req.body?.mode !== undefined
         ? req.body.mode === 'agency_waba'
@@ -5731,10 +5741,7 @@ router.patch('/waba-config', requireWeddingSuperAdmin, async (req: Request, res:
         req.body?.displayPhoneNumber !== undefined
           ? String(req.body.displayPhoneNumber).trim()
           : agency.wabaConfig?.displayPhoneNumber,
-      phoneNumberId:
-        req.body?.phoneNumberId !== undefined
-          ? String(req.body.phoneNumberId).trim()
-          : agency.wabaConfig?.phoneNumberId,
+      phoneNumberId: nextPhoneNumberId,
       wabaId:
         req.body?.wabaId !== undefined
           ? String(req.body.wabaId).trim()
@@ -5754,7 +5761,7 @@ router.patch('/waba-config', requireWeddingSuperAdmin, async (req: Request, res:
     await syncAgencyToCoreTenant(agency).catch(() => null);
     return res.json(formatSafeWabaConfig(agency));
   } catch (err: any) {
-    return res.status(400).json({ error: err.message });
+    return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
   }
 });
 
@@ -6942,6 +6949,11 @@ router.post('/waba-pool', requireWeddingSuperAdmin, async (req: Request, res: Re
     if (!phoneNumberId || !wabaId || !displayPhoneNumber) {
       return res.status(400).json({ error: 'label, displayPhoneNumber, phoneNumberId and wabaId are required.' });
     }
+    await assertWeddingPhoneNumberIdAvailable({
+      phoneNumberId,
+      currentAgencyId: String(agency._id),
+      currentCoreTenantId: agency.coreTenantId ? String(agency.coreTenantId) : null,
+    });
     const rawToken = typeof req.body?.accessToken === 'string' ? req.body.accessToken.trim() : '';
     const entryId = `waba_${generateUrlToken(6).toLowerCase()}`;
     const currentPool = Array.isArray(agency.wabaPool) ? agency.wabaPool : [];
@@ -6968,7 +6980,7 @@ router.post('/waba-pool', requireWeddingSuperAdmin, async (req: Request, res: Re
     await syncAgencyToCoreTenant(agency).catch(() => null);
     return res.status(201).json(formatSafeWabaConfig(agency));
   } catch (err: any) {
-    return res.status(400).json({ error: err.message });
+    return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
   }
 });
 
@@ -7009,12 +7021,26 @@ router.post('/embedded-signup', requireWeddingSuperAdmin, async (req: Request, r
       return res.status(503).json({ error: 'Core workspace synchronization unavailable.' });
     }
 
+    if (req.body?.sessionMeta?.phone_number_id) {
+      await assertWeddingPhoneNumberIdAvailable({
+        phoneNumberId: String(req.body.sessionMeta.phone_number_id),
+        currentAgencyId: String(agency._id),
+        currentCoreTenantId: String(coreTenant._id),
+      });
+    }
+
     const result = await connectEmbeddedSignupChannelToTenant({
       tenant: coreTenant,
       code,
       label,
       isDefault,
       sessionMeta: req.body?.sessionMeta,
+    });
+
+    await assertWeddingPhoneNumberIdAvailable({
+      phoneNumberId: result.channel.phoneNumberId,
+      currentAgencyId: String(agency._id),
+      currentCoreTenantId: String(coreTenant._id),
     });
 
     if (weddingId && Types.ObjectId.isValid(weddingId)) {
@@ -7052,6 +7078,7 @@ router.post('/embedded-signup', requireWeddingSuperAdmin, async (req: Request, r
     const metaMessage = err?.response?.data?.error?.message;
     return res.status(status >= 400 && status < 600 ? status : 400).json({
       error: metaMessage || err.message || 'Wedding Embedded Signup failed.',
+      ...(err?.code ? { code: err.code } : {}),
     });
   }
 });
@@ -7148,6 +7175,20 @@ router.patch('/weddings/:weddingId/waba-override', async (req: Request, res: Res
     if (useAgencyDefault) {
       wedding.wabaOverride = { useAgencyDefault: true };
     } else {
+      const nextPhoneNumberId = req.body?.phoneNumberId
+        ? String(req.body.phoneNumberId).trim()
+        : undefined;
+      if (nextPhoneNumberId) {
+        const ownerAgency = await getAgencyModel()
+          .findById(wedding.agencyId)
+          .select('coreTenantId')
+          .lean();
+        await assertWeddingPhoneNumberIdAvailable({
+          phoneNumberId: nextPhoneNumberId,
+          currentAgencyId: String(wedding.agencyId),
+          currentCoreTenantId: ownerAgency?.coreTenantId ? String(ownerAgency.coreTenantId) : null,
+        });
+      }
       const nextToken = typeof req.body?.accessToken === 'string' ? req.body.accessToken.trim() : '';
       const existingToken =
         wedding.wabaOverride?.accessToken && wedding.wabaOverride.accessToken.trim()
@@ -7161,7 +7202,7 @@ router.patch('/weddings/:weddingId/waba-override', async (req: Request, res: Res
         displayPhoneNumber: req.body?.displayPhoneNumber
           ? String(req.body.displayPhoneNumber).trim()
           : undefined,
-        phoneNumberId: req.body?.phoneNumberId ? String(req.body.phoneNumberId).trim() : undefined,
+        phoneNumberId: nextPhoneNumberId,
         wabaId: req.body?.wabaId ? String(req.body.wabaId).trim() : undefined,
         accessToken: nextToken ? encryptSecret(nextToken) : existingToken,
         coExEnabled: req.body?.coExEnabled !== false,
@@ -7176,7 +7217,7 @@ router.patch('/weddings/:weddingId/waba-override', async (req: Request, res: Res
     ]);
     return res.json({ wedding });
   } catch (err: any) {
-    return res.status(err.status || 400).json({ error: err.message });
+    return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
   }
 });
 

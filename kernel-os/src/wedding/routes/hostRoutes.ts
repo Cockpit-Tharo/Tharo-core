@@ -35,7 +35,7 @@ import { computeWeddingCateringSummary } from '../services/householdImportExport
 import { applyPlannerCeremonyOverride, approveHostESignProof } from '../services/ceremonyStateService';
 import { getWeddingReminderSummary, resolveEffectiveWabaForWedding } from '../services/messagingOrchestrator';
 import getAgencyModel from '../models/Agency';
-import { syncAgencyToCoreTenant } from '../services/coreBridgeService';
+import { assertWeddingPhoneNumberIdAvailable, syncAgencyToCoreTenant } from '../services/coreBridgeService';
 import { connectEmbeddedSignupChannelToTenant } from '../../core/messaging/channelRouter';
 import { invalidateWeddingPhoneCache } from '../services/inboundReplyService';
 import { CONTINGENCY_SUGGESTION_PRESETS } from '../data/rsvpSuggestionRegistry';
@@ -552,12 +552,26 @@ router.post('/weddings/:weddingId/embedded-signup', async (req: Request, res: Re
       });
     }
 
+    if (req.body?.sessionMeta?.phone_number_id) {
+      await assertWeddingPhoneNumberIdAvailable({
+        phoneNumberId: String(req.body.sessionMeta.phone_number_id),
+        currentAgencyId: String(agency._id),
+        currentCoreTenantId: String(coreTenant._id),
+      });
+    }
+
     const result = await connectEmbeddedSignupChannelToTenant({
       tenant: coreTenant,
       code,
       label,
       isDefault: false,
       sessionMeta: req.body?.sessionMeta,
+    });
+
+    await assertWeddingPhoneNumberIdAvailable({
+      phoneNumberId: result.channel.phoneNumberId,
+      currentAgencyId: String(agency._id),
+      currentCoreTenantId: String(coreTenant._id),
     });
 
     const prevPid = wedding.wabaOverride?.phoneNumberId;
@@ -596,6 +610,7 @@ router.post('/weddings/:weddingId/embedded-signup', async (req: Request, res: Re
     const metaMessage = err?.response?.data?.error?.message;
     return res.status(status >= 400 && status < 600 ? status : 400).json({
       error: metaMessage || err.message || 'Unable to connect WhatsApp Business number.',
+      ...(err?.code ? { code: err.code } : {}),
     });
   }
 });

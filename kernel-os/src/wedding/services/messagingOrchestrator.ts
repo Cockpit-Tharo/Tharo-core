@@ -576,7 +576,7 @@ export async function queueCustomGroupDispatch(input: {
     } catch (err: any) {
       if (err?.code === 11000 || Array.isArray(err?.writeErrors)) {
         const writeErrors = Array.isArray(err?.writeErrors) ? err.writeErrors : [];
-        const nonDup = writeErrors.find((we: any) => we?.code !== 11000);
+        const nonDup = writeErrors.find((we: any) => (we?.code ?? we?.err?.code) !== 11000);
         if (nonDup) throw err;
         dedupedCount = writeErrors.length;
         queuedCount = Number(
@@ -1162,7 +1162,7 @@ export async function syncHouseholdPrepReminders(input: {
       } catch (err: any) {
         if (err?.code === 11000 || Array.isArray(err?.writeErrors)) {
           const writeErrors = Array.isArray(err?.writeErrors) ? err.writeErrors : [];
-          const nonDup = writeErrors.find((we: any) => we?.code !== 11000);
+          const nonDup = writeErrors.find((we: any) => (we?.code ?? we?.err?.code) !== 11000);
           if (nonDup) throw err;
           scheduled += Number(
             err?.result?.insertedCount ?? Math.max(0, toInsert.length - writeErrors.length)
@@ -1297,7 +1297,7 @@ export async function syncWeddingAutomatedReminders(input: {
     } catch (err: any) {
       if (err?.code === 11000 || Array.isArray(err?.writeErrors)) {
         const writeErrors = Array.isArray(err?.writeErrors) ? err.writeErrors : [];
-        const nonDup = writeErrors.find((we: any) => we?.code !== 11000);
+        const nonDup = writeErrors.find((we: any) => (we?.code ?? we?.err?.code) !== 11000);
         if (nonDup) throw err;
         nudgesScheduled = Number(
           err?.result?.insertedCount ?? Math.max(0, nudgeDocs.length - writeErrors.length)

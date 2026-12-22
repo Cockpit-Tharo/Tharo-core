@@ -13,6 +13,63 @@ import {
   syncWeddingAutomatedReminders,
 } from './messagingOrchestrator';
 
+function resolveValidTimeZone(rawTimeZone?: string): string {
+  const candidate = String(rawTimeZone || '').trim() || 'Asia/Kolkata';
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: candidate });
+    return candidate;
+  } catch {
+    return 'Asia/Kolkata';
+  }
+}
+
+function getTimeZoneOffsetMs(utcDate: Date, timeZone: string): number {
+  const dtf = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    hour12: false,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  });
+  const parts = dtf.formatToParts(utcDate);
+  const map: Record<string, number> = {};
+  for (const p of parts) {
+    if (p.type !== 'literal') map[p.type] = Number(p.value);
+  }
+  const hour = map.hour === 24 ? 0 : map.hour;
+  const asUtcMs = Date.UTC(map.year, map.month - 1, map.day, hour, map.minute, map.second);
+  const baseMs = utcDate.getTime() - (utcDate.getTime() % 1000);
+  return asUtcMs - baseMs;
+}
+
+/**
+ * Computes `23:59:59.999` of `anchorDate`'s local calendar day inside `rawTimeZone`,
+ * returned as a UTC `Date` (DST-safe via 2-pass offset convergence).
+ */
+export function getEndOfCalendarDayUtcInTimeZone(anchorDate: Date, rawTimeZone?: string): Date {
+  const tz = resolveValidTimeZone(rawTimeZone);
+  const dtf = new Intl.DateTimeFormat('en-US', {
+    timeZone: tz,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  });
+  const parts = dtf.formatToParts(anchorDate);
+  const map: Record<string, number> = {};
+  for (const p of parts) {
+    if (p.type !== 'literal') map[p.type] = Number(p.value);
+  }
+  const nextDayWallUtcMs = Date.UTC(map.year, map.month - 1, map.day + 1, 0, 0, 0, 0);
+  const off1 = getTimeZoneOffsetMs(new Date(nextDayWallUtcMs), tz);
+  const guess1 = nextDayWallUtcMs - off1;
+  const off2 = getTimeZoneOffsetMs(new Date(guess1), tz);
+  const nextMidnightUtcMs = nextDayWallUtcMs - off2;
+  return new Date(nextMidnightUtcMs - 1);
+}
+
 export type WeddingThemeContext = Pick<
   IWedding,
   'status' | 'baseThemeTokens' | 'postWeddingThemeTokens' | 'liveOverride' | 'title' | 'coupleNames'
@@ -353,9 +410,13 @@ export async function applyPlannerCeremonyOverride(input: {
 
     const shouldCascade = Boolean(input.shiftLaterCeremonies ?? input.cascade ?? false);
     if (shouldCascade) {
+      const endOfVenueDayUtc = getEndOfCalendarDayUtcInTimeZone(
+        new Date(ceremony.startTime),
+        wedding.venueTimezone
+      );
       const subsequent = await Ceremony.find({
         weddingId: wedding._id,
-        startTime: { $gt: ceremony.startTime },
+        startTime: { $gt: ceremony.startTime, $lte: endOfVenueDayUtc },
         state: { $ne: 'completed' },
       });
 

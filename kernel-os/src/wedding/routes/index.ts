@@ -48,6 +48,7 @@ import getCeremonyModel from '../models/Ceremony';
 import getCrewPassModel from '../models/CrewPass';
 import getHouseholdModel from '../models/Household';
 import getWeddingModelDef from '../models/Wedding';
+import { getWeddingDbHealthStatus } from '../db/weddingConnection';
 import { getStorageAdapter } from '../adapters';
 import {
   assertTableQrRateLimit,
@@ -59,9 +60,22 @@ import { validateCrewPassAccess } from '../services/pickupClusterService';
 
 const weddingRouter = Router();
 
-weddingRouter.get('/health', (_req: Request, res: Response) => {
-  res.json({ status: 'online', vertical: 'wedding_os', db: 'tharo_wedding_os', zeroAudioDownload: true });
-});
+export const handleWeddingHealthCheck = (_req: Request, res: Response) => {
+  const weddingDb = getWeddingDbHealthStatus();
+  return res.status(weddingDb.connected ? 200 : 503).json({
+    status: weddingDb.connected ? 'online' : 'degraded',
+    vertical: 'wedding_os',
+    db: (process.env.WEDDING_DB_NAME || 'tharo_wedding_os').trim() || 'tharo_wedding_os',
+    zeroAudioDownload: true,
+    weddingDb: {
+      status: weddingDb.status,
+      dedicatedPool: weddingDb.dedicatedPool,
+    },
+    timestamp: new Date().toISOString(),
+  });
+};
+
+weddingRouter.get('/health', handleWeddingHealthCheck);
 
 weddingRouter.use('/auth', authRoutes);
 weddingRouter.use('/planner', plannerRoutes);

@@ -50,6 +50,9 @@ import { getStorageAdapter } from '../adapters';
 async function main() {
   console.log('=== THARO WEDDING OS — 150-GUEST END-TO-END BACKEND STRESS TEST ===');
   process.env.WEDDING_FORCE_MOCK_MESSAGING = 'true';
+  process.env.THARO_SKIP_AUTO_BOOTSTRAP = 'true';
+  process.env.JWT_ACCESS_SECRET = process.env.JWT_ACCESS_SECRET || 'stress-test-jwt-access-secret-32b!';
+  const { handleHealthCheck } = await import('../../server');
 
   const mongod = await MongoMemoryServer.create({ instance: { launchTimeout: 60000 } });
   const uri = mongod.getUri();
@@ -117,8 +120,10 @@ async function main() {
     assert.equal(entResDup.deduped, true);
     assert.equal(entResDup.entitlements.eventCreditsRemaining, 3);
 
-    const startDate = new Date(Date.now() + 2 * 24 * 3600 * 1000);
-    const endDate = new Date(Date.now() + 5 * 24 * 3600 * 1000);
+    const baseDayStartUtc = new Date();
+    baseDayStartUtc.setUTCHours(4, 30, 0, 0); // 10:00 AM IST
+    const startDate = new Date(baseDayStartUtc.getTime() + 2 * 24 * 3600 * 1000);
+    const endDate = new Date(startDate.getTime() + 3 * 24 * 3600 * 1000);
     const retSched = computeRetentionSchedule(endDate, 10, 45);
 
     const realWedding = await Wedding.create({
@@ -171,8 +176,8 @@ async function main() {
         title: 'Private Family Pithi & Haldi',
         phaseKey: 'haldi',
         sortOrder: 1,
-        startTime: new Date(startDate.getTime() + 4 * 3600 * 1000),
-        endTime: new Date(startDate.getTime() + 7 * 3600 * 1000),
+        startTime: new Date(startDate.getTime() + 0 * 3600 * 1000), // Day 1 10:00 IST
+        endTime: new Date(startDate.getTime() + 3 * 3600 * 1000),
         isPrivate: true,
         isSolemnRitual: false,
         venueName: 'Courtyard Pool',
@@ -186,8 +191,8 @@ async function main() {
         title: 'Mehendi Garden',
         phaseKey: 'mehendi',
         sortOrder: 2,
-        startTime: new Date(startDate.getTime() + 12 * 3600 * 1000),
-        endTime: new Date(startDate.getTime() + 16 * 3600 * 1000),
+        startTime: new Date(startDate.getTime() + 5 * 3600 * 1000), // Day 1 15:00 IST
+        endTime: new Date(startDate.getTime() + 9 * 3600 * 1000),
         isPrivate: false,
         isSolemnRitual: false,
         venueName: 'Banyan Lawn',
@@ -406,8 +411,10 @@ async function main() {
     assert.ok(!ics.includes('Private Family Pithi & Haldi'));
     assert.ok(ics.includes('Mehendi Garden'));
 
-    // Test +45m Cascade Delay
+    // Test +45m Same-Day Cascade Delay (Day 1 Haldi + Mehendi shift; Day 2 Sangeet & Day 3 Pheras stay untouched)
     const beforeMehendiStart = ceremonies[1].startTime.getTime();
+    const beforeSangeetStart = ceremonies[2].startTime.getTime();
+    const beforePherasStart = ceremonies[3].startTime.getTime();
     const delayRes = await applyPlannerCeremonyOverride({
       agencyId,
       weddingId: String(realWedding._id),
@@ -418,9 +425,13 @@ async function main() {
       actorUserId: plannerAuth.user.userId,
       actorName: plannerAuth.user.name,
     });
-    assert.equal(delayRes.shiftedCeremonyIds.length, 4);
+    assert.equal(delayRes.shiftedCeremonyIds.length, 2, 'Cascade must shift only same-day ceremonies in venueTimezone');
     const mehendiAfter = await Ceremony.findById(ceremonies[1]._id).lean();
+    const sangeetAfter = await Ceremony.findById(ceremonies[2]._id).lean();
+    const pherasAfter = await Ceremony.findById(ceremonies[3]._id).lean();
     assert.equal(mehendiAfter!.startTime.getTime() - beforeMehendiStart, 45 * 60 * 1000);
+    assert.equal(sangeetAfter!.startTime.getTime(), beforeSangeetStart, 'Day 2 Sangeet must stay untouched');
+    assert.equal(pherasAfter!.startTime.getTime(), beforePherasStart, 'Day 3 Pheras must stay untouched');
 
     // 7. Auto-Suggest Room Allotment + Reveal Lock + Atomic Swap + Publish
     console.log('7. Testing Room Auto-Suggest Engine, Reveal Lock & Atomic Swap...');
@@ -1444,6 +1455,9 @@ async function main() {
           body: JSON.stringify({}),
         }
       );
+      if (syncRemRes.status !== 200) {
+        throw new Error(`reminders/dispatch-now returned ${syncRemRes.status}: ${await syncRemRes.text()}`);
+      }
       assert.equal(syncRemRes.status, 200);
       const remJson = (await syncRemRes.json()) as any;
       assert.ok(
@@ -2597,20 +2611,22 @@ async function main() {
       ).json();
       assert.equal((afterEraseMe as any).unlockedDetails.members[0].hasIdDoc, false);
 
-      // 13l-4. Cascade Delay No-Double-Shift Fix
-      const nowMs = Date.now();
+      // 13l-4. Cascade Delay No-Double-Shift Fix (deterministic same-day IST anchors)
+      const cascadeDayUtc = new Date();
+      cascadeDayUtc.setUTCHours(4, 30, 0, 0); // 10:00 AM IST
+      const cascadeBaseMs = cascadeDayUtc.getTime() + 10 * 24 * 3600 * 1000;
       const cA = await Ceremony.create({
         agencyId,
         weddingId: realWedding._id,
         title: 'Cascade Anchor Ritual',
         phaseKey: 'mehendi',
         sortOrder: 90,
-        startTime: new Date(nowMs + 20 * 3600 * 1000),
-        endTime: new Date(nowMs + 22 * 3600 * 1000),
+        startTime: new Date(cascadeBaseMs), // 10:00 IST
+        endTime: new Date(cascadeBaseMs + 2 * 3600 * 1000),
         venueName: 'Main Courtyard',
         themeTokens: realWedding.baseThemeTokens,
       });
-      const cBOrigStart = new Date(nowMs + 24 * 3600 * 1000);
+      const cBOrigStart = new Date(cascadeBaseMs + 4 * 3600 * 1000); // 14:00 IST (same day)
       const cB = await Ceremony.create({
         agencyId,
         weddingId: realWedding._id,
@@ -2618,7 +2634,7 @@ async function main() {
         phaseKey: 'sangeet',
         sortOrder: 91,
         startTime: cBOrigStart,
-        endTime: new Date(nowMs + 26 * 3600 * 1000),
+        endTime: new Date(cascadeBaseMs + 6 * 3600 * 1000),
         venueName: 'Grand Lawn',
         themeTokens: realWedding.baseThemeTokens,
       });
@@ -7724,6 +7740,350 @@ async function main() {
       assert.equal(previewHostDash1711.wedding?.myAccess, 'view', 'Preview session host must receive myAccess=view');
 
       console.log('✓ 17.11v. Phase 7 Guest Portal preserve RSVP, Staggered Travel, Host Dashboard & View-Only Access verified');
+
+      // --- 17.12v. Pre-Launch Hotfix Suite (5 Gaps at 085f3bf) ---
+      console.log('17.12v. Verifying multi-dot filenames, WABA hijack guard, cross-household upload ownership, same-day venueTimezone cascade & decoupled /health...');
+
+      // (a) Multi-dot filename sanitization (`download....jpg`) on Theme Artwork AND Guest Ticket
+      const tinyJpg1712 = await sharp({
+        create: { width: 16, height: 16, channels: 3, background: { r: 122, g: 20, b: 36 } },
+      }).jpeg().toBuffer();
+      const dotArtRes = await fetch(
+        `${baseUrl}/planner/weddings/${String(realWedding._id)}/theme-artwork/upload-url`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+          body: JSON.stringify({
+            slot: 'backdrop',
+            fileName: 'download....jpg',
+            mimeType: 'image/jpeg',
+            fileSizeBytes: tinyJpg1712.length,
+          }),
+        }
+      );
+      assert.equal(dotArtRes.status, 200, 'download....jpg theme artwork upload-url must succeed');
+      const dotArtJson = (await dotArtRes.json()) as any;
+      assert.ok(!dotArtJson.storageKey.includes('..'), 'Sanitized storageKey must not contain consecutive dots');
+      assert.ok(dotArtJson.storageKey.endsWith('download.jpg'), 'Sanitized storageKey must end with download.jpg');
+
+      const dotArtUrlObj = new URL(dotArtJson.uploadUrl, baseUrl);
+      const dotArtPut = await fetch(
+        `http://127.0.0.1:${addr.port}${dotArtUrlObj.pathname}${dotArtUrlObj.search}`,
+        { method: 'PUT', headers: { 'Content-Type': 'image/jpeg' }, body: new Uint8Array(tinyJpg1712) }
+      );
+      assert.equal(dotArtPut.status, 200, 'Sanitized multi-dot theme artwork PUT must succeed');
+
+      // (b) Cross-Vertical & Cross-Agency WABA phoneNumberId Hijack Guard (Audit A1)
+      const TenantModel = (await import('../../core/tenant/Tenant')).default;
+      const salonTenant1712 = await TenantModel.create({
+        name: 'Frozen Salon 1712',
+        slug: `frozen-salon-1712-${Date.now()}`,
+        vertical: 'salon',
+        channels: [
+          {
+            channelId: 'ch_salon_1712',
+            label: 'Main Salon Line',
+            wabaId: 'waba_salon_1712',
+            phoneNumberId: 'pid_salon_owned_1712',
+            displayPhoneNumber: '+919800001712',
+            accessToken: 'enc_tok_1712',
+          },
+        ],
+      });
+      assert.ok(salonTenant1712._id);
+
+      const hijackWabaCfgRes = await fetch(`${baseUrl}/planner/waba-config`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+        body: JSON.stringify({ mode: 'agency_waba', phoneNumberId: 'pid_salon_owned_1712', wabaId: 'waba_x' }),
+      });
+      assert.equal(hijackWabaCfgRes.status, 409, 'PATCH /waba-config must block Salon phoneNumberId with 409');
+      assert.equal(((await hijackWabaCfgRes.json()) as any).code, 'WABA_NUMBER_IN_USE_BY_ANOTHER_VERTICAL');
+
+      const hijackPoolRes = await fetch(`${baseUrl}/planner/waba-pool`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+        body: JSON.stringify({
+          label: 'Hijack',
+          displayPhoneNumber: '+919800001712',
+          phoneNumberId: 'pid_salon_owned_1712',
+          wabaId: 'waba_x',
+        }),
+      });
+      assert.equal(hijackPoolRes.status, 409, 'POST /waba-pool must block Salon phoneNumberId with 409');
+      assert.equal(((await hijackPoolRes.json()) as any).code, 'WABA_NUMBER_IN_USE_BY_ANOTHER_VERTICAL');
+
+      const hijackOverrideRes = await fetch(
+        `${baseUrl}/planner/weddings/${String(realWedding._id)}/waba-override`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+          body: JSON.stringify({
+            useAgencyDefault: false,
+            phoneNumberId: 'pid_salon_owned_1712',
+            wabaId: 'waba_x',
+          }),
+        }
+      );
+      assert.equal(hijackOverrideRes.status, 409, 'PATCH /waba-override must block Salon phoneNumberId with 409');
+      assert.equal(((await hijackOverrideRes.json()) as any).code, 'WABA_NUMBER_IN_USE_BY_ANOTHER_VERTICAL');
+
+      await getWeddingAgencyModel().create({
+        name: 'Agency B 1712',
+        slug: `agency-b-1712-${Date.now()}`,
+        wabaConfig: {
+          mode: 'agency_waba',
+          phoneNumberId: 'pid_agency_b_1712',
+          wabaId: 'waba_agency_b_1712',
+          brandName: 'Agency B',
+        },
+      });
+      const hijackAgencyRes = await fetch(`${baseUrl}/planner/waba-config`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+        body: JSON.stringify({ mode: 'agency_waba', phoneNumberId: 'pid_agency_b_1712', wabaId: 'waba_b' }),
+      });
+      assert.equal(hijackAgencyRes.status, 409, 'PATCH /waba-config must block another agency phoneNumberId with 409');
+      assert.equal(((await hijackAgencyRes.json()) as any).code, 'WABA_NUMBER_IN_USE_BY_ANOTHER_AGENCY');
+
+      // (c) Same-Wedding Cross-Household Upload Ownership & Replay Guard (Audit P0-2)
+      const [hhA1712, hhB1712] = await Household.insertMany([
+        {
+          agencyId: inhWed178.agencyId,
+          weddingId: inhWed178._id,
+          householdName: 'Household A 1712',
+          accessToken: `hh-a-1712-${Date.now()}`,
+          salutation: 'Shri',
+          side: 'bride',
+          primaryPhoneE164: '+919820017121',
+          rsvpStatus: 'confirmed',
+          members: [
+            {
+              fullName: 'Guest A',
+              salutation: 'Shri',
+              phoneE164: '+919820017121',
+              isPrimary: true,
+              ageGroup: 'adult',
+              invitedCeremonyIds: [cer1710Id],
+            },
+          ],
+        },
+        {
+          agencyId: inhWed178.agencyId,
+          weddingId: inhWed178._id,
+          householdName: 'Household B 1712',
+          accessToken: `hh-b-1712-${Date.now()}`,
+          salutation: 'Shri',
+          side: 'groom',
+          primaryPhoneE164: '+919820017122',
+          rsvpStatus: 'confirmed',
+          members: [
+            {
+              fullName: 'Guest B',
+              salutation: 'Shri',
+              phoneE164: '+919820017122',
+              isPrimary: true,
+              ageGroup: 'adult',
+              invitedCeremonyIds: [cer1710Id],
+            },
+          ],
+        },
+      ]);
+      const mkGuestCookie1712 = async (hhDoc: any) => {
+        const rawTok = `tok_1712_${String(hhDoc._id)}`;
+        const cryptoUtil = await import('../utils/cryptoUtils');
+        await getGuestSessionModel().create({
+          agencyId: inhWed178.agencyId,
+          weddingId: inhWed178._id,
+          householdId: hhDoc._id,
+          memberId: (hhDoc.members[0] as any)._id,
+          role: 'GUEST',
+          deviceSessionId: `dev-1712-${String(hhDoc._id)}`,
+          verifiedVia: 'phone',
+          verifiedIdentifier: hhDoc.primaryPhoneE164,
+          tokenHash: cryptoUtil.hashWeddingSecret(rawTok, 'guest_session_v1'),
+          expiresAt: new Date(Date.now() + 7 * 24 * 3600 * 1000),
+        });
+        return `wed_sid_${inhWedId178}=${rawTok}`;
+      };
+      const cookieA1712 = await mkGuestCookie1712(hhA1712);
+      const cookieB1712 = await mkGuestCookie1712(hhB1712);
+
+      const ticketSignA = (await (
+        await fetch(`${baseUrl}/guest/portal/${encodeURIComponent(inhWed178.subdomainSlug)}/me/upload-url`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: cookieA1712 },
+          body: JSON.stringify({ category: 'travel_ticket', fileName: 'ticket....jpg', mimeType: 'image/jpeg', fileSizeBytes: tinyJpg1712.length }),
+        })
+      ).json()) as any;
+      assert.ok(ticketSignA.storageKey.endsWith('ticket.jpg') && !ticketSignA.storageKey.includes('..'));
+
+      const idSignA = (await (
+        await fetch(`${baseUrl}/guest/portal/${encodeURIComponent(inhWed178.subdomainSlug)}/me/upload-url`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: cookieA1712 },
+          body: JSON.stringify({ category: 'id_doc', fileName: 'id-a.jpg', mimeType: 'image/jpeg', fileSizeBytes: tinyJpg1712.length }),
+        })
+      ).json()) as any;
+
+      const mediaSignA = (await (
+        await fetch(`${baseUrl}/guest/portal/${encodeURIComponent(inhWed178.subdomainSlug)}/me/upload-url`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: cookieA1712 },
+          body: JSON.stringify({ category: 'guest_cam', fileName: 'cam-a.jpg', mimeType: 'image/jpeg', fileSizeBytes: tinyJpg1712.length }),
+        })
+      ).json()) as any;
+
+      // Household B tries to steal/attach Household A's keys in the SAME wedding
+      const stealTicketRes = await fetch(`${baseUrl}/guest/portal/${encodeURIComponent(inhWed178.subdomainSlug)}/me/tickets`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookieB1712 },
+        body: JSON.stringify({ storageKey: ticketSignA.storageKey, fileName: 'ticket.jpg', mimeType: 'image/jpeg' }),
+      });
+      assert.equal(stealTicketRes.status, 403, 'Household B attaching Household A ticket must return 403');
+      assert.equal(((await stealTicketRes.json()) as any).code, 'MEDIA_UPLOAD_OWNERSHIP_MISMATCH');
+
+      const stealIdRes = await fetch(`${baseUrl}/guest/portal/${encodeURIComponent(inhWed178.subdomainSlug)}/me/member-docs`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookieB1712 },
+        body: JSON.stringify({ memberId: String((hhB1712.members[0] as any)._id), idDocKey: idSignA.storageKey, consentAccepted: true }),
+      });
+      assert.equal(stealIdRes.status, 403, 'Household B attaching Household A ID proof must return 403');
+      assert.equal(((await stealIdRes.json()) as any).code, 'MEDIA_UPLOAD_OWNERSHIP_MISMATCH');
+
+      const stealMediaRes = await fetch(`${baseUrl}/guest/portal/${encodeURIComponent(inhWed178.subdomainSlug)}/me/media`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookieB1712 },
+        body: JSON.stringify({ storageKey: mediaSignA.storageKey, mimeType: 'image/jpeg' }),
+      });
+      assert.equal(stealMediaRes.status, 403, 'Household B attaching Household A guest_cam media must return 403');
+      assert.equal(((await stealMediaRes.json()) as any).code, 'MEDIA_UPLOAD_OWNERSHIP_MISMATCH');
+
+      // Household A commits its own ticket key -> 201, then replay -> 403
+      const ownTicketCommitRes = await fetch(`${baseUrl}/guest/portal/${encodeURIComponent(inhWed178.subdomainSlug)}/me/tickets`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookieA1712 },
+        body: JSON.stringify({ storageKey: ticketSignA.storageKey, fileName: 'ticket.jpg', mimeType: 'image/jpeg' }),
+      });
+      assert.equal(ownTicketCommitRes.status, 201, 'Household A committing own ticket must succeed');
+
+      const replayTicketRes = await fetch(`${baseUrl}/guest/portal/${encodeURIComponent(inhWed178.subdomainSlug)}/me/tickets`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookieA1712 },
+        body: JSON.stringify({ storageKey: ticketSignA.storageKey, fileName: 'ticket.jpg', mimeType: 'image/jpeg' }),
+      });
+      assert.equal(replayTicketRes.status, 403, 'Replaying consumed ticket storageKey must return 403');
+      assert.equal(((await replayTicketRes.json()) as any).code, 'MEDIA_UPLOAD_OWNERSHIP_MISMATCH');
+
+      // (d) Same-Calendar-Day Boundary strictly in `wedding.venueTimezone` (IST vs UTC midnight crossing)
+      const tzWed1712 = await Wedding.create({
+        agencyId,
+        title: 'Timezone Midnight Test Wedding',
+        coupleNames: { partner1: 'Meera', partner2: 'Dev' },
+        subdomainSlug: `tz-midnight-1712-${Date.now()}`,
+        startDate: new Date('2027-02-10T04:30:00.000Z'),
+        endDate: new Date('2027-02-12T18:00:00.000Z'),
+        venueCity: 'Udaipur',
+        venueTimezone: 'Asia/Kolkata',
+        isDemo: false,
+        status: 'active',
+        themePresetKey: 'royal_rajasthani',
+        baseThemeTokens: demoWedding!.baseThemeTokens,
+        postWeddingThemeTokens: demoWedding!.postWeddingThemeTokens,
+        toneCopy: demoWedding!.toneCopy,
+      });
+      const c2200Ist = await Ceremony.create({
+        agencyId,
+        weddingId: tzWed1712._id,
+        title: 'Night Sangeet 22:00 IST',
+        phaseKey: 'sangeet',
+        sortOrder: 1,
+        startTime: new Date('2027-02-10T16:30:00.000Z'), // 22:00 IST (Day 1)
+        endTime: new Date('2027-02-10T17:30:00.000Z'),
+        venueName: 'Darbar Hall',
+        themeTokens: tzWed1712.baseThemeTokens,
+      });
+      const c2330Ist = await Ceremony.create({
+        agencyId,
+        weddingId: tzWed1712._id,
+        title: 'After Party 23:30 IST',
+        phaseKey: 'reception',
+        sortOrder: 2,
+        startTime: new Date('2027-02-10T18:00:00.000Z'), // 23:30 IST (SAME IST Day 1)
+        endTime: new Date('2027-02-10T18:45:00.000Z'),
+        venueName: 'Pool Terrace',
+        themeTokens: tzWed1712.baseThemeTokens,
+      });
+      const c0030NextIst = await Ceremony.create({
+        agencyId,
+        weddingId: tzWed1712._id,
+        title: 'Midnight Toast 00:30 IST Next Day',
+        phaseKey: 'reception',
+        sortOrder: 3,
+        startTime: new Date('2027-02-10T19:00:00.000Z'), // 00:30 IST Feb 11 (NEXT IST Day, SAME UTC date!)
+        endTime: new Date('2027-02-10T20:00:00.000Z'),
+        venueName: 'Rooftop Lounge',
+        themeTokens: tzWed1712.baseThemeTokens,
+      });
+      const c2330Orig = c2330Ist.startTime.getTime();
+      const c0030Orig = c0030NextIst.startTime.getTime();
+      await applyPlannerCeremonyOverride({
+        agencyId,
+        weddingId: String(tzWed1712._id),
+        ceremonyId: String(c2200Ist._id),
+        action: 'delay',
+        delayMinutes: 20,
+        shiftLaterCeremonies: true,
+        actorUserId: plannerAuth.user.userId,
+        actorName: plannerAuth.user.name,
+      });
+      const c2330After = (await Ceremony.findById(c2330Ist._id).lean())!;
+      const c0030After = (await Ceremony.findById(c0030NextIst._id).lean())!;
+      assert.equal(c2330After.startTime.getTime() - c2330Orig, 20 * 60 * 1000, '23:30 IST same-day ceremony must shift +20m');
+      assert.equal(c0030After.startTime.getTime(), c0030Orig, '00:30 IST next-day ceremony (same UTC date!) must stay untouched');
+
+      // (e) Global `/health` decoupled from dedicated `WEDDING_MONGO_URI` vs `/api/wedding/health` returning 503
+      const prevWeddingMongoUri = process.env.WEDDING_MONGO_URI;
+      try {
+        process.env.WEDDING_MONGO_URI = 'mongodb://127.0.0.1:27999/tharo_wedding_os';
+        let healthStatus = 0;
+        let healthBody: any = null;
+        const mockRes: any = {
+          status(code: number) {
+            healthStatus = code;
+            return this;
+          },
+          json(body: any) {
+            healthBody = body;
+            return this;
+          },
+        };
+        handleHealthCheck({} as any, mockRes);
+        assert.equal(
+          healthStatus,
+          200,
+          `Global /health must stay 200 when only dedicated Wedding DB is disconnected (readyState=${mongoose.connection.readyState}, body=${JSON.stringify(healthBody)})`
+        );
+        assert.equal(healthBody?.weddingDb?.status, 'degraded');
+        assert.equal(healthBody?.weddingDb?.dedicatedPool, true);
+
+        const wedHealthDegRes = await fetch(`${baseUrl}/health`);
+        assert.equal(wedHealthDegRes.status, 503, '/api/wedding/health must return 503 when dedicated Wedding DB is disconnected');
+        const wedHealthDegJson = (await wedHealthDegRes.json()) as any;
+        assert.equal(wedHealthDegJson?.weddingDb?.status, 'degraded');
+        assert.equal(wedHealthDegJson?.weddingDb?.dedicatedPool, true);
+      } finally {
+        if (prevWeddingMongoUri === undefined) {
+          delete process.env.WEDDING_MONGO_URI;
+        } else {
+          process.env.WEDDING_MONGO_URI = prevWeddingMongoUri;
+        }
+      }
+      const wedHealthOkRes = await fetch(`${baseUrl}/health`);
+      assert.equal(wedHealthOkRes.status, 200, '/api/wedding/health must return 200 when Wedding DB is healthy');
+      assert.equal(((await wedHealthOkRes.json()) as any)?.weddingDb?.status, 'ok');
+
+      console.log('✓ 17.12v. Pre-Launch Hotfix Suite (Multi-Dot Sanitizer, WABA Hijack Guard, Upload Ownership, Same-Day Timezone Cascade & Decoupled Health) verified');
     } finally {
       httpServer.close();
     }

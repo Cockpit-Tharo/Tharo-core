@@ -94,12 +94,12 @@ import siteVisitRouter from './core/pipo/siteVisitRouter';
 import realtimeEventRouter, { subscribeTenantEvents, closeRealtimeEventHub } from './core/events/realtimeEventHub';
 import { broadcastRealtimeEvent } from './core/events/pusherService';
 import ecosystemConnectorsRouter from './connectors/ecosystem/ecosystemConnectorsRouter';
-import weddingRouter, { weddingInternalRouter } from './wedding/routes';
+import weddingRouter, { weddingInternalRouter, handleWeddingHealthCheck } from './wedding/routes';
 import hqRouter from './core/hq/hqRouter';
 import { enforcePlatformRuntimeStatus, getPublicPlatformStatusHandler } from './core/hq/platformStatusMiddleware';
 import supportAccessRouter from './core/hq/supportAccessRouter';
 import supportTicketRouter from './core/hq/supportTicketRouter';
-import { initWeddingConnection, closeWeddingConnection, getWeddingConnection } from './wedding/db/weddingConnection';
+import { initWeddingConnection, closeWeddingConnection, getWeddingDbHealthStatus } from './wedding/db/weddingConnection';
 import getWeddingModelDef from './wedding/models/Wedding';
 import { ensureSystemPresetsSeeded } from './wedding/services/demoWeddingSeeder';
 import { backfillExistingWeddingAgenciesToCore } from './wedding/services/coreBridgeService';
@@ -282,22 +282,19 @@ let isShuttingDown = false;
 // ── 4. HEALTH CHECK ──────────────────────────────────────────────────────────
 const handleHealthCheck = (_req: express.Request, res: express.Response) => {
   const dbConnected = mongoose.connection.readyState === 1;
-  const weddingUri = (process.env.WEDDING_MONGO_URI || '').trim();
-  const hasDedicatedWeddingUri = Boolean(
-    weddingUri &&
-      !weddingUri.includes('<username>') &&
-      !weddingUri.includes('<wedding_db_user>') &&
-      !weddingUri.includes('cluster0.abcde.mongodb.net')
-  );
-  const weddingConnected = !hasDedicatedWeddingUri || getWeddingConnection().readyState === 1;
-  const healthy = !isShuttingDown && dbConnected && weddingConnected;
+  const weddingDb = getWeddingDbHealthStatus();
+  const healthy = !isShuttingDown && dbConnected;
 
   return res.status(healthy ? 200 : 503).json({
     status: isShuttingDown ? 'shutting_down' : healthy ? 'online' : 'degraded',
     system: 'WhatsApp Operating Base Layer (Kernel OS)',
     version: '2.0.0',
     database: dbConnected ? 'connected' : 'disconnected',
-    weddingDatabase: weddingConnected ? 'connected' : 'disconnected',
+    weddingDatabase: weddingDb.connected ? 'connected' : 'disconnected',
+    weddingDb: {
+      status: weddingDb.status,
+      dedicatedPool: weddingDb.dedicatedPool,
+    },
     redis: isRedisAvailable() ? 'connected' : 'fallback',
     bullmqEnabled: isBullMqEnabled(),
     pusherEnabled: process.env.PUSHER_ENABLED === 'true',
@@ -309,6 +306,7 @@ const handleHealthCheck = (_req: express.Request, res: express.Response) => {
 };
 app.get('/health', handleHealthCheck);
 app.get('/api/health', handleHealthCheck);
+app.get('/api/wedding/health', handleWeddingHealthCheck);
 
 // ── 4B. PUBLIC PLATFORM STATUS & RUNTIME MAINTENANCE GUARD ────────────────────
 app.get('/api/platform/status', publicEndpointLimiter, getPublicPlatformStatusHandler);
@@ -4286,7 +4284,7 @@ async function bootstrap() {
   }
 }
 
-export { app };
+export { app, handleHealthCheck };
 
 if (process.env.THARO_SKIP_AUTO_BOOTSTRAP !== 'true' && require.main === module) {
   bootstrap();

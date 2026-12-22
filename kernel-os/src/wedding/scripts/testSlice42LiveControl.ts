@@ -165,17 +165,20 @@ async function main() {
       const hostVerifyJson = (await hostVerifyRes.json()) as any;
       const hostCookie = `wed_host_sid=${hostVerifyJson.token || hostVerifyJson.sessionToken}`;
 
-      // Create 3 ceremonies chronologically in future
+      // Create 4 ceremonies chronologically with deterministic IST anchors:
+      // Day 1: c1 (10:00 IST), c2 (14:00 IST), c2b (19:00 IST) | Day 2: c3 (10:00 IST)
       const Ceremony = getCeremonyModel();
-      const t0 = Date.now() + 4 * 3600 * 1000;
-      const [c1, c2, c3] = await Ceremony.insertMany([
+      const day1Utc = new Date();
+      day1Utc.setUTCHours(4, 30, 0, 0); // 10:00 AM IST
+      const t0 = day1Utc.getTime() + 2 * 24 * 3600 * 1000;
+      const [c1, c2, c2b, c3] = await Ceremony.insertMany([
         {
           agencyId,
           weddingId: wed._id,
           title: 'Private Haldi Courtyard',
           phaseKey: 'haldi',
           sortOrder: 1,
-          startTime: new Date(t0),
+          startTime: new Date(t0), // Day 1 10:00 IST
           endTime: new Date(t0 + 2 * 3600 * 1000),
           isPrivate: true,
           venueName: 'Zenana Lawn',
@@ -188,8 +191,8 @@ async function main() {
           title: 'Royal Sangeet Gala',
           phaseKey: 'sangeet',
           sortOrder: 2,
-          startTime: new Date(t0 + 5 * 3600 * 1000),
-          endTime: new Date(t0 + 9 * 3600 * 1000),
+          startTime: new Date(t0 + 4 * 3600 * 1000), // Day 1 14:00 IST
+          endTime: new Date(t0 + 7 * 3600 * 1000),
           isPrivate: false,
           venueName: 'Darbar Terrace',
           backupVenueName: 'Grand Ballroom',
@@ -198,10 +201,22 @@ async function main() {
         {
           agencyId,
           weddingId: wed._id,
+          title: 'Cocktail After-Party',
+          phaseKey: 'sangeet',
+          sortOrder: 3,
+          startTime: new Date(t0 + 9 * 3600 * 1000), // Day 1 19:00 IST (same day!)
+          endTime: new Date(t0 + 12 * 3600 * 1000),
+          isPrivate: false,
+          venueName: 'Poolside Pavilion',
+          themeTokens: wed.baseThemeTokens,
+        },
+        {
+          agencyId,
+          weddingId: wed._id,
           title: 'Baraat & Pheras',
           phaseKey: 'pheras',
-          sortOrder: 3,
-          startTime: new Date(t0 + 24 * 3600 * 1000),
+          sortOrder: 4,
+          startTime: new Date(t0 + 24 * 3600 * 1000), // Day 2 10:00 IST (next day!)
           endTime: new Date(t0 + 28 * 3600 * 1000),
           isPrivate: false,
           venueName: 'Mandap Pavilion',
@@ -439,7 +454,8 @@ async function main() {
       assert.equal(c2AfterDelay.usingBackupVenue, false, 'Delay must never accidentally trigger backup venue');
       assert.equal(new Date(c3AfterDelay.startTime).getTime(), c3StartBefore, 'Opt-out Delay must leave later ceremonies untouched');
 
-      // Opt-in cascade shifts c3
+      // Opt-in cascade shifts same-day c2b by +15m while leaving next-day c3 untouched
+      const c2bStartBefore = new Date(c2b.startTime).getTime();
       const delayCascadeRes = await fetch(`${baseUrl}/planner/weddings/${weddingId}/ceremonies/override`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
@@ -451,8 +467,18 @@ async function main() {
         }),
       });
       assert.equal(delayCascadeRes.status, 200);
+      const c2bAfterCascade = (await Ceremony.findById(c2b._id).lean())!;
       const c3AfterCascade = (await Ceremony.findById(c3._id).lean())!;
-      assert.equal(new Date(c3AfterCascade.startTime).getTime() - c3StartBefore, 15 * 60 * 1000);
+      assert.equal(
+        new Date(c2bAfterCascade.startTime).getTime() - c2bStartBefore,
+        15 * 60 * 1000,
+        'Opt-in cascade must shift same-day later ceremony'
+      );
+      assert.equal(
+        new Date(c3AfterCascade.startTime).getTime(),
+        c3StartBefore,
+        'Opt-in cascade must leave next-day ceremony untouched in venueTimezone'
+      );
 
       // Switch Venue on public c2 emits crew SSE
       const venueSwapRes = await fetch(`${baseUrl}/planner/weddings/${weddingId}/ceremonies/override`, {
@@ -707,7 +733,7 @@ async function main() {
       assert.ok(!catererBodyText.includes('Vikrant Sharma'), 'Public caterer endpoint must NEVER expose individual guest names');
       const catererJson = JSON.parse(catererBodyText);
       assert.ok(catererJson.summary?.vegCount >= 1 && catererJson.summary?.jainCount >= 1 && catererJson.summary?.nonVegCount >= 1);
-      assert.ok(Array.isArray(catererJson.summary?.perCeremony) && catererJson.summary.perCeremony.length === 3);
+      assert.ok(Array.isArray(catererJson.summary?.perCeremony) && catererJson.summary.perCeremony.length === 4);
 
       // (8) RBAC Enforcement: Unauth 401, View-Only Planner 403, Cross-Agency 404, Host w/o permission 403
       const unauthRes = await fetch(`${baseUrl}/planner/weddings/${weddingId}/live/chained-send`, {

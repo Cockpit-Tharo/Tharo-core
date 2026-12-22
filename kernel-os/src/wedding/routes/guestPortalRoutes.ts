@@ -46,6 +46,7 @@ import { resolveActiveGuestLocale, resolveWeddingToneCopy } from '../services/to
 import {
   buildCeremonyZipArchive,
   buildGuestUpdatesFeed,
+  claimPendingGuestUploadKeys,
   getGuestMediaFeed,
   getPaginatedGuestMediaFeed,
   getUnifiedGamesAndActivityLeaderboard,
@@ -705,6 +706,19 @@ router.post('/portal/:slug/g/:accessToken/member-docs', async (req: Request, res
         code: 'INVALID_STORAGE_KEY',
       });
     }
+    try {
+      await claimPendingGuestUploadKeys({
+        agencyId: String(ctx.wedding.agencyId),
+        weddingId: String(ctx.wedding._id),
+        householdId: String(ctx.household._id),
+        keys: [{ storageKey: cleanKey, expectedCategories: ['id_doc'] }],
+      });
+    } catch (claimErr: any) {
+      return res.status(claimErr.status || 403).json({
+        error: claimErr.message,
+        ...(claimErr.code ? { code: claimErr.code } : {}),
+      });
+    }
     if (member.idDocKey && member.idDocKey !== cleanKey) {
       await getStorageAdapter().deleteObject(member.idDocKey).catch(() => {});
     }
@@ -758,6 +772,21 @@ router.post('/portal/:slug/g/:accessToken/media', async (req: Request, res: Resp
         });
       }
     }
+    await claimPendingGuestUploadKeys({
+      agencyId: String(ctx.wedding.agencyId),
+      weddingId: String(ctx.wedding._id),
+      householdId: String(ctx.household._id),
+      keys: [
+        { storageKey: String(req.body.storageKey), expectedCategories: ['guest_cam'] },
+        ...(req.body.thumbnailKey
+          ? [{ storageKey: String(req.body.thumbnailKey), expectedCategories: ['guest_cam' as const] }]
+          : []),
+        ...((rawMediaKeys || []).map((mk) => ({
+          storageKey: mk,
+          expectedCategories: ['guest_cam' as const],
+        }))),
+      ],
+    });
   } catch (keyErr: any) {
     return res.status(keyErr.status || 400).json({ error: keyErr.message, ...(keyErr.code ? { code: keyErr.code } : {}) });
   }
@@ -781,11 +810,6 @@ router.post('/portal/:slug/g/:accessToken/media', async (req: Request, res: Resp
     caption: req.body.caption,
     moderationStatus,
   });
-  await markPendingUploadsAttached([
-    req.body.storageKey,
-    req.body.thumbnailKey,
-    ...(rawMediaKeys || []),
-  ]);
   return res.status(201).json({ post });
 });
 
@@ -853,6 +877,12 @@ router.post('/portal/:slug/g/:accessToken/games/:gameId/submit', async (req: Req
         agencyId: String(ctx.wedding.agencyId),
         weddingId: String(ctx.wedding._id),
       });
+      await claimPendingGuestUploadKeys({
+        agencyId: String(ctx.wedding.agencyId),
+        weddingId: String(ctx.wedding._id),
+        householdId: String(ctx.household._id),
+        keys: [{ storageKey: String(req.body.photoStorageKey), expectedCategories: ['guest_cam'] }],
+      });
     }
     const out = await submitGameResponse({
       weddingId: String(ctx.wedding._id),
@@ -863,9 +893,6 @@ router.post('/portal/:slug/g/:accessToken/games/:gameId/submit', async (req: Req
       answers: req.body.answers || {},
       photoStorageKey: req.body.photoStorageKey,
     });
-    if (req.body.photoStorageKey) {
-      await markPendingUploadsAttached([req.body.photoStorageKey]);
-    }
     return res.json(out);
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
@@ -1741,6 +1768,10 @@ router.post('/portal/:slug/me/member-docs', async (req: Request, res: Response) 
     ctx.household.members[0];
   if (!member) return res.status(404).json({ error: 'Member not found.' });
 
+  const keysToClaim: Array<{ storageKey: string; expectedCategories: Array<'id_doc' | 'travel_ticket'> }> = [];
+  let cleanIdKey = '';
+  let cleanTicketKey = '';
+
   if (idDocKey) {
     if (consentAccepted !== true) {
       return res.status(400).json({
@@ -1749,13 +1780,44 @@ router.post('/portal/:slug/me/member-docs', async (req: Request, res: Response) 
       });
     }
     const expectedIdPrefix = `wedding/${String(ctx.wedding.agencyId)}/${String(ctx.wedding._id)}/private-sensitive/id_doc/`;
-    const cleanIdKey = String(idDocKey);
+    cleanIdKey = String(idDocKey);
     if (!cleanIdKey.startsWith(expectedIdPrefix) || cleanIdKey.includes('..')) {
       return res.status(400).json({
         error: 'Invalid ID document storage key.',
         code: 'INVALID_STORAGE_KEY',
       });
     }
+    keysToClaim.push({ storageKey: cleanIdKey, expectedCategories: ['id_doc'] });
+  }
+  if (ticketStorageKey) {
+    const expectedTicketPrefix = `wedding/${String(ctx.wedding.agencyId)}/${String(ctx.wedding._id)}/private-sensitive/travel_ticket/`;
+    cleanTicketKey = String(ticketStorageKey);
+    if (!cleanTicketKey.startsWith(expectedTicketPrefix) || cleanTicketKey.includes('..')) {
+      return res.status(400).json({
+        error: 'Invalid travel ticket storage key.',
+        code: 'INVALID_STORAGE_KEY',
+      });
+    }
+    keysToClaim.push({ storageKey: cleanTicketKey, expectedCategories: ['travel_ticket'] });
+  }
+
+  if (keysToClaim.length > 0) {
+    try {
+      await claimPendingGuestUploadKeys({
+        agencyId: String(ctx.wedding.agencyId),
+        weddingId: String(ctx.wedding._id),
+        householdId: String(ctx.household._id),
+        keys: keysToClaim,
+      });
+    } catch (claimErr: any) {
+      return res.status(claimErr.status || 403).json({
+        error: claimErr.message,
+        ...(claimErr.code ? { code: claimErr.code } : {}),
+      });
+    }
+  }
+
+  if (cleanIdKey) {
     if (member.idDocKey && member.idDocKey !== cleanIdKey) {
       await getStorageAdapter().deleteObject(member.idDocKey).catch(() => {});
     }
@@ -1768,15 +1830,7 @@ router.post('/portal/:slug/me/member-docs', async (req: Request, res: Response) 
     member.idConsentVersion = 'dpdp-2025-v1';
     member.idConsentPurpose = 'hotel_checkin';
   }
-  if (ticketStorageKey) {
-    const expectedTicketPrefix = `wedding/${String(ctx.wedding.agencyId)}/${String(ctx.wedding._id)}/private-sensitive/travel_ticket/`;
-    const cleanTicketKey = String(ticketStorageKey);
-    if (!cleanTicketKey.startsWith(expectedTicketPrefix) || cleanTicketKey.includes('..')) {
-      return res.status(400).json({
-        error: 'Invalid travel ticket storage key.',
-        code: 'INVALID_STORAGE_KEY',
-      });
-    }
+  if (cleanTicketKey) {
     if (!member.travelLegs || member.travelLegs.length === 0) {
       member.travelLegs.push({
         _id: new Types.ObjectId(),
@@ -1794,10 +1848,6 @@ router.post('/portal/:slug/me/member-docs', async (req: Request, res: Response) 
     }
   }
   await ctx.household.save();
-  await markPendingUploadsAttached([
-    idDocKey ? String(idDocKey) : null,
-    ticketStorageKey ? String(ticketStorageKey) : null,
-  ]);
   return res.json({
     ok: true,
     memberId: String(member._id),
@@ -2122,6 +2172,19 @@ router.post('/portal/:slug/me/tickets', async (req: Request, res: Response) => {
   if (!storageKey.startsWith(expectedPrefix) || storageKey.includes('..')) {
     return res.status(400).json({ error: 'Invalid travel ticket storage key.', code: 'INVALID_STORAGE_KEY' });
   }
+  try {
+    await claimPendingGuestUploadKeys({
+      agencyId: String(ctx.wedding.agencyId),
+      weddingId: String(ctx.wedding._id),
+      householdId: String(ctx.household._id),
+      keys: [{ storageKey, expectedCategories: ['travel_ticket'] }],
+    });
+  } catch (claimErr: any) {
+    return res.status(claimErr.status || 403).json({
+      error: claimErr.message,
+      ...(claimErr.code ? { code: claimErr.code } : {}),
+    });
+  }
 
   const validMemberSet = new Set(ctx.household.members.map((m: any) => String(m._id)));
   const rawApplies = Array.isArray(req.body?.appliesToMemberIds) ? req.body.appliesToMemberIds : [];
@@ -2156,7 +2219,6 @@ router.post('/portal/:slug/me/tickets', async (req: Request, res: Response) => {
   } as any);
 
   await ctx.household.save();
-  await markPendingUploadsAttached([storageKey]);
   await emitWeddingDomainEvent({
     agencyId: String(ctx.wedding.agencyId),
     weddingId: String(ctx.wedding._id),
@@ -2252,6 +2314,21 @@ router.post('/portal/:slug/me/media', async (req: Request, res: Response) => {
         });
       }
     }
+    await claimPendingGuestUploadKeys({
+      agencyId: String(ctx.wedding.agencyId),
+      weddingId: String(ctx.wedding._id),
+      householdId: String(ctx.household._id),
+      keys: [
+        { storageKey: String(req.body.storageKey), expectedCategories: ['guest_cam'] },
+        ...(req.body.thumbnailKey
+          ? [{ storageKey: String(req.body.thumbnailKey), expectedCategories: ['guest_cam' as const] }]
+          : []),
+        ...((rawMediaKeys || []).map((mk) => ({
+          storageKey: mk,
+          expectedCategories: ['guest_cam' as const],
+        }))),
+      ],
+    });
   } catch (keyErr: any) {
     return res.status(keyErr.status || 400).json({ error: keyErr.message, ...(keyErr.code ? { code: keyErr.code } : {}) });
   }
@@ -2274,11 +2351,6 @@ router.post('/portal/:slug/me/media', async (req: Request, res: Response) => {
     caption: req.body.caption,
     moderationStatus,
   });
-  await markPendingUploadsAttached([
-    req.body.storageKey,
-    req.body.thumbnailKey,
-    ...(rawMediaKeys || []),
-  ]);
   return res.status(201).json({ post });
 });
 
@@ -2316,6 +2388,12 @@ router.post('/portal/:slug/me/games/:gameId/submit', async (req: Request, res: R
         agencyId: String(ctx.wedding.agencyId),
         weddingId: String(ctx.wedding._id),
       });
+      await claimPendingGuestUploadKeys({
+        agencyId: String(ctx.wedding.agencyId),
+        weddingId: String(ctx.wedding._id),
+        householdId: String(ctx.household._id),
+        keys: [{ storageKey: String(req.body.photoStorageKey), expectedCategories: ['guest_cam'] }],
+      });
     }
     const out = await submitGameResponse({
       weddingId: String(ctx.wedding._id),
@@ -2326,9 +2404,6 @@ router.post('/portal/:slug/me/games/:gameId/submit', async (req: Request, res: R
       answers: req.body.answers || {},
       photoStorageKey: req.body.photoStorageKey,
     });
-    if (req.body.photoStorageKey) {
-      await markPendingUploadsAttached([req.body.photoStorageKey]);
-    }
     return res.json(out);
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });

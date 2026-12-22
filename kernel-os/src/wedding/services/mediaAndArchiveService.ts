@@ -11,7 +11,7 @@ import getWeddingGameModel from '../models/WeddingGame';
 import getMessageJobModel from '../models/MessageJob';
 import getActivityLogModel from '../models/ActivityLog';
 import getTravelBatchModel from '../models/TravelBatch';
-import getPendingMediaUploadModel from '../models/PendingMediaUpload';
+import getPendingMediaUploadModel, { PendingUploadCategory } from '../models/PendingMediaUpload';
 import { getStorageAdapter } from '../adapters';
 import {
   assertValidWeddingStorageKey,
@@ -66,6 +66,89 @@ const ALLOWED_MEDIA_MIME_TYPES = new Set([
   'video/quicktime',
   'video/webm',
 ]);
+
+export const PENDING_MEDIA_UPLOAD_TTL_MS = 24 * 60 * 60 * 1000;
+
+export function sanitizeWeddingUploadFileName(rawFileName: string, fallback = 'file'): string {
+  const cleaned = String(rawFileName || '')
+    .replace(/[^a-zA-Z0-9._-]/g, '_')
+    .replace(/\.{2,}/g, '.')
+    .replace(/^[._-]+|[._-]+$/g, '')
+    .slice(0, 120);
+  return cleaned || fallback;
+}
+
+/**
+ * Atomically verifies and claims pending guest upload keys strictly scoped to
+ * `(agencyId, weddingId, householdId, category)` within the 24h upload TTL.
+ * Prevents cross-household read/attach IDOR and key replay attacks inside the same wedding.
+ */
+export async function claimPendingGuestUploadKeys(input: {
+  agencyId: string;
+  weddingId: string;
+  householdId: string;
+  keys: Array<{ storageKey: string; expectedCategories: PendingUploadCategory[] }>;
+}): Promise<void> {
+  const merged = new Map<string, Set<PendingUploadCategory>>();
+  for (const item of input.keys) {
+    const cleanKey = String(item?.storageKey || '').trim();
+    if (!cleanKey) continue;
+    const existing = merged.get(cleanKey);
+    if (!existing) {
+      merged.set(cleanKey, new Set(item.expectedCategories));
+    } else {
+      const next = new Set<PendingUploadCategory>();
+      for (const cat of item.expectedCategories) {
+        if (existing.has(cat)) next.add(cat);
+      }
+      merged.set(cleanKey, next);
+    }
+  }
+  if (merged.size === 0) return;
+
+  const agencyObjId = new Types.ObjectId(input.agencyId);
+  const weddingObjId = new Types.ObjectId(input.weddingId);
+  const householdObjId = new Types.ObjectId(input.householdId);
+  const cutoff = new Date(Date.now() - PENDING_MEDIA_UPLOAD_TTL_MS);
+  const PendingMediaUpload = getPendingMediaUploadModel();
+  const claimedKeys: string[] = [];
+
+  for (const [storageKey, catSet] of merged.entries()) {
+    const allowedCategories = Array.from(catSet);
+    const claimed =
+      allowedCategories.length > 0
+        ? await PendingMediaUpload.findOneAndUpdate(
+            {
+              storageKey,
+              agencyId: agencyObjId,
+              weddingId: weddingObjId,
+              householdId: householdObjId,
+              category: { $in: allowedCategories },
+              status: 'pending',
+              createdAt: { $gte: cutoff },
+            },
+            {
+              $set: { status: 'attached', attachedAt: new Date() },
+            },
+            { new: true }
+          )
+        : null;
+
+    if (!claimed) {
+      if (claimedKeys.length > 0) {
+        await PendingMediaUpload.updateMany(
+          { storageKey: { $in: claimedKeys } },
+          { $set: { status: 'pending' }, $unset: { attachedAt: 1 } }
+        ).catch(() => null);
+      }
+      const err: any = new Error('Forbidden: uploaded file does not belong to this household or has expired/already been used.');
+      err.status = 403;
+      err.code = 'MEDIA_UPLOAD_OWNERSHIP_MISMATCH';
+      throw err;
+    }
+    claimedKeys.push(storageKey);
+  }
+}
 
 /**
  * Generates short-lived presigned PUT upload URLs to private Cloudflare R2 vault.
@@ -125,7 +208,7 @@ export async function issuePresignedUploadUrl(input: {
     declaredBytes = Math.round(parsedBytes);
   }
 
-  const safeName = input.fileName.replace(/[^a-zA-Z0-9._-]/g, '_');
+  const safeName = sanitizeWeddingUploadFileName(input.fileName, 'file');
   const scopePrefix = input.category === 'id_doc' || input.category === 'travel_ticket'
     ? 'private-sensitive'
     : 'wedding-media';

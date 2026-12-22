@@ -1317,4 +1317,26 @@
   - `web`: `npx next typegen && npx tsc --noEmit && npm run build` (all 40 Next.js routes) — **PASS (`exit 0`)**.
   - Static & isolation audits: `en.json`/`hi.json` **481/481** keys matched (`0` missing); Light-Skin WCAG AA `--wed-accent` **42/42** passed (`>= 4.5:1`); **`0` Salon OS / `Salon*` primitive / `globals.css` / `web/src/components/chats/**` files altered**.
 
+---
+
+## Entry 031 — 2026-12-22 — Pre-Launch Hotfix for 5 Code Gaps at `085f3bf` (+ Mongoose 8 `WriteError` Spread Fix)
+
+- **Who:** User + AI Coding Assistant
+- **What Changed (12 code/test files + `WEDDING_CHANGELOG.md` — `0` Zone 1 edits; only `kernel-os/src/server.ts` in Zone 2):**
+  1. **Multi-Dot Filename Sanitizer (`kernel-os/src/wedding/services/mediaAndArchiveService.ts`):** Exported `sanitizeWeddingUploadFileName` (collapses consecutive dots `\.{2,}` → `.`, strips leading/trailing `._-`, caps to `120` chars, falls back to `'file'`) and wired into `issuePresignedUploadUrl` so filenames like `download....jpg` sanitize cleanly to `download.jpg` without weakening `assertValidWeddingStorageKey`'s `..` path-traversal guard.
+  2. **Same-Wedding Cross-Household Upload Ownership & Atomic Replay Guard (`mediaAndArchiveService.ts`, `kernel-os/src/wedding/routes/guestPortalRoutes.ts`):** Added `PENDING_MEDIA_UPLOAD_TTL_MS` (24h) and atomic `claimPendingGuestUploadKeys` (verifying `agencyId`, `weddingId`, `householdId`, `category`, `status: 'pending'`, and TTL via `findOneAndUpdate`, rolling back partial carousel claims on failure, throwing `403 MEDIA_UPLOAD_OWNERSHIP_MISMATCH`), wired into all 7 guest commit routes (`/g/:accessToken/member-docs`, `/g/:accessToken/media`, `/g/:accessToken/games/:gameId/submit`, `/me/member-docs`, `/me/tickets`, `/me/media`, `/me/games/:gameId/submit`).
+  3. **Cross-Vertical & Cross-Agency WABA `phoneNumberId` Hijack Guard (`coreBridgeService.ts`, `plannerRoutes.ts`, `hostRoutes.ts`):** Exported `assertWeddingPhoneNumberIdAvailable` checking non-Wedding Core `Tenant` channels (`409 WABA_NUMBER_IN_USE_BY_ANOTHER_VERTICAL`), other Wedding Core `Tenant`s, other `WeddingAgency` records (`wabaConfig` / `wabaPool`), and other agencies' `Wedding.wabaOverride` (`409 WABA_NUMBER_IN_USE_BY_ANOTHER_AGENCY`), wired into `PATCH /waba-config`, `POST /waba-pool`, `POST /embedded-signup`, `PATCH /weddings/:weddingId/waba-override`, and Host `POST /weddings/:weddingId/embedded-signup`.
+  4. **Same-Calendar-Day `shiftLaterCeremonies` Boundary (`ceremonyStateService.ts`):** Added DST-safe `getEndOfCalendarDayUtcInTimeZone` (2-pass `Intl.DateTimeFormat` offset convergence) and restricted opt-in `shiftLaterCeremonies` cascades (`default: false`) to `startTime: { $gt: ceremony.startTime, $lte: endOfVenueDayUtc }` in `wedding.venueTimezone`.
+  5. **Decoupled Dedicated `WEDDING_MONGO_URI` Health Check (`weddingConnection.ts`, `routes/index.ts`, `kernel-os/src/server.ts`):** Added `hasConfiguredWeddingMongoUri` / `getWeddingDbHealthStatus` (strictly checks dedicated pool `readyState` when `WEDDING_MONGO_URI` is set), exported `handleWeddingHealthCheck` on `GET /api/wedding/health` (`503` when Wedding DB is disconnected), decoupled global `/health` & `/api/health` (`healthy = !isShuttingDown && dbConnected`) with additive `weddingDb: { status, dedicatedPool }`, and exported `handleHealthCheck`.
+  6. **Bonus Real Bug Fix — Mongoose 8 `WriteError` Spread (`messagingOrchestrator.ts`):** Fixed 3 `insertMany(..., { ordered: false })` duplicate-key checks (`lines 579, 1165, 1300`) from `we?.code !== 11000` to `(we?.code ?? we?.err?.code) !== 11000` because Mongoose `8.24` spreads `WriteError` instances (`{ ...error.writeErrors[i], index }`), dropping the prototype getter `we.code` while keeping `we.err.code === 11000`.
+  7. **Regression Tests (`stressTestWeddingBackend.ts`, `testSlice42LiveControl.ts`):** Added **Suite `17.12v`** covering all 5 hotfixes (incl. `download....jpg`, Salon/other-agency WABA `409`, same-wedding cross-household `403` + replay `403`, `22:00 / 23:30 / 00:30 IST` midnight boundary, and global `200` vs `/api/wedding/health` `503`), aligned Suite 3/6 & `13l-4` deterministic IST anchors, and added same-day `c2b` ceremony in Suite `18v` (`perCeremony.length === 4`).
+- **Verification Results:**
+  - `kernel-os`: `npx tsc --noEmit && npm run build` — **PASS (`exit 0`)**.
+  - `stressTestWeddingBackend.ts` (**Suites `1–17.12v`**) — **PASS (`exit 0`, zero failures)**.
+  - `testSlice42LiveControl.ts` (**Suite `18v`**) — **PASS (`exit 0`)**.
+  - `testPhase5CrewPwa.ts` (**Suite `19v`**) — **PASS (`exit 0`)**.
+  - `testP2ScaleAndWeddingBridge.ts` — **PASS (`exit 0`)**.
+  - `web`: `npx next typegen && npx tsc --noEmit` — **PASS (`exit 0`)** *(zero frontend files edited; `web` `npm run build` skipped because `next dev` PID `5576` was actively serving port `3000`)*.
+  - 3-Zone isolation check: **`0` Zone 1 files modified**; only `kernel-os/src/server.ts` in Zone 2; local commit on `develop` only (**NO `git push`**).
+
 

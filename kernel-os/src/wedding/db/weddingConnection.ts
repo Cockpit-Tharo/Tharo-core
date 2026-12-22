@@ -13,6 +13,26 @@ export function isWeddingDedicatedPool(): boolean {
   return isDedicatedPool;
 }
 
+export function hasConfiguredWeddingMongoUri(): boolean {
+  return isValidExternalMongoUri(process.env.WEDDING_MONGO_URI);
+}
+
+export function getWeddingDbHealthStatus(): {
+  connected: boolean;
+  dedicatedPool: boolean;
+  status: 'ok' | 'degraded';
+} {
+  const dedicatedPool = hasConfiguredWeddingMongoUri();
+  const connected = dedicatedPool
+    ? Boolean(dedicatedConn && isDedicatedPool && dedicatedConn.readyState === 1)
+    : mongoose.connection.readyState === 1;
+  return {
+    connected,
+    dedicatedPool,
+    status: connected ? 'ok' : 'degraded',
+  };
+}
+
 function isValidExternalMongoUri(uri?: string): uri is string {
   if (!uri) return false;
   const trimmed = uri.trim();
