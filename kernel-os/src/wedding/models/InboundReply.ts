@@ -1,7 +1,7 @@
 import { Schema, Document, Types } from 'mongoose';
 import { getWeddingModel } from '../db/weddingConnection';
 
-export type InboundReplyType = 'text' | 'audio' | 'reaction' | 'other';
+export type InboundReplyType = 'text' | 'audio' | 'image' | 'document' | 'reaction' | 'other';
 export type InboundReviewStatus = 'unreviewed' | 'applied' | 'dismissed';
 
 export interface IInboundReply extends Document {
@@ -24,6 +24,13 @@ export interface IInboundReply extends Document {
     isVoiceNote: boolean;
     mimeType?: string;
     noAudioDownloadEnforced: true;
+  };
+  ocrSummary?: {
+    status: 'auto_applied' | 'needs_review' | 'ignored' | 'failed';
+    classification?: 'travel_ticket' | 'id_doc' | 'other';
+    confidence?: number;
+    summaryText?: string;
+    reviewItemId?: Types.ObjectId | null;
   };
   whatsappOpenLink: string;
   needsWeddingTag: boolean;
@@ -54,7 +61,7 @@ const InboundReplySchema = new Schema<IInboundReply>(
     channelPhoneNumberId: { type: String, required: true },
     replyType: {
       type: String,
-      enum: ['text', 'audio', 'reaction', 'other'],
+      enum: ['text', 'audio', 'image', 'document', 'reaction', 'other'],
       required: true,
     },
     textBody: { type: String },
@@ -62,6 +69,13 @@ const InboundReplySchema = new Schema<IInboundReply>(
       isVoiceNote: { type: Boolean },
       mimeType: { type: String },
       noAudioDownloadEnforced: { type: Boolean, default: true },
+    },
+    ocrSummary: {
+      status: { type: String, enum: ['auto_applied', 'needs_review', 'ignored', 'failed'] },
+      classification: { type: String, enum: ['travel_ticket', 'id_doc', 'other'] },
+      confidence: { type: Number, min: 0, max: 1 },
+      summaryText: { type: String, trim: true, maxlength: 400 },
+      reviewItemId: { type: Schema.Types.ObjectId, default: null },
     },
     whatsappOpenLink: { type: String, required: true },
     needsWeddingTag: { type: Boolean, default: false, index: true },

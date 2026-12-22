@@ -12,9 +12,12 @@ import getMessageJobModel from '../models/MessageJob';
 import getActivityLogModel from '../models/ActivityLog';
 import getTravelBatchModel from '../models/TravelBatch';
 import getPendingMediaUploadModel, { PendingUploadCategory } from '../models/PendingMediaUpload';
+import { Readable } from 'node:stream';
+import { PDFDocument } from 'pdf-lib';
 import { getStorageAdapter } from '../adapters';
 import {
   assertValidWeddingStorageKey,
+  buildWatermarkedIdAsset,
   WEDDING_MAX_DOC_UPLOAD_BYTES,
   WEDDING_MAX_MEDIA_UPLOAD_BYTES,
 } from '../adapters/storage/PrivateR2WeddingAdapter';
@@ -1473,6 +1476,10 @@ export async function runWeddingRetentionSweep(
               m.idDocKey = undefined;
               m.idDocUploadedAt = undefined;
               m.idDocumentType = undefined;
+              m.idHolderName = undefined;
+              m.idMaskedLast4 = undefined;
+              m.idMaskedOnServer = undefined;
+              m.idOcrConfidence = undefined;
               m.idConsentAcceptedAt = undefined;
               m.idConsentVersion = undefined;
               m.idConsentPurpose = undefined;
@@ -1510,6 +1517,22 @@ export async function runWeddingRetentionSweep(
             }
           }
           hh.ticketAttachments = remainingAttachments as any;
+        }
+        if (Array.isArray(hh.ocrReviewQueue) && hh.ocrReviewQueue.length > 0) {
+          for (const item of hh.ocrReviewQueue) {
+            if (item?.storageKey) {
+              try {
+                await storage.deleteObject(item.storageKey);
+                item.storageKey = undefined;
+                changed = true;
+                if (item.kind === 'id_doc') purgedIdDocs += 1;
+                else purgedTickets += 1;
+              } catch {
+                hadDeleteFailure = true;
+              }
+            }
+          }
+          hh.markModified('ocrReviewQueue');
         }
         if (changed) await hh.save();
       }
@@ -1711,9 +1734,22 @@ export async function purgeMemberIdDocument(input: {
   member.idDocKey = undefined;
   member.idDocUploadedAt = undefined;
   member.idDocumentType = undefined;
+  member.idHolderName = undefined;
+  member.idMaskedLast4 = undefined;
+  member.idMaskedOnServer = undefined;
+  member.idOcrConfidence = undefined;
   member.idConsentAcceptedAt = undefined;
   member.idConsentVersion = undefined;
   member.idConsentPurpose = undefined;
+  if (oldKey && Array.isArray(hh.ocrReviewQueue)) {
+    for (const item of hh.ocrReviewQueue) {
+      if (item?.storageKey === oldKey) {
+        item.storageKey = undefined;
+        item.status = 'discarded';
+      }
+    }
+    hh.markModified('ocrReviewQueue');
+  }
   await hh.save();
 
   const purgedAt = new Date();
@@ -2062,4 +2098,250 @@ export async function commitTableQrMediaPost(input: {
   });
 
   return post;
+}
+
+function escapeCsvCellSafe(value: unknown): string {
+  const raw = String(value ?? '');
+  const neutralized = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  return `"${neutralized.replace(/"/g, '""')}"`;
+}
+
+async function wrapPngBufferAsPdf(pngBuffer: Buffer): Promise<Buffer> {
+  const pdfDoc = await PDFDocument.create();
+  const img = await pdfDoc.embedPng(pngBuffer);
+  const page = pdfDoc.addPage([img.width, img.height]);
+  page.drawImage(img, { x: 0, y: 0, width: img.width, height: img.height });
+  return Buffer.from(await pdfDoc.save());
+}
+
+/**
+ * 1-Click Hotel-Ready Auto-Renamed ID Pack (`POST /planner/weddings/:weddingId/exports/hotel-id-zip`):
+ * - Filterable by `hotelName` and optional `tower`/`wing`.
+ * - Sequential 1-at-a-time R2 fetch + watermark ("For check-in at {HotelName} only") + PDF normalization.
+ * - Predictable filenames: `Room-{num}_{Household}_{Member}_{IDType}.pdf` (or `Unassigned_...`).
+ * - Includes `Hotel_CheckIn_Manifest.csv` with ZERO phone numbers, ZERO WhatsApp notes, ZERO raw ID numbers.
+ */
+export async function streamHotelReadyIdZip(input: {
+  agencyId: string;
+  weddingId: string;
+  hotelName?: string;
+  tower?: string;
+  res: Response;
+}): Promise<{ fileCount: number; manifestRowCount: number }> {
+  const Wedding = getWeddingModelDef();
+  const Room = getRoomModel();
+  const Household = getHouseholdModel();
+  const storage = getStorageAdapter();
+
+  const wedding = await Wedding.findOne({ _id: input.weddingId, agencyId: input.agencyId }).lean();
+  if (!wedding) {
+    const err: any = new Error('Wedding not found.');
+    err.status = 404;
+    throw err;
+  }
+
+  const filterHotel = String(input.hotelName || '').trim();
+  const filterTower = String(input.tower || '').trim();
+  const roomQuery: Record<string, any> = { weddingId: wedding._id, agencyId: wedding.agencyId };
+  if (filterHotel && filterHotel.toLowerCase() !== 'all') {
+    roomQuery.hotelName = new RegExp(`^${filterHotel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i');
+  }
+  if (filterTower) {
+    roomQuery.wing = new RegExp(filterTower.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+  }
+
+  const rooms = await Room.find(roomQuery).sort({ hotelName: 1, wing: 1, roomNumber: 1 }).lean();
+  const assignedHhIds = Array.from(
+    new Set(rooms.map((r: any) => (r.assignedHouseholdId ? String(r.assignedHouseholdId) : '')).filter(Boolean))
+  );
+
+  const hhQuery: Record<string, any> = {
+    weddingId: wedding._id,
+    agencyId: wedding.agencyId,
+    ...(filterHotel && filterHotel.toLowerCase() !== 'all'
+      ? { _id: { $in: assignedHhIds.map((id) => new Types.ObjectId(id)) } }
+      : {}),
+  };
+  const households = await Household.find(hhQuery).sort({ householdName: 1 }).lean();
+  const hhById = new Map<string, any>();
+  for (const hh of households) {
+    hhById.set(String(hh._id), hh);
+  }
+
+  const venueTz = wedding.venueTimezone || 'Asia/Kolkata';
+  const formatDate = (d?: Date | string | null) => {
+    if (!d) return '';
+    try {
+      return new Intl.DateTimeFormat('en-IN', {
+        timeZone: venueTz,
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+      }).format(new Date(d));
+    } catch {
+      return '';
+    }
+  };
+  const formatDateTime = (d?: Date | string | null) => {
+    if (!d) return '';
+    try {
+      return new Intl.DateTimeFormat('en-IN', {
+        timeZone: venueTz,
+        day: '2-digit',
+        month: 'short',
+        hour: 'numeric',
+        minute: '2-digit',
+        hour12: true,
+      }).format(new Date(d));
+    } catch {
+      return '';
+    }
+  };
+
+  const hotelLabelForName = filterHotel && filterHotel.toLowerCase() !== 'all' ? filterHotel : 'All-Hotels';
+  const zipSlug = safeFileSegment(`${wedding.subdomainSlug || 'wedding'}-${hotelLabelForName}-ID-Pack`);
+  input.res.setHeader('Content-Type', 'application/zip');
+  input.res.setHeader('Content-Disposition', `attachment; filename="${zipSlug}.zip"`);
+  input.res.setHeader('Cache-Control', 'no-store');
+
+  const archive = new ZipArchive({ zlib: { level: 6 } });
+  archive.on('error', (err: Error) => {
+    if (!input.res.headersSent) {
+      input.res.status(500).json({ error: err.message });
+    } else {
+      input.res.destroy(err);
+    }
+  });
+  archive.pipe(input.res);
+
+  const usedFileNames = new Set<string>();
+  const uniqueZipName = (base: string): string => {
+    let candidate = `${base}.pdf`;
+    let n = 2;
+    while (usedFileNames.has(candidate)) {
+      candidate = `${base}_${n}.pdf`;
+      n += 1;
+    }
+    usedFileNames.add(candidate);
+    return candidate;
+  };
+
+  const manifestRows: string[] = [
+    [
+      'Room',
+      'Tower/Floor',
+      'Household',
+      'Member Name',
+      'Check-In',
+      'Check-Out',
+      'Flight/Train',
+      `Arrival Time (${venueTz})`,
+      'Early Check-In',
+      'ID Proof Status',
+      'ID File',
+    ]
+      .map(escapeCsvCellSafe)
+      .join(','),
+  ];
+
+  let fileCount = 0;
+  let manifestRowCount = 0;
+  const handledHhIds = new Set<string>();
+
+  const processHouseholdMembers = async (hh: any, room: any | null) => {
+    const hhLabel = safeFileSegment(hh.householdName || 'Household');
+    const roomPrefix = room?.roomNumber ? `Room-${safeFileSegment(room.roomNumber)}` : 'Unassigned';
+    const hotelWmLabel = room?.hotelName || (filterHotel && filterHotel.toLowerCase() !== 'all' ? filterHotel : wedding.venueName || 'Partner Hotel');
+
+    for (const m of hh.members || []) {
+      const arrivalLeg = (m.travelLegs || []).find((l: any) => l.direction === 'arrival') || m.travelLegs?.[0];
+      const memberLabel = safeFileSegment(m.fullName || 'Guest');
+      const idTypeLabel = safeFileSegment(m.idDocumentType || 'id_proof');
+      let idFileName = '';
+      let idStatus = 'Missing';
+
+      if (m.idDocKey) {
+        try {
+          assertValidWeddingStorageKey(m.idDocKey, {
+            agencyId: String(wedding.agencyId),
+            weddingId: String(wedding._id),
+          });
+          const objStream = await storage.getObjectStream(m.idDocKey);
+          if (objStream) {
+            const chunks: Buffer[] = [];
+            let totalBytes = 0;
+            for await (const chunk of objStream) {
+              const b = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+              totalBytes += b.length;
+              if (totalBytes <= WEDDING_MAX_DOC_UPLOAD_BYTES) chunks.push(b);
+            }
+            const rawBuf = Buffer.concat(chunks);
+            if (rawBuf.length > 0 && rawBuf.length <= WEDDING_MAX_DOC_UPLOAD_BYTES) {
+              const watermarked = await buildWatermarkedIdAsset(
+                rawBuf,
+                m.idDocKey,
+                `For check-in at ${hotelWmLabel} only`,
+                `WEDDING: ${wedding.title}`
+              );
+              const pdfBuf =
+                watermarked.contentType === 'application/pdf'
+                  ? watermarked.buffer
+                  : await wrapPngBufferAsPdf(watermarked.buffer);
+              rawBuf.fill(0);
+              idFileName = uniqueZipName(`${roomPrefix}_${hhLabel}_${memberLabel}_${idTypeLabel}`);
+              await appendStreamSequentially(archive, Readable.from(pdfBuf), idFileName);
+              fileCount += 1;
+              idStatus = m.idMaskedOnServer ? 'Verified (Masked)' : 'Uploaded';
+            }
+          }
+        } catch {
+          idStatus = 'Unavailable';
+        }
+      }
+
+      manifestRows.push(
+        [
+          room?.roomNumber || 'Unassigned',
+          [room?.wing, room?.floor].filter(Boolean).join(' / ') || '-',
+          hh.householdName || '',
+          m.fullName || '',
+          formatDate(room?.checkInDate || wedding.startDate),
+          formatDate(room?.checkOutDate || wedding.endDate),
+          arrivalLeg?.carrierCode || '',
+          formatDateTime(arrivalLeg?.arrivalTime),
+          hh.earlyArrivalRequested || room?.earlyArrivalReserved ? 'Yes' : 'No',
+          idStatus,
+          idFileName,
+        ]
+          .map(escapeCsvCellSafe)
+          .join(',')
+      );
+      manifestRowCount += 1;
+    }
+  };
+
+  for (const room of rooms) {
+    if (!room.assignedHouseholdId) continue;
+    const hid = String(room.assignedHouseholdId);
+    const hh = hhById.get(hid);
+    if (!hh) continue;
+    handledHhIds.add(hid);
+    await processHouseholdMembers(hh, room);
+  }
+
+  // Include unassigned households with IDs only when exporting All Hotels
+  if (!filterHotel || filterHotel.toLowerCase() === 'all') {
+    for (const hh of households) {
+      if (handledHhIds.has(String(hh._id))) continue;
+      if ((hh.members || []).some((m: any) => Boolean(m.idDocKey))) {
+        await processHouseholdMembers(hh, null);
+      }
+    }
+  }
+
+  const csvBuffer = Buffer.from(`\uFEFF${manifestRows.join('\r\n')}`, 'utf8');
+  await appendStreamSequentially(archive, Readable.from(csvBuffer), 'Hotel_CheckIn_Manifest.csv');
+  await archive.finalize();
+
+  return { fileCount, manifestRowCount };
 }

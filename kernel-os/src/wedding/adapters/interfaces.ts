@@ -45,10 +45,18 @@ export interface ParsedWebhookInboundEvent {
   toPhoneE164?: string;
   profileName?: string;
   contextWamid?: string;
-  messageType?: 'text' | 'audio' | 'reaction' | 'other';
+  messageType?: 'text' | 'audio' | 'image' | 'document' | 'reaction' | 'other';
   textBody?: string;
   isVoiceNote?: boolean;
   audioMimeType?: string;
+  mediaMeta?: {
+    mediaId: string;
+    mimeType: string;
+    fileName?: string;
+    caption?: string;
+    sha256?: string;
+    inlineBufferBase64?: string;
+  };
   status?: 'sent' | 'delivered' | 'read' | 'failed';
   errorReason?: string;
   timestamp: Date;

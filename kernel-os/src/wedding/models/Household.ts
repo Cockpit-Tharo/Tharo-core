@@ -35,6 +35,52 @@ export interface IMemberCeremonyRsvp {
   status: 'pending' | 'attending' | 'maybe' | 'declined';
 }
 
+export interface ITravelLegOcrMeta {
+  status: 'auto_applied' | 'needs_review' | 'confirmed' | 'discarded';
+  confidence: number;
+  extractedAt: Date;
+  sourceChannel: 'whatsapp' | 'portal' | 'planner';
+  sourceAttachmentId?: Types.ObjectId | null;
+}
+
+export interface IOcrReviewItem {
+  _id: Types.ObjectId;
+  kind: 'travel_ticket' | 'id_doc';
+  status: 'needs_review' | 'auto_applied' | 'confirmed' | 'discarded' | 'undone';
+  confidence: number;
+  sourceChannel: 'whatsapp' | 'portal' | 'planner';
+  storageKey?: string;
+  fileName?: string;
+  mimeType?: string;
+  matchedMemberIds: Types.ObjectId[];
+  appliedLegIds: Types.ObjectId[];
+  previousLegsSnapshot?: Array<{ memberId: string; legs: any[] }>;
+  extractedTicket?: {
+    mode?: 'flight' | 'train' | 'road';
+    direction?: 'arrival' | 'departure' | 'roundtrip';
+    carrier?: string;
+    flightOrTrainNumber?: string;
+    originCity?: string;
+    destinationCity?: string;
+    terminalOrStation?: string;
+    departureAtUtc?: string | null;
+    arrivalAtUtc?: string | null;
+    passengerNames?: string[];
+  };
+  /**
+   * STRICT ZERO-RAW-ID LAW: Never stores full Aadhaar/Passport/Licence numbers.
+   */
+  extractedId?: {
+    idDocType?: IdDocumentType;
+    holderName?: string;
+    maskedLast4?: string;
+    maskedOnServer?: boolean;
+  };
+  createdAt: Date;
+  reviewedAt?: Date;
+  reviewedByUserId?: Types.ObjectId;
+}
+
 export interface ITravelLeg {
   _id: Types.ObjectId;
   direction: 'arrival' | 'departure';
@@ -47,6 +93,7 @@ export interface ITravelLeg {
   ticketStorageKey?: string;
   batchId?: Types.ObjectId | null;
   pickupStatus: 'pending' | 'picked_up' | 'dropped';
+  ocrMeta?: ITravelLegOcrMeta;
 }
 
 export interface IHouseholdTicketAttachment {
@@ -58,6 +105,10 @@ export interface IHouseholdTicketAttachment {
   appliesToMemberIds: Types.ObjectId[];
   uploadedAt: Date;
   uploadedByRole?: 'guest' | 'planner';
+  sourceChannel?: 'whatsapp' | 'portal' | 'planner';
+  ocrStatus?: 'pending' | 'auto_applied' | 'needs_review' | 'confirmed' | 'discarded';
+  ocrConfidence?: number;
+  ocrExtracted?: Record<string, any>;
 }
 
 export interface IHouseholdMember {
@@ -82,6 +133,10 @@ export interface IHouseholdMember {
   idDocKey?: string;
   idDocUploadedAt?: Date;
   idDocumentType?: IdDocumentType;
+  idHolderName?: string;
+  idMaskedLast4?: string;
+  idMaskedOnServer?: boolean;
+  idOcrConfidence?: number;
   idConsentAcceptedAt?: Date;
   idConsentVersion?: string;
   idConsentPurpose?: string;
@@ -138,6 +193,7 @@ export interface IHousehold extends Document {
   notifyAllMemberPhones?: boolean;
   isIndividualGuest?: boolean;
   ticketAttachments?: IHouseholdTicketAttachment[];
+  ocrReviewQueue?: IOcrReviewItem[];
   members: IHouseholdMember[];
   internalNotes?: string;
   chatDeskTag?: string;
@@ -164,6 +220,13 @@ const TravelLegSchema = new Schema<ITravelLeg>(
     ticketStorageKey: { type: String },
     batchId: { type: Schema.Types.ObjectId, default: null },
     pickupStatus: { type: String, enum: ['pending', 'picked_up', 'dropped'], default: 'pending' },
+    ocrMeta: {
+      status: { type: String, enum: ['auto_applied', 'needs_review', 'confirmed', 'discarded'] },
+      confidence: { type: Number, min: 0, max: 1 },
+      extractedAt: { type: Date },
+      sourceChannel: { type: String, enum: ['whatsapp', 'portal', 'planner'] },
+      sourceAttachmentId: { type: Schema.Types.ObjectId, default: null },
+    },
   },
   { _id: true }
 );
@@ -181,6 +244,46 @@ const HouseholdTicketAttachmentSchema = new Schema<IHouseholdTicketAttachment>(
     appliesToMemberIds: { type: [Schema.Types.ObjectId], default: [] },
     uploadedAt: { type: Date, default: Date.now },
     uploadedByRole: { type: String, enum: ['guest', 'planner'], default: 'guest' },
+    sourceChannel: { type: String, enum: ['whatsapp', 'portal', 'planner'], default: 'portal' },
+    ocrStatus: {
+      type: String,
+      enum: ['pending', 'auto_applied', 'needs_review', 'confirmed', 'discarded'],
+    },
+    ocrConfidence: { type: Number, min: 0, max: 1 },
+    ocrExtracted: { type: Schema.Types.Mixed },
+  },
+  { _id: true }
+);
+
+const OcrReviewItemSchema = new Schema<IOcrReviewItem>(
+  {
+    kind: { type: String, enum: ['travel_ticket', 'id_doc'], required: true },
+    status: {
+      type: String,
+      enum: ['needs_review', 'auto_applied', 'confirmed', 'discarded', 'undone'],
+      default: 'needs_review',
+    },
+    confidence: { type: Number, min: 0, max: 1, default: 0 },
+    sourceChannel: { type: String, enum: ['whatsapp', 'portal', 'planner'], default: 'whatsapp' },
+    storageKey: { type: String, trim: true },
+    fileName: { type: String, trim: true, maxlength: 180 },
+    mimeType: { type: String, trim: true, maxlength: 120 },
+    matchedMemberIds: { type: [Schema.Types.ObjectId], default: [] },
+    appliedLegIds: { type: [Schema.Types.ObjectId], default: [] },
+    previousLegsSnapshot: { type: Schema.Types.Mixed },
+    extractedTicket: { type: Schema.Types.Mixed },
+    extractedId: {
+      idDocType: {
+        type: String,
+        enum: ['aadhaar_masked', 'passport', 'driving_license', 'voter_id', 'other'],
+      },
+      holderName: { type: String, trim: true, maxlength: 120 },
+      maskedLast4: { type: String, trim: true, maxlength: 4 },
+      maskedOnServer: { type: Boolean, default: false },
+    },
+    createdAt: { type: Date, default: Date.now },
+    reviewedAt: { type: Date },
+    reviewedByUserId: { type: Schema.Types.ObjectId },
   },
   { _id: true }
 );
@@ -220,6 +323,10 @@ const HouseholdMemberSchema = new Schema<IHouseholdMember>(
       type: String,
       enum: ['aadhaar_masked', 'passport', 'driving_license', 'voter_id', 'other'],
     },
+    idHolderName: { type: String, trim: true, maxlength: 120 },
+    idMaskedLast4: { type: String, trim: true, maxlength: 4 },
+    idMaskedOnServer: { type: Boolean, default: false },
+    idOcrConfidence: { type: Number, min: 0, max: 1 },
     idConsentAcceptedAt: { type: Date },
     idConsentVersion: { type: String, trim: true },
     idConsentPurpose: { type: String, trim: true },
@@ -314,6 +421,7 @@ const HouseholdSchema = new Schema<IHousehold>(
     notifyAllMemberPhones: { type: Boolean, default: false },
     isIndividualGuest: { type: Boolean, default: false },
     ticketAttachments: { type: [HouseholdTicketAttachmentSchema], default: [] },
+    ocrReviewQueue: { type: [OcrReviewItemSchema], default: [] },
     members: { type: [HouseholdMemberSchema], default: [] },
     internalNotes: { type: String },
     chatDeskTag: { type: String, trim: true },

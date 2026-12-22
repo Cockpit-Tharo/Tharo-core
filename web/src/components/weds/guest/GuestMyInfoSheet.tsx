@@ -176,6 +176,15 @@ export function GuestMyInfoSheet({
   const [ticketAppliesTo, setTicketAppliesTo] = useState<string[]>([]);
   const [uploadingTicket, setUploadingTicket] = useState(false);
   const [deletingTicketId, setDeletingTicketId] = useState<string | null>(null);
+  const [scanningTicketKey, setScanningTicketKey] = useState<string | null>(null);
+  const [lastUploadedTicketKey, setLastUploadedTicketKey] = useState<{
+    storageKey: string;
+    fileName: string;
+    mimeType: string;
+  } | null>(null);
+  const [undoingOcrId, setUndoingOcrId] = useState<string | null>(null);
+  const aiOcrEnabled = wedding?.aiOcrEnabled !== false;
+  const ocrAutoAppliedItems: any[] = data?.unlockedDetails?.ocrAutoAppliedItems || [];
 
   const allowMaybeRsvp = wedding?.rsvpConfig?.allowMaybeRsvp !== false;
   const allowDanceOptIn = Boolean(wedding?.rsvpConfig?.allowDanceOptIn);
@@ -630,12 +639,88 @@ export function GuestMyInfoSheet({
           appliesToMemberIds: ticketAppliesTo.length > 0 ? ticketAppliesTo : members.map((m) => String(m._id)),
         }),
       });
+      setLastUploadedTicketKey({
+        storageKey: signRes.storageKey,
+        fileName: file.name,
+        mimeType: file.type || 'application/pdf',
+      });
       setNotice(`Uploaded "${file.name}" for your travel desk.`);
       await reload();
     } catch (err: any) {
       setErrorMsg(err?.message || 'Unable to upload travel ticket.');
     } finally {
       setUploadingTicket(false);
+    }
+  };
+
+  const handleScanTicketForAutoFill = async (payload: {
+    storageKey?: string;
+    ticketId?: string;
+    fileName?: string;
+    mimeType?: string;
+  }) => {
+    const key = payload.storageKey || payload.ticketId || 'scan';
+    setScanningTicketKey(key);
+    setNotice(null);
+    setErrorMsg(null);
+    try {
+      const res = await weddingApiFetch<{
+        detected: boolean;
+        ticket?: {
+          mode?: 'flight' | 'train' | 'road';
+          direction?: 'arrival' | 'departure' | 'roundtrip';
+          carrierCode?: string;
+          arrivalAtUtc?: string | null;
+          departureAtUtc?: string | null;
+          matchedMemberIds?: string[];
+        };
+      }>(`/guest/portal/${encodeURIComponent(slug)}/me/tickets/ocr-preview`, {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      if (!res?.detected || !res.ticket) {
+        setNotice(t('msg_ticket_no_match'));
+        return;
+      }
+      const tk = res.ticket;
+      if (tk.mode) setArrivalMode(tk.mode);
+      if (tk.direction === 'departure') {
+        if (tk.carrierCode) setDepartureCode(tk.carrierCode);
+        if (tk.departureAtUtc) setDepartureDateTime(formatDatetimeLocalInTimeZone(tk.departureAtUtc, venueTz));
+      } else {
+        if (tk.carrierCode) setArrivalCode(tk.carrierCode);
+        if (tk.arrivalAtUtc) setArrivalDateTime(formatDatetimeLocalInTimeZone(tk.arrivalAtUtc, venueTz));
+        if (tk.departureAtUtc) setDepartureDateTime(formatDatetimeLocalInTimeZone(tk.departureAtUtc, venueTz));
+      }
+      if (Array.isArray(tk.matchedMemberIds) && tk.matchedMemberIds.length > 0) {
+        setTicketAppliesTo(tk.matchedMemberIds);
+        setTravelTargetMemberId(tk.matchedMemberIds[0]);
+      }
+      hasUnsavedChangesRef.current = true;
+      setNotice(t('msg_ticket_autofilled'));
+      document.getElementById('guest-info-section-travel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } catch (err: any) {
+      setErrorMsg(err?.message || t('msg_ticket_no_match'));
+    } finally {
+      setScanningTicketKey(null);
+    }
+  };
+
+  const handleUndoAutoFilledOcr = async (itemId: string) => {
+    setUndoingOcrId(itemId);
+    setNotice(null);
+    setErrorMsg(null);
+    try {
+      await weddingApiFetch(
+        `/guest/portal/${encodeURIComponent(slug)}/me/ocr/${encodeURIComponent(itemId)}/undo`,
+        { method: 'POST' }
+      );
+      setNotice(t('msg_ocr_undone'));
+      await reload();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Unable to undo auto-filled travel details.');
+    } finally {
+      setUndoingOcrId(null);
     }
   };
 
@@ -1574,6 +1659,51 @@ export function GuestMyInfoSheet({
                 </span>
               </div>
 
+              {ocrAutoAppliedItems.length > 0 && !isReadOnlyPreview && (
+                <div className="space-y-2">
+                  {ocrAutoAppliedItems
+                    .filter((it: any) => it.kind === 'travel_ticket')
+                    .map((it: any) => (
+                      <div
+                        key={String(it._id)}
+                        className="rounded-xl bg-[color:var(--wed-badge-ok-bg)] text-[color:var(--wed-badge-ok-ink)] p-3 flex flex-wrap items-center justify-between gap-2 text-xs"
+                      >
+                        <div className="min-w-0 inline-flex items-center gap-1.5">
+                          <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                          <span className="font-semibold truncate">
+                            {t('label_ocr_auto_filled')}
+                            {it.fileName ? ` · ${it.fileName}` : ''}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={undoingOcrId === String(it._id)}
+                          onClick={() => void handleUndoAutoFilledOcr(String(it._id))}
+                          className="min-h-[44px] px-3 rounded-full bg-[color:var(--wed-surface)] text-[color:var(--wed-ink)] text-xs font-semibold cursor-pointer disabled:opacity-50"
+                        >
+                          {undoingOcrId === String(it._id) ? '...' : t('cta_undo_autofill')}
+                        </button>
+                      </div>
+                    ))}
+                </div>
+              )}
+
+              {lastUploadedTicketKey && aiOcrEnabled && !isReadOnlyPreview && (
+                <button
+                  type="button"
+                  disabled={Boolean(scanningTicketKey)}
+                  onClick={() => void handleScanTicketForAutoFill(lastUploadedTicketKey)}
+                  className="w-full min-h-[44px] rounded-full bg-[color:var(--wed-primary)]/12 border border-[color:var(--wed-primary)]/35 text-[color:var(--wed-primary)] text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    {scanningTicketKey === lastUploadedTicketKey.storageKey
+                      ? t('label_scanning_ticket')
+                      : t('cta_auto_fill_ticket')}
+                  </span>
+                </button>
+              )}
+
               {ticketAttachments.length > 0 && (
                 <div className="space-y-2">
                   {ticketAttachments.map((att: any) => {
@@ -1594,6 +1724,27 @@ export function GuestMyInfoSheet({
                           </p>
                         </div>
                         <div className="flex items-center gap-1.5 shrink-0">
+                          {aiOcrEnabled && !isReadOnlyPreview && (
+                            <button
+                              type="button"
+                              disabled={Boolean(scanningTicketKey)}
+                              onClick={() =>
+                                void handleScanTicketForAutoFill({
+                                  ticketId: String(att._id),
+                                  fileName: att.fileName,
+                                  mimeType: att.mimeType,
+                                })
+                              }
+                              className="min-h-[44px] px-3 rounded-full border border-[color:var(--wed-primary)]/40 text-xs font-semibold text-[color:var(--wed-primary)] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                            >
+                              <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                              <span>
+                                {scanningTicketKey === String(att._id)
+                                  ? t('label_scanning_ticket')
+                                  : t('cta_auto_fill_ticket')}
+                              </span>
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={async () => {

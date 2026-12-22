@@ -179,6 +179,18 @@ export interface IToneCopyLocaleBlock {
   arrivalWelcome: string;
 }
 
+export interface IHotelDeskLink {
+  _id: Types.ObjectId;
+  hotelName: string;
+  token: string;
+  pinHash?: string;
+  hasPin: boolean;
+  enabled: boolean;
+  createdAt: Date;
+  rotatedAt?: Date;
+  revokedAt?: Date;
+}
+
 export interface IWedding extends Document {
   agencyId: Types.ObjectId;
   title: string;
@@ -211,6 +223,7 @@ export interface IWedding extends Document {
   helpdeskContacts?: IHelpdeskContact[];
   weddingGuideItems?: IWeddingGuideItem[];
   allowCrewWatermarkedIdView?: boolean;
+  aiOcrEnabled?: boolean;
   privacyContactEmail?: string;
   privacyContactPhoneE164?: string;
   leadPartnerName?: string;
@@ -224,6 +237,7 @@ export interface IWedding extends Document {
   tableQrEnabled?: boolean;
   catererLinkToken?: string;
   catererLinkEnabled?: boolean;
+  hotelDeskLinks?: IHotelDeskLink[];
   hostIntake?: {
     status: 'not_started' | 'submitted' | 'applied';
     submittedAt?: Date;
@@ -378,6 +392,20 @@ const InviteTierSubSchema = new Schema<IInviteTierConfig>(
   { _id: false }
 );
 
+const HotelDeskLinkSchema = new Schema<IHotelDeskLink>(
+  {
+    hotelName: { type: String, required: true, trim: true, maxlength: 140 },
+    token: { type: String, required: true, trim: true },
+    pinHash: { type: String, trim: true },
+    hasPin: { type: Boolean, default: false },
+    enabled: { type: Boolean, default: true },
+    createdAt: { type: Date, default: Date.now },
+    rotatedAt: { type: Date },
+    revokedAt: { type: Date },
+  },
+  { _id: true }
+);
+
 const WeddingSchema = new Schema<IWedding>(
   {
     agencyId: { type: Schema.Types.ObjectId, required: true, index: true },
@@ -462,6 +490,7 @@ const WeddingSchema = new Schema<IWedding>(
       default: [],
     },
     allowCrewWatermarkedIdView: { type: Boolean, default: false },
+    aiOcrEnabled: { type: Boolean, default: true },
     privacyContactEmail: { type: String, trim: true, lowercase: true },
     privacyContactPhoneE164: { type: String, trim: true },
     leadPartnerName: { type: String, trim: true },
@@ -481,6 +510,7 @@ const WeddingSchema = new Schema<IWedding>(
     tableQrEnabled: { type: Boolean, default: true },
     catererLinkToken: { type: String, trim: true },
     catererLinkEnabled: { type: Boolean, default: false },
+    hotelDeskLinks: { type: [HotelDeskLinkSchema], default: [] },
     hostIntake: {
       status: {
         type: String,
@@ -629,6 +659,7 @@ WeddingSchema.index(
 WeddingSchema.index({ agencyId: 1, status: 1, isDemo: 1 });
 WeddingSchema.index({ 'wabaOverride.phoneNumberId': 1 }, { sparse: true });
 WeddingSchema.index({ catererLinkToken: 1 }, { sparse: true });
+WeddingSchema.index({ 'hotelDeskLinks.token': 1 }, { sparse: true });
 
 export default function getWeddingModelDef() {
   return getWeddingModel<IWedding>('Wedding', WeddingSchema, 'weddings');

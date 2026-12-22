@@ -207,3 +207,82 @@ export class MetaWhatsAppWeddingAdapter implements IWeddingMessagingAdapter {
     return parseMetaWebhookEventsZeroAudioDownload(payload);
   }
 }
+
+const ALLOWED_OCR_META_MIMES = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'application/pdf']);
+const DEFAULT_META_MEDIA_MAX_BYTES = 10 * 1024 * 1024;
+
+/**
+ * Downloads non-audio WhatsApp Cloud API media strictly into an in-memory Buffer (never touches disk).
+ * Enforces the ZERO-AUDIO-DOWNLOAD guardrail and 10 MB cap.
+ */
+export async function downloadNonAudioMetaMediaBuffer(input: {
+  mediaId: string;
+  accessToken: string;
+  mimeTypeHint?: string;
+  maxBytes?: number;
+}): Promise<{ buffer: Buffer; mimeType: string }> {
+  if (input.mimeTypeHint && String(input.mimeTypeHint).trim().toLowerCase().startsWith('audio/')) {
+    const err: any = new Error('Wedding OS strictly prohibits downloading WhatsApp audio/voice notes.');
+    err.status = 403;
+    err.code = 'AUDIO_DOWNLOAD_FORBIDDEN';
+    throw err;
+  }
+  const maxBytes = Math.min(input.maxBytes || DEFAULT_META_MEDIA_MAX_BYTES, DEFAULT_META_MEDIA_MAX_BYTES);
+  const resolvedToken = decryptSecret(input.accessToken);
+  if (!input.mediaId || !resolvedToken) {
+    const err: any = new Error('Missing Meta mediaId or access token.');
+    err.status = 400;
+    throw err;
+  }
+
+  const metaRes = await axios.get(`${GRAPH_URL}/${encodeURIComponent(input.mediaId)}`, {
+    headers: { Authorization: `Bearer ${resolvedToken}` },
+    timeout: 10000,
+  });
+
+  const mimeType = String(metaRes.data?.mime_type || '').trim().toLowerCase();
+  if (mimeType.startsWith('audio/')) {
+    const err: any = new Error('Wedding OS strictly prohibits downloading WhatsApp audio/voice notes.');
+    err.status = 403;
+    err.code = 'AUDIO_DOWNLOAD_FORBIDDEN';
+    throw err;
+  }
+  if (!ALLOWED_OCR_META_MIMES.has(mimeType)) {
+    const err: any = new Error(`Unsupported media type for document scan: ${mimeType || 'unknown'}`);
+    err.status = 415;
+    throw err;
+  }
+  const declaredSize = Number(metaRes.data?.file_size || 0);
+  if (declaredSize > maxBytes) {
+    const err: any = new Error('Media exceeds the 10 MB document scan limit.');
+    err.status = 413;
+    throw err;
+  }
+
+  const mediaUrl = String(metaRes.data?.url || '').trim();
+  if (!mediaUrl.startsWith('https://')) {
+    const err: any = new Error('Invalid Meta media URL.');
+    err.status = 502;
+    throw err;
+  }
+
+  const binRes = await axios.get(mediaUrl, {
+    headers: { Authorization: `Bearer ${resolvedToken}` },
+    responseType: 'arraybuffer',
+    maxContentLength: maxBytes,
+    maxBodyLength: maxBytes,
+    timeout: 20000,
+  });
+
+  const buf = Buffer.from(binRes.data);
+  if (buf.length > maxBytes) {
+    buf.fill(0);
+    const err: any = new Error('Downloaded media exceeds the 10 MB limit.');
+    err.status = 413;
+    throw err;
+  }
+  return {
+    buffer: buf,
+    mimeType: mimeType === 'image/jpg' ? 'image/jpeg' : mimeType,
+  };
+}

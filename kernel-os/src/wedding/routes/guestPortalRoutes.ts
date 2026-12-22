@@ -61,6 +61,7 @@ import { getStorageAdapter } from '../adapters';
 import { cacheGet, cacheSet } from '../../core/resilience/redisClient';
 import { resolveEffectiveRsvpConfigForWedding } from '../data/rsvpSuggestionRegistry';
 import { evaluateCeremonyGates } from '../utils/ceremonyGates';
+import { previewPortalTicketOcr, undoAutoAppliedOcrItem } from '../services/weddingOcrService';
 
 const router = Router();
 
@@ -110,6 +111,9 @@ function sanitizeTicketAttachmentsForGuest(hh: any) {
     appliesToMemberIds: Array.isArray(att.appliesToMemberIds)
       ? att.appliesToMemberIds.map((id: any) => String(id))
       : [],
+    sourceChannel: att.sourceChannel || 'portal',
+    ocrStatus: att.ocrStatus || null,
+    ocrConfidence: typeof att.ocrConfidence === 'number' ? att.ocrConfidence : null,
     uploadedAt: att.uploadedAt,
     uploadedByRole: att.uploadedByRole || 'guest',
   }));
@@ -327,7 +331,9 @@ router.get('/portal/:slug/g/:accessToken', async (req: Request, res: Response) =
         officialAlbumLabel: isVerifiedSession ? wedding.officialAlbumLabel || null : null,
         galleryRetentionDays: wedding.galleryRetentionDays ?? 45,
         galleryPurgeScheduledFor: wedding.retentionState?.galleryPurgeScheduledFor || null,
-        status: wedding.status,
+        allowCrewWatermarkedIdView: undefined,
+      aiOcrEnabled: wedding.aiOcrEnabled !== false,
+      status: wedding.status,
         customInviteMedia: inviteMedia,
         rsvpConfig: resolveEffectiveRsvpConfigForWedding(wedding),
         inviteTiers: wedding.inviteTiers || [],
@@ -1319,6 +1325,8 @@ router.get('/portal/:slug/me', async (req: Request, res: Response) => {
       galleryRetentionDays: wedding.galleryRetentionDays ?? 45,
       galleryPurgeScheduledFor: wedding.retentionState?.galleryPurgeScheduledFor || null,
       themeConfirmedByHost: Boolean(wedding.themeConfirmedByHost),
+      allowCrewWatermarkedIdView: undefined,
+      aiOcrEnabled: wedding.aiOcrEnabled !== false,
       status: wedding.status,
       themePresetKey: wedding.themePresetKey,
       customInviteMedia: wedding.customInviteMedia?.status === 'published' ? wedding.customInviteMedia : null,
@@ -1374,6 +1382,19 @@ router.get('/portal/:slug/me', async (req: Request, res: Response) => {
         ? []
         : household.members.map((m: any, idx: number) => sanitizeMemberForGuest(household, m, idx)),
       ticketAttachments: isMomentsViewer ? [] : sanitizeTicketAttachmentsForGuest(household),
+      ocrAutoAppliedItems: isMomentsViewer
+        ? []
+        : (household.ocrReviewQueue || [])
+            .filter((i: any) => i.status === 'auto_applied')
+            .map((i: any) => ({
+              _id: String(i._id),
+              kind: i.kind,
+              confidence: i.confidence,
+              fileName: i.fileName,
+              extractedTicket: i.extractedTicket || null,
+              extractedId: i.extractedId || null,
+              createdAt: i.createdAt,
+            })),
       publishedRooms,
       pickupBatches,
       btsFeed,
@@ -2160,6 +2181,64 @@ router.delete('/portal/:slug/me/members/:memberId', async (req: Request, res: Re
     ok: true,
     members: ctx.household.members.map((m: any, i: number) => sanitizeMemberForGuest(ctx.household, m, i)),
   });
+});
+
+router.post('/portal/:slug/me/tickets/ocr-preview', async (req: Request, res: Response) => {
+  const ctx = await resolveAuthenticatedPortalContext(req, res);
+  if (!ctx) return;
+  if (!assertGuestWriteAllowed(ctx, res)) return;
+  if (ctx.wedding.aiOcrEnabled === false) {
+    return res.status(403).json({
+      error: 'Smart ticket auto-fill is disabled for this wedding.',
+      code: 'OCR_DISABLED',
+    });
+  }
+  try {
+    let resolvedStorageKey = String(req.body?.storageKey || '').trim();
+    let resolvedFileName = typeof req.body?.fileName === 'string' ? req.body.fileName : undefined;
+    let resolvedMimeType = typeof req.body?.mimeType === 'string' ? req.body.mimeType : undefined;
+    if (!resolvedStorageKey && req.body?.ticketId) {
+      const att = (ctx.household.ticketAttachments || []).find(
+        (t: any) => String(t._id) === String(req.body.ticketId)
+      );
+      if (!att?.storageKey) {
+        return res.status(404).json({ error: 'Travel ticket not found.' });
+      }
+      resolvedStorageKey = att.storageKey;
+      resolvedFileName = resolvedFileName || att.fileName;
+      resolvedMimeType = resolvedMimeType || att.mimeType;
+    }
+    const out = await previewPortalTicketOcr({
+      wedding: ctx.wedding,
+      household: ctx.household,
+      storageKey: resolvedStorageKey,
+      fileName: resolvedFileName,
+      mimeType: resolvedMimeType,
+    });
+    return res.json(out);
+  } catch (err: any) {
+    return res.status(err.status || 400).json({
+      error: err.message,
+      ...(err.code ? { code: err.code } : {}),
+    });
+  }
+});
+
+router.post('/portal/:slug/me/ocr/:itemId/undo', async (req: Request, res: Response) => {
+  const ctx = await resolveAuthenticatedPortalContext(req, res);
+  if (!ctx) return;
+  if (!assertGuestWriteAllowed(ctx, res)) return;
+  try {
+    const out = await undoAutoAppliedOcrItem({
+      agencyId: String(ctx.wedding.agencyId),
+      weddingId: String(ctx.wedding._id),
+      householdId: String(ctx.household._id),
+      itemId: String(req.params.itemId),
+    });
+    return res.json({ ok: true, item: out.item });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
 });
 
 router.post('/portal/:slug/me/tickets', async (req: Request, res: Response) => {

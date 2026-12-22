@@ -3,12 +3,20 @@ import { MockMessagingAdapter } from './messaging/MockMessagingAdapter';
 import { MetaWhatsAppWeddingAdapter } from './messaging/MetaWhatsAppWeddingAdapter';
 import { MetaWhatsAppOtpAdapter } from './otp/MetaWhatsAppOtpAdapter';
 import { PrivateR2WeddingAdapter } from './storage/PrivateR2WeddingAdapter';
+import {
+  GeminiWeddingOcrAdapter,
+  IWeddingOcrAdapter,
+  MockWeddingOcrAdapter,
+} from './WeddingOcrAdapter';
 
 export const mockMessagingAdapter = new MockMessagingAdapter();
 export const metaMessagingAdapter = new MetaWhatsAppWeddingAdapter();
+export const mockOcrAdapter = new MockWeddingOcrAdapter();
+export const geminiOcrAdapter = new GeminiWeddingOcrAdapter();
 
 let activeOtpAdapter: IWeddingOtpAdapter = new MetaWhatsAppOtpAdapter();
 let activeStorageAdapter: IWeddingStorageAdapter = new PrivateR2WeddingAdapter();
+let customOcrAdapter: IWeddingOcrAdapter | null = null;
 
 /**
  * Selects messaging adapter with hard Demo & Dev-Safety Guardrails:
@@ -45,4 +53,15 @@ export function getStorageAdapter(): IWeddingStorageAdapter {
 
 export function setStorageAdapter(adapter: IWeddingStorageAdapter): void {
   activeStorageAdapter = adapter;
+}
+
+export function getOcrAdapter(): IWeddingOcrAdapter {
+  if (customOcrAdapter) return customOcrAdapter;
+  if (process.env.WEDDING_FORCE_MOCK_OCR === 'true') return mockOcrAdapter;
+  if ((process.env.GEMINI_API_KEY || '').trim()) return geminiOcrAdapter;
+  return mockOcrAdapter;
+}
+
+export function setOcrAdapter(adapter: IWeddingOcrAdapter | null): void {
+  customOcrAdapter = adapter;
 }

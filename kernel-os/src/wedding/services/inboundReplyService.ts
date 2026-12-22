@@ -10,6 +10,7 @@ import { emitWeddingDomainEvent } from '../adapters/events/WeddingEventBus';
 import { submitGuestRsvp } from './householdImportExportService';
 import { cacheDel, cacheGet, cacheSet } from '../../core/resilience/redisClient';
 import { findCoreWeddingTenantByPhoneNumberId } from './coreBridgeService';
+import { processWhatsAppInboundMediaOcr } from './weddingOcrService';
 
 export async function invalidateWeddingPhoneCache(phoneNumberId?: string) {
   if (phoneNumberId) {
@@ -486,6 +487,35 @@ export async function processWeddingInboundWebhook(payload: any) {
           },
         }
       );
+    }
+
+    // Async/bounded AI OCR strictly for non-audio images & PDFs from linked households
+    if (
+      resolvedHouseholdId &&
+      resolvedWeddingId &&
+      (replyType === 'image' || replyType === 'document') &&
+      ev.mediaMeta?.mediaId
+    ) {
+      const ocrPromise = processWhatsAppInboundMediaOcr({
+        agencyId: String(resolvedAgencyId),
+        weddingId: String(resolvedWeddingId),
+        householdId: String(resolvedHouseholdId),
+        replyId: String(replyDoc._id),
+        fromPhoneE164,
+        replyToWamid: ev.wamid,
+        mediaId: ev.mediaMeta.mediaId,
+        mimeType: ev.mediaMeta.mimeType,
+        fileName: ev.mediaMeta.fileName,
+        caption: ev.mediaMeta.caption,
+        inlineBufferBase64: ev.mediaMeta.inlineBufferBase64,
+      }).catch(() => null);
+
+      // Await inline test buffers so CI/stress tests remain deterministic without polling
+      if (ev.mediaMeta.inlineBufferBase64 && process.env.NODE_ENV !== 'production') {
+        await ocrPromise;
+      } else {
+        void ocrPromise;
+      }
     }
 
     if (resolvedWeddingId) {

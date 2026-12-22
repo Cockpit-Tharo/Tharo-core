@@ -128,10 +128,11 @@ export function parseMetaWebhookEventsZeroAudioDownload(payload: any): ParsedWeb
             : undefined;
           const fromE164 = normalizeToE164(String(msg.from || ''), 'IN') || `+${String(msg.from || '').replace(/[^0-9]/g, '')}`;
           const profileName = val.contacts?.[0]?.profile?.name || msg.profile?.name;
-          let messageType: 'text' | 'audio' | 'reaction' | 'other' = 'other';
+          let messageType: 'text' | 'audio' | 'image' | 'document' | 'reaction' | 'other' = 'other';
           let textBody: string | undefined;
           let isVoiceNote = false;
           let audioMimeType: string | undefined;
+          let mediaMeta: ParsedWebhookInboundEvent['mediaMeta'];
 
           if (msg.type === 'text') {
             messageType = 'text';
@@ -151,6 +152,44 @@ export function parseMetaWebhookEventsZeroAudioDownload(payload: any): ParsedWeb
             messageType = 'audio';
             isVoiceNote = Boolean(msg.audio?.voice !== false);
             audioMimeType = msg.audio?.mime_type ? String(msg.audio.mime_type) : undefined;
+          } else if (msg.type === 'image') {
+            messageType = 'image';
+            const imgMime = String(msg.image?.mime_type || 'image/jpeg').trim().toLowerCase();
+            textBody = msg.image?.caption ? String(msg.image.caption) : '[Image Attachment]';
+            if (msg.image?.id || msg.image?._testBufferBase64) {
+              mediaMeta = {
+                mediaId: String(msg.image?.id || `inline-img-${msg.id}`),
+                mimeType: imgMime,
+                fileName: msg.image?.filename ? String(msg.image.filename) : undefined,
+                caption: msg.image?.caption ? String(msg.image.caption) : undefined,
+                sha256: msg.image?.sha256 ? String(msg.image.sha256) : undefined,
+                inlineBufferBase64:
+                  process.env.NODE_ENV !== 'production' && typeof msg.image?._testBufferBase64 === 'string'
+                    ? msg.image._testBufferBase64
+                    : undefined,
+              };
+            }
+          } else if (msg.type === 'document') {
+            messageType = 'document';
+            const docMime = String(msg.document?.mime_type || 'application/pdf').trim().toLowerCase();
+            textBody = msg.document?.caption
+              ? String(msg.document.caption)
+              : msg.document?.filename
+              ? `[Document: ${String(msg.document.filename)}]`
+              : '[Document Attachment]';
+            if (msg.document?.id || msg.document?._testBufferBase64) {
+              mediaMeta = {
+                mediaId: String(msg.document?.id || `inline-doc-${msg.id}`),
+                mimeType: docMime,
+                fileName: msg.document?.filename ? String(msg.document.filename) : 'document.pdf',
+                caption: msg.document?.caption ? String(msg.document.caption) : undefined,
+                sha256: msg.document?.sha256 ? String(msg.document.sha256) : undefined,
+                inlineBufferBase64:
+                  process.env.NODE_ENV !== 'production' && typeof msg.document?._testBufferBase64 === 'string'
+                    ? msg.document._testBufferBase64
+                    : undefined,
+              };
+            }
           } else if (msg.type === 'reaction') {
             messageType = 'reaction';
             textBody = String(msg.reaction?.emoji || '');
@@ -182,6 +221,7 @@ export function parseMetaWebhookEventsZeroAudioDownload(payload: any): ParsedWeb
             textBody,
             isVoiceNote,
             audioMimeType,
+            ...(mediaMeta ? { mediaMeta } : {}),
             timestamp: msg.timestamp ? new Date(Number(msg.timestamp) * 1000) : new Date(),
           });
         }

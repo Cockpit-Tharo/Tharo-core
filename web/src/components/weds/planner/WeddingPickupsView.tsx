@@ -22,6 +22,7 @@ import {
   Plane,
   Plus,
   ShieldCheck,
+  Sparkles,
   Trash2,
   UserMinus,
   Users,
@@ -71,6 +72,7 @@ import {
 } from '@/components/salon/shared/SalonInspectorPrimitives';
 import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
 import { SalonSplitInspector } from '@/components/salon/shared/SalonSplitInspector';
+import { WeddingOcrReviewPanel } from './WeddingOcrReviewPanel';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { SalonDatePicker } from '@/components/salon/shared/SalonDatePicker';
 import { SalonTimePicker } from '@/components/salon/shared/SalonTimePicker';
@@ -96,7 +98,7 @@ export interface WeddingPickupsViewProps {
 
 type VehicleType = 'sedan' | 'suv' | 'tempo_traveller' | 'bus' | 'coach' | 'other';
 type BatchStatus = 'scheduled' | 'en_route' | 'picked_up' | 'dropped';
-type PickupInspectorMode = null | 'view_batch' | 'create_batch' | 'edit_batch' | 'issue_crew' | 'edit_crew';
+type PickupInspectorMode = null | 'view_batch' | 'create_batch' | 'edit_batch' | 'issue_crew' | 'edit_crew' | 'ocr_review';
 
 interface PickupQueueItem {
   householdId: string;
@@ -249,6 +251,23 @@ export function WeddingPickupsView({
 
   // Inspector state
   const [inspectorMode, setInspectorMode] = useState<PickupInspectorMode>(null);
+  const [ocrNeedsReviewCount, setOcrNeedsReviewCount] = useState(0);
+
+  const loadOcrCount = useCallback(async () => {
+    if (!wedding?._id) return;
+    try {
+      const res = await weddingApiFetch<{ needsReviewCount: number }>(
+        `/planner/weddings/${encodeURIComponent(wedding._id)}/ocr-review-queue`
+      );
+      setOcrNeedsReviewCount(Number(res?.needsReviewCount || 0));
+    } catch {
+      // ignore non-fatal badge poll error
+    }
+  }, [wedding?._id]);
+
+  useEffect(() => {
+    void loadOcrCount();
+  }, [loadOcrCount, households.length]);
   const [selectedBatchId, setSelectedBatchId] = useState<string | null>(null);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const actionsMenuWrapRef = useRef<HTMLDivElement | null>(null);
@@ -1780,6 +1799,16 @@ export function WeddingPickupsView({
                   {showQueuePanel ? <ChevronUp className="w-3.5 h-3.5 shrink-0" /> : <ChevronDown className="w-3.5 h-3.5 shrink-0" />}
                 </button>
               )}
+              {ocrNeedsReviewCount > 0 && inspectorMode !== 'ocr_review' && (
+                <button
+                  type="button"
+                  onClick={() => setInspectorMode('ocr_review')}
+                  className="h-8 px-2.5 rounded-xl bg-amber-500/15 border border-amber-500/35 text-xs font-semibold text-amber-900 dark:text-amber-200 inline-flex items-center gap-1.5 cursor-pointer shrink-0 tabular-nums whitespace-nowrap"
+                >
+                  <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                  <span>Needs Review ({ocrNeedsReviewCount})</span>
+                </button>
+              )}
             </div>
 
             <div className="flex flex-wrap sm:flex-nowrap items-center justify-end gap-1.5 min-w-0 max-w-full shrink-0 ml-auto">
@@ -2692,6 +2721,8 @@ export function WeddingPickupsView({
               ? 'create-batch'
               : inspectorMode === 'edit_crew'
               ? `edit-crew-${editingCrewPass?._id || 'none'}`
+              : inspectorMode === 'ocr_review'
+              ? 'ocr-review'
               : 'issue-crew'
           }
           onClose={() => {
@@ -2710,10 +2741,23 @@ export function WeddingPickupsView({
               ? 'Add vehicle and driver'
               : inspectorMode === 'edit_crew'
               ? 'Edit ground crew pass'
+              : inspectorMode === 'ocr_review'
+              ? 'Document scan review queue'
               : 'Issue 72-hour crew pass'
           }
         >
-          {inspectorMode === 'view_batch' && selectedBatch ? (
+          {inspectorMode === 'ocr_review' ? (
+            <WeddingOcrReviewPanel
+              weddingId={wedding._id}
+              venueTimezone={wedding?.venueTimezone || 'Asia/Kolkata'}
+              isReadOnly={isReadOnly}
+              onClose={() => setInspectorMode(null)}
+              onChanged={async () => {
+                await loadOcrCount();
+                await onRefresh();
+              }}
+            />
+          ) : inspectorMode === 'view_batch' && selectedBatch ? (
             <div className="flex flex-col flex-1 min-h-0">
               <div className="px-4 pt-4 pb-2.5 border-b border-slate-200/75 dark:border-white/[0.08] flex items-start justify-between gap-2 shrink-0">
                 <div className="min-w-0">

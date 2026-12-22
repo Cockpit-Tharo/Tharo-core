@@ -1,0 +1,758 @@
+import assert from 'node:assert/strict';
+import zlib from 'node:zlib';
+import express from 'express';
+import cookieParser from 'cookie-parser';
+import mongoose from 'mongoose';
+import { MongoMemoryServer } from 'mongodb-memory-server';
+import { PDFDocument } from 'pdf-lib';
+import sharp from 'sharp';
+import { initWeddingConnection } from '../db/weddingConnection';
+import weddingRouter from '../routes';
+import { getStorageAdapter, mockMessagingAdapter } from '../adapters';
+import { downloadNonAudioMetaMediaBuffer } from '../adapters/messaging/MetaWhatsAppWeddingAdapter';
+import { applyInternalEntitlementUpdate } from '../services/entitlementService';
+import { requestWeddingOtp, verifyPlannerOrHostOtp } from '../services/authService';
+import { ensureSystemPresetsSeeded } from '../services/demoWeddingSeeder';
+import { processWeddingInboundWebhook } from '../services/inboundReplyService';
+import { hashWeddingSecret } from '../utils/cryptoUtils';
+import { getWeddingSessionCookieName } from '../middleware/weddingAuth';
+import getHouseholdModel from '../models/Household';
+import getInboundReplyModel from '../models/InboundReply';
+import getRoomModel from '../models/Room';
+import getGuestSessionModel from '../models/GuestSession';
+import getWeddingAgencyModel from '../models/Agency';
+
+function parseZipEntries(zipBuf: Buffer): Map<string, Buffer> {
+  const entries = new Map<string, Buffer>();
+  // Locate End of Central Directory (0x06054b50) scanning backward
+  let eocdOffset = -1;
+  for (let i = zipBuf.length - 22; i >= Math.max(0, zipBuf.length - 65557); i--) {
+    if (zipBuf.readUInt32LE(i) === 0x06054b50) {
+      eocdOffset = i;
+      break;
+    }
+  }
+  assert.ok(eocdOffset >= 0, 'ZIP EOCD signature not found');
+  const cdSize = zipBuf.readUInt32LE(eocdOffset + 12);
+  const cdOffset = zipBuf.readUInt32LE(eocdOffset + 16);
+
+  let pos = cdOffset;
+  const end = cdOffset + cdSize;
+  while (pos < end && zipBuf.readUInt32LE(pos) === 0x02014b50) {
+    const compression = zipBuf.readUInt16LE(pos + 10);
+    const compressedSize = zipBuf.readUInt32LE(pos + 20);
+    const nameLen = zipBuf.readUInt16LE(pos + 28);
+    const extraLen = zipBuf.readUInt16LE(pos + 30);
+    const commentLen = zipBuf.readUInt16LE(pos + 32);
+    const localHeaderOffset = zipBuf.readUInt32LE(pos + 42);
+    const name = zipBuf.subarray(pos + 46, pos + 46 + nameLen).toString('utf8');
+
+    assert.equal(zipBuf.readUInt32LE(localHeaderOffset), 0x04034b50, `Invalid local header for ${name}`);
+    const localNameLen = zipBuf.readUInt16LE(localHeaderOffset + 26);
+    const localExtraLen = zipBuf.readUInt16LE(localHeaderOffset + 28);
+    let dataStart = localHeaderOffset + 30 + localNameLen + localExtraLen;
+    let payloadBuf: Buffer;
+    if (compressedSize > 0) {
+      payloadBuf = zipBuf.subarray(dataStart, dataStart + compressedSize);
+    } else {
+      // Handle data-descriptor streaming ZIP entries (archiver sets bit 3)
+      const nextLocal = zipBuf.indexOf(Buffer.from([0x50, 0x4b, 0x03, 0x04]), dataStart);
+      const nextCd = zipBuf.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]), dataStart);
+      const bound = Math.min(
+        nextLocal > dataStart ? nextLocal : end,
+        nextCd > dataStart ? nextCd : end,
+        cdOffset
+      );
+      let sliceEnd = bound;
+      const ddSig = zipBuf.subarray(dataStart, bound).lastIndexOf(Buffer.from([0x50, 0x4b, 0x07, 0x08]));
+      if (ddSig >= 0) sliceEnd = dataStart + ddSig;
+      payloadBuf = zipBuf.subarray(dataStart, sliceEnd);
+    }
+
+    if (compression === 0) {
+      entries.set(name, Buffer.from(payloadBuf));
+    } else if (compression === 8) {
+      entries.set(name, zlib.inflateRawSync(payloadBuf));
+    } else {
+      entries.set(name, Buffer.alloc(0));
+    }
+
+    pos += 46 + nameLen + extraLen + commentLen;
+  }
+  return entries;
+}
+
+async function createMinimalPdfBuffer(title?: string): Promise<Buffer> {
+  const doc = await PDFDocument.create();
+  if (title) doc.setTitle(title);
+  const page = doc.addPage([400, 260]);
+  page.drawText('Wedding OS Test Document', { x: 24, y: 200, size: 14 });
+  return Buffer.from(await doc.save());
+}
+
+async function createMinimalPngBuffer(): Promise<Buffer> {
+  return sharp({
+    create: {
+      width: 400,
+      height: 260,
+      channels: 4,
+      background: { r: 245, g: 245, b: 245, alpha: 1 },
+    },
+  })
+    .png()
+    .toBuffer();
+}
+
+function buildMetaWebhookPayload(phoneNumberId: string, msg: any, fromDigits: string, profileName: string) {
+  return {
+    object: 'whatsapp_business_account',
+    entry: [
+      {
+        id: 'WABA_TEST_8B',
+        changes: [
+          {
+            field: 'messages',
+            value: {
+              messaging_product: 'whatsapp',
+              metadata: { phone_number_id: phoneNumberId, display_phone_number: '+919820000088' },
+              contacts: [{ profile: { name: profileName }, wa_id: fromDigits }],
+              messages: [msg],
+            },
+          },
+        ],
+      },
+    ],
+  };
+}
+
+async function main() {
+  console.log('=== THARO WEDDING OS — PHASE 8B SUITE 20v (AI OCR, SERVER-SIDE ID MASKING, HOTEL ID ZIP & HOTEL DESK LINK) ===');
+  process.env.WEDDING_FORCE_MOCK_MESSAGING = 'true';
+  process.env.WEDDING_FORCE_MOCK_OCR = 'true';
+
+  const mongod = await MongoMemoryServer.create({ instance: { launchTimeout: 60000 } });
+  const uri = mongod.getUri();
+  await mongoose.connect(uri);
+  await initWeddingConnection();
+  await ensureSystemPresetsSeeded();
+
+  try {
+    const otp = await requestWeddingOtp({
+      purpose: 'planner_auth',
+      identifier: '9820880099',
+      identifierType: 'phone',
+    });
+    const plannerAuth = await verifyPlannerOrHostOtp({
+      role: 'planner',
+      challengeId: otp.challengeId,
+      code: otp.devPreviewCode!,
+      agencyName: 'Phase 8B Luxury Events',
+      name: 'Kabir Concierge',
+    });
+    const agencyId = plannerAuth.user.agencyId;
+
+    await applyInternalEntitlementUpdate({
+      agencyId,
+      idempotencyKey: `ent_8b_${Date.now()}`,
+      planType: 'pro_agency',
+      maxActiveWeddings: 10,
+      addEventCredits: 5,
+    });
+
+    const agencyPhoneNumberId = `pn_8b_${Date.now()}`;
+    await getWeddingAgencyModel().updateOne(
+      { _id: agencyId },
+      {
+        $set: {
+          'wabaConfig.phoneNumberId': agencyPhoneNumberId,
+          'wabaConfig.accessTokenEncrypted': '',
+        },
+      }
+    );
+
+    const app = express();
+    app.use(cookieParser());
+    app.use(express.json({ limit: '15mb' }));
+    app.use('/api/wedding', weddingRouter);
+
+    const httpServer = await new Promise<import('node:http').Server>((resolve) => {
+      const srv = app.listen(0, '127.0.0.1', () => resolve(srv));
+    });
+
+    try {
+      const addr = httpServer.address() as import('node:net').AddressInfo;
+      const baseUrl = `http://127.0.0.1:${addr.port}/api/wedding`;
+      const plannerCookie = `wed_planner_sid=${plannerAuth.token}`;
+
+      const wedRes = await fetch(`${baseUrl}/planner/weddings`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+        body: JSON.stringify({
+          title: 'Riya & Dev Udaipur',
+          partner1: 'Riya',
+          partner2: 'Dev',
+          venueCity: 'Udaipur',
+          venueName: 'Taj Lake Palace',
+          venueCountry: 'IN',
+          venueTimezone: 'Asia/Kolkata',
+          startDate: new Date('2027-02-10T06:00:00.000Z').toISOString(),
+          endDate: new Date('2027-02-12T18:00:00.000Z').toISOString(),
+          autoSeedCeremonies: true,
+        }),
+      });
+      assert.equal(wedRes.status, 201);
+      const wed = ((await wedRes.json()) as any).wedding;
+      const weddingId = String(wed._id);
+      const slug = String(wed.subdomainSlug);
+
+      const Household = getHouseholdModel();
+      const InboundReply = getInboundReplyModel();
+      const Room = getRoomModel();
+      const GuestSession = getGuestSessionModel();
+
+      const hhA = await Household.create({
+        agencyId,
+        weddingId,
+        householdName: 'Mehta Parivar',
+        salutation: 'Shri & Smt.',
+        primaryPhoneE164: '+919820880001',
+        side: 'bride',
+        rsvpStatus: 'confirmed',
+        accessToken: `tok_hhA_${Date.now()}`,
+        familyInviteCode: 'MEHTA-8B1',
+        members: [
+          { fullName: 'Aarav Mehta', ageGroup: 'adult', phoneE164: '+919820880001', isPrimary: true, dietaryTags: ['Veg'] },
+          { fullName: 'Meera Mehta', ageGroup: 'adult', dietaryTags: ['Jain'] },
+        ],
+      });
+      const aaravId = String(hhA.members[0]._id);
+      const meeraId = String(hhA.members[1]._id);
+
+      const hhB = await Household.create({
+        agencyId,
+        weddingId,
+        householdName: 'Kapoor Family',
+        salutation: 'Dr.',
+        primaryPhoneE164: '+919820880002',
+        side: 'groom',
+        rsvpStatus: 'confirmed',
+        accessToken: `tok_hhB_${Date.now()}`,
+        familyInviteCode: 'KAPOR-8B2',
+        members: [
+          { fullName: 'Vikram Kapoor', ageGroup: 'adult', phoneE164: '+919820880002', isPrimary: true, dietaryTags: ['Veg'] },
+        ],
+      });
+      const vikramId = String(hhB.members[0]._id);
+
+      const pdfBuf = await createMinimalPdfBuffer('IndiGo Sample 2345 6789 4829');
+      const pngBuf = await createMinimalPngBuffer();
+      const nowSec = Math.floor(Date.now() / 1000);
+
+      // ------------------------------------------------------------------
+      // 1. High-Confidence Flight (IndiGo 6E-2045) & Train (IRCTC 12964)
+      //    Auto-Apply + Venue Timezone + Member Match + 24h Reply + Undo
+      // ------------------------------------------------------------------
+      mockMessagingAdapter.sentLog.length = 0;
+      const flightPayload = buildMetaWebhookPayload(
+        agencyPhoneNumberId,
+        {
+          id: `wamid.8b.flight.${Date.now()}`,
+          from: '919820880001',
+          timestamp: String(nowSec),
+          type: 'document',
+          document: {
+            id: 'media_flight_1',
+            mime_type: 'application/pdf',
+            filename: 'IndiGo_6E-2045_PAX_Aarav_Mehta.pdf',
+            caption: 'PAX:Aarav Mehta INDIGO 6E-2045',
+            _testBufferBase64: pdfBuf.toString('base64'),
+          },
+        },
+        '919820880001',
+        'Aarav Mehta'
+      );
+      await processWeddingInboundWebhook(flightPayload);
+
+      let freshA = await Household.findById(hhA._id).lean();
+      const aaravAfterFlight = freshA!.members.find((m: any) => String(m._id) === aaravId)!;
+      assert.equal(aaravAfterFlight.travelLegs.length, 1, 'IndiGo high-conf ticket should auto-apply travel leg');
+      assert.equal(aaravAfterFlight.travelLegs[0].ocrMeta?.status, 'auto_applied');
+      assert.ok(String(aaravAfterFlight.travelLegs[0].carrierCode).includes('6E-2045'));
+      assert.equal(
+        new Date(aaravAfterFlight.travelLegs[0].arrivalTime!).toISOString(),
+        '2027-02-10T09:00:00.000Z',
+        '14:30 IST in Asia/Kolkata must convert to 09:00:00Z'
+      );
+      const flightReviewItem = (freshA!.ocrReviewQueue || []).find((i: any) => i.kind === 'travel_ticket');
+      assert.ok(flightReviewItem && flightReviewItem.status === 'auto_applied');
+      assert.ok(
+        mockMessagingAdapter.sentLog.some(
+          (s) => s.kind === 'free_form' && s.toPhoneE164 === '+919820880001' && s.body.includes('6E-2045')
+        ),
+        'Should send free 24h WhatsApp confirmation with venue-timezone summary'
+      );
+
+      // IRCTC Train Ticket matching Meera Mehta
+      const trainPayload = buildMetaWebhookPayload(
+        agencyPhoneNumberId,
+        {
+          id: `wamid.8b.train.${Date.now()}`,
+          from: '919820880001',
+          timestamp: String(nowSec + 1),
+          type: 'document',
+          document: {
+            id: 'media_train_1',
+            mime_type: 'application/pdf',
+            filename: 'IRCTC_12964.pdf',
+            caption: 'PAX:Meera Mehta IRCTC 12964',
+            _testBufferBase64: pdfBuf.toString('base64'),
+          },
+        },
+        '919820880001',
+        'Aarav Mehta'
+      );
+      await processWeddingInboundWebhook(trainPayload);
+
+      freshA = await Household.findById(hhA._id).lean();
+      const meeraAfterTrain = freshA!.members.find((m: any) => String(m._id) === meeraId)!;
+      assert.equal(meeraAfterTrain.travelLegs.length, 1, 'IRCTC ticket should auto-apply to Meera');
+      assert.equal(meeraAfterTrain.travelLegs[0].mode, 'train');
+      assert.ok(String(meeraAfterTrain.travelLegs[0].carrierCode).includes('12964'));
+
+      // Undo IndiGo auto-apply via Planner route
+      const undoRes = await fetch(
+        `${baseUrl}/planner/weddings/${weddingId}/households/${String(hhA._id)}/ocr-review/${String(
+          flightReviewItem!._id
+        )}/undo`,
+        { method: 'POST', headers: { Cookie: plannerCookie } }
+      );
+      assert.equal(undoRes.status, 200);
+      freshA = await Household.findById(hhA._id).lean();
+      assert.equal(
+        freshA!.members.find((m: any) => String(m._id) === aaravId)!.travelLegs.length,
+        0,
+        'Undo must revert auto-applied travel leg'
+      );
+      assert.equal(
+        freshA!.ocrReviewQueue!.find((i: any) => String(i._id) === String(flightReviewItem!._id))!.status,
+        'undone'
+      );
+      console.log('  1. High-conf IndiGo/IRCTC auto-apply, IST->UTC, member match, 24h reply & Undo passed.');
+
+      // ------------------------------------------------------------------
+      // 2. Low-Confidence Blurry Ticket -> needs_review + Planner Confirm
+      // ------------------------------------------------------------------
+      const lowConfPayload = buildMetaWebhookPayload(
+        agencyPhoneNumberId,
+        {
+          id: `wamid.8b.lowconf.${Date.now()}`,
+          from: '919820880001',
+          timestamp: String(nowSec + 2),
+          type: 'image',
+          image: {
+            id: 'media_lowconf_1',
+            mime_type: 'image/png',
+            filename: 'BLURRY_LOW_CONF_FLIGHT.png',
+            caption: 'LOW_CONF FLIGHT',
+            _testBufferBase64: pngBuf.toString('base64'),
+          },
+        },
+        '919820880001',
+        'Aarav Mehta'
+      );
+      await processWeddingInboundWebhook(lowConfPayload);
+
+      freshA = await Household.findById(hhA._id).lean();
+      assert.equal(
+        freshA!.members.find((m: any) => String(m._id) === aaravId)!.travelLegs.length,
+        0,
+        'Low-confidence ticket must NEVER mutate travelLegs automatically'
+      );
+      const qRes = await fetch(`${baseUrl}/planner/weddings/${weddingId}/ocr-review-queue`, {
+        headers: { Cookie: plannerCookie },
+      });
+      assert.equal(qRes.status, 200);
+      const qJson = (await qRes.json()) as any;
+      assert.ok(qJson.needsReviewCount >= 1, 'Queue should show pending low-confidence ticket');
+      const lowConfItem = qJson.items.find((i: any) => i.status === 'needs_review');
+      assert.ok(lowConfItem);
+
+      const confirmRes = await fetch(
+        `${baseUrl}/planner/weddings/${weddingId}/households/${String(hhA._id)}/ocr-review/${lowConfItem._id}/confirm`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+          body: JSON.stringify({
+            edits: {
+              memberIds: [aaravId],
+              mode: 'flight',
+              direction: 'arrival',
+              carrierCode: 'AI-471',
+              arrivalTime: '2027-02-10T11:30:00.000Z',
+            },
+          }),
+        }
+      );
+      assert.equal(confirmRes.status, 200);
+      freshA = await Household.findById(hhA._id).lean();
+      const confirmedLeg = freshA!.members.find((m: any) => String(m._id) === aaravId)!.travelLegs[0];
+      assert.equal(confirmedLeg.carrierCode, 'AI-471');
+      assert.equal(
+        freshA!.ocrReviewQueue!.find((i: any) => String(i._id) === lowConfItem._id)!.status,
+        'confirmed'
+      );
+      console.log('  2. Low-conf blurry ticket -> needs_review (zero mutation) + Planner confirm passed.');
+
+      // ------------------------------------------------------------------
+      // 3. Strict Zero-Raw-ID Server-Side Masking + Portal Ownership 403
+      // ------------------------------------------------------------------
+      const idWamid = `wamid.8b.id.${Date.now()}`;
+      const idPayload = buildMetaWebhookPayload(
+        agencyPhoneNumberId,
+        {
+          id: idWamid,
+          from: '919820880001',
+          timestamp: String(nowSec + 3),
+          type: 'image',
+          image: {
+            id: 'media_aadhaar_1',
+            mime_type: 'image/png',
+            filename: 'download....aadhaar.png',
+            caption: 'HOLDER:Aarav Mehta AADHAAR 2345 6789 4829',
+            _testBufferBase64: pngBuf.toString('base64'),
+          },
+        },
+        '919820880001',
+        'Aarav Mehta'
+      );
+      await processWeddingInboundWebhook(idPayload);
+
+      freshA = await Household.findById(hhA._id).lean();
+      const aaravWithId = freshA!.members.find((m: any) => String(m._id) === aaravId)!;
+      assert.ok(aaravWithId.idDocKey?.includes('/private-sensitive/id_doc/'));
+      assert.equal(aaravWithId.idMaskedOnServer, true);
+      assert.equal(aaravWithId.idMaskedLast4, '4829');
+      const idReply = await InboundReply.findOne({ wamid: idWamid }).lean();
+      assert.equal(idReply!.textBody, '[Masked Guest ID Proof received]', 'Raw caption must be scrubbed');
+
+      const serializedHh = JSON.stringify(freshA);
+      const serializedReply = JSON.stringify(idReply);
+      assert.ok(!serializedHh.includes('234567894829') && !serializedHh.includes('2345 6789 4829'));
+      assert.ok(!serializedReply.includes('234567894829') && !serializedReply.includes('2345 6789 4829'));
+
+      const storedIdStream = await getStorageAdapter().getObjectStream(aaravWithId.idDocKey!);
+      assert.ok(storedIdStream);
+      const idChunks: Buffer[] = [];
+      for await (const c of storedIdStream!) idChunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c));
+      const storedIdBytes = Buffer.concat(idChunks);
+      assert.ok(!storedIdBytes.toString('latin1').includes('2345 6789 4829'));
+      assert.ok(!storedIdBytes.toString('latin1').includes('234567894829'));
+
+      // Also attach a masked ID PDF to Household B (for Hotel Scope / ZIP exclusion check)
+      const idPdfWamid = `wamid.8b.idb.${Date.now()}`;
+      await processWeddingInboundWebhook(
+        buildMetaWebhookPayload(
+          agencyPhoneNumberId,
+          {
+            id: idPdfWamid,
+            from: '919820880002',
+            timestamp: String(nowSec + 4),
+            type: 'document',
+            document: {
+              id: 'media_aadhaar_b',
+              mime_type: 'application/pdf',
+              filename: 'Vikram_AADHAAR.pdf',
+              caption: 'HOLDER:Vikram Kapoor AADHAAR 9876 5432 1199',
+              _testBufferBase64: pdfBuf.toString('base64'),
+            },
+          },
+          '919820880002',
+          'Vikram Kapoor'
+        )
+      );
+      const freshB = await Household.findById(hhB._id).lean();
+      const vikramWithId = freshB!.members.find((m: any) => String(m._id) === vikramId)!;
+      assert.equal(vikramWithId.idMaskedOnServer, true);
+      assert.equal(vikramWithId.idMaskedLast4, '1199');
+      const storedPdfStream = await getStorageAdapter().getObjectStream(vikramWithId.idDocKey!);
+      const pdfChunks: Buffer[] = [];
+      for await (const c of storedPdfStream!) pdfChunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c));
+      const storedPdfText = Buffer.concat(pdfChunks).toString('latin1');
+      assert.ok(!storedPdfText.includes('2345 6789 4829'), 'PDF title metadata must be scrubbed');
+
+      // Portal Ticket OCR Preview ownership test (Household A allowed, Household B -> 403)
+      const rawSessA = `sess_guest_a_${Date.now()}`;
+      const rawSessB = `sess_guest_b_${Date.now()}`;
+      const sessExpiry = new Date(Date.now() + 7 * 86400 * 1000);
+      await GuestSession.create([
+        {
+          agencyId,
+          weddingId,
+          householdId: hhA._id,
+          memberId: hhA.members[0]._id,
+          role: 'GUEST',
+          verifiedVia: 'phone',
+          verifiedIdentifier: '+919820880001',
+          deviceSessionId: `dev_a_${Date.now()}`,
+          tokenHash: hashWeddingSecret(rawSessA, 'guest_session_v1'),
+          expiresAt: sessExpiry,
+        },
+        {
+          agencyId,
+          weddingId,
+          householdId: hhB._id,
+          memberId: hhB.members[0]._id,
+          role: 'GUEST',
+          verifiedVia: 'phone',
+          verifiedIdentifier: '+919820880002',
+          deviceSessionId: `dev_b_${Date.now()}`,
+          tokenHash: hashWeddingSecret(rawSessB, 'guest_session_v1'),
+          expiresAt: sessExpiry,
+        },
+      ]);
+      const cookieA = `${getWeddingSessionCookieName(weddingId)}=${rawSessA}`;
+      const cookieB = `${getWeddingSessionCookieName(weddingId)}=${rawSessB}`;
+
+      const uploadUrlRes = await fetch(`${baseUrl}/guest/portal/${slug}/me/upload-url`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookieA },
+        body: JSON.stringify({
+          category: 'travel_ticket',
+          fileName: 'IndiGo_6E-2045.pdf',
+          mimeType: 'application/pdf',
+          fileSizeBytes: pdfBuf.length,
+        }),
+      });
+      assert.equal(uploadUrlRes.status, 200);
+      const signedUpload = (await uploadUrlRes.json()) as { storageKey: string; uploadUrl: string };
+      await getStorageAdapter().putBuffer(signedUpload.storageKey, pdfBuf, 'application/pdf');
+
+      const previewARes = await fetch(`${baseUrl}/portal/${slug}/me/tickets/ocr-preview`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookieA },
+        body: JSON.stringify({
+          storageKey: signedUpload.storageKey,
+          fileName: 'IndiGo_6E-2045.pdf',
+          mimeType: 'application/pdf',
+        }),
+      });
+      assert.equal(previewARes.status, 200);
+      const previewA = (await previewARes.json()) as any;
+      assert.equal(previewA.detected, true);
+      assert.equal(previewA.ticket.mode, 'flight');
+
+      const previewBRes = await fetch(`${baseUrl}/portal/${slug}/me/tickets/ocr-preview`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookieB },
+        body: JSON.stringify({
+          storageKey: signedUpload.storageKey,
+          fileName: 'IndiGo_6E-2045.pdf',
+          mimeType: 'application/pdf',
+        }),
+      });
+      assert.equal(previewBRes.status, 403);
+      const previewBErr = (await previewBRes.json()) as any;
+      assert.equal(previewBErr.code, 'MEDIA_UPLOAD_OWNERSHIP_MISMATCH');
+      console.log('  3. Zero-raw-ID in-memory masking, metadata/caption scrub & portal 403 ownership passed.');
+
+      // ------------------------------------------------------------------
+      // 4. Casual Photo Ignored + Zero-Audio-Download Intact
+      // ------------------------------------------------------------------
+      const queueCountBeforeCasual = (await Household.findById(hhA._id).lean())!.ocrReviewQueue!.length;
+      await processWeddingInboundWebhook(
+        buildMetaWebhookPayload(
+          agencyPhoneNumberId,
+          {
+            id: `wamid.8b.casual.${Date.now()}`,
+            from: '919820880001',
+            timestamp: String(nowSec + 5),
+            type: 'image',
+            image: {
+              id: 'media_casual_1',
+              mime_type: 'image/png',
+              filename: 'selfie.png',
+              caption: 'CASUAL SELFIE',
+              _testBufferBase64: pngBuf.toString('base64'),
+            },
+          },
+          '919820880001',
+          'Aarav Mehta'
+        )
+      );
+      assert.equal(
+        (await Household.findById(hhA._id).lean())!.ocrReviewQueue!.length,
+        queueCountBeforeCasual,
+        'Casual selfie must NOT create an OCR review item'
+      );
+
+      const audioWamid = `wamid.8b.audio.${Date.now()}`;
+      await processWeddingInboundWebhook(
+        buildMetaWebhookPayload(
+          agencyPhoneNumberId,
+          {
+            id: audioWamid,
+            from: '919820880001',
+            timestamp: String(nowSec + 6),
+            type: 'audio',
+            audio: { id: 'audio_never_download', mime_type: 'audio/ogg; codecs=opus', voice: true },
+          },
+          '919820880001',
+          'Aarav Mehta'
+        )
+      );
+      const audioReply = await InboundReply.findOne({ wamid: audioWamid }).lean();
+      assert.equal(audioReply!.voiceMeta?.noAudioDownloadEnforced, true);
+      await assert.rejects(
+        () =>
+          downloadNonAudioMetaMediaBuffer({
+            mediaId: 'audio_never_download',
+            accessToken: 'dummy',
+            mimeTypeHint: 'audio/ogg',
+          }),
+        (err: any) => err?.status === 403 && err?.code === 'AUDIO_DOWNLOAD_FORBIDDEN'
+      );
+      console.log('  4. Casual photo ignored & strict zero-audio-download guard passed.');
+
+      // ------------------------------------------------------------------
+      // 5. Hotel-Ready Auto-Renamed ID ZIP (`POST .../exports/hotel-id-zip`)
+      // ------------------------------------------------------------------
+      await Room.create([
+        {
+          agencyId,
+          weddingId,
+          hotelName: 'Taj Lake Palace',
+          wing: 'Royal Wing',
+          floor: '1st Floor',
+          roomNumber: '101',
+          unitType: 'room',
+          capacity: 3,
+          assignedHouseholdId: hhA._id,
+          visibility: 'published',
+        },
+        {
+          agencyId,
+          weddingId,
+          hotelName: 'Oberoi Udaivilas',
+          wing: 'Garden Wing',
+          floor: '2nd Floor',
+          roomNumber: '202',
+          unitType: 'room',
+          capacity: 2,
+          assignedHouseholdId: hhB._id,
+          visibility: 'published',
+        },
+      ]);
+
+      const zipRes = await fetch(`${baseUrl}/planner/weddings/${weddingId}/exports/hotel-id-zip`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+        body: JSON.stringify({ hotelName: 'Taj Lake Palace' }),
+      });
+      if (zipRes.status !== 200) {
+        console.error('hotel-id-zip error body:', await zipRes.text());
+      }
+      assert.equal(zipRes.status, 200);
+      const zipBuf = Buffer.from(await zipRes.arrayBuffer());
+      const zipEntries = parseZipEntries(zipBuf);
+      const entryNames = Array.from(zipEntries.keys());
+      assert.ok(entryNames.includes('Hotel_CheckIn_Manifest.csv'), 'ZIP must include Hotel_CheckIn_Manifest.csv');
+      assert.ok(
+        entryNames.some((n) => /^Room-101_.*Aarav[-_]Mehta.*\.pdf$/i.test(n)),
+        `Expected Room-101_*_Aarav[-_]Mehta_*.pdf, got: ${entryNames.join(', ')}`
+      );
+      assert.ok(!entryNames.some((n) => n.includes('Room-202')), 'Single-hotel ZIP must exclude Room 202');
+
+      const manifestCsv = zipEntries.get('Hotel_CheckIn_Manifest.csv')!.toString('utf8');
+      assert.ok(
+        manifestCsv.includes('101') &&
+          manifestCsv.includes('Royal Wing') &&
+          manifestCsv.includes('Mehta Parivar') &&
+          manifestCsv.includes('Aarav Mehta'),
+        `Unexpected manifestCsv: ${manifestCsv}`
+      );
+      assert.ok(!manifestCsv.includes('Oberoi Udaivilas') && !manifestCsv.includes('Vikram Kapoor'));
+      assert.ok(!manifestCsv.includes('9820880001'), 'Manifest CSV must contain zero phone numbers');
+      assert.ok(!manifestCsv.includes('234567894829') && !manifestCsv.includes('2345 6789 4829'));
+      console.log('  5. Hotel-Ready auto-renamed ID ZIP & manifest privacy check passed.');
+
+      // ------------------------------------------------------------------
+      // 6. Read-Only Hotel Desk Link (Token, Optional PIN, Single-Hotel Scope)
+      // ------------------------------------------------------------------
+      const linkCreateRes = await fetch(`${baseUrl}/planner/weddings/${weddingId}/hotel-desk-links`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+        body: JSON.stringify({ hotelName: 'Taj Lake Palace', pin: '4821' }),
+      });
+      assert.equal(linkCreateRes.status, 200);
+      const deskLink = ((await linkCreateRes.json()) as any).link;
+      assert.ok(deskLink?.token && deskLink.hasPin);
+
+      // Wrong token -> 403
+      const badTokRes = await fetch(`${baseUrl}/${slug}/hotel-desk?t=wrong_token_abc`);
+      assert.equal(badTokRes.status, 403);
+
+      // Valid token, missing PIN -> 200 { pinRequired: true } (zero rooms/guests)
+      const noPinRes = await fetch(`${baseUrl}/${slug}/hotel-desk?t=${encodeURIComponent(deskLink.token)}`);
+      assert.equal(noPinRes.status, 200);
+      const noPinJson = (await noPinRes.json()) as any;
+      assert.equal(noPinJson.pinRequired, true);
+      assert.equal(noPinJson.rooms, undefined);
+
+      // Valid token, wrong PIN -> 403 INVALID_HOTEL_PIN
+      const wrongPinRes = await fetch(`${baseUrl}/${slug}/hotel-desk?t=${encodeURIComponent(deskLink.token)}`, {
+        headers: { 'x-hotel-pin': '0000' },
+      });
+      assert.equal(wrongPinRes.status, 403);
+      assert.equal(((await wrongPinRes.json()) as any).code, 'INVALID_HOTEL_PIN');
+
+      // Valid token, correct PIN -> 200 scoped to Taj Lake Palace ONLY, zero phones
+      const okDeskRes = await fetch(`${baseUrl}/${slug}/hotel-desk?t=${encodeURIComponent(deskLink.token)}`, {
+        headers: { 'x-hotel-pin': '4821' },
+      });
+      assert.equal(okDeskRes.status, 200);
+      const okDeskJson = (await okDeskRes.json()) as any;
+      assert.equal(okDeskJson.pinRequired, false);
+      assert.equal(okDeskJson.rooms.length, 1);
+      assert.equal(okDeskJson.rooms[0].roomNumber, '101');
+      assert.ok(!JSON.stringify(okDeskJson).includes('Oberoi Udaivilas'));
+      assert.ok(!JSON.stringify(okDeskJson).includes('9820880001'));
+
+      // Watermarked ID Preview: Taj guest -> 200, Oberoi guest -> 403
+      const prevTajRes = await fetch(
+        `${baseUrl}/${slug}/hotel-desk/id-preview/${aaravId}?t=${encodeURIComponent(deskLink.token)}`,
+        { headers: { 'x-hotel-pin': '4821' } }
+      );
+      assert.equal(prevTajRes.status, 200);
+      const prevOberoiRes = await fetch(
+        `${baseUrl}/${slug}/hotel-desk/id-preview/${vikramId}?t=${encodeURIComponent(deskLink.token)}`,
+        { headers: { 'x-hotel-pin': '4821' } }
+      );
+      assert.equal(prevOberoiRes.status, 403);
+      assert.equal(((await prevOberoiRes.json()) as any).code, 'HOTEL_SCOPE_FORBIDDEN');
+
+      // Revoke link -> subsequent access 403
+      const delRes = await fetch(
+        `${baseUrl}/planner/weddings/${weddingId}/hotel-desk-links/${deskLink._id}`,
+        { method: 'DELETE', headers: { Cookie: plannerCookie } }
+      );
+      assert.equal(delRes.status, 200);
+      const afterRevokeRes = await fetch(`${baseUrl}/${slug}/hotel-desk?t=${encodeURIComponent(deskLink.token)}`, {
+        headers: { 'x-hotel-pin': '4821' },
+      });
+      assert.equal(afterRevokeRes.status, 403);
+      console.log('  6. Hotel Desk Link token, PIN, single-hotel scope, zero phone & revoke passed.');
+
+      console.log('✅ ALL SUITE 20v PHASE 8B TESTS PASSED SUCCESSFULLY!');
+    } finally {
+      await new Promise<void>((resolve) => httpServer.close(() => resolve()));
+    }
+  } finally {
+    await mongoose.disconnect();
+    await mongod.stop();
+  }
+}
+
+main().catch((err) => {
+  console.error('❌ Suite 20v FAILED:', err);
+  process.exit(1);
+});

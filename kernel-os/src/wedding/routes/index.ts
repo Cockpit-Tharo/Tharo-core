@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { Router, Request, Response } from 'express';
+import { Types } from 'mongoose';
 import { z } from 'zod';
 import { computeWeddingCateringSummary } from '../services/householdImportExportService';
 import authRoutes from './authRoutes';
@@ -57,6 +58,10 @@ import {
   ensureWeddingTableQrToken,
 } from '../services/mediaAndArchiveService';
 import { validateCrewPassAccess } from '../services/pickupClusterService';
+import getRoomModel from '../models/Room';
+import { hashWeddingSecret } from '../utils/cryptoUtils';
+import { assertValidWeddingStorageKey, buildWatermarkedIdAsset } from '../adapters/storage/PrivateR2WeddingAdapter';
+import { previewPortalTicketOcr } from '../services/weddingOcrService';
 
 const weddingRouter = Router();
 
@@ -834,6 +839,266 @@ weddingRouter.get('/:slug/caterer', async (req: Request, res: Response) => {
     });
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+/**
+ * Read-Only Hotel Front-Desk Link Endpoints (`GET /api/wedding/:slug/hotel-desk?t=<token>`)
+ * Strictly scoped to ONE hotelName; timing-safe token + optional 4-digit PIN (`x-hotel-pin`);
+ * zero guest phone numbers, zero catering, zero broadcast, zero other-hotel leakage.
+ */
+async function resolveScopedHotelDeskAccess(req: Request, res: Response) {
+  const cleanSlug = assertValidWeddingSlug(String(req.params.slug));
+  const wedding = await getWeddingModelDef().findOne({ subdomainSlug: cleanSlug }).lean();
+  if (!wedding) {
+    res.status(404).json({ error: 'Wedding not found.' });
+    return null;
+  }
+  if (wedding.isDemo || wedding.status === 'draft') {
+    const planner = await resolvePlannerSessionFromRequest(req, String(wedding._id));
+    const isOwner = Boolean(planner && canUserAccessWedding(planner, String(wedding.agencyId), String(wedding._id)));
+    if (!isOwner) {
+      res.status(404).json({ error: 'Wedding not found.' });
+      return null;
+    }
+  }
+  const tokenParam = String(req.query.t || req.headers['x-hotel-token'] || '').trim();
+  if (!tokenParam) {
+    res.status(403).json({ error: 'Missing Hotel Desk access token.', code: 'HOTEL_LINK_FORBIDDEN' });
+    return null;
+  }
+  const tokBuf = Buffer.from(tokenParam, 'utf8');
+  const matchedLink = (wedding.hotelDeskLinks || []).find((l: any) => {
+    if (!l?.enabled || !l?.token) return false;
+    const expectedBuf = Buffer.from(String(l.token), 'utf8');
+    return tokBuf.length === expectedBuf.length && crypto.timingSafeEqual(tokBuf, expectedBuf);
+  });
+  if (!matchedLink) {
+    res.status(403).json({ error: 'Hotel Desk link is invalid or revoked.', code: 'HOTEL_LINK_FORBIDDEN' });
+    return null;
+  }
+  const needsPin = Boolean(matchedLink.hasPin && matchedLink.pinHash);
+  const rawPin = String(req.headers['x-hotel-pin'] || req.query.pin || '').trim();
+  if (needsPin && !rawPin) {
+    return { wedding, link: matchedLink, pinRequired: true as const };
+  }
+  if (needsPin) {
+    const providedHash = hashWeddingSecret(rawPin, 'hotel_desk_pin_v1');
+    const a = Buffer.from(providedHash, 'hex');
+    const b = Buffer.from(String(matchedLink.pinHash), 'hex');
+    if (a.length === 0 || a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+      res.status(403).json({ error: 'Incorrect Hotel Desk PIN.', code: 'INVALID_HOTEL_PIN' });
+      return null;
+    }
+  }
+  return { wedding, link: matchedLink, pinRequired: false as const };
+}
+
+weddingRouter.get('/:slug/hotel-desk', async (req: Request, res: Response) => {
+  try {
+    const ctx = await resolveScopedHotelDeskAccess(req, res);
+    if (!ctx) return;
+    if (ctx.pinRequired) {
+      return res.status(200).json({
+        pinRequired: true,
+        weddingTitle: ctx.wedding.title,
+        hotelName: ctx.link.hotelName,
+      });
+    }
+
+    const hotelRegex = new RegExp(
+      `^${String(ctx.link.hotelName).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`,
+      'i'
+    );
+    const rooms = await getRoomModel()
+      .find({ weddingId: ctx.wedding._id, agencyId: ctx.wedding.agencyId, hotelName: hotelRegex })
+      .sort({ wing: 1, floor: 1, roomNumber: 1 })
+      .lean();
+
+    const assignedIds = Array.from(
+      new Set(rooms.map((r: any) => (r.assignedHouseholdId ? String(r.assignedHouseholdId) : '')).filter(Boolean))
+    );
+    const households = assignedIds.length
+      ? await getHouseholdModel()
+          .find({
+            _id: { $in: assignedIds.map((id) => new Types.ObjectId(id)) },
+            weddingId: ctx.wedding._id,
+          })
+          .select('householdName earlyArrivalRequested lateCheckoutRequested members._id members.fullName members.ageGroup members.idDocKey members.idDocumentType members.idMaskedOnServer members.idMaskedLast4 members.travelLegs')
+          .lean()
+      : [];
+    const hhMap = new Map<string, any>();
+    for (const h of households) hhMap.set(String(h._id), h);
+
+    const rows = rooms.map((r: any) => {
+      const hh = r.assignedHouseholdId ? hhMap.get(String(r.assignedHouseholdId)) : null;
+      return {
+        roomId: String(r._id),
+        roomNumber: r.roomNumber,
+        wing: r.wing || '',
+        floor: r.floor || '',
+        unitType: r.unitType || 'room',
+        visibility: r.visibility,
+        keyHandedOver: Boolean(r.keyHandedOver),
+        earlyArrivalReserved: Boolean(r.earlyArrivalReserved || hh?.earlyArrivalRequested),
+        lateCheckoutReserved: Boolean(r.lateCheckoutReserved || hh?.lateCheckoutRequested),
+        checkInDate: r.checkInDate || ctx.wedding.startDate,
+        checkOutDate: r.checkOutDate || ctx.wedding.endDate,
+        householdName: hh?.householdName || null,
+        guests: hh
+          ? (hh.members || []).map((m: any) => {
+              const arrLeg = (m.travelLegs || []).find((l: any) => l.direction === 'arrival') || m.travelLegs?.[0];
+              return {
+                memberId: String(m._id),
+                fullName: m.fullName,
+                ageGroup: m.ageGroup || 'adult',
+                carrierCode: arrLeg?.carrierCode || '',
+                arrivalTime: arrLeg?.arrivalTime || null,
+                hasIdDoc: Boolean(m.idDocKey),
+                idDocumentType: m.idDocumentType || null,
+                idMaskedOnServer: Boolean(m.idMaskedOnServer),
+                idMaskedLast4: m.idMaskedLast4 || null,
+              };
+            })
+          : [],
+      };
+    });
+
+    const totalGuests = rows.reduce((sum, r) => sum + r.guests.length, 0);
+    const verifiedIds = rows.reduce((sum, r) => sum + r.guests.filter((g: any) => g.hasIdDoc).length, 0);
+    const earlyCheckIns = rows.filter((r) => r.earlyArrivalReserved).length;
+
+    return res.json({
+      pinRequired: false,
+      weddingTitle: ctx.wedding.title,
+      coupleNames: ctx.wedding.coupleNames,
+      hotelName: ctx.link.hotelName,
+      venueTimezone: ctx.wedding.venueTimezone || 'Asia/Kolkata',
+      generatedAt: new Date().toISOString(),
+      stats: {
+        assignedRooms: rows.filter((r) => Boolean(r.householdName)).length,
+        totalRooms: rows.length,
+        totalGuests,
+        earlyCheckIns,
+        verifiedIds,
+      },
+      rooms: rows,
+    });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+weddingRouter.get('/:slug/hotel-desk/id-preview/:memberId', async (req: Request, res: Response) => {
+  try {
+    const ctx = await resolveScopedHotelDeskAccess(req, res);
+    if (!ctx) return;
+    if (ctx.pinRequired) {
+      return res.status(403).json({ error: 'PIN required to preview Guest ID Proof.', code: 'PIN_REQUIRED' });
+    }
+    if (!Types.ObjectId.isValid(String(req.params.memberId))) {
+      return res.status(400).json({ error: 'Invalid member ID.' });
+    }
+
+    const hotelRegex = new RegExp(
+      `^${String(ctx.link.hotelName).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`,
+      'i'
+    );
+    const scopedRooms = await getRoomModel()
+      .find({
+        weddingId: ctx.wedding._id,
+        agencyId: ctx.wedding.agencyId,
+        hotelName: hotelRegex,
+        assignedHouseholdId: { $ne: null },
+      })
+      .select('assignedHouseholdId roomNumber')
+      .lean();
+    const scopedHhIds = scopedRooms.map((r: any) => r.assignedHouseholdId);
+    const hh = await getHouseholdModel()
+      .findOne({
+        weddingId: ctx.wedding._id,
+        _id: { $in: scopedHhIds },
+        'members._id': new Types.ObjectId(String(req.params.memberId)),
+      })
+      .select('householdName members._id members.fullName members.idDocKey members.idDocumentType')
+      .lean();
+    if (!hh) {
+      return res.status(403).json({
+        error: 'Guest does not belong to this hotel desk scope.',
+        code: 'HOTEL_SCOPE_FORBIDDEN',
+      });
+    }
+    const member = (hh.members || []).find((m: any) => String(m._id) === String(req.params.memberId));
+    if (!member?.idDocKey) {
+      return res.status(404).json({ error: 'Guest ID Proof not uploaded yet.' });
+    }
+    assertValidWeddingStorageKey(member.idDocKey, {
+      agencyId: String(ctx.wedding.agencyId),
+      weddingId: String(ctx.wedding._id),
+    });
+    const stream = await getStorageAdapter().getObjectStream(member.idDocKey);
+    if (!stream) return res.status(404).json({ error: 'Guest ID Proof file unavailable.' });
+    const chunks: Buffer[] = [];
+    for await (const chunk of stream) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    const watermarked = await buildWatermarkedIdAsset(
+      Buffer.concat(chunks),
+      member.idDocKey,
+      `For check-in at ${ctx.link.hotelName} only`,
+      `MASKED PREVIEW - ${hh.householdName}`
+    );
+    res.setHeader('Content-Type', watermarked.contentType);
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    return res.send(watermarked.buffer);
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+/**
+ * Direct Alias matching prompt contract: `POST /api/wedding/portal/:slug/me/tickets/ocr-preview`
+ * (delegates to identical authenticated household ownership check).
+ */
+weddingRouter.post('/portal/:slug/me/tickets/ocr-preview', async (req: Request, res: Response) => {
+  try {
+    const cleanSlug = assertValidWeddingSlug(String(req.params.slug));
+    const wedding = await getWeddingModelDef().findOne({ subdomainSlug: cleanSlug }).lean();
+    if (!wedding) return res.status(404).json({ error: 'Wedding not found.' });
+    if (wedding.aiOcrEnabled === false) {
+      return res.status(403).json({ error: 'Smart ticket auto-fill is disabled.', code: 'OCR_DISABLED' });
+    }
+    const session = await resolveGuestSessionFromRequest(req, String(wedding._id));
+    if (!session?.householdId) {
+      return res.status(401).json({ error: 'Guest session required.' });
+    }
+    const household = await getHouseholdModel()
+      .findOne({ _id: session.householdId, weddingId: wedding._id })
+      .lean();
+    if (!household) return res.status(404).json({ error: 'Household not found.' });
+
+    let resolvedStorageKey = String(req.body?.storageKey || '').trim();
+    let resolvedFileName = typeof req.body?.fileName === 'string' ? req.body.fileName : undefined;
+    let resolvedMimeType = typeof req.body?.mimeType === 'string' ? req.body.mimeType : undefined;
+    if (!resolvedStorageKey && req.body?.ticketId) {
+      const att = (household.ticketAttachments || []).find(
+        (t: any) => String(t._id) === String(req.body.ticketId)
+      );
+      if (!att?.storageKey) return res.status(404).json({ error: 'Travel ticket not found.' });
+      resolvedStorageKey = att.storageKey;
+      resolvedFileName = resolvedFileName || att.fileName;
+      resolvedMimeType = resolvedMimeType || att.mimeType;
+    }
+
+    const out = await previewPortalTicketOcr({
+      wedding,
+      household,
+      storageKey: resolvedStorageKey,
+      fileName: resolvedFileName,
+      mimeType: resolvedMimeType,
+    });
+    return res.json(out);
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
   }
 });
 

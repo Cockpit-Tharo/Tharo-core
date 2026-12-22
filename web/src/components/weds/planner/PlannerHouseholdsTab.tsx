@@ -24,6 +24,8 @@ import {
   Tag,
   Trash2,
   Plus,
+  Sparkles,
+  RotateCcw,
 } from 'lucide-react';
 import { WEDDING_API_BASE, weddingApiFetch } from '@/weds/lib/apiClient';
 import { buildWeddingHref, copyTextSafe } from '@/weds/lib/routing';
@@ -69,6 +71,7 @@ import {
 import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
 import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { SalonSplitInspector } from '@/components/salon/shared/SalonSplitInspector';
+import { WeddingOcrReviewPanel } from './WeddingOcrReviewPanel';
 import { SalonPagedForm, type SalonPagedFormBlock } from '@/components/salon/shared/SalonPagedForm';
 import { pluralize, WEDDING_SLATE_INPUT_CLASS, WeddingTahoeToggle } from './WeddingFormControls';
 
@@ -104,7 +107,7 @@ interface PlannerHouseholdsTabProps {
   onRefresh: () => Promise<void> | void;
 }
 
-type DrawerPanel = 'inspector' | 'importer' | 'invite_host' | 'add_household' | 'host_requests' | null;
+type DrawerPanel = 'inspector' | 'importer' | 'invite_host' | 'add_household' | 'host_requests' | 'ocr_review' | null;
 
 export function PlannerHouseholdsTab({
   wedding,
@@ -220,6 +223,15 @@ export function PlannerHouseholdsTab({
   const pendingHostRequests = useMemo(
     () => guestRequests.filter((r) => r.status === 'pending_review'),
     [guestRequests]
+  );
+
+  const ocrNeedsReviewCount = useMemo(
+    () =>
+      households.reduce(
+        (sum, h) => sum + (h.ocrReviewQueue || []).filter((q: any) => q.status === 'needs_review').length,
+        0
+      ),
+    [households]
   );
 
   const availableSubTags = useMemo(() => {
@@ -862,6 +874,7 @@ export function PlannerHouseholdsTab({
     activeDrawer === 'invite_host' ||
     activeDrawer === 'add_household' ||
     activeDrawer === 'host_requests' ||
+    activeDrawer === 'ocr_review' ||
     (activeDrawer === 'inspector' && Boolean(selectedHousehold));
 
   const filterController = useSalonFilterController(
@@ -1772,6 +1785,16 @@ export function PlannerHouseholdsTab({
                   <span>Host Requests ({pendingHostRequests.length})</span>
                 </button>
               )}
+              {ocrNeedsReviewCount > 0 && activeDrawer !== 'ocr_review' && (
+                <button
+                  type="button"
+                  onClick={() => setActiveDrawer('ocr_review')}
+                  className="h-8 px-3 rounded-xl bg-amber-500/15 border border-amber-500/35 text-xs font-semibold text-amber-900 dark:text-amber-200 inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap tabular-nums"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>Needs Review ({ocrNeedsReviewCount})</span>
+                </button>
+              )}
             </div>
 
             <div className="flex flex-wrap sm:flex-nowrap items-center justify-end gap-1.5 min-w-0 max-w-full shrink-0 ml-auto">
@@ -2153,6 +2176,18 @@ export function PlannerHouseholdsTab({
           workspaceId="wedding-os-workspace"
           ariaLabel="Household operations drawer"
         >
+          {activeDrawer === 'ocr_review' && (
+            <WeddingOcrReviewPanel
+              weddingId={wedding._id}
+              venueTimezone={wedding?.venueTimezone || 'Asia/Kolkata'}
+              isReadOnly={isReadOnly}
+              onClose={closeDrawer}
+              onChanged={async () => {
+                await onRefresh();
+              }}
+            />
+          )}
+
           {activeDrawer === 'host_requests' && (
             <div className="p-4 flex flex-col gap-3 h-full overflow-y-auto scrollbar-none">
               <div className="flex items-start justify-between gap-2">
@@ -3606,10 +3641,48 @@ export function PlannerHouseholdsTab({
                             : ''}
                         </p>
                         {(m.travelLegs || []).length > 0 && (
-                          <p className="text-[11px] text-teal-700 dark:text-teal-300 tabular-nums">
-                            Arrival: {m.travelLegs[0].carrierCode || m.travelLegs[0].mode} (
-                            {m.travelLegs[0].pickupStatus || 'pending'})
-                          </p>
+                          <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-teal-700 dark:text-teal-300 tabular-nums">
+                            <span>
+                              Arrival: {m.travelLegs[0].carrierCode || m.travelLegs[0].mode} (
+                              {m.travelLegs[0].pickupStatus || 'pending'})
+                            </span>
+                            {m.travelLegs[0].ocrMeta?.status === 'auto_applied' &&
+                              !isReadOnly &&
+                              (() => {
+                                const matchedItem = (selectedHousehold.ocrReviewQueue || []).find(
+                                  (q: any) =>
+                                    q.status === 'auto_applied' &&
+                                    q.kind === 'travel_ticket' &&
+                                    (q.appliedLegIds || []).map(String).includes(String(m.travelLegs[0]._id))
+                                );
+                                if (!matchedItem) return null;
+                                return (
+                                  <button
+                                    type="button"
+                                    onClick={async () => {
+                                      try {
+                                        await weddingApiFetch(
+                                          `/planner/weddings/${encodeURIComponent(
+                                            wedding._id
+                                          )}/households/${encodeURIComponent(
+                                            String(selectedHousehold._id)
+                                          )}/ocr-review/${encodeURIComponent(String(matchedItem._id))}/undo`,
+                                          { method: 'POST' }
+                                        );
+                                        setStatusMsg('Reverted auto-filled travel leg.');
+                                        await onRefresh();
+                                      } catch (err: any) {
+                                        setStatusMsg(err?.message || 'Could not undo auto-fill.');
+                                      }
+                                    }}
+                                    className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-800 dark:text-amber-200 font-semibold inline-flex items-center gap-1 cursor-pointer"
+                                  >
+                                    <RotateCcw className="w-2.5 h-2.5" />
+                                    <span>Undo Auto-Fill</span>
+                                  </button>
+                                );
+                              })()}
+                          </div>
                         )}
                       </div>
                     );

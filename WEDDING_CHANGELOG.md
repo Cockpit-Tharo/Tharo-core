@@ -1339,4 +1339,39 @@
   - `web`: `npx next typegen && npx tsc --noEmit` — **PASS (`exit 0`)** *(zero frontend files edited; `web` `npm run build` skipped because `next dev` PID `5576` was actively serving port `3000`)*.
   - 3-Zone isolation check: **`0` Zone 1 files modified**; only `kernel-os/src/server.ts` in Zone 2; local commit on `develop` only (**NO `git push`**).
 
+---
+
+## Entry 032 — 2026-12-22 — Phase 8B: WhatsApp & Portal AI OCR, Server-Side ID Masking, Hotel-Ready ID ZIP & Read-Only Hotel Desk Link
+
+- **Who:** User + AI Coding Assistant
+- **What Changed (strictly Zone 3 — `0` Zone 1 edits, `0` Zone 2 edits):**
+  1. **Multimodal AI OCR Engine (`kernel-os/src/wedding/adapters/WeddingOcrAdapter.ts`, `adapters/index.ts`, `services/weddingOcrService.ts`):**
+     - Added `IWeddingOcrAdapter` with `GeminiWeddingOcrAdapter` (reusing `GEMINI_API_KEY`, `responseMimeType: 'application/json'`, explicit `responseSchema`, `finishReason === 'STOP'`, Zod validation, concurrency cap `2`, retry/backoff, `10 MB` cap) and deterministic `MockWeddingOcrAdapter` (`WEDDING_FORCE_MOCK_OCR=true`).
+     - Added `travel_ticket` auto-apply (`confidence >= 0.90` with `venueTimezone`-anchored UTC timestamps + fuzzy passenger matching + Undo snapshot) vs `needs_review` (`< 0.90`, zero silent mutation of `travelLegs`).
+     - Added strict zero-raw-ID in-memory masking (`maskGovernmentIdBufferInMemory` via `sharp` PNG + `pdf-lib` PDF solid opaque `#000000` boxes, defensive Aadhaar first-8-digit/QR & passport MRZ boxes, PDF metadata scrubbing for `Title`/`Author`/`Subject`/`Keywords`/`Creator`/`Producer`, `rawBuffer.fill(0)` in `finally`). Never persists full ID numbers to MongoDB, R2, SSE, CSV, or logs (`idMaskedLast4` capped to 4 chars).
+  2. **WhatsApp Inbound & Guest Portal OCR (`interfaces.ts`, `MockMessagingAdapter.ts`, `MetaWhatsAppWeddingAdapter.ts`, `inboundReplyService.ts`, `InboundReply.ts`, `Household.ts`, `Wedding.ts`, `guestPortalRoutes.ts`, `routes/index.ts`):**
+     - Preserved strict zero-audio-download (`msg.type === 'audio'` untouched; `downloadNonAudioMetaMediaBuffer` also rejects `mimeTypeHint: audio/*` with `403 AUDIO_DOWNLOAD_FORBIDDEN` before any HTTP call).
+     - Added async/bounded WhatsApp `image`/`document` OCR trigger for linked households (`aiOcrEnabled !== false`), scrubbing `InboundReply.textBody` to `'[Masked Guest ID Proof received]'` on ID uploads and sending free 24-hour Meta service-window summaries.
+     - Added auth-gated `POST /api/wedding/portal/:slug/me/tickets/ocr-preview` (verifying `PendingMediaUpload` ownership; accepts `storageKey` or `ticketId`) and `POST /portal/:slug/me/ocr/:itemId/undo`.
+  3. **Hotel-Ready Auto-Renamed ID ZIP & Read-Only Hotel Desk Link (`mediaAndArchiveService.ts`, `plannerRoutes.ts`, `routes/index.ts`):**
+     - Added `POST /planner/weddings/:weddingId/exports/hotel-id-zip` (`streamHotelReadyIdZip` using `archiver` v8 `new ZipArchive({ zlib: { level: 6 } })`, sequential 1-at-a-time R2 streaming, hotel watermark, `Room-{num}_{Household}_{Member}_{IDType}.pdf` / `Unassigned_...` filenames, and `\uFEFF`-BOM formula-safe `Hotel_CheckIn_Manifest.csv` with zero phone numbers/notes/raw IDs).
+     - Added per-hotel rotatable, PIN-protected read-only Hotel Desk Links (`GET/POST /hotel-desk-links`, `DELETE /hotel-desk-links/:linkId`, `GET /:slug/hotel-desk`, `GET /:slug/hotel-desk/id-preview/:memberId`) with timing-safe token validation, optional 4-digit PIN, single-hotel scoping (`403 HOTEL_SCOPE_FORBIDDEN`), watermarked previews, and zero phone leakage.
+     - Added Planner OCR review endpoints (`GET /ocr-review-queue`, `GET .../ocr-review/:itemId/preview`, `POST .../confirm|discard|undo`).
+  4. **Frontend UI & Locales (`en.json`, `hi.json`, `hotel/page.tsx`, `GuestMyInfoSheet.tsx`, `WeddingInviteConfigPanel.tsx`, `WeddingRoomsView.tsx`, `WeddingOcrReviewPanel.tsx`, `WeddingPickupsView.tsx`, `PlannerHouseholdsTab.tsx`):**
+     - Added **33** matching 1:1 English & Hindi keys (`513/513` parity, **0** visible banned-jargon strings).
+     - Created `/weds/[slug]/hotel` read-only Hotel Front-Desk sheet (PIN gate, Daylight/Night toggle, A4 print, KPIs, search, desktop table + `<lg` mobile cards, press-and-hold + keyboard `Space`/`Enter` watermarked ID preview, zero phones/downloads).
+     - Added non-blocking **"Auto-Fill Travel Details"** & **Undo Auto-Fill** banner in `GuestMyInfoSheet.tsx`, `aiOcrEnabled` toggle in `WeddingInviteConfigPanel.tsx`, **`Download Hotel-Ready ID ZIP`** & **`Hotel Front-Desk Links`** inside `WeddingRoomsView.tsx` overflow menu (zero removed buttons), and **`Needs Review (N)`** OCR queue pill + `WeddingOcrReviewPanel` in `WeddingPickupsView.tsx` and `PlannerHouseholdsTab.tsx` (reads `maskedLast4`, Obsidian dark `#14151a`, `<SalonSelect>`, `>= 44px` touch targets, `text-base md:text-xs`).
+  5. **Automated Test Suite (`kernel-os/src/wedding/scripts/testPhase8bOcrAndHotelPack.ts` — Suite `20v`):**
+     - Covers high-conf IndiGo `6E-2045` & IRCTC `12964` auto-apply (`Asia/Kolkata`→UTC, member match, 24h reply, Undo), low-conf blurry ticket `needs_review` + Planner confirm, zero-raw-ID in-memory masking + metadata/caption scrub + `403 MEDIA_UPLOAD_OWNERSHIP_MISMATCH`, casual photo ignore + zero-audio-download guard, Hotel-Ready ID ZIP (`Room-101_Mehta-Parivar_Aarav-Mehta_aadhaar_masked.pdf` + `Hotel_CheckIn_Manifest.csv`), and Hotel Desk Link token/PIN/single-hotel scope/zero-phone/revoke checks.
+- **Verification Results:**
+  - `kernel-os`: `npx tsc --noEmit` & `npm run build` — **PASS (`exit 0`)**.
+  - `testPhase8bOcrAndHotelPack.ts` (**Suite `20v`**) — **PASS (`exit 0`, 6/6 checks)**.
+  - `testSlice42LiveControl.ts` (**Suite `18v`**) — **PASS (`exit 0`)**.
+  - `testPhase5CrewPwa.ts` (**Suite `19v`**) — **PASS (`exit 0`)**.
+  - `testP2ScaleAndWeddingBridge.ts` — **PASS (`exit 0`)**.
+  - `stressTestWeddingBackend.ts` (**Suites `1–17.12v`**) — **PASS (`exit 0`, zero failures)**.
+  - `web`: `npx next typegen && npx tsc --noEmit` — **PASS (`exit 0`)**; locale parity **`513/513`**; banned-jargon UI hits **`0`** *(note: `web` `npm run build` skipped because `next dev` PID `5576` was actively serving port `3000`)*.
+  - 3-Zone isolation check: **`0` Zone 1 files modified**, **`0` Zone 2 files modified**; local commit on `develop` only (**NO `git push`**).
+
+
 

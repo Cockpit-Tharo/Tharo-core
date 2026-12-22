@@ -118,6 +118,9 @@ export function WeddingInviteConfigPanel({
   const [allowCrewWatermarkedIdView, setAllowCrewWatermarkedIdView] = useState<boolean>(
     () => Boolean(wedding?.allowCrewWatermarkedIdView)
   );
+  const [aiOcrEnabled, setAiOcrEnabled] = useState<boolean>(
+    () => wedding?.aiOcrEnabled !== false
+  );
   const [privacyContactEmail, setPrivacyContactEmail] = useState<string>(
     () => wedding?.privacyContactEmail || ''
   );
@@ -149,6 +152,7 @@ export function WeddingInviteConfigPanel({
     setPlannerConciergePhone(wedding?.hospitalityDirectory?.plannerConciergePhone || '');
     setHelpdeskContacts(wedding?.helpdeskContacts || []);
     setAllowCrewWatermarkedIdView(Boolean(wedding?.allowCrewWatermarkedIdView));
+    setAiOcrEnabled(wedding?.aiOcrEnabled !== false);
     setPrivacyContactEmail(wedding?.privacyContactEmail || '');
     setPrivacyContactPhoneE164(wedding?.privacyContactPhoneE164 || '');
   }, [wedding?._id, wedding?.updatedAt]);
@@ -373,6 +377,7 @@ export function WeddingInviteConfigPanel({
         hospitalityDirectory,
         helpdeskContacts,
         allowCrewWatermarkedIdView,
+        aiOcrEnabled,
         privacyContactEmail: privacyContactEmail.trim(),
         privacyContactPhoneE164: privacyContactPhoneE164.trim(),
         venueTimezone: resolvedTimezone,
@@ -1710,6 +1715,13 @@ export function WeddingInviteConfigPanel({
             onChange={setAllowCrewWatermarkedIdView}
             label="Allow Hotel Desk Staff to View Watermarked Guest IDs"
             description="Off by default (strictest privacy). When off, hotel desk staff see Uploaded / Missing status only, never the ID document image."
+          />
+
+          <WeddingTahoeToggle
+            checked={aiOcrEnabled}
+            onChange={setAiOcrEnabled}
+            label="Smart Ticket & Guest ID Auto-Scan"
+            description="Automatically reads WhatsApp & portal travel tickets and masks Guest ID Proofs in memory before saving. Audio notes are never downloaded."
           />
         </section>
       )}

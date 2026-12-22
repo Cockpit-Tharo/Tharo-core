@@ -6,9 +6,12 @@ import {
   BedDouble,
   Building2,
   Check,
+  Copy,
   Download,
   LayoutGrid,
+  Link2,
   List,
+  Lock,
   MessageCircle,
   PanelLeftClose,
   Pencil,
@@ -20,6 +23,7 @@ import {
   X,
 } from 'lucide-react';
 import { weddingApiFetch, WEDDING_API_BASE } from '@/weds/lib/apiClient';
+import { buildWeddingHref, copyTextSafe } from '@/weds/lib/routing';
 import { SalonKpiCard, SalonKpiStrip } from '@/components/salon/shared/SalonKpiStrip';
 import { MicroGradientRing, MicroProportionalTrack } from '@/components/widgets/SalonBentoCharts';
 import {
@@ -165,9 +169,22 @@ export function WeddingRoomsView({
   // Swap mode & Drawer state (strict View vs Edit separation)
   const [swapMode, setSwapMode] = useState(false);
   const [swapSelection, setSwapSelection] = useState<string[]>([]);
-  const [drawerMode, setDrawerMode] = useState<'view' | 'edit' | 'add_range' | 'needs_queue' | null>(null);
+  const [drawerMode, setDrawerMode] = useState<'view' | 'edit' | 'add_range' | 'needs_queue' | 'hotel_id_zip' | 'hotel_desk_links' | null>(null);
   const [selectedRoomId, setSelectedRoomId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; label: string; anchorEl: HTMLElement } | null>(null);
+
+  // Phase 8B: Hotel-Ready ID ZIP & Read-Only Hotel Front-Desk Links state
+  const [zipHotelFilter, setZipHotelFilter] = useState<string>('all');
+  const [zipTowerFilter, setZipTowerFilter] = useState<string>('');
+  const [zipDownloading, setZipDownloading] = useState(false);
+  const [deskLinks, setDeskLinks] = useState<
+    Array<{ _id: string; hotelName: string; token?: string; hasPin: boolean; enabled: boolean }>
+  >([]);
+  const [deskHotelNames, setDeskHotelNames] = useState<string[]>([]);
+  const [deskTargetHotel, setDeskTargetHotel] = useState<string>('');
+  const [deskPinInput, setDeskPinInput] = useState<string>('');
+  const [deskCopiedId, setDeskCopiedId] = useState<string | null>(null);
+  const [revokeDeskTarget, setRevokeDeskTarget] = useState<{ id: string; label: string; anchorEl: HTMLElement } | null>(null);
 
   // Add Room Range / Specific Numbers state
   const [rangeInputType, setRangeInputType] = useState<'range' | 'list'>('range');
@@ -402,6 +419,110 @@ export function WeddingRoomsView({
     setEditEarlyReserved(Boolean(room.earlyArrivalReserved));
     setEditHostNote(String(room.hostPreferenceNote || ''));
     setDrawerMode('edit');
+  };
+
+  const loadHotelDeskLinks = async () => {
+    try {
+      const res = await weddingApiFetch<{ hotelNames: string[]; links: any[] }>(
+        `/planner/weddings/${encodeURIComponent(wedding._id)}/hotel-desk-links`
+      );
+      setDeskHotelNames(res.hotelNames || []);
+      setDeskLinks(res.links || []);
+      if (!deskTargetHotel && (res.hotelNames?.[0] || hotels[0])) {
+        setDeskTargetHotel(res.hotelNames?.[0] || hotels[0] || '');
+      }
+    } catch (err: any) {
+      setNotice(err?.message || 'Could not load hotel front-desk links.');
+    }
+  };
+
+  const handleDownloadHotelIdZip = async () => {
+    setZipDownloading(true);
+    try {
+      const bodyPayload: Record<string, string> = {};
+      if (zipHotelFilter !== 'all') bodyPayload.hotelName = zipHotelFilter;
+      if (zipTowerFilter.trim()) bodyPayload.tower = zipTowerFilter.trim();
+      const res = await fetch(
+        `${WEDDING_API_BASE}/planner/weddings/${encodeURIComponent(wedding._id)}/exports/hotel-id-zip`,
+        {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(bodyPayload),
+        }
+      );
+      if (!res.ok) {
+        const j = await res.json().catch(() => ({}));
+        throw new Error(j?.error || 'Could not generate Hotel-Ready ID ZIP.');
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      const suffix = zipHotelFilter !== 'all' ? `-${zipHotelFilter.replace(/[^a-zA-Z0-9]+/g, '_')}` : '';
+      a.download = `${wedding?.subdomainSlug || 'wedding'}-hotel-id-pack${suffix}.zip`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      setNotice('Downloaded Hotel-Ready ID Pack ZIP with check-in manifest.');
+    } catch (err: any) {
+      setNotice(err?.message || 'Could not download Hotel-Ready ID ZIP.');
+    } finally {
+      setZipDownloading(false);
+    }
+  };
+
+  const handleSaveHotelDeskLink = async (opts?: { hotelName?: string; rotate?: boolean; clearPin?: boolean }) => {
+    const target = (opts?.hotelName || deskTargetHotel || hotels[0] || '').trim();
+    if (!target) return;
+    setBusy(true);
+    try {
+      const payload: Record<string, any> = { hotelName: target, enabled: true };
+      if (opts?.rotate) payload.rotate = true;
+      if (opts?.clearPin) payload.clearPin = true;
+      else if (deskPinInput.trim()) payload.pin = deskPinInput.trim();
+      await weddingApiFetch(
+        `/planner/weddings/${encodeURIComponent(wedding._id)}/hotel-desk-links`,
+        { method: 'POST', body: JSON.stringify(payload) }
+      );
+      setDeskPinInput('');
+      setNotice(`Hotel front-desk link updated for ${target}.`);
+      await loadHotelDeskLinks();
+    } catch (err: any) {
+      setNotice(err?.message || 'Could not update hotel front-desk link.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRevokeHotelDeskLink = async () => {
+    if (!revokeDeskTarget) return;
+    setBusy(true);
+    try {
+      await weddingApiFetch(
+        `/planner/weddings/${encodeURIComponent(wedding._id)}/hotel-desk-links/${encodeURIComponent(revokeDeskTarget.id)}`,
+        { method: 'DELETE' }
+      );
+      setNotice(`Revoked front-desk link for ${revokeDeskTarget.label}.`);
+      setRevokeDeskTarget(null);
+      await loadHotelDeskLinks();
+    } catch (err: any) {
+      setNotice(err?.message || 'Could not revoke hotel link.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCopyHotelDeskUrl = async (link: { _id: string; token?: string }) => {
+    if (!link.token) return;
+    const hostVal = typeof window !== 'undefined' ? window.location.host : 'weds.localhost';
+    const path = buildWeddingHref(hostVal, wedding?.subdomainSlug || '', `hotel?t=${encodeURIComponent(link.token)}`);
+    const full = typeof window !== 'undefined' ? `${window.location.origin}${path}` : path;
+    if (await copyTextSafe(full)) {
+      setDeskCopiedId(link._id);
+      setTimeout(() => setDeskCopiedId(null), 1800);
+    }
   };
 
   const handleDownloadSampleSheet = () => {
@@ -1349,6 +1470,28 @@ export function WeddingRoomsView({
                       ),
                   },
                   {
+                    id: 'hotel-id-zip',
+                    label: 'Download Hotel-Ready ID ZIP',
+                    icon: <Download className="w-3.5 h-3.5" />,
+                    onClick: () => {
+                      setZipHotelFilter(hotelFilter !== 'all' ? hotelFilter : 'all');
+                      setDrawerMode('hotel_id_zip');
+                    },
+                  },
+                  ...(!isReadOnly
+                    ? [
+                        {
+                          id: 'hotel-desk-links',
+                          label: 'Hotel Front-Desk Links',
+                          icon: <Link2 className="w-3.5 h-3.5" />,
+                          onClick: () => {
+                            setDrawerMode('hotel_desk_links');
+                            void loadHotelDeskLinks();
+                          },
+                        },
+                      ]
+                    : []),
+                  {
                     id: 'sample-sheet',
                     label: 'Download Sample Sheet',
                     icon: <Download className="w-3.5 h-3.5" />,
@@ -1842,6 +1985,214 @@ export function WeddingRoomsView({
             </div>
           )}
 
+          {drawerMode === 'hotel_id_zip' && (
+            <div className="flex flex-col flex-1 min-h-0">
+              <div className="px-4 pt-4 pb-2 flex items-center justify-between gap-2 shrink-0">
+                <div>
+                  <h3 className="text-sm font-semibold text-slate-950 dark:text-white">
+                    Hotel-Ready ID Pack (ZIP)
+                  </h3>
+                  <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                    Auto-renamed masked Guest ID Proofs + check-in manifest CSV (zero phone numbers)
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDrawerMode(null)}
+                  className="tahoe-touch-target relative w-7 h-7 rounded-lg hover:bg-slate-900/5 dark:hover:bg-white/10 inline-flex items-center justify-center cursor-pointer"
+                >
+                  <X className="w-4 h-4 text-slate-500" />
+                </button>
+              </div>
+              <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none px-4 py-3 space-y-3 text-xs">
+                <label className="block space-y-1">
+                  <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">Hotel / Property Filter</span>
+                  <SalonSelect
+                    aria-label="Select hotel for ID pack"
+                    value={zipHotelFilter}
+                    onChange={(e) => setZipHotelFilter(e.target.value)}
+                    className="w-full h-9 rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
+                  >
+                    <option value="all">All Properties ({hotels.length})</option>
+                    {hotels.map((h) => (
+                      <option key={h} value={h}>
+                        {h}
+                      </option>
+                    ))}
+                  </SalonSelect>
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">Tower / Wing (Optional)</span>
+                  <input
+                    type="text"
+                    value={zipTowerFilter}
+                    onChange={(e) => setZipTowerFilter(e.target.value)}
+                    placeholder="e.g. Royal Wing"
+                    className={`${WEDDING_SLATE_INPUT_CLASS} text-base md:text-xs`}
+                  />
+                </label>
+                <div className="rounded-xl bg-slate-100/90 dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 p-3 text-[11px] text-slate-600 dark:text-zinc-300 space-y-1">
+                  <p className="font-semibold text-slate-900 dark:text-white">Included in ZIP</p>
+                  <p>• Watermarked files named <span className="font-mono">Room-101_Family_Guest_IDType.pdf</span></p>
+                  <p>• <span className="font-mono">Hotel_CheckIn_Manifest.csv</span> with flights, check-in/out &amp; ID status</p>
+                  <p>• Strictly zero WhatsApp notes or unmasked ID digits</p>
+                </div>
+                <button
+                  type="button"
+                  disabled={zipDownloading}
+                  onClick={() => void handleDownloadHotelIdZip()}
+                  className="w-full min-h-[44px] rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>{zipDownloading ? 'Building ZIP...' : 'Download Hotel-Ready ID ZIP'}</span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {drawerMode === 'hotel_desk_links' && (
+            <div className="flex flex-col flex-1 min-h-0">
+              <div className="px-4 pt-4 pb-2 flex items-center justify-between gap-2 shrink-0">
+                <div>
+                  <h3 className="text-sm font-semibold text-slate-950 dark:text-white">
+                    Hotel Front-Desk Links
+                  </h3>
+                  <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                    Read-only, per-hotel check-in sheets with optional 4-digit PIN &amp; zero phone numbers
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDrawerMode(null)}
+                  className="tahoe-touch-target relative w-7 h-7 rounded-lg hover:bg-slate-900/5 dark:hover:bg-white/10 inline-flex items-center justify-center cursor-pointer"
+                >
+                  <X className="w-4 h-4 text-slate-500" />
+                </button>
+              </div>
+              <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none px-4 py-3 space-y-3 text-xs">
+                <div className="rounded-xl bg-white/95 dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 p-3 space-y-2.5">
+                  <label className="block space-y-1">
+                    <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">Hotel / Property</span>
+                    <SalonSelect
+                      aria-label="Choose hotel for desk link"
+                      value={deskTargetHotel}
+                      onChange={(e) => setDeskTargetHotel(e.target.value)}
+                      className="w-full h-9 rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
+                    >
+                      {Array.from(new Set([...deskHotelNames, ...hotels])).map((h) => (
+                        <option key={h} value={h}>
+                          {h}
+                        </option>
+                      ))}
+                    </SalonSelect>
+                  </label>
+                  <label className="block space-y-1">
+                    <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                      Optional 4-Digit PIN
+                    </span>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={4}
+                      value={deskPinInput}
+                      onChange={(e) => setDeskPinInput(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                      placeholder="Leave blank for link-only access"
+                      className={`${WEDDING_SLATE_INPUT_CLASS} text-base md:text-xs tabular-nums`}
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    disabled={busy || !deskTargetHotel}
+                    onClick={() => void handleSaveHotelDeskLink()}
+                    className="w-full min-h-[44px] rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    <Link2 className="w-3.5 h-3.5" />
+                    <span>Create / Update Desk Link</span>
+                  </button>
+                </div>
+
+                {deskLinks.length === 0 ? (
+                  <p className="text-center text-slate-500 dark:text-zinc-400 py-4">
+                    No hotel front-desk links created yet.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {deskLinks.map((link) => (
+                      <div
+                        key={link._id}
+                        className="rounded-xl bg-white/95 dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 p-3 space-y-2"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="font-semibold text-slate-900 dark:text-white truncate">{link.hotelName}</p>
+                            <div className="flex flex-wrap items-center gap-1.5 mt-0.5 text-[10.5px]">
+                              <span
+                                className={`px-1.5 py-0.5 rounded font-semibold ${
+                                  link.enabled
+                                    ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                    : 'bg-rose-500/15 text-rose-600 dark:text-rose-300'
+                                }`}
+                              >
+                                {link.enabled ? 'Active' : 'Revoked'}
+                              </span>
+                              {link.hasPin && (
+                                <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 font-semibold inline-flex items-center gap-0.5">
+                                  <Lock className="w-2.5 h-2.5" /> PIN Protected
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {link.enabled && link.token && (
+                            <button
+                              type="button"
+                              onClick={() => void handleCopyHotelDeskUrl(link)}
+                              className="min-h-[36px] px-2.5 rounded-lg bg-slate-100 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              {deskCopiedId === link._id ? <Check className="w-3 h-3 text-emerald-500" /> : <Copy className="w-3 h-3" />}
+                              <span>{deskCopiedId === link._id ? 'Copied' : 'Copy Link'}</span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void handleSaveHotelDeskLink({ hotelName: link.hotelName, rotate: true })}
+                            className="min-h-[36px] px-2.5 rounded-lg bg-slate-100 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                          >
+                            Rotate Link
+                          </button>
+                          {link.hasPin && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void handleSaveHotelDeskLink({ hotelName: link.hotelName, clearPin: true })}
+                              className="min-h-[36px] px-2.5 rounded-lg bg-slate-100 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                            >
+                              Remove PIN
+                            </button>
+                          )}
+                          {link.enabled && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={(e) =>
+                                setRevokeDeskTarget({ id: link._id, label: link.hotelName, anchorEl: e.currentTarget })
+                              }
+                              className="min-h-[36px] px-2.5 rounded-lg bg-rose-500/12 text-rose-600 dark:text-rose-300 text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                            >
+                              Revoke
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
           {drawerMode === 'needs_queue' && (
             <div className="flex flex-col flex-1 min-h-0">
               <div className="px-4 pt-4 pb-2 flex items-center justify-between gap-2 shrink-0">
@@ -1914,6 +2265,17 @@ export function WeddingRoomsView({
         isBusy={busy}
         onConfirm={() => void handleDeleteRoom()}
         onCancel={() => setDeleteTarget(null)}
+      />
+      <TahoeConfirmPopover
+        open={Boolean(revokeDeskTarget)}
+        anchorEl={revokeDeskTarget?.anchorEl}
+        title={`Revoke "${revokeDeskTarget?.label || 'Hotel'}" Desk Link?`}
+        description="Immediately stops this hotel front-desk link from viewing rooms or Guest ID Proofs. You can rotate and re-enable it anytime."
+        confirmLabel="Revoke Link"
+        tone="danger"
+        isBusy={busy}
+        onConfirm={() => void handleRevokeHotelDeskLink()}
+        onCancel={() => setRevokeDeskTarget(null)}
       />
     </div>
   );

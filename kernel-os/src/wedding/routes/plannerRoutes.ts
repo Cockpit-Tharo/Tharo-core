@@ -156,9 +156,16 @@ import {
   markPendingUploadsAttached,
   publishPostWeddingMemories,
   purgeMemberIdDocument,
+  streamHotelReadyIdZip,
   streamPlannerHotelCheckInPackZip,
   updateWeddingRetentionPolicy,
 } from '../services/mediaAndArchiveService';
+import {
+  confirmOcrReviewItem,
+  discardOcrReviewItem,
+  undoAutoAppliedOcrItem,
+} from '../services/weddingOcrService';
+import { hashWeddingSecret } from '../utils/cryptoUtils';
 import {
   emitWeddingDomainEvent,
   replayWeddingSseEvents,
@@ -4130,6 +4137,9 @@ router.patch('/weddings/:weddingId/invite-config', async (req: Request, res: Res
     if (req.body?.allowCrewWatermarkedIdView !== undefined) {
       wedding.allowCrewWatermarkedIdView = Boolean(req.body.allowCrewWatermarkedIdView);
     }
+    if (req.body?.aiOcrEnabled !== undefined) {
+      wedding.aiOcrEnabled = Boolean(req.body.aiOcrEnabled);
+    }
     if (req.body?.privacyContactEmail !== undefined) {
       wedding.privacyContactEmail = String(req.body.privacyContactEmail || '').trim().toLowerCase() || undefined;
     }
@@ -4161,6 +4171,7 @@ router.patch('/weddings/:weddingId/invite-config', async (req: Request, res: Res
         helpdeskContacts: wedding.helpdeskContacts || [],
         hospitalityDeskPhoneE164: wedding.hospitalityDeskPhoneE164,
         allowCrewWatermarkedIdView: Boolean(wedding.allowCrewWatermarkedIdView),
+        aiOcrEnabled: wedding.aiOcrEnabled !== false,
         privacyContactEmail: wedding.privacyContactEmail || '',
         privacyContactPhoneE164: wedding.privacyContactPhoneE164 || '',
         venueTimezone: wedding.venueTimezone || 'Asia/Kolkata',
@@ -8013,6 +8024,276 @@ router.patch('/weddings/:weddingId/table-qr', async (req: Request, res: Response
     });
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Phase 8B: Hotel-Ready Auto-Renamed ID ZIP, Hotel Desk Links & OCR Review Queue
+// ---------------------------------------------------------------------------
+router.post('/weddings/:weddingId/exports/hotel-id-zip', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    await streamHotelReadyIdZip({
+      agencyId: String(wedding.agencyId),
+      weddingId: String(wedding._id),
+      hotelName: typeof req.body?.hotelName === 'string' ? req.body.hotelName : undefined,
+      tower: typeof req.body?.tower === 'string' ? req.body.tower : undefined,
+      res,
+    });
+  } catch (err: any) {
+    if (!res.headersSent) {
+      return res.status(err.status || 400).json({ error: err.message });
+    }
+    res.end();
+  }
+});
+
+router.get('/weddings/:weddingId/hotel-desk-links', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    const rooms = await getRoomModel()
+      .find({ weddingId: wedding._id })
+      .select('hotelName')
+      .lean();
+    const hotelNames = Array.from(
+      new Set(rooms.map((r: any) => String(r.hotelName || '').trim()).filter(Boolean))
+    ).sort((a, b) => a.localeCompare(b));
+    const links = (wedding.hotelDeskLinks || []).map((l: any) => ({
+      _id: String(l._id),
+      hotelName: l.hotelName,
+      token: l.enabled ? l.token : undefined,
+      hasPin: Boolean(l.hasPin || l.pinHash),
+      enabled: Boolean(l.enabled),
+      createdAt: l.createdAt,
+      rotatedAt: l.rotatedAt || null,
+      revokedAt: l.revokedAt || null,
+    }));
+    return res.json({ hotelNames, links });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+router.post('/weddings/:weddingId/hotel-desk-links', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    const hotelName = String(req.body?.hotelName || '').trim().slice(0, 140);
+    if (!hotelName) {
+      return res.status(400).json({ error: 'hotelName is required.' });
+    }
+    if (!Array.isArray(wedding.hotelDeskLinks)) wedding.hotelDeskLinks = [];
+    let existing = wedding.hotelDeskLinks.find(
+      (l: any) => String(l.hotelName || '').toLowerCase() === hotelName.toLowerCase()
+    );
+    const pinRaw = typeof req.body?.pin === 'string' ? req.body.pin.trim() : '';
+    if (pinRaw && !/^\d{4}$/.test(pinRaw)) {
+      return res.status(400).json({ error: 'Hotel Desk PIN must be exactly 4 digits.' });
+    }
+
+    if (!existing) {
+      const created: any = {
+        _id: new Types.ObjectId(),
+        hotelName,
+        token: generateUrlToken(24),
+        hasPin: Boolean(pinRaw),
+        pinHash: pinRaw ? hashWeddingSecret(pinRaw, 'hotel_desk_pin_v1') : undefined,
+        enabled: req.body?.enabled !== false,
+        createdAt: new Date(),
+      };
+      wedding.hotelDeskLinks.push(created);
+      existing = wedding.hotelDeskLinks[wedding.hotelDeskLinks.length - 1];
+    } else {
+      existing.hotelName = hotelName;
+      if (typeof req.body?.enabled === 'boolean') {
+        existing.enabled = req.body.enabled;
+        if (existing.enabled) existing.revokedAt = undefined;
+        else existing.revokedAt = new Date();
+      }
+      if (req.body?.rotate === true || !existing.token) {
+        existing.token = generateUrlToken(24);
+        existing.rotatedAt = new Date();
+        existing.enabled = req.body?.enabled !== false;
+        if (existing.enabled) existing.revokedAt = undefined;
+      }
+      if (req.body?.clearPin === true) {
+        existing.pinHash = undefined;
+        existing.hasPin = false;
+      } else if (pinRaw) {
+        existing.pinHash = hashWeddingSecret(pinRaw, 'hotel_desk_pin_v1');
+        existing.hasPin = true;
+      }
+    }
+
+    wedding.markModified('hotelDeskLinks');
+    await wedding.save();
+
+    return res.status(200).json({
+      link: {
+        _id: String(existing._id),
+        hotelName: existing.hotelName,
+        token: existing.enabled ? existing.token : undefined,
+        hasPin: Boolean(existing.hasPin || existing.pinHash),
+        enabled: Boolean(existing.enabled),
+        createdAt: existing.createdAt,
+        rotatedAt: existing.rotatedAt || null,
+        revokedAt: existing.revokedAt || null,
+      },
+    });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+router.delete('/weddings/:weddingId/hotel-desk-links/:linkId', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    const link = (wedding.hotelDeskLinks || []).find((l: any) => String(l._id) === String(req.params.linkId));
+    if (!link) return res.status(404).json({ error: 'Hotel desk link not found.' });
+    link.enabled = false;
+    link.revokedAt = new Date();
+    wedding.markModified('hotelDeskLinks');
+    await wedding.save();
+    return res.json({ ok: true, linkId: String(link._id) });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+router.get('/weddings/:weddingId/ocr-review-queue', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    const households = await getHouseholdModel()
+      .find({
+        weddingId: wedding._id,
+        agencyId: wedding.agencyId,
+        'ocrReviewQueue.0': { $exists: true },
+      })
+      .select('householdName side members._id members.fullName ocrReviewQueue')
+      .lean();
+
+    const items: any[] = [];
+    let needsReviewCount = 0;
+    for (const hh of households) {
+      for (const q of hh.ocrReviewQueue || []) {
+        if (q.status === 'discarded' || q.status === 'undone') continue;
+        if (q.status === 'needs_review') needsReviewCount += 1;
+        items.push({
+          _id: String(q._id),
+          householdId: String(hh._id),
+          householdName: hh.householdName,
+          side: hh.side,
+          members: (hh.members || []).map((m: any) => ({ _id: String(m._id), fullName: m.fullName })),
+          kind: q.kind,
+          status: q.status,
+          confidence: q.confidence,
+          sourceChannel: q.sourceChannel,
+          fileName: q.fileName || '',
+          mimeType: q.mimeType || '',
+          hasFile: Boolean(q.storageKey),
+          matchedMemberIds: (q.matchedMemberIds || []).map(String),
+          extractedTicket: q.extractedTicket || null,
+          extractedId: q.extractedId || null,
+          createdAt: q.createdAt,
+          reviewedAt: q.reviewedAt || null,
+        });
+      }
+    }
+    items.sort((a, b) => {
+      if (a.status === 'needs_review' && b.status !== 'needs_review') return -1;
+      if (b.status === 'needs_review' && a.status !== 'needs_review') return 1;
+      return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+    });
+
+    return res.json({ needsReviewCount, items, venueTimezone: wedding.venueTimezone || 'Asia/Kolkata' });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+router.get('/weddings/:weddingId/households/:householdId/ocr-review/:itemId/preview', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    const hh = await getHouseholdModel()
+      .findOne({ _id: req.params.householdId, weddingId: wedding._id, agencyId: wedding.agencyId })
+      .lean();
+    if (!hh) return res.status(404).json({ error: 'Household not found.' });
+    const item = (hh.ocrReviewQueue || []).find((q: any) => String(q._id) === String(req.params.itemId));
+    if (!item?.storageKey) return res.status(404).json({ error: 'Preview file not available.' });
+
+    assertValidWeddingStorageKey(item.storageKey, {
+      agencyId: String(wedding.agencyId),
+      weddingId: String(wedding._id),
+    });
+
+    if (item.kind === 'id_doc') {
+      const objStream = await getStorageAdapter().getObjectStream(item.storageKey);
+      if (!objStream) return res.status(404).json({ error: 'Document not found.' });
+      const chunks: Buffer[] = [];
+      for await (const chunk of objStream) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+      const wm = await buildWatermarkedIdAsset(
+        Buffer.concat(chunks),
+        item.mimeType || item.storageKey,
+        `Planner Review - ${wedding.title}`,
+        'MASKED GUEST ID PROOF'
+      );
+      res.setHeader('Content-Type', wm.contentType);
+      res.setHeader('Cache-Control', 'no-store');
+      return res.send(wm.buffer);
+    }
+
+    const url = await getStorageAdapter().createPresignedDownloadUrl(item.storageKey, 180, item.fileName);
+    return res.json({ url, fileName: item.fileName, mimeType: item.mimeType });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+router.post('/weddings/:weddingId/households/:householdId/ocr-review/:itemId/confirm', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    const out = await confirmOcrReviewItem({
+      agencyId: String(wedding.agencyId),
+      weddingId: String(wedding._id),
+      householdId: String(req.params.householdId),
+      itemId: String(req.params.itemId),
+      actorUserId: req.weddingUser!.userId,
+      edits: req.body?.edits || req.body || {},
+    });
+    return res.json({ ok: true, item: out.item });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+router.post('/weddings/:weddingId/households/:householdId/ocr-review/:itemId/discard', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    const out = await discardOcrReviewItem({
+      agencyId: String(wedding.agencyId),
+      weddingId: String(wedding._id),
+      householdId: String(req.params.householdId),
+      itemId: String(req.params.itemId),
+      actorUserId: req.weddingUser!.userId,
+    });
+    return res.json({ ok: true, item: out.item });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+router.post('/weddings/:weddingId/households/:householdId/ocr-review/:itemId/undo', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    const out = await undoAutoAppliedOcrItem({
+      agencyId: String(wedding.agencyId),
+      weddingId: String(wedding._id),
+      householdId: String(req.params.householdId),
+      itemId: String(req.params.itemId),
+      actorUserId: req.weddingUser!.userId,
+    });
+    return res.json({ ok: true, item: out.item });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
   }
 });
 
