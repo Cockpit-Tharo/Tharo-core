@@ -51,6 +51,7 @@ import {
   issuePresignedUploadUrl,
   markPendingUploadsAttached,
 } from '../services/mediaAndArchiveService';
+import { runWeddingPipoCopilotChat } from '../../core/pipo/wedding/weddingPipoCopilotService';
 import {
   emitWeddingDomainEvent,
   replayWeddingSseEvents,
@@ -469,6 +470,12 @@ router.get('/weddings/:weddingId/dashboard', async (req: Request, res: Response)
         idRetentionDays: wedding.idRetentionDays,
         galleryRetentionDays: wedding.galleryRetentionDays,
         hostPermissions: resolveEffectiveHostPermissions(wedding),
+        pipoConfig: wedding.pipoConfig || {
+          conciergeEnabled: false,
+          culturalTone: 'warm_en',
+          allowGuestRsvpUpdates: true,
+          quietHoursEnabled: false,
+        },
         myAccess: getUserWeddingAccessLevel(
           req.weddingUser!,
           String(wedding.agencyId),
@@ -1407,6 +1414,49 @@ router.patch('/weddings/:weddingId/table-qr', async (req: Request, res: Response
       tableQrEnabled: wedding.tableQrEnabled !== false,
       tableQrToken: wedding.tableQrToken,
     });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
+  }
+});
+
+/**
+ * Read-Only Host Pipo Copilot (`POST /weddings/:weddingId/pipo/chat`)
+ * Strictly enforces `hostSideIsolation` and never allows write drafts or direct mutations.
+ */
+router.post('/weddings/:weddingId/pipo/chat', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadHostScopedWedding(req);
+    const { viewerHostSide, isolateSide } = getHostSideIsolationContext(req, wedding);
+    const message = String(req.body?.message || '').trim();
+    if (!message) {
+      return res.status(400).json({ error: 'Message is required.' });
+    }
+    const history = Array.isArray(req.body?.history)
+      ? req.body.history
+          .slice(-8)
+          .map((h: any) => ({
+            role: (h?.role === 'assistant' ? 'assistant' : 'user') as 'user' | 'assistant',
+            text: String(h?.text || '').slice(0, 1200),
+          }))
+      : [];
+
+    const out = await runWeddingPipoCopilotChat(
+      {
+        agencyId: String(wedding.agencyId),
+        weddingId: String(wedding._id),
+        actorUserId: String(req.weddingUser!.userId),
+        actorName: req.weddingUser!.name || 'Family Host',
+        actorRole: 'host',
+        canEdit: false,
+        viewerHostSide:
+          isolateSide && (viewerHostSide === 'bride' || viewerHostSide === 'groom')
+            ? viewerHostSide
+            : null,
+      },
+      message,
+      history
+    );
+    return res.json(out);
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
   }

@@ -1449,3 +1449,38 @@
 
 
 
+
+---
+
+## Entry 035 — 2026-12-22 — Phase 8.3: Dual-Mode Pipo AI (Manual `Pipo 24×7` ↔ `Human`, Planner Copilot & Guest Concierge)
+
+- **Who:** User + AI Coding Assistant
+- **What Changed (strictly Zone 3 Wedding OS + additive Zone 2 `wedding_os` shell branch — `0` Zone 1 edits):**
+  1. **Schema Extensions (`Wedding.ts`, `Household.ts`, `MessageJob.ts`):**
+     - Added `Wedding.pipoConfig` (`conciergeEnabled`, `culturalTone` preset enum `warm_en | marwari_en | jain_en | gujarati_en | punjabi_en | hi`, `allowGuestRsvpUpdates`, `quietHoursEnabled`).
+     - Added **100% manual** chat mode fields on `Household` (`pipoChatMode: 'pipo' | 'human'` defaulting to `'pipo'`, `pipoHandedOffReason`, `pipoHandedOffAt`) with zero cooldown timer and zero auto-resume logic.
+     - Extended `MessageJobAutoStage` with `'pipo_concierge'`.
+  2. **Isolated Wedding Pipo Backend (`kernel-os/src/core/pipo/wedding/`):**
+     - **`weddingPipoTools.ts`:** Implemented 7 scoped read tools (`getRsvpAndCateringSummary`, `listPendingHouseholds`, `listUnassignedArrivals`, `listUnassignedRooms`, `getCeremonySchedule`, `getAutomationsStatus`, `getHouseholdDetails`), 3 preview-only draft write tools (`draftTargetedReminder`, `draftHouseholdNoteUpdate`, `draftPickupAssignmentSuggestion`) generating lock-protected, single-use 15-minute `confirmToken`s bound strictly to `{ agencyId, weddingId, actorUserId }`, and `confirmWeddingPipoAction` for atomic execution.
+     - **`weddingPipoCopilotService.ts`:** Implemented `MockWeddingPipoProvider` (deterministic tool router for `WEDDING_FORCE_MOCK_PIPO=true` / offline fallback) and `GeminiWeddingPipoProvider` (`@google/genai` function calling with strict domain prompt and read-only enforcement for Host/view-only roles).
+     - **`weddingGuestConciergeService.ts`:** Implemented `handOffHouseholdToHuman` and `handleWeddingGuestConciergeInbound` enforcing text-only processing (no audio download/transcription), instant `STOP` opt-out + permanent `'human'` handoff, explicit `'human'` suppression, immediate human/complaint/room-change/`+1`/medical handoff triggers, `venueTimezone` quiet hours, strict privacy masking (never exposes uninvited `isPrivate: true` ceremonies or `draft_assigned`/unpublished room numbers), off-topic refusal, bounded in-chat RSVP/dietary updates synced via `recomputeHouseholdRsvpStatusFromMembers` + `syncHouseholdPrepReminders`, and `service_24h` `MessageJob` queue/dispatch.
+  3. **Handover Hooks, Serializers & Planner/Host APIs (`messagingOrchestrator.ts`, `inboundReplyService.ts`, `plannerRoutes.ts`, `hostRoutes.ts`):**
+     - Automatically switches households to `'human'` permanently (emitting `chat.pipo_mode_changed`) on non-internal manual replies in Chats (`sendWeddingDirectChatMessage`) and WhatsApp Business App CoEx echoes (`smb_message_echoes` across both agency-resolved and shared-line echo paths), and invokes Guest Concierge on linked inbound text messages (`processWeddingInboundWebhook`).
+     - Added `pipoChatMode`, `pipoHandedOffReason`, and `pipoHandedOffAt` serialization to `getWeddingChatTimeline`, `getMultiWeddingChatsOverview`, and `getPlannerReplyTriage`.
+     - Added Planner endpoints `PATCH /planner/weddings/:weddingId/pipo/config`, `PATCH /planner/weddings/:weddingId/households/:householdId/pipo-mode`, `POST /planner/weddings/:weddingId/pipo/chat` (view-only readable, write drafts edit-gated), `POST /planner/weddings/:weddingId/pipo/confirm-action` (edit-gated), plus `pipoConfig` on `/sender-status`, and read-only side-isolated `POST /host/weddings/:weddingId/pipo/chat` + `pipoConfig` on `/host/weddings/:weddingId/dashboard`.
+  4. **Zone 2 Shell Enablement & Zone 3 Concierge / Chats Controls (`Header.tsx`, `page.tsx`, `PipoAIDrawer.tsx`, `WeddingSenderSetupPanel.tsx`, `WeddingSettingsSections.tsx`, `useWeddingChats.ts`, `WeddingChatsView.tsx`, `WeddingFamilyDrawer.tsx`, `weddingTopBarShared.ts`):**
+     - Unhid top-bar Pipo toggle & collapsible drawer for `activeVertical === 'wedding_os'` and added an isolated `wedding_os` branch in `PipoAIDrawer.tsx` (`WEDDING_STARTER_PROMPTS`, `WEDDING_QUICK_PRESETS`, `weddingApiFetch` lazy dynamic import to `/planner/weddings/:id/pipo/chat` & `/confirm-action`, preview-confirmation flow) with zero edits to any `salon` branch.
+     - Added **Pipo AI Concierge (24×7 Guest WhatsApp)** configuration panels in both `WeddingSenderSetupPanel.tsx` and `WeddingSettingsSections.tsx` (`WeddingWabaComplianceSettingsSection`), inline 1-tap `Pipo 24×7` ↔ `Human` header pill & thread-list badge in `WeddingChatsView.tsx` (matching Salon OS colors), Obsidian `Reply Handling Mode` card in `WeddingFamilyDrawer.tsx`, and live `chat.pipo_mode_changed` SSE listener in `weddingTopBarShared.ts`.
+  5. **Automated Verification Suite (`kernel-os/src/wedding/scripts/testPhase83DualModePipo.ts` — Suite `23v`):**
+     - Verified default disabled behavior, Jain-tone venue/time Q&A, `isPrivate` ceremony privacy & RSVP protection, `draft_assigned` vs `published` room visibility protection, off-topic decline, bounded in-chat RSVP + Jain tag updates, instant human-request handoff + 7-day permanent `'human'` silence, manual restore to `'pipo'`, Planner manual reply & CoEx echo & `STOP` handoffs, IST quiet hours gating, Planner Copilot read tools + single-use `confirmToken` (cross-wedding `403`, replay `404`), view-only Planner `403` guards, and side-isolated Host Copilot reads.
+- **Verification Results:**
+  - `testPhase83DualModePipo.ts` (**Suite `23v`**, `WEDDING_FORCE_MOCK_PIPO=true`) — **PASS (`exit 0`)**.
+  - `stressTestWeddingBackend.ts` (**Suites `1–17.12v`**) — **PASS (`exit 0`)**.
+  - `testSlice42LiveControl.ts` (**Suite `18v`**) — **PASS (`exit 0`)**.
+  - `testPhase5CrewPwa.ts` (**Suite `19v`**) — **PASS (`exit 0`)**.
+  - `testPhase81MetaSenderAndFlows.ts` (**Suite `21v`**) — **PASS (`exit 0`)**.
+  - `testPhase82WeddingAutomate.ts` (**Suite `22v`**) — **PASS (`exit 0`)**.
+  - `testMultiNumberInvitesAndCoexOnboarding.ts` & `testP2ScaleAndWeddingBridge.ts` — **PASS (`exit 0`)**.
+  - `kernel-os`: `npm run type-check` & `npm run build` — **PASS (`exit 0`)**.
+  - `web`: `npx tsc --noEmit` & `npm run build` — **PASS (`exit 0`)**.
+  - Isolation diff check: **`0` Zone 1 files modified**; Zone 2 changes strictly additive/`wedding_os`-guarded; committed locally on `develop` (**NO `git push`**).

@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  Bot,
   Building2,
   Check,
   CheckCircle2,
@@ -86,6 +87,18 @@ export function WeddingSenderSetupPanel({
   const [hotelSnap, setHotelSnap] = useState(false);
   const [galleryOptInCount, setGalleryOptInCount] = useState(0);
 
+  // Phase 8.3: Pipo 24x7 Guest WhatsApp Concierge
+  const [pipoEnabled, setPipoEnabled] = useState(Boolean(wedding?.pipoConfig?.conciergeEnabled));
+  const [pipoCulturalTone, setPipoCulturalTone] = useState<string>(
+    String(wedding?.pipoConfig?.culturalTone || 'warm_en')
+  );
+  const [pipoAllowRsvpUpdates, setPipoAllowRsvpUpdates] = useState(
+    wedding?.pipoConfig?.allowGuestRsvpUpdates !== false
+  );
+  const [pipoQuietHours, setPipoQuietHours] = useState(
+    Boolean(wedding?.pipoConfig?.quietHoursEnabled)
+  );
+
   const coupleShort = useMemo(() => {
     const p1 = String(wedding?.coupleNames?.partner1 || '').trim().split(' ')[0];
     const p2 = String(wedding?.coupleNames?.partner2 || '').trim().split(' ')[0];
@@ -122,6 +135,12 @@ export function WeddingSenderSetupPanel({
         setCatererT6(Boolean(res?.vendorSnapshots?.catererT6Enabled));
         setHotelSnap(Boolean(res?.vendorSnapshots?.hotelDeskSnapshotsEnabled));
         setGalleryOptInCount(Number(res?.galleryOptInCount || 0));
+        if (res?.pipoConfig) {
+          setPipoEnabled(Boolean(res.pipoConfig.conciergeEnabled));
+          setPipoCulturalTone(String(res.pipoConfig.culturalTone || 'warm_en'));
+          setPipoAllowRsvpUpdates(res.pipoConfig.allowGuestRsvpUpdates !== false);
+          setPipoQuietHours(Boolean(res.pipoConfig.quietHoursEnabled));
+        }
       } catch (err: any) {
         setNotice({ text: err?.message || 'Unable to load WhatsApp sender status.', tone: 'error' });
       } finally {
@@ -440,6 +459,32 @@ export function WeddingSenderSetupPanel({
       });
     } catch (err: any) {
       setNotice({ text: err?.message || 'Unable to dispatch vendor snapshot.', tone: 'error' });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSavePipoConfig = async () => {
+    if (isReadOnly) return;
+    setSaving(true);
+    setNotice(null);
+    try {
+      await weddingApiFetch(
+        `/planner/weddings/${encodeURIComponent(wedding._id)}/pipo/config`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({
+            conciergeEnabled: pipoEnabled,
+            culturalTone: pipoCulturalTone,
+            allowGuestRsvpUpdates: pipoAllowRsvpUpdates,
+            quietHoursEnabled: pipoQuietHours,
+          }),
+        }
+      );
+      setNotice({ text: 'Saved Pipo AI Guest Concierge settings.', tone: 'success' });
+      await notifySync();
+    } catch (err: any) {
+      setNotice({ text: err?.message || 'Unable to save Pipo Concierge settings.', tone: 'error' });
     } finally {
       setSaving(false);
     }
@@ -964,6 +1009,84 @@ export function WeddingSenderSetupPanel({
           </div>
         </section>
       </div>
+
+      {/* Phase 8.3: Pipo 24x7 Guest WhatsApp Concierge */}
+      <section className="salon-tahoe-grid-card rounded-2xl p-4 space-y-3">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <h4 className="text-xs font-semibold text-slate-900 dark:text-white inline-flex items-center gap-1.5">
+              <Bot className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+              <span>Pipo AI Concierge (24×7 Guest WhatsApp)</span>
+            </h4>
+            <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">
+              Answers invited-ceremony schedule, venue map, published room &amp; pickup questions within 24h windows. Strictly silent in Human mode — zero auto-resume timers.
+            </p>
+          </div>
+          <span
+            className={`px-2 py-0.5 rounded-full text-[10px] font-semibold shrink-0 ${
+              pipoEnabled
+                ? 'bg-[#008069] text-white dark:bg-[#80ef80] dark:text-slate-950'
+                : 'bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-zinc-300'
+            }`}
+          >
+            {pipoEnabled ? 'Pipo 24×7 Ready' : 'Concierge Paused'}
+          </span>
+        </div>
+
+        <WeddingTahoeToggle
+          checked={pipoEnabled}
+          onChange={setPipoEnabled}
+          label="Enable 24×7 Guest WhatsApp AI Concierge"
+          description="Manual replies in Chats or WhatsApp Business App immediately switch that family thread to Human permanently until you re-enable Pipo."
+        />
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+          <label className="block space-y-1">
+            <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+              Cultural Greeting &amp; Reply Tone
+            </span>
+            <SalonSelect
+              disabled={isReadOnly}
+              value={pipoCulturalTone}
+              onChange={(e) => setPipoCulturalTone(e.target.value)}
+              className="w-full h-9 rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-3 text-base md:text-xs"
+            >
+              <option value="warm_en">Warm English (Namaste)</option>
+              <option value="marwari_en">Marwari Hospitality (Khamma Ghani)</option>
+              <option value="jain_en">Jain Samaj (Jai Jinendra)</option>
+              <option value="gujarati_en">Gujarati (Jai Shri Krishna)</option>
+              <option value="punjabi_en">Punjabi (Sat Sri Akal)</option>
+              <option value="hi">Hindi Devanagari (नमस्ते)</option>
+            </SalonSelect>
+          </label>
+          <div className="space-y-2 pt-1">
+            <WeddingTahoeToggle
+              checked={pipoAllowRsvpUpdates}
+              onChange={setPipoAllowRsvpUpdates}
+              label="Allow Bounded In-Chat RSVP Updates"
+            />
+            <WeddingTahoeToggle
+              checked={pipoQuietHours}
+              onChange={setPipoQuietHours}
+              label="Respect Venue Quiet Hours (10 PM – 7 AM)"
+            />
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+          <p className="text-[10.5px] text-slate-500 dark:text-zinc-400">
+            Privacy Lock: Never discloses uninvited private ceremonies or unpublished/draft room numbers.
+          </p>
+          <button
+            type="button"
+            disabled={isReadOnly || saving}
+            onClick={handleSavePipoConfig}
+            className="min-h-[44px] sm:min-h-[34px] px-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+          >
+            {saving ? 'Saving' : 'Save Pipo Concierge'}
+          </button>
+        </div>
+      </section>
     </div>
   );
 }

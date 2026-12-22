@@ -299,6 +299,12 @@ export interface IWedding extends Document {
     lastCatererT6SentKey?: string;
     lastHotelT24SentKey?: string;
   };
+  pipoConfig?: {
+    conciergeEnabled: boolean;
+    culturalTone: 'warm_en' | 'marwari_en' | 'jain_en' | 'gujarati_en' | 'punjabi_en' | 'hi';
+    allowGuestRsvpUpdates: boolean;
+    quietHoursEnabled: boolean;
+  };
   galleryOptInPhones?: Array<{
     phoneE164: string;
     guestName?: string;
@@ -627,6 +633,16 @@ const WeddingSchema = new Schema<IWedding>(
       lastCatererT24SentKey: { type: String, trim: true },
       lastCatererT6SentKey: { type: String, trim: true },
       lastHotelT24SentKey: { type: String, trim: true },
+    },
+    pipoConfig: {
+      conciergeEnabled: { type: Boolean, default: false },
+      culturalTone: {
+        type: String,
+        enum: ['warm_en', 'marwari_en', 'jain_en', 'gujarati_en', 'punjabi_en', 'hi'],
+        default: 'warm_en',
+      },
+      allowGuestRsvpUpdates: { type: Boolean, default: true },
+      quietHoursEnabled: { type: Boolean, default: false },
     },
     galleryOptInPhones: {
       type: [

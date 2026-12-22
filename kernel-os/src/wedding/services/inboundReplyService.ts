@@ -13,6 +13,10 @@ import { findCoreWeddingTenantByPhoneNumberId } from './coreBridgeService';
 import { processWhatsAppInboundMediaOcr } from './weddingOcrService';
 import { normalizeWeddingPortfolioLimit } from './messagingOrchestrator';
 import getCeremonyModel from '../models/Ceremony';
+import {
+  handOffHouseholdToHuman,
+  handleWeddingGuestConciergeInbound,
+} from '../../core/pipo/wedding/weddingGuestConciergeService';
 
 export async function invalidateWeddingPhoneCache(phoneNumberId?: string) {
   if (phoneNumberId) {
@@ -703,6 +707,14 @@ export async function processWeddingInboundWebhook(payload: any) {
             audience: 'planner',
             data: { householdId: String(targetHh._id), direction: 'outbound', source: 'coex' },
           });
+          await handOffHouseholdToHuman({
+            agencyId: String(targetHh.agencyId),
+            weddingId: String(targetHh.weddingId),
+            householdId: String(targetHh._id),
+            reason: 'Manual reply via WhatsApp Business App',
+            actorRole: 'planner',
+            actorName: 'WhatsApp Business App (CoEx)',
+          }).catch(() => null);
         } catch (err: any) {
           if (err?.code !== 11000) throw err;
         }
@@ -767,6 +779,16 @@ export async function processWeddingInboundWebhook(payload: any) {
             audience: 'planner',
             data: { householdId: targetHh ? String(targetHh._id) : null, direction: 'outbound', source: 'coex' },
           });
+          if (targetHh) {
+            await handOffHouseholdToHuman({
+              agencyId: String(targetAgencyId),
+              weddingId: String(targetWeddingId),
+              householdId: String(targetHh._id),
+              reason: 'Manual reply via WhatsApp Business App',
+              actorRole: 'planner',
+              actorName: 'WhatsApp Business App (CoEx)',
+            }).catch(() => null);
+          }
         } catch (err: any) {
           if (err?.code !== 11000) throw err;
         }
@@ -1068,6 +1090,21 @@ export async function processWeddingInboundWebhook(payload: any) {
           hostVisible: false, // Planner triage inbox stays private until Applied to Official RSVP
         },
       });
+
+      if (resolvedHouseholdId && replyType === 'text' && ev.textBody) {
+        await handleWeddingGuestConciergeInbound({
+          agencyId: String(resolvedAgencyId),
+          weddingId: String(resolvedWeddingId),
+          householdId: String(resolvedHouseholdId),
+          memberId: resolvedMemberId ? String(resolvedMemberId) : null,
+          fromPhoneE164,
+          replyId: String(replyDoc._id),
+          wamid: ev.wamid,
+          textBody: ev.textBody,
+          replyType,
+          receivedAt: ev.timestamp,
+        }).catch(() => null);
+      }
     }
 
     processedCount += 1;
@@ -1097,10 +1134,10 @@ export async function getPlannerReplyTriage(input: {
   const [audioHouseholds, textHouseholds, changedHouseholds, noReplyHouseholds, unlinkedReplies, rawReplies] =
     await Promise.all([
       Household.find({ agencyId: input.agencyId, weddingId: input.weddingId, replyChannels: 'audio' })
-        .select('householdName salutation primaryPhoneE164 rsvpStatus rsvpSource replyChannels hasUnreviewedReply lastInboundAt')
+        .select('householdName salutation primaryPhoneE164 rsvpStatus rsvpSource replyChannels hasUnreviewedReply lastInboundAt pipoChatMode pipoHandedOffReason pipoHandedOffAt')
         .lean(),
       Household.find({ agencyId: input.agencyId, weddingId: input.weddingId, replyChannels: 'text' })
-        .select('householdName salutation primaryPhoneE164 rsvpStatus rsvpSource replyChannels hasUnreviewedReply lastInboundAt')
+        .select('householdName salutation primaryPhoneE164 rsvpStatus rsvpSource replyChannels hasUnreviewedReply lastInboundAt pipoChatMode pipoHandedOffReason pipoHandedOffAt')
         .lean(),
       Household.find({
         agencyId: input.agencyId,
@@ -1108,7 +1145,7 @@ export async function getPlannerReplyTriage(input: {
         rsvpStatus: { $ne: 'pending' },
         hasUnreviewedReply: true,
       })
-        .select('householdName salutation primaryPhoneE164 rsvpStatus rsvpSource replyChannels hasUnreviewedReply lastInboundAt')
+        .select('householdName salutation primaryPhoneE164 rsvpStatus rsvpSource replyChannels hasUnreviewedReply lastInboundAt pipoChatMode pipoHandedOffReason pipoHandedOffAt')
         .lean(),
       Household.find({
         agencyId: input.agencyId,

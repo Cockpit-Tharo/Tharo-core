@@ -26,6 +26,7 @@ import { generateUrlToken } from '../utils/cryptoUtils';
 import { normalizeToE164, resolveCountryIso2 } from '../utils/phoneUtils';
 import { cacheGet, cacheSet, redisLeakyBucketAcquire } from '../../core/resilience/redisClient';
 import { decryptSecret } from '../../core/security/secretCrypto';
+import { handOffHouseholdToHuman } from '../../core/pipo/wedding/weddingGuestConciergeService';
 
 const APP_BASE_DOMAIN = process.env.WEDDING_BASE_DOMAIN || 'tharo.tech';
 
@@ -1880,7 +1881,7 @@ export async function getWeddingChatTimeline(input: {
       agencyId: input.agencyId,
       ...(scopedHouseholdId ? { _id: scopedHouseholdId } : {}),
     })
-      .select('_id primaryPhoneE164 chatDeskTag chatResolved internalChatNotes internalNotes')
+      .select('_id primaryPhoneE164 chatDeskTag chatResolved internalChatNotes internalNotes pipoChatMode pipoHandedOffReason pipoHandedOffAt')
       .lean(),
   ]);
 
@@ -1890,6 +1891,9 @@ export async function getWeddingChatTimeline(input: {
       deskTag?: string;
       resolved?: boolean;
       notes?: string;
+      pipoChatMode?: 'pipo' | 'human';
+      pipoHandedOffReason?: string;
+      pipoHandedOffAt?: string;
       internalChatNotes: Array<{ id: string; text: string; authorName?: string; createdAt: string }>;
     }
   > = {};
@@ -1899,6 +1903,9 @@ export async function getWeddingChatTimeline(input: {
       deskTag: h.chatDeskTag || undefined,
       resolved: Boolean(h.chatResolved),
       notes: h.internalNotes || '',
+      pipoChatMode: h.pipoChatMode === 'human' ? 'human' : 'pipo',
+      pipoHandedOffReason: h.pipoHandedOffReason || undefined,
+      pipoHandedOffAt: h.pipoHandedOffAt ? new Date(h.pipoHandedOffAt).toISOString() : undefined,
       internalChatNotes: (h.internalChatNotes || []).map((n: any) => ({
         id: String(n._id),
         text: n.text,
@@ -1962,7 +1969,7 @@ export async function getMultiWeddingChatsOverview(input: {
   const [households, recentJobs, recentReplies] = await Promise.all([
     Household.find({ agencyId: input.agencyId, weddingId: { $in: weddingIds } })
       .select(
-        '_id weddingId householdName salutation primaryPhoneE164 rsvpStatus side hasUnreviewedReply lastInboundAt chatResolved chatDeskTag internalNotes'
+        '_id weddingId householdName salutation primaryPhoneE164 rsvpStatus side hasUnreviewedReply lastInboundAt chatResolved chatDeskTag internalNotes pipoChatMode pipoHandedOffReason pipoHandedOffAt'
       )
       .lean(),
     MessageJob.find({
@@ -2041,6 +2048,9 @@ export async function getMultiWeddingChatsOverview(input: {
         unread: Boolean(h.hasUnreviewedReply || latest?.unread),
         resolved: Boolean(h.chatResolved),
         deskTag: h.chatDeskTag || null,
+        pipoChatMode: h.pipoChatMode === 'human' ? ('human' as const) : ('pipo' as const),
+        pipoHandedOffReason: h.pipoHandedOffReason || null,
+        pipoHandedOffAt: h.pipoHandedOffAt ? new Date(h.pipoHandedOffAt).toISOString() : null,
         lastMessageText: latest?.lastText || 'No WhatsApp messages dispatched yet',
         lastDirection: latest?.direction || 'outbound',
         lastMessageAt: lastAt || null,
@@ -2201,6 +2211,17 @@ export async function sendWeddingDirectChatMessage(input: {
       },
     }).catch(() => null);
 
+    if (!input.isInternalNote && household) {
+      await handOffHouseholdToHuman({
+        agencyId: input.agencyId,
+        weddingId: String(wedding._id),
+        householdId: String(household._id),
+        reason: 'Planner manual reply in Chats',
+        actorRole: 'planner',
+        actorName: input.senderName || 'Planner Desk',
+      }).catch(() => null);
+    }
+
     return {
       mode: 'scheduled',
       success: true,
@@ -2266,6 +2287,17 @@ export async function sendWeddingDirectChatMessage(input: {
       simulated: sendResult.simulated,
     },
   }).catch(() => null);
+
+  if (!input.isInternalNote && household) {
+    await handOffHouseholdToHuman({
+      agencyId: input.agencyId,
+      weddingId: String(wedding._id),
+      householdId: String(household._id),
+      reason: 'Planner manual reply in Chats',
+      actorRole: 'planner',
+      actorName: input.senderName || 'Planner Desk',
+    }).catch(() => null);
+  }
 
   return {
     mode: sendResult.simulated ? 'simulated' : 'whatsapp',

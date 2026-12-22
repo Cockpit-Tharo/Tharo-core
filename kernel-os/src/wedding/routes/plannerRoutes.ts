@@ -119,6 +119,12 @@ import {
   syncHouseholdRecipientsToContacts,
   WeddingExportType,
 } from '../services/householdImportExportService';
+import { runWeddingPipoCopilotChat } from '../../core/pipo/wedding/weddingPipoCopilotService';
+import { confirmWeddingPipoAction } from '../../core/pipo/wedding/weddingPipoTools';
+import {
+  handOffHouseholdToHuman,
+  WeddingCulturalTone,
+} from '../../core/pipo/wedding/weddingGuestConciergeService';
 import liveControlRouter from './liveControlRoutes';
 import {
   assignOrUnassignRoom,
@@ -493,7 +499,8 @@ router.use('/weddings/:weddingId', async (req: Request, res: Response, next) => 
     const isReadOnlyMethod =
       req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS';
     const isEditRequestRoute = req.path === '/request-edit-access' && req.method === 'POST';
-    if (!isReadOnlyMethod && !isEditRequestRoute && access !== 'edit') {
+    const isPipoReadCapableChat = req.path === '/pipo/chat' && req.method === 'POST';
+    if (!isReadOnlyMethod && !isEditRequestRoute && !isPipoReadCapableChat && access !== 'edit') {
       return res.status(403).json({
         code: 'WEDDING_EDIT_ACCESS_REQUIRED',
         error:
@@ -7346,6 +7353,12 @@ router.get('/weddings/:weddingId/sender-status', async (req: Request, res: Respo
     return res.json({
       sender: safeSender,
       wabaConfig: agency ? formatSafeWabaConfig(agency) : null,
+      pipoConfig: wedding.pipoConfig || {
+        conciergeEnabled: false,
+        culturalTone: 'warm_en',
+        allowGuestRsvpUpdates: true,
+        quietHoursEnabled: false,
+      },
       dailyHostDigestEnabled: Boolean(wedding.dailyHostDigestEnabled),
       dailyHostDigestTime: wedding.dailyHostDigestTime || '20:00',
       dailyHostDigestLastSentDateKey: wedding.dailyHostDigestLastSentDateKey || null,
@@ -9321,6 +9334,215 @@ router.get('/weddings/:weddingId/automations/:ruleId/logs', async (req: Request,
       RunLog.countDocuments(filter),
     ]);
     return res.json({ logs, total, page, limit });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+// ── PHASE 8.3: DUAL-MODE PIPO AI (CONCIERGE CONFIG, MANUAL MODE, COPILOT & CONFIRM) ──
+
+const VALID_PIPO_CULTURAL_TONES = new Set<WeddingCulturalTone>([
+  'warm_en',
+  'marwari_en',
+  'jain_en',
+  'gujarati_en',
+  'punjabi_en',
+  'hi',
+]);
+
+router.patch('/weddings/:weddingId/pipo/config', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    const current = wedding.pipoConfig || {
+      conciergeEnabled: false,
+      culturalTone: 'warm_en' as WeddingCulturalTone,
+      allowGuestRsvpUpdates: true,
+      quietHoursEnabled: false,
+    };
+
+    const nextConfig = {
+      conciergeEnabled:
+        typeof req.body?.conciergeEnabled === 'boolean'
+          ? req.body.conciergeEnabled
+          : Boolean(current.conciergeEnabled),
+      culturalTone: VALID_PIPO_CULTURAL_TONES.has(String(req.body?.culturalTone || '') as any)
+        ? (String(req.body.culturalTone) as WeddingCulturalTone)
+        : (current.culturalTone || 'warm_en'),
+      allowGuestRsvpUpdates:
+        typeof req.body?.allowGuestRsvpUpdates === 'boolean'
+          ? req.body.allowGuestRsvpUpdates
+          : current.allowGuestRsvpUpdates !== false,
+      quietHoursEnabled:
+        typeof req.body?.quietHoursEnabled === 'boolean'
+          ? req.body.quietHoursEnabled
+          : Boolean(current.quietHoursEnabled),
+    };
+
+    wedding.pipoConfig = nextConfig;
+    wedding.markModified('pipoConfig');
+    await wedding.save();
+    await cacheDel(`wed:slug:${wedding.subdomainSlug}`).catch(() => null);
+
+    await emitWeddingDomainEvent({
+      agencyId: String(wedding.agencyId),
+      weddingId: String(wedding._id),
+      eventName: 'wedding.updated',
+      audience: 'all',
+      data: { pipoConfig: nextConfig },
+      activity: {
+        actorRole: 'planner',
+        actorId: req.weddingUser?.userId,
+        actorName: req.weddingUser?.name || 'Planner',
+        summary: `Updated Pipo Guest Concierge (${nextConfig.conciergeEnabled ? 'Enabled' : 'Paused'}, tone: ${nextConfig.culturalTone})`,
+        entityType: 'wedding',
+        entityId: String(wedding._id),
+        hostVisible: true,
+      },
+    }).catch(() => null);
+
+    return res.json({ pipoConfig: wedding.pipoConfig });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+router.patch('/weddings/:weddingId/households/:householdId/pipo-mode', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    const householdId = String(req.params.householdId || '');
+    if (!Types.ObjectId.isValid(householdId)) {
+      return res.status(404).json({ error: 'Household not found.' });
+    }
+    const mode = req.body?.mode === 'human' ? 'human' : req.body?.mode === 'pipo' ? 'pipo' : null;
+    if (!mode) {
+      return res.status(400).json({ error: 'mode must be "pipo" or "human".' });
+    }
+
+    if (mode === 'human') {
+      const reason = String(req.body?.reason || 'Switched manually by Planner').trim();
+      const updated = await handOffHouseholdToHuman({
+        agencyId: String(wedding.agencyId),
+        weddingId: String(wedding._id),
+        householdId,
+        reason,
+        actorRole: 'planner',
+        actorName: req.weddingUser?.name || 'Planner Desk',
+      });
+      if (!updated) return res.status(404).json({ error: 'Household not found.' });
+      return res.json({
+        householdId: String(updated._id),
+        pipoChatMode: 'human',
+        pipoHandedOffReason: updated.pipoHandedOffReason || reason,
+        pipoHandedOffAt: updated.pipoHandedOffAt || null,
+      });
+    }
+
+    const updated = await getHouseholdModel()
+      .findOneAndUpdate(
+        { _id: householdId, agencyId: wedding.agencyId, weddingId: wedding._id },
+        {
+          $set: { pipoChatMode: 'pipo', pipoHandedOffAt: null },
+          $unset: { pipoHandedOffReason: 1 },
+        },
+        { new: true }
+      )
+      .lean();
+    if (!updated) return res.status(404).json({ error: 'Household not found.' });
+
+    await emitWeddingDomainEvent({
+      agencyId: String(wedding.agencyId),
+      weddingId: String(wedding._id),
+      eventName: 'chat.pipo_mode_changed',
+      audience: 'planner',
+      data: {
+        householdId: String(updated._id),
+        householdName: updated.householdName,
+        pipoChatMode: 'pipo',
+        reason: null,
+        handedOffAt: null,
+      },
+      activity: {
+        actorRole: 'planner',
+        actorId: req.weddingUser?.userId,
+        actorName: req.weddingUser?.name || 'Planner Desk',
+        summary: `Re-enabled Pipo 24x7 Concierge on ${updated.householdName}`,
+        entityType: 'household',
+        entityId: String(updated._id),
+        hostVisible: false,
+      },
+    }).catch(() => null);
+
+    return res.json({
+      householdId: String(updated._id),
+      pipoChatMode: 'pipo',
+      pipoHandedOffReason: null,
+      pipoHandedOffAt: null,
+    });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+router.post('/weddings/:weddingId/pipo/chat', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    const message = String(req.body?.message || '').trim();
+    if (!message) {
+      return res.status(400).json({ error: 'Message is required.' });
+    }
+    const history = Array.isArray(req.body?.history)
+      ? req.body.history
+          .slice(-8)
+          .map((h: any) => ({
+            role: (h?.role === 'assistant' ? 'assistant' : 'user') as 'user' | 'assistant',
+            text: String(h?.text || '').slice(0, 1200),
+          }))
+      : [];
+
+    const access = getUserWeddingAccessLevel(
+      req.weddingUser!,
+      String(wedding.agencyId),
+      String(wedding._id)
+    );
+    const result = await runWeddingPipoCopilotChat(
+      {
+        agencyId: String(wedding.agencyId),
+        weddingId: String(wedding._id),
+        actorUserId: String(req.weddingUser!.userId),
+        actorName: req.weddingUser!.name || 'Planner',
+        actorRole: 'planner',
+        canEdit: access === 'edit',
+      },
+      message,
+      history
+    );
+    return res.json(result);
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+router.post('/weddings/:weddingId/pipo/confirm-action', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    const confirmToken = String(req.body?.confirmToken || '').trim();
+    const access = getUserWeddingAccessLevel(
+      req.weddingUser!,
+      String(wedding.agencyId),
+      String(wedding._id)
+    );
+    const out = await confirmWeddingPipoAction(
+      {
+        agencyId: String(wedding.agencyId),
+        weddingId: String(wedding._id),
+        actorUserId: String(req.weddingUser!.userId),
+        actorName: req.weddingUser!.name || 'Planner',
+        actorRole: 'planner',
+        canEdit: access === 'edit',
+      },
+      confirmToken
+    );
+    return res.json(out);
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message });
   }

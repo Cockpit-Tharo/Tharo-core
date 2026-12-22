@@ -943,20 +943,18 @@ export const Header: React.FC<HeaderProps> = ({
           />
         </div>
 
-        {/* 4. Pipo AI Drawer Toggle (hidden in Wedding OS until Phase 8 Wedding Pipo integration) */}
-        {activeVertical !== 'wedding_os' && (
-          <button
-            type="button"
-            onClick={onTogglePipo}
-            aria-expanded={isPipoOpen}
-            aria-label="Toggle Pipo AI Assistant"
-            title="Pipo AI Copilot (Alt+V)"
-            data-testid="topbar-pipo-btn"
-            className={`${actionPillClass(isPipoOpen)} w-9 h-9 sm:w-8 sm:h-8 justify-center`}
-          >
-            <PipoAIIcon isRotated={isPipoOpen} className="w-[18px] h-[18px] sm:w-4 sm:h-4 shrink-0" />
-          </button>
-        )}
+        {/* 4. Pipo AI Drawer Toggle */}
+        <button
+          type="button"
+          onClick={onTogglePipo}
+          aria-expanded={isPipoOpen}
+          aria-label="Toggle Pipo AI Assistant"
+          title="Pipo AI Copilot (Alt+V)"
+          data-testid="topbar-pipo-btn"
+          className={`${actionPillClass(isPipoOpen)} w-9 h-9 sm:w-8 sm:h-8 justify-center`}
+        >
+          <PipoAIIcon isRotated={isPipoOpen} className="w-[18px] h-[18px] sm:w-4 sm:h-4 shrink-0" />
+        </button>
 
         {/* 5. Notifications Bell (yields cleanly while NotificationDrawer overlays this exact spot) */}
         <button

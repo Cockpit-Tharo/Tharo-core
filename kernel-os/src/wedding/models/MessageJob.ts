@@ -19,7 +19,8 @@ export type MessageJobAutoStage =
   | 'crew_driver_waiting'
   | 'crew_pass_briefing'
   | 'vendor_snapshot'
-  | 'automation_rule';
+  | 'automation_rule'
+  | 'pipo_concierge';
 
 export type MessageJobStatus =
   | 'queued'
@@ -103,6 +104,7 @@ const MessageJobSchema = new Schema<IMessageJob>(
         'crew_pass_briefing',
         'vendor_snapshot',
         'automation_rule',
+        'pipo_concierge',
       ],
       required: true,
     },
