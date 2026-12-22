@@ -33,7 +33,9 @@ import {
   Volume2,
   Sparkles,
   Loader2,
-  Eye
+  Eye,
+  Bot,
+  User
 } from 'lucide-react';
 import { RoleGuard } from '../auth/RoleGuard';
 import { SalonSelect } from '../salon/shared/SalonSelect';
@@ -783,6 +785,39 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
     }
   };
 
+  const [updatingBotMode, setUpdatingBotMode] = useState(false);
+
+  const handleToggleBotMode = async (nextMode: 'pipo' | 'human') => {
+    if (!tenant || updatingBotMode) return;
+    const prevCustomer = customer;
+    const optimistic: Customer = {
+      ...customer,
+      botMode: nextMode,
+      botMutedUntil: undefined,
+      aiAutoReplyDisabled: nextMode === 'pipo' ? false : customer.aiAutoReplyDisabled,
+    };
+    setUpdatingBotMode(true);
+    setErrorNotice(null);
+    onCustomerUpdated(optimistic);
+    try {
+      const res = await apiClient<{ botMode?: 'pipo' | 'human'; customer?: Customer }>(
+        `/api/customers/${customer._id}/bot-mode?tenantId=${tenant.id}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({ botMode: nextMode }),
+        }
+      );
+      if (res?.customer) {
+        onCustomerUpdated(res.customer);
+      }
+    } catch (err: unknown) {
+      onCustomerUpdated(prevCustomer);
+      setErrorNotice(getErrorMessage(err, 'Failed to switch Pipo / Human mode'));
+    } finally {
+      setUpdatingBotMode(false);
+    }
+  };
+
   const handleStatusChange = async (status: string) => {
     const nextStatus = status as Customer['chatStatus'];
     setStatusOverride({ customerId: customer._id, status: nextStatus });
@@ -1412,6 +1447,58 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
             )}
           </div>
         )}
+
+        {/* Pipo 24x7 <-> Human Mode Switch */}
+        {(() => {
+          const isHumanLocked =
+            customer.botMode === 'human' || Boolean(customer.aiAutoReplyDisabled);
+          const isTimedMuted =
+            !isHumanLocked &&
+            Boolean(customer.botMutedUntil && new Date(customer.botMutedUntil) > new Date());
+          const showHumanActive = isHumanLocked || isTimedMuted;
+          return (
+            <div className="p-3 rounded-2xl bg-white/70 dark:bg-white/[0.04] border border-slate-200/60 dark:border-white/10 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-slate-900 dark:text-white">
+                  Reply Handling Mode
+                </span>
+                <span className="text-[10.5px] font-medium text-slate-500 dark:text-zinc-400">
+                  {isHumanLocked ? 'Paused Indefinitely' : isTimedMuted ? 'Timed Pause' : 'AI Active 24×7'}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  disabled={updatingBotMode}
+                  onClick={() => void handleToggleBotMode('pipo')}
+                  aria-pressed={!showHumanActive}
+                  className={`min-h-[44px] sm:min-h-[34px] px-2.5 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 border transition cursor-pointer disabled:opacity-60 ${
+                    !showHumanActive
+                      ? 'bg-[#008069] border-[#008069] text-white dark:bg-[#80ef80] dark:border-[#80ef80] dark:text-slate-950'
+                      : 'bg-white/80 dark:bg-white/[0.04] border-slate-200/80 dark:border-white/10 text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-white/10'
+                  }`}
+                >
+                  <Bot className="w-3.5 h-3.5 shrink-0" />
+                  <span>Pipo 24×7</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={updatingBotMode}
+                  onClick={() => void handleToggleBotMode('human')}
+                  aria-pressed={showHumanActive}
+                  className={`min-h-[44px] sm:min-h-[34px] px-2.5 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 border transition cursor-pointer disabled:opacity-60 ${
+                    showHumanActive
+                      ? 'bg-amber-500/20 border-amber-400/50 text-amber-900 dark:text-amber-200'
+                      : 'bg-white/80 dark:bg-white/[0.04] border-slate-200/80 dark:border-white/10 text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-white/10'
+                  }`}
+                >
+                  <User className="w-3.5 h-3.5 shrink-0" />
+                  <span>Human</span>
+                </button>
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Conversation Status */}
         <div>

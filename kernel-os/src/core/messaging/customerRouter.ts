@@ -5012,14 +5012,72 @@ router.post('/:id/resume-bot', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT
 
     const customer = await Customer.findOneAndUpdate(
       { _id: req.params.id, tenantId, isDeleted: { $ne: true } },
-      { $unset: { botMutedUntil: 1 } },
+      { $unset: { botMutedUntil: 1 }, $set: { botMode: 'pipo', aiAutoReplyDisabled: false } },
       { new: true }
     );
     if (!customer) return res.status(404).json({ error: 'Customer not found.' });
 
-    await broadcastRealtimeEvent(tenantId, 'customer:updated', { customerId: customer._id, customer });
+    await broadcastRealtimeEvent(tenantId, 'customer:updated', {
+      customerId: customer._id,
+      botMode: customer.botMode,
+      customer,
+    });
 
     return res.status(200).json({ message: 'Bot resumed successfully. CoEx lock removed.', customer });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ── 9B. PATCH /api/customers/:id/bot-mode : Manual Pipo 24x7 <-> Human Toggle ─
+const BotModeSchema = z.object({
+  botMode: z.enum(['pipo', 'human']),
+});
+
+router.patch('/:id/bot-mode', requireRole('SUPER_ADMIN', 'TENANT_ADMIN', 'AGENT'), async (req: Request, res: Response) => {
+  const tenantId = await getTenantId(req, res);
+  if (!tenantId) {
+    if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
+    return;
+  }
+
+  const parsed = BotModeSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: 'Invalid botMode. Expected "pipo" or "human".' });
+  }
+
+  try {
+    const existingCustomer = await Customer.findOne({ _id: req.params.id, tenantId, isDeleted: { $ne: true } }).lean();
+    if (!existingCustomer) return res.status(404).json({ error: 'Customer not found.' });
+
+    const visCtx = await resolveVisibilityContext(req, tenantId);
+    if (!canUserViewCustomer({ user: visCtx.user, tenant: visCtx.tenant, customer: existingCustomer, podUserIds: visCtx.podUserIds })) {
+      return res.status(403).json({ error: 'Access denied: conversation is outside your visibility scope.' });
+    }
+
+    const nextMode = parsed.data.botMode;
+    const updateDoc =
+      nextMode === 'human'
+        ? { $set: { botMode: 'human' }, $unset: { botMutedUntil: 1 } }
+        : { $set: { botMode: 'pipo', aiAutoReplyDisabled: false }, $unset: { botMutedUntil: 1 } };
+
+    const customer = await Customer.findOneAndUpdate(
+      { _id: req.params.id, tenantId, isDeleted: { $ne: true } },
+      updateDoc,
+      { new: true }
+    );
+    if (!customer) return res.status(404).json({ error: 'Customer not found.' });
+
+    await broadcastRealtimeEvent(tenantId, 'customer:updated', {
+      customerId: customer._id,
+      botMode: customer.botMode,
+      customer,
+    });
+
+    return res.status(200).json({
+      botMode: customer.botMode || nextMode,
+      customer,
+    });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }

@@ -16,6 +16,8 @@ import {
   scheduleCoexHistorySyncJob,
   triggerCoexSmbAppDataSync,
 } from './coexOnboardingHelper';
+import { cacheGet, cacheSet } from '../resilience/redisClient';
+import { broadcastRealtimeEvent } from '../events/pusherService';
 import { syncCoreTenantChannelsToWeddingAgency } from '../../wedding/services/coreBridgeService';
 
 const router = Router();
@@ -43,6 +45,18 @@ function serializeChannel(c: IWhatsAppChannel) {
     displayPhoneNumber: c.displayPhoneNumber,
     qualityRating: c.qualityRating || 'GREEN',
     messagingLimitTier: c.messagingLimitTier || 'TIER_250',
+    portfolioMessagingLimit: c.portfolioMessagingLimit || c.messagingLimitTier || 'TIER_250',
+    portfolioMessagingLimitUpdatedAt: c.portfolioMessagingLimitUpdatedAt || null,
+    verifiedName: c.verifiedName || null,
+    nameStatus: c.nameStatus || null,
+    pendingDisplayName: c.pendingDisplayName || null,
+    newNameStatus: c.newNameStatus || null,
+    displayNameApprovedAt: c.displayNameApprovedAt || null,
+    marketingMessagesApiEnabled: Boolean(c.marketingMessagesApiEnabled),
+    coexSyncMode: c.coexSyncMode || 'all',
+    coexExcludedPhones: Array.isArray(c.coexExcludedPhones) ? c.coexExcludedPhones : [],
+    offboardedAt: c.offboardedAt || null,
+    circuitBreakerReason: c.circuitBreakerReason || undefined,
     isDefault: Boolean(c.isDefault),
     assignedQueues: Array.isArray(c.assignedQueues) ? c.assignedQueues : [],
     status: c.status || 'CONNECTED',
@@ -61,7 +75,7 @@ function serializeChannel(c: IWhatsAppChannel) {
   };
 }
 
-const META_GRAPH_VERSION = 'v22.0';
+const META_GRAPH_VERSION = process.env.META_GRAPH_API_VERSION || 'v24.0';
 const VALID_WA_PROFILE_VERTICALS = [
   'UNDEFINED',
   'OTHER',
@@ -95,6 +109,275 @@ function isLiveMetaToken(token?: string): boolean {
       !t.startsWith('demo_') &&
       t !== 'mock_channel_token'
   );
+}
+
+export function normalizeCoexExcludedPhones(rawList: unknown): string[] {
+  if (!Array.isArray(rawList)) return [];
+  const seen = new Set<string>();
+  for (const item of rawList) {
+    const raw = String(item || '').trim();
+    if (!raw) continue;
+    const digits = raw.replace(/\D/g, '');
+    if (digits.length < 7 || digits.length > 15) continue;
+    const e164 = `+${digits}`;
+    seen.add(e164);
+  }
+  return Array.from(seen).slice(0, 200);
+}
+
+export function normalizePortfolioMessagingLimit(rawLimit: unknown, fallback = 'TIER_250'): string {
+  if (typeof rawLimit === 'string' && rawLimit.trim()) {
+    return rawLimit.trim().toUpperCase();
+  }
+  if (rawLimit && typeof rawLimit === 'object') {
+    const obj = rawLimit as Record<string, unknown>;
+    const candidate = obj.tier || obj.current_limit || obj.limit || obj.value;
+    if (typeof candidate === 'string' && candidate.trim()) {
+      return candidate.trim().toUpperCase();
+    }
+  }
+  return fallback;
+}
+
+function findTenantChannelByParam(tenant: ITenant, idOrPhoneId: string): IWhatsAppChannel | undefined {
+  const key = String(idOrPhoneId || '').trim();
+  if (!key) return undefined;
+  return (tenant.channels || []).find((c) => c.phoneNumberId === key || c.channelId === key);
+}
+
+async function resolveReadOnlyWeddingDb(): Promise<any | null> {
+  try {
+    const { getWeddingConnection, WEDDING_DB_NAME } = await import('../../wedding/db/weddingConnection');
+    try {
+      const wedConn = getWeddingConnection();
+      if (wedConn && wedConn.readyState === 1 && wedConn.db) {
+        return wedConn.db;
+      }
+    } catch {
+      // Wedding DB helper may not be initialized in standalone unit tests; fall back cleanly.
+    }
+    if (mongoose.connection.readyState === 1) {
+      return mongoose.connection.useDb(WEDDING_DB_NAME, { useCache: true }).db || null;
+    }
+  } catch {
+    try {
+      if (mongoose.connection.readyState === 1) {
+        const dbName = process.env.WEDDING_DB_NAME || 'tharo_wedding_os';
+        return mongoose.connection.useDb(dbName, { useCache: true }).db || null;
+      }
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+/**
+ * Symmetric cross-vertical collision guard: verifies a Meta phoneNumberId is not already
+ * claimed by Wedding OS (Agency pool/default WABA or per-Wedding WABA override).
+ */
+export async function assertNoWeddingPhoneNumberCollision(
+  phoneNumberId: string,
+  tenant?: Pick<ITenant, '_id' | 'vertical'> | null
+): Promise<void> {
+  const cleanId = String(phoneNumberId || '').trim();
+  if (!cleanId) return;
+
+  const weddingDb = await resolveReadOnlyWeddingDb();
+  if (!weddingDb) return;
+
+  const isWeddingTenant = tenant?.vertical === 'wedding';
+  const tenantIdStr = tenant?._id ? String(tenant._id) : '';
+
+  const agencyMatch = await weddingDb
+    .collection('agencies')
+    .findOne(
+      {
+        $or: [
+          { 'wabaConfig.phoneNumberId': cleanId },
+          { 'wabaPool.phoneNumberId': cleanId },
+        ],
+      },
+      { projection: { _id: 1, coreTenantId: 1 } }
+    )
+    .catch(() => null);
+
+  if (
+    agencyMatch &&
+    !(isWeddingTenant && tenantIdStr && agencyMatch.coreTenantId && String(agencyMatch.coreTenantId) === tenantIdStr)
+  ) {
+    throw Object.assign(
+      new Error('This WhatsApp number is already registered in a Wedding OS workspace.'),
+      { status: 409, code: 'PHONE_NUMBER_IN_USE_BY_ANOTHER_VERTICAL' }
+    );
+  }
+
+  const weddingMatch = await weddingDb
+    .collection('weddings')
+    .findOne(
+      { 'wabaOverride.phoneNumberId': cleanId },
+      { projection: { _id: 1, agencyId: 1 } }
+    )
+    .catch(() => null);
+
+  if (weddingMatch) {
+    let ownedBySameTenant = false;
+    if (isWeddingTenant && tenantIdStr && weddingMatch.agencyId) {
+      const ownerAgency = await weddingDb
+        .collection('agencies')
+        .findOne({ _id: weddingMatch.agencyId }, { projection: { coreTenantId: 1 } })
+        .catch(() => null);
+      ownedBySameTenant = Boolean(
+        ownerAgency?.coreTenantId && String(ownerAgency.coreTenantId) === tenantIdStr
+      );
+    }
+    if (!ownedBySameTenant) {
+      throw Object.assign(
+        new Error('This WhatsApp number is already assigned to a Wedding OS event.'),
+        { status: 409, code: 'PHONE_NUMBER_IN_USE_BY_ANOTHER_VERTICAL' }
+      );
+    }
+  }
+}
+
+interface PortfolioMetadataCacheEntry {
+  portfolioMessagingLimit?: string;
+  verifiedName?: string;
+  nameStatus?: string;
+  newNameStatus?: string;
+  updatedAt?: string;
+}
+
+export async function fetchAndCachePortfolioMessagingLimit(
+  tenant: ITenant,
+  channel: IWhatsAppChannel,
+  opts?: { force?: boolean; saveTenant?: boolean }
+): Promise<{
+  portfolioMessagingLimit: string;
+  verifiedName?: string;
+  nameStatus?: string;
+  newNameStatus?: string;
+}> {
+  const phoneId = String(channel.phoneNumberId || '').trim();
+  const fallbackTier = channel.portfolioMessagingLimit || channel.messagingLimitTier || 'TIER_250';
+  if (!phoneId) {
+    return {
+      portfolioMessagingLimit: fallbackTier,
+      verifiedName: channel.verifiedName,
+      nameStatus: channel.nameStatus,
+      newNameStatus: channel.newNameStatus,
+    };
+  }
+
+  const cacheKey = `wa:portfolio_limit:${phoneId}`;
+  if (!opts?.force) {
+    const cached = await cacheGet<PortfolioMetadataCacheEntry>(cacheKey).catch(() => null);
+    if (cached && cached.portfolioMessagingLimit) {
+      channel.portfolioMessagingLimit = cached.portfolioMessagingLimit;
+      if (cached.verifiedName) channel.verifiedName = cached.verifiedName;
+      if (cached.nameStatus) channel.nameStatus = cached.nameStatus;
+      if (cached.newNameStatus) channel.newNameStatus = cached.newNameStatus;
+      return {
+        portfolioMessagingLimit: cached.portfolioMessagingLimit,
+        verifiedName: cached.verifiedName || channel.verifiedName,
+        nameStatus: cached.nameStatus || channel.nameStatus,
+        newNameStatus: cached.newNameStatus || channel.newNameStatus,
+      };
+    }
+  }
+
+  const chToken = resolveChannelAccessToken(channel);
+  if (!isLiveMetaToken(chToken)) {
+    return {
+      portfolioMessagingLimit: fallbackTier,
+      verifiedName: channel.verifiedName,
+      nameStatus: channel.nameStatus,
+      newNameStatus: channel.newNameStatus,
+    };
+  }
+
+  try {
+    const res = await axios.get(
+      `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(phoneId)}`,
+      {
+        params: {
+          fields:
+            'whatsapp_business_manager_messaging_limit,verified_name,name_status,new_name_status,throughput',
+        },
+        headers: { Authorization: `Bearer ${chToken}` },
+        timeout: 4500,
+      }
+    );
+
+    const metaLimit = normalizePortfolioMessagingLimit(
+      res.data?.whatsapp_business_manager_messaging_limit ?? res.data?.throughput?.level,
+      fallbackTier
+    );
+    const verifiedName = res.data?.verified_name ? String(res.data.verified_name).trim() : channel.verifiedName;
+    const nameStatus = res.data?.name_status ? String(res.data.name_status).trim() : channel.nameStatus;
+    const newNameStatus = res.data?.new_name_status
+      ? String(res.data.new_name_status).trim()
+      : channel.newNameStatus;
+
+    let dirty = false;
+    if (metaLimit && channel.portfolioMessagingLimit !== metaLimit) {
+      channel.portfolioMessagingLimit = metaLimit;
+      dirty = true;
+    }
+    if (
+      res.data?.whatsapp_business_manager_messaging_limit &&
+      metaLimit &&
+      channel.messagingLimitTier !== metaLimit
+    ) {
+      channel.messagingLimitTier = metaLimit as IWhatsAppChannel['messagingLimitTier'];
+      dirty = true;
+    }
+    if (verifiedName && channel.verifiedName !== verifiedName) {
+      channel.verifiedName = verifiedName;
+      dirty = true;
+    }
+    if (nameStatus && channel.nameStatus !== nameStatus) {
+      channel.nameStatus = nameStatus;
+      dirty = true;
+    }
+    if (newNameStatus && channel.newNameStatus !== newNameStatus) {
+      channel.newNameStatus = newNameStatus;
+      dirty = true;
+    }
+    channel.portfolioMessagingLimitUpdatedAt = new Date();
+
+    await cacheSet(
+      cacheKey,
+      {
+        portfolioMessagingLimit: channel.portfolioMessagingLimit || fallbackTier,
+        verifiedName: channel.verifiedName,
+        nameStatus: channel.nameStatus,
+        newNameStatus: channel.newNameStatus,
+        updatedAt: new Date().toISOString(),
+      },
+      300
+    ).catch(() => {});
+
+    if (opts?.saveTenant && dirty) {
+      tenant.markModified('channels');
+      await tenant.save().catch(() => {});
+      await invalidateTenantCache(tenant).catch(() => {});
+    }
+
+    return {
+      portfolioMessagingLimit: channel.portfolioMessagingLimit || fallbackTier,
+      verifiedName: channel.verifiedName,
+      nameStatus: channel.nameStatus,
+      newNameStatus: channel.newNameStatus,
+    };
+  } catch {
+    return {
+      portfolioMessagingLimit: fallbackTier,
+      verifiedName: channel.verifiedName,
+      nameStatus: channel.nameStatus,
+      newNameStatus: channel.newNameStatus,
+    };
+  }
 }
 
 async function fetchMetaChannelBusinessProfile(channel: IWhatsAppChannel): Promise<{
@@ -253,6 +536,8 @@ export async function connectEmbeddedSignupChannelToTenant(params: {
     throw Object.assign(new Error('This WhatsApp number is already connected to another workspace.'), { status: 409 });
   }
 
+  await assertNoWeddingPhoneNumberCollision(primaryPhone.id, tenant);
+
   const existingChannelIdx = (tenant.channels || []).findIndex(
     (c) => c.phoneNumberId === primaryPhone.id
   );
@@ -296,6 +581,7 @@ export async function connectEmbeddedSignupChannelToTenant(params: {
     existingCh.throughputMps = detectedMode === 'coex' ? 15 : 80;
     existingCh.coexStatus = 'active';
     existingCh.status = 'CONNECTED';
+    existingCh.offboardedAt = undefined;
     existingCh.healthStatus = 'active';
     existingCh.webhookSubscribed = webhookSubscribed;
     existingCh.lastAppActivityAt = detectedMode === 'coex' ? now : existingCh.lastAppActivityAt;
@@ -347,6 +633,10 @@ export async function connectEmbeddedSignupChannelToTenant(params: {
       webhookVerifyToken: process.env.META_WEBHOOK_VERIFY_TOKEN || 'kernel_verify_token',
       qualityRating: (primaryPhone.quality_rating || 'GREEN') as any,
       messagingLimitTier: (primaryPhone.throughput?.level || 'TIER_250') as any,
+      portfolioMessagingLimit: (primaryPhone.throughput?.level || 'TIER_250') as any,
+      marketingMessagesApiEnabled: false,
+      coexSyncMode: 'all',
+      coexExcludedPhones: [],
       isDefault: isDefault || tenant.channels.length === 0,
       assignedQueues: [],
       status: 'CONNECTED',
@@ -375,6 +665,10 @@ export async function connectEmbeddedSignupChannelToTenant(params: {
     finalChannelDoc.assignedAgentId ? String(finalChannelDoc.assignedAgentId) : null
   );
   await invalidateTenantCache(tenant);
+  void fetchAndCachePortfolioMessagingLimit(tenant, finalChannelDoc, {
+    force: true,
+    saveTenant: true,
+  }).catch(() => {});
   if (tenant.vertical === 'wedding') {
     await syncCoreTenantChannelsToWeddingAgency(tenant).catch(() => null);
   }
@@ -417,6 +711,29 @@ router.get('/', async (req: Request, res: Response) => {
 
     const tenant = await Tenant.findById(tenantId);
     if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
+
+    const refreshPortfolio = String(req.query?.refreshPortfolio || '').trim() === '1';
+    const staleThresholdMs = 15 * 60 * 1000;
+    const nowMs = Date.now();
+    const refreshTargets = (tenant.channels || []).filter((ch) => {
+      if (!ch.phoneNumberId || !isLiveMetaToken(resolveChannelAccessToken(ch))) return false;
+      if (refreshPortfolio) return true;
+      const lastUpdated = ch.portfolioMessagingLimitUpdatedAt
+        ? new Date(ch.portfolioMessagingLimitUpdatedAt).getTime()
+        : 0;
+      return !lastUpdated || nowMs - lastUpdated > staleThresholdMs;
+    });
+    if (refreshTargets.length > 0) {
+      await Promise.allSettled(
+        refreshTargets.slice(0, 10).map((ch) =>
+          fetchAndCachePortfolioMessagingLimit(tenant, ch, { force: refreshPortfolio })
+        )
+      );
+      if (tenant.isModified('channels')) {
+        await tenant.save().catch(() => {});
+        await invalidateTenantCache(tenant).catch(() => {});
+      }
+    }
 
     const maxWhatsAppNumbers = Math.max(1, Number(tenant.entitlements?.maxWhatsAppNumbers ?? 1));
     const allowMemberSelfConnectWhatsapp = tenant.settings?.allowMemberSelfConnectWhatsapp !== false;
@@ -477,6 +794,29 @@ router.get('/profile', async (req: Request, res: Response) => {
 
     const tenant = await Tenant.findById(tenantId);
     if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
+
+    const refreshPortfolio = String(req.query?.refreshPortfolio || '').trim() === '1';
+    const staleThresholdMs = 15 * 60 * 1000;
+    const nowMs = Date.now();
+    const refreshTargets = (tenant.channels || []).filter((ch) => {
+      if (!ch.phoneNumberId || !isLiveMetaToken(resolveChannelAccessToken(ch))) return false;
+      if (refreshPortfolio) return true;
+      const lastUpdated = ch.portfolioMessagingLimitUpdatedAt
+        ? new Date(ch.portfolioMessagingLimitUpdatedAt).getTime()
+        : 0;
+      return !lastUpdated || nowMs - lastUpdated > staleThresholdMs;
+    });
+    if (refreshTargets.length > 0) {
+      await Promise.allSettled(
+        refreshTargets.slice(0, 10).map((ch) =>
+          fetchAndCachePortfolioMessagingLimit(tenant, ch, { force: refreshPortfolio })
+        )
+      );
+      if (tenant.isModified('channels')) {
+        await tenant.save().catch(() => {});
+        await invalidateTenantCache(tenant).catch(() => {});
+      }
+    }
 
     let matchingChannels = tenant.channels || [];
     if (req.user?.role === 'AGENT') {
@@ -540,6 +880,29 @@ router.get('/:channelId/profile', async (req: Request, res: Response) => {
 
     const tenant = await Tenant.findById(tenantId);
     if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
+
+    const refreshPortfolio = String(req.query?.refreshPortfolio || '').trim() === '1';
+    const staleThresholdMs = 15 * 60 * 1000;
+    const nowMs = Date.now();
+    const refreshTargets = (tenant.channels || []).filter((ch) => {
+      if (!ch.phoneNumberId || !isLiveMetaToken(resolveChannelAccessToken(ch))) return false;
+      if (refreshPortfolio) return true;
+      const lastUpdated = ch.portfolioMessagingLimitUpdatedAt
+        ? new Date(ch.portfolioMessagingLimitUpdatedAt).getTime()
+        : 0;
+      return !lastUpdated || nowMs - lastUpdated > staleThresholdMs;
+    });
+    if (refreshTargets.length > 0) {
+      await Promise.allSettled(
+        refreshTargets.slice(0, 10).map((ch) =>
+          fetchAndCachePortfolioMessagingLimit(tenant, ch, { force: refreshPortfolio })
+        )
+      );
+      if (tenant.isModified('channels')) {
+        await tenant.save().catch(() => {});
+        await invalidateTenantCache(tenant).catch(() => {});
+      }
+    }
 
     const ch = (tenant.channels || []).find((c) => c.channelId === req.params.channelId);
     if (!ch) return res.status(404).json({ error: 'Channel not found.' });
@@ -806,6 +1169,18 @@ router.post(
         });
       }
 
+      try {
+        await assertNoWeddingPhoneNumberCollision(cleanPhoneId, tenant);
+      } catch (collErr: any) {
+        if (collErr?.status === 409) {
+          return res.status(409).json({
+            error: collErr.message,
+            code: collErr.code || 'PHONE_NUMBER_IN_USE_BY_ANOTHER_VERTICAL',
+          });
+        }
+        throw collErr;
+      }
+
       // Live Meta verification when a real system-user token is supplied
       const rawToken = parse.data.accessToken.trim();
       const isLiveMetaToken = Boolean(
@@ -813,10 +1188,17 @@ router.post(
       );
       let verifiedQuality: IWhatsAppChannel['qualityRating'] = 'GREEN';
       let verifiedTier: IWhatsAppChannel['messagingLimitTier'] = 'TIER_1K';
+      let portfolioLimit: string | undefined;
+      let verifiedName: string | undefined;
+      let nameStatus: string | undefined;
+      let newNameStatus: string | undefined;
       if (isLiveMetaToken) {
         try {
-          const verifyRes = await axios.get(`https://graph.facebook.com/v22.0/${cleanPhoneId}`, {
-            params: { fields: 'display_phone_number,verified_name,quality_rating,throughput' },
+          const verifyRes = await axios.get(`https://graph.facebook.com/${META_GRAPH_VERSION}/${cleanPhoneId}`, {
+            params: {
+              fields:
+                'display_phone_number,verified_name,name_status,new_name_status,whatsapp_business_manager_messaging_limit,quality_rating,throughput',
+            },
             headers: { Authorization: `Bearer ${rawToken}` },
             timeout: 8000,
           });
@@ -826,9 +1208,19 @@ router.post(
           if (verifyRes.data?.quality_rating) {
             verifiedQuality = verifyRes.data.quality_rating;
           }
-          const rawTier = verifyRes.data?.throughput?.level;
-          if (rawTier && ['TIER_250', 'TIER_1K', 'TIER_10K', 'TIER_100K', 'UNLIMITED'].includes(String(rawTier))) {
-            verifiedTier = rawTier as IWhatsAppChannel['messagingLimitTier'];
+          if (verifyRes.data?.verified_name) {
+            verifiedName = String(verifyRes.data.verified_name).trim();
+          }
+          if (verifyRes.data?.name_status) {
+            nameStatus = String(verifyRes.data.name_status).trim();
+          }
+          if (verifyRes.data?.new_name_status) {
+            newNameStatus = String(verifyRes.data.new_name_status).trim();
+          }
+          const rawTier = verifyRes.data?.whatsapp_business_manager_messaging_limit ?? verifyRes.data?.throughput?.level;
+          if (rawTier) {
+            portfolioLimit = normalizePortfolioMessagingLimit(rawTier, verifiedTier);
+            verifiedTier = portfolioLimit as IWhatsAppChannel['messagingLimitTier'];
           }
         } catch (metaErr: any) {
           const metaMsg =
@@ -882,6 +1274,14 @@ router.post(
         webhookVerifyToken: process.env.META_WEBHOOK_VERIFY_TOKEN || 'kernel_verify_token',
         qualityRating: verifiedQuality,
         messagingLimitTier: verifiedTier,
+        portfolioMessagingLimit: portfolioLimit || verifiedTier,
+        portfolioMessagingLimitUpdatedAt: portfolioLimit ? new Date() : undefined,
+        ...(verifiedName ? { verifiedName } : {}),
+        ...(nameStatus ? { nameStatus } : {}),
+        ...(newNameStatus ? { newNameStatus } : {}),
+        marketingMessagesApiEnabled: false,
+        coexSyncMode: 'all',
+        coexExcludedPhones: [],
         isDefault: parse.data.isDefault || tenant.channels.length === 0,
         assignedQueues: parse.data.assignedQueues,
         status: 'CONNECTED',
@@ -1110,6 +1510,9 @@ const UpdateChannelSchema = z.object({
   isDefault: z.boolean().optional(),
   connectionMode: z.enum(['cloud_api', 'coex']).optional(),
   throughputMps: z.number().int().min(1).max(200).optional(),
+  marketingMessagesApiEnabled: z.boolean().optional(),
+  coexSyncMode: z.enum(['all', 'existing_customers_only']).optional(),
+  coexExcludedPhones: z.array(z.string().trim().min(1).max(32)).max(200).optional(),
 });
 
 router.patch(
@@ -1141,6 +1544,15 @@ router.patch(
         }
       }
       if (parse.data.throughputMps !== undefined) ch.throughputMps = parse.data.throughputMps;
+      if (parse.data.marketingMessagesApiEnabled !== undefined) {
+        ch.marketingMessagesApiEnabled = Boolean(parse.data.marketingMessagesApiEnabled);
+      }
+      if (parse.data.coexSyncMode !== undefined) {
+        ch.coexSyncMode = parse.data.coexSyncMode;
+      }
+      if (parse.data.coexExcludedPhones !== undefined) {
+        ch.coexExcludedPhones = normalizeCoexExcludedPhones(parse.data.coexExcludedPhones);
+      }
 
       if (parse.data.isDefault === true) {
         tenant.channels.forEach((item) => {
@@ -1220,6 +1632,292 @@ router.delete(
       });
     } catch (err: any) {
       return res.status(500).json({ error: err.message || 'Failed to delete channel.' });
+    }
+  }
+);
+
+// ── 6. GET /api/channels/:phoneNumberId/portfolio-limit : Portfolio Messaging Tier ──
+router.get('/:phoneNumberId/portfolio-limit', async (req: Request, res: Response) => {
+  try {
+    const tenantId = resolveTenantId(req);
+    const tenant = await Tenant.findById(tenantId);
+    if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
+
+    const ch = findTenantChannelByParam(tenant, req.params.phoneNumberId);
+    if (!ch) return res.status(404).json({ error: 'WhatsApp channel not found.' });
+
+    const force = String(req.query?.force || '').trim() === '1' || String(req.query?.force || '').trim() === 'true';
+    const result = await fetchAndCachePortfolioMessagingLimit(tenant, ch, {
+      force,
+      saveTenant: true,
+    });
+
+    return res.status(200).json({
+      ...result,
+      messagingLimitTier: ch.messagingLimitTier || result.portfolioMessagingLimit,
+      channel: serializeChannel(ch),
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || 'Failed to inspect portfolio messaging limit.' });
+  }
+});
+
+// ── 7. PATCH /api/channels/:phoneNumberId/display-name : Submit Cloud API Display Name ──
+const UpdateDisplayNameSchema = z.object({
+  displayName: z.string().trim().min(2, 'Display name must be at least 2 characters').max(120),
+});
+
+router.patch(
+  '/:phoneNumberId/display-name',
+  requireRole('TENANT_ADMIN', 'SUPER_ADMIN'),
+  async (req: Request, res: Response) => {
+    const parse = UpdateDisplayNameSchema.safeParse(req.body);
+    if (!parse.success) {
+      return res.status(400).json({
+        error: parse.error.issues[0]?.message || 'Invalid display name.',
+      });
+    }
+
+    try {
+      const tenantId = resolveTenantId(req);
+      const tenant = await Tenant.findById(tenantId);
+      if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
+
+      const ch = findTenantChannelByParam(tenant, req.params.phoneNumberId);
+      if (!ch) return res.status(404).json({ error: 'WhatsApp channel not found.' });
+
+      if (isCoexConnectionMode(ch.connectionMode)) {
+        return res.status(403).json({
+          code: 'COEX_DISPLAY_NAME_MANAGED_IN_PHONE_APP',
+          error: 'CoEx lines manage their display name inside the WhatsApp Business App on your phone.',
+        });
+      }
+
+      const requestedName = parse.data.displayName.trim();
+      const chToken = resolveChannelAccessToken(ch);
+      let submittedToMeta = false;
+      if (isLiveMetaToken(chToken) && ch.phoneNumberId) {
+        try {
+          await axios.post(
+            `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(ch.phoneNumberId)}`,
+            { new_display_name: requestedName },
+            {
+              headers: {
+                Authorization: `Bearer ${chToken}`,
+                'Content-Type': 'application/json',
+              },
+              timeout: 8000,
+            }
+          );
+          submittedToMeta = true;
+        } catch (metaErr: any) {
+          const metaMsg =
+            metaErr?.response?.data?.error?.message ||
+            metaErr?.message ||
+            'Meta rejected the display name change request.';
+          return res.status(400).json({ error: `Meta Graph API: ${metaMsg}` });
+        }
+      }
+
+      ch.pendingDisplayName = requestedName;
+      ch.newNameStatus = 'PENDING_REVIEW';
+      if (!ch.nameStatus) ch.nameStatus = 'PENDING_REVIEW';
+      tenant.markModified('channels');
+      await tenant.save();
+      await invalidateTenantCache(tenant).catch(() => {});
+
+      await broadcastRealtimeEvent(tenant._id.toString(), 'channel:name_updated', {
+        channelId: ch.channelId,
+        phoneNumberId: ch.phoneNumberId,
+        pendingDisplayName: ch.pendingDisplayName,
+        newNameStatus: ch.newNameStatus,
+      }).catch(() => {});
+
+      return res.status(200).json({
+        submittedToMeta,
+        channel: serializeChannel(ch),
+        channels: tenant.channels.map(serializeChannel),
+      });
+    } catch (err: any) {
+      return res.status(500).json({ error: err?.message || 'Failed to submit display name.' });
+    }
+  }
+);
+
+// ── 8. POST /api/channels/:phoneNumberId/activate-display-name : Register Approved Name ──
+const ActivateDisplayNameSchema = z.object({
+  pin: z
+    .string()
+    .trim()
+    .regex(/^\d{6}$/, 'Two-step verification PIN must be exactly 6 digits.'),
+});
+
+router.post(
+  '/:phoneNumberId/activate-display-name',
+  requireRole('TENANT_ADMIN', 'SUPER_ADMIN'),
+  async (req: Request, res: Response) => {
+    const parse = ActivateDisplayNameSchema.safeParse(req.body);
+    if (!parse.success) {
+      return res.status(400).json({
+        error: parse.error.issues[0]?.message || 'A 6-digit PIN is required to activate the approved name.',
+      });
+    }
+
+    try {
+      const tenantId = resolveTenantId(req);
+      const tenant = await Tenant.findById(tenantId);
+      if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
+
+      const ch = findTenantChannelByParam(tenant, req.params.phoneNumberId);
+      if (!ch) return res.status(404).json({ error: 'WhatsApp channel not found.' });
+
+      if (isCoexConnectionMode(ch.connectionMode)) {
+        return res.status(403).json({
+          code: 'COEX_REGISTER_BLOCKED',
+          error: 'CoEx phone numbers must never call Cloud API /register.',
+        });
+      }
+
+      const chToken = resolveChannelAccessToken(ch);
+      let registeredWithMeta = false;
+      if (isLiveMetaToken(chToken) && ch.phoneNumberId) {
+        try {
+          await axios.post(
+            `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(ch.phoneNumberId)}/register`,
+            { messaging_product: 'whatsapp', pin: parse.data.pin },
+            {
+              headers: {
+                Authorization: `Bearer ${chToken}`,
+                'Content-Type': 'application/json',
+              },
+              timeout: 10000,
+            }
+          );
+          registeredWithMeta = true;
+        } catch (metaErr: any) {
+          const metaMsg =
+            metaErr?.response?.data?.error?.message ||
+            metaErr?.message ||
+            'Failed to register approved display name on Meta Cloud API.';
+          return res.status(400).json({ error: `Meta Graph API: ${metaMsg}` });
+        }
+      }
+
+      if (ch.pendingDisplayName) {
+        ch.verifiedName = ch.pendingDisplayName;
+        ch.pendingDisplayName = undefined;
+      }
+      ch.nameStatus = 'APPROVED';
+      ch.newNameStatus = 'NONE';
+      ch.displayNameApprovedAt = new Date();
+      tenant.markModified('channels');
+      await tenant.save();
+      await invalidateTenantCache(tenant).catch(() => {});
+
+      await broadcastRealtimeEvent(tenant._id.toString(), 'channel:name_updated', {
+        channelId: ch.channelId,
+        phoneNumberId: ch.phoneNumberId,
+        verifiedName: ch.verifiedName,
+        nameStatus: ch.nameStatus,
+        newNameStatus: ch.newNameStatus,
+      }).catch(() => {});
+
+      return res.status(200).json({
+        registeredWithMeta,
+        channel: serializeChannel(ch),
+        channels: tenant.channels.map(serializeChannel),
+      });
+    } catch (err: any) {
+      return res.status(500).json({ error: err?.message || 'Failed to activate display name.' });
+    }
+  }
+);
+
+// ── 9. PATCH /api/channels/:phoneNumberId/marketing-messages : Opt-In Marketing Messages API ──
+const MarketingMessagesSchema = z.object({
+  marketingMessagesApiEnabled: z.boolean(),
+});
+
+router.patch(
+  '/:phoneNumberId/marketing-messages',
+  requireRole('TENANT_ADMIN', 'SUPER_ADMIN'),
+  async (req: Request, res: Response) => {
+    const parse = MarketingMessagesSchema.safeParse(req.body);
+    if (!parse.success) {
+      return res.status(400).json({ error: 'marketingMessagesApiEnabled boolean is required.' });
+    }
+
+    try {
+      const tenantId = resolveTenantId(req);
+      const tenant = await Tenant.findById(tenantId);
+      if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
+
+      const ch = findTenantChannelByParam(tenant, req.params.phoneNumberId);
+      if (!ch) return res.status(404).json({ error: 'WhatsApp channel not found.' });
+
+      ch.marketingMessagesApiEnabled = parse.data.marketingMessagesApiEnabled;
+      tenant.markModified('channels');
+      await tenant.save();
+      await invalidateTenantCache(tenant).catch(() => {});
+
+      return res.status(200).json({
+        channel: serializeChannel(ch),
+        channels: tenant.channels.map(serializeChannel),
+      });
+    } catch (err: any) {
+      return res.status(500).json({ error: err?.message || 'Failed to update Marketing Messages API toggle.' });
+    }
+  }
+);
+
+// ── 10. PATCH /api/channels/:phoneNumberId/coex-privacy : CoEx Personal Chat Filter ──
+const CoexPrivacySchema = z.object({
+  coexSyncMode: z.enum(['all', 'existing_customers_only']).optional(),
+  coexExcludedPhones: z.array(z.string().trim().min(1).max(32)).max(200).optional(),
+});
+
+router.patch(
+  '/:phoneNumberId/coex-privacy',
+  async (req: Request, res: Response) => {
+    if (req.user?.role === 'VIEWER') {
+      return res.status(403).json({ error: 'Read-only viewers cannot modify channel privacy settings.' });
+    }
+    const parse = CoexPrivacySchema.safeParse(req.body);
+    if (!parse.success) {
+      return res.status(400).json({ error: 'Invalid CoEx privacy configuration.' });
+    }
+
+    try {
+      const tenantId = resolveTenantId(req);
+      const tenant = await Tenant.findById(tenantId);
+      if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
+
+      const ch = findTenantChannelByParam(tenant, req.params.phoneNumberId);
+      if (!ch) return res.status(404).json({ error: 'WhatsApp channel not found.' });
+
+      const isAdminCaller = req.user?.role === 'SUPER_ADMIN' || req.user?.role === 'TENANT_ADMIN';
+      const isAssignedOwner = ch.assignedAgentId && String(ch.assignedAgentId) === String(req.user?.userId);
+      if (!isAdminCaller && !isAssignedOwner) {
+        return res.status(403).json({ error: 'Only workspace admins or the assigned line owner can edit CoEx privacy.' });
+      }
+
+      if (parse.data.coexSyncMode !== undefined) {
+        ch.coexSyncMode = parse.data.coexSyncMode;
+      }
+      if (parse.data.coexExcludedPhones !== undefined) {
+        ch.coexExcludedPhones = normalizeCoexExcludedPhones(parse.data.coexExcludedPhones);
+      }
+
+      tenant.markModified('channels');
+      await tenant.save();
+      await invalidateTenantCache(tenant).catch(() => {});
+
+      return res.status(200).json({
+        channel: serializeChannel(ch),
+        channels: tenant.channels.map(serializeChannel),
+      });
+    } catch (err: any) {
+      return res.status(500).json({ error: err?.message || 'Failed to save CoEx privacy settings.' });
     }
   }
 );

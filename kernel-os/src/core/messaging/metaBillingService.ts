@@ -6,7 +6,7 @@ import Message from './Message';
 import { broadcastRealtimeEvent } from '../events/pusherService';
 import { dispatchOutboundWebhook } from '../webhook/outboundWebhookService';
 
-const GRAPH_VERSION = 'v21.0';
+const GRAPH_VERSION = process.env.META_GRAPH_API_VERSION || 'v24.0';
 const META_BILLING_HUB_URL = 'https://business.facebook.com/billing_hub/accounts';
 const MONTH_MS = 30 * 24 * 60 * 60 * 1000;
 

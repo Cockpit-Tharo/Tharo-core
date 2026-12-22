@@ -325,8 +325,31 @@ export async function executeClaimedScheduledJob(
 
   // Subscription lapse protection: gracefully defer outbound/AI/workflow jobs instead of failing permanently
   const subTenant = await Tenant.findById(lockedJob.tenantId)
-    .select('name slug active billingStatus subscriptionStatus settings.salonPolicy')
+    .select(
+      'name slug active billingStatus subscriptionStatus settings.salonPolicy channels.channelId channels.phoneNumberId channels.status channels.isDefault'
+    )
     .lean();
+  if (subTenant) {
+    const jobChannels = Array.isArray((subTenant as any).channels) ? (subTenant as any).channels : [];
+    const targetJobChannel =
+      jobChannels.find(
+        (c: any) =>
+          (lockedJob.channelPhoneNumberId && c.phoneNumberId === lockedJob.channelPhoneNumberId) ||
+          (lockedJob.payload?.channelId && c.channelId === lockedJob.payload.channelId)
+      ) || jobChannels.find((c: any) => c.isDefault);
+    if (
+      targetJobChannel &&
+      (targetJobChannel.status === 'offboarded_reconnecting' ||
+        targetJobChannel.status === 'OFFBOARDED_RECONNECTING')
+    ) {
+      lockedJob.status = 'paused';
+      lockedJob.pausedReason = 'ACCOUNT_OFFBOARDED';
+      lockedJob.pausedAt = new Date();
+      lockedJob.lockedAt = undefined;
+      await lockedJob.save();
+      return { outcome: 'deferred', error: 'CHANNEL_OFFBOARDED' };
+    }
+  }
   if (subTenant && !isWorkspaceBillingActive(subTenant as any)) {
     lockedJob.status = 'pending';
     lockedJob.lockedAt = undefined;

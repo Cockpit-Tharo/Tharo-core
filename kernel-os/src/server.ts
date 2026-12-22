@@ -2489,7 +2489,9 @@ app.put('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
         tenant.settings.routingRules = cleanRules as any;
       }
       if (settings.humanTakeoverMuteMinutes !== undefined) {
-        tenant.settings.humanTakeoverMuteMinutes = Math.max(5, Math.min(480, Number(settings.humanTakeoverMuteMinutes) || 45));
+        const parsedMute = Number(settings.humanTakeoverMuteMinutes);
+        tenant.settings.humanTakeoverMuteMinutes =
+          parsedMute === 0 ? 0 : Math.max(5, Math.min(480, parsedMute || 45));
       }
       if (settings.afterHoursAutoReplyEnabled !== undefined) {
         tenant.settings.afterHoursAutoReplyEnabled = Boolean(settings.afterHoursAutoReplyEnabled);

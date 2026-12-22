@@ -19,6 +19,7 @@ export interface ITierUsageResult {
 export const TIER_LIMITS: Record<string, number> = {
   TIER_250: 250,
   TIER_1K: 1000,
+  TIER_2K: 2000,
   TIER_10K: 10000,
   TIER_100K: 100000,
   UNLIMITED: Infinity,
@@ -53,6 +54,12 @@ export async function releaseCircuitBreakerProbe(
  * Implements Martin Fowler Circuit Breaker: CLOSED -> OPEN -> HALF-OPEN
  */
 export function checkChannelCircuitBreaker(channel: IWhatsAppChannel): ICircuitBreakerCheckResult {
+  if (channel.status === 'offboarded_reconnecting' || channel.status === 'OFFBOARDED_RECONNECTING') {
+    return {
+      canProceed: false,
+      reason: channel.circuitBreakerReason || 'WhatsApp Business number was offboarded and is awaiting reconnection.',
+    };
+  }
   if (!channel.circuitBreakerOpen) {
     return { canProceed: true };
   }
@@ -79,7 +86,7 @@ export async function tripCircuitBreaker(
   tenantId: string,
   phoneNumberId: string,
   reason: string,
-  status: 'PAYMENT_ISSUE' | 'RESTRICTED' | 'RATE_LIMITED' = 'PAYMENT_ISSUE'
+  status: 'PAYMENT_ISSUE' | 'RESTRICTED' | 'RATE_LIMITED' | 'OFFBOARDED_RECONNECTING' | 'offboarded_reconnecting' = 'PAYMENT_ISSUE'
 ): Promise<void> {
   const tenant = await Tenant.findById(tenantId);
   if (!tenant) return;
@@ -141,6 +148,7 @@ export async function resetCircuitBreaker(tenantId: string, phoneNumberId: strin
 
   channel.circuitBreakerOpen = false;
   channel.circuitBreakerReason = undefined;
+  channel.offboardedAt = undefined;
   channel.status = 'CONNECTED';
 
   await tenant.save();

@@ -1172,7 +1172,14 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
         );
       }
 
-      const url = `${GRAPH_URL}/${channel.phoneNumberId}/messages`;
+      const useMarketingMessagesApi =
+        payload.type === 'template' &&
+        templateDoc?.category === 'MARKETING' &&
+        Boolean((channel as any).marketingMessagesApiEnabled);
+      const marketingGraphVersion = process.env.META_GRAPH_API_VERSION || 'v24.0';
+      const url = useMarketingMessagesApi
+        ? `https://graph.facebook.com/${marketingGraphVersion}/${channel.phoneNumberId}/marketing_messages`
+        : `${GRAPH_URL}/${channel.phoneNumberId}/messages`;
       const response = await executeWithMetaBackoff(() =>
         axios.post(url, payload, {
           headers: {
@@ -1227,6 +1234,13 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
           'PAYMENT_ISSUE'
         );
         throw new Error(`Meta Cloud API Account Error (${errorCode}): ${errData?.message || 'Payment or Account Block'}. Circuit breaker tripped.`);
+      }
+
+      // Meta error code 131063: Marketing Messages API not eligible / opted-in on WABA
+      if (errorCode === 131063) {
+        throw new Error(
+          `Marketing Messages API requires WABA opt-in/eligibility in Meta Business Manager (Meta Error 131063): ${errData?.message || 'Account not eligible'}`
+        );
       }
 
       // Meta error code 131026: Message undeliverable / Recipient is not a valid WhatsApp user
@@ -1333,8 +1347,14 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
     customer.slaBreached = false;
     customer.slaReassignedAt = undefined;
     if (tenant.aiConfig?.humanProxyEnabled !== false) {
-      const muteMins = Math.max(5, Number(tenant.settings?.humanTakeoverMuteMinutes ?? 45));
-      customer.botMutedUntil = new Date(Date.now() + muteMins * 60 * 1000);
+      const rawMute = tenant.settings?.humanTakeoverMuteMinutes;
+      if (rawMute === 0) {
+        customer.botMode = 'human';
+        customer.botMutedUntil = undefined;
+      } else {
+        const muteMins = Math.max(5, Number(rawMute ?? 45));
+        customer.botMutedUntil = new Date(Date.now() + muteMins * 60 * 1000);
+      }
     }
   }
   const outboundCxEval = evaluateCxSurveillance({

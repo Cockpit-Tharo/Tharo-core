@@ -13,7 +13,9 @@ export interface IScheduledMessage extends Document {
   jobType: 'appointment_reminder' | 'review_followup' | 'drip_nurture' | 'broadcast' | 'one_to_one' | 'reminder' | 'ai_auto_reply' | 'coex_history_sync' | 'custom';
   priority: number; // 1 = Highest (Transactional / OTP / Reminders), 10 = Lowest (Bulk Broadcast)
   scheduledAt: Date;
-  status: 'pending' | 'processing' | 'sent' | 'failed' | 'cancelled';
+  status: 'pending' | 'processing' | 'paused' | 'sent' | 'failed' | 'cancelled';
+  pausedReason?: string;
+  pausedAt?: Date;
   deliveryStatus?: 'pending' | 'sent' | 'delivered' | 'read' | 'failed';
   whatsappMessageId?: string;
   deliveredAt?: Date;
@@ -78,10 +80,12 @@ const ScheduledMessageSchema = new Schema<IScheduledMessage>({
   scheduledAt: { type: Date, required: true, index: true },
   status: {
     type: String,
-    enum: ['pending', 'processing', 'sent', 'failed', 'cancelled'],
+    enum: ['pending', 'processing', 'paused', 'sent', 'failed', 'cancelled'],
     default: 'pending',
     index: true
   },
+  pausedReason: { type: String, trim: true },
+  pausedAt: { type: Date },
   deliveryStatus: {
     type: String,
     enum: ['pending', 'sent', 'delivered', 'read', 'failed'],

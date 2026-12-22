@@ -11,8 +11,11 @@ import {
   Copy,
   Download,
   Info,
+  KeyRound,
   Link2,
+  Lock,
   MailPlus,
+  Megaphone,
   Pencil,
   Phone,
   Plus,
@@ -69,6 +72,18 @@ export interface ChannelItem {
   status?: string;
   circuitBreakerReason?: string;
   qualityRating?: 'GREEN' | 'YELLOW' | 'RED';
+  messagingLimitTier?: string;
+  portfolioMessagingLimit?: string;
+  portfolioMessagingLimitUpdatedAt?: string | null;
+  verifiedName?: string | null;
+  nameStatus?: string | null;
+  pendingDisplayName?: string | null;
+  newNameStatus?: string | null;
+  displayNameApprovedAt?: string | null;
+  marketingMessagesApiEnabled?: boolean;
+  coexSyncMode?: 'all' | 'existing_customers_only';
+  coexExcludedPhones?: string[];
+  offboardedAt?: string | null;
   isDefault?: boolean;
   businessProfile?: ChannelBusinessProfile;
 }
@@ -212,6 +227,17 @@ export function TeamRoutingChannelsCard({
     website2: '',
     profilePictureUrl: '',
   });
+
+  // Channel controls popover (Portfolio Tier, Display Name + /register, MM API, CoEx Privacy)
+  const [editingControlsChannel, setEditingControlsChannel] = useState<ChannelItem | null>(null);
+  const [controlsAnchorEl, setControlsAnchorEl] = useState<HTMLElement | null>(null);
+  const [savingControls, setSavingControls] = useState(false);
+  const [displayNameInput, setDisplayNameInput] = useState('');
+  const [activatePinInput, setActivatePinInput] = useState('');
+  const [marketingMessagesApiInput, setMarketingMessagesApiInput] = useState(false);
+  const [coexSyncModeInput, setCoexSyncModeInput] = useState<'all' | 'existing_customers_only'>('all');
+  const [coexExcludedPhonesInput, setCoexExcludedPhonesInput] = useState('');
+  const [refreshingPortfolioId, setRefreshingPortfolioId] = useState<string | null>(null);
 
   // Inline Add Number panel
   const [showAddForm, setShowAddForm] = useState(false);
@@ -915,6 +941,185 @@ export function TeamRoutingChannelsCard({
       });
     } finally {
       setSavingProfile(false);
+    }
+  };
+
+  const handleOpenChannelControls = (ch: ChannelItem, anchor: HTMLElement) => {
+    setEditingControlsChannel(ch);
+    setControlsAnchorEl(anchor);
+    setDisplayNameInput(ch.pendingDisplayName || ch.verifiedName || ch.label || '');
+    setActivatePinInput('');
+    setMarketingMessagesApiInput(Boolean(ch.marketingMessagesApiEnabled));
+    setCoexSyncModeInput(ch.coexSyncMode || 'all');
+    setCoexExcludedPhonesInput(
+      Array.isArray(ch.coexExcludedPhones) ? ch.coexExcludedPhones.join(', ') : ''
+    );
+  };
+
+  const handleRefreshPortfolioLimit = async (ch: ChannelItem) => {
+    const idParam = encodeURIComponent(ch.phoneNumberId || ch.channelId);
+    setRefreshingPortfolioId(ch.channelId);
+    setChannelNotice(null);
+    try {
+      const res = await apiClient<{
+        portfolioMessagingLimit?: string;
+        channel?: ChannelItem;
+      }>(`/api/channels/${idParam}/portfolio-limit?force=1`);
+      if (res?.channel) {
+        setChannels((prev) => prev.map((item) => (item.channelId === ch.channelId ? res.channel! : item)));
+        if (editingControlsChannel?.channelId === ch.channelId) {
+          setEditingControlsChannel(res.channel);
+        }
+      }
+      setChannelNotice({
+        type: 'success',
+        text: `Portfolio tier synced: ${res?.portfolioMessagingLimit || ch.messagingLimitTier || 'TIER_250'}`,
+      });
+    } catch (err: unknown) {
+      setChannelNotice({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Failed to refresh Meta portfolio limit',
+      });
+    } finally {
+      setRefreshingPortfolioId(null);
+    }
+  };
+
+  const handleSubmitDisplayName = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingControlsChannel || !displayNameInput.trim()) return;
+    setSavingControls(true);
+    setChannelNotice(null);
+    try {
+      const idParam = encodeURIComponent(editingControlsChannel.phoneNumberId || editingControlsChannel.channelId);
+      const res = await apiClient<{ channel?: ChannelItem; channels?: ChannelItem[] }>(
+        `/api/channels/${idParam}/display-name`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({ displayName: displayNameInput.trim() }),
+        }
+      );
+      if (Array.isArray(res?.channels)) setChannels(res.channels);
+      if (res?.channel) setEditingControlsChannel(res.channel);
+      setChannelNotice({
+        type: 'success',
+        text: `Display name "${displayNameInput.trim()}" submitted for Meta review.`,
+      });
+    } catch (err: unknown) {
+      setChannelNotice({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Failed to submit display name',
+      });
+    } finally {
+      setSavingControls(false);
+    }
+  };
+
+  const handleActivateDisplayName = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingControlsChannel) return;
+    if (!/^\d{6}$/.test(activatePinInput.trim())) {
+      setChannelNotice({ type: 'error', text: 'Enter your exact 6-digit WhatsApp two-step verification PIN.' });
+      return;
+    }
+    setSavingControls(true);
+    setChannelNotice(null);
+    try {
+      const idParam = encodeURIComponent(editingControlsChannel.phoneNumberId || editingControlsChannel.channelId);
+      const res = await apiClient<{ channel?: ChannelItem; channels?: ChannelItem[] }>(
+        `/api/channels/${idParam}/activate-display-name`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ pin: activatePinInput.trim() }),
+        }
+      );
+      if (Array.isArray(res?.channels)) setChannels(res.channels);
+      if (res?.channel) setEditingControlsChannel(res.channel);
+      setActivatePinInput('');
+      setChannelNotice({
+        type: 'success',
+        text: 'Approved display name activated via /register!',
+      });
+    } catch (err: unknown) {
+      setChannelNotice({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Failed to activate display name',
+      });
+    } finally {
+      setSavingControls(false);
+    }
+  };
+
+  const handleToggleMarketingMessagesApi = async (enabled: boolean) => {
+    if (!editingControlsChannel) return;
+    setMarketingMessagesApiInput(enabled);
+    setSavingControls(true);
+    setChannelNotice(null);
+    try {
+      const idParam = encodeURIComponent(editingControlsChannel.phoneNumberId || editingControlsChannel.channelId);
+      const res = await apiClient<{ channel?: ChannelItem; channels?: ChannelItem[] }>(
+        `/api/channels/${idParam}/marketing-messages`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({ marketingMessagesApiEnabled: enabled }),
+        }
+      );
+      if (Array.isArray(res?.channels)) setChannels(res.channels);
+      if (res?.channel) setEditingControlsChannel(res.channel);
+      setChannelNotice({
+        type: 'success',
+        text: enabled
+          ? 'Marketing Messages API enabled for MARKETING templates on this line'
+          : 'Reverted MARKETING templates to standard Cloud API /messages',
+      });
+    } catch (err: unknown) {
+      setMarketingMessagesApiInput(!enabled);
+      setChannelNotice({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Failed to update Marketing Messages API toggle',
+      });
+    } finally {
+      setSavingControls(false);
+    }
+  };
+
+  const handleSaveCoexPrivacy = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingControlsChannel) return;
+    setSavingControls(true);
+    setChannelNotice(null);
+    try {
+      const idParam = encodeURIComponent(editingControlsChannel.phoneNumberId || editingControlsChannel.channelId);
+      const phones = coexExcludedPhonesInput
+        .split(/[\n,;]+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const res = await apiClient<{ channel?: ChannelItem; channels?: ChannelItem[] }>(
+        `/api/channels/${idParam}/coex-privacy`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({
+            coexSyncMode: coexSyncModeInput,
+            coexExcludedPhones: phones,
+          }),
+        }
+      );
+      if (Array.isArray(res?.channels)) setChannels(res.channels);
+      if (res?.channel) {
+        setEditingControlsChannel(res.channel);
+        setCoexExcludedPhonesInput((res.channel.coexExcludedPhones || []).join(', '));
+      }
+      setChannelNotice({
+        type: 'success',
+        text: 'CoEx personal chat privacy filter saved',
+      });
+    } catch (err: unknown) {
+      setChannelNotice({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Failed to save CoEx privacy settings',
+      });
+    } finally {
+      setSavingControls(false);
     }
   };
 
@@ -1629,6 +1834,23 @@ export function TeamRoutingChannelsCard({
                           Disconnected
                         </span>
                       )}
+                      {(ch.status === 'offboarded_reconnecting' || ch.status === 'OFFBOARDED_RECONNECTING') && (
+                        <span className="px-2 py-0.5 rounded-md border border-rose-300/70 bg-rose-50/95 text-rose-800 dark:bg-rose-500/15 dark:border-rose-400/30 dark:text-rose-200 text-[10px] font-semibold">
+                          Offboarded · Reconnecting
+                        </span>
+                      )}
+                      {ch.marketingMessagesApiEnabled && (
+                        <span className="px-2 py-0.5 rounded-md border border-teal-300/60 bg-teal-50/90 text-teal-800 dark:bg-teal-500/15 dark:border-teal-400/30 dark:text-teal-200 text-[10px] font-semibold inline-flex items-center gap-1">
+                          <Megaphone className="w-2.5 h-2.5" /> MM API
+                        </span>
+                      )}
+                      {isCoex &&
+                        (ch.coexSyncMode === 'existing_customers_only' ||
+                          (ch.coexExcludedPhones?.length || 0) > 0) && (
+                          <span className="px-2 py-0.5 rounded-md border border-slate-300/70 bg-slate-100/90 text-slate-700 dark:bg-white/10 dark:border-white/15 dark:text-zinc-200 text-[10px] font-semibold inline-flex items-center gap-1">
+                            <Lock className="w-2.5 h-2.5" /> Private Filter
+                          </span>
+                        )}
                       {(ch.status === 'PAYMENT_ISSUE' || String(ch.circuitBreakerReason || '').includes('131042')) && (
                         <a
                           href="https://business.facebook.com/billing_hub/payment_settings"
@@ -1679,9 +1901,22 @@ export function TeamRoutingChannelsCard({
                           Quality: {ch.qualityRating}
                         </span>
                       )}
-                      {(ch as { messagingLimitTier?: string }).messagingLimitTier && (
-                        <span className="px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-slate-100 text-slate-700 dark:bg-white/10 dark:text-zinc-200 tabular-nums">
-                          {(ch as { messagingLimitTier?: string }).messagingLimitTier}
+                      {(ch.portfolioMessagingLimit || (ch as { messagingLimitTier?: string }).messagingLimitTier) && (
+                        <span
+                          className="px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-slate-100 text-slate-700 dark:bg-white/10 dark:text-zinc-200 tabular-nums"
+                          data-tahoe-tooltip="WhatsApp Business Portfolio Messaging Limit"
+                        >
+                          Portfolio: {ch.portfolioMessagingLimit || (ch as { messagingLimitTier?: string }).messagingLimitTier}
+                        </span>
+                      )}
+                      {ch.verifiedName && (
+                        <span className="px-2 py-0.5 rounded-full text-[10.5px] font-medium bg-slate-100 text-slate-700 dark:bg-white/10 dark:text-zinc-200">
+                          {ch.verifiedName}
+                        </span>
+                      )}
+                      {ch.pendingDisplayName && (
+                        <span className="px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-amber-50 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">
+                          Name {ch.newNameStatus || 'PENDING'}: {ch.pendingDisplayName}
                         </span>
                       )}
                     </div>
@@ -1707,6 +1942,31 @@ export function TeamRoutingChannelsCard({
                         ))}
                       </SalonSelect>
                     </div>
+
+                    {!isCoex && isWorkspaceAdmin && ch.pendingDisplayName && ch.newNameStatus === 'APPROVED' && (
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={(e) => handleOpenChannelControls(ch, e.currentTarget)}
+                        className="h-8 px-2.5 rounded-xl bg-[#008069] hover:bg-[#00725c] text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <KeyRound className="w-3 h-3" />
+                        <span>Activate Approved Name</span>
+                      </button>
+                    )}
+
+                    {(isWorkspaceAdmin || (isCoex && isChannelOwner)) && (
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={(e) => handleOpenChannelControls(ch, e.currentTarget)}
+                        data-tahoe-tooltip="Portfolio Tier, Display Name, Marketing Messages API & CoEx Privacy Filter"
+                        className="h-8 px-2.5 rounded-xl bg-slate-100 dark:bg-white/10 hover:bg-slate-200 dark:hover:bg-white/15 text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Lock className="w-3 h-3" />
+                        <span>Name &amp; Privacy</span>
+                      </button>
+                    )}
 
                     {isWorkspaceAdmin && (
                       <button
@@ -2166,6 +2426,222 @@ export function TeamRoutingChannelsCard({
             );
           })()}
         </form>
+      </TahoeAnchoredPopover>
+
+      {/* Channel Controls Popover: Portfolio Limit, Display Name, MM API & CoEx Privacy */}
+      <TahoeAnchoredPopover
+        open={Boolean(editingControlsChannel)}
+        anchorEl={controlsAnchorEl}
+        onClose={() => setEditingControlsChannel(null)}
+        preferredPlacement="bottom-end"
+        width={420}
+        maxHeight={620}
+        mobileMode="sheet"
+        showArrow={false}
+        role="dialog"
+        ariaLabel="WhatsApp channel controls"
+      >
+        {editingControlsChannel && (() => {
+          const isCtrlCoex = isCoexConnectionMode(editingControlsChannel.connectionMode);
+          const portfolioTier =
+            editingControlsChannel.portfolioMessagingLimit ||
+            editingControlsChannel.messagingLimitTier ||
+            'TIER_250';
+          return (
+            <div className="p-3.5 space-y-3 text-xs">
+              <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-200/70 dark:border-white/[0.08]">
+                <div className="min-w-0">
+                  <div className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                    <Lock className="w-3.5 h-3.5 text-[#008069] dark:text-teal-400 shrink-0" />
+                    <span>Channel Name, Tier &amp; Privacy</span>
+                  </div>
+                  <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 tabular-nums">
+                    {editingControlsChannel.label} · {editingControlsChannel.displayPhoneNumber}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setEditingControlsChannel(null)}
+                  aria-label="Close channel controls"
+                  className="h-7 w-7 rounded-lg inline-flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer shrink-0"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              {/* 1. Portfolio Messaging Limit */}
+              <div className="p-2.5 rounded-xl bg-slate-50/90 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/[0.08] flex items-center justify-between gap-2">
+                <div>
+                  <div className="text-[11px] font-semibold text-slate-900 dark:text-white">
+                    Portfolio Messaging Limit
+                  </div>
+                  <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 tabular-nums">
+                    {portfolioTier}
+                    {editingControlsChannel.verifiedName
+                      ? ` · Verified: ${editingControlsChannel.verifiedName}`
+                      : ''}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={refreshingPortfolioId === editingControlsChannel.channelId}
+                  onClick={() => void handleRefreshPortfolioLimit(editingControlsChannel)}
+                  className="min-h-[36px] px-2.5 py-1 rounded-xl bg-white dark:bg-white/10 border border-slate-200/80 dark:border-white/15 text-[11px] font-semibold text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-white/15 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                >
+                  <RefreshCw
+                    className={`w-3 h-3 ${
+                      refreshingPortfolioId === editingControlsChannel.channelId ? 'animate-spin' : ''
+                    }`}
+                  />
+                  <span>Sync Tier</span>
+                </button>
+              </div>
+
+              {/* 2. Cloud API Display Name & Guided /register Activation */}
+              {isWorkspaceAdmin && (
+                <div className="p-2.5 rounded-xl bg-slate-50/90 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/[0.08] space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold text-slate-900 dark:text-white">
+                      WhatsApp Display Name
+                    </span>
+                    {editingControlsChannel.newNameStatus && (
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">
+                        {editingControlsChannel.newNameStatus}
+                      </span>
+                    )}
+                  </div>
+                  {isCtrlCoex ? (
+                    <p className="text-[10.5px] text-slate-500 dark:text-zinc-400">
+                      CoEx numbers update their display name inside the WhatsApp Business App on mobile.
+                    </p>
+                  ) : (
+                    <>
+                      <form onSubmit={handleSubmitDisplayName} className="flex items-center gap-1.5">
+                        <input
+                          type="text"
+                          value={displayNameInput}
+                          onChange={(e) => setDisplayNameInput(e.target.value)}
+                          placeholder="Verified Brand Display Name"
+                          maxLength={120}
+                          className={FIELD_CLASS}
+                        />
+                        <button
+                          type="submit"
+                          disabled={savingControls || !displayNameInput.trim()}
+                          className="min-h-[36px] px-3 rounded-xl bg-[#008069] hover:bg-[#00725c] text-white text-[11px] font-semibold shrink-0 disabled:opacity-50 cursor-pointer"
+                        >
+                          Submit
+                        </button>
+                      </form>
+
+                      {(editingControlsChannel.pendingDisplayName ||
+                        editingControlsChannel.newNameStatus === 'APPROVED') && (
+                        <form
+                          onSubmit={handleActivateDisplayName}
+                          className="pt-2 border-t border-slate-200/60 dark:border-white/[0.08] space-y-1.5"
+                        >
+                          <div className="text-[10.5px] font-medium text-slate-700 dark:text-zinc-300">
+                            {editingControlsChannel.newNameStatus === 'APPROVED'
+                              ? `Approved name "${editingControlsChannel.pendingDisplayName}" ready — enter 6-digit PIN to call /register:`
+                              : `Pending "${editingControlsChannel.pendingDisplayName}" — once Meta approves, enter your 6-digit 2FA PIN to activate:`}
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="password"
+                              inputMode="numeric"
+                              maxLength={6}
+                              value={activatePinInput}
+                              onChange={(e) => setActivatePinInput(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                              placeholder="6-digit PIN"
+                              className={FIELD_CLASS}
+                            />
+                            <button
+                              type="submit"
+                              disabled={savingControls || activatePinInput.length !== 6}
+                              className="min-h-[36px] px-3 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-[11px] font-semibold inline-flex items-center gap-1 shrink-0 disabled:opacity-50 cursor-pointer"
+                            >
+                              <KeyRound className="w-3 h-3" />
+                              <span>Activate Approved Name</span>
+                            </button>
+                          </div>
+                        </form>
+                      )}
+                    </>
+                  )}
+                </div>
+              )}
+
+              {/* 3. Opt-In Marketing Messages API */}
+              {isWorkspaceAdmin && (
+                <div className="p-2.5 rounded-xl bg-slate-50/90 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/[0.08] flex items-center justify-between gap-3">
+                  <div>
+                    <div className="text-[11px] font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
+                      <Megaphone className="w-3 h-3 text-[#008069] dark:text-teal-400" />
+                      <span>Marketing Messages API (Opt-In)</span>
+                    </div>
+                    <p className="text-[10.5px] text-slate-500 dark:text-zinc-400 mt-0.5">
+                      Route MARKETING templates via /marketing_messages when WABA is opted in (off by default).
+                    </p>
+                  </div>
+                  <TahoeSwitch
+                    checked={marketingMessagesApiInput}
+                    onChange={(checked) => void handleToggleMarketingMessagesApi(checked)}
+                    disabled={savingControls}
+                    label="Enable Marketing Messages API"
+                  />
+                </div>
+              )}
+
+              {/* 4. CoEx Personal Chat Privacy Filter */}
+              <form
+                onSubmit={handleSaveCoexPrivacy}
+                className="p-2.5 rounded-xl bg-slate-50/90 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/[0.08] space-y-2"
+              >
+                <div>
+                  <div className="text-[11px] font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
+                    <Lock className="w-3 h-3 text-[#008069] dark:text-teal-400" />
+                    <span>CoEx Personal Chat Privacy</span>
+                  </div>
+                  <p className="text-[10.5px] text-slate-500 dark:text-zinc-400 mt-0.5">
+                    Default All keeps full sync. Restrict to existing CRM contacts or block personal/family numbers from syncing.
+                  </p>
+                </div>
+                <SalonSelect
+                  aria-label="CoEx Personal Chat Sync Mode"
+                  value={coexSyncModeInput}
+                  onValueChange={(val) =>
+                    setCoexSyncModeInput(val === 'existing_customers_only' ? 'existing_customers_only' : 'all')
+                  }
+                  className={FIELD_CLASS}
+                >
+                  <option value="all">Sync All Chats (Default)</option>
+                  <option value="existing_customers_only">Sync Existing CRM Customers Only</option>
+                </SalonSelect>
+                <div>
+                  <label className="block text-[10.5px] font-semibold text-slate-700 dark:text-zinc-300 mb-1">
+                    Excluded Personal Phone Numbers (E.164, comma-separated)
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={coexExcludedPhonesInput}
+                    onChange={(e) => setCoexExcludedPhonesInput(e.target.value)}
+                    placeholder="+919820012345, +919820099999"
+                    className={`${FIELD_CLASS} resize-none`}
+                  />
+                </div>
+                <div className="flex justify-end">
+                  <button
+                    type="submit"
+                    disabled={savingControls}
+                    className="min-h-[36px] px-3 rounded-xl bg-[#008069] hover:bg-[#00725c] text-white text-[11px] font-semibold disabled:opacity-50 cursor-pointer"
+                  >
+                    {savingControls ? 'Saving' : 'Save Privacy Filter'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          );
+        })()}
       </TahoeAnchoredPopover>
 
       {/* Lead Links, QR Code & Website Chat Widget */}

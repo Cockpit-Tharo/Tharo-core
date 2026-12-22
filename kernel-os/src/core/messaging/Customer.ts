@@ -39,6 +39,7 @@ export interface ICustomer extends Document {
 
   // Operational Timestamps & Edge Cases
   botMutedUntil?: Date;              // CoEx Human Takeover Lock (45-min snooze)
+  botMode?: 'pipo' | 'human';        // Explicit thread-level Pipo AI 24x7 vs Human mode
   snoozedUntil?: Date;               // Inbox conversation snooze alarm
   snoozeReason?: string;
   aiReplyCount?: number;
@@ -114,6 +115,7 @@ const CustomerSchema = new Schema<ICustomer>({
   chatQueue: { type: String, default: 'General' },
 
   botMutedUntil: { type: Date },
+  botMode: { type: String, enum: ['pipo', 'human'], default: 'pipo' },
   snoozedUntil: { type: Date, index: true },
   snoozeReason: { type: String },
   aiReplyCount: { type: Number, default: 0 },

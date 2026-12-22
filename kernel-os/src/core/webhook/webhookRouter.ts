@@ -31,7 +31,8 @@ import { appendCallToLeadAndChat } from '../real_estate/developerClientSyncServi
 import { getActiveSession, advanceSessionStep, completeSession } from '../session/sessionService';
 import { classifyMessageIntent } from '../messaging/intentClassifier';
 import { autoAssignInboundLead } from '../messaging/leadRoutingService';
-import { tripCircuitBreaker } from '../resilience/circuitBreaker';
+import { tripCircuitBreaker, resetCircuitBreaker } from '../resilience/circuitBreaker';
+import { fetchAndCachePortfolioMessagingLimit, normalizePortfolioMessagingLimit } from '../messaging/channelRouter';
 import { checkAudioTranscriptionRate } from '../resilience/rateLimiter';
 import WalletTransaction from '../wallet/WalletTransaction';
 import {
@@ -231,9 +232,45 @@ function enqueueCoexMediaDownload(params: {
   runNextCoexMediaTask();
 }
 
+async function isPhoneExcludedByCoexPrivacy(
+  tenant: any,
+  channel: any,
+  rawPhone?: string
+): Promise<boolean> {
+  if (!tenant || !channel || !rawPhone) return false;
+  const digits = String(rawPhone).replace(/\D/g, '');
+  if (!digits) return false;
+  const normPhone = String(rawPhone).trim().startsWith('+') ? String(rawPhone).trim() : `+${digits}`;
+
+  const excludedPhones: string[] = Array.isArray(channel.coexExcludedPhones)
+    ? channel.coexExcludedPhones
+    : [];
+  for (const ex of excludedPhones) {
+    const exTrim = String(ex || '').trim();
+    const exDigits = exTrim.replace(/\D/g, '');
+    if (exTrim === normPhone || (exDigits && exDigits === digits)) {
+      return true;
+    }
+  }
+
+  if (channel.coexSyncMode === 'existing_customers_only') {
+    const exists = await Customer.exists({
+      tenantId: tenant._id,
+      isDeleted: { $ne: true },
+      $or: [{ phone: normPhone }, { phone: digits }, { phone: `+${digits}` }],
+    });
+    if (!exists) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
 async function ingestSmbStateSync(
   tenant: any,
-  stateSyncItems: any[]
+  stateSyncItems: any[],
+  channel?: any
 ): Promise<void> {
   if (!tenant || !Array.isArray(stateSyncItems)) return;
   for (const item of stateSyncItems) {
@@ -242,6 +279,9 @@ async function ingestSmbStateSync(
       const digits = rawP.replace(/\D/g, '');
       if (!digits) continue;
       const normP = rawP.startsWith('+') ? rawP : `+${digits}`;
+      if (await isPhoneExcludedByCoexPrivacy(tenant, channel, normP)) {
+        continue;
+      }
       const action = String(item.action || 'add').trim().toLowerCase();
 
       if (action === 'remove' || action === 'delete') {
@@ -380,6 +420,9 @@ async function ingestCoExHistoryChunks(
         const peerDigits = String(peerRaw).replace(/\D/g, '');
         if (!peerDigits) continue;
         const peerPhone = String(peerRaw).startsWith('+') ? String(peerRaw) : `+${peerDigits}`;
+        if (await isPhoneExcludedByCoexPrivacy(tenant, channel, peerPhone)) {
+          continue;
+        }
         const msgDate = hm.timestamp ? new Date(Number(hm.timestamp) * 1000) : new Date();
 
         let histCustomer = await Customer.findOne({ tenantId: tenant._id, phone: peerPhone });
@@ -830,6 +873,121 @@ export async function processWebhookPayload(payload: any) {
                   status: 'RESTRICTED',
                   healthStatus: channel.healthStatus,
                 });
+              } else if (val.event === 'ACCOUNT_OFFBOARDED') {
+                const nowOff = new Date();
+                channel.status = 'offboarded_reconnecting';
+                channel.offboardedAt = nowOff;
+                channel.healthStatus = 'disconnected';
+                if (isCoexConnectionMode(channel.connectionMode)) {
+                  channel.coexStatus = 'disconnected';
+                }
+                tenant.markModified('channels');
+                await tenant.save();
+                await invalidateTenantCache(tenant).catch(() => {});
+                await tripCircuitBreaker(
+                  tenant._id.toString(),
+                  channel.phoneNumberId,
+                  'WhatsApp Business number offboarded (ACCOUNT_OFFBOARDED) — awaiting reconnection',
+                  'offboarded_reconnecting'
+                );
+
+                const pauseFilter: Record<string, any> = {
+                  tenantId: tenant._id,
+                  status: 'pending',
+                  $or: [
+                    { channelPhoneNumberId: channel.phoneNumberId },
+                    { 'payload.channelId': channel.channelId },
+                    ...(channel.isDefault ? [{ channelPhoneNumberId: { $in: [null, ''] } }] : []),
+                  ],
+                };
+                const pausedRes = await ScheduledMessage.updateMany(pauseFilter, {
+                  $set: {
+                    status: 'paused',
+                    pausedReason: 'ACCOUNT_OFFBOARDED',
+                    pausedAt: nowOff,
+                  },
+                }).catch(() => ({ modifiedCount: 0 }));
+
+                systemLogService.logError(
+                  'CHANNELS',
+                  'CHANNEL_OFFBOARDED',
+                  `WhatsApp channel ${channel.displayPhoneNumber} received ACCOUNT_OFFBOARDED. Paused ${pausedRes.modifiedCount || 0} queued outbound jobs.`,
+                  new Error('ACCOUNT_OFFBOARDED'),
+                  {
+                    tenantId: tenant._id,
+                    tenantSlug: tenant.slug,
+                    details: {
+                      channelId: channel.channelId,
+                      phoneNumberId: channel.phoneNumberId,
+                      pausedJobs: pausedRes.modifiedCount || 0,
+                    },
+                  }
+                );
+                await broadcastRealtimeEvent(tenant._id.toString(), 'channel:offboarded', {
+                  channelId: channel.channelId,
+                  phoneNumberId: channel.phoneNumberId,
+                  displayPhoneNumber: channel.displayPhoneNumber,
+                  status: 'offboarded_reconnecting',
+                  offboardedAt: nowOff,
+                  pausedJobs: pausedRes.modifiedCount || 0,
+                });
+                await broadcastRealtimeEvent(tenant._id.toString(), 'channel:quality_updated', {
+                  channelId: channel.channelId,
+                  phoneNumberId: channel.phoneNumberId,
+                  displayPhoneNumber: channel.displayPhoneNumber,
+                  status: 'offboarded_reconnecting',
+                  healthStatus: 'disconnected',
+                });
+              } else if (val.event === 'ACCOUNT_RECONNECTED') {
+                const nowRe = new Date();
+                channel.status = 'CONNECTED';
+                channel.offboardedAt = undefined;
+                channel.circuitBreakerOpen = false;
+                channel.circuitBreakerReason = undefined;
+                channel.healthStatus = 'active';
+                if (isCoexConnectionMode(channel.connectionMode)) {
+                  channel.coexStatus = 'active';
+                }
+                tenant.markModified('channels');
+                await tenant.save();
+                await resetCircuitBreaker(tenant._id.toString(), channel.phoneNumberId).catch(() => {});
+                await invalidateTenantCache(tenant).catch(() => {});
+
+                const resumeFilter: Record<string, any> = {
+                  tenantId: tenant._id,
+                  status: 'paused',
+                  pausedReason: 'ACCOUNT_OFFBOARDED',
+                  $or: [
+                    { channelPhoneNumberId: channel.phoneNumberId },
+                    { 'payload.channelId': channel.channelId },
+                    ...(channel.isDefault ? [{ channelPhoneNumberId: { $in: [null, ''] } }] : []),
+                  ],
+                };
+                const resumedRes = await ScheduledMessage.updateMany(resumeFilter, {
+                  $set: { status: 'pending', scheduledAt: nowRe },
+                  $unset: { pausedReason: 1, pausedAt: 1 },
+                }).catch(() => ({ modifiedCount: 0 }));
+
+                systemLogService.logInfo(
+                  'CHANNELS',
+                  'CHANNEL_RECONNECTED',
+                  `WhatsApp channel ${channel.displayPhoneNumber} reconnected (ACCOUNT_RECONNECTED). Resumed ${resumedRes.modifiedCount || 0} paused jobs.`,
+                  { tenantId: tenant._id, tenantSlug: tenant.slug }
+                );
+                await broadcastRealtimeEvent(tenant._id.toString(), 'channel:reconnected', {
+                  channelId: channel.channelId,
+                  phoneNumberId: channel.phoneNumberId,
+                  displayPhoneNumber: channel.displayPhoneNumber,
+                  status: 'CONNECTED',
+                  resumedJobs: resumedRes.modifiedCount || 0,
+                });
+                await broadcastRealtimeEvent(tenant._id.toString(), 'channel:quality_updated', {
+                  channelId: channel.channelId,
+                  phoneNumberId: channel.phoneNumberId,
+                  displayPhoneNumber: channel.displayPhoneNumber,
+                  status: 'CONNECTED',
+                  healthStatus: 'active',
+                });
               } else if (
                 val.event === 'SMB_APP_DISCONNECTED' ||
                 val.event === 'PARTNER_REMOVED' ||
@@ -856,6 +1014,107 @@ export async function processWebhookPayload(payload: any) {
         continue;
       }
 
+      if (change.field === 'business_capability_update' && change.value) {
+        const val = change.value;
+        const phoneId = String(val.metadata?.phone_number_id || '').trim();
+        const capTenant = phoneId
+          ? await getTenantByPhoneNumberIdCached(phoneId)
+          : wabaTenant
+          ? await Tenant.findById(wabaTenant._id)
+          : null;
+        if (capTenant) {
+          const targetChannels = phoneId
+            ? capTenant.channels.filter((c) => c.phoneNumberId === phoneId)
+            : capTenant.channels.filter((c) => !entryWabaId || c.wabaId === entryWabaId);
+          const rawLimit =
+            val.whatsapp_business_manager_messaging_limit ??
+            val.max_daily_conversations_per_business ??
+            val.current_limit;
+          for (const ch of targetChannels) {
+            if (rawLimit !== undefined && rawLimit !== null) {
+              const normLimit =
+                typeof rawLimit === 'number'
+                  ? rawLimit >= 100000
+                    ? 'TIER_100K'
+                    : rawLimit >= 10000
+                    ? 'TIER_10K'
+                    : rawLimit >= 2000
+                    ? 'TIER_2K'
+                    : rawLimit >= 1000
+                    ? 'TIER_1K'
+                    : 'TIER_250'
+                  : normalizePortfolioMessagingLimit(rawLimit, ch.messagingLimitTier || 'TIER_250');
+              ch.portfolioMessagingLimit = normLimit;
+              ch.messagingLimitTier = normLimit as any;
+              ch.portfolioMessagingLimitUpdatedAt = new Date();
+            } else {
+              await fetchAndCachePortfolioMessagingLimit(capTenant, ch, { force: true }).catch(() => {});
+            }
+            await broadcastRealtimeEvent(capTenant._id.toString(), 'channel:quality_updated', {
+              channelId: ch.channelId,
+              phoneNumberId: ch.phoneNumberId,
+              portfolioMessagingLimit: ch.portfolioMessagingLimit,
+              messagingLimitTier: ch.messagingLimitTier,
+            }).catch(() => {});
+          }
+          capTenant.markModified('channels');
+          await capTenant.save();
+          await invalidateTenantCache(capTenant).catch(() => {});
+        }
+        continue;
+      }
+
+      if (change.field === 'phone_number_name_update' && change.value) {
+        const val = change.value;
+        const phoneId = String(val.metadata?.phone_number_id || '').trim();
+        const rawPhone = String(val.display_phone_number || '').trim();
+        const digitsOnly = rawPhone.replace(/\D/g, '');
+        let nameTenant = phoneId
+          ? await getTenantByPhoneNumberIdCached(phoneId)
+          : wabaTenant
+          ? await Tenant.findById(wabaTenant._id)
+          : null;
+        if (!nameTenant && digitsOnly) {
+          nameTenant = await Tenant.findOne({
+            'channels.displayPhoneNumber': { $in: [rawPhone, `+${digitsOnly}`, digitsOnly] },
+          });
+        }
+        if (nameTenant) {
+          const matchedChannels = phoneId
+            ? nameTenant.channels.filter((c) => c.phoneNumberId === phoneId)
+            : digitsOnly
+            ? nameTenant.channels.filter(
+                (c) => String(c.displayPhoneNumber || '').replace(/\D/g, '') === digitsOnly
+              )
+            : nameTenant.channels.filter((c) => !entryWabaId || c.wabaId === entryWabaId);
+          const decision = String(val.decision || '').trim().toUpperCase();
+          const requestedName = String(val.requested_verified_name || '').trim();
+          for (const ch of matchedChannels) {
+            if (requestedName) ch.pendingDisplayName = requestedName;
+            if (decision === 'APPROVED') {
+              ch.nameStatus = 'APPROVED';
+              ch.newNameStatus = 'APPROVED';
+              ch.displayNameApprovedAt = new Date();
+            } else if (decision) {
+              ch.nameStatus = decision;
+              ch.newNameStatus = decision;
+            }
+            await broadcastRealtimeEvent(nameTenant._id.toString(), 'channel:name_updated', {
+              channelId: ch.channelId,
+              phoneNumberId: ch.phoneNumberId,
+              decision,
+              requestedVerifiedName: requestedName || ch.pendingDisplayName,
+              nameStatus: ch.nameStatus,
+              newNameStatus: ch.newNameStatus,
+            }).catch(() => {});
+          }
+          nameTenant.markModified('channels');
+          await nameTenant.save();
+          await invalidateTenantCache(nameTenant).catch(() => {});
+        }
+        continue;
+      }
+
       // ── SMB APP STATE SYNC & HISTORY BACKFILL (WhatsApp CoEx) ─────────────
       if (change.field === 'smb_app_state_sync' && change.value) {
         const val = change.value;
@@ -865,7 +1124,10 @@ export async function processWebhookPayload(payload: any) {
           : wabaTenant
           ? await Tenant.findById(wabaTenant._id)
           : null;
-        await ingestSmbStateSync(syncTenant, val.state_sync || val.smb_app_state_sync);
+        const syncChannel =
+          syncTenant?.channels?.find((c) => phoneId && c.phoneNumberId === phoneId) ||
+          syncTenant?.channels?.find((c) => !entryWabaId || c.wabaId === entryWabaId);
+        await ingestSmbStateSync(syncTenant, val.state_sync || val.smb_app_state_sync, syncChannel);
         continue;
       }
 
@@ -949,7 +1211,7 @@ export async function processWebhookPayload(payload: any) {
       if (!channel) continue;
 
       if (Array.isArray(value.state_sync) || Array.isArray(value.smb_app_state_sync)) {
-        await ingestSmbStateSync(tenant, value.state_sync || value.smb_app_state_sync);
+        await ingestSmbStateSync(tenant, value.state_sync || value.smb_app_state_sync, channel);
       }
       if (Array.isArray(value.history)) {
         await ingestCoExHistoryChunks(tenant, channel, incomingPhoneNumberId, value.history);
@@ -1326,12 +1588,18 @@ export async function processWebhookPayload(payload: any) {
           if (!recipientPhone && !recipientBsuid) {
             continue;
           }
+          if (recipientPhone && (await isPhoneExcludedByCoexPrivacy(tenant, channel, recipientPhone))) {
+            continue;
+          }
 
           let echoCustomer = recipientPhone
             ? await Customer.findOne({ tenantId: tenant._id, phone: recipientPhone })
             : null;
           if (!echoCustomer && recipientBsuid) {
             echoCustomer = await Customer.findOne({ tenantId: tenant._id, bsuid: recipientBsuid });
+          }
+          if (!echoCustomer && channel?.coexSyncMode === 'existing_customers_only') {
+            continue;
           }
           if (!echoCustomer) {
             const echoDisplayName =
@@ -1369,9 +1637,15 @@ export async function processWebhookPayload(payload: any) {
           }
 
           if (tenant.aiConfig?.humanProxyEnabled !== false) {
-            const muteMins = tenant.settings?.humanTakeoverMuteMinutes || 45;
-            console.log(`[CoEx] Outbound echo detected from mobile app for ${recipientPhone || recipientBsuid}. Activating ${muteMins}-min human proxy snooze.`);
-            echoCustomer.botMutedUntil = new Date(now.getTime() + muteMins * 60 * 1000);
+            const rawMute = tenant.settings?.humanTakeoverMuteMinutes;
+            if (rawMute === 0) {
+              echoCustomer.botMode = 'human';
+              echoCustomer.botMutedUntil = undefined;
+            } else {
+              const muteMins = Number(rawMute) || 45;
+              console.log(`[CoEx] Outbound echo detected from mobile app for ${recipientPhone || recipientBsuid}. Activating ${muteMins}-min human proxy snooze.`);
+              echoCustomer.botMutedUntil = new Date(now.getTime() + muteMins * 60 * 1000);
+            }
           }
           await echoCustomer.save();
 
@@ -2103,6 +2377,8 @@ export async function processWebhookPayload(payload: any) {
         // 6A. NUMERIC MENU & SALON QUICK-REPLY INTERCEPTOR ("1", "2", "3", "YES", Template Buttons)
         const isBotMuted =
           Boolean(customer.optOut) ||
+          customer.botMode === 'human' ||
+          Boolean(customer.aiAutoReplyDisabled) ||
           optTransition !== null ||
           (tenant.aiConfig?.humanProxyEnabled !== false && Boolean(customer.botMutedUntil && new Date(customer.botMutedUntil) > now));
         let numericMenuHandled = false;

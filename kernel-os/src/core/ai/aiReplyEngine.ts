@@ -401,7 +401,7 @@ export async function handleAIAutoReply(
   if (customer.optOut) {
     return { replied: false, reason: 'Customer opted out' };
   }
-  if (customer.aiAutoReplyDisabled) {
+  if (customer.aiAutoReplyDisabled || customer.botMode === 'human') {
     return { replied: false, reason: 'AI auto-reply disabled for this conversation (human handoff active)' };
   }
 
