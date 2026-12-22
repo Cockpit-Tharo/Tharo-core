@@ -41,6 +41,11 @@ export interface IWeddingUser extends Document {
   allowedWeddingIds: Types.ObjectId[];
   weddingPermissions?: IWeddingPermissionEntry[];
   invitedByUserId?: Types.ObjectId;
+  hostMagicTokenHash?: string;
+  hostMagicTokenExpiresAt?: Date;
+  hostMagicTokenWeddingId?: Types.ObjectId;
+  hostMagicTokenIssuedAt?: Date;
+  hostMagicTokenRevokedAt?: Date;
   preferredLocale: string;
   lastLoginAt?: Date;
   isActive: boolean;
@@ -101,6 +106,11 @@ const WeddingUserSchema = new Schema<IWeddingUser>(
     allowedWeddingIds: { type: [Schema.Types.ObjectId], default: [] },
     weddingPermissions: { type: [WeddingPermissionSubSchema], default: [] },
     invitedByUserId: { type: Schema.Types.ObjectId },
+    hostMagicTokenHash: { type: String, trim: true },
+    hostMagicTokenExpiresAt: { type: Date },
+    hostMagicTokenWeddingId: { type: Schema.Types.ObjectId },
+    hostMagicTokenIssuedAt: { type: Date },
+    hostMagicTokenRevokedAt: { type: Date },
     preferredLocale: { type: String, default: 'en' },
     lastLoginAt: { type: Date },
     isActive: { type: Boolean, default: true },

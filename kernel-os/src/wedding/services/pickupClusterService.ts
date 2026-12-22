@@ -6,10 +6,15 @@ import getCrewSyncReceiptModel from '../models/CrewSyncReceipt';
 import getRoomModel from '../models/Room';
 import getWeddingModelDef from '../models/Wedding';
 import getCeremonyModel from '../models/Ceremony';
+import getMessageJobModel from '../models/MessageJob';
 import { generateUrlToken, hashWeddingSecret, verifyWeddingSecret } from '../utils/cryptoUtils';
-import { normalizeToE164 } from '../utils/phoneUtils';
+import { normalizeToE164, resolveCountryIso2 } from '../utils/phoneUtils';
 import { emitWeddingDomainEvent } from '../adapters/events/WeddingEventBus';
-import { syncHouseholdPrepReminders } from './messagingOrchestrator';
+import {
+  dispatchDueWeddingMessageJobs,
+  resolveHouseholdWhatsAppRecipients,
+  syncHouseholdPrepReminders,
+} from './messagingOrchestrator';
 
 /**
  * Deterministic 30–45 minute Pickup / Departure Batch Clusterer.
@@ -1002,10 +1007,213 @@ export interface OfflineCrewSyncActionInput {
     | 'room_checked_in'
     | 'hamper_placed'
     | 'room_published'
-    | 'gate_checked_in';
+    | 'gate_checked_in'
+    | 'driver_waiting_ping';
   targetId: string;
   expectedVersion?: number;
   clientTimestamp: string;
+  driverName?: string;
+  vehicleLabel?: string;
+  driverPhoneE164?: string;
+  gateNote?: string;
+}
+
+export async function dispatchCrewDriverWaitingPing(input: {
+  pass: any;
+  householdId: string;
+  receiptId?: string;
+  driverName?: string;
+  vehicleLabel?: string;
+  driverPhoneE164?: string;
+  gateNote?: string;
+}) {
+  const { pass } = input;
+  if (!['airport_desk', 'hotel_desk', 'family_helper'].includes(String(pass.role || ''))) {
+    const err: any = new Error('Forbidden: only arrival/hospitality crew passes can send driver waiting alerts.');
+    err.status = 403;
+    err.code = 'CREW_ROLE_FORBIDDEN';
+    throw err;
+  }
+  if (!Types.ObjectId.isValid(input.householdId)) {
+    const err: any = new Error('Invalid householdId.');
+    err.status = 400;
+    throw err;
+  }
+
+  const Household = getHouseholdModel();
+  const TravelBatch = getTravelBatchModel();
+  const Room = getRoomModel();
+  const Receipt = getCrewSyncReceiptModel();
+  const MessageJob = getMessageJobModel();
+  const Wedding = getWeddingModelDef();
+
+  const [hh, wedding, passBatches, passRooms] = await Promise.all([
+    Household.findOne({ _id: input.householdId, agencyId: pass.agencyId, weddingId: pass.weddingId }).lean(),
+    Wedding.findOne({ _id: pass.weddingId, agencyId: pass.agencyId })
+      .select('_id agencyId title venueCountry isDemo')
+      .lean(),
+    TravelBatch.find({ agencyId: pass.agencyId, weddingId: pass.weddingId }).lean(),
+    Room.find({ agencyId: pass.agencyId, weddingId: pass.weddingId }).lean(),
+  ]);
+
+  if (!hh || !wedding) {
+    const err: any = new Error('Household not found for this wedding.');
+    err.status = 404;
+    throw err;
+  }
+
+  const hasBatchScope = Array.isArray(pass.assignedBatchIds) && pass.assignedBatchIds.length > 0;
+  const hasRoomScope =
+    (Array.isArray(pass.assignedRoomIds) && pass.assignedRoomIds.length > 0) ||
+    (Array.isArray(pass.assignedHotelNames) && pass.assignedHotelNames.length > 0);
+
+  if (pass.role === 'airport_desk' && hasBatchScope) {
+    const allowedBatchSet = new Set(pass.assignedBatchIds.map(String));
+    const inScope = passBatches.some(
+      (b: any) =>
+        allowedBatchSet.has(String(b._id)) &&
+        (b.memberStops || []).some((s: any) => String(s.householdId) === String(hh._id))
+    );
+    if (!inScope) {
+      const err: any = new Error('Forbidden: household is outside your assigned arrival batch scope.');
+      err.status = 403;
+      err.code = 'CREW_HOUSEHOLD_SCOPE_FORBIDDEN';
+      throw err;
+    }
+  } else if (pass.role === 'hotel_desk' && hasRoomScope) {
+    const roomSet = new Set((pass.assignedRoomIds || []).map(String));
+    const hotelSet = new Set(
+      (pass.assignedHotelNames || []).map((h: string) => String(h).trim().toLowerCase())
+    );
+    const inScope = passRooms.some(
+      (r: any) =>
+        String(r.assignedHouseholdId || '') === String(hh._id) &&
+        (roomSet.has(String(r._id)) || hotelSet.has(String(r.hotelName || '').trim().toLowerCase()))
+    );
+    if (!inScope) {
+      const err: any = new Error('Forbidden: household is outside your assigned hotel/room scope.');
+      err.status = 403;
+      err.code = 'CREW_HOUSEHOLD_SCOPE_FORBIDDEN';
+      throw err;
+    }
+  }
+
+  if (input.receiptId) {
+    const dup = await Receipt.findOne({ crewPassId: pass._id, clientActionId: input.receiptId }).lean();
+    if (dup) {
+      return {
+        sent: true,
+        deduped: true,
+        ...(dup.responseSnapshot || {}),
+      };
+    }
+  }
+
+  const hhBatch = passBatches.find((b: any) =>
+    (b.memberStops || []).some((s: any) => String(s.householdId) === String(hh._id))
+  );
+  const driverName = String(input.driverName || hhBatch?.driverName || 'Your Chauffeur').trim();
+  const vehicleLabel = String(
+    input.vehicleLabel || hhBatch?.vehiclePlate || hhBatch?.vehicleLabel || 'Hotel Transfer Car'
+  ).trim();
+  const driverPhone = String(input.driverPhoneE164 || hhBatch?.driverPhoneE164 || '').trim();
+  const gateNote = String(input.gateNote || hhBatch?.pickupGate || 'Arrival Exit Gate').trim();
+
+  const messagePreview = `Namaste ${hh.salutation ? `${hh.salutation} ` : ''}${hh.householdName}! Welcome to ${wedding.title}. ${driverName} (${vehicleLabel}) is waiting at ${gateNote}.${driverPhone ? ` Chauffeur contact: ${driverPhone}` : ''}`;
+
+  const recipients = hh.whatsappOptOut
+    ? []
+    : resolveHouseholdWhatsAppRecipients(hh, {
+        defaultCountry: resolveCountryIso2(wedding.venueCountry),
+      });
+
+  let queuedCount = 0;
+  for (const rec of recipients) {
+    const idem = input.receiptId
+      ? `driver_wait:${String(pass._id)}:${input.receiptId}:${rec.phoneE164}`
+      : `driver_wait:${String(wedding._id)}:${String(hh._id)}:${rec.phoneE164}:${Date.now()}:${generateUrlToken(3)}`;
+    try {
+      await MessageJob.create({
+        agencyId: wedding.agencyId,
+        weddingId: wedding._id,
+        householdId: hh._id,
+        ...(rec.memberId && !rec.isPrimary ? { memberId: rec.memberId } : {}),
+        recipientPhoneE164: rec.phoneE164,
+        recipientName: rec.recipientName || hh.householdName,
+        idempotencyKey: idem,
+        triggerType: 'manual_custom',
+        autoStage: 'crew_driver_waiting',
+        templateCategory: 'utility_template',
+        templateName: 'tharo_wedding_utility_v1',
+        resolvedBody: messagePreview,
+        templateVariables: [messagePreview],
+        scheduledFor: new Date(),
+        priority: 1,
+        status: 'queued',
+        isDemoSimulated: Boolean(wedding.isDemo),
+      });
+      queuedCount += 1;
+    } catch (err: any) {
+      if (err?.code !== 11000) throw err;
+    }
+  }
+
+  if (queuedCount > 0) {
+    await dispatchDueWeddingMessageJobs(10, String(wedding._id)).catch(() => null);
+  }
+
+  const snapshot = {
+    householdId: String(hh._id),
+    householdName: hh.householdName,
+    recipientCount: queuedCount,
+    driverName,
+    vehicleLabel,
+    driverPhone,
+    gateNote,
+    messagePreview,
+  };
+
+  if (input.receiptId) {
+    try {
+      await Receipt.create({
+        agencyId: pass.agencyId,
+        weddingId: pass.weddingId,
+        crewPassId: pass._id,
+        clientActionId: input.receiptId,
+        actionType: 'driver_waiting_ping',
+        targetId: hh._id,
+        clientTimestamp: new Date(),
+        resultStatus: 'applied',
+        responseSnapshot: snapshot,
+      });
+    } catch (receiptErr: any) {
+      if (receiptErr?.code !== 11000) throw receiptErr;
+    }
+  }
+
+  await emitWeddingDomainEvent({
+    agencyId: String(pass.agencyId),
+    weddingId: String(pass.weddingId),
+    eventName: 'crew.driver_waiting',
+    audience: 'crew',
+    householdId: String(hh._id),
+    data: snapshot,
+    activity: {
+      actorRole: 'crew',
+      actorId: String(pass._id),
+      actorName: pass.label,
+      summary: `Driver Waiting alert sent to ${hh.householdName} (${vehicleLabel} at ${gateNote})`,
+      entityType: 'household',
+      entityId: String(hh._id),
+      hostVisible: true,
+    },
+  }).catch(() => null);
+
+  return {
+    sent: true,
+    deduped: false,
+    ...snapshot,
+  };
 }
 
 /**
@@ -1153,6 +1361,28 @@ export async function syncOfflineCrewActions(input: {
       });
 
       results.push({ clientActionId: act.clientActionId, status: 'applied', serverState: snapshot });
+    } else if (act.actionType === 'driver_waiting_ping') {
+      try {
+        const res = await dispatchCrewDriverWaitingPing({
+          pass,
+          householdId: act.targetId,
+          receiptId: act.clientActionId,
+          driverName: act.driverName,
+          vehicleLabel: act.vehicleLabel,
+          driverPhoneE164: act.driverPhoneE164,
+          gateNote: act.gateNote,
+        });
+        results.push({
+          clientActionId: act.clientActionId,
+          status: res.deduped ? 'deduped' : 'applied',
+          serverState: res,
+        });
+      } catch (pingErr: any) {
+        results.push({
+          clientActionId: act.clientActionId,
+          status: pingErr?.status === 403 ? 'forbidden' : 'not_found',
+        });
+      }
     } else if (act.actionType === 'gate_checked_in') {
       if (
         pass.role !== 'ceremony_runner' &&

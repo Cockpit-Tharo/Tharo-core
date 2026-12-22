@@ -6,7 +6,8 @@ export type CrewOfflineActionType =
   | 'room_checked_in'
   | 'hamper_placed'
   | 'room_published'
-  | 'gate_checked_in';
+  | 'gate_checked_in'
+  | 'driver_waiting_ping';
 
 export interface QueuedCrewAction {
   clientActionId: string;
@@ -15,6 +16,10 @@ export interface QueuedCrewAction {
   expectedVersion: number;
   clientTimestamp: string;
   label?: string;
+  driverName?: string;
+  vehicleLabel?: string;
+  driverPhoneE164?: string;
+  gateNote?: string;
 }
 
 export interface CrewSyncReceipt {

@@ -304,7 +304,12 @@ export function WeddingPickupsView({
   const [crewPhone, setCrewPhone] = useState('');
   const [crewAssignedHotels, setCrewAssignedHotels] = useState<string[]>([]);
   const [crewAssignedBatchIds, setCrewAssignedBatchIds] = useState<string[]>([]);
-  const [lastIssuedPass, setLastIssuedPass] = useState<{ passToken: string; pin: string; label: string } | null>(null);
+  const [lastIssuedPass, setLastIssuedPass] = useState<{
+    passId?: string;
+    passToken: string;
+    pin: string;
+    label: string;
+  } | null>(null);
   const [resetPinResult, setResetPinResult] = useState<{ passId: string; pin: string } | null>(null);
   const [copiedUrl, setCopiedUrl] = useState<string | null>(null);
 
@@ -901,6 +906,33 @@ export function WeddingPickupsView({
     }
   };
 
+  const handleSendCrewPassBriefing = async (passId: string, label: string, plainPin?: string) => {
+    setBusy(true);
+    setNotice(null);
+    try {
+      const res = await weddingApiFetch<{
+        sent?: boolean;
+        waMeUrl?: string;
+      }>(
+        `/planner/weddings/${encodeURIComponent(wedding._id)}/crew-passes/${encodeURIComponent(passId)}/send-briefing`,
+        {
+          method: 'POST',
+          body: JSON.stringify(plainPin ? { pin: plainPin } : {}),
+        }
+      );
+      if (res?.sent) {
+        setNotice(`Crew Pass briefing sent on WhatsApp to "${label}".`);
+      } else if (res?.waMeUrl && typeof window !== 'undefined') {
+        window.open(res.waMeUrl, '_blank', 'noopener,noreferrer');
+        setNotice(`No saved phone on "${label}" — opened WhatsApp share draft.`);
+      }
+    } catch (err: any) {
+      setNotice(err?.message || 'Unable to send crew pass briefing on WhatsApp');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const openEditCrewPass = (pass: any) => {
     setEditingCrewPass(pass);
     setCrewRole((pass.role || 'airport_desk') as any);
@@ -991,6 +1023,7 @@ export function WeddingPickupsView({
       const token = out.pass?.passToken || out.passToken;
       if (token) {
         setLastIssuedPass({
+          passId: out.pass?._id ? String(out.pass._id) : undefined,
           passToken: token,
           pin: out.plainPin || crewPin || '1234',
           label: out.pass?.label || crewLabel,
@@ -1933,6 +1966,23 @@ export function WeddingPickupsView({
                   {copiedUrl === lastIssuedPass.passToken ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
                   <span>Copy Link</span>
                 </button>
+                {lastIssuedPass.passId && !isReadOnly && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() =>
+                      void handleSendCrewPassBriefing(
+                        lastIssuedPass.passId!,
+                        lastIssuedPass.label,
+                        lastIssuedPass.pin
+                      )
+                    }
+                    className="tahoe-touch-target relative h-7 px-2.5 rounded-lg bg-[#008069] hover:bg-[#006b57] text-white font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                  >
+                    <MessageCircle className="w-3 h-3" />
+                    <span>Send Pass on WhatsApp</span>
+                  </button>
+                )}
               </div>
             </div>
           )}
@@ -2321,6 +2371,26 @@ export function WeddingPickupsView({
                                         <Copy className="w-3.5 h-3.5" />
                                       )}
                                     </button>
+                                    {!isReadOnly && !p.revokedAt && (
+                                      <button
+                                        type="button"
+                                        disabled={busy}
+                                        onClick={() =>
+                                          void handleSendCrewPassBriefing(
+                                            String(p._id),
+                                            String(p.label || 'Crew Pass'),
+                                            resetPinResult?.passId === String(p._id)
+                                              ? resetPinResult.pin
+                                              : undefined
+                                          )
+                                        }
+                                        aria-label={`Send pass on WhatsApp for ${p.label}`}
+                                        data-tahoe-tooltip="Send Pass on WhatsApp"
+                                        className={getSalonTableIconBtnClass('teal')}
+                                      >
+                                        <MessageCircle className="w-3.5 h-3.5" />
+                                      </button>
+                                    )}
                                     <a
                                       href={buildWeddingHref(
                                         host,
@@ -2452,6 +2522,25 @@ export function WeddingPickupsView({
                               {copiedUrl === p.passToken ? <Check className="w-3 h-3 text-teal-600" /> : <Copy className="w-3 h-3" />}
                               <span>Copy Link</span>
                             </button>
+                            {!isReadOnly && !p.revokedAt && (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() =>
+                                  void handleSendCrewPassBriefing(
+                                    String(p._id),
+                                    String(p.label || 'Crew Pass'),
+                                    resetPinResult?.passId === String(p._id)
+                                      ? resetPinResult.pin
+                                      : undefined
+                                  )
+                                }
+                                className="h-7 px-2.5 rounded-lg bg-[#008069] hover:bg-[#006b57] text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 tahoe-touch-target relative"
+                              >
+                                <MessageCircle className="w-3 h-3" />
+                                <span>WhatsApp</span>
+                              </button>
+                            )}
                             <a
                               href={buildWeddingHref(host, wedding.subdomainSlug, `crew/${encodeURIComponent(p.passToken)}`)}
                               target="_blank"

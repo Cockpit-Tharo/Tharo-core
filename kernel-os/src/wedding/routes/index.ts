@@ -37,6 +37,7 @@ import {
   assertValidWeddingSlug,
   buildRbacRoutesForRole,
   claimHouseholdMemberSlot,
+  redeemHostMagicLink,
   requestUnifiedSlugOtp,
   verifyUnifiedSlugOtp,
 } from '../services/authService';
@@ -61,6 +62,7 @@ import { validateCrewPassAccess } from '../services/pickupClusterService';
 import getRoomModel from '../models/Room';
 import { hashWeddingSecret } from '../utils/cryptoUtils';
 import { assertValidWeddingStorageKey, buildWatermarkedIdAsset } from '../adapters/storage/PrivateR2WeddingAdapter';
+import { normalizeToE164, resolveCountryIso2 } from '../utils/phoneUtils';
 import { previewPortalTicketOcr } from '../services/weddingOcrService';
 
 const weddingRouter = Router();
@@ -1052,6 +1054,83 @@ weddingRouter.get('/:slug/hotel-desk/id-preview/:memberId', async (req: Request,
     return res.send(watermarked.buffer);
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+/**
+ * 1-Tap Signed Host Magic Link Redemption (`POST /api/wedding/:slug/host/magic-login`):
+ * Strictly binds session cookies to `HOST` (`HOST_COOKIE_NAME` + `wed_sid_<weddingId>`), NEVER `PLANNER_COOKIE_NAME`.
+ */
+weddingRouter.post('/:slug/host/magic-login', async (req: Request, res: Response) => {
+  try {
+    const magicToken = String(req.body?.magicToken || req.body?.token || '').trim();
+    if (!magicToken) {
+      return res.status(400).json({ error: 'magicToken is required.' });
+    }
+    const result = await redeemHostMagicLink({
+      slug: String(req.params.slug),
+      magicToken,
+      userAgent: req.headers['user-agent'],
+    });
+    res.cookie(HOST_COOKIE_NAME, result.hostJwt, buildFirstPartyCookieOptions(result.expiresAt, req));
+    res.cookie(
+      getWeddingSessionCookieName(result.weddingId),
+      result.sessionToken,
+      buildFirstPartyCookieOptions(result.expiresAt, req)
+    );
+    return res.json({
+      authenticated: true,
+      role: 'HOST',
+      hostSide: result.hostSide,
+      weddingId: result.weddingId,
+      slug: result.slug,
+      redirectTo: `/${result.slug}/host`,
+    });
+  } catch (err: any) {
+    return res
+      .status(err.status || 401)
+      .json({ error: err.message || 'Magic link verification failed.', ...(err.code ? { code: err.code } : {}) });
+  }
+});
+
+/**
+ * Table QR Optional Post-Upload Gallery Notification Opt-In (`POST /api/wedding/:slug/table-qr/gallery-opt-in`)
+ */
+weddingRouter.post('/:slug/table-qr/gallery-opt-in', async (req: Request, res: Response) => {
+  try {
+    const cleanSlug = assertValidWeddingSlug(String(req.params.slug));
+    const Wedding = getWeddingModelDef();
+    const wedding = await Wedding.findOne({ subdomainSlug: cleanSlug });
+    if (!wedding) return res.status(404).json({ error: 'Wedding not found.' });
+
+    const token = String(req.body?.token || '').trim();
+    const expectedToken = wedding.tableQrToken || (await ensureWeddingTableQrToken(String(wedding._id)));
+    if (!token || token !== expectedToken) {
+      return res.status(403).json({ error: 'Invalid or expired Table QR code.', code: 'TABLE_QR_INVALID_TOKEN' });
+    }
+
+    const clientFp = String(req.ip || req.socket.remoteAddress || 'anon').trim();
+    assertTableQrRateLimit(`${String(wedding._id)}:optin`, clientFp, 10);
+
+    const rawPhone = String(req.body?.phone || req.body?.phoneE164 || '').trim();
+    const phoneE164 = normalizeToE164(rawPhone, resolveCountryIso2(wedding.venueCountry));
+    if (!phoneE164) {
+      return res.status(400).json({ error: 'Enter a valid mobile number with country code.' });
+    }
+    const guestName = String(req.body?.guestName || '').trim().slice(0, 80) || undefined;
+
+    const existing = Array.isArray(wedding.galleryOptInPhones) ? wedding.galleryOptInPhones : [];
+    const already = existing.some((e) => e.phoneE164 === phoneE164);
+    if (!already && existing.length < 2000) {
+      existing.push({ phoneE164, ...(guestName ? { guestName } : {}), optedInAt: new Date() });
+      wedding.galleryOptInPhones = existing;
+      wedding.markModified('galleryOptInPhones');
+      await wedding.save();
+    }
+
+    return res.json({ optedIn: true, phoneE164 });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
   }
 });
 

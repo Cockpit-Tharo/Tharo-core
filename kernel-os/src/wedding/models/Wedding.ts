@@ -255,6 +255,7 @@ export interface IWedding extends Document {
   officialAlbumLabel?: string;
   wabaOverride?: {
     useAgencyDefault: boolean;
+    senderMode?: 'agency_default' | 'dedicated_cloud_api' | 'host_coex';
     wabaEntryId?: string;
     label?: string;
     brandName?: string;
@@ -263,7 +264,46 @@ export interface IWedding extends Document {
     displayPhoneNumber?: string;
     accessToken?: string;
     coExEnabled?: boolean;
+    connectionStatus?: 'connected' | 'offboarded_reconnecting' | 'disconnected';
+    offboardedAt?: Date;
+    lastCoexActivityAt?: Date;
+    portfolioMessagingLimit?: string;
+    portfolioMessagingLimitUpdatedAt?: Date;
+    verifiedName?: string;
+    pendingDisplayName?: string;
+    nameStatus?: string;
+    newNameStatus?: string;
+    displayNameApprovedAt?: Date;
+    monthlyServiceReplyMonth?: string;
+    monthlyServiceReplyCount?: number;
+    businessProfile?: {
+      about?: string;
+      description?: string;
+      profilePictureUrl?: string;
+      updatedAt?: Date;
+    };
   };
+  dailyHostDigestEnabled?: boolean;
+  dailyHostDigestTime?: string;
+  dailyHostDigestLastSentDateKey?: string;
+  dailyHostDigestLastMetrics?: Record<
+    string,
+    { rsvpYes: number; rsvpDeclined: number; pendingRequests: number; pendingPhotos: number }
+  >;
+  vendorSnapshots?: {
+    catererPhoneE164?: string;
+    catererT24Enabled?: boolean;
+    catererT6Enabled?: boolean;
+    hotelDeskSnapshotsEnabled?: boolean;
+    lastCatererT24SentKey?: string;
+    lastCatererT6SentKey?: string;
+    lastHotelT24SentKey?: string;
+  };
+  galleryOptInPhones?: Array<{
+    phoneE164: string;
+    guestName?: string;
+    optedInAt: Date;
+  }>;
   isDemo: boolean;
   isPublished: boolean;
   status: WeddingStatus;
@@ -535,6 +575,11 @@ const WeddingSchema = new Schema<IWedding>(
     officialAlbumLabel: { type: String, trim: true },
     wabaOverride: {
       useAgencyDefault: { type: Boolean, default: true },
+      senderMode: {
+        type: String,
+        enum: ['agency_default', 'dedicated_cloud_api', 'host_coex'],
+        default: 'agency_default',
+      },
       wabaEntryId: { type: String, trim: true },
       label: { type: String, trim: true },
       brandName: { type: String, trim: true },
@@ -543,6 +588,56 @@ const WeddingSchema = new Schema<IWedding>(
       displayPhoneNumber: { type: String, trim: true },
       accessToken: { type: String },
       coExEnabled: { type: Boolean, default: true },
+      connectionStatus: {
+        type: String,
+        enum: ['connected', 'offboarded_reconnecting', 'disconnected'],
+        default: 'connected',
+      },
+      offboardedAt: { type: Date },
+      lastCoexActivityAt: { type: Date },
+      portfolioMessagingLimit: { type: String, trim: true },
+      portfolioMessagingLimitUpdatedAt: { type: Date },
+      verifiedName: { type: String, trim: true },
+      pendingDisplayName: { type: String, trim: true },
+      nameStatus: { type: String, trim: true },
+      newNameStatus: { type: String, trim: true },
+      displayNameApprovedAt: { type: Date },
+      monthlyServiceReplyMonth: { type: String, trim: true },
+      monthlyServiceReplyCount: { type: Number, default: 0, min: 0 },
+      businessProfile: {
+        type: {
+          _id: false,
+          about: { type: String, trim: true, maxlength: 139 },
+          description: { type: String, trim: true, maxlength: 512 },
+          profilePictureUrl: { type: String, trim: true },
+          updatedAt: { type: Date },
+        },
+        default: undefined,
+      },
+    },
+    dailyHostDigestEnabled: { type: Boolean, default: false },
+    dailyHostDigestTime: { type: String, trim: true, default: '20:00' },
+    dailyHostDigestLastSentDateKey: { type: String, trim: true },
+    dailyHostDigestLastMetrics: { type: Schema.Types.Mixed, default: undefined },
+    vendorSnapshots: {
+      catererPhoneE164: { type: String, trim: true },
+      catererT24Enabled: { type: Boolean, default: false },
+      catererT6Enabled: { type: Boolean, default: false },
+      hotelDeskSnapshotsEnabled: { type: Boolean, default: false },
+      lastCatererT24SentKey: { type: String, trim: true },
+      lastCatererT6SentKey: { type: String, trim: true },
+      lastHotelT24SentKey: { type: String, trim: true },
+    },
+    galleryOptInPhones: {
+      type: [
+        {
+          _id: false,
+          phoneE164: { type: String, required: true, trim: true },
+          guestName: { type: String, trim: true },
+          optedInAt: { type: Date, default: Date.now },
+        },
+      ],
+      default: [],
     },
     isDemo: { type: Boolean, default: false, index: true },
     isPublished: { type: Boolean, default: false },

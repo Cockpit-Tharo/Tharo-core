@@ -1,4 +1,6 @@
+import axios from 'axios';
 import { Router, Request, Response } from 'express';
+import { getWeddingMetaGraphBaseUrl } from '../adapters/messaging/MetaWhatsAppWeddingAdapter';
 import { getStorageAdapter } from '../adapters';
 import {
   assertValidWeddingStorageKey,
@@ -79,6 +81,8 @@ import {
 } from '../services/demoWeddingSeeder';
 import {
   inviteHostToWedding,
+  issueHostMagicLink,
+  revokeHostMagicLink,
   assertValidWeddingSlug,
   toggleHouseholdFamilyLinkLock,
   unlinkHouseholdMemberPhone,
@@ -121,8 +125,11 @@ import {
   updateTravelBatchStatus,
 } from '../services/pickupClusterService';
 import {
+  computeCoexHeartbeat,
   deleteWeddingTemplate,
   dispatchDueWeddingMessageJobs,
+  fetchWeddingPortfolioMessagingLimit,
+  getCurrentUtcMonthKey,
   getMultiWeddingChatsOverview,
   getWeddingCampaignDetail,
   getWeddingChatTimeline,
@@ -130,15 +137,18 @@ import {
   listWeddingCampaigns,
   listWeddingTemplates,
   markWeddingHouseholdRepliesRead,
+  parsePortfolioTierNumericLimit,
   previewCustomGroupDispatch,
   queueCustomGroupDispatch,
   queueWeddingInviteCampaign,
   resolveEffectiveWabaForWedding,
   resolveGroupHouseholds,
+  runDailyHostDigestSweep,
   sendWeddingChatReaction,
   sendWeddingDirectChatMessage,
   syncWeddingAutomatedReminders,
   syncWeddingTemplatesWithMeta,
+  triggerVendorSnapshotDispatch,
   updateWeddingChatMeta,
   upsertWeddingTemplate,
 } from '../services/messagingOrchestrator';
@@ -243,6 +253,35 @@ function normalizeAdminWeddingPermissions(permsInput: any, grantedByUserId: stri
     });
 }
 
+async function computeAgencyLaunchpadState(agency: any) {
+  if (!agency) {
+    return {
+      hasConfiguredWaba: false,
+      hasRealWedding: false,
+      hasImportedContacts: false,
+      launchpadDismissed: false,
+    };
+  }
+  const hasPoolWaba = Array.isArray(agency.wabaPool) && agency.wabaPool.some((p: any) => Boolean(p?.phoneNumberId));
+  const hasPrimaryWaba = agency.wabaConfig?.mode === 'agency_waba' && Boolean(agency.wabaConfig?.phoneNumberId);
+  const [hasRealWedding, hasImportedContacts] = await Promise.all([
+    getWeddingModelDef()
+      .exists({ agencyId: agency._id, isDemo: { $ne: true } })
+      .then(Boolean)
+      .catch(() => false),
+    getWeddingContactModel()
+      .exists({ agencyId: agency._id })
+      .then(Boolean)
+      .catch(() => false),
+  ]);
+  return {
+    hasConfiguredWaba: Boolean(hasPrimaryWaba || hasPoolWaba),
+    hasRealWedding,
+    hasImportedContacts,
+    launchpadDismissed: Boolean(agency.launchpadDismissed),
+  };
+}
+
 async function serializeAgencyForClient(agency: any) {
   if (!agency) return null;
   const obj = typeof agency.toObject === 'function' ? agency.toObject() : { ...agency };
@@ -252,6 +291,8 @@ async function serializeAgencyForClient(agency: any) {
       .createPresignedDownloadUrl(String(obj.brandLogoStorageKey), 3600)
       .catch(() => '');
   }
+  const currentMonth = getCurrentUtcMonthKey();
+  const resolveMonthly = (m?: string, c?: number) => (m === currentMonth ? Number(c || 0) : 0);
   const safeWabaConfig = obj.wabaConfig
     ? {
         mode: obj.wabaConfig.mode,
@@ -261,6 +302,19 @@ async function serializeAgencyForClient(agency: any) {
         displayPhoneNumber: obj.wabaConfig.displayPhoneNumber,
         coExEnabled: obj.wabaConfig.coExEnabled,
         hasToken: Boolean(obj.wabaConfig.accessToken),
+        portfolioMessagingLimit: obj.wabaConfig.portfolioMessagingLimit || 'TIER_250',
+        verifiedName: obj.wabaConfig.verifiedName || null,
+        nameStatus: obj.wabaConfig.nameStatus || null,
+        newNameStatus: obj.wabaConfig.newNameStatus || null,
+        connectionStatus: obj.wabaConfig.connectionStatus || 'connected',
+        offboardedAt: obj.wabaConfig.offboardedAt || null,
+        lastCoexActivityAt: obj.wabaConfig.lastCoexActivityAt || null,
+        monthlyServiceReplyMonth: currentMonth,
+        monthlyServiceReplyCount: resolveMonthly(
+          obj.wabaConfig.monthlyServiceReplyMonth,
+          obj.wabaConfig.monthlyServiceReplyCount
+        ),
+        monthlyFreeServiceLimit: 1000,
       }
     : undefined;
   const safeWabaPool = Array.isArray(obj.wabaPool)
@@ -272,6 +326,19 @@ async function serializeAgencyForClient(agency: any) {
         phoneNumberId: p.phoneNumberId,
         displayPhoneNumber: p.displayPhoneNumber,
         coExEnabled: p.coExEnabled,
+        senderMode: p.senderMode || (p.coExEnabled === false ? 'dedicated_cloud_api' : 'agency_default'),
+        portfolioMessagingLimit: p.portfolioMessagingLimit || 'TIER_250',
+        verifiedName: p.verifiedName || null,
+        pendingDisplayName: p.pendingDisplayName || null,
+        nameStatus: p.nameStatus || null,
+        newNameStatus: p.newNameStatus || null,
+        connectionStatus: p.connectionStatus || 'connected',
+        offboardedAt: p.offboardedAt || null,
+        lastCoexActivityAt: p.lastCoexActivityAt || null,
+        monthlyServiceReplyMonth: currentMonth,
+        monthlyServiceReplyCount: resolveMonthly(p.monthlyServiceReplyMonth, p.monthlyServiceReplyCount),
+        monthlyFreeServiceLimit: 1000,
+        businessProfile: p.businessProfile || null,
         isDefault: p.isDefault,
         connectedAt: p.connectedAt,
         hasToken: Boolean(p.accessToken),
@@ -449,11 +516,12 @@ router.get('/agency', async (req: Request, res: Response) => {
     }
 
     const isSuperAdmin = (req.weddingUser!.agencyRole || 'super_admin') === 'super_admin';
-    const [demoVis, pendingEditRequestsCount] = await Promise.all([
+    const [demoVis, pendingEditRequestsCount, launchpad] = await Promise.all([
       getAgencyDemoVisibility(agencyId),
       isSuperAdmin
         ? getEditAccessRequestModel().countDocuments({ agencyId, status: 'pending' })
         : Promise.resolve(0),
+      computeAgencyLaunchpadState(agency),
     ]);
     return res.json({
       agency: await serializeAgencyForClient(agency),
@@ -462,6 +530,7 @@ router.get('/agency', async (req: Request, res: Response) => {
       isDevMode,
       maxAdminSeats: getAgencyMaxAdminSeats(agency?.entitlements),
       pendingEditRequestsCount,
+      launchpad,
     });
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message });
@@ -568,6 +637,9 @@ router.patch('/agency', requireWeddingSuperAdmin, async (req: Request, res: Resp
     }
     if (body.defaultTimezone !== undefined) {
       agency.defaultTimezone = String(body.defaultTimezone || 'Asia/Kolkata').trim().slice(0, 64) || 'Asia/Kolkata';
+    }
+    if (body.launchpadDismissed !== undefined) {
+      agency.launchpadDismissed = Boolean(body.launchpadDismissed);
     }
 
     if (body.governanceDefaults && typeof body.governanceDefaults === 'object') {
@@ -1038,7 +1110,10 @@ router.get('/weddings', async (req: Request, res: Response) => {
     }
   }
 
-  return res.json({ weddings, demoWedding, demoVisibility: demoVis });
+  const agencyDocForLaunchpad = await getAgencyModel().findById(agencyId).lean();
+  const launchpad = await computeAgencyLaunchpadState(agencyDocForLaunchpad);
+
+  return res.json({ weddings, demoWedding, demoVisibility: demoVis, launchpad });
 });
 
 router.get('/demo', requireWeddingSuperAdmin, async (req: Request, res: Response) => {
@@ -2941,19 +3016,26 @@ router.get('/weddings/:weddingId/hosts', async (req: Request, res: Response) => 
         allowedWeddingIds: wedding._id,
         isActive: { $ne: false },
       })
-      .select('_id name phoneE164 email hostSide isActive lastLoginAt createdAt')
+      .select('_id name phoneE164 email hostSide isActive lastLoginAt createdAt hostMagicTokenIssuedAt hostMagicTokenExpiresAt hostMagicTokenRevokedAt')
       .sort({ createdAt: 1 })
       .lean();
     return res.json({
-      hosts: hosts.map((h) => ({
+      hosts: hosts.map((h: any) => ({
         _id: String(h._id),
+        userId: String(h._id),
         name: h.name,
         phoneE164: h.phoneE164 || '',
         email: h.email || '',
-        hostSide: (h as any).hostSide || 'both',
+        hostSide: h.hostSide || 'both',
         isActive: h.isActive !== false,
         lastLoginAt: h.lastLoginAt || null,
         createdAt: h.createdAt,
+        hasActiveMagicLink: Boolean(
+          !h.hostMagicTokenRevokedAt &&
+            h.hostMagicTokenExpiresAt &&
+            new Date(h.hostMagicTokenExpiresAt).getTime() > Date.now()
+        ),
+        magicLinkExpiresAt: h.hostMagicTokenExpiresAt || null,
       })),
       hostPermissions: {
         ...DEFAULT_HOST_PERMISSIONS,
@@ -5667,12 +5749,16 @@ router.post('/weddings/:weddingId/messages/custom/send', async (req: Request, re
   }
 });
 
-function formatSafeWabaConfig(agency: { name?: string; wabaConfig?: any; wabaPool?: any[] }) {
+function formatSafeWabaConfig(agency: { name?: string; wabaConfig?: any; wabaPool?: any[]; updatedAt?: Date }) {
   const wc = agency.wabaConfig || {};
+  const currentMonth = getCurrentUtcMonthKey();
+  const resolveMonthly = (m?: string, c?: number) => (m === currentMonth ? Number(c || 0) : 0);
   const decryptedToken = decryptSecret(typeof wc.accessToken === 'string' ? wc.accessToken : '');
+  const primaryHb = wc.coExEnabled !== false ? computeCoexHeartbeat(wc.lastCoexActivityAt, agency.updatedAt) : { coexDaysSinceActivity: null, coexHeartbeatLevel: 'ok' as const };
   const pool = Array.isArray(agency.wabaPool)
     ? agency.wabaPool.map((p: any) => {
         const t = decryptSecret(typeof p.accessToken === 'string' ? p.accessToken : '');
+        const hb = p.coExEnabled !== false ? computeCoexHeartbeat(p.lastCoexActivityAt, p.connectedAt) : { coexDaysSinceActivity: null, coexHeartbeatLevel: 'ok' as const };
         return {
           entryId: p.entryId,
           label: p.label,
@@ -5683,6 +5769,21 @@ function formatSafeWabaConfig(agency: { name?: string; wabaConfig?: any; wabaPoo
           hasAccessToken: Boolean(t),
           accessTokenMask: t ? `••••${t.slice(-4)}` : '',
           coExEnabled: p.coExEnabled !== false,
+          senderMode: p.senderMode || (p.coExEnabled === false ? 'dedicated_cloud_api' : 'host_coex'),
+          portfolioMessagingLimit: p.portfolioMessagingLimit || 'TIER_250',
+          verifiedName: p.verifiedName || null,
+          pendingDisplayName: p.pendingDisplayName || null,
+          nameStatus: p.nameStatus || null,
+          newNameStatus: p.newNameStatus || null,
+          connectionStatus: p.connectionStatus || 'connected',
+          offboardedAt: p.offboardedAt || null,
+          lastCoexActivityAt: p.lastCoexActivityAt || null,
+          coexDaysSinceActivity: hb.coexDaysSinceActivity,
+          coexHeartbeatLevel: hb.coexHeartbeatLevel,
+          monthlyServiceReplyMonth: currentMonth,
+          monthlyServiceReplyCount: resolveMonthly(p.monthlyServiceReplyMonth, p.monthlyServiceReplyCount),
+          monthlyFreeServiceLimit: 1000,
+          businessProfile: p.businessProfile || null,
           isDefault: Boolean(p.isDefault),
         };
       })
@@ -5696,6 +5797,19 @@ function formatSafeWabaConfig(agency: { name?: string; wabaConfig?: any; wabaPoo
     hasAccessToken: Boolean(decryptedToken),
     accessTokenMask: decryptedToken ? `••••${decryptedToken.slice(-4)}` : '',
     coExEnabled: wc.coExEnabled !== false,
+    portfolioMessagingLimit: wc.portfolioMessagingLimit || 'TIER_250',
+    portfolioNumericLimit: parsePortfolioTierNumericLimit(wc.portfolioMessagingLimit),
+    verifiedName: wc.verifiedName || null,
+    nameStatus: wc.nameStatus || null,
+    newNameStatus: wc.newNameStatus || null,
+    connectionStatus: wc.connectionStatus || 'connected',
+    offboardedAt: wc.offboardedAt || null,
+    lastCoexActivityAt: wc.lastCoexActivityAt || null,
+    coexDaysSinceActivity: primaryHb.coexDaysSinceActivity,
+    coexHeartbeatLevel: primaryHb.coexHeartbeatLevel,
+    monthlyServiceReplyMonth: currentMonth,
+    monthlyServiceReplyCount: resolveMonthly(wc.monthlyServiceReplyMonth, wc.monthlyServiceReplyCount),
+    monthlyFreeServiceLimit: 1000,
     wabaPool: pool,
     metaAppId: process.env.META_APP_ID || null,
     metaConfigId:
@@ -7059,14 +7173,19 @@ router.post('/embedded-signup', requireWeddingSuperAdmin, async (req: Request, r
       const targetWedding = await Wedding.findOne({ _id: weddingId, agencyId: agency._id });
       if (targetWedding) {
         const prevPid = targetWedding.wabaOverride?.phoneNumberId;
+        const senderMode = result.detectedMode === 'coex' ? 'host_coex' : 'dedicated_cloud_api';
+        const nowConn = new Date();
         targetWedding.wabaOverride = {
           useAgencyDefault: false,
+          senderMode,
           wabaEntryId: result.channel.channelId,
           label: result.channel.label,
           displayPhoneNumber: result.channel.displayPhoneNumber,
           phoneNumberId: result.channel.phoneNumberId,
           wabaId: result.channel.wabaId,
           coExEnabled: result.detectedMode === 'coex',
+          connectionStatus: 'connected',
+          ...(senderMode === 'host_coex' ? { lastCoexActivityAt: nowConn } : {}),
         };
         targetWedding.markModified('wabaOverride');
         await targetWedding.save();
@@ -7178,45 +7297,174 @@ router.post('/host-invites', requireWeddingSuperAdmin, async (req: Request, res:
   }
 });
 
+router.get('/weddings/:weddingId/sender-status', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    const agency = await getAgencyModel().findById(wedding.agencyId);
+    let effective = resolveEffectiveWabaForWedding(agency, wedding);
+    const force = req.query?.refresh === '1' || req.query?.force === '1';
+    const staleMs = 10 * 60 * 1000;
+    const isStale =
+      !effective.portfolioMessagingLimitUpdatedAt ||
+      Date.now() - new Date(effective.portfolioMessagingLimitUpdatedAt).getTime() > staleMs;
+    if ((force || isStale) && effective.phoneNumberId && effective.phoneNumberId !== 'wedding_shared_channel') {
+      await fetchWeddingPortfolioMessagingLimit({
+        agencyId: String(wedding.agencyId),
+        weddingId: String(wedding._id),
+        phoneNumberId: effective.phoneNumberId,
+        accessToken: effective.accessToken,
+        force,
+      }).catch(() => null);
+      const [freshAgency, freshWedding] = await Promise.all([
+        getAgencyModel().findById(wedding.agencyId).lean(),
+        getWeddingModelDef().findById(wedding._id).lean(),
+      ]);
+      effective = resolveEffectiveWabaForWedding(freshAgency, freshWedding);
+    }
+
+    const { accessToken: _hiddenToken, ...safeSender } = effective;
+    return res.json({
+      sender: safeSender,
+      wabaConfig: agency ? formatSafeWabaConfig(agency) : null,
+      dailyHostDigestEnabled: Boolean(wedding.dailyHostDigestEnabled),
+      dailyHostDigestTime: wedding.dailyHostDigestTime || '20:00',
+      dailyHostDigestLastSentDateKey: wedding.dailyHostDigestLastSentDateKey || null,
+      vendorSnapshots: wedding.vendorSnapshots || {
+        catererPhoneE164: '',
+        catererT24Enabled: false,
+        catererT6Enabled: false,
+        hotelDeskSnapshotsEnabled: false,
+      },
+      galleryOptInCount: Array.isArray(wedding.galleryOptInPhones)
+        ? wedding.galleryOptInPhones.length
+        : 0,
+    });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
 router.patch('/weddings/:weddingId/waba-override', async (req: Request, res: Response) => {
   try {
     const wedding = await loadPlannerScopedWedding(req);
+    const agency = await getAgencyModel().findById(wedding.agencyId);
     const prevPid = wedding.wabaOverride?.phoneNumberId;
+
+    if (req.body?.detachToPool === true) {
+      const ov = wedding.wabaOverride;
+      if (ov?.phoneNumberId && agency) {
+        const pool = Array.isArray(agency.wabaPool) ? agency.wabaPool : [];
+        const existingIdx = pool.findIndex(
+          (p) => p.phoneNumberId === ov.phoneNumberId || (ov.wabaEntryId && p.entryId === ov.wabaEntryId)
+        );
+        if (existingIdx < 0) {
+          pool.push({
+            entryId: ov.wabaEntryId || `waba_${generateUrlToken(6).toLowerCase()}`,
+            label: ov.label || wedding.title || 'Reusable Pool SIM',
+            brandName: ov.brandName || agency.name,
+            wabaId: ov.wabaId || agency.wabaConfig?.wabaId || 'waba_pool',
+            phoneNumberId: ov.phoneNumberId,
+            displayPhoneNumber: ov.displayPhoneNumber || ov.phoneNumberId,
+            ...(ov.accessToken ? { accessToken: ov.accessToken } : {}),
+            coExEnabled: ov.senderMode === 'host_coex' ? true : false,
+            senderMode: ov.senderMode === 'host_coex' ? 'host_coex' : 'dedicated_cloud_api',
+            portfolioMessagingLimit: ov.portfolioMessagingLimit,
+            verifiedName: ov.verifiedName,
+            connectionStatus: ov.connectionStatus || 'connected',
+            monthlyServiceReplyMonth: getCurrentUtcMonthKey(),
+            monthlyServiceReplyCount: 0,
+            isDefault: false,
+            connectedAt: new Date(),
+          });
+          agency.wabaPool = pool;
+          agency.markModified('wabaPool');
+          await agency.save();
+          await syncAgencyToCoreTenant(agency).catch(() => null);
+        }
+      }
+      wedding.wabaOverride = { useAgencyDefault: true, senderMode: 'agency_default', connectionStatus: 'connected' };
+      wedding.markModified('wabaOverride');
+      await wedding.save();
+      await Promise.all([
+        invalidateWeddingPhoneCache(prevPid),
+        cacheDel(`wed:slug:${wedding.subdomainSlug}`),
+      ]);
+      await emitWeddingDomainEvent({
+        agencyId: String(wedding.agencyId),
+        weddingId: String(wedding._id),
+        eventName: 'sender.updated',
+        audience: 'planner',
+        data: { detachedToPool: true, senderMode: 'agency_default' },
+      }).catch(() => null);
+      return res.json({
+        detachedToPool: true,
+        wedding,
+        wabaConfig: agency ? formatSafeWabaConfig(agency) : null,
+      });
+    }
+
     const useAgencyDefault = req.body?.useAgencyDefault !== false;
     if (useAgencyDefault) {
-      wedding.wabaOverride = { useAgencyDefault: true };
+      wedding.wabaOverride = { useAgencyDefault: true, senderMode: 'agency_default', connectionStatus: 'connected' };
     } else {
-      const nextPhoneNumberId = req.body?.phoneNumberId
+      let nextPhoneNumberId = req.body?.phoneNumberId
         ? String(req.body.phoneNumberId).trim()
         : undefined;
+      let nextWabaId = req.body?.wabaId ? String(req.body.wabaId).trim() : undefined;
+      let nextDisplayPhone = req.body?.displayPhoneNumber
+        ? String(req.body.displayPhoneNumber).trim()
+        : undefined;
+      let nextLabel = req.body?.label ? String(req.body.label).trim() : undefined;
+      let nextBrand = req.body?.brandName ? String(req.body.brandName).trim() : undefined;
+      let poolMatch: any = null;
+      if (req.body?.wabaEntryId && Array.isArray(agency?.wabaPool)) {
+        poolMatch = agency!.wabaPool.find((p: any) => p.entryId === String(req.body.wabaEntryId).trim());
+        if (poolMatch) {
+          nextPhoneNumberId = nextPhoneNumberId || poolMatch.phoneNumberId;
+          nextWabaId = nextWabaId || poolMatch.wabaId;
+          nextDisplayPhone = nextDisplayPhone || poolMatch.displayPhoneNumber;
+          nextLabel = nextLabel || poolMatch.label;
+          nextBrand = nextBrand || poolMatch.brandName;
+        }
+      }
+
       if (nextPhoneNumberId) {
-        const ownerAgency = await getAgencyModel()
-          .findById(wedding.agencyId)
-          .select('coreTenantId')
-          .lean();
         await assertWeddingPhoneNumberIdAvailable({
           phoneNumberId: nextPhoneNumberId,
           currentAgencyId: String(wedding.agencyId),
-          currentCoreTenantId: ownerAgency?.coreTenantId ? String(ownerAgency.coreTenantId) : null,
+          currentCoreTenantId: agency?.coreTenantId ? String(agency.coreTenantId) : null,
         });
       }
       const nextToken = typeof req.body?.accessToken === 'string' ? req.body.accessToken.trim() : '';
       const existingToken =
         wedding.wabaOverride?.accessToken && wedding.wabaOverride.accessToken.trim()
           ? encryptSecret(decryptSecret(wedding.wabaOverride.accessToken)) || wedding.wabaOverride.accessToken
-          : undefined;
+          : poolMatch?.accessToken;
+      const requestedMode = req.body?.senderMode;
+      const resolvedSenderMode: 'agency_default' | 'dedicated_cloud_api' | 'host_coex' =
+        requestedMode === 'host_coex'
+          ? 'host_coex'
+          : requestedMode === 'dedicated_cloud_api'
+          ? 'dedicated_cloud_api'
+          : req.body?.coExEnabled === true
+          ? 'host_coex'
+          : 'dedicated_cloud_api';
+
       wedding.wabaOverride = {
         useAgencyDefault: false,
+        senderMode: resolvedSenderMode,
         wabaEntryId: req.body?.wabaEntryId ? String(req.body.wabaEntryId).trim() : undefined,
-        label: req.body?.label ? String(req.body.label).trim() : wedding.title,
-        brandName: req.body?.brandName ? String(req.body.brandName).trim() : undefined,
-        displayPhoneNumber: req.body?.displayPhoneNumber
-          ? String(req.body.displayPhoneNumber).trim()
-          : undefined,
+        label: nextLabel || wedding.title,
+        brandName: nextBrand,
+        displayPhoneNumber: nextDisplayPhone,
         phoneNumberId: nextPhoneNumberId,
-        wabaId: req.body?.wabaId ? String(req.body.wabaId).trim() : undefined,
+        wabaId: nextWabaId,
         accessToken: nextToken ? encryptSecret(nextToken) : existingToken,
-        coExEnabled: req.body?.coExEnabled !== false,
+        coExEnabled: resolvedSenderMode === 'host_coex',
+        connectionStatus: 'connected',
+        ...(resolvedSenderMode === 'host_coex' ? { lastCoexActivityAt: new Date() } : {}),
+        ...(poolMatch?.verifiedName ? { verifiedName: poolMatch.verifiedName } : {}),
+        ...(poolMatch?.portfolioMessagingLimit ? { portfolioMessagingLimit: poolMatch.portfolioMessagingLimit } : {}),
       };
     }
     wedding.markModified('wabaOverride');
@@ -7226,9 +7474,186 @@ router.patch('/weddings/:weddingId/waba-override', async (req: Request, res: Res
       invalidateWeddingPhoneCache(wedding.wabaOverride?.phoneNumberId),
       cacheDel(`wed:slug:${wedding.subdomainSlug}`),
     ]);
+    await emitWeddingDomainEvent({
+      agencyId: String(wedding.agencyId),
+      weddingId: String(wedding._id),
+      eventName: 'sender.updated',
+      audience: 'planner',
+      data: { senderMode: wedding.wabaOverride?.senderMode || 'agency_default' },
+    }).catch(() => null);
     return res.json({ wedding });
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
+  }
+});
+
+router.patch('/weddings/:weddingId/sender-profile', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    const agency = await getAgencyModel().findById(wedding.agencyId).lean();
+    const effective = resolveEffectiveWabaForWedding(agency, wedding);
+    if (effective.senderMode === 'host_coex' || (effective.mode === 'wedding_override' && effective.coExEnabled)) {
+      return res.status(403).json({
+        code: 'COEX_PROFILE_MANAGED_IN_PHONE_APP',
+        error: 'CoEx phone numbers update their DP and bio directly inside WhatsApp Business App.',
+      });
+    }
+    if (!effective.phoneNumberId || effective.phoneNumberId === 'wedding_shared_channel') {
+      return res.status(400).json({ error: 'Assign a dedicated Pure Cloud API phone number first.' });
+    }
+
+    const about = req.body?.about !== undefined ? String(req.body.about).trim().slice(0, 139) : undefined;
+    const description =
+      req.body?.description !== undefined ? String(req.body.description).trim().slice(0, 512) : undefined;
+    const profilePictureUrl =
+      req.body?.profilePictureUrl !== undefined ? String(req.body.profilePictureUrl).trim() : undefined;
+
+    const tok = effective.accessToken;
+    let syncedWithMeta = false;
+    if (tok && tok.length > 15 && !tok.startsWith('mock_') && !tok.startsWith('demo_')) {
+      try {
+        await axios.post(
+          `${getWeddingMetaGraphBaseUrl()}/${encodeURIComponent(effective.phoneNumberId)}/whatsapp_business_profile`,
+          {
+            messaging_product: 'whatsapp',
+            ...(about !== undefined ? { about } : {}),
+            ...(description !== undefined ? { description } : {}),
+          },
+          { headers: { Authorization: `Bearer ${tok}`, 'Content-Type': 'application/json' }, timeout: 8000 }
+        );
+        syncedWithMeta = true;
+      } catch (metaErr: any) {
+        return res.status(400).json({
+          error: metaErr?.response?.data?.error?.message || metaErr.message || 'Meta profile update failed.',
+        });
+      }
+    }
+
+    wedding.wabaOverride = {
+      ...(wedding.wabaOverride || { useAgencyDefault: false }),
+      businessProfile: {
+        about: about ?? wedding.wabaOverride?.businessProfile?.about,
+        description: description ?? wedding.wabaOverride?.businessProfile?.description,
+        profilePictureUrl: profilePictureUrl ?? wedding.wabaOverride?.businessProfile?.profilePictureUrl,
+        updatedAt: new Date(),
+      },
+    };
+    wedding.markModified('wabaOverride');
+    await wedding.save();
+    return res.json({ syncedWithMeta, businessProfile: wedding.wabaOverride.businessProfile });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+router.patch('/weddings/:weddingId/sender-display-name', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    const agency = await getAgencyModel().findById(wedding.agencyId).lean();
+    const effective = resolveEffectiveWabaForWedding(agency, wedding);
+    if (effective.senderMode === 'host_coex' || (effective.mode === 'wedding_override' && effective.coExEnabled)) {
+      return res.status(403).json({
+        code: 'COEX_DISPLAY_NAME_MANAGED_IN_PHONE_APP',
+        error: 'CoEx display names are managed inside the WhatsApp Business App.',
+      });
+    }
+    const displayName = String(req.body?.displayName || '').trim();
+    if (displayName.length < 2 || displayName.length > 120) {
+      return res.status(400).json({ error: 'Display name must be 2–120 characters.' });
+    }
+    if (!effective.phoneNumberId || effective.phoneNumberId === 'wedding_shared_channel') {
+      return res.status(400).json({ error: 'Assign a dedicated Pure Cloud API phone number first.' });
+    }
+
+    const tok = effective.accessToken;
+    let submittedToMeta = false;
+    if (tok && tok.length > 15 && !tok.startsWith('mock_') && !tok.startsWith('demo_')) {
+      try {
+        await axios.post(
+          `${getWeddingMetaGraphBaseUrl()}/${encodeURIComponent(effective.phoneNumberId)}`,
+          { new_display_name: displayName },
+          { headers: { Authorization: `Bearer ${tok}`, 'Content-Type': 'application/json' }, timeout: 8000 }
+        );
+        submittedToMeta = true;
+      } catch (metaErr: any) {
+        return res.status(400).json({
+          error: metaErr?.response?.data?.error?.message || metaErr.message || 'Display name submit failed.',
+        });
+      }
+    }
+
+    wedding.wabaOverride = {
+      ...(wedding.wabaOverride || { useAgencyDefault: false, senderMode: 'dedicated_cloud_api' }),
+      pendingDisplayName: displayName,
+      newNameStatus: 'PENDING_REVIEW',
+      nameStatus: wedding.wabaOverride?.nameStatus || 'PENDING_REVIEW',
+    };
+    wedding.markModified('wabaOverride');
+    await wedding.save();
+    return res.json({
+      submittedToMeta,
+      pendingDisplayName: wedding.wabaOverride.pendingDisplayName,
+      newNameStatus: wedding.wabaOverride.newNameStatus,
+    });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+router.post('/weddings/:weddingId/sender-activate-name', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    const agency = await getAgencyModel().findById(wedding.agencyId).lean();
+    const effective = resolveEffectiveWabaForWedding(agency, wedding);
+    if (effective.senderMode === 'host_coex' || (effective.mode === 'wedding_override' && effective.coExEnabled)) {
+      return res.status(403).json({
+        code: 'COEX_REGISTER_BLOCKED',
+        error: 'CoEx lines never call Cloud API /register.',
+      });
+    }
+    const pin = String(req.body?.pin || '').trim();
+    if (!/^\d{6}$/.test(pin)) {
+      return res.status(400).json({ error: 'Enter your 6-digit two-step verification PIN.' });
+    }
+    if (!effective.phoneNumberId || effective.phoneNumberId === 'wedding_shared_channel') {
+      return res.status(400).json({ error: 'Assign a dedicated Pure Cloud API phone number first.' });
+    }
+
+    const tok = effective.accessToken;
+    let registeredWithMeta = false;
+    if (tok && tok.length > 15 && !tok.startsWith('mock_') && !tok.startsWith('demo_')) {
+      try {
+        await axios.post(
+          `${getWeddingMetaGraphBaseUrl()}/${encodeURIComponent(effective.phoneNumberId)}/register`,
+          { messaging_product: 'whatsapp', pin },
+          { headers: { Authorization: `Bearer ${tok}`, 'Content-Type': 'application/json' }, timeout: 10000 }
+        );
+        registeredWithMeta = true;
+      } catch (metaErr: any) {
+        return res.status(400).json({
+          error: metaErr?.response?.data?.error?.message || metaErr.message || 'Meta /register failed.',
+        });
+      }
+    }
+
+    const nextVerifiedName = wedding.wabaOverride?.pendingDisplayName || wedding.wabaOverride?.verifiedName;
+    wedding.wabaOverride = {
+      ...(wedding.wabaOverride || { useAgencyDefault: false, senderMode: 'dedicated_cloud_api' }),
+      verifiedName: nextVerifiedName,
+      pendingDisplayName: undefined,
+      nameStatus: 'APPROVED',
+      newNameStatus: 'NONE',
+      displayNameApprovedAt: new Date(),
+    };
+    wedding.markModified('wabaOverride');
+    await wedding.save();
+    return res.json({
+      registeredWithMeta,
+      verifiedName: wedding.wabaOverride.verifiedName,
+      nameStatus: wedding.wabaOverride.nameStatus,
+    });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
   }
 });
 
@@ -8292,6 +8717,184 @@ router.post('/weddings/:weddingId/households/:householdId/ocr-review/:itemId/und
       actorUserId: req.weddingUser!.userId,
     });
     return res.json({ ok: true, item: out.item });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Phase 8.1: Host Magic Links, Daily 8 PM Host Digest, Vendor Snapshots & Crew Briefing
+// ---------------------------------------------------------------------------
+router.post('/weddings/:weddingId/hosts/:hostUserId/magic-link', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    const out = await issueHostMagicLink({
+      agencyId: String(wedding.agencyId),
+      weddingId: String(wedding._id),
+      hostUserId: String(req.params.hostUserId),
+      ttlHours: req.body?.ttlHours ? Number(req.body.ttlHours) : 72,
+    });
+    return res.json(out);
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+router.delete('/weddings/:weddingId/hosts/:hostUserId/magic-link', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    const out = await revokeHostMagicLink({
+      agencyId: String(wedding.agencyId),
+      weddingId: String(wedding._id),
+      hostUserId: String(req.params.hostUserId),
+    });
+    return res.json(out);
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+router.patch('/weddings/:weddingId/host-digest', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    if (req.body?.dailyHostDigestEnabled !== undefined) {
+      wedding.dailyHostDigestEnabled = Boolean(req.body.dailyHostDigestEnabled);
+    }
+    if (req.body?.dailyHostDigestTime !== undefined) {
+      const t = String(req.body.dailyHostDigestTime || '').trim();
+      if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(t)) {
+        return res.status(400).json({ error: 'Time must be HH:mm (24-hour format).' });
+      }
+      wedding.dailyHostDigestTime = t;
+    }
+    await wedding.save();
+    return res.json({
+      dailyHostDigestEnabled: Boolean(wedding.dailyHostDigestEnabled),
+      dailyHostDigestTime: wedding.dailyHostDigestTime || '20:00',
+    });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+router.post('/weddings/:weddingId/host-digest/send-now', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    const stats = await runDailyHostDigestSweep(new Date(), {
+      weddingId: String(wedding._id),
+      force: req.body?.force !== false,
+    });
+    await dispatchDueWeddingMessageJobs(20, String(wedding._id)).catch(() => null);
+    return res.json(stats);
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+router.patch('/weddings/:weddingId/vendor-snapshots/config', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    const cur = wedding.vendorSnapshots || {};
+    const country = resolveCountryIso2(wedding.venueCountry);
+    let cleanPhone = cur.catererPhoneE164 || '';
+    if (req.body?.catererPhoneE164 !== undefined) {
+      const raw = String(req.body.catererPhoneE164 || '').trim();
+      cleanPhone = raw ? normalizeToE164(raw, country) || raw : '';
+    }
+    wedding.vendorSnapshots = {
+      ...cur,
+      catererPhoneE164: cleanPhone || undefined,
+      ...(req.body?.catererT24Enabled !== undefined
+        ? { catererT24Enabled: Boolean(req.body.catererT24Enabled) }
+        : {}),
+      ...(req.body?.catererT6Enabled !== undefined
+        ? { catererT6Enabled: Boolean(req.body.catererT6Enabled) }
+        : {}),
+      ...(req.body?.hotelDeskSnapshotsEnabled !== undefined
+        ? { hotelDeskSnapshotsEnabled: Boolean(req.body.hotelDeskSnapshotsEnabled) }
+        : {}),
+    };
+    wedding.markModified('vendorSnapshots');
+    await wedding.save();
+    return res.json({ vendorSnapshots: wedding.vendorSnapshots });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+router.post('/weddings/:weddingId/vendor-snapshots/send', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    const target = req.body?.target;
+    if (!['caterer_t24', 'caterer_t6', 'hotel_desk_t24'].includes(String(target || ''))) {
+      return res.status(400).json({ error: 'Invalid vendor snapshot target.' });
+    }
+    const out = await triggerVendorSnapshotDispatch({
+      agencyId: String(wedding.agencyId),
+      weddingId: String(wedding._id),
+      target,
+      phoneE164: req.body?.phoneE164,
+      hotelName: req.body?.hotelName,
+    });
+    return res.json(out);
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+router.post('/weddings/:weddingId/crew-passes/:passId/send-briefing', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    const pass = await getCrewPassModel()
+      .findOne({ _id: req.params.passId, weddingId: wedding._id, agencyId: wedding.agencyId })
+      .lean();
+    if (!pass) return res.status(404).json({ error: 'Crew pass not found.' });
+
+    const baseDomain = process.env.WEDDING_BASE_DOMAIN || 'tharo.tech';
+    const passUrl = wedding.customDomain
+      ? `https://${wedding.customDomain}/crew/${encodeURIComponent(pass.passToken)}`
+      : `https://weds.${baseDomain}/${wedding.subdomainSlug}/crew/${encodeURIComponent(pass.passToken)}`;
+    const scopeParts: string[] = [];
+    if (Array.isArray(pass.assignedHotelNames) && pass.assignedHotelNames.length > 0) {
+      scopeParts.push(`Hotels: ${pass.assignedHotelNames.join(', ')}`);
+    }
+    if (Array.isArray(pass.assignedBatchIds) && pass.assignedBatchIds.length > 0) {
+      scopeParts.push(`${pass.assignedBatchIds.length} Transfer Batch(es)`);
+    }
+    const scopeText = scopeParts.length > 0 ? scopeParts.join(' | ') : 'Full Event Desk';
+    const pinLine = req.body?.pin ? ` | 4-Digit PIN: ${String(req.body.pin).trim()}` : '';
+    const briefingText = `[Ground Crew Briefing — ${wedding.title}] Role: ${String(pass.role || 'crew').replace(/_/g, ' ').toUpperCase()} (${pass.label}) | Scope: ${scopeText}${pinLine} | Offline Pass Link: ${passUrl}`;
+    const waMeUrl = `https://wa.me/${pass.phoneE164 ? pass.phoneE164.replace('+', '') : ''}?text=${encodeURIComponent(briefingText)}`;
+
+    const targetPhone = req.body?.phone
+      ? normalizeToE164(String(req.body.phone), resolveCountryIso2(wedding.venueCountry)) || pass.phoneE164
+      : pass.phoneE164;
+
+    let queued = false;
+    if (targetPhone && req.body?.sendWhatsApp !== false) {
+      await getMessageJobModel().create({
+        agencyId: wedding.agencyId,
+        weddingId: wedding._id,
+        recipientPhoneE164: targetPhone,
+        recipientName: pass.label,
+        idempotencyKey: `crew_brief:${String(pass._id)}:${Date.now()}:${generateUrlToken(3)}`,
+        triggerType: 'manual_custom',
+        autoStage: 'crew_pass_briefing',
+        templateCategory: 'utility_template',
+        templateName: 'tharo_wedding_utility_v1',
+        resolvedBody: briefingText,
+        templateVariables: [briefingText],
+        portalLink: passUrl,
+        scheduledFor: new Date(),
+        priority: 2,
+        status: 'queued',
+        isDemoSimulated: Boolean(wedding.isDemo),
+      });
+      await dispatchDueWeddingMessageJobs(5, String(wedding._id)).catch(() => null);
+      queued = true;
+    }
+
+    return res.json({ sent: queued, briefingText, passUrl, waMeUrl, scopeText });
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message });
   }

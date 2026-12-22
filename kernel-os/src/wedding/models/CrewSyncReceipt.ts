@@ -12,7 +12,8 @@ export interface ICrewSyncReceipt extends Document {
     | 'room_checked_in'
     | 'hamper_placed'
     | 'room_published'
-    | 'gate_checked_in';
+    | 'gate_checked_in'
+    | 'driver_waiting_ping';
   targetId: Types.ObjectId;
   clientTimestamp: Date;
   resultStatus: 'applied' | 'conflict';
@@ -35,6 +36,7 @@ const CrewSyncReceiptSchema = new Schema<ICrewSyncReceipt>(
         'hamper_placed',
         'room_published',
         'gate_checked_in',
+        'driver_waiting_ping',
       ],
       required: true,
     },

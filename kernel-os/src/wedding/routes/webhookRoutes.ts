@@ -3,7 +3,7 @@ import { verifyMetaSignature } from '../../core/webhook/webhookRouter';
 import { processWeddingInboundWebhook } from '../services/inboundReplyService';
 import { getStorageAdapter } from '../adapters';
 import { verifyLocalVaultToken } from '../adapters/storage/PrivateR2WeddingAdapter';
-import { dispatchDueWeddingMessageJobs } from '../services/messagingOrchestrator';
+import { dispatchDueWeddingMessageJobs, runDailyHostDigestSweep } from '../services/messagingOrchestrator';
 import { runWeddingRetentionSweep } from '../services/mediaAndArchiveService';
 
 const router = Router();
@@ -106,11 +106,12 @@ router.post('/cron/tick', async (req: Request, res: Response) => {
   if (req.headers.authorization !== `Bearer ${expectedCronSecret}`) {
     return res.status(401).json({ error: 'Unauthorized cron request.' });
   }
-  const [dispatchStats, retentionStats] = await Promise.all([
+  const [dispatchStats, retentionStats, hostDigestStats] = await Promise.all([
     dispatchDueWeddingMessageJobs(50),
     runWeddingRetentionSweep(),
+    runDailyHostDigestSweep().catch(() => ({ scannedWeddings: 0, digestsQueued: 0, skippedZeroDelta: 0 })),
   ]);
-  return res.json({ dispatchStats, retentionStats });
+  return res.json({ dispatchStats, retentionStats, hostDigestStats });
 });
 
 export default router;

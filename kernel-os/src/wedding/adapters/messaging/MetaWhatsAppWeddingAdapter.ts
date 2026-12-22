@@ -10,7 +10,13 @@ import {
 import { parseMetaWebhookEventsZeroAudioDownload } from './MockMessagingAdapter';
 import { decryptSecret } from '../../../core/security/secretCrypto';
 
-const GRAPH_URL = 'https://graph.facebook.com/v22.0';
+export function getWeddingMetaGraphVersion(): string {
+  return (process.env.META_GRAPH_API_VERSION || 'v24.0').trim() || 'v24.0';
+}
+
+export function getWeddingMetaGraphBaseUrl(): string {
+  return `https://graph.facebook.com/${getWeddingMetaGraphVersion()}`;
+}
 
 const PERMANENT_META_ERROR_CODES = new Set<number>([
   100, // Invalid parameter
@@ -48,6 +54,10 @@ function classifyMetaAxiosError(err: any, fallbackMessage: string): MessagingSen
     if (Number.isFinite(secs) && secs > 0) {
       retryAfterMs = Math.min(secs * 1000, 10 * 60 * 1000);
     }
+  }
+  if (metaErrorCode === 131056 && !retryAfterMs) {
+    // Pair rate limit (same recipient hit too fast): back off cleanly for 10s
+    retryAfterMs = 10_000;
   }
 
   let retryable = true;
@@ -106,7 +116,7 @@ export class MetaWhatsAppWeddingAdapter implements IWeddingMessagingAdapter {
 
     try {
       const response = await axios.post(
-        `${GRAPH_URL}/${input.phoneNumberId}/messages`,
+        `${getWeddingMetaGraphBaseUrl()}/${input.phoneNumberId}/messages`,
         {
           messaging_product: 'whatsapp',
           recipient_type: 'individual',
@@ -142,7 +152,7 @@ export class MetaWhatsAppWeddingAdapter implements IWeddingMessagingAdapter {
 
     try {
       const response = await axios.post(
-        `${GRAPH_URL}/${input.phoneNumberId}/messages`,
+        `${getWeddingMetaGraphBaseUrl()}/${input.phoneNumberId}/messages`,
         {
           messaging_product: 'whatsapp',
           recipient_type: 'individual',
@@ -177,7 +187,7 @@ export class MetaWhatsAppWeddingAdapter implements IWeddingMessagingAdapter {
     }
     try {
       const response = await axios.post(
-        `${GRAPH_URL}/${input.phoneNumberId}/messages`,
+        `${getWeddingMetaGraphBaseUrl()}/${input.phoneNumberId}/messages`,
         {
           messaging_product: 'whatsapp',
           recipient_type: 'individual',
@@ -235,7 +245,7 @@ export async function downloadNonAudioMetaMediaBuffer(input: {
     throw err;
   }
 
-  const metaRes = await axios.get(`${GRAPH_URL}/${encodeURIComponent(input.mediaId)}`, {
+  const metaRes = await axios.get(`${getWeddingMetaGraphBaseUrl()}/${encodeURIComponent(input.mediaId)}`, {
     headers: { Authorization: `Bearer ${resolvedToken}` },
     timeout: 10000,
   });

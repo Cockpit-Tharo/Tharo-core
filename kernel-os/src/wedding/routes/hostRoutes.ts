@@ -33,7 +33,11 @@ import {
 } from '../services/demoWeddingSeeder';
 import { computeWeddingCateringSummary } from '../services/householdImportExportService';
 import { applyPlannerCeremonyOverride, approveHostESignProof } from '../services/ceremonyStateService';
-import { getWeddingReminderSummary, resolveEffectiveWabaForWedding } from '../services/messagingOrchestrator';
+import {
+  computeCoexHeartbeat,
+  getWeddingReminderSummary,
+  resolveEffectiveWabaForWedding,
+} from '../services/messagingOrchestrator';
 import getAgencyModel from '../models/Agency';
 import { assertWeddingPhoneNumberIdAvailable, syncAgencyToCoreTenant } from '../services/coreBridgeService';
 import { connectEmbeddedSignupChannelToTenant } from '../../core/messaging/channelRouter';
@@ -494,10 +498,20 @@ router.get('/weddings/:weddingId/dashboard', async (req: Request, res: Response)
       automationSummary,
       senderStatus: {
         mode: resolvedSender.mode,
+        senderMode: resolvedSender.senderMode,
         label: resolvedSender.label,
         displayPhoneNumber: resolvedSender.displayPhoneNumber,
         phoneNumberId: resolvedSender.phoneNumberId,
         coExEnabled: resolvedSender.coExEnabled,
+        connectionStatus: resolvedSender.connectionStatus,
+        offboardedAt: resolvedSender.offboardedAt || null,
+        lastCoexActivityAt: resolvedSender.lastCoexActivityAt || null,
+        coexDaysSinceActivity: resolvedSender.coexDaysSinceActivity,
+        coexHeartbeatLevel: resolvedSender.coexHeartbeatLevel,
+        portfolioMessagingLimit: resolvedSender.portfolioMessagingLimit,
+        monthlyServiceReplyMonth: resolvedSender.monthlyServiceReplyMonth,
+        monthlyServiceReplyCount: resolvedSender.monthlyServiceReplyCount,
+        monthlyFreeServiceLimit: resolvedSender.monthlyFreeServiceLimit,
         isHostCustomSender: Boolean(
           wedding.wabaOverride?.useAgencyDefault === false && wedding.wabaOverride?.phoneNumberId
         ),
@@ -575,14 +589,23 @@ router.post('/weddings/:weddingId/embedded-signup', async (req: Request, res: Re
     });
 
     const prevPid = wedding.wabaOverride?.phoneNumberId;
+    const nowHostConnect = new Date();
+    const hostSenderMode = result.detectedMode === 'coex' ? 'host_coex' : 'dedicated_cloud_api';
+    const hostHb =
+      hostSenderMode === 'host_coex'
+        ? computeCoexHeartbeat(nowHostConnect, nowHostConnect)
+        : { coexDaysSinceActivity: null, coexHeartbeatLevel: 'ok' as const };
     wedding.wabaOverride = {
       useAgencyDefault: false,
+      senderMode: hostSenderMode,
       wabaEntryId: result.channel.channelId,
       label: result.channel.label,
       displayPhoneNumber: result.channel.displayPhoneNumber,
       phoneNumberId: result.channel.phoneNumberId,
       wabaId: result.channel.wabaId,
       coExEnabled: result.detectedMode === 'coex',
+      connectionStatus: 'connected',
+      ...(hostSenderMode === 'host_coex' ? { lastCoexActivityAt: nowHostConnect } : {}),
     };
     wedding.markModified('wabaOverride');
     await wedding.save();
@@ -598,10 +621,15 @@ router.post('/weddings/:weddingId/embedded-signup', async (req: Request, res: Re
       detectedMode: result.detectedMode,
       senderStatus: {
         mode: 'wedding_override',
+        senderMode: hostSenderMode,
         label: result.channel.label,
         displayPhoneNumber: result.channel.displayPhoneNumber,
         phoneNumberId: result.channel.phoneNumberId,
         coExEnabled: result.detectedMode === 'coex',
+        connectionStatus: 'connected',
+        coexDaysSinceActivity: hostHb.coexDaysSinceActivity,
+        coexHeartbeatLevel: hostHb.coexHeartbeatLevel,
+        monthlyFreeServiceLimit: 1000,
         isHostCustomSender: true,
       },
     });

@@ -12,6 +12,7 @@ import getMediaPostModel from '../models/MediaPost';
 import getCrewPassModel from '../models/CrewPass';
 import {
   computeCrewPassTelemetryForPass,
+  dispatchCrewDriverWaitingPing,
   syncOfflineCrewActions,
   validateCrewPassAccess,
 } from '../services/pickupClusterService';
@@ -899,6 +900,28 @@ router.post('/:passToken/bts/publish', async (req: Request, res: Response) => {
       ...(rawMediaKeys || []),
     ]);
     return res.status(201).json({ post });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message, code: err.code });
+  }
+});
+
+/**
+ * 1-Click "Driver Waiting at Gate" Ping (`POST /api/wedding/crew/:passToken/arrivals/:householdId/driver-waiting`).
+ */
+router.post('/:passToken/arrivals/:householdId/driver-waiting', async (req: Request, res: Response) => {
+  try {
+    const pin = String(req.body?.pin || req.headers['x-crew-pin'] || '');
+    const { pass } = await resolveCrewAuthContext(req, String(req.params.passToken), pin);
+    const out = await dispatchCrewDriverWaitingPing({
+      pass,
+      householdId: String(req.params.householdId),
+      receiptId: req.body?.clientActionId ? String(req.body.clientActionId).trim() : undefined,
+      driverName: req.body?.driverName,
+      vehicleLabel: req.body?.vehicleLabel,
+      driverPhoneE164: req.body?.driverPhoneE164,
+      gateNote: req.body?.gateNote,
+    });
+    return res.json(out);
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message, code: err.code });
   }

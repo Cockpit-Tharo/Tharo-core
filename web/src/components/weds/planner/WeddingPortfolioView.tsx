@@ -170,6 +170,12 @@ interface WeddingPortfolioViewProps {
   tonePacks: any[];
   host: string;
   showKpiWidgets: boolean;
+  launchpad?: {
+    hasConfiguredWaba?: boolean;
+    hasRealWedding?: boolean;
+    hasImportedContacts?: boolean;
+    launchpadDismissed?: boolean;
+  } | null;
   onSelectWedding: (weddingId: string) => void;
   onWeddingCreated?: (wedding: any) => void;
   onOpenDemoWorkspace?: (demoWedding: any) => void;
@@ -196,6 +202,7 @@ export function WeddingPortfolioView({
   tonePacks,
   host,
   showKpiWidgets,
+  launchpad = null,
   onSelectWedding,
   onWeddingCreated,
   onOpenDemoWorkspace,
@@ -221,6 +228,7 @@ export function WeddingPortfolioView({
   const [slugTouched, setSlugTouched] = useState(false);
   const [showAdvancedSlug, setShowAdvancedSlug] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [dismissingLaunchpad, setDismissingLaunchpad] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [planConfirm, setPlanConfirm] = useState<{
     anchorEl: HTMLElement | null;
@@ -1504,8 +1512,119 @@ export function WeddingPortfolioView({
   const draftCount = realWeddings.filter((w) => resolveWeddingLifecycleStage(w) === 'draft').length;
   const completedCount = Math.max(0, realCount - activeOrLiveCount - draftCount);
 
+  const launchpadAllComplete = Boolean(
+    launchpad?.hasConfiguredWaba && launchpad?.hasRealWedding && launchpad?.hasImportedContacts
+  );
+  const showLaunchpadCard = Boolean(
+    launchpad && !launchpad.launchpadDismissed && !launchpadAllComplete
+  );
+
+  const handleDismissLaunchpad = async () => {
+    setDismissingLaunchpad(true);
+    try {
+      await weddingApiFetch('/planner/agency', {
+        method: 'PATCH',
+        body: JSON.stringify({ launchpadDismissed: true }),
+      });
+      await onRefresh();
+    } catch (err: any) {
+      setNotice(err?.message || 'Unable to dismiss launchpad.');
+    } finally {
+      setDismissingLaunchpad(false);
+    }
+  };
+
   return (
     <div className="flex-1 min-h-0 flex flex-col">
+      {showLaunchpadCard && (
+        <section className="shrink-0 mb-3 rounded-2xl border border-slate-200/85 dark:border-white/10 bg-white/95 dark:bg-[#14151a] p-3.5 sm:p-4 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <Sparkles className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
+              <div className="min-w-0">
+                <h3 className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-white">
+                  5-Minute Agency Launchpad
+                </h3>
+                <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                  Complete these 3 setup steps once so every wedding runs on your brand number.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              disabled={dismissingLaunchpad}
+              onClick={() => void handleDismissLaunchpad()}
+              className="tahoe-touch-target relative h-7 px-2.5 rounded-lg border border-slate-200/85 dark:border-white/10 bg-slate-50 dark:bg-[#17181b] text-[11px] font-semibold text-slate-600 dark:text-zinc-300 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+            >
+              <X className="w-3 h-3" />
+              <span>{dismissingLaunchpad ? 'Dismissing…' : 'Dismiss'}</span>
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+            <button
+              type="button"
+              onClick={() => onNavigateSubTab('wedding_setup')}
+              className={`min-h-[44px] rounded-xl border p-2.5 text-left flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                launchpad?.hasConfiguredWaba
+                  ? 'border-teal-500/35 bg-teal-500/[0.08] text-slate-900 dark:text-white'
+                  : 'border-slate-200/85 dark:border-white/10 bg-slate-50/75 dark:bg-[#17181b] text-slate-800 dark:text-zinc-100 hover:border-teal-500/40'
+              }`}
+            >
+              <div className="min-w-0">
+                <p className="text-xs font-semibold truncate">1. Connect WhatsApp Sender</p>
+                <p className="text-[10.5px] text-slate-500 dark:text-zinc-400 truncate">
+                  {launchpad?.hasConfiguredWaba ? 'Agency WABA linked' : 'Open Details & Privacy → Sender'}
+                </p>
+              </div>
+              {launchpad?.hasConfiguredWaba && (
+                <Check className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => openCreateDrawer()}
+              className={`min-h-[44px] rounded-xl border p-2.5 text-left flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                launchpad?.hasRealWedding
+                  ? 'border-teal-500/35 bg-teal-500/[0.08] text-slate-900 dark:text-white'
+                  : 'border-slate-200/85 dark:border-white/10 bg-slate-50/75 dark:bg-[#17181b] text-slate-800 dark:text-zinc-100 hover:border-teal-500/40'
+              }`}
+            >
+              <div className="min-w-0">
+                <p className="text-xs font-semibold truncate">2. Create First Wedding</p>
+                <p className="text-[10.5px] text-slate-500 dark:text-zinc-400 truncate">
+                  {launchpad?.hasRealWedding ? 'Client wedding ready' : 'Launch client workspace'}
+                </p>
+              </div>
+              {launchpad?.hasRealWedding && (
+                <Check className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigateSubTab('contacts')}
+              className={`min-h-[44px] rounded-xl border p-2.5 text-left flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                launchpad?.hasImportedContacts
+                  ? 'border-teal-500/35 bg-teal-500/[0.08] text-slate-900 dark:text-white'
+                  : 'border-slate-200/85 dark:border-white/10 bg-slate-50/75 dark:bg-[#17181b] text-slate-800 dark:text-zinc-100 hover:border-teal-500/40'
+              }`}
+            >
+              <div className="min-w-0">
+                <p className="text-xs font-semibold truncate">3. Import Contacts</p>
+                <p className="text-[10.5px] text-slate-500 dark:text-zinc-400 truncate">
+                  {launchpad?.hasImportedContacts ? 'Phonebook seeded' : 'Open Master Contacts'}
+                </p>
+              </div>
+              {launchpad?.hasImportedContacts && (
+                <Check className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
+              )}
+            </button>
+          </div>
+        </section>
+      )}
+
       <SalonKpiStrip visible={showKpiWidgets} columns={4}>
         <SalonKpiCard
           label="Live Now"

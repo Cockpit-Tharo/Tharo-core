@@ -234,6 +234,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
   const [pendingEditRequestsCount, setPendingEditRequestsCount] = useState(0);
   const [isDevMode, setIsDevMode] = useState(false);
   const [weddings, setWeddings] = useState<any[]>([]);
+  const [launchpad, setLaunchpad] = useState<any>(null);
   const [demoWedding, setDemoWedding] = useState<any | null>(null);
   const [demoVisibility, setDemoVisibility] = useState<any>(null);
   const [themes, setThemes] = useState<any[]>([]);
@@ -311,6 +312,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
     setPlannerUser(agencyRes.user || null);
     setPendingEditRequestsCount(Number(agencyRes.pendingEditRequestsCount || 0));
     setIsDevMode(Boolean(agencyRes.isDevMode));
+    setLaunchpad(agencyRes.launchpad || weddingsRes.launchpad || null);
     setWeddings(list);
     setDemoWedding(nextDemo);
     setDemoVisibility(weddingsRes.demoVisibility || null);
@@ -1912,6 +1914,7 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                 tonePacks={tonePacks}
                 host={host}
                 showKpiWidgets={showKpiWidgets}
+                launchpad={launchpad}
                 onSelectWedding={(id) => {
                   selectWeddingContext(id);
                   navigateSubTab('dashboard');

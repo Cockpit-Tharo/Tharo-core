@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation';
 import { fetchWeddingSessionServer, getWeddingRequestHost } from '@/weds/lib/serverSession';
 import { buildWeddingHref } from '@/weds/lib/routing';
 import { HostCelebrationView } from '@/components/weds/host/HostCelebrationView';
+import { HostMagicLinkRedeemer } from '@/components/weds/host/HostMagicLinkRedeemer';
 
 export const dynamic = 'force-dynamic';
 
@@ -15,15 +16,23 @@ export default async function WeddingHostPage({
   searchParams,
 }: {
   params: Promise<{ slug: string }>;
-  searchParams?: Promise<{ preview?: string }>;
+  searchParams?: Promise<{ preview?: string; magic?: string }>;
 }) {
   const { slug } = await params;
   const resolvedSearch = searchParams ? await searchParams : undefined;
   const previewToken = typeof resolvedSearch?.preview === 'string' ? resolvedSearch.preview.trim() : null;
+  const magicToken = typeof resolvedSearch?.magic === 'string' ? resolvedSearch.magic.trim() : null;
   const [host, session] = await Promise.all([
     getWeddingRequestHost(),
     fetchWeddingSessionServer(slug, previewToken),
   ]);
+
+  if (
+    magicToken &&
+    (!session?.authenticated || (session.role !== 'HOST' && session.role !== 'PLANNER' && !session.hasPlannerAccess))
+  ) {
+    return <HostMagicLinkRedeemer slug={slug} magicToken={magicToken} host={host} />;
+  }
 
   if (!session?.authenticated) {
     redirect(buildWeddingHref(host, slug));

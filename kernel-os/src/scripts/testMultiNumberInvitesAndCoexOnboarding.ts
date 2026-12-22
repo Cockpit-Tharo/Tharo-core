@@ -607,6 +607,13 @@ async function run() {
       venueCity: 'Udaipur',
       community: 'hindu',
       status: 'active',
+      hostPermissions: {
+        canOverrideCeremonies: false,
+        canSendBroadcasts: true,
+        canApproveThemes: true,
+        canModerateMoments: true,
+        canManageGuestRequests: true,
+      },
       baseThemeTokens: {
         background: '#FAF6F0',
         surface: '#FFFFFF',
@@ -633,6 +640,7 @@ async function run() {
       email: 'kabir@family.in',
       role: 'host',
       allowedWeddingIds: [weddingDoc._id],
+      weddingPermissions: [{ weddingId: weddingDoc._id, access: 'edit' }],
       isActive: true,
     });
 

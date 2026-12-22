@@ -1373,5 +1373,45 @@
   - `web`: `npx next typegen && npx tsc --noEmit` — **PASS (`exit 0`)**; locale parity **`513/513`**; banned-jargon UI hits **`0`** *(note: `web` `npm run build` skipped because `next dev` PID `5576` was actively serving port `3000`)*.
   - 3-Zone isolation check: **`0` Zone 1 files modified**, **`0` Zone 2 files modified**; local commit on `develop` only (**NO `git push`**).
 
+---
+
+## Entry 033 — 2026-12-22 — Phase 8.1: Meta 2026 3-Tier WhatsApp Sender, CoEx Resilience & Role Dispatch Polish
+
+- **Who:** User + AI Coding Assistant
+- **What Changed (strictly Zone 3 Wedding OS + test fixture alignment — `0` Zone 1 edits, `0` Zone 2 edits):**
+  1. **Meta Dec-2026 Compliance, Graph API v24.0 & Embedded Signup v5 (`MetaWhatsAppWeddingAdapter.ts`, `messagingOrchestrator.ts`, `inboundReplyService.ts`):**
+     - Removed hardcoded Graph API `v20.0`/`v22.0` URLs in Wedding OS and standardized on `getWeddingMetaGraphVersion()` (`process.env.META_GRAPH_API_VERSION || 'v24.0'`) and `getWeddingMetaGraphBaseUrl()` (`0` `v21.0`/`v20.0` references in Wedding OS), plus `10s` pair rate-limit backoff for Meta error `131056`.
+     - Upgraded CoEx rate ceiling inside `acquireWeddingMetaPace(..., { isCoex: true })` to `<= 15 mps` (vs `68 mps` Cloud API) and added `fetchWeddingPortfolioMessagingLimit` reading portfolio-level `whatsapp_business_manager_messaging_limit` with 600s Redis caching.
+     - Added CoEx/offboarding lifecycle webhooks in `processWeddingMetaAccountAndCoexChanges`: `ACCOUNT_OFFBOARDED` marks `connectionStatus = 'offboarded_reconnecting'`, pauses queued `MessageJob`s (`status = 'paused_sender_offboarded'`), and notifies Planner + Host; `ACCOUNT_RECONNECTED` restores `'connected'` and resumes eligible queued jobs while excluding completed/ended ceremonies (`state` / `endTime`); added `business_capability_update`, `phone_number_name_update`, `smb_app_state_sync`, and guest-only `smb_message_echoes` / `history` updates bumping `lastCoexActivityAt` without modifying 24h `lastInboundAt` or storing personal non-wedding chats.
+     - Added `computeCoexHeartbeat` (`<11d` ok, `11–12d` warning, `>=13d` urgent) and `incrementWeddingMonthlyServiceReplyCount` tracking per-`phoneNumberId` monthly (`YYYY-MM`) free 24h `service_24h` replies against Meta's `1,000`/month threshold.
+  2. **3-Tier Sender Architecture, Pool Reuse & Planner Controls (`Agency.ts`, `Wedding.ts`, `MessageJob.ts`, `plannerRoutes.ts`, `hostRoutes.ts`, `WeddingInviteConfigPanel.tsx`, `WeddingSenderSetupPanel.tsx`, `WeddingPlannerHubView.tsx`, `WeddingPortfolioView.tsx`):**
+     - Added `WhatsApp Sender` tab inside Setup (`WeddingInviteConfigPanel.tsx` → `WeddingSenderSetupPanel.tsx`) covering Mode 1 (`agency_default`), Mode 2 (`dedicated_cloud_api` with Business Profile DP/About/Description sync, suggested display-name submission, `/register` PIN activation, reusable agency SIM pool & `detachToPool`), and Mode 3 (`host_coex` with Embedded Signup v5 + mandatory 4-checkbox CoEx pre-flight checklist + 13-day heartbeat monitor + `1,000`/month free reply meter), rejecting profile/display-name edits on CoEx numbers with `403`.
+     - Added dismissible **5-Minute Agency Launchpad** (`GET /planner/agency` + `PATCH /planner/agency { launchpadDismissed }`) above `SalonKpiStrip` in `WeddingPortfolioView.tsx`.
+  3. **Host 1-Tap Magic Links, Host Lounge CoEx Companion Card & Daily Digest (`WeddingUser.ts`, `authService.ts`, `routes/index.ts`, `host/page.tsx`, `HostMagicLinkRedeemer.tsx`, `HostCelebrationView.tsx`, `WeddingShareLinksDrawer.tsx`, `webhookRoutes.ts`):**
+     - Added JWT-signed, hash-stored, revocable **Host 1-Tap Magic Links** (`GET /weddings/:wid/hosts`, `POST/DELETE /hosts/:hostUserId/magic-link`, `POST /:slug/host/magic-login`) strictly scoped to `HOST` (`wed_host_sid` cookie, never planner escalation), wired into `WeddingShareLinksDrawer.tsx` and `/weds/[slug]/host?magic=...`.
+     - Removed shadowed duplicate `GET /weddings/:weddingId/hosts` route in `plannerRoutes.ts` so `hasActiveMagicLink` metadata returns cleanly.
+     - Added theme-matched **Host Lounge CoEx Companion Card** (`Home` tab when `senderMode === 'host_coex'`) with live heartbeat status, monthly free counter, and expandable disconnect instructions.
+     - Added `runDailyHostDigestSweep` (`POST /cron/tick`, `PATCH /host-digest`, `POST /host-digest/send-now`) with `hostSideIsolation` filtering and zero-delta skip.
+  4. **Zero-PII Vendor Snapshots, Crew Pass Briefing, Crew "Driver Waiting" & Table QR Gallery Opt-In (`CrewSyncReceipt.ts`, `pickupClusterService.ts`, `crewOfflineRoutes.ts`, `WeddingPickupsView.tsx`, `crewOfflineVault.ts`, `CrewOfflineDeskView.tsx`, `TableQrUploadView.tsx`, `en.json`, `hi.json`):**
+     - Added Zero-PII Caterer (T-24h/T-6h) & Hotel Desk (T-24h) aggregate snapshots (`triggerVendorSnapshotDispatch`, `PATCH /vendor-snapshots/config`, `POST /vendor-snapshots/send`).
+     - Added **Send Pass on WhatsApp** briefing dispatch (`POST /crew-passes/:passId/send-briefing`) on `lastIssuedPass`, Crew table rows, and Crew grid cards.
+     - Added role- & scope-enforced **Driver Waiting at Gate** 1-click alert (`POST /crew/:passToken/arrivals/:householdId/driver-waiting` + offline IndexedDB `driver_waiting_ping` queue/sync & `CrewSyncReceipt` enum) with solid dark-slate `48px`-target modal in `CrewOfflineDeskView.tsx`.
+     - Added skippable post-upload **Shared Album Opt-In** panel (`POST /:slug/table-qr/gallery-opt-in`) in `TableQrUploadView.tsx` and updated `en.json` / `hi.json` to **`539/539`** exact 1:1 locale parity.
+  5. **Verification Suite (`kernel-os/src/wedding/scripts/testPhase81MetaSenderAndFlows.ts` — Suite `21v`) & Pre-Existing Fixture Alignment:**
+     - Added Suite `21v` covering Graph API version guard, Mode 2/Mode 3 guards & `15 mps` ceiling, `ACCOUNT_OFFBOARDED`/`ACCOUNT_RECONNECTED` pause/resume, `smb_message_echoes` guest-only + personal-chat isolation, CoEx heartbeat thresholds, portfolio & name-update webhooks, detach-to-pool, monthly 1,000 free reply rollover, Host Magic Link RBAC/revoke, side-isolated zero-delta Host Digest, Zero-PII Vendor Snapshots, Crew Pass briefing, Crew "Driver Waiting" online + offline sync dedup + scope `403`, and Table QR gallery opt-in.
+     - Updated `testMultiNumberInvitesAndCoexOnboarding.ts` Host test fixture with explicit `hostPermissions.canSendBroadcasts: true` and `edit` `weddingPermissions` matching Phase 1 `B-05` security hardening.
+- **Verification Results:**
+  - `kernel-os`: `npm run type-check` (`tsc --noEmit`) & `npm run build` (`tsc`) — **PASS (`exit 0`)**.
+  - `testPhase81MetaSenderAndFlows.ts` (**Suite `21v`**) — **PASS (`exit 0`)**.
+  - `testMultiNumberInvitesAndCoexOnboarding.ts` — **PASS (`exit 0`)**.
+  - `stressTestWeddingBackend.ts` (**Suites `1–17.12v`**) — **PASS (`exit 0`, zero failures)**.
+  - `testSlice42LiveControl.ts` (**Suite `18v`**) — **PASS (`exit 0`)**.
+  - `testPhase5CrewPwa.ts` (**Suite `19v`**) — **PASS (`exit 0`)**.
+  - `testPhase8bOcrAndHotelPack.ts` (**Suite `20v`**) — **PASS (`exit 0`)**.
+  - `testP2ScaleAndWeddingBridge.ts` — **PASS (`exit 0`)**.
+  - `web`: `npx tsc --noEmit` & `npm run build` — **PASS (`exit 0`)**; locale parity **`539/539`**.
+  - Isolation & Meta version checks: **`0` Zone 1 files modified**, **`0` `v21.0`/`v20.0` matches in Wedding OS**; committed locally on `develop` (**NO `git push`**).
+
+
 
 

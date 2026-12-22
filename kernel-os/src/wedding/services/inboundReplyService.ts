@@ -11,6 +11,8 @@ import { submitGuestRsvp } from './householdImportExportService';
 import { cacheDel, cacheGet, cacheSet } from '../../core/resilience/redisClient';
 import { findCoreWeddingTenantByPhoneNumberId } from './coreBridgeService';
 import { processWhatsAppInboundMediaOcr } from './weddingOcrService';
+import { normalizeWeddingPortfolioLimit } from './messagingOrchestrator';
+import getCeremonyModel from '../models/Ceremony';
 
 export async function invalidateWeddingPhoneCache(phoneNumberId?: string) {
   if (phoneNumberId) {
@@ -59,6 +61,506 @@ export async function isWeddingPhoneNumberId(phoneNumberId: string): Promise<boo
   return hit;
 }
 
+async function processWeddingMetaAccountAndCoexChanges(payload: any): Promise<void> {
+  if (!payload || payload.object !== 'whatsapp_business_account' || !Array.isArray(payload.entry)) {
+    return;
+  }
+
+  const Agency = getWeddingAgencyModel();
+  const Wedding = getWeddingModelDef();
+  const MessageJob = getMessageJobModel();
+  const Ceremony = getCeremonyModel();
+  const Household = getHouseholdModel();
+  const InboundReply = getInboundReplyModel();
+  const now = new Date();
+
+  const resolveMatchingSenderTargets = async (opts: {
+    phoneNumberId?: string;
+    displayPhoneNumber?: string;
+    wabaId?: string;
+  }) => {
+    const pid = String(opts.phoneNumberId || '').trim();
+    const rawDisp = String(opts.displayPhoneNumber || '').trim();
+    const dispDigits = rawDisp.replace(/\D/g, '');
+    const phoneCands = Array.from(
+      new Set([rawDisp, dispDigits ? `+${dispDigits}` : '', dispDigits].filter(Boolean))
+    );
+    const wabaId = String(opts.wabaId || '').trim();
+
+    const wedOr: Record<string, any>[] = [];
+    const agOr: Record<string, any>[] = [];
+    if (pid) {
+      wedOr.push({ 'wabaOverride.phoneNumberId': pid });
+      agOr.push({ 'wabaConfig.phoneNumberId': pid }, { 'wabaPool.phoneNumberId': pid });
+    }
+    if (phoneCands.length > 0) {
+      wedOr.push({ 'wabaOverride.displayPhoneNumber': { $in: phoneCands } });
+      agOr.push(
+        { 'wabaConfig.displayPhoneNumber': { $in: phoneCands } },
+        { 'wabaPool.displayPhoneNumber': { $in: phoneCands } }
+      );
+    }
+    if (wabaId) {
+      wedOr.push({ 'wabaOverride.wabaId': wabaId });
+      agOr.push({ 'wabaConfig.wabaId': wabaId }, { 'wabaPool.wabaId': wabaId });
+    }
+
+    const [weddings, agencies] = await Promise.all([
+      wedOr.length > 0 ? Wedding.find({ $or: wedOr }) : Promise.resolve([]),
+      agOr.length > 0 ? Agency.find({ $or: agOr }) : Promise.resolve([]),
+    ]);
+    return { weddings, agencies, pid, phoneCands, dispDigits, wabaId };
+  };
+
+  for (const entry of payload.entry) {
+    const entryWabaId = typeof entry.id === 'string' ? entry.id.trim() : '';
+    for (const change of entry.changes || []) {
+      const val = change?.value;
+      if (!val) continue;
+
+      if (change.field === 'account_update') {
+        const evtName = String(val.event || '').trim().toUpperCase();
+        const { weddings, agencies, pid, phoneCands, dispDigits, wabaId } =
+          await resolveMatchingSenderTargets({
+            phoneNumberId: val.metadata?.phone_number_id,
+            displayPhoneNumber: val.phone_number || val.display_phone_number,
+            wabaId: entryWabaId,
+          });
+
+        if (evtName === 'ACCOUNT_OFFBOARDED') {
+          const offWeddingIds: Types.ObjectId[] = [];
+          const offAgencyById = new Map<string, Types.ObjectId>();
+
+          for (const w of weddings) {
+            if (!w.wabaOverride) continue;
+            w.wabaOverride.connectionStatus = 'offboarded_reconnecting';
+            w.wabaOverride.offboardedAt = now;
+            w.markModified('wabaOverride');
+            await w.save();
+            offWeddingIds.push(w._id as Types.ObjectId);
+            offAgencyById.set(String(w._id), w.agencyId as Types.ObjectId);
+          }
+
+          for (const ag of agencies) {
+            let dirty = false;
+            if (
+              ag.wabaConfig?.mode === 'agency_waba' &&
+              ((pid && ag.wabaConfig.phoneNumberId === pid) ||
+                (dispDigits && String(ag.wabaConfig.displayPhoneNumber || '').replace(/\D/g, '') === dispDigits) ||
+                (wabaId && ag.wabaConfig.wabaId === wabaId))
+            ) {
+              ag.wabaConfig.connectionStatus = 'offboarded_reconnecting';
+              ag.wabaConfig.offboardedAt = now;
+              ag.markModified('wabaConfig');
+              dirty = true;
+            }
+            for (const p of ag.wabaPool || []) {
+              if (
+                (pid && p.phoneNumberId === pid) ||
+                (dispDigits && String(p.displayPhoneNumber || '').replace(/\D/g, '') === dispDigits) ||
+                (wabaId && p.wabaId === wabaId)
+              ) {
+                p.connectionStatus = 'offboarded_reconnecting';
+                p.offboardedAt = now;
+                ag.markModified('wabaPool');
+                dirty = true;
+              }
+            }
+            if (dirty) {
+              await ag.save();
+              const defaultWeds = await Wedding.find({
+                agencyId: ag._id,
+                'wabaOverride.useAgencyDefault': { $ne: false },
+              })
+                .select('_id agencyId')
+                .lean();
+              for (const dw of defaultWeds) {
+                offWeddingIds.push(dw._id as Types.ObjectId);
+                offAgencyById.set(String(dw._id), dw.agencyId as Types.ObjectId);
+              }
+            }
+          }
+
+          const uniqueWeddingIds = Array.from(new Set(offWeddingIds.map(String))).map(
+            (id) => new Types.ObjectId(id)
+          );
+          if (uniqueWeddingIds.length > 0) {
+            await MessageJob.updateMany(
+              { weddingId: { $in: uniqueWeddingIds }, status: 'queued' },
+              {
+                $set: {
+                  status: 'paused_sender_offboarded',
+                  pausedReason: 'ACCOUNT_OFFBOARDED',
+                  pausedAt: now,
+                },
+              }
+            );
+            for (const wid of uniqueWeddingIds) {
+              const aid = String(offAgencyById.get(String(wid)) || '');
+              if (!aid) continue;
+              await Promise.all([
+                emitWeddingDomainEvent({
+                  agencyId: aid,
+                  weddingId: String(wid),
+                  eventName: 'sender.offboarded',
+                  audience: 'planner',
+                  data: { status: 'offboarded_reconnecting', offboardedAt: now.toISOString() },
+                }),
+                emitWeddingDomainEvent({
+                  agencyId: aid,
+                  weddingId: String(wid),
+                  eventName: 'sender.offboarded',
+                  audience: 'host',
+                  data: { status: 'offboarded_reconnecting', offboardedAt: now.toISOString() },
+                }),
+              ]).catch(() => null);
+            }
+          }
+        } else if (evtName === 'ACCOUNT_RECONNECTED') {
+          const reconWeddingIds: Types.ObjectId[] = [];
+          const reconAgencyById = new Map<string, Types.ObjectId>();
+
+          for (const w of weddings) {
+            if (!w.wabaOverride) continue;
+            w.wabaOverride.connectionStatus = 'connected';
+            w.wabaOverride.offboardedAt = undefined;
+            w.wabaOverride.lastCoexActivityAt = now;
+            w.markModified('wabaOverride');
+            await w.save();
+            reconWeddingIds.push(w._id as Types.ObjectId);
+            reconAgencyById.set(String(w._id), w.agencyId as Types.ObjectId);
+          }
+
+          for (const ag of agencies) {
+            let dirty = false;
+            if (
+              ag.wabaConfig &&
+              ((pid && ag.wabaConfig.phoneNumberId === pid) ||
+                (dispDigits && String(ag.wabaConfig.displayPhoneNumber || '').replace(/\D/g, '') === dispDigits) ||
+                (wabaId && ag.wabaConfig.wabaId === wabaId))
+            ) {
+              ag.wabaConfig.connectionStatus = 'connected';
+              ag.wabaConfig.offboardedAt = undefined;
+              ag.wabaConfig.lastCoexActivityAt = now;
+              ag.markModified('wabaConfig');
+              dirty = true;
+            }
+            for (const p of ag.wabaPool || []) {
+              if (
+                (pid && p.phoneNumberId === pid) ||
+                (dispDigits && String(p.displayPhoneNumber || '').replace(/\D/g, '') === dispDigits) ||
+                (wabaId && p.wabaId === wabaId)
+              ) {
+                p.connectionStatus = 'connected';
+                p.offboardedAt = undefined;
+                p.lastCoexActivityAt = now;
+                ag.markModified('wabaPool');
+                dirty = true;
+              }
+            }
+            if (dirty) {
+              await ag.save();
+              const defaultWeds = await Wedding.find({
+                agencyId: ag._id,
+                'wabaOverride.useAgencyDefault': { $ne: false },
+              })
+                .select('_id agencyId')
+                .lean();
+              for (const dw of defaultWeds) {
+                reconWeddingIds.push(dw._id as Types.ObjectId);
+                reconAgencyById.set(String(dw._id), dw.agencyId as Types.ObjectId);
+              }
+            }
+          }
+
+          const uniqueWeddingIds = Array.from(new Set(reconWeddingIds.map(String))).map(
+            (id) => new Types.ObjectId(id)
+          );
+          if (uniqueWeddingIds.length > 0) {
+            const endedCeremonies = await Ceremony.find({
+              weddingId: { $in: uniqueWeddingIds },
+              $or: [
+                { state: { $in: ['completed', 'ended', 'cancelled'] } },
+                { endTime: { $lt: now } },
+              ],
+            })
+              .select('_id')
+              .lean();
+            const endedCerIds = endedCeremonies.map((c) => c._id);
+
+            await MessageJob.updateMany(
+              {
+                weddingId: { $in: uniqueWeddingIds },
+                status: 'paused_sender_offboarded',
+                ...(endedCerIds.length > 0 ? { ceremonyId: { $nin: endedCerIds } } : {}),
+              },
+              {
+                $set: { status: 'queued', scheduledFor: now },
+                $unset: { pausedReason: 1, pausedAt: 1 },
+              }
+            );
+            for (const wid of uniqueWeddingIds) {
+              const aid = String(reconAgencyById.get(String(wid)) || '');
+              if (!aid) continue;
+              await Promise.all([
+                emitWeddingDomainEvent({
+                  agencyId: aid,
+                  weddingId: String(wid),
+                  eventName: 'sender.reconnected',
+                  audience: 'planner',
+                  data: { status: 'connected' },
+                }),
+                emitWeddingDomainEvent({
+                  agencyId: aid,
+                  weddingId: String(wid),
+                  eventName: 'sender.reconnected',
+                  audience: 'host',
+                  data: { status: 'connected' },
+                }),
+              ]).catch(() => null);
+            }
+          }
+        }
+        continue;
+      }
+
+      if (change.field === 'business_capability_update') {
+        const pid = String(val.metadata?.phone_number_id || '').trim();
+        const rawLimit =
+          val.whatsapp_business_manager_messaging_limit ??
+          val.max_daily_conversations_per_business ??
+          val.current_limit;
+        if (rawLimit !== undefined && rawLimit !== null) {
+          const normLimit = normalizeWeddingPortfolioLimit(rawLimit);
+          const { weddings, agencies } = await resolveMatchingSenderTargets({
+            phoneNumberId: pid,
+            wabaId: entryWabaId,
+          });
+          if (pid) await cacheDel(`wed:waba:limit:${pid}`).catch(() => null);
+          for (const w of weddings) {
+            if (!w.wabaOverride) continue;
+            w.wabaOverride.portfolioMessagingLimit = normLimit;
+            w.wabaOverride.portfolioMessagingLimitUpdatedAt = now;
+            w.markModified('wabaOverride');
+            await w.save();
+            await emitWeddingDomainEvent({
+              agencyId: String(w.agencyId),
+              weddingId: String(w._id),
+              eventName: 'sender.updated',
+              audience: 'planner',
+              data: { portfolioMessagingLimit: normLimit },
+            }).catch(() => null);
+          }
+          for (const ag of agencies) {
+            if (ag.wabaConfig && (!pid || ag.wabaConfig.phoneNumberId === pid)) {
+              ag.wabaConfig.portfolioMessagingLimit = normLimit;
+              ag.wabaConfig.portfolioMessagingLimitUpdatedAt = now;
+              ag.markModified('wabaConfig');
+            }
+            for (const p of ag.wabaPool || []) {
+              if (!pid || p.phoneNumberId === pid) {
+                p.portfolioMessagingLimit = normLimit;
+                p.portfolioMessagingLimitUpdatedAt = now;
+                ag.markModified('wabaPool');
+              }
+            }
+            await ag.save();
+          }
+        }
+        continue;
+      }
+
+      if (change.field === 'phone_number_name_update') {
+        const pid = String(val.metadata?.phone_number_id || '').trim();
+        const disp = String(val.display_phone_number || '').trim();
+        const decision = String(val.decision || '').trim().toUpperCase();
+        const reqName = String(val.requested_verified_name || '').trim();
+        const { weddings, agencies } = await resolveMatchingSenderTargets({
+          phoneNumberId: pid,
+          displayPhoneNumber: disp,
+          wabaId: entryWabaId,
+        });
+        for (const w of weddings) {
+          if (!w.wabaOverride) continue;
+          if (reqName) w.wabaOverride.pendingDisplayName = reqName;
+          if (decision) {
+            w.wabaOverride.nameStatus = decision;
+            w.wabaOverride.newNameStatus = decision;
+            if (decision === 'APPROVED') w.wabaOverride.displayNameApprovedAt = now;
+          }
+          w.markModified('wabaOverride');
+          await w.save();
+          await emitWeddingDomainEvent({
+            agencyId: String(w.agencyId),
+            weddingId: String(w._id),
+            eventName: 'sender.updated',
+            audience: 'planner',
+            data: { decision, requestedVerifiedName: reqName || w.wabaOverride.pendingDisplayName },
+          }).catch(() => null);
+        }
+        for (const ag of agencies) {
+          if (ag.wabaConfig && (!pid || ag.wabaConfig.phoneNumberId === pid)) {
+            if (decision) {
+              ag.wabaConfig.nameStatus = decision;
+              ag.wabaConfig.newNameStatus = decision;
+            }
+            ag.markModified('wabaConfig');
+          }
+          for (const p of ag.wabaPool || []) {
+            if (!pid || p.phoneNumberId === pid) {
+              if (reqName) p.pendingDisplayName = reqName;
+              if (decision) {
+                p.nameStatus = decision;
+                p.newNameStatus = decision;
+                if (decision === 'APPROVED') p.displayNameApprovedAt = now;
+              }
+              ag.markModified('wabaPool');
+            }
+          }
+          await ag.save();
+        }
+        continue;
+      }
+
+      if (change.field === 'smb_app_state_sync' || change.field === 'history') {
+        const pid = String(val.metadata?.phone_number_id || '').trim();
+        const { weddings, agencies } = await resolveMatchingSenderTargets({
+          phoneNumberId: pid,
+          wabaId: entryWabaId,
+        });
+        for (const w of weddings) {
+          if (w.wabaOverride) {
+            w.wabaOverride.lastCoexActivityAt = now;
+            w.markModified('wabaOverride');
+            await w.save();
+          }
+        }
+        for (const ag of agencies) {
+          if (ag.wabaConfig && (!pid || ag.wabaConfig.phoneNumberId === pid)) {
+            ag.wabaConfig.lastCoexActivityAt = now;
+            ag.markModified('wabaConfig');
+          }
+          for (const p of ag.wabaPool || []) {
+            if (!pid || p.phoneNumberId === pid) {
+              p.lastCoexActivityAt = now;
+              ag.markModified('wabaPool');
+            }
+          }
+          await ag.save();
+        }
+
+        // Strict guest-only history filtering: never create new households from personal CoEx contacts/chats
+        if (change.field === 'history') {
+          const scopeWeddingIds = Array.from(
+            new Set([
+              ...weddings.map((w) => String(w._id)),
+              ...(weddings.length === 0
+                ? (
+                    await Wedding.find({
+                      agencyId: { $in: agencies.map((a) => a._id) },
+                      isDemo: false,
+                      status: { $in: ['draft', 'active', 'live', 'post_wedding'] },
+                    })
+                      .select('_id')
+                      .lean()
+                  ).map((w) => String(w._id))
+                : []),
+            ])
+          ).map((id) => new Types.ObjectId(id));
+
+          if (scopeWeddingIds.length > 0) {
+            const chunks = Array.isArray(val.history) ? val.history : [val];
+            for (const chunk of chunks) {
+              const threads = Array.isArray(chunk?.threads)
+                ? chunk.threads
+                : Array.isArray(chunk?.messages) || Array.isArray(chunk?.message_echoes)
+                ? [{ id: '', messages: chunk.messages || [], message_echoes: chunk.message_echoes || [] }]
+                : [];
+              for (const thread of threads) {
+                const allMsgs = [
+                  ...(Array.isArray(thread?.messages) ? thread.messages : []),
+                  ...(Array.isArray(thread?.message_echoes)
+                    ? thread.message_echoes.map((m: any) => ({ ...m, is_echo: true, from_me: true }))
+                    : []),
+                ];
+                for (const hm of allMsgs) {
+                  if (!hm?.id) continue;
+                  const isOut = Boolean(hm.from_me || hm.is_echo);
+                  const peerRaw = String(isOut ? hm.to || thread.id : hm.from || thread.id || '').trim();
+                  const peerNorm = normalizeToE164(peerRaw, 'IN') || `+${peerRaw.replace(/\D/g, '')}`;
+                  const last10 = getPhoneLast10Digits(peerNorm);
+                  if (!peerNorm || !last10) continue;
+
+                  const matchedHh = await Household.findOne({
+                    weddingId: { $in: scopeWeddingIds },
+                    $or: [
+                      { primaryPhoneE164: peerNorm },
+                      { primaryPhoneE164: { $regex: `${last10}$` } },
+                      { 'members.phoneE164': peerNorm },
+                    ],
+                  }).lean();
+                  if (!matchedHh) continue; // Strict guest-only filter skips personal chats!
+
+                  const msgTs = hm.timestamp ? new Date(Number(hm.timestamp) * 1000) : now;
+                  const bodyText =
+                    hm.text?.body || hm.image?.caption || hm.document?.caption || '[WhatsApp Message]';
+                  if (isOut) {
+                    await MessageJob.updateOne(
+                      { idempotencyKey: `coex:${String(hm.id)}` },
+                      {
+                        $setOnInsert: {
+                          agencyId: matchedHh.agencyId,
+                          weddingId: matchedHh.weddingId,
+                          householdId: matchedHh._id,
+                          recipientPhoneE164: peerNorm,
+                          recipientName: matchedHh.householdName,
+                          idempotencyKey: `coex:${String(hm.id)}`,
+                          triggerType: 'manual_custom',
+                          autoStage: 'custom_group',
+                          templateCategory: 'service_24h',
+                          resolvedBody: String(bodyText),
+                          templateVariables: [],
+                          scheduledFor: msgTs,
+                          priority: 1,
+                          attempts: 1,
+                          status: 'sent',
+                          deliveryStatus: 'sent',
+                          wamid: String(hm.id),
+                          sentAt: msgTs,
+                          isDemoSimulated: false,
+                        },
+                      },
+                      { upsert: true }
+                    ).catch(() => null);
+                  } else {
+                    const dupIn = await InboundReply.findOne({ wamid: String(hm.id) }).select('_id').lean();
+                    if (!dupIn) {
+                      await InboundReply.create({
+                        agencyId: matchedHh.agencyId,
+                        weddingId: matchedHh.weddingId,
+                        householdId: matchedHh._id,
+                        fromPhoneE164: peerNorm,
+                        wamid: String(hm.id),
+                        messageType: 'text',
+                        textBody: String(bodyText),
+                        needsWeddingTag: false,
+                        isUnlinkedNumber: false,
+                        reviewStatus: 'unreviewed',
+                        receivedAt: msgTs,
+                      }).catch(() => null);
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+        continue;
+      }
+    }
+  }
+}
+
 /**
  * Processes inbound Meta WhatsApp webhook events for Wedding OS.
  * CRITICAL GUARDRAIL:
@@ -67,6 +569,7 @@ export async function isWeddingPhoneNumberId(phoneNumberId: string): Promise<boo
  * - Flags unknown spouse/child numbers into `Unlinked Numbers`.
  */
 export async function processWeddingInboundWebhook(payload: any) {
+  await processWeddingMetaAccountAndCoexChanges(payload);
   const events = parseMetaWebhookEventsZeroAudioDownload(payload);
   const Agency = getWeddingAgencyModel();
   const MessageJob = getMessageJobModel();
@@ -125,10 +628,25 @@ export async function processWeddingInboundWebhook(payload: any) {
           'wabaOverride.useAgencyDefault': false,
           'wabaOverride.phoneNumberId': ev.phoneNumberId,
         })
-          .select('_id agencyId')
+          .select('_id agencyId wabaOverride.senderMode')
           .lean(),
         findCoreWeddingTenantByPhoneNumberId(ev.phoneNumberId).catch(() => null),
       ]);
+      if (overrideWeddingEcho) {
+        await Wedding.updateOne(
+          { _id: overrideWeddingEcho._id },
+          { $set: { 'wabaOverride.lastCoexActivityAt': ev.timestamp || new Date() } }
+        ).catch(() => null);
+      }
+      await Agency.updateOne(
+        { 'wabaConfig.phoneNumberId': ev.phoneNumberId },
+        { $set: { 'wabaConfig.lastCoexActivityAt': ev.timestamp || new Date() } }
+      ).catch(() => null);
+      await Agency.updateOne(
+        { 'wabaPool.phoneNumberId': ev.phoneNumberId },
+        { $set: { 'wabaPool.$.lastCoexActivityAt': ev.timestamp || new Date() } }
+      ).catch(() => null);
+
       const resolvedEchoAgencyId =
         agencyMatch?._id || overrideWeddingEcho?.agencyId || coreEchoMatch?.agency?._id || null;
       if (!resolvedEchoAgencyId) {
@@ -214,6 +732,11 @@ export async function processWeddingInboundWebhook(payload: any) {
         overrideWeddingEcho?._id ||
         targetHh?.weddingId ||
         (activeWeddings.length === 1 ? activeWeddings[0]._id : null);
+      if (overrideWeddingEcho && !targetHh) {
+        // Strict guest-only CoEx filter: skip personal/family chats not mapped to any invited Household
+        processedCount += 1;
+        continue;
+      }
       if (targetAgencyId && targetWeddingId) {
         try {
           await MessageJob.create({

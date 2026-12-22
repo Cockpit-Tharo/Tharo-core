@@ -1,3 +1,4 @@
+import axios from 'axios';
 import { Types } from 'mongoose';
 import getWeddingModelDef, { IWedding } from '../models/Wedding';
 import getCeremonyModel from '../models/Ceremony';
@@ -9,7 +10,13 @@ import getWeddingAgencyModel from '../models/Agency';
 import getInboundReplyModel from '../models/InboundReply';
 import getWeddingTemplateModel, { WeddingTemplateStatus } from '../models/WeddingTemplate';
 import getPendingMediaUploadModel from '../models/PendingMediaUpload';
+import getWeddingUserModel from '../models/WeddingUser';
+import getHostGuestRequestModel from '../models/HostGuestRequest';
+import getMediaPostModel from '../models/MediaPost';
+import getWeddingBlessingModel from '../models/WeddingBlessing';
+import getTravelBatchModel from '../models/TravelBatch';
 import { getStorageAdapter, resolveMessagingAdapter } from '../adapters';
+import { getWeddingMetaGraphBaseUrl } from '../adapters/messaging/MetaWhatsAppWeddingAdapter';
 import { emitWeddingDomainEvent } from '../adapters/events/WeddingEventBus';
 import { renderTonePhrase, resolveWeddingToneCopy } from './toneResolverService';
 import { resolveEffectiveRsvpConfigForWedding } from '../data/rsvpSuggestionRegistry';
@@ -17,7 +24,7 @@ import { CeremonyGateMode, evaluateCeremonyGates } from '../utils/ceremonyGates'
 import { CountryCode } from 'libphonenumber-js';
 import { generateUrlToken } from '../utils/cryptoUtils';
 import { normalizeToE164, resolveCountryIso2 } from '../utils/phoneUtils';
-import { redisLeakyBucketAcquire } from '../../core/resilience/redisClient';
+import { cacheGet, cacheSet, redisLeakyBucketAcquire } from '../../core/resilience/redisClient';
 import { decryptSecret } from '../../core/security/secretCrypto';
 
 const APP_BASE_DOMAIN = process.env.WEDDING_BASE_DOMAIN || 'tharo.tech';
@@ -29,69 +36,418 @@ export function buildGuestPortalUrl(wedding: Pick<IWedding, 'subdomainSlug' | 'c
   return `https://weds.${APP_BASE_DOMAIN}/${wedding.subdomainSlug}/g/${accessToken}`;
 }
 
+export function getCurrentUtcMonthKey(now = new Date()): string {
+  const y = now.getUTCFullYear();
+  const m = String(now.getUTCMonth() + 1).padStart(2, '0');
+  return `${y}-${m}`;
+}
+
+export function normalizeWeddingPortfolioLimit(rawLimit: unknown, fallback = 'TIER_250'): string {
+  if (typeof rawLimit === 'number' && Number.isFinite(rawLimit)) {
+    if (rawLimit >= 1000000 || rawLimit < 0) return 'TIER_UNLIMITED';
+    if (rawLimit >= 100000) return 'TIER_100K';
+    if (rawLimit >= 10000) return 'TIER_10K';
+    if (rawLimit >= 2000) return 'TIER_2K';
+    if (rawLimit >= 1000) return 'TIER_1K';
+    return 'TIER_250';
+  }
+  if (typeof rawLimit === 'string' && rawLimit.trim()) {
+    return rawLimit.trim().toUpperCase();
+  }
+  if (rawLimit && typeof rawLimit === 'object') {
+    const obj = rawLimit as Record<string, unknown>;
+    const candidate = obj.tier ?? obj.current_limit ?? obj.limit ?? obj.value;
+    if (candidate !== undefined) return normalizeWeddingPortfolioLimit(candidate, fallback);
+  }
+  return fallback;
+}
+
+export function parsePortfolioTierNumericLimit(tier?: string | null): number {
+  const t = String(tier || 'TIER_250').toUpperCase();
+  if (t.includes('UNLIMITED')) return 1_000_000;
+  if (t.includes('100K')) return 100_000;
+  if (t.includes('10K')) return 10_000;
+  if (t.includes('2K')) return 2_000;
+  if (t.includes('1K')) return 1_000;
+  return 250;
+}
+
+export function computeCoexHeartbeat(
+  lastActivityAt?: Date | string | null,
+  fallbackConnectedAt?: Date | string | null,
+  now = new Date()
+): {
+  coexDaysSinceActivity: number | null;
+  coexHeartbeatLevel: 'ok' | 'warning' | 'urgent';
+} {
+  const ref = lastActivityAt || fallbackConnectedAt;
+  if (!ref) return { coexDaysSinceActivity: 0, coexHeartbeatLevel: 'ok' };
+  const refMs = new Date(ref).getTime();
+  if (!Number.isFinite(refMs)) return { coexDaysSinceActivity: 0, coexHeartbeatLevel: 'ok' };
+  const days = Math.max(0, Math.floor((now.getTime() - refMs) / (24 * 60 * 60 * 1000)));
+  const level: 'ok' | 'warning' | 'urgent' = days >= 13 ? 'urgent' : days >= 11 ? 'warning' : 'ok';
+  return { coexDaysSinceActivity: days, coexHeartbeatLevel: level };
+}
+
+function isLiveMetaWeddingToken(token?: string): boolean {
+  const t = String(token || '').trim();
+  return Boolean(
+    t &&
+      t.length > 15 &&
+      !t.startsWith('mock_') &&
+      !t.startsWith('sandbox_') &&
+      !t.startsWith('demo_') &&
+      t !== 'mock_channel_token'
+  );
+}
+
+export async function incrementWeddingMonthlyServiceReplyCount(input: {
+  agencyId: string;
+  weddingId?: string;
+  phoneNumberId: string;
+  now?: Date;
+}): Promise<{ monthKey: string; count: number; freeLimit: number }> {
+  const now = input.now || new Date();
+  const monthKey = getCurrentUtcMonthKey(now);
+  const Wedding = getWeddingModelDef();
+  const Agency = getWeddingAgencyModel();
+  const freeLimit = 1000;
+
+  if (input.weddingId && Types.ObjectId.isValid(input.weddingId)) {
+    const wed = await Wedding.findOne({
+      _id: input.weddingId,
+      agencyId: input.agencyId,
+      'wabaOverride.useAgencyDefault': false,
+      'wabaOverride.phoneNumberId': input.phoneNumberId,
+    });
+    if (wed && wed.wabaOverride) {
+      const nextCount =
+        wed.wabaOverride.monthlyServiceReplyMonth === monthKey
+          ? Number(wed.wabaOverride.monthlyServiceReplyCount || 0) + 1
+          : 1;
+      wed.wabaOverride.monthlyServiceReplyMonth = monthKey;
+      wed.wabaOverride.monthlyServiceReplyCount = nextCount;
+      wed.markModified('wabaOverride');
+      await wed.save();
+      return { monthKey, count: nextCount, freeLimit };
+    }
+  }
+
+  const agency = await Agency.findById(input.agencyId);
+  if (agency) {
+    const poolIdx = (agency.wabaPool || []).findIndex((p) => p.phoneNumberId === input.phoneNumberId);
+    if (poolIdx >= 0) {
+      const entry = agency.wabaPool![poolIdx];
+      const nextCount =
+        entry.monthlyServiceReplyMonth === monthKey ? Number(entry.monthlyServiceReplyCount || 0) + 1 : 1;
+      entry.monthlyServiceReplyMonth = monthKey;
+      entry.monthlyServiceReplyCount = nextCount;
+      agency.markModified('wabaPool');
+      await agency.save();
+      return { monthKey, count: nextCount, freeLimit };
+    }
+    if (agency.wabaConfig?.phoneNumberId === input.phoneNumberId) {
+      const nextCount =
+        agency.wabaConfig.monthlyServiceReplyMonth === monthKey
+          ? Number(agency.wabaConfig.monthlyServiceReplyCount || 0) + 1
+          : 1;
+      agency.wabaConfig.monthlyServiceReplyMonth = monthKey;
+      agency.wabaConfig.monthlyServiceReplyCount = nextCount;
+      agency.markModified('wabaConfig');
+      await agency.save();
+      return { monthKey, count: nextCount, freeLimit };
+    }
+  }
+
+  return { monthKey, count: 0, freeLimit };
+}
+
+export async function fetchWeddingPortfolioMessagingLimit(input: {
+  agencyId: string;
+  weddingId?: string;
+  phoneNumberId: string;
+  accessToken?: string;
+  force?: boolean;
+}): Promise<{
+  portfolioMessagingLimit: string;
+  verifiedName?: string;
+  nameStatus?: string;
+  newNameStatus?: string;
+  cached: boolean;
+}> {
+  const pid = String(input.phoneNumberId || '').trim();
+  const fallback = 'TIER_250';
+  if (!pid || pid === 'wedding_shared_channel') {
+    return { portfolioMessagingLimit: fallback, cached: false };
+  }
+
+  const cacheKey = `wed:waba:limit:${pid}`;
+  if (!input.force) {
+    const cachedHit = await cacheGet<{
+      portfolioMessagingLimit: string;
+      verifiedName?: string;
+      nameStatus?: string;
+      newNameStatus?: string;
+    }>(cacheKey).catch(() => null);
+    if (cachedHit?.portfolioMessagingLimit) {
+      return { ...cachedHit, cached: true };
+    }
+  }
+
+  const resolvedToken = decryptSecret(input.accessToken || '') || String(input.accessToken || '').trim();
+  if (!isLiveMetaWeddingToken(resolvedToken)) {
+    return { portfolioMessagingLimit: fallback, cached: false };
+  }
+
+  try {
+    const resp = await axios.get(`${getWeddingMetaGraphBaseUrl()}/${encodeURIComponent(pid)}`, {
+      params: {
+        fields: 'whatsapp_business_manager_messaging_limit,verified_name,name_status,new_name_status',
+      },
+      headers: { Authorization: `Bearer ${resolvedToken}` },
+      timeout: 5000,
+    });
+    const portfolioMessagingLimit = normalizeWeddingPortfolioLimit(
+      resp.data?.whatsapp_business_manager_messaging_limit,
+      fallback
+    );
+    const verifiedName = resp.data?.verified_name ? String(resp.data.verified_name).trim() : undefined;
+    const nameStatus = resp.data?.name_status ? String(resp.data.name_status).trim() : undefined;
+    const newNameStatus = resp.data?.new_name_status ? String(resp.data.new_name_status).trim() : undefined;
+
+    const now = new Date();
+    await cacheSet(
+      cacheKey,
+      { portfolioMessagingLimit, verifiedName, nameStatus, newNameStatus },
+      600
+    ).catch(() => null);
+
+    const Wedding = getWeddingModelDef();
+    const Agency = getWeddingAgencyModel();
+    await Promise.all([
+      Wedding.updateMany(
+        { agencyId: input.agencyId, 'wabaOverride.phoneNumberId': pid },
+        {
+          $set: {
+            'wabaOverride.portfolioMessagingLimit': portfolioMessagingLimit,
+            'wabaOverride.portfolioMessagingLimitUpdatedAt': now,
+            ...(verifiedName ? { 'wabaOverride.verifiedName': verifiedName } : {}),
+            ...(nameStatus ? { 'wabaOverride.nameStatus': nameStatus } : {}),
+            ...(newNameStatus ? { 'wabaOverride.newNameStatus': newNameStatus } : {}),
+          },
+        }
+      ).catch(() => null),
+      Agency.updateOne(
+        { _id: input.agencyId, 'wabaConfig.phoneNumberId': pid },
+        {
+          $set: {
+            'wabaConfig.portfolioMessagingLimit': portfolioMessagingLimit,
+            'wabaConfig.portfolioMessagingLimitUpdatedAt': now,
+            ...(verifiedName ? { 'wabaConfig.verifiedName': verifiedName } : {}),
+            ...(nameStatus ? { 'wabaConfig.nameStatus': nameStatus } : {}),
+            ...(newNameStatus ? { 'wabaConfig.newNameStatus': newNameStatus } : {}),
+          },
+        }
+      ).catch(() => null),
+      Agency.updateOne(
+        { _id: input.agencyId, 'wabaPool.phoneNumberId': pid },
+        {
+          $set: {
+            'wabaPool.$.portfolioMessagingLimit': portfolioMessagingLimit,
+            'wabaPool.$.portfolioMessagingLimitUpdatedAt': now,
+            ...(verifiedName ? { 'wabaPool.$.verifiedName': verifiedName } : {}),
+            ...(nameStatus ? { 'wabaPool.$.nameStatus': nameStatus } : {}),
+            ...(newNameStatus ? { 'wabaPool.$.newNameStatus': newNameStatus } : {}),
+          },
+        }
+      ).catch(() => null),
+    ]);
+
+    return {
+      portfolioMessagingLimit,
+      verifiedName,
+      nameStatus,
+      newNameStatus,
+      cached: false,
+    };
+  } catch {
+    return { portfolioMessagingLimit: fallback, cached: false };
+  }
+}
+
 export function resolveEffectiveWabaForWedding(agency: any, wedding?: any): {
   mode: 'platform_shared' | 'agency_waba' | 'wedding_override';
+  senderMode: 'agency_default' | 'dedicated_cloud_api' | 'host_coex';
   label: string;
+  wabaId: string;
   phoneNumberId: string;
   displayPhoneNumber: string;
   accessToken: string;
   coExEnabled: boolean;
+  connectionStatus: 'connected' | 'offboarded_reconnecting' | 'disconnected';
+  offboardedAt?: Date | null;
+  lastCoexActivityAt?: Date | null;
+  coexDaysSinceActivity: number | null;
+  coexHeartbeatLevel: 'ok' | 'warning' | 'urgent';
+  portfolioMessagingLimit: string;
+  portfolioNumericLimit: number;
+  portfolioMessagingLimitUpdatedAt?: Date | null;
+  verifiedName?: string | null;
+  pendingDisplayName?: string | null;
+  nameStatus?: string | null;
+  newNameStatus?: string | null;
+  displayNameApprovedAt?: Date | null;
+  businessProfile?: any;
+  monthlyServiceReplyMonth: string;
+  monthlyServiceReplyCount: number;
+  monthlyFreeServiceLimit: number;
 } {
+  const currentMonth = getCurrentUtcMonthKey();
+  const resolveMonthlyCount = (m?: string, c?: number) => (m === currentMonth ? Number(c || 0) : 0);
   const override = wedding?.wabaOverride;
   if (override && override.useAgencyDefault === false) {
-    if (override.wabaEntryId && Array.isArray(agency?.wabaPool)) {
-      const poolMatch = agency.wabaPool.find((p: any) => p.entryId === override.wabaEntryId);
-      if (poolMatch?.phoneNumberId) {
-        return {
-          mode: 'wedding_override',
-          label: poolMatch.label || poolMatch.brandName || wedding?.title || 'Wedding Number',
-          phoneNumberId: poolMatch.phoneNumberId,
-          displayPhoneNumber: poolMatch.displayPhoneNumber || '',
-          accessToken: decryptSecret(poolMatch.accessToken) || '',
-          coExEnabled: poolMatch.coExEnabled !== false,
-        };
-      }
-    }
-    if (override.phoneNumberId) {
+    const poolMatch =
+      override.wabaEntryId && Array.isArray(agency?.wabaPool)
+        ? agency.wabaPool.find((p: any) => p.entryId === override.wabaEntryId)
+        : null;
+    if (poolMatch?.phoneNumberId || override.phoneNumberId) {
+      const src = poolMatch?.phoneNumberId ? poolMatch : override;
+      const inferredSenderMode: 'agency_default' | 'dedicated_cloud_api' | 'host_coex' =
+        override.senderMode && override.senderMode !== 'agency_default'
+          ? override.senderMode
+          : src.senderMode && src.senderMode !== 'agency_default'
+          ? src.senderMode
+          : (override.coExEnabled ?? src.coExEnabled) === false
+          ? 'dedicated_cloud_api'
+          : 'host_coex';
+      const coexActive = inferredSenderMode === 'host_coex' || Boolean(override.coExEnabled ?? src.coExEnabled);
+      const lastAct = override.lastCoexActivityAt || poolMatch?.lastCoexActivityAt || poolMatch?.connectedAt || null;
+      const hb = inferredSenderMode === 'host_coex'
+        ? computeCoexHeartbeat(lastAct, poolMatch?.connectedAt || wedding?.updatedAt)
+        : { coexDaysSinceActivity: null, coexHeartbeatLevel: 'ok' as const };
+      const limitStr =
+        override.portfolioMessagingLimit ||
+        poolMatch?.portfolioMessagingLimit ||
+        agency?.wabaConfig?.portfolioMessagingLimit ||
+        'TIER_250';
       return {
         mode: 'wedding_override',
-        label: override.label || override.brandName || wedding?.title || 'Wedding Number',
-        phoneNumberId: override.phoneNumberId,
-        displayPhoneNumber: override.displayPhoneNumber || '',
-        accessToken: decryptSecret(override.accessToken) || '',
-        coExEnabled: override.coExEnabled !== false,
+        senderMode: inferredSenderMode,
+        label: override.label || src.label || src.brandName || wedding?.title || 'Wedding Number',
+        wabaId: override.wabaId || src.wabaId || '',
+        phoneNumberId: override.phoneNumberId || src.phoneNumberId,
+        displayPhoneNumber: override.displayPhoneNumber || src.displayPhoneNumber || '',
+        accessToken: decryptSecret(override.accessToken || src.accessToken) || '',
+        coExEnabled: coexActive,
+        connectionStatus: override.connectionStatus || src.connectionStatus || 'connected',
+        offboardedAt: override.offboardedAt || src.offboardedAt || null,
+        lastCoexActivityAt: lastAct,
+        coexDaysSinceActivity: hb.coexDaysSinceActivity,
+        coexHeartbeatLevel: hb.coexHeartbeatLevel,
+        portfolioMessagingLimit: limitStr,
+        portfolioNumericLimit: parsePortfolioTierNumericLimit(limitStr),
+        portfolioMessagingLimitUpdatedAt:
+          override.portfolioMessagingLimitUpdatedAt || poolMatch?.portfolioMessagingLimitUpdatedAt || null,
+        verifiedName: override.verifiedName || poolMatch?.verifiedName || null,
+        pendingDisplayName: override.pendingDisplayName || poolMatch?.pendingDisplayName || null,
+        nameStatus: override.nameStatus || poolMatch?.nameStatus || null,
+        newNameStatus: override.newNameStatus || poolMatch?.newNameStatus || null,
+        displayNameApprovedAt: override.displayNameApprovedAt || poolMatch?.displayNameApprovedAt || null,
+        businessProfile: override.businessProfile || poolMatch?.businessProfile || null,
+        monthlyServiceReplyMonth: currentMonth,
+        monthlyServiceReplyCount: resolveMonthlyCount(
+          override.monthlyServiceReplyMonth || poolMatch?.monthlyServiceReplyMonth,
+          override.monthlyServiceReplyMonth === currentMonth
+            ? override.monthlyServiceReplyCount
+            : poolMatch?.monthlyServiceReplyCount
+        ),
+        monthlyFreeServiceLimit: 1000,
       };
     }
   }
 
   if (agency?.wabaConfig?.mode === 'agency_waba' && agency.wabaConfig.phoneNumberId) {
+    const wc = agency.wabaConfig;
+    const isCoex = wc.coExEnabled !== false;
+    const hb = isCoex
+      ? computeCoexHeartbeat(wc.lastCoexActivityAt, agency?.updatedAt)
+      : { coexDaysSinceActivity: null, coexHeartbeatLevel: 'ok' as const };
+    const limitStr = wc.portfolioMessagingLimit || 'TIER_250';
     return {
       mode: 'agency_waba',
-      label: agency.wabaConfig.brandName || agency.name || 'Agency WABA',
-      phoneNumberId: agency.wabaConfig.phoneNumberId,
-      displayPhoneNumber: agency.wabaConfig.displayPhoneNumber || '',
-      accessToken: decryptSecret(agency.wabaConfig.accessToken) || '',
-      coExEnabled: agency.wabaConfig.coExEnabled !== false,
+      senderMode: 'agency_default',
+      label: wc.brandName || agency.name || 'Agency WABA',
+      wabaId: wc.wabaId || '',
+      phoneNumberId: wc.phoneNumberId,
+      displayPhoneNumber: wc.displayPhoneNumber || '',
+      accessToken: decryptSecret(wc.accessToken) || '',
+      coExEnabled: isCoex,
+      connectionStatus: wc.connectionStatus || 'connected',
+      offboardedAt: wc.offboardedAt || null,
+      lastCoexActivityAt: wc.lastCoexActivityAt || null,
+      coexDaysSinceActivity: hb.coexDaysSinceActivity,
+      coexHeartbeatLevel: hb.coexHeartbeatLevel,
+      portfolioMessagingLimit: limitStr,
+      portfolioNumericLimit: parsePortfolioTierNumericLimit(limitStr),
+      portfolioMessagingLimitUpdatedAt: wc.portfolioMessagingLimitUpdatedAt || null,
+      verifiedName: wc.verifiedName || null,
+      pendingDisplayName: null,
+      nameStatus: wc.nameStatus || null,
+      newNameStatus: wc.newNameStatus || null,
+      displayNameApprovedAt: null,
+      businessProfile: null,
+      monthlyServiceReplyMonth: currentMonth,
+      monthlyServiceReplyCount: resolveMonthlyCount(wc.monthlyServiceReplyMonth, wc.monthlyServiceReplyCount),
+      monthlyFreeServiceLimit: 1000,
     };
   }
 
   if (Array.isArray(agency?.wabaPool) && agency.wabaPool.length > 0) {
     const defPool = agency.wabaPool.find((p: any) => p.isDefault) || agency.wabaPool[0];
     if (defPool?.phoneNumberId) {
+      const isCoex = defPool.coExEnabled !== false;
+      const hb = isCoex
+        ? computeCoexHeartbeat(defPool.lastCoexActivityAt, defPool.connectedAt)
+        : { coexDaysSinceActivity: null, coexHeartbeatLevel: 'ok' as const };
+      const limitStr = defPool.portfolioMessagingLimit || 'TIER_250';
       return {
         mode: 'agency_waba',
+        senderMode: 'agency_default',
         label: defPool.label || defPool.brandName || agency.name || 'Agency WABA',
+        wabaId: defPool.wabaId || '',
         phoneNumberId: defPool.phoneNumberId,
         displayPhoneNumber: defPool.displayPhoneNumber || '',
         accessToken: decryptSecret(defPool.accessToken) || '',
-        coExEnabled: defPool.coExEnabled !== false,
+        coExEnabled: isCoex,
+        connectionStatus: defPool.connectionStatus || 'connected',
+        offboardedAt: defPool.offboardedAt || null,
+        lastCoexActivityAt: defPool.lastCoexActivityAt || null,
+        coexDaysSinceActivity: hb.coexDaysSinceActivity,
+        coexHeartbeatLevel: hb.coexHeartbeatLevel,
+        portfolioMessagingLimit: limitStr,
+        portfolioNumericLimit: parsePortfolioTierNumericLimit(limitStr),
+        portfolioMessagingLimitUpdatedAt: defPool.portfolioMessagingLimitUpdatedAt || null,
+        verifiedName: defPool.verifiedName || null,
+        pendingDisplayName: defPool.pendingDisplayName || null,
+        nameStatus: defPool.nameStatus || null,
+        newNameStatus: defPool.newNameStatus || null,
+        displayNameApprovedAt: defPool.displayNameApprovedAt || null,
+        businessProfile: defPool.businessProfile || null,
+        monthlyServiceReplyMonth: currentMonth,
+        monthlyServiceReplyCount: resolveMonthlyCount(
+          defPool.monthlyServiceReplyMonth,
+          defPool.monthlyServiceReplyCount
+        ),
+        monthlyFreeServiceLimit: 1000,
       };
     }
   }
 
   return {
     mode: 'platform_shared',
+    senderMode: 'agency_default',
     label: 'Wedding Invite (Shared)',
+    wabaId: '',
     phoneNumberId: process.env.WEDDING_SHARED_PHONE_NUMBER_ID || 'wedding_shared_channel',
     displayPhoneNumber: process.env.WEDDING_SHARED_DISPLAY_PHONE || '',
     accessToken:
@@ -99,6 +455,23 @@ export function resolveEffectiveWabaForWedding(agency: any, wedding?: any): {
       process.env.META_TEST_ACCESS_TOKEN ||
       '',
     coExEnabled: true,
+    connectionStatus: 'connected',
+    offboardedAt: null,
+    lastCoexActivityAt: null,
+    coexDaysSinceActivity: null,
+    coexHeartbeatLevel: 'ok',
+    portfolioMessagingLimit: 'TIER_2K',
+    portfolioNumericLimit: 2000,
+    portfolioMessagingLimitUpdatedAt: null,
+    verifiedName: 'Wedding Invite',
+    pendingDisplayName: null,
+    nameStatus: 'APPROVED',
+    newNameStatus: null,
+    displayNameApprovedAt: null,
+    businessProfile: null,
+    monthlyServiceReplyMonth: currentMonth,
+    monthlyServiceReplyCount: 0,
+    monthlyFreeServiceLimit: 1000,
   };
 }
 
@@ -713,18 +1086,22 @@ export async function queueWeddingInviteCampaign(input: {
   return { invitesQueued, nudgesQueued };
 }
 
-async function acquireWeddingMetaPace(
+export async function acquireWeddingMetaPace(
   phoneNumberId: string,
-  maxInlineSleepMs = 5000
-): Promise<{ delayMs: number; deferred: boolean }> {
-  const pace = await redisLeakyBucketAcquire(`wed:${phoneNumberId}`, 68, 68).catch(() => null);
+  maxInlineSleepMs = 5000,
+  opts?: { isCoex?: boolean }
+): Promise<{ delayMs: number; deferred: boolean; rateCapMps: number }> {
+  const rateCapMps = opts?.isCoex ? 15 : 68;
+  const pace = await redisLeakyBucketAcquire(`wed:${phoneNumberId}`, rateCapMps, rateCapMps).catch(
+    () => null
+  );
   const delayMs = Number(pace?.delayMs || 0);
-  if (delayMs <= 0) return { delayMs: 0, deferred: false };
+  if (delayMs <= 0) return { delayMs: 0, deferred: false, rateCapMps };
   if (delayMs <= maxInlineSleepMs) {
     await new Promise((resolve) => setTimeout(resolve, delayMs));
-    return { delayMs, deferred: false };
+    return { delayMs, deferred: false, rateCapMps };
   }
-  return { delayMs, deferred: true };
+  return { delayMs, deferred: true, rateCapMps };
 }
 
 /**
@@ -855,10 +1232,24 @@ export async function dispatchDueWeddingMessageJobs(limit = 50, scopedWeddingId?
         }
       }
 
-      // Pacing check via shared Redis leaky bucket (actually sleeps or defers when delayMs > 0; fails open if Redis offline)
+      // Pacing check via shared Redis leaky bucket (CoEx <= 15 mps ceiling vs Cloud API 68 mps)
       const effectiveWaba = resolveEffectiveWabaForWedding(agency, wedding);
+      if (effectiveWaba.connectionStatus === 'offboarded_reconnecting') {
+        locked.status = 'paused_sender_offboarded';
+        locked.pausedReason = 'ACCOUNT_OFFBOARDED';
+        locked.pausedAt = new Date();
+        locked.lockedAt = undefined;
+        await locked.save();
+        continue;
+      }
+
+      const isCoexSender =
+        effectiveWaba.senderMode === 'host_coex' ||
+        (effectiveWaba.senderMode !== 'dedicated_cloud_api' &&
+          effectiveWaba.mode === 'wedding_override' &&
+          effectiveWaba.coExEnabled);
       const phoneNumberId = effectiveWaba.phoneNumberId;
-      const pace = await acquireWeddingMetaPace(phoneNumberId, 5000);
+      const pace = await acquireWeddingMetaPace(phoneNumberId, 5000, { isCoex: isCoexSender });
       if (pace.deferred) {
         locked.status = 'queued';
         locked.scheduledFor = new Date(Date.now() + pace.delayMs);
@@ -894,8 +1285,18 @@ export async function dispatchDueWeddingMessageJobs(limit = 50, scopedWeddingId?
         locked.deliveryStatus = sendResult.simulated ? 'simulated' : 'sent';
         locked.sentAt = new Date();
         await locked.save();
-        if (sendResult.simulated) simulatedCount += 1;
-        else sentCount += 1;
+        if (sendResult.simulated) {
+          simulatedCount += 1;
+        } else {
+          sentCount += 1;
+          if (locked.templateCategory === 'service_24h') {
+            await incrementWeddingMonthlyServiceReplyCount({
+              agencyId: String(locked.agencyId),
+              weddingId: String(locked.weddingId),
+              phoneNumberId,
+            }).catch(() => null);
+          }
+        }
         await emitWeddingDomainEvent({
           agencyId: String(locked.agencyId),
           weddingId: String(locked.weddingId),
@@ -2326,7 +2727,7 @@ export async function syncWeddingTemplatesWithMeta(agencyId: string) {
   if (wabaId && token) {
     try {
       const resp = await fetch(
-        `https://graph.facebook.com/v20.0/${encodeURIComponent(wabaId)}/message_templates?fields=id,name,status,language,category&limit=100`,
+        `${getWeddingMetaGraphBaseUrl()}/${encodeURIComponent(wabaId)}/message_templates?fields=id,name,status,language,category&limit=100`,
         { headers: { Authorization: `Bearer ${token}` } }
       );
       if (resp.ok) {
@@ -2425,4 +2826,315 @@ export async function getWeddingReminderSummary(weddingId: string) {
     },
     recentJobs,
   };
+}
+
+function getLocalDateAndTimeInZone(now: Date, timeZone: string): { dateKey: string; hhmm: string } {
+  const safeTz = timeZone || 'Asia/Kolkata';
+  try {
+    const dateKey = new Intl.DateTimeFormat('en-CA', {
+      timeZone: safeTz,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(now);
+    const hhmm = new Intl.DateTimeFormat('en-GB', {
+      timeZone: safeTz,
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).format(now);
+    return { dateKey, hhmm };
+  } catch {
+    return {
+      dateKey: now.toISOString().slice(0, 10),
+      hhmm: now.toISOString().slice(11, 16),
+    };
+  }
+}
+
+/**
+ * Deduplicated Daily 8 PM Host WhatsApp Digest:
+ * - Respects `dailyHostDigestTime` in `wedding.venueTimezone`
+ * - Respects `wedding.hostSideIsolation` (`bride`, `groom`, `both`)
+ * - Skips queueing when ALL metric deltas are zero
+ */
+export async function runDailyHostDigestSweep(
+  now = new Date(),
+  opts?: { weddingId?: string; force?: boolean }
+): Promise<{ scannedWeddings: number; digestsQueued: number; skippedZeroDelta: number }> {
+  const Wedding = getWeddingModelDef();
+  const WeddingUser = getWeddingUserModel();
+  const Household = getHouseholdModel();
+  const HostGuestRequest = getHostGuestRequestModel();
+  const MediaPost = getMediaPostModel();
+  const WeddingBlessing = getWeddingBlessingModel();
+  const MessageJob = getMessageJobModel();
+
+  const query: Record<string, any> =
+    opts?.weddingId && Types.ObjectId.isValid(opts.weddingId)
+      ? { _id: opts.weddingId }
+      : {
+          dailyHostDigestEnabled: true,
+          isDemo: { $ne: true },
+          status: { $in: ['active', 'live'] },
+        };
+
+  const weddings = await Wedding.find(query);
+  let digestsQueued = 0;
+  let skippedZeroDelta = 0;
+
+  for (const wedding of weddings) {
+    const { dateKey, hhmm } = getLocalDateAndTimeInZone(now, wedding.venueTimezone || 'Asia/Kolkata');
+    const configuredHm = /^\d{2}:\d{2}$/.test(String(wedding.dailyHostDigestTime || ''))
+      ? String(wedding.dailyHostDigestTime)
+      : '20:00';
+
+    if (!opts?.force) {
+      if (wedding.dailyHostDigestLastSentDateKey === dateKey) continue;
+      if (hhmm < configuredHm) continue;
+    }
+
+    const hosts = await WeddingUser.find({
+      agencyId: wedding.agencyId,
+      role: 'host',
+      isActive: { $ne: false },
+      allowedWeddingIds: wedding._id,
+    }).lean();
+    if (hosts.length === 0) continue;
+
+    const [households, pendingRequests, pendingMedia, pendingBlessings] = await Promise.all([
+      Household.find({ weddingId: wedding._id }).select('_id side rsvpStatus').lean(),
+      HostGuestRequest.find({ weddingId: wedding._id, status: 'pending_review' })
+        .select('_id side')
+        .lean(),
+      MediaPost.find({
+        weddingId: wedding._id,
+        authorType: 'guest',
+        moderationStatus: 'pending_review',
+      })
+        .select('_id authorHouseholdId')
+        .lean(),
+      WeddingBlessing.find({ weddingId: wedding._id, status: 'pending_review' })
+        .select('_id householdId')
+        .lean(),
+    ]);
+
+    const hhSideMap = new Map<string, string>();
+    for (const hh of households) {
+      hhSideMap.set(String(hh._id), String(hh.side || 'both'));
+    }
+
+    const computeMetricsForSide = (side: 'bride' | 'groom' | 'both') => {
+      const sideMatches = (itemSide?: string) => {
+        if (!wedding.hostSideIsolation || side === 'both') return true;
+        return itemSide === side || itemSide === 'both';
+      };
+      const rsvpYes = households.filter(
+        (h) => sideMatches(h.side) && (h.rsvpStatus === 'confirmed' || h.rsvpStatus === 'partial')
+      ).length;
+      const rsvpDeclined = households.filter(
+        (h) => sideMatches(h.side) && h.rsvpStatus === 'declined'
+      ).length;
+      const reqCount = pendingRequests.filter((r: any) => sideMatches(r.side)).length;
+      const photoCount =
+        pendingMedia.filter((m: any) => {
+          if (!m.authorHouseholdId) return true;
+          return sideMatches(hhSideMap.get(String(m.authorHouseholdId)) || 'both');
+        }).length +
+        pendingBlessings.filter((b: any) => {
+          if (!b.householdId) return true;
+          return sideMatches(hhSideMap.get(String(b.householdId)) || 'both');
+        }).length;
+      return {
+        rsvpYes,
+        rsvpDeclined,
+        pendingRequests: reqCount,
+        pendingPhotos: photoCount,
+      };
+    };
+
+    const prevMetricsMap = (wedding.dailyHostDigestLastMetrics || {}) as Record<
+      string,
+      { rsvpYes: number; rsvpDeclined: number; pendingRequests: number; pendingPhotos: number }
+    >;
+    const nextMetricsMap: Record<
+      string,
+      { rsvpYes: number; rsvpDeclined: number; pendingRequests: number; pendingPhotos: number }
+    > = { ...prevMetricsMap };
+
+    let sentAnySide = false;
+    const sidesSeen = new Set<'bride' | 'groom' | 'both'>();
+
+    for (const host of hosts) {
+      const sideKey: 'bride' | 'groom' | 'both' = wedding.hostSideIsolation
+        ? host.hostSide === 'bride' || host.hostSide === 'groom'
+          ? host.hostSide
+          : 'both'
+        : 'both';
+      const current = computeMetricsForSide(sideKey);
+      nextMetricsMap[sideKey] = current;
+      const prev = prevMetricsMap[sideKey];
+      const deltaZero = prev
+        ? current.rsvpYes === prev.rsvpYes &&
+          current.rsvpDeclined === prev.rsvpDeclined &&
+          current.pendingRequests === prev.pendingRequests &&
+          current.pendingPhotos === prev.pendingPhotos
+        : current.rsvpYes === 0 &&
+          current.rsvpDeclined === 0 &&
+          current.pendingRequests === 0 &&
+          current.pendingPhotos === 0;
+
+      if (deltaZero) {
+        if (!sidesSeen.has(sideKey)) {
+          sidesSeen.add(sideKey);
+          skippedZeroDelta += 1;
+        }
+        continue;
+      }
+
+      if (!host.phoneE164) continue;
+      const phoneE164 =
+        normalizeToE164(host.phoneE164, resolveCountryIso2(wedding.venueCountry)) || host.phoneE164;
+      const hostPortalUrl = wedding.customDomain
+        ? `https://${wedding.customDomain}/host`
+        : `https://weds.${APP_BASE_DOMAIN}/${wedding.subdomainSlug}/host`;
+
+      const bodyText = `Daily Host Update (${wedding.title}): Confirmed Families: ${current.rsvpYes} | Regrets: ${current.rsvpDeclined} | Pending +1/VIP Requests: ${current.pendingRequests} | Photos & Blessings Awaiting Review: ${current.pendingPhotos}. Open Host Lounge: ${hostPortalUrl}`;
+      const idempotencyKey = `host_digest:${String(wedding._id)}:${String(host._id)}:${dateKey}`;
+
+      try {
+        await MessageJob.create({
+          agencyId: wedding.agencyId,
+          weddingId: wedding._id,
+          recipientPhoneE164: phoneE164,
+          recipientName: host.name || 'Wedding Host',
+          idempotencyKey,
+          triggerType: 'auto',
+          autoStage: 'host_daily_digest',
+          templateCategory: 'utility_template',
+          templateName: 'tharo_wedding_utility_v1',
+          resolvedBody: bodyText,
+          templateVariables: [bodyText],
+          portalLink: hostPortalUrl,
+          scheduledFor: now,
+          priority: 3,
+          status: 'queued',
+          isDemoSimulated: Boolean(wedding.isDemo),
+        });
+        digestsQueued += 1;
+        sentAnySide = true;
+      } catch (err: any) {
+        if (err?.code !== 11000) throw err;
+      }
+    }
+
+    if (sentAnySide || Object.keys(nextMetricsMap).length > 0) {
+      wedding.dailyHostDigestLastSentDateKey = dateKey;
+      wedding.dailyHostDigestLastMetrics = nextMetricsMap;
+      wedding.markModified('dailyHostDigestLastMetrics');
+      await wedding.save();
+    }
+  }
+
+  return { scannedWeddings: weddings.length, digestsQueued, skippedZeroDelta };
+}
+
+/**
+ * Optional Vendor Snapshots (T-24h / T-6h Caterer & T-24h Hotel Front-Desk).
+ * Strictly zero guest PII — shares aggregate counts + read-only vendor link only.
+ */
+export async function triggerVendorSnapshotDispatch(input: {
+  agencyId: string;
+  weddingId: string;
+  target: 'caterer_t24' | 'caterer_t6' | 'hotel_desk_t24';
+  phoneE164?: string;
+  hotelName?: string;
+}) {
+  const Wedding = getWeddingModelDef();
+  const MessageJob = getMessageJobModel();
+  const Room = getRoomModel();
+  const wedding = await Wedding.findOne({ _id: input.weddingId, agencyId: input.agencyId });
+  if (!wedding) throw new Error('Wedding not found.');
+
+  const country = resolveCountryIso2(wedding.venueCountry);
+  const rawPhone = String(
+    input.phoneE164 || wedding.vendorSnapshots?.catererPhoneE164 || ''
+  ).trim();
+  const targetPhone = normalizeToE164(rawPhone, country) || rawPhone;
+  if (!targetPhone) {
+    throw new Error('Recipient WhatsApp phone number is required for vendor snapshot.');
+  }
+
+  let bodyText = '';
+  let linkUrl = '';
+  const windowHours = input.target === 'caterer_t6' ? 'T-6h' : 'T-24h';
+
+  if (input.target === 'caterer_t24' || input.target === 'caterer_t6') {
+    const { computeWeddingCateringSummary } = await import('./householdImportExportService');
+    const summary = await computeWeddingCateringSummary(String(wedding._id));
+    const catererToken = wedding.catererLinkToken || generateUrlToken(12);
+    if (!wedding.catererLinkToken) {
+      wedding.catererLinkToken = catererToken;
+      wedding.catererLinkEnabled = true;
+    }
+    linkUrl = wedding.customDomain
+      ? `https://${wedding.customDomain}/caterer?t=${encodeURIComponent(catererToken)}`
+      : `https://weds.${APP_BASE_DOMAIN}/${wedding.subdomainSlug}/caterer?t=${encodeURIComponent(catererToken)}`;
+    bodyText = `[${windowHours} Caterer Headcount — ${wedding.title}] Attending: ${summary.totalAttendingPax} (Maybe: ${summary.totalMaybePax}) | Pure Veg: ${summary.vegCount} | Jain: ${summary.jainCount} | Chauvihar: ${summary.chauviharCount} | Non-Veg: ${summary.nonVegCount} | Kids: ${summary.kidsCount}. Live sheet: ${linkUrl}`;
+    if (input.target === 'caterer_t24') {
+      wedding.vendorSnapshots = {
+        ...(wedding.vendorSnapshots || {}),
+        lastCatererT24SentKey: new Date().toISOString().slice(0, 13),
+      };
+    } else {
+      wedding.vendorSnapshots = {
+        ...(wedding.vendorSnapshots || {}),
+        lastCatererT6SentKey: new Date().toISOString().slice(0, 13),
+      };
+    }
+  } else {
+    const links = Array.isArray(wedding.hotelDeskLinks) ? wedding.hotelDeskLinks : [];
+    const matchedLink = input.hotelName
+      ? links.find((l) => l.hotelName.toLowerCase() === input.hotelName!.trim().toLowerCase()) || links[0]
+      : links[0];
+    const targetHotel = matchedLink?.hotelName || input.hotelName || 'Host Hotel';
+    const rooms = await Room.find({ weddingId: wedding._id, hotelName: targetHotel }).lean();
+    const assignedRooms = rooms.filter((r: any) => r.assignedHouseholdId).length;
+    const earlyCheckins = rooms.filter((r: any) => r.earlyArrivalReserved).length;
+    linkUrl = matchedLink?.token
+      ? wedding.customDomain
+        ? `https://${wedding.customDomain}/hotel?t=${encodeURIComponent(matchedLink.token)}`
+        : `https://weds.${APP_BASE_DOMAIN}/${wedding.subdomainSlug}/hotel?t=${encodeURIComponent(matchedLink.token)}`
+      : buildGuestPortalUrl(wedding, 'hotel');
+    bodyText = `[T-24h Hotel Desk — ${wedding.title} (${targetHotel})] Total Rooms: ${rooms.length} | Assigned Families: ${assignedRooms} | Early Check-Ins: ${earlyCheckins}. Desk sheet: ${linkUrl}`;
+    wedding.vendorSnapshots = {
+      ...(wedding.vendorSnapshots || {}),
+      lastHotelT24SentKey: new Date().toISOString().slice(0, 13),
+    };
+  }
+
+  wedding.markModified('vendorSnapshots');
+  await wedding.save();
+
+  const job = await MessageJob.create({
+    agencyId: wedding.agencyId,
+    weddingId: wedding._id,
+    recipientPhoneE164: targetPhone,
+    recipientName: input.target === 'hotel_desk_t24' ? 'Hotel Front Desk' : 'Wedding Caterer',
+    idempotencyKey: `vendor_snap:${String(wedding._id)}:${input.target}:${Date.now()}:${generateUrlToken(4)}`,
+    triggerType: 'manual_custom',
+    autoStage: 'vendor_snapshot',
+    templateCategory: 'utility_template',
+    templateName: 'tharo_wedding_utility_v1',
+    resolvedBody: bodyText,
+    templateVariables: [bodyText],
+    portalLink: linkUrl,
+    scheduledFor: new Date(),
+    priority: 2,
+    status: 'queued',
+    isDemoSimulated: Boolean(wedding.isDemo),
+  });
+
+  await dispatchDueWeddingMessageJobs(5, String(wedding._id)).catch(() => null);
+  return { jobId: String(job._id), target: input.target, preview: bodyText, linkUrl };
 }
