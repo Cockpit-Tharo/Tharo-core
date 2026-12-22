@@ -1579,7 +1579,7 @@ export async function getMultiWeddingChatsOverview(input: {
     InboundReply.find({ agencyId: input.agencyId, weddingId: { $in: weddingIds } })
       .sort({ receivedAt: -1 })
       .limit(400)
-      .select('_id weddingId householdId fromPhoneE164 senderProfileName textBody replyType reviewStatus receivedAt channelPhoneNumberId')
+      .select('_id weddingId householdId fromPhoneE164 senderProfileName textBody replyType ocrSummary reviewStatus receivedAt channelPhoneNumberId')
       .lean(),
   ]);
 

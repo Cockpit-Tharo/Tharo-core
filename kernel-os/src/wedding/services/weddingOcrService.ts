@@ -5,6 +5,7 @@ import getWeddingAgencyModel from '../models/Agency';
 import getWeddingModelDef from '../models/Wedding';
 import getHouseholdModel, { IdDocumentType, IOcrReviewItem, ITravelLeg } from '../models/Household';
 import getInboundReplyModel from '../models/InboundReply';
+import getMessageJobModel from '../models/MessageJob';
 import getPendingMediaUploadModel from '../models/PendingMediaUpload';
 import { getOcrAdapter, getStorageAdapter, resolveMessagingAdapter } from '../adapters';
 import {
@@ -493,6 +494,83 @@ async function readStreamToBoundedBuffer(stream: NodeJS.ReadableStream, maxBytes
   return Buffer.concat(chunks);
 }
 
+async function sendAndRecordOcr24hReply(input: {
+  wedding: any;
+  household: any;
+  replyId: string;
+  toPhoneE164: string;
+  replyToWamid: string;
+  replyText: string;
+  effectiveWaba: { phoneNumberId?: string; accessToken?: string };
+  messagingAdapter: ReturnType<typeof resolveMessagingAdapter>;
+}): Promise<void> {
+  if (
+    !input.effectiveWaba.phoneNumberId &&
+    !input.wedding.isDemo &&
+    process.env.WEDDING_FORCE_MOCK_MESSAGING !== 'true'
+  ) {
+    return;
+  }
+
+  const sendRes = await input.messagingAdapter
+    .sendFreeForm({
+      phoneNumberId: input.effectiveWaba.phoneNumberId || 'demo',
+      accessToken: input.effectiveWaba.accessToken || '',
+      toPhoneE164: input.toPhoneE164,
+      text: input.replyText,
+      replyToWamid: input.replyToWamid,
+    })
+    .catch((err: any) => {
+      console.warn('[Wedding OCR Reply Warning]', String(err?.message || err).slice(0, 200));
+      return null;
+    });
+
+  if (!sendRes?.success) return;
+
+  const MessageJob = getMessageJobModel();
+  try {
+    await MessageJob.create({
+      agencyId: input.wedding.agencyId,
+      weddingId: input.wedding._id,
+      householdId: input.household._id,
+      recipientPhoneE164: input.toPhoneE164,
+      recipientName: `${input.household.salutation || ''} ${input.household.householdName}`.trim(),
+      idempotencyKey: `ocr_reply:${input.replyId}`,
+      triggerType: 'auto',
+      autoStage: 'travel_nudge',
+      templateCategory: 'service_24h',
+      pricingCategory: 'SERVICE',
+      resolvedBody: input.replyText,
+      templateVariables: [],
+      scheduledFor: new Date(),
+      priority: 1,
+      attempts: 1,
+      status: sendRes.simulated ? 'simulated' : 'sent',
+      deliveryStatus: sendRes.simulated ? 'simulated' : 'sent',
+      wamid: sendRes.wamid,
+      replyToWamid: input.replyToWamid,
+      sentAt: new Date(),
+      isDemoSimulated: Boolean(sendRes.simulated),
+    });
+  } catch (err: any) {
+    if ((err?.code ?? err?.err?.code) !== 11000) {
+      console.warn('[Wedding OCR Reply Log Warning]', String(err?.message || err).slice(0, 200));
+    }
+  }
+
+  await emitWeddingDomainEvent({
+    agencyId: String(input.wedding.agencyId),
+    weddingId: String(input.wedding._id),
+    eventName: 'chat.message_updated',
+    audience: 'planner',
+    data: {
+      householdId: String(input.household._id),
+      direction: 'outbound',
+      source: 'ocr_auto_reply',
+    },
+  }).catch(() => null);
+}
+
 /**
  * Processes an inbound WhatsApp image or PDF document for a linked household.
  * - Strictly excludes audio/voice notes (handled upstream and blocked inside downloader).
@@ -590,6 +668,17 @@ export async function processWhatsAppInboundMediaOcr(input: {
           },
         }
       );
+      await emitWeddingDomainEvent({
+        agencyId: String(wedding.agencyId),
+        weddingId: String(wedding._id),
+        eventName: 'chat.message_updated',
+        audience: 'planner',
+        data: {
+          householdId: String(household._id),
+          direction: 'inbound',
+          source: 'ocr_completed',
+        },
+      }).catch(() => null);
       return { status: 'ignored', classification: 'other' };
     }
 
@@ -670,6 +759,18 @@ export async function processWhatsAppInboundMediaOcr(input: {
         data: { householdId: String(household._id), action: 'ticket_ocr_updated' },
       }).catch(() => null);
 
+      await emitWeddingDomainEvent({
+        agencyId: String(wedding.agencyId),
+        weddingId: String(wedding._id),
+        eventName: 'chat.message_updated',
+        audience: 'planner',
+        data: {
+          householdId: String(household._id),
+          direction: 'inbound',
+          source: 'ocr_completed',
+        },
+      }).catch(() => null);
+
       const venueTz = resolveSafeTimeZone(wedding.venueTimezone);
       const dispTime = formatTimeInVenueZone(
         applyRes.reviewItem.extractedTicket?.direction === 'departure'
@@ -683,17 +784,16 @@ export async function processWhatsAppInboundMediaOcr(input: {
           ? `Received your ticket (${label}${dispTime ? `, ${dispTime} ${venueTz}` : ''}) and saved it to your travel schedule. Tap here anytime to review or adjust: ${portalUrl}`
           : `Received your ticket (${label}). Our concierge team will verify the details shortly. You can also review it here: ${portalUrl}`;
 
-      if (effectiveWaba.phoneNumberId || wedding.isDemo || process.env.WEDDING_FORCE_MOCK_MESSAGING === 'true') {
-        await messagingAdapter
-          .sendFreeForm({
-            phoneNumberId: effectiveWaba.phoneNumberId || 'demo',
-            accessToken: effectiveWaba.accessToken || '',
-            toPhoneE164: input.fromPhoneE164,
-            text: replyText,
-            replyToWamid: input.replyToWamid,
-          })
-          .catch(() => null);
-      }
+      await sendAndRecordOcr24hReply({
+        wedding,
+        household,
+        replyId: input.replyId,
+        toPhoneE164: input.fromPhoneE164,
+        replyToWamid: input.replyToWamid,
+        replyText,
+        effectiveWaba,
+        messagingAdapter,
+      });
 
       return {
         status: applyRes.status,
@@ -808,20 +908,31 @@ export async function processWhatsAppInboundMediaOcr(input: {
         },
       }).catch(() => null);
 
+      await emitWeddingDomainEvent({
+        agencyId: String(wedding.agencyId),
+        weddingId: String(wedding._id),
+        eventName: 'chat.message_updated',
+        audience: 'planner',
+        data: {
+          householdId: String(household._id),
+          direction: 'inbound',
+          source: 'ocr_completed',
+        },
+      }).catch(() => null);
+
       const retentionDays = Number(wedding.idRetentionDays || 10);
       const replyText = `Thank you! Your masked Guest ID Proof${masked.maskedLast4 ? ` (ending ${masked.maskedLast4})` : ''} has been securely saved for hotel check-in. Original unmasked digits are never stored, and all ID proofs auto-delete ${retentionDays} days after the wedding. Manage anytime: ${portalUrl}`;
 
-      if (effectiveWaba.phoneNumberId || wedding.isDemo || process.env.WEDDING_FORCE_MOCK_MESSAGING === 'true') {
-        await messagingAdapter
-          .sendFreeForm({
-            phoneNumberId: effectiveWaba.phoneNumberId || 'demo',
-            accessToken: effectiveWaba.accessToken || '',
-            toPhoneE164: input.fromPhoneE164,
-            text: replyText,
-            replyToWamid: input.replyToWamid,
-          })
-          .catch(() => null);
-      }
+      await sendAndRecordOcr24hReply({
+        wedding,
+        household,
+        replyId: input.replyId,
+        toPhoneE164: input.fromPhoneE164,
+        replyToWamid: input.replyToWamid,
+        replyText,
+        effectiveWaba,
+        messagingAdapter,
+      });
 
       return {
         status: autoAttachId ? 'auto_applied' : 'needs_review',
@@ -832,6 +943,7 @@ export async function processWhatsAppInboundMediaOcr(input: {
 
     return { status: 'ignored', classification: 'other' };
   } catch (err: any) {
+    console.warn('[Wedding OCR Error]', String(err?.message || err).slice(0, 200));
     await InboundReply.updateOne(
       { _id: input.replyId },
       {

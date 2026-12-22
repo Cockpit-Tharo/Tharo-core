@@ -11,6 +11,7 @@ import {
   CornerUpLeft,
   Download,
   ExternalLink,
+  FileText,
   Filter,
   Info,
   Lock,
@@ -20,7 +21,9 @@ import {
   Phone,
   RefreshCw,
   Search,
+  ShieldCheck,
   Smile,
+  Sparkles,
   X,
 } from 'lucide-react';
 import styles from '@/components/chats/ChatsView.module.css';
@@ -1056,9 +1059,40 @@ export function WeddingChatsView({
                                 )}
                               </div>
                             ) : (
-                              <p className="text-[12.5px] text-slate-900 dark:text-white whitespace-pre-wrap break-words leading-relaxed pr-4">
-                                {m.text}
-                              </p>
+                              <div className="space-y-1.5 pr-4">
+                                <p className="text-[12.5px] text-slate-900 dark:text-white whitespace-pre-wrap break-words leading-relaxed">
+                                  {m.text}
+                                </p>
+                                {m.ocrSummary?.status === 'auto_applied' && (
+                                  <div className="inline-flex flex-wrap items-center gap-1 rounded-lg bg-emerald-500/12 border border-emerald-500/25 px-2 py-1 text-[10.5px] font-semibold text-emerald-800 dark:text-emerald-200 leading-snug">
+                                    {m.ocrSummary.classification === 'id_doc' ? (
+                                      <ShieldCheck className="w-3 h-3 shrink-0" />
+                                    ) : (
+                                      <Sparkles className="w-3 h-3 shrink-0" />
+                                    )}
+                                    <span>
+                                      {m.ocrSummary.classification === 'id_doc' ? 'Masked ID Saved' : 'Auto-Filled'}
+                                      {m.ocrSummary.summaryText ? ` · ${m.ocrSummary.summaryText}` : ''}
+                                    </span>
+                                  </div>
+                                )}
+                                {m.ocrSummary?.status === 'needs_review' && (
+                                  <div className="inline-flex flex-wrap items-center gap-1 rounded-lg bg-amber-500/12 border border-amber-500/30 px-2 py-1 text-[10.5px] font-semibold text-amber-900 dark:text-amber-200 leading-snug">
+                                    <FileText className="w-3 h-3 shrink-0" />
+                                    <span>
+                                      Needs Review
+                                      {m.ocrSummary.summaryText ? ` · ${m.ocrSummary.summaryText}` : ''}
+                                      {' — Review in Households / Pickups'}
+                                    </span>
+                                  </div>
+                                )}
+                                {m.ocrSummary?.status === 'failed' && (
+                                  <div className="inline-flex flex-wrap items-center gap-1 rounded-lg bg-rose-500/12 border border-rose-500/25 px-2 py-1 text-[10.5px] font-semibold text-rose-800 dark:text-rose-200 leading-snug">
+                                    <FileText className="w-3 h-3 shrink-0" />
+                                    <span>Scan Failed — Enter Manually</span>
+                                  </div>
+                                )}
+                              </div>
                             )}
                             <div className="flex items-center justify-end gap-1.5 text-[10px] text-slate-400 dark:text-zinc-500 tabular-nums">
                               <span>{formatChatClock(m.createdAt, venueTimezone)}</span>

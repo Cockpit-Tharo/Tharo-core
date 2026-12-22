@@ -487,6 +487,22 @@ export async function processWeddingInboundWebhook(payload: any) {
           },
         }
       );
+    } else if (resolvedHouseholdId && (replyType === 'image' || replyType === 'document')) {
+      // Keep replyChannels/latestReplyType strictly 'audio' | 'text', while still
+      // marking unread & refreshing lastInboundAt so 24h Meta window stays open in Chats.
+      await Household.updateOne(
+        {
+          _id: resolvedHouseholdId,
+          agencyId: resolvedAgencyId,
+          ...(resolvedWeddingId ? { weddingId: resolvedWeddingId } : {}),
+        },
+        {
+          $set: {
+            hasUnreviewedReply: true,
+            lastInboundAt: ev.timestamp,
+          },
+        }
+      );
     }
 
     // Async/bounded AI OCR strictly for non-audio images & PDFs from linked households
@@ -508,7 +524,10 @@ export async function processWeddingInboundWebhook(payload: any) {
         fileName: ev.mediaMeta.fileName,
         caption: ev.mediaMeta.caption,
         inlineBufferBase64: ev.mediaMeta.inlineBufferBase64,
-      }).catch(() => null);
+      }).catch((err: any) => {
+        console.warn('[Wedding OCR Async Warning]', String(err?.message || err).slice(0, 200));
+        return null;
+      });
 
       // Await inline test buffers so CI/stress tests remain deterministic without polling
       if (ev.mediaMeta.inlineBufferBase64 && process.env.NODE_ENV !== 'production') {

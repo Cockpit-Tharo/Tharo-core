@@ -10,12 +10,21 @@ import {
 
 export type WeddingChatQueueTab = 'all' | 'unread' | 'unlinked' | 'resolved';
 
+export interface WeddingChatOcrSummary {
+  status?: 'auto_applied' | 'needs_review' | 'ignored' | 'failed' | string;
+  classification?: 'travel_ticket' | 'id_doc' | 'other' | string;
+  confidence?: number;
+  summaryText?: string;
+  reviewItemId?: string;
+}
+
 export interface WeddingChatMessageItem {
   id: string;
   rawId?: string;
   wamid?: string;
   direction: 'inbound' | 'outbound' | 'internal';
-  replyType?: 'text' | 'audio' | 'reaction' | 'other';
+  replyType?: 'text' | 'audio' | 'image' | 'document' | 'reaction' | 'other';
+  ocrSummary?: WeddingChatOcrSummary;
   text: string;
   authorName?: string;
   createdAt: string;
@@ -258,6 +267,8 @@ export function useWeddingChats(controlledWeddingSlug?: string | null) {
         lastSnippet =
           latestReply.replyType === 'audio'
             ? 'Voice note received — tap to listen on WhatsApp'
+            : latestReply.replyType === 'image' || latestReply.replyType === 'document'
+            ? String(latestReply.ocrSummary?.summaryText || latestReply.textBody || 'Document received')
             : String(latestReply.textBody || 'Guest replied');
       } else if (latestJob) {
         lastSnippet = String(latestJob.resolvedBody || 'Message sent');
@@ -354,6 +365,8 @@ export function useWeddingChats(controlledWeddingSlug?: string | null) {
         lastSnippet:
           latest.replyType === 'audio'
             ? 'Voice note from unlisted number'
+            : latest.replyType === 'image' || latest.replyType === 'document'
+            ? String(latest.ocrSummary?.summaryText || latest.textBody || 'Document from unlisted number')
             : String(latest.textBody || 'Unlisted guest message'),
       });
     }
@@ -424,6 +437,7 @@ export function useWeddingChats(controlledWeddingSlug?: string | null) {
           wamid: r.wamid || undefined,
           direction: 'inbound',
           replyType: r.replyType || 'text',
+          ocrSummary: r.ocrSummary || undefined,
           text:
             r.replyType === 'audio'
               ? `Voice note (${r.voiceMeta?.mimeType || 'WhatsApp audio'})`

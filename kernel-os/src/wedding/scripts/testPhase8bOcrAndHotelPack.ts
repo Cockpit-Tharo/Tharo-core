@@ -18,6 +18,7 @@ import { hashWeddingSecret } from '../utils/cryptoUtils';
 import { getWeddingSessionCookieName } from '../middleware/weddingAuth';
 import getHouseholdModel from '../models/Household';
 import getInboundReplyModel from '../models/InboundReply';
+import getMessageJobModel from '../models/MessageJob';
 import getRoomModel from '../models/Room';
 import getGuestSessionModel from '../models/GuestSession';
 import getWeddingAgencyModel from '../models/Agency';
@@ -207,6 +208,7 @@ async function main() {
 
       const Household = getHouseholdModel();
       const InboundReply = getInboundReplyModel();
+      const MessageJob = getMessageJobModel();
       const Room = getRoomModel();
       const GuestSession = getGuestSessionModel();
 
@@ -291,6 +293,12 @@ async function main() {
         ),
         'Should send free 24h WhatsApp confirmation with venue-timezone summary'
       );
+      assert.equal(freshA!.hasUnreviewedReply, true, 'Document message must mark household unread for Chats');
+      assert.ok(freshA!.lastInboundAt, 'Document message must refresh lastInboundAt to keep 24h window open');
+      const flightReplyDoc = await InboundReply.findOne({ householdId: hhA._id, replyType: 'document' }).lean();
+      assert.ok(flightReplyDoc?.ocrSummary?.status === 'auto_applied');
+      const flightOcrJob = await MessageJob.findOne({ idempotencyKey: `ocr_reply:${String(flightReplyDoc!._id)}` }).lean();
+      assert.ok(flightOcrJob && flightOcrJob.templateCategory === 'service_24h', 'Ticket OCR 24h reply must be logged in MessageJob');
 
       // IRCTC Train Ticket matching Meera Mehta
       const trainPayload = buildMetaWebhookPayload(
@@ -434,6 +442,22 @@ async function main() {
       assert.equal(aaravWithId.idMaskedLast4, '4829');
       const idReply = await InboundReply.findOne({ wamid: idWamid }).lean();
       assert.equal(idReply!.textBody, '[Masked Guest ID Proof received]', 'Raw caption must be scrubbed');
+      const idOcrJob = await MessageJob.findOne({ idempotencyKey: `ocr_reply:${String(idReply!._id)}` }).lean();
+      assert.ok(idOcrJob && idOcrJob.templateCategory === 'service_24h', 'ID OCR 24h reply must be logged in MessageJob');
+      const timelineRes = await fetch(
+        `${baseUrl}/planner/weddings/${weddingId}/chats/timeline?householdId=${String(hhA._id)}`,
+        { headers: { Cookie: plannerCookie } }
+      );
+      assert.equal(timelineRes.status, 200);
+      const timelineJson = (await timelineRes.json()) as any;
+      assert.ok(
+        (timelineJson.outboundMessages || []).some((j: any) => String(j.resolvedBody || '').includes('6E-2045')),
+        'Chat timeline must include ticket OCR 24h auto-reply'
+      );
+      assert.ok(
+        (timelineJson.inboundMessages || []).some((r: any) => r.ocrSummary?.classification === 'id_doc' && r.ocrSummary?.status === 'auto_applied'),
+        'Chat timeline must expose InboundReply.ocrSummary for chat badge rendering'
+      );
 
       const serializedHh = JSON.stringify(freshA);
       const serializedReply = JSON.stringify(idReply);

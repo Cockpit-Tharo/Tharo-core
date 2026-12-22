@@ -1373,5 +1373,25 @@
   - `web`: `npx next typegen && npx tsc --noEmit` — **PASS (`exit 0`)**; locale parity **`513/513`**; banned-jargon UI hits **`0`** *(note: `web` `npm run build` skipped because `next dev` PID `5576` was actively serving port `3000`)*.
   - 3-Zone isolation check: **`0` Zone 1 files modified**, **`0` Zone 2 files modified**; local commit on `develop` only (**NO `git push`**).
 
+---
+
+## Entry 033 — 2026-12-22 — WhatsApp OCR → Chats Plumbing Polish (24h Window, Auto-Reply Log & Status Badges)
+
+- **Who:** User + AI Coding Assistant
+- **What Changed (6 code/test files + `WEDDING_CHANGELOG.md` — strictly Zone 3, `0` Zone 1 edits, `0` Zone 2 edits):**
+  1. **Image/Document Unread & 24h Window (`kernel-os/src/wedding/services/inboundReplyService.ts`):** Updated `image` and `document` inbound replies to set `hasUnreviewedReply: true` and refresh `Household.lastInboundAt` (while keeping `replyChannels`/`latestReplyType` strictly `'audio' | 'text'`) so document-only WhatsApp messages bubble to the top as unread and keep the 24-hour Meta service window open; logged async OCR warnings cleanly without PII.
+  2. **24h OCR Auto-Reply Logging & Live SSE Sync (`kernel-os/src/wedding/services/weddingOcrService.ts`, `messagingOrchestrator.ts`):** Added `sendAndRecordOcr24hReply` so both `travel_ticket` and `id_doc` free 24-hour confirmations persist in `MessageJob` (`idempotencyKey: ocr_reply:<replyId>`, `templateCategory: 'service_24h'`, `pricingCategory: 'SERVICE'`, duplicate-`11000` safe) and emit `chat.message_updated` SSE events on both OCR completion (`travel_ticket`, `id_doc`, `other`) and auto-reply; included `ocrSummary` in `getMultiWeddingChatsOverview`.
+  3. **Wedding Chats OCR Summary Badges (`web/src/components/weds/chats/useWeddingChats.ts`, `WeddingChatsView.tsx`):** Extended `replyType` with `'image' | 'document'`, mapped `ocrSummary` and document thread snippets (`summaryText || textBody`), and rendered calm status pills under inbound bubbles (`Auto-Filled` / `Masked ID Saved`, `Needs Review`, `Scan Failed — Enter Manually`) while keeping audio zero-download bubbles untouched.
+  4. **Regression Assertions (`kernel-os/src/wedding/scripts/testPhase8bOcrAndHotelPack.ts`):** Verified `hasUnreviewedReply === true`, `lastInboundAt` refresh, `MessageJob` `ocr_reply:<replyId>` persistence for both ticket & ID auto-replies, and `GET /chats/timeline` exposure of both the auto-reply bubble and `InboundReply.ocrSummary`.
+- **Verification Results:**
+  - `kernel-os`: `npx tsc --noEmit && npm run build` — **PASS (`exit 0`)**.
+  - `testPhase8bOcrAndHotelPack.ts` (**Suite `20v`**) — **PASS (`exit 0`)**.
+  - `testSlice42LiveControl.ts` (**Suite `18v`**) — **PASS (`exit 0`)**.
+  - `testPhase5CrewPwa.ts` (**Suite `19v`**) — **PASS (`exit 0`)**.
+  - `stressTestWeddingBackend.ts` (**Suites `1–17.12v`**) — **PASS (`exit 0`, zero failures)**.
+  - `web`: `npx next typegen && npx tsc --noEmit` — **PASS (`exit 0`)**.
+  - 3-Zone isolation check: **`0` Zone 1 files modified**, **`0` Zone 2 files modified**; local commit on `develop` only (**NO `git push`**).
+
+
 
 
