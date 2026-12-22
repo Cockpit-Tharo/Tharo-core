@@ -163,6 +163,8 @@ import {
 import {
   confirmOcrReviewItem,
   discardOcrReviewItem,
+  runPlannerMemberIdMaskAndOcr,
+  runPlannerTicketAttachmentOcr,
   undoAutoAppliedOcrItem,
 } from '../services/weddingOcrService';
 import { hashWeddingSecret } from '../utils/cryptoUtils';
@@ -4961,16 +4963,40 @@ router.post('/weddings/:weddingId/households/:householdId/tickets', async (req: 
       ? req.body.direction
       : 'arrival';
 
+    const attId = new Types.ObjectId();
+    const cleanFileName = String(req.body?.fileName || 'ticket.pdf').trim().slice(0, 180);
+    const cleanMimeType = String(req.body?.mimeType || 'application/pdf').trim().slice(0, 120);
+
+    const ocrResult = await runPlannerTicketAttachmentOcr({
+      wedding,
+      household: hh,
+      storageKey,
+      fileName: cleanFileName,
+      mimeType: cleanMimeType,
+      attachmentId: attId,
+    });
+
     hh.ticketAttachments = hh.ticketAttachments || [];
     hh.ticketAttachments.push({
-      _id: new Types.ObjectId(),
+      _id: attId,
       storageKey,
-      fileName: String(req.body?.fileName || 'ticket.pdf').trim().slice(0, 180),
-      mimeType: String(req.body?.mimeType || 'application/pdf').trim().slice(0, 120),
+      fileName: cleanFileName,
+      mimeType: cleanMimeType,
       direction,
-      appliesToMemberIds,
+      appliesToMemberIds:
+        appliesToMemberIds.length > 0
+          ? appliesToMemberIds
+          : ocrResult?.matchedMemberIds || [],
       uploadedAt: new Date(),
       uploadedByRole: 'planner',
+      ...(ocrResult
+        ? {
+            sourceChannel: 'planner',
+            ocrStatus: ocrResult.status,
+            ocrConfidence: ocrResult.confidence,
+            ocrExtracted: ocrResult.extractedTicket,
+          }
+        : {}),
     } as any);
 
     await hh.save();
@@ -4984,7 +5010,16 @@ router.post('/weddings/:weddingId/households/:householdId/tickets', async (req: 
       data: { householdId: String(hh._id), action: 'ticket_attached' },
     }).catch(() => null);
 
-    return res.status(201).json({ household: hh });
+    return res.status(201).json({
+      household: hh,
+      ocr: ocrResult
+        ? {
+            status: ocrResult.status,
+            summaryText: ocrResult.summaryText,
+            confidence: ocrResult.confidence,
+          }
+        : null,
+    });
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message });
   }
@@ -5058,22 +5093,42 @@ router.post('/weddings/:weddingId/households/:householdId/members/:memberId/id-p
     if (!idDocKey.includes('/private-sensitive/id_doc/')) {
       return res.status(400).json({ error: 'Invalid Guest ID Proof storage key.' });
     }
-    if (member.idDocKey && member.idDocKey !== idDocKey) {
+    const allowedIdTypes = new Set(['aadhaar_masked', 'passport', 'driving_license', 'voter_id', 'other']);
+    const fallbackIdType = (
+      allowedIdTypes.has(String(req.body?.idDocumentType || ''))
+        ? req.body.idDocumentType
+        : 'aadhaar_masked'
+    ) as any;
+
+    const maskOut = await runPlannerMemberIdMaskAndOcr({
+      wedding,
+      household: hh,
+      member,
+      rawStorageKey: idDocKey,
+      fallbackIdDocType: fallbackIdType,
+    });
+
+    if (member.idDocKey && member.idDocKey !== maskOut.finalStorageKey) {
       await getStorageAdapter().deleteObject(member.idDocKey).catch(() => {});
     }
-    const allowedIdTypes = new Set(['aadhaar_masked', 'passport', 'driving_license', 'voter_id', 'other']);
-    member.idDocKey = idDocKey;
+    member.idDocKey = maskOut.finalStorageKey;
     member.idDocUploadedAt = new Date();
-    member.idDocumentType = allowedIdTypes.has(String(req.body?.idDocumentType || ''))
-      ? req.body.idDocumentType
-      : 'aadhaar_masked';
+    member.idDocumentType = maskOut.idDocumentType;
     member.idConsentAcceptedAt = new Date();
     member.idConsentVersion = 'planner-verified-v1';
     member.idConsentPurpose = 'hotel_checkin';
+    hh.markModified('members');
     await hh.save();
     await markPendingUploadsAttached([idDocKey]);
 
-    return res.json({ household: hh });
+    return res.json({
+      household: hh,
+      ocr: {
+        maskedOnServer: maskOut.maskedOnServer,
+        maskedLast4: maskOut.maskedLast4 || null,
+        idDocumentType: maskOut.idDocumentType,
+      },
+    });
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message });
   }

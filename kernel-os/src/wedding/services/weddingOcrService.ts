@@ -1329,3 +1329,175 @@ export async function undoAutoAppliedOcrItem(input: {
 
   return { item, household };
 }
+
+/**
+ * Planner-side Travel Ticket OCR: runs on `POST /planner/.../households/:householdId/tickets`
+ * when `wedding.aiOcrEnabled !== false`, auto-applying `>= 0.90` or staging `needs_review`.
+ */
+export async function runPlannerTicketAttachmentOcr(input: {
+  wedding: any;
+  household: any;
+  storageKey: string;
+  fileName: string;
+  mimeType: string;
+  attachmentId: Types.ObjectId;
+}): Promise<{
+  status: 'auto_applied' | 'needs_review';
+  summaryText: string;
+  confidence: number;
+  matchedMemberIds: Types.ObjectId[];
+  extractedTicket: IOcrReviewItem['extractedTicket'];
+} | null> {
+  if (input.wedding?.aiOcrEnabled === false) return null;
+  let buffer: Buffer | null = null;
+  try {
+    const stream = await getStorageAdapter().getObjectStream(input.storageKey);
+    if (!stream) return null;
+    buffer = await readStreamToBoundedBuffer(stream, WEDDING_OCR_MAX_BYTES);
+    const ocr = await getOcrAdapter().classifyAndExtract({
+      buffer,
+      mimeType: String(input.mimeType || 'application/pdf').toLowerCase(),
+      fileName: input.fileName,
+      venueCity: input.wedding.venueCity,
+      venueTimezone: input.wedding.venueTimezone || 'Asia/Kolkata',
+    });
+    if (ocr.documentClass !== 'travel_ticket' || !ocr.ticket) return null;
+
+    const applyRes = applyOrStageTicketOcrOnHousehold({
+      household: input.household,
+      wedding: input.wedding,
+      ocr,
+      storageKey: input.storageKey,
+      fileName: input.fileName,
+      mimeType: input.mimeType,
+      sourceChannel: 'planner',
+      sourceAttachmentId: input.attachmentId,
+    });
+    input.household.markModified('members');
+    input.household.markModified('ocrReviewQueue');
+    return {
+      status: applyRes.status,
+      summaryText: applyRes.summaryText,
+      confidence: ocr.confidence,
+      matchedMemberIds: applyRes.reviewItem.matchedMemberIds,
+      extractedTicket: applyRes.reviewItem.extractedTicket,
+    };
+  } catch (err: any) {
+    console.warn('[Wedding Planner Ticket OCR Warning]', String(err?.message || err).slice(0, 200));
+    return null;
+  } finally {
+    if (buffer) buffer.fill(0);
+  }
+}
+
+/**
+ * Planner-side Guest ID Proof In-Memory Masking & OCR:
+ * Downloads the raw uploaded ID into memory, burns solid black redaction boxes if needed,
+ * uploads ONLY the masked artifact to a clean key, deletes the temporary raw object,
+ * and zeroes the raw buffer immediately.
+ */
+export async function runPlannerMemberIdMaskAndOcr(input: {
+  wedding: any;
+  household: any;
+  member: any;
+  rawStorageKey: string;
+  fallbackIdDocType: IdDocumentType;
+}): Promise<{
+  finalStorageKey: string;
+  maskedOnServer: boolean;
+  maskedLast4?: string;
+  idDocumentType: IdDocumentType;
+}> {
+  if (input.wedding?.aiOcrEnabled === false) {
+    return {
+      finalStorageKey: input.rawStorageKey,
+      maskedOnServer: false,
+      idDocumentType: input.fallbackIdDocType,
+    };
+  }
+
+  const storage = getStorageAdapter();
+  let rawBuffer: Buffer | null = null;
+  try {
+    const stream = await storage.getObjectStream(input.rawStorageKey);
+    if (!stream) {
+      return {
+        finalStorageKey: input.rawStorageKey,
+        maskedOnServer: false,
+        idDocumentType: input.fallbackIdDocType,
+      };
+    }
+    rawBuffer = await readStreamToBoundedBuffer(stream, WEDDING_OCR_MAX_BYTES);
+    const looksLikePdf =
+      input.rawStorageKey.toLowerCase().endsWith('.pdf') ||
+      rawBuffer.subarray(0, 5).toString('ascii') === '%PDF-';
+    const resolvedMime = looksLikePdf
+      ? 'application/pdf'
+      : input.rawStorageKey.toLowerCase().endsWith('.png')
+      ? 'image/png'
+      : input.rawStorageKey.toLowerCase().endsWith('.webp')
+      ? 'image/webp'
+      : 'image/jpeg';
+
+    const fileNamePart = input.rawStorageKey.split('/').pop() || 'guest-id';
+    const ocr = await getOcrAdapter().classifyAndExtract({
+      buffer: rawBuffer,
+      mimeType: resolvedMime,
+      fileName: fileNamePart,
+      venueCity: input.wedding.venueCity,
+      venueTimezone: input.wedding.venueTimezone || 'Asia/Kolkata',
+    });
+
+    if (ocr.documentClass !== 'id_doc' || !ocr.idProof) {
+      return {
+        finalStorageKey: input.rawStorageKey,
+        maskedOnServer: false,
+        idDocumentType: input.fallbackIdDocType,
+      };
+    }
+
+    const masked = await maskGovernmentIdBufferInMemory({
+      rawBuffer,
+      mimeType: resolvedMime,
+      idProof: ocr.idProof,
+    });
+    rawBuffer = null; // already zeroed inside maskGovernmentIdBufferInMemory
+
+    const ext = masked.outMimeType === 'application/pdf' ? '.pdf' : '.png';
+    const baseClean = sanitizeWeddingUploadFileName(
+      fileNamePart.replace(/\.[a-zA-Z0-9]+$/, ''),
+      'guest-id'
+    );
+    const maskedKey = `wedding/${String(input.wedding.agencyId)}/${String(
+      input.wedding._id
+    )}/private-sensitive/id_doc/${Date.now()}-${generateUrlToken(4)}-masked-${baseClean}${ext}`;
+
+    await storage.putBuffer(maskedKey, masked.maskedBuffer, masked.outMimeType);
+    // Immediately delete temporary unmasked upload from storage
+    if (maskedKey !== input.rawStorageKey) {
+      await storage.deleteObject(input.rawStorageKey).catch(() => {});
+    }
+
+    const idDocType: IdDocumentType = ocr.idProof.idType || input.fallbackIdDocType;
+    input.member.idHolderName = ocr.idProof.holderName;
+    input.member.idMaskedLast4 = masked.maskedLast4;
+    input.member.idMaskedOnServer = true;
+    input.member.idOcrConfidence = ocr.confidence;
+
+    return {
+      finalStorageKey: maskedKey,
+      maskedOnServer: true,
+      maskedLast4: masked.maskedLast4,
+      idDocumentType: idDocType,
+    };
+  } catch (err: any) {
+    console.warn('[Wedding Planner ID Mask OCR Warning]', String(err?.message || err).slice(0, 200));
+    return {
+      finalStorageKey: input.rawStorageKey,
+      maskedOnServer: false,
+      idDocumentType: input.fallbackIdDocType,
+    };
+  } finally {
+    if (rawBuffer) rawBuffer.fill(0);
+  }
+}

@@ -1392,6 +1392,25 @@
   - `web`: `npx next typegen && npx tsc --noEmit` — **PASS (`exit 0`)**.
   - 3-Zone isolation check: **`0` Zone 1 files modified**, **`0` Zone 2 files modified**; local commit on `develop` only (**NO `git push`**).
 
+---
+
+## Entry 034 — 2026-12-22 — Planner Households Upload OCR Auto-Fill & Server-Side ID Masking
+
+- **Who:** User + AI Coding Assistant
+- **What Changed (4 code/test files + `WEDDING_CHANGELOG.md` — strictly Zone 3, `0` Zone 1 edits, `0` Zone 2 edits):**
+  1. **Planner Upload OCR & In-Memory ID Masking (`kernel-os/src/wedding/services/weddingOcrService.ts`, `plannerRoutes.ts`):**
+     - Added `runPlannerTicketAttachmentOcr` wired into `POST /planner/weddings/:weddingId/households/:householdId/tickets` (when `aiOcrEnabled !== false`) so Planner-uploaded ticket PDFs/images auto-apply travel legs (`>= 0.90`) or stage into `Needs Review` (`< 0.90`) with `Undo Auto-Fill` support.
+     - Added `runPlannerMemberIdMaskAndOcr` wired into `POST /planner/weddings/:weddingId/households/:householdId/members/:memberId/id-proof` so Planner-uploaded Guest ID Proofs are masked in memory with solid black redaction boxes, saved to a new masked R2 key, have their temporary raw R2 object immediately deleted, and persist `idMaskedOnServer: true` + `idMaskedLast4` + `idHolderName`.
+  2. **Planner Households Inspector Feedback (`web/src/components/weds/planner/PlannerHouseholdsTab.tsx`):** Updated upload status banners to display whether the uploaded ticket was **auto-filled** or **queued in Needs Review**, and confirm **Masked & saved Guest ID Proof (`XXXX-...`)**.
+  3. **Suite `20v` Regression (`kernel-os/src/wedding/scripts/testPhase8bOcrAndHotelPack.ts`):** Added check 7 verifying Planner ticket upload auto-fill and Planner ID upload server-side masking + temporary raw key deletion.
+- **Verification Results:**
+  - `kernel-os`: `npx tsc --noEmit && npm run build` — **PASS (`exit 0`)**.
+  - `testPhase8bOcrAndHotelPack.ts` (**Suite `20v`**, 7/7 checks) — **PASS (`exit 0`)**.
+  - `stressTestWeddingBackend.ts` (**Suites `1–17.12v`**) — **PASS (`exit 0`, zero failures)**.
+  - `web`: `npx next typegen && npx tsc --noEmit` — **PASS (`exit 0`)**.
+  - 3-Zone isolation check: **`0` Zone 1 files modified**, **`0` Zone 2 files modified**; local commit on `develop` only (**NO `git push`**).
+
+
 
 
 

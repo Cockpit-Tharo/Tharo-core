@@ -766,6 +766,77 @@ async function main() {
       assert.equal(afterRevokeRes.status, 403);
       console.log('  6. Hotel Desk Link token, PIN, single-hotel scope, zero phone & revoke passed.');
 
+      // ------------------------------------------------------------------
+      // 7. Planner-Side Households Upload (Ticket OCR + ID Masking)
+      // ------------------------------------------------------------------
+      const pTicketUrlRes = await fetch(`${baseUrl}/planner/weddings/${weddingId}/upload-url`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+        body: JSON.stringify({
+          category: 'travel_ticket',
+          fileName: 'IndiGo_6E-2045_PAX_Vikram_Kapoor.pdf',
+          mimeType: 'application/pdf',
+          fileSizeBytes: pdfBuf.length,
+        }),
+      });
+      assert.equal(pTicketUrlRes.status, 200);
+      const pTicketSigned = (await pTicketUrlRes.json()) as { storageKey: string };
+      await getStorageAdapter().putBuffer(pTicketSigned.storageKey, pdfBuf, 'application/pdf');
+
+      const pTicketSaveRes = await fetch(
+        `${baseUrl}/planner/weddings/${weddingId}/households/${String(hhB._id)}/tickets`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+          body: JSON.stringify({
+            storageKey: pTicketSigned.storageKey,
+            fileName: 'IndiGo_6E-2045_PAX_Vikram_Kapoor.pdf',
+            mimeType: 'application/pdf',
+            direction: 'arrival',
+            appliesToMemberIds: [vikramId],
+          }),
+        }
+      );
+      assert.equal(pTicketSaveRes.status, 201);
+      const pTicketJson = (await pTicketSaveRes.json()) as any;
+      assert.equal(pTicketJson.ocr?.status, 'auto_applied');
+      const vikramAfterPlannerTicket = pTicketJson.household.members.find((m: any) => String(m._id) === vikramId);
+      assert.ok(
+        vikramAfterPlannerTicket.travelLegs.some((l: any) => String(l.carrierCode).includes('6E-2045')),
+        'Planner ticket upload should auto-fill matched member travel leg'
+      );
+
+      const pIdUrlRes = await fetch(`${baseUrl}/planner/weddings/${weddingId}/upload-url`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+        body: JSON.stringify({
+          category: 'id_doc',
+          fileName: 'Vikram_AADHAAR_LAST4=7788.png',
+          mimeType: 'image/png',
+          fileSizeBytes: pngBuf.length,
+        }),
+      });
+      assert.equal(pIdUrlRes.status, 200);
+      const pIdSigned = (await pIdUrlRes.json()) as { storageKey: string };
+      await getStorageAdapter().putBuffer(pIdSigned.storageKey, pngBuf, 'image/png');
+
+      const pIdSaveRes = await fetch(
+        `${baseUrl}/planner/weddings/${weddingId}/households/${String(hhB._id)}/members/${vikramId}/id-proof`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+          body: JSON.stringify({ idDocKey: pIdSigned.storageKey, idDocumentType: 'aadhaar_masked' }),
+        }
+      );
+      assert.equal(pIdSaveRes.status, 200);
+      const pIdJson = (await pIdSaveRes.json()) as any;
+      assert.equal(pIdJson.ocr?.maskedOnServer, true);
+      assert.equal(pIdJson.ocr?.maskedLast4, '4829');
+      const vikramMasked = pIdJson.household.members.find((m: any) => String(m._id) === vikramId);
+      assert.notEqual(vikramMasked.idDocKey, pIdSigned.storageKey, 'Raw Planner ID upload key must be replaced by masked key');
+      assert.equal(await getStorageAdapter().getObjectStream(pIdSigned.storageKey), null, 'Temp raw ID must be deleted');
+      console.log('  7. Planner-side ticket OCR auto-fill & in-memory ID masking passed.');
+
       console.log('✅ ALL SUITE 20v PHASE 8B TESTS PASSED SUCCESSFULLY!');
     } finally {
       await new Promise<void>((resolve) => httpServer.close(() => resolve()));

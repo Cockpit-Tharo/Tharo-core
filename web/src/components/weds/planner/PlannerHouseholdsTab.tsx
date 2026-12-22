@@ -806,7 +806,7 @@ export function PlannerHouseholdsTab({
       if (!putRes.ok) {
         throw new Error(`Ticket upload failed (${putRes.status}). Please retry.`);
       }
-      await weddingApiFetch(
+      const ticketRes = await weddingApiFetch<{ ocr?: { status?: string; summaryText?: string } | null }>(
         `/planner/weddings/${encodeURIComponent(wedding._id)}/households/${encodeURIComponent(householdId)}/tickets`,
         {
           method: 'POST',
@@ -819,7 +819,13 @@ export function PlannerHouseholdsTab({
           }),
         }
       );
-      setStatusMsg(`Uploaded ticket "${file.name}"`);
+      if (ticketRes?.ocr?.status === 'auto_applied') {
+        setStatusMsg(`Uploaded "${file.name}" · Auto-filled travel details (${ticketRes.ocr.summaryText || 'applied'})`);
+      } else if (ticketRes?.ocr?.status === 'needs_review') {
+        setStatusMsg(`Uploaded "${file.name}" · Queued in Needs Review for verification`);
+      } else {
+        setStatusMsg(`Uploaded ticket "${file.name}"`);
+      }
       await onRefresh();
     } catch (err: any) {
       setStatusMsg(err?.message || 'Could not upload ticket');
@@ -851,7 +857,7 @@ export function PlannerHouseholdsTab({
       if (!putRes.ok) {
         throw new Error(`Guest ID Proof upload failed (${putRes.status}). Please retry.`);
       }
-      await weddingApiFetch(
+      const idRes = await weddingApiFetch<{ ocr?: { maskedOnServer?: boolean; maskedLast4?: string | null } }>(
         `/planner/weddings/${encodeURIComponent(wedding._id)}/households/${encodeURIComponent(
           householdId
         )}/members/${encodeURIComponent(memberId)}/id-proof`,
@@ -860,7 +866,11 @@ export function PlannerHouseholdsTab({
           body: JSON.stringify({ idDocKey: signed.storageKey, idDocumentType: 'aadhaar_masked' }),
         }
       );
-      setStatusMsg('Saved Guest ID Proof');
+      setStatusMsg(
+        idRes?.ocr?.maskedOnServer
+          ? `Masked & saved Guest ID Proof${idRes.ocr.maskedLast4 ? ` (XXXX-${idRes.ocr.maskedLast4})` : ''}`
+          : 'Saved Guest ID Proof'
+      );
       await onRefresh();
     } catch (err: any) {
       setStatusMsg(err?.message || 'Could not upload Guest ID Proof');
