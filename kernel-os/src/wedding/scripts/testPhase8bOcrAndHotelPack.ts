@@ -1110,6 +1110,7 @@ async function main() {
               localArrivalIso: '2026-10-26T07:30',
               bookingStatus: 'unknown',
               bookingStatusDetail: 'CNF/S5/22/UB',
+              pnrOrBookingRef: 'PNR: 8255435352',
               passengerNames: ['Hitesh Jayantila'],
             },
           ],
@@ -1117,7 +1118,8 @@ async function main() {
       );
       assert.equal(cnfNorm.tickets?.[0]?.bookingStatus, 'confirmed');
       assert.equal(cnfNorm.tickets?.[0]?.bookingStatusDetail, 'CNF/S5/22/UB');
-      console.log('  8. Multi-doc batch OCR (roundtrip, partial match, duplicate upsert, bus cluster, multi-page ID split, WL guard & CNF badge) passed.');
+      assert.equal(cnfNorm.tickets?.[0]?.pnrOrBookingRef, '8255435352');
+      console.log('  8. Multi-doc batch OCR (roundtrip, partial match, duplicate upsert, bus cluster, multi-page ID split, WL guard, CNF & PNR) passed.');
 
       console.log('✅ ALL SUITE 20v PHASE 8B TESTS PASSED SUCCESSFULLY!');
     } finally {

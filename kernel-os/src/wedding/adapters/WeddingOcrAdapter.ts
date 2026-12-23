@@ -19,6 +19,7 @@ export const OcrTicketExtractSchema = z.object({
   originCity: z.string().trim().max(100).optional(),
   destinationCity: z.string().trim().max(100).optional(),
   terminalOrStation: z.string().trim().max(100).optional(),
+  pnrOrBookingRef: z.string().trim().max(40).optional(),
   localDepartureIso: z.string().trim().max(64).optional(),
   localArrivalIso: z.string().trim().max(64).optional(),
   bookingStatus: z.enum(['confirmed', 'rac', 'waitlisted', 'cancelled', 'unknown']).optional(),
@@ -97,7 +98,13 @@ const GEMINI_TICKET_SCHEMA = {
     terminalOrStation: {
       type: Type.STRING,
       nullable: true,
-      description: 'Short terminal, railway station code/name, or bus stand name only.',
+      description: 'Short terminal, railway station code/name, or bus stand/boarding point name only.',
+    },
+    pnrOrBookingRef: {
+      type: Type.STRING,
+      nullable: true,
+      description:
+        'Booking reference: 6-char Flight PNR, 10-digit IRCTC Train PNR, UTS No., or Bus Ticket/PNR ID (never payment card/GST/phone numbers). Null if not shown.',
     },
     localDepartureIso: {
       type: Type.STRING,
@@ -133,6 +140,7 @@ const GEMINI_TICKET_SCHEMA = {
     'originCity',
     'destinationCity',
     'terminalOrStation',
+    'pnrOrBookingRef',
     'localDepartureIso',
     'localArrivalIso',
     'bookingStatus',
@@ -326,7 +334,10 @@ function normalizeTicketBookingStatus(
   if (/\b(can|cancelled|canceled)\b/.test(combined) || statusStr === 'cancelled') {
     return { bookingStatus: 'cancelled', bookingStatusDetail: detail };
   }
-  if (/\b(wl|gnwl|rlwl|pqwl|tqwl|rqwl|ckwl|waitlist|waitlisted)\b/.test(combined) || /(?:^|[/\s-])wl\s*\d*/i.test(combined)) {
+  if (
+    /\b(wl|gnwl|rlwl|pqwl|tqwl|rqwl|ckwl|waitlist|waitlisted|standby|rq)\b/.test(combined) ||
+    /(?:^|[/\s-])wl\s*\d*/i.test(combined)
+  ) {
     return { bookingStatus: 'waitlisted', bookingStatusDetail: detail };
   }
   if (/\brac\b/.test(combined)) {
@@ -334,7 +345,7 @@ function normalizeTicketBookingStatus(
   }
   if (
     statusStr === 'confirmed' ||
-    /\b(cnf|confirmed|confirm|hk\d*|ok)\b/.test(combined)
+    /\b(cnf|confirmed|confirm|hk\d*|ok|booked)\b/.test(combined)
   ) {
     return { bookingStatus: 'confirmed', bookingStatusDetail: detail };
   }
@@ -360,6 +371,10 @@ function sanitizeTicketObject(tkObj: any): any {
   out.originCity = cleanStationOrCity(out.originCity, 100);
   out.destinationCity = cleanStationOrCity(out.destinationCity, 100);
   out.terminalOrStation = cleanStationOrCity(out.terminalOrStation, 100);
+  out.pnrOrBookingRef = cleanOptionalString(out.pnrOrBookingRef, 40);
+  if (out.pnrOrBookingRef) {
+    out.pnrOrBookingRef = out.pnrOrBookingRef.replace(/^(?:PNR|UTS\s*NO\.?|BOOKING\s*ID)\s*[:#-]?\s*/i, '').trim() || undefined;
+  }
   if (!out.destinationCity && out.terminalOrStation && out.mode !== 'flight' && !/^terminal\b/i.test(out.terminalOrStation)) {
     out.destinationCity = out.terminalOrStation;
   }
@@ -538,10 +553,10 @@ export class GeminiWeddingOcrAdapter implements IWeddingOcrAdapter {
       '- CONNECTING LEGS (Optional Departure): If a return/departure itinerary is present with connecting legs, extract ONLY the FIRST leg departing from Venue City.',
       '- ROUND-TRIP PDFs: Emit 2 separate entries in `tickets[]` — one with `direction: "arrival"` and one with `direction: "departure"`.',
       '- MULTI-PERSON / MULTI-FLIGHT PDFs: List every passenger full name printed on each ticket in `passengerNames[]`. If different family members are on different flights/trains/buses in the same PDF, emit separate entries in `tickets[]` with each leg\'s exact `passengerNames[]`.',
-      '- LOCATIONS (CRITICAL): Always populate BOTH `originCity` (source/boarding station, city, or airport printed on the ticket) AND `destinationCity` (destination/arrival station, city, or airport printed on the ticket), excluding any trailing distance markers (e.g. KM numbers). Also set `terminalOrStation` to the arrival terminal, railway station, or bus stand.',
-      '- CARRIER & UNRESERVED TICKETS: For national rail / unreserved rail tickets, set the rail carrier name (e.g. Indian Railways). If a field (like passenger name or train number) is NOT printed on the document, omit that field or return `[]` — never output placeholders like "Not specified", "Unknown", or "N/A".',
+      '- LOCATIONS (CRITICAL): Always populate BOTH `originCity` (source/boarding station, city, or airport printed on the ticket) AND `destinationCity` (destination/arrival station, city, or airport printed on the ticket), excluding any trailing distance markers (e.g. KM numbers). Also set `terminalOrStation` to the arrival terminal (e.g. T1/T2/T3), railway station, or bus boarding/dropping stand.',
+      '- PNR & CARRIER RULES BY TICKET TYPE: Extract `pnrOrBookingRef` on EVERY ticket type when printed (Flights: 6-char PNR/Booking Ref; IRCTC Trains: 10-digit PNR; Unreserved UTS/ATVM: UTS No.; Buses: Ticket/PNR No.). Never confuse bank card numbers or GSTIN with PNR. For Indian Railways / UTS / IRCTC rail tickets set `carrier: "Indian Railways"`; for Flights/Buses extract airline or operator (IndiGo, Air India, RedBus, IntrCity, etc.). Never output placeholders like "Not specified", "Unknown", or "N/A".',
       '- TIMESTAMPS (IMPORTANT): Output `localDepartureIso` and `localArrivalIso` as `YYYY-MM-DDTHH:mm` in the Venue Timezone. On unreserved rail/ATVM/UTS or bus tickets, inspect footer and header lines carefully for the printed ticket issue or journey date-time (DD/MM/YYYY HH:mm) and put that timestamp into `localDepartureIso`.',
-      '- TICKET CONFIRMATION STATUS: Check Current Status / Booking Status (prefer Current Status if both appear). Set `bookingStatus` to "confirmed" (CNF / Confirmed seat), "rac" (RAC), "waitlisted" (WL / GNWL / RLWL / PQWL / TQWL / Waitlist), "cancelled" (CAN / Cancelled), or "unknown" (unreserved/not printed), and capture the compact status code in `bookingStatusDetail` (e.g. CNF/S5/22/UB or WL 14).',
+      '- TICKET CONFIRMATION STATUS: Check Current Status / Booking Status (prefer Current Status if both appear). Set `bookingStatus` to "confirmed" (CNF / Confirmed seat / flight HK), "rac" (RAC), "waitlisted" (WL / GNWL / RLWL / PQWL / TQWL / Standby), "cancelled" (CAN / Cancelled), or "unknown" (unreserved/not printed), and capture the compact status/seat code in `bookingStatusDetail` (e.g. CNF/S5/22/UB, WL 14, Seat 12A).',
       'GOVERNMENT ID PROOF RULES (Aadhaar, Passport, Driving Licence, Voter ID):',
       '- Populate `idProofs[]` concisely with one entry per distinct ID card/person found in the file (omit `tickets` for IDs unless `mixed`).',
       '- For multi-page PDFs with multiple family members\' IDs, set 1-based `pageIndex` for each ID card so each page can be split and masked separately.',
@@ -845,6 +860,9 @@ export class MockWeddingOcrAdapter implements IWeddingOcrAdapter {
         ? 'CNF/B2/34/LB'
         : 'Confirmed';
 
+      const pnrMatch = sampleText.match(/PNR[:=\s-]*([A-Z0-9]{6,15})/);
+      const mockPnr = pnrMatch?.[1] || (isTrain ? '8255435352' : isBus ? 'RB904821' : 'K8X92P');
+
       if (isRoundTrip) {
         const arrivalLeg = {
           mode,
@@ -858,6 +876,7 @@ export class MockWeddingOcrAdapter implements IWeddingOcrAdapter {
             : isTrain
             ? 'Udaipur City (UDZ)'
             : 'Terminal 1',
+          pnrOrBookingRef: mockPnr,
           localDepartureIso: isLowConf ? undefined : '2027-02-10T12:15',
           localArrivalIso: isLowConf ? undefined : '2027-02-10T14:30',
           bookingStatus: mockBookingStatus,
@@ -878,6 +897,7 @@ export class MockWeddingOcrAdapter implements IWeddingOcrAdapter {
             : isTrain
             ? 'Udaipur City (UDZ)'
             : 'Terminal 1',
+          pnrOrBookingRef: mockPnr,
           localDepartureIso: isLowConf ? undefined : '2027-02-12T16:45',
           localArrivalIso: isLowConf ? undefined : '2027-02-12T18:55',
           bookingStatus: mockBookingStatus,
@@ -914,6 +934,7 @@ export class MockWeddingOcrAdapter implements IWeddingOcrAdapter {
           : isTrain
           ? 'Udaipur City (UDZ)'
           : 'Terminal 1',
+        pnrOrBookingRef: mockPnr,
         localDepartureIso: isLowConf ? undefined : isDeparture ? '2027-02-12T16:45' : '2027-02-10T12:15',
         localArrivalIso: isLowConf
           ? undefined

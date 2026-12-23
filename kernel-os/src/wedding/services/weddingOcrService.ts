@@ -614,6 +614,7 @@ function upsertTravelLegOnMember(member: any, newLeg: ITravelLeg): { legId: Type
     if (newLeg.originCity) existing.originCity = newLeg.originCity;
     if (newLeg.destinationCity) existing.destinationCity = newLeg.destinationCity;
     if (newLeg.terminalOrStation) existing.terminalOrStation = newLeg.terminalOrStation;
+    if (newLeg.pnrOrBookingRef) existing.pnrOrBookingRef = newLeg.pnrOrBookingRef;
     if (newLeg.bookingStatus && newLeg.bookingStatus !== 'unknown') {
       existing.bookingStatus = newLeg.bookingStatus;
     }
@@ -745,6 +746,7 @@ export function applyOrStageMultiTicketOcrOnHousehold(input: {
       originCity: ticket.originCity,
       destinationCity: ticket.destinationCity,
       terminalOrStation: ticket.terminalOrStation,
+      ...(ticket.pnrOrBookingRef ? { pnrOrBookingRef: ticket.pnrOrBookingRef } : {}),
       departureAtUtc: departureAt ? departureAt.toISOString() : null,
       arrivalAtUtc: arrivalAt ? arrivalAt.toISOString() : null,
       bookingStatus,
@@ -795,6 +797,7 @@ export function applyOrStageMultiTicketOcrOnHousehold(input: {
           originCity: ticket.originCity || undefined,
           destinationCity: ticket.destinationCity || undefined,
           terminalOrStation: ticket.terminalOrStation || undefined,
+          pnrOrBookingRef: ticket.pnrOrBookingRef || undefined,
           bookingStatus,
           bookingStatusDetail: ticket.bookingStatusDetail || undefined,
           ticketStorageKey: storageKey,
@@ -2006,6 +2009,7 @@ export async function previewPortalTicketOcr(input: {
         originCity: tk.originCity || '',
         destinationCity: tk.destinationCity || '',
         terminalOrStation: tk.terminalOrStation || '',
+        pnrOrBookingRef: tk.pnrOrBookingRef || '',
         arrivalAtUtc: arrivalAt ? arrivalAt.toISOString() : null,
         departureAtUtc: departureAt ? departureAt.toISOString() : null,
         bookingStatus: tk.bookingStatus || 'unknown',
@@ -2043,6 +2047,7 @@ export async function confirmOcrReviewItem(input: {
     originCity?: string;
     destinationCity?: string;
     terminalOrStation?: string;
+    pnrOrBookingRef?: string;
     arrivalTime?: string | null;
     departureTime?: string | null;
     bookingStatus?: 'confirmed' | 'rac' | 'waitlisted' | 'cancelled' | 'unknown';
@@ -2125,6 +2130,7 @@ export async function confirmOcrReviewItem(input: {
         originCity: input.edits?.originCity ?? item.extractedTicket?.originCity,
         destinationCity: input.edits?.destinationCity ?? item.extractedTicket?.destinationCity,
         terminalOrStation: input.edits?.terminalOrStation ?? item.extractedTicket?.terminalOrStation,
+        pnrOrBookingRef: input.edits?.pnrOrBookingRef ?? item.extractedTicket?.pnrOrBookingRef,
         bookingStatus: input.edits?.bookingStatus ?? item.extractedTicket?.bookingStatus ?? 'unknown',
         bookingStatusDetail: input.edits?.bookingStatusDetail ?? item.extractedTicket?.bookingStatusDetail,
         ticketStorageKey: item.storageKey,

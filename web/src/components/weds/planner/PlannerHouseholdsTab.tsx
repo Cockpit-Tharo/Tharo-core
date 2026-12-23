@@ -3821,6 +3821,11 @@ export function PlannerHouseholdsTab({
                                       ({leg.terminalOrStation})
                                     </span>
                                   )}
+                                  {leg.pnrOrBookingRef && (
+                                    <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-zinc-200 text-[10px] font-medium tabular-nums">
+                                      PNR {leg.pnrOrBookingRef}
+                                    </span>
+                                  )}
                                   {leg.bookingStatus && leg.bookingStatus !== 'unknown' && (
                                     <span
                                       className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${

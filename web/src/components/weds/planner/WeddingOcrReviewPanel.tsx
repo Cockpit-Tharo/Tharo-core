@@ -38,6 +38,7 @@ export interface OcrReviewQueueItem {
     originCity?: string;
     destinationCity?: string;
     terminalOrStation?: string;
+    pnrOrBookingRef?: string;
     arrivalAtUtc?: string | null;
     departureAtUtc?: string | null;
     bookingStatus?: 'confirmed' | 'rac' | 'waitlisted' | 'cancelled' | 'unknown';
@@ -143,6 +144,7 @@ export function WeddingOcrReviewPanel({
         originCity: string;
         destinationCity: string;
         terminalOrStation: string;
+        pnrOrBookingRef: string;
         arrivalLocal: string;
         departureLocal: string;
         bookingStatus: 'confirmed' | 'rac' | 'waitlisted' | 'cancelled' | 'unknown';
@@ -191,6 +193,7 @@ export function WeddingOcrReviewPanel({
               ? it.extractedTicket.terminalOrStation
               : ''),
           terminalOrStation: it.extractedTicket?.terminalOrStation || '',
+          pnrOrBookingRef: it.extractedTicket?.pnrOrBookingRef || '',
           arrivalLocal: toDatetimeLocal(it.extractedTicket?.arrivalAtUtc, nextTz),
           departureLocal: toDatetimeLocal(it.extractedTicket?.departureAtUtc, nextTz),
           bookingStatus: it.extractedTicket?.bookingStatus || 'unknown',
@@ -251,6 +254,7 @@ export function WeddingOcrReviewPanel({
               originCity: d.originCity.trim(),
               destinationCity: d.destinationCity.trim(),
               terminalOrStation: d.terminalOrStation.trim(),
+              pnrOrBookingRef: d.pnrOrBookingRef.trim(),
               arrivalTime: localToIso(d.arrivalLocal, tz),
               departureTime: localToIso(d.departureLocal, tz),
               bookingStatus: d.bookingStatus,
@@ -408,6 +412,11 @@ export function WeddingOcrReviewPanel({
                       >
                         {isPending ? `Needs Review · ${confPct}%` : isAutoApplied ? `Auto-Applied · ${confPct}%` : `Confirmed · ${confPct}%`}
                       </span>
+                      {item.kind === 'travel_ticket' && item.extractedTicket?.pnrOrBookingRef && (
+                        <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-zinc-200 text-[10px] font-semibold tabular-nums">
+                          PNR: {item.extractedTicket.pnrOrBookingRef}
+                        </span>
+                      )}
                       {item.kind === 'travel_ticket' &&
                         item.extractedTicket?.bookingStatus &&
                         item.extractedTicket.bookingStatus !== 'unknown' && (
@@ -593,7 +602,7 @@ export function WeddingOcrReviewPanel({
                             className={`${WEDDING_SLATE_INPUT_CLASS} text-base md:text-xs`}
                           />
                         </label>
-                        <label className="space-y-1 sm:col-span-2">
+                        <label className="space-y-1">
                           <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
                             Station / Terminal / Bus Stand
                           </span>
@@ -609,6 +618,24 @@ export function WeddingOcrReviewPanel({
                               }))
                             }
                             className={`${WEDDING_SLATE_INPUT_CLASS} text-base md:text-xs`}
+                          />
+                        </label>
+                        <label className="space-y-1">
+                          <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                            PNR / Booking Ref
+                          </span>
+                          <input
+                            type="text"
+                            disabled={!isPending || isReadOnly}
+                            value={d.pnrOrBookingRef}
+                            placeholder="e.g. 8255435352 / K8X92P"
+                            onChange={(e) =>
+                              setDrafts((prev) => ({
+                                ...prev,
+                                [item._id]: { ...d, pnrOrBookingRef: e.target.value },
+                              }))
+                            }
+                            className={`${WEDDING_SLATE_INPUT_CLASS} text-base md:text-xs tabular-nums`}
                           />
                         </label>
                         <label className="space-y-1">
