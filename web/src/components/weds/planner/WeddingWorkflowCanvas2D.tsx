@@ -157,6 +157,11 @@ export const WeddingWorkflowCanvas2D: React.FC<WeddingWorkflowCanvas2DProps> = (
     y2: number;
   } | null>(null);
   const [hoverTargetNodeId, setHoverTargetNodeId] = useState<string | null>(null);
+  const [pendingConnect, setPendingConnect] = useState<{
+    sourceNodeId: string;
+    sourceHandle: string;
+    sourceLabel: string;
+  } | null>(null);
 
   const screenToCanvas = useCallback(
     (clientX: number, clientY: number) => {
@@ -247,7 +252,51 @@ export const WeddingWorkflowCanvas2D: React.FC<WeddingWorkflowCanvas2DProps> = (
     return () => el.removeEventListener('wheel', handleNativeWheel);
   }, []);
 
+  const findConnectTarget = useCallback(
+    (clientX: number, clientY: number, sourceNodeId: string) => {
+      if (typeof document !== 'undefined') {
+        const hitEl = document.elementFromPoint(clientX, clientY);
+        const hitPort = hitEl?.closest?.('[data-input-port-node-id]') as HTMLElement | null;
+        const hitPortId = hitPort?.getAttribute('data-input-port-node-id');
+        if (hitPortId) {
+          const portTarget = nodes.find(
+            (n) => n.id === hitPortId && n.id !== sourceNodeId && n.category !== 'trigger'
+          );
+          if (portTarget) return portTarget;
+        }
+        const hitCard = hitEl?.closest?.('[data-workflow-node-id]') as HTMLElement | null;
+        const hitCardId = hitCard?.getAttribute('data-workflow-node-id');
+        if (hitCardId) {
+          const cardTarget = nodes.find(
+            (n) => n.id === hitCardId && n.id !== sourceNodeId && n.category !== 'trigger'
+          );
+          if (cardTarget) return cardTarget;
+        }
+      }
+      const pt = screenToCanvas(clientX, clientY);
+      return (
+        nodes.find((n) => {
+          if (n.id === sourceNodeId || n.category === 'trigger') return false;
+          const nodeHeight = getWeddingNodeOutputHandles(n).length > 1 ? 185 : 140;
+          return (
+            pt.x >= n.position.x - 36 &&
+            pt.x <= n.position.x + WEDDING_NODE_WIDTH + 12 &&
+            pt.y >= n.position.y - 20 &&
+            pt.y <= n.position.y + nodeHeight
+          );
+        }) || null
+      );
+    },
+    [nodes, screenToCanvas]
+  );
+
   const handleBackgroundPointerDown = (e: React.PointerEvent) => {
+    if (pendingConnect) {
+      setPendingConnect(null);
+      setWirePreview(null);
+      setHoverTargetNodeId(null);
+      return;
+    }
     if (e.button === 1 || toolMode === 'pan' || e.altKey) {
       dragSessionRef.current = {
         type: 'pan',
@@ -280,6 +329,20 @@ export const WeddingWorkflowCanvas2D: React.FC<WeddingWorkflowCanvas2DProps> = (
   const handleNodePointerDown = (e: React.PointerEvent, node: WeddingWorkflowNodeData) => {
     e.stopPropagation();
     if (e.button !== 0) return;
+
+    if (pendingConnect) {
+      onConnectEdge(
+        pendingConnect.sourceNodeId,
+        pendingConnect.sourceHandle || 'default',
+        node.id,
+        pendingConnect.sourceLabel || undefined
+      );
+      setPendingConnect(null);
+      setWirePreview(null);
+      setHoverTargetNodeId(null);
+      return;
+    }
+
     onSelectEdge(null);
 
     let nextSelected = selectedNodeIds;
@@ -321,6 +384,19 @@ export const WeddingWorkflowCanvas2D: React.FC<WeddingWorkflowCanvas2DProps> = (
     handleLabel: string
   ) => {
     e.stopPropagation();
+    if (e.button !== 0) return;
+
+    if (
+      pendingConnect &&
+      pendingConnect.sourceNodeId === node.id &&
+      pendingConnect.sourceHandle === handleId
+    ) {
+      setPendingConnect(null);
+      setWirePreview(null);
+      setHoverTargetNodeId(null);
+      return;
+    }
+
     const startPt = getOutputPortCoords(node, handleId);
     dragSessionRef.current = {
       type: 'connect',
@@ -337,8 +413,32 @@ export const WeddingWorkflowCanvas2D: React.FC<WeddingWorkflowCanvas2DProps> = (
   };
 
   useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && pendingConnect) {
+        setPendingConnect(null);
+        setWirePreview(null);
+        setHoverTargetNodeId(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [pendingConnect]);
+
+  useEffect(() => {
     const onPointerMove = (e: PointerEvent) => {
       const session = dragSessionRef.current;
+
+      if (!session && pendingConnect) {
+        const srcNode = nodes.find((n) => n.id === pendingConnect.sourceNodeId);
+        if (!srcNode) return;
+        const startPt = getOutputPortCoords(srcNode, pendingConnect.sourceHandle);
+        const pt = screenToCanvas(e.clientX, e.clientY);
+        setWirePreview({ x1: startPt.x, y1: startPt.y, x2: pt.x, y2: pt.y });
+        const hovered = findConnectTarget(e.clientX, e.clientY, pendingConnect.sourceNodeId);
+        setHoverTargetNodeId(hovered ? hovered.id : null);
+        return;
+      }
+
       if (!session) return;
 
       if (session.type === 'pan') {
@@ -373,15 +473,7 @@ export const WeddingWorkflowCanvas2D: React.FC<WeddingWorkflowCanvas2DProps> = (
         const pt = screenToCanvas(e.clientX, e.clientY);
         setWirePreview({ x1: startPt.x, y1: startPt.y, x2: pt.x, y2: pt.y });
 
-        const hovered = nodes.find(
-          (n) =>
-            n.id !== session.sourceNodeId &&
-            n.category !== 'trigger' &&
-            pt.x >= n.position.x - 24 &&
-            pt.x <= n.position.x + WEDDING_NODE_WIDTH &&
-            pt.y >= n.position.y - 16 &&
-            pt.y <= n.position.y + 150
-        );
+        const hovered = findConnectTarget(e.clientX, e.clientY, session.sourceNodeId);
         setHoverTargetNodeId(hovered ? hovered.id : null);
       }
     };
@@ -430,16 +522,21 @@ export const WeddingWorkflowCanvas2D: React.FC<WeddingWorkflowCanvas2DProps> = (
         }
         setMarqueeRect(null);
       } else if (session.type === 'connect' && session.sourceNodeId) {
-        const pt = screenToCanvas(e.clientX, e.clientY);
-        const target = nodes.find(
-          (n) =>
-            n.id !== session.sourceNodeId &&
-            n.category !== 'trigger' &&
-            pt.x >= n.position.x - 24 &&
-            pt.x <= n.position.x + WEDDING_NODE_WIDTH &&
-            pt.y >= n.position.y - 16 &&
-            pt.y <= n.position.y + 160
+        const dragDist = Math.hypot(
+          e.clientX - session.startClientX,
+          e.clientY - session.startClientY
         );
+        if (dragDist <= 5) {
+          // 2-Tap Connect mode: user tapped an output port cleanly without dragging
+          setPendingConnect({
+            sourceNodeId: session.sourceNodeId,
+            sourceHandle: session.sourceHandle || 'default',
+            sourceLabel: session.sourceLabel || '',
+          });
+          setHoverTargetNodeId(null);
+          return;
+        }
+        const target = findConnectTarget(e.clientX, e.clientY, session.sourceNodeId);
         if (target) {
           onConnectEdge(
             session.sourceNodeId,
@@ -448,18 +545,39 @@ export const WeddingWorkflowCanvas2D: React.FC<WeddingWorkflowCanvas2DProps> = (
             session.sourceLabel || undefined
           );
         }
+        setPendingConnect(null);
         setWirePreview(null);
         setHoverTargetNodeId(null);
       }
     };
 
+    const onPointerCancel = () => {
+      dragSessionRef.current = null;
+      setDragOffsets({});
+      setMarqueeRect(null);
+      if (!pendingConnect) setWirePreview(null);
+      setHoverTargetNodeId(null);
+    };
+
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerCancel);
     return () => {
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerCancel);
     };
-  }, [zoom, nodes, screenToCanvas, onMoveNodes, onSelectNodes, onInspectNode, onConnectEdge]);
+  }, [
+    zoom,
+    nodes,
+    pendingConnect,
+    screenToCanvas,
+    findConnectTarget,
+    onMoveNodes,
+    onSelectNodes,
+    onInspectNode,
+    onConnectEdge,
+  ]);
 
   const handleDragOver = (e: React.DragEvent) => {
     if (!e.dataTransfer.types.includes('application/tharo-wedding-node-type')) return;
@@ -531,7 +649,7 @@ export const WeddingWorkflowCanvas2D: React.FC<WeddingWorkflowCanvas2DProps> = (
       onDragOver={handleDragOver}
       onDragLeave={() => setDropPreview(null)}
       onDrop={handleDrop}
-      className={`relative flex-1 h-full overflow-hidden select-none ${
+      className={`relative flex-1 h-full overflow-hidden select-none touch-none ${
         toolMode === 'pan' ? 'cursor-grab active:cursor-grabbing' : 'cursor-default'
       }`}
     >
@@ -686,6 +804,7 @@ export const WeddingWorkflowCanvas2D: React.FC<WeddingWorkflowCanvas2DProps> = (
           return (
             <div
               key={node.id}
+              data-workflow-node-id={node.id}
               onPointerDown={(e) => handleNodePointerDown(e, node)}
               className={`group absolute rounded-2xl ${styles.workflowNode} ${
                 isFailed || diag?.level === 'error'
@@ -699,7 +818,15 @@ export const WeddingWorkflowCanvas2D: React.FC<WeddingWorkflowCanvas2DProps> = (
                   : isSelected || isFocused
                   ? styles.workflowNodeSelected
                   : ''
-              } ${isConnectTarget ? 'ring-2 ring-sky-500' : ''}`}
+              } ${
+                isConnectTarget
+                  ? 'ring-2 ring-sky-500'
+                  : pendingConnect &&
+                    pendingConnect.sourceNodeId !== node.id &&
+                    node.category !== 'trigger'
+                  ? 'ring-1 ring-[#008069]/60 dark:ring-[#80ef80]/60'
+                  : ''
+              }`}
               style={{
                 left: node.position.x,
                 top: node.position.y,
@@ -730,9 +857,32 @@ export const WeddingWorkflowCanvas2D: React.FC<WeddingWorkflowCanvas2DProps> = (
               )}
 
               {node.category !== 'trigger' && (
-                <div
-                  data-tahoe-tooltip="Connect wire to input"
-                  className="absolute -left-[6px] w-3 h-3 rounded-[4px] bg-white dark:bg-[#2c2c34] border-2 border-slate-400 dark:border-zinc-500"
+                <button
+                  type="button"
+                  data-input-port-node-id={node.id}
+                  aria-label={`Connect wire into ${node.label}`}
+                  data-tahoe-tooltip={
+                    pendingConnect ? 'Tap to connect wire here' : 'Input port'
+                  }
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    if (pendingConnect) {
+                      onConnectEdge(
+                        pendingConnect.sourceNodeId,
+                        pendingConnect.sourceHandle || 'default',
+                        node.id,
+                        pendingConnect.sourceLabel || undefined
+                      );
+                      setPendingConnect(null);
+                      setWirePreview(null);
+                      setHoverTargetNodeId(null);
+                    }
+                  }}
+                  className={`absolute -left-[6px] w-3 h-3 rounded-[4px] border-2 z-20 pointer-events-auto touch-none cursor-crosshair transition after:content-[''] after:absolute after:-inset-3 ${
+                    isConnectTarget || (pendingConnect && pendingConnect.sourceNodeId !== node.id)
+                      ? 'bg-[#008069] dark:bg-[#80ef80] border-white dark:border-[#17181b] scale-125'
+                      : 'bg-white dark:bg-[#2c2c34] border-slate-400 dark:border-zinc-500 hover:border-[#008069]'
+                  }`}
                   style={{ top: INPUT_PORT_Y - 6 }}
                 />
               )}
@@ -776,11 +926,11 @@ export const WeddingWorkflowCanvas2D: React.FC<WeddingWorkflowCanvas2DProps> = (
                 <button
                   type="button"
                   aria-label={`Connect ${node.label} output`}
-                  data-tahoe-tooltip="Drag to connect next step"
+                  data-tahoe-tooltip="Drag or tap to connect next step"
                   onPointerDown={(e) =>
                     handleOutputPortPointerDown(e, node, outputs[0].id, outputs[0].label)
                   }
-                  className="absolute -right-[6px] w-3 h-3 rounded-[4px] bg-[#008069] dark:bg-emerald-500 border-2 border-white dark:border-[#17181b] cursor-crosshair shadow-sm after:content-[''] after:absolute after:-inset-2"
+                  className="absolute -right-[6px] w-3 h-3 rounded-[4px] bg-[#008069] dark:bg-emerald-500 border-2 border-white dark:border-[#17181b] cursor-crosshair shadow-sm z-20 pointer-events-auto touch-none after:content-[''] after:absolute after:-inset-3"
                   style={{ top: SINGLE_OUTPUT_Y - 6 }}
                 />
               )}
@@ -792,15 +942,15 @@ export const WeddingWorkflowCanvas2D: React.FC<WeddingWorkflowCanvas2DProps> = (
                       key={handle.id}
                       className="relative h-6 flex items-center justify-between text-[11.5px] font-medium text-slate-700 dark:text-zinc-300"
                     >
-                      <span className="truncate pr-3">{handle.label}</span>
+                      <span className="truncate pr-3 pointer-events-none">{handle.label}</span>
                       <button
                         type="button"
                         aria-label={`Connect ${handle.label} branch`}
-                        data-tahoe-tooltip={`Connect "${handle.label}" branch`}
+                        data-tahoe-tooltip={`Drag or tap "${handle.label}" branch`}
                         onPointerDown={(e) =>
                           handleOutputPortPointerDown(e, node, handle.id, handle.label)
                         }
-                        className="absolute -right-[20px] w-3 h-3 rounded-[4px] bg-[#008069] dark:bg-emerald-500 border-2 border-white dark:border-[#17181b] cursor-crosshair shadow-sm after:content-[''] after:absolute after:-inset-1.5"
+                        className="absolute -right-[20px] w-3 h-3 rounded-[4px] bg-[#008069] dark:bg-emerald-500 border-2 border-white dark:border-[#17181b] cursor-crosshair shadow-sm z-20 pointer-events-auto touch-none after:content-[''] after:absolute after:-inset-2.5"
                       />
                     </div>
                   ))}
@@ -822,6 +972,27 @@ export const WeddingWorkflowCanvas2D: React.FC<WeddingWorkflowCanvas2DProps> = (
           />
         )}
       </div>
+
+      {pendingConnect && (
+        <div
+          onPointerDown={(e) => e.stopPropagation()}
+          className={`absolute top-3 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium text-slate-800 dark:text-zinc-100 ${styles.glassPanel}`}
+        >
+          <span className="w-2 h-2 rounded-full bg-[#008069] dark:bg-[#80ef80] animate-pulse shrink-0" />
+          <span>Tap any highlighted step or input port to connect</span>
+          <button
+            type="button"
+            onClick={() => {
+              setPendingConnect(null);
+              setWirePreview(null);
+              setHoverTargetNodeId(null);
+            }}
+            className="ml-1 px-2 py-0.5 rounded-full bg-black/5 dark:bg-white/10 hover:bg-black/10 dark:hover:bg-white/20 text-[11px] font-semibold cursor-pointer"
+          >
+            Cancel
+          </button>
+        </div>
+      )}
 
       {selectedEdgeObj && selectedEdgeMidpoint && (
         <div

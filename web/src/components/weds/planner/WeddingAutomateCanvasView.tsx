@@ -1095,14 +1095,52 @@ export function WeddingAutomateCanvasView({
                       handleAddNodeAtPosition(type as WeddingWorkflowNodeType, pos)
                     }
                     onConnectEdge={(sourceId, sourceHandle, targetId, label) => {
-                      if (sourceId === targetId) return;
+                      if (sourceId === targetId) {
+                        showToast('Cannot connect a step to itself');
+                        return;
+                      }
+                      const srcNode = activeNodes.find((n) => n.id === sourceId);
+                      const tgtNode = activeNodes.find((n) => n.id === targetId);
+                      if (!srcNode || !tgtNode) return;
+                      if (tgtNode.category === 'trigger') {
+                        showToast('Triggers start the workflow and cannot receive incoming wires');
+                        return;
+                      }
+                      const cleanHandle = sourceHandle || 'default';
                       const exists = activeEdges.some(
                         (e) =>
                           e.source === sourceId &&
                           e.target === targetId &&
-                          (e.sourceHandle || 'default') === (sourceHandle || 'default')
+                          (e.sourceHandle || 'default') === cleanHandle
                       );
-                      if (exists) return;
+                      if (exists) {
+                        showToast('These steps are already connected');
+                        return;
+                      }
+
+                      // Prevent DAG cycle (reachable target -> source)
+                      const visited = new Set<string>();
+                      const q = [targetId];
+                      let createsCycle = false;
+                      while (q.length > 0) {
+                        const cur = q.shift()!;
+                        if (cur === sourceId) {
+                          createsCycle = true;
+                          break;
+                        }
+                        if (visited.has(cur)) continue;
+                        visited.add(cur);
+                        for (const e of activeEdges) {
+                          if (e.source === cur && !visited.has(e.target)) {
+                            q.push(e.target);
+                          }
+                        }
+                      }
+                      if (createsCycle) {
+                        showToast('Connection blocked: loops are not allowed in workflows');
+                        return;
+                      }
+
                       commitGraphEdit(
                         activeNodes,
                         [
@@ -1110,7 +1148,7 @@ export function WeddingAutomateCanvasView({
                           {
                             id: createId('e'),
                             source: sourceId,
-                            sourceHandle: sourceHandle || 'default',
+                            sourceHandle: cleanHandle,
                             target: targetId,
                             targetHandle: 'default',
                             ...(label ? { label } : {}),
@@ -1118,6 +1156,7 @@ export function WeddingAutomateCanvasView({
                         ],
                         'Connect step'
                       );
+                      showToast(`Connected ${srcNode.label} -> ${tgtNode.label}`);
                     }}
                     onDeleteNode={(id) => handleDeleteNodes([id])}
                     onDeleteEdge={(edgeId) => {
