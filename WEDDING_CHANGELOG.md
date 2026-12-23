@@ -1607,3 +1607,21 @@
   5. `adbe966` — **Phase 8.4:** "Know the Couple" story card, Indian Family Tree, and optional AI Fuzzy Contact Cleaner (Suite `24v`).
   6. `92a105a` — **Phase 8.5:** Live Cashfree Checkout (`v2026-01-01`), INR credits/add-ons, 18% GST engine, and GST Tax Invoice PDF (Suite `25v`).
   7. `482d279` — **Phase 8.2B:** n8n-style visual `Automate` workflow canvas (`1:1` Salon OS UI/UX), 16 Wedding-native nodes, 8 Starter Flows, and Wedding DAG engine (Suite `26v`).
+
+---
+
+## Entry 039 — 2026-12-23 — Surgical Fix: `Automate` Canvas Node Connection Wiring, 2-Tap Connect & Mobile Canvas Switch (`a0c17c3`, `f65c781`)
+
+- **Who:** User + AI Coding Assistant
+- **What Changed (100% Zone 3 Wedding OS UI Sandbox — `0` Zone 1, Zone 2, or `kernel-os` edits):**
+  1. **Canvas Port Hitboxes, Drag-to-Connect & 2-Tap Connect (`WeddingWorkflowCanvas2D.tsx`):**
+     - Upgraded input ports from static `<div>` markers to interactive `<button data-input-port-node-id={node.id}>` elements with `z-20`, `pointer-events-auto`, `touch-none`, and generous `after:-inset-3` hit halos, and constrained multi-branch (`True` / `False`) output ports strictly to row height (`after:-inset-x-3 after:-inset-y-1.5`) so sibling ports never overlap vertically.
+     - Stabilized `window` `pointermove` / `pointerup` / `pointercancel` handlers using `latestRef` so listeners mount once (`[]`) and never tear down mid-drag during parent React re-renders.
+     - Added `document.elementFromPoint(clientX, clientY)` port/node drop resolution with dynamic card-height bounding fallback, debounced `onClick` support (`lastPortPointerRef`) alongside pointer drag, `pendingConnect` **2-Tap Connect Mode** (tap output port → tap target node or input port, with `Escape`/background cancel), and clean unlabeled `'default'` edges (no spurious `'Next'` pill).
+  2. **Mobile `390px` `Steps | Canvas` Switch & Existing-Step Linking (`WeddingAutomateCanvasView.tsx`, `WeddingMobileVerticalFlow.tsx`):**
+     - Exposed explicit non-compact `Steps | Canvas` toggle on `< md` (`md:hidden`) triggering `fitViewNonce` on switch to `Canvas` so `WeddingWorkflowCanvas2D` centers cleanly inside `0..390px` with visible ports and working 2-tap connect.
+     - Added `onConnectExistingStep` + **"Connect to Existing Step"** picker inside `WeddingMobileVerticalFlow.tsx` and centralized `handleConnectEdge` validation (self-loop, incoming trigger wire, duplicate edge, and DAG cycle rejection with user-visible toast feedback).
+- **Verification Results:**
+  - Live headless **Google Chrome `159.0.8154.113`** CDP test against built `next start`: confirmed Drag-to-Connect (`Trigger → If`), 2-Tap Connect (`If True → Action 1`), Drag-to-Connect (`If False → Action 2`), Undo/Redo (`2 → 3`), `PATCH` edge payload preservation, Test Run completion, and `390×844` mobile `Canvas` toggle + 2-tap connect (`0 → 1` edges, zero horizontal overflow).
+  - `web`: `npx tsc --noEmit && npm run build` — **PASS (`exit 0`)**.
+  - Isolation check: **`0` Zone 1, Zone 2, or `kernel-os` files modified**.
