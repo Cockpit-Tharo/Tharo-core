@@ -55,6 +55,7 @@ import getWeddingContactModel from '../models/WeddingContact';
 import {
   getWeddingAutomationRuleModel,
   getWeddingAutomationRunLogModel,
+  getWeddingWorkflowModel,
 } from '../models';
 import type {
   WeddingAutomationCategory,
@@ -214,6 +215,15 @@ import {
   verifyWeddingOrderWithCashfree,
 } from '../billing/weddingBillingService';
 import { getIndianGstStateName, normalizeStateCode } from '../billing/gstCalculator';
+import {
+  createWeddingWorkflow,
+  deleteWeddingWorkflow,
+  executeWeddingWorkflow,
+  listWeddingWorkflowRuns,
+  listWeddingWorkflows,
+  updateWeddingWorkflow,
+  validateWeddingWorkflowGraph,
+} from '../services/weddingWorkflowService';
 import { hashWeddingSecret } from '../utils/cryptoUtils';
 import {
   emitWeddingDomainEvent,
@@ -9789,6 +9799,188 @@ router.post('/weddings/:weddingId/contacts/ai-clean-apply', async (req: Request,
       rows,
     });
     return res.json(result);
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
+  }
+});
+
+// ── PHASE 8.2B: VISUAL WORKFLOW CANVAS & DAG ENGINE ───────────────────────────
+
+router.get('/weddings/:weddingId/workflows', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    const out = await listWeddingWorkflows({
+      agencyId: String(wedding.agencyId),
+      weddingId: String(wedding._id),
+    });
+    return res.json(out);
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
+  }
+});
+
+// Mounted BEFORE `:workflowId` routes so `"events"` never collides with `:workflowId`
+router.get('/weddings/:weddingId/workflows/events', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    const out = await listWeddingWorkflowRuns({
+      agencyId: String(wedding.agencyId),
+      weddingId: String(wedding._id),
+      status: req.query.status ? String(req.query.status) : undefined,
+      page: req.query.page ? Number(req.query.page) : 1,
+      limit: req.query.limit ? Number(req.query.limit) : 25,
+    });
+    return res.json(out);
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
+  }
+});
+
+router.post('/weddings/:weddingId/workflows', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    const out = await createWeddingWorkflow({
+      agencyId: String(wedding.agencyId),
+      weddingId: String(wedding._id),
+      userName: req.weddingUser?.name || 'Planner',
+      name: req.body?.name,
+      description: req.body?.description,
+      category: req.body?.category,
+      starterKey: req.body?.starterKey,
+      nodes: req.body?.nodes,
+      edges: req.body?.edges,
+    });
+    return res.status(201).json(out);
+  } catch (err: any) {
+    return res.status(err.status || 400).json({
+      error: err.message,
+      ...(err.code ? { code: err.code } : {}),
+      ...(err.validation ? { validation: err.validation } : {}),
+    });
+  }
+});
+
+router.patch('/weddings/:weddingId/workflows/:workflowId', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    const out = await updateWeddingWorkflow({
+      agencyId: String(wedding.agencyId),
+      weddingId: String(wedding._id),
+      workflowId: String(req.params.workflowId || ''),
+      userName: req.weddingUser?.name || 'Planner',
+      name: req.body?.name,
+      description: req.body?.description,
+      category: req.body?.category,
+      status: req.body?.status,
+      nodes: req.body?.nodes,
+      edges: req.body?.edges,
+      viewport: req.body?.viewport,
+    });
+    return res.json(out);
+  } catch (err: any) {
+    return res.status(err.status || 400).json({
+      error: err.message,
+      ...(err.code ? { code: err.code } : {}),
+      ...(err.validation ? { validation: err.validation } : {}),
+    });
+  }
+});
+
+router.delete('/weddings/:weddingId/workflows/:workflowId', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    const out = await deleteWeddingWorkflow({
+      agencyId: String(wedding.agencyId),
+      weddingId: String(wedding._id),
+      workflowId: String(req.params.workflowId || ''),
+    });
+    return res.json(out);
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
+  }
+});
+
+router.post('/weddings/:weddingId/workflows/:workflowId/validate', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    const wfId = String(req.params.workflowId || '');
+    if (!Types.ObjectId.isValid(wfId)) {
+      return res.status(404).json({ error: 'Workflow not found.' });
+    }
+    const wf = await getWeddingWorkflowModel()
+      .findOne({ _id: wfId, agencyId: wedding.agencyId, weddingId: wedding._id })
+      .lean();
+    if (!wf) return res.status(404).json({ error: 'Workflow not found.' });
+
+    const validation = await validateWeddingWorkflowGraph({
+      agencyId: String(wedding.agencyId),
+      weddingId: String(wedding._id),
+      nodes: Array.isArray(req.body?.nodes) ? req.body.nodes : wf.nodes,
+      edges: Array.isArray(req.body?.edges) ? req.body.edges : wf.edges,
+    });
+    return res.json(validation);
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
+  }
+});
+
+router.post('/weddings/:weddingId/workflows/:workflowId/test-run', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    const wfId = String(req.params.workflowId || '');
+    if (!Types.ObjectId.isValid(wfId)) {
+      return res.status(404).json({ error: 'Workflow not found.' });
+    }
+    const wf = await getWeddingWorkflowModel()
+      .findOne({ _id: wfId, agencyId: wedding.agencyId, weddingId: wedding._id })
+      .lean();
+    if (!wf) return res.status(404).json({ error: 'Workflow not found.' });
+
+    const draftNodes = Array.isArray(req.body?.nodes) ? req.body.nodes : wf.nodes;
+    const draftEdges = Array.isArray(req.body?.edges) ? req.body.edges : wf.edges;
+    const validation = await validateWeddingWorkflowGraph({
+      agencyId: String(wedding.agencyId),
+      weddingId: String(wedding._id),
+      nodes: draftNodes,
+      edges: draftEdges,
+    });
+    if (!validation.valid) {
+      return res.status(400).json({
+        code: validation.errors[0]?.code || 'INVALID_WORKFLOW',
+        error: validation.errors[0]?.message || 'Workflow graph has validation errors.',
+        validation,
+      });
+    }
+
+    const mode = req.body?.mode === 'live' ? 'live' : 'dry_run';
+    const nowDate = req.body?.nowIso ? new Date(String(req.body.nowIso)) : new Date();
+    const out = await executeWeddingWorkflow({
+      agencyId: String(wedding.agencyId),
+      weddingId: String(wedding._id),
+      workflow: { ...wf, nodes: draftNodes, edges: draftEdges },
+      mode,
+      householdId: req.body?.householdId ? String(req.body.householdId) : undefined,
+      now: Number.isNaN(nowDate.getTime()) ? new Date() : nowDate,
+      runWindowKey: req.body?.runWindowKey ? String(req.body.runWindowKey) : undefined,
+    });
+    return res.json(out);
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
+  }
+});
+
+router.get('/weddings/:weddingId/workflows/:workflowId/events', async (req: Request, res: Response) => {
+  try {
+    const wedding = await loadPlannerScopedWedding(req);
+    const out = await listWeddingWorkflowRuns({
+      agencyId: String(wedding.agencyId),
+      weddingId: String(wedding._id),
+      workflowId: String(req.params.workflowId || ''),
+      status: req.query.status ? String(req.query.status) : undefined,
+      page: req.query.page ? Number(req.query.page) : 1,
+      limit: req.query.limit ? Number(req.query.limit) : 25,
+    });
+    return res.json(out);
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
   }

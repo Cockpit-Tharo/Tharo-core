@@ -139,7 +139,7 @@ function highlightTemplateTokens(body: string): React.ReactNode {
 }
 
 import { WeddingPaperTemplateEditor } from './WeddingPaperTemplateEditor';
-import { WeddingAutomateView } from './WeddingAutomateView';
+import { WeddingAutomateCanvasView } from './WeddingAutomateCanvasView';
 export { WeddingWhatsAppChatsView } from './WeddingWhatsAppChatsView';
 export { WeddingBroadcastView } from './WeddingBroadcastView';
 export {
@@ -3104,7 +3104,7 @@ export function WeddingAutomationsView({
   onNavigateWeddingSubTab: (subTab: string) => void;
 }) {
   return (
-    <WeddingAutomateView
+    <WeddingAutomateCanvasView
       isDarkMode={isDarkMode}
       onNavigateWeddingSubTab={onNavigateWeddingSubTab}
     />

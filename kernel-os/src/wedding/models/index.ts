@@ -31,3 +31,5 @@ export {
   getNextWeddingInvoiceNumber,
 } from './WeddingPaymentOrder';
 export { default as getWeddingBillingLedgerModel } from './WeddingBillingLedger';
+export { default as getWeddingWorkflowModel } from './WeddingWorkflow';
+export { default as getWeddingWorkflowRunModel } from './WeddingWorkflowRun';

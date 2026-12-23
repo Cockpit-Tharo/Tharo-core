@@ -6,6 +6,7 @@ import { verifyLocalVaultToken } from '../adapters/storage/PrivateR2WeddingAdapt
 import { dispatchDueWeddingMessageJobs, runDailyHostDigestSweep } from '../services/messagingOrchestrator';
 import { runWeddingRetentionSweep } from '../services/mediaAndArchiveService';
 import { runWeddingAutomationSweep } from '../services/weddingAutomationService';
+import { runWeddingWorkflowScheduledSweep } from '../services/weddingWorkflowService';
 import {
   handleCashfreeWeddingWebhook,
   reconcileExpiredWeddingPaymentOrders,
@@ -133,11 +134,18 @@ router.post('/cron/tick', async (req: Request, res: Response) => {
   if (req.headers.authorization !== `Bearer ${expectedCronSecret}`) {
     return res.status(401).json({ error: 'Unauthorized cron request.' });
   }
-  const [dispatchStats, retentionStats, hostDigestStats, automationStats, billingExpiryStats] = await Promise.all([
+  const [dispatchStats, retentionStats, hostDigestStats, automationStats, workflowStats, billingExpiryStats] = await Promise.all([
     dispatchDueWeddingMessageJobs(50),
     runWeddingRetentionSweep(),
     runDailyHostDigestSweep().catch(() => ({ scannedWeddings: 0, digestsQueued: 0, skippedZeroDelta: 0 })),
     runWeddingAutomationSweep().catch(() => ({ scannedRules: 0, sentCount: 0, skippedCount: 0, failedCount: 0 })),
+    runWeddingWorkflowScheduledSweep().catch(() => ({
+      scannedWorkflows: 0,
+      runsCreated: 0,
+      sentCount: 0,
+      skippedCount: 0,
+      failedCount: 0,
+    })),
     reconcileExpiredWeddingPaymentOrders().catch(() => ({
       scannedCount: 0,
       expiredCount: 0,
@@ -149,6 +157,7 @@ router.post('/cron/tick', async (req: Request, res: Response) => {
     retentionStats,
     hostDigestStats,
     automationStats,
+    workflowStats,
     billingExpiryStats,
   });
 });

@@ -1557,3 +1557,40 @@
   - `kernel-os`: `npm run type-check` (`tsc --noEmit`) & `npm run build` (`tsc`) — **PASS (`exit 0`)**.
   - `web`: `npx tsc --noEmit` & `npm run build` (`next build`) — **PASS (`exit 0`)**.
   - Isolation check: **`0` Zone 1 files modified**; Zone 2 edits strictly additive Wedding webhook/cron hooks in `server.ts` & `platformStatusMiddleware.ts`; committed locally on `develop` (**NO `git push`**).
+
+---
+
+## Entry 038 — 2026-12-23 — Phase 8.2B: n8n-Style Visual `Automate` Workflow Canvas (`1:1` Salon OS UI/UX + Wedding DAG Engine)
+
+- **Who:** User + AI Coding Assistant
+- **What Changed (100% Zone 3 Wedding OS Sandbox — `0` Zone 1 or Zone 2 files modified):**
+  1. **Isolated Wedding Workflow & Run Execution Models (`WeddingWorkflow.ts`, `WeddingWorkflowRun.ts`, `models/index.ts`):**
+     - Added `weddingWorkflows` schema scoped strictly by `{ agencyId, weddingId }` with compound indexes `{ agencyId: 1, weddingId: 1, status: 1 }` and `{ agencyId: 1, weddingId: 1, updatedAt: -1 }`, explicit `Position`/`Viewport`/`Stats` subschemas, `<= 40` node cap, and 16-type Indian Wedding node enum.
+     - Added `weddingWorkflowRuns` schema persisting ordered per-node trace telemetry (`nodeTraces[]`), `{ workflowId: 1, runKey: 1 }` sparse unique idempotency index, and 90-day TTL on `startedAt`.
+  2. **16 Wedding-Native Nodes & 8 Cloneable Starter DAGs (`weddingWorkflowCatalog.ts`):**
+     - Defined 8 Wedding Triggers (`trigger_rsvp_updated`, `trigger_ceremony_offset`, `trigger_missing_travel_or_id`, `trigger_room_revealed`, `trigger_ocr_extracted`, `trigger_inbound_whatsapp`, `trigger_daily_or_vendor_schedule`, `trigger_post_wedding`), 3 Logic nodes (`logic_if_branch`, `logic_wait_delay`, `logic_audience_filter`), and 5 Action nodes (`action_send_whatsapp_template`, `action_update_household_tag`, `action_set_pipo_mode`, `action_notify_planner_or_crew`, `action_http_webhook`).
+     - Authored 8 cloneable Starter Flow graphs (`starter_rsvp_gentle_chaser`, `starter_ceremony_briefing`, `starter_outstation_travel_ocr`, `starter_masked_id_reminder`, `starter_room_reveal_alert`, `starter_daily_host_digest`, `starter_vendor_snapshots`, `starter_post_wedding_album`) via `cloneStarterWorkflowGraph`.
+  3. **DAG Validator, Execution Engine & Runtime Privacy/Safety Guards (`weddingWorkflowService.ts`, `plannerRoutes.ts`, `webhookRoutes.ts`):**
+     - Implemented `validateWeddingWorkflowGraph` checking exact 1 Trigger node (`TRIGGER_REQUIRED` / `MULTIPLE_TRIGGERS_NOT_ALLOWED`), `<= 40` nodes (`WORKFLOW_NODE_LIMIT_EXCEEDED`), 3-color DFS cycle detection (`WORKFLOW_CYCLE_DETECTED`), disconnected orphan warnings (`ORPHAN_NODE_DISCONNECTED`), cross-wedding ceremony scoping (`INVALID_CEREMONY_SCOPE`), and `isSafeOutboundWebhookUrl` SSRF rejection (`UNSAFE_WEBHOOK_URL`).
+     - Implemented `executeWeddingWorkflow` (`dry_run` + `live` modes) supporting `True`/`False` conditional branching, permanent `Human` Pipo handoff (`handOffHouseholdToHuman`), Household tag/note updates, venue-timezone Quiet Hours hold (`isWithinQuietHours`), `whatsappOptOut` skipping, room visibility shielding (`room_visibility_off`), private ceremony gating & location masking (`uninvited_ceremony`), `hostSideIsolation` & zero-delta digest skip (`zero_delta`), offboarded sender protection (`sender_offboarded`), blank album URL block (`missing_album_url`), and per-window `MessageJob` idempotency (`already_sent`).
+     - Mounted CRUD, `/workflows/events`, `/workflows/:workflowId/events`, `/validate`, and `/test-run` routes inside `plannerRoutes.ts` behind centralized per-wedding RBAC (`403 WEDDING_EDIT_ACCESS_REQUIRED` for view-only planners), and hooked `runWeddingWorkflowScheduledSweep` (`workflowStats`) into `POST /api/wedding/cron/tick`.
+  4. **1:1 Salon OS Visual Studio & Responsive Mobile Flow (`WeddingAutomateCanvas.module.css`, `weddingWorkflowTypes.ts`, `WeddingWorkflowCanvas2D.tsx`, `WeddingMobileVerticalFlow.tsx`, `WeddingWorkflowNodeInspector.tsx`, `WeddingWorkflowLibraryDrawer.tsx`, `WeddingWorkflowEventsDrawer.tsx`, `WeddingAutomateCanvasView.tsx`, `WeddingTopBarViews.tsx`):**
+     - Replicated Salon OS's exact dot-grid `#f5f6f8` / `#121216` canvas, Liquid Glass floating toolbar pill (`Library`, `Starter Flows`, workflow selector, Undo/Redo, Live/Draft switch, `Validate`, `Test Run`, `Save`, `Events`), zoom/fit/minimap HUD, bezier edges with `True`/`False` branch labels, and mobile vertical linear step builder (`>= 44×44px` touch targets, `text-base md:text-xs` inputs).
+     - Mounted untouched Phase 8.2 `<WeddingAutomateView />` cleanly as the **`Quick Rules`** tab inside `WeddingWorkflowLibraryDrawer` (`My Workflows | Starter Flows | Quick Rules`) and wired `WeddingAutomationsView` in `WeddingTopBarViews.tsx` to `<WeddingAutomateCanvasView />`.
+  5. **Automated Verification Suite (`kernel-os/src/wedding/scripts/testPhase82bWeddingAutomateCanvas.ts` — Suite `26v`):**
+     - Verifies all 8 starter clones, cycle/trigger-count/node-cap/cross-wedding-ceremony/SSRF validator rejections, orphan warnings, `True`/`False` DAG execution & permanent Pipo `human` mode, `opted_out`, `quiet_hours`, `room_visibility_off`, `uninvited_ceremony` + private venue masking, `hostSideIsolation` + `zero_delta`, `sender_offboarded`, `missing_album_url`, `already_sent` idempotency, non-mutating `dry_run`, paginated `/events`, cross-agency `404` & view-only `403`, and `POST /cron/tick` `workflowStats`.
+- **Verification Results:**
+  - `testPhase82bWeddingAutomateCanvas.ts` (**Suite `26v`**, `WEDDING_FORCE_MOCK_MESSAGING=true`) — **PASS (`exit 0`)**.
+  - `testPhase85CashfreeBilling.ts` (**Suite `25v`**) — **PASS (`exit 0`)**.
+  - `testPhase84CoupleStoryAndContactCleaner.ts` (**Suite `24v`**) — **PASS (`exit 0`)**.
+  - `testPhase83DualModePipo.ts` (**Suite `23v`**) — **PASS (`exit 0`)**.
+  - `testPhase82WeddingAutomate.ts` (**Suite `22v`**) — **PASS (`exit 0`)**.
+  - `testPhase81MetaSenderAndFlows.ts` (**Suite `21v`**) — **PASS (`exit 0`)**.
+  - `testPhase8bOcrAndHotelPack.ts` (**Suite `20v`**) — **PASS (`exit 0`)**.
+  - `testPhase5CrewPwa.ts` (**Suite `19v`**) — **PASS (`exit 0`)**.
+  - `testSlice42LiveControl.ts` (**Suite `18v`**) — **PASS (`exit 0`)**.
+  - `stressTestWeddingBackend.ts` (**Suites `1–17.12v`**) — **PASS (`exit 0`, zero failures)**.
+  - `testMultiNumberInvitesAndCoexOnboarding.ts` & `testP2ScaleAndWeddingBridge.ts` — **PASS (`exit 0`)**.
+  - `kernel-os`: `npm run type-check` (`tsc --noEmit`) & `npm run build` (`tsc`) — **PASS (`exit 0`)**.
+  - `web`: `npx tsc --noEmit` & `npm run build` (`next build`) — **PASS (`exit 0`)**.
+  - Isolation check: **`0` Zone 1 or Zone 2 files modified**; committed locally on `develop` (**NO `git push`**).
