@@ -132,16 +132,177 @@ const GEMINI_OCR_RESPONSE_SCHEMA = {
   required: ['documentClass', 'confidence'],
 };
 
-function sanitizeIdProofLast4(idObj: any): void {
-  if (!idObj || typeof idObj !== 'object') return;
-  if (idObj.last4Digits) {
-    const cleaned = String(idObj.last4Digits).replace(/[^0-9A-Za-z]/g, '');
-    if (cleaned.length >= 4) {
-      idObj.last4Digits = cleaned.slice(-4);
-    } else {
-      delete idObj.last4Digits;
-    }
+function clampNumber(val: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, val));
+}
+
+function normalizeConfidenceScore(raw: any, fallback = 0.5): number {
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return fallback;
+  if (n > 1 && n <= 100) return clampNumber(n / 100, 0, 1);
+  return clampNumber(n, 0, 1);
+}
+
+function cleanOptionalString(val: any, maxLen: number): string | undefined {
+  if (val === null || val === undefined) return undefined;
+  const s = String(val).trim();
+  return s ? s.slice(0, maxLen) : undefined;
+}
+
+function normalizeSensitiveRegion(raw: any): {
+  xPct: number;
+  yPct: number;
+  wPct: number;
+  hPct: number;
+  label: 'id_number' | 'qr_code' | 'mrz';
+} | null {
+  if (!raw || typeof raw !== 'object') return null;
+  let x = Number(raw.xPct);
+  let y = Number(raw.yPct);
+  let w = Number(raw.wPct);
+  let h = Number(raw.hPct);
+  if (![x, y, w, h].every((v) => Number.isFinite(v))) return null;
+
+  // Gemini Vision frequently returns normalized 0-1000 coordinates even when 0-100% is requested.
+  const maxVal = Math.max(x, y, w, h);
+  if (maxVal > 100 && maxVal <= 1000) {
+    x = x / 10;
+    y = y / 10;
+    w = w / 10;
+    h = h / 10;
+  } else if (maxVal > 1000) {
+    // Discard raw pixel coords; defensive masker will add standard redaction bands.
+    return null;
   }
+
+  x = clampNumber(x, 0, 100);
+  y = clampNumber(y, 0, 100);
+  w = clampNumber(w, 0, 100);
+  h = clampNumber(h, 0, 100);
+  if (w <= 0 || h <= 0) return null;
+
+  const rawLabel = String(raw.label || 'id_number').trim().toLowerCase();
+  const label: 'id_number' | 'qr_code' | 'mrz' =
+    rawLabel === 'qr_code' ? 'qr_code' : rawLabel === 'mrz' ? 'mrz' : 'id_number';
+
+  return { xPct: x, yPct: y, wPct: w, hPct: h, label };
+}
+
+function sanitizeIdProofObject(idObj: any): any {
+  if (!idObj || typeof idObj !== 'object') return undefined;
+  const out: any = { ...idObj };
+  const validIdTypes = new Set(['aadhaar_masked', 'passport', 'driving_license', 'voter_id', 'other']);
+  out.idType = validIdTypes.has(String(out.idType || '')) ? out.idType : 'other';
+  out.holderName = cleanOptionalString(out.holderName, 120);
+  out.isAlreadyMasked = Boolean(out.isAlreadyMasked);
+
+  if (out.last4Digits !== undefined && out.last4Digits !== null) {
+    const cleaned = String(out.last4Digits).replace(/[^0-9A-Za-z]/g, '');
+    if (cleaned.length >= 4) {
+      out.last4Digits = cleaned.slice(-4);
+    } else {
+      delete out.last4Digits;
+    }
+  } else {
+    delete out.last4Digits;
+  }
+
+  if (out.pageIndex !== undefined && out.pageIndex !== null) {
+    const p = Math.round(Number(out.pageIndex));
+    out.pageIndex = Number.isFinite(p) && p >= 1 ? clampNumber(p, 1, 40) : 1;
+  } else {
+    delete out.pageIndex;
+  }
+
+  if (out.confidence !== undefined && out.confidence !== null) {
+    out.confidence = normalizeConfidenceScore(out.confidence, 0.85);
+  } else {
+    delete out.confidence;
+  }
+
+  out.sensitiveRegions = Array.isArray(out.sensitiveRegions)
+    ? out.sensitiveRegions.map(normalizeSensitiveRegion).filter(Boolean).slice(0, 12)
+    : [];
+
+  return out;
+}
+
+function sanitizeTicketObject(tkObj: any): any {
+  if (!tkObj || typeof tkObj !== 'object') return undefined;
+  const out: any = { ...tkObj };
+  const validModes = new Set(['flight', 'train', 'bus', 'other']);
+  const validDirs = new Set(['arrival', 'departure', 'roundtrip']);
+  out.mode = validModes.has(String(out.mode || '').toLowerCase())
+    ? String(out.mode).toLowerCase()
+    : 'other';
+  out.direction = validDirs.has(String(out.direction || '').toLowerCase())
+    ? String(out.direction).toLowerCase()
+    : 'arrival';
+  out.carrier = cleanOptionalString(out.carrier, 100);
+  out.flightOrTrainNumber = cleanOptionalString(out.flightOrTrainNumber, 60);
+  out.originCity = cleanOptionalString(out.originCity, 100);
+  out.destinationCity = cleanOptionalString(out.destinationCity, 100);
+  out.terminalOrStation = cleanOptionalString(out.terminalOrStation, 100);
+  out.localDepartureIso = cleanOptionalString(out.localDepartureIso, 64);
+  out.localArrivalIso = cleanOptionalString(out.localArrivalIso, 64);
+  out.passengerNames = Array.isArray(out.passengerNames)
+    ? out.passengerNames
+        .map((n: any) => cleanOptionalString(n, 120))
+        .filter((n: any): n is string => Boolean(n))
+        .slice(0, 20)
+    : [];
+  if (out.isFinalLegToDestination === null || out.isFinalLegToDestination === undefined) {
+    delete out.isFinalLegToDestination;
+  } else {
+    out.isFinalLegToDestination = Boolean(out.isFinalLegToDestination);
+  }
+  if (out.confidence !== undefined && out.confidence !== null) {
+    out.confidence = normalizeConfidenceScore(out.confidence, 0.85);
+  } else {
+    delete out.confidence;
+  }
+  return out;
+}
+
+/**
+ * Normalizes real-world Gemini Vision JSON outputs before strict Zod validation:
+ * - Rescales 0-1000 vision bounding box coordinates -> 0-100 percentages
+ * - Rescales 0-100 confidence scores -> 0-1
+ * - Strips null/empty optional strings & truncates verbose fields safely
+ * - Strictly enforces max 4 trailing characters on `last4Digits`
+ */
+export function normalizeRawGeminiOcrPayload(raw: any): any {
+  if (!raw || typeof raw !== 'object') return raw;
+  const out: any = { ...raw };
+  const validClasses = new Set(['travel_ticket', 'id_doc', 'mixed', 'other']);
+  out.documentClass = validClasses.has(String(out.documentClass || ''))
+    ? out.documentClass
+    : 'other';
+  out.confidence = normalizeConfidenceScore(out.confidence, 0.5);
+
+  if (out.ticket) out.ticket = sanitizeTicketObject(out.ticket);
+  else delete out.ticket;
+
+  if (Array.isArray(out.tickets)) {
+    const cleanedTickets = out.tickets.map(sanitizeTicketObject).filter(Boolean).slice(0, 12);
+    if (cleanedTickets.length > 0) out.tickets = cleanedTickets;
+    else delete out.tickets;
+  } else {
+    delete out.tickets;
+  }
+
+  if (out.idProof) out.idProof = sanitizeIdProofObject(out.idProof);
+  else delete out.idProof;
+
+  if (Array.isArray(out.idProofs)) {
+    const cleanedIds = out.idProofs.map(sanitizeIdProofObject).filter(Boolean).slice(0, 12);
+    if (cleanedIds.length > 0) out.idProofs = cleanedIds;
+    else delete out.idProofs;
+  } else {
+    delete out.idProofs;
+  }
+
+  return out;
 }
 
 function normalizeMultiDocOcrResult(raw: WeddingOcrResult): WeddingOcrResult {
@@ -294,12 +455,7 @@ export class GeminiWeddingOcrAdapter implements IWeddingOcrAdapter {
           if (!rawText) {
             throw new Error('Empty OCR JSON payload returned from model.');
           }
-          const parsedJson = JSON.parse(rawText);
-          // Defense-in-depth: strip anything longer than 4 chars from last4Digits before Zod
-          sanitizeIdProofLast4(parsedJson?.idProof);
-          if (Array.isArray(parsedJson?.idProofs)) {
-            for (const item of parsedJson.idProofs) sanitizeIdProofLast4(item);
-          }
+          const parsedJson = normalizeRawGeminiOcrPayload(JSON.parse(rawText));
           return normalizeMultiDocOcrResult(WeddingOcrResultSchema.parse(parsedJson));
         } catch (err: any) {
           lastErr = err;

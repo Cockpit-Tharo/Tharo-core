@@ -1764,6 +1764,11 @@ export async function processPlannerHouseholdDocumentBatch(input: {
     } catch (err: any) {
       if (err?.code === 'AUDIO_DOWNLOAD_FORBIDDEN') throw err;
       failedCount += 1;
+      const rawMsg = String(err?.message || 'Document scan failed.');
+      const friendlyMsg =
+        err?.name === 'ZodError' || rawMsg.trim().startsWith('[')
+          ? 'Could not read structured fields clearly from this image. Please try a clearer photo/PDF or enter details manually.'
+          : rawMsg.slice(0, 200);
       results.push({
         fileName: safeFileName,
         mimeType: rawMime,
@@ -1774,7 +1779,7 @@ export async function processPlannerHouseholdDocumentBatch(input: {
         unmatchedNames: [],
         legsSummary: [],
         idsSummary: [],
-        message: String(err?.message || 'Document scan failed.').slice(0, 200),
+        message: friendlyMsg,
       });
     } finally {
       if (Buffer.isBuffer(file.buffer)) file.buffer.fill(0);

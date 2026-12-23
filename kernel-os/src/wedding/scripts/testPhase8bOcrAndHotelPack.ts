@@ -9,6 +9,10 @@ import sharp from 'sharp';
 import { initWeddingConnection } from '../db/weddingConnection';
 import weddingRouter from '../routes';
 import { getStorageAdapter, mockMessagingAdapter } from '../adapters';
+import {
+  normalizeRawGeminiOcrPayload,
+  WeddingOcrResultSchema,
+} from '../adapters/WeddingOcrAdapter';
 import { downloadNonAudioMetaMediaBuffer } from '../adapters/messaging/MetaWhatsAppWeddingAdapter';
 import { applyInternalEntitlementUpdate } from '../services/entitlementService';
 import { requestWeddingOtp, verifyPlannerOrHostOtp } from '../services/authService';
@@ -997,7 +1001,32 @@ async function main() {
       );
       assert.equal(audioRes.status, 403);
       assert.equal(((await audioRes.json()) as any).code, 'AUDIO_DOWNLOAD_FORBIDDEN');
-      console.log('  8. Multi-doc batch OCR (roundtrip, partial match, duplicate upsert, bus cluster, multi-page ID split & audio block) passed.');
+
+      // 8f. Real-world Gemini 0-1000 box coordinates + 0-100 confidence + null strings normalization
+      const normalizedGemini = WeddingOcrResultSchema.parse(
+        normalizeRawGeminiOcrPayload({
+          documentClass: 'id_doc',
+          confidence: 96,
+          idProof: {
+            idType: 'aadhaar_masked',
+            holderName: 'Mahesh Agarwal',
+            last4Digits: '2345 6789 4829',
+            isAlreadyMasked: false,
+            pageIndex: 0,
+            confidence: 94,
+            sensitiveRegions: [
+              { xPct: 180, yPct: 580, wPct: 480, hPct: 140, label: 'id_number' },
+              { xPct: 680, yPct: 300, wPct: 260, hPct: 440, label: 'qr_code' },
+            ],
+          },
+          ticket: null,
+        })
+      );
+      assert.equal(normalizedGemini.confidence, 0.96);
+      assert.equal(normalizedGemini.idProof?.last4Digits, '4829');
+      assert.equal(normalizedGemini.idProof?.sensitiveRegions[0].xPct, 18);
+      assert.equal(normalizedGemini.idProof?.sensitiveRegions[0].wPct, 48);
+      console.log('  8. Multi-doc batch OCR (roundtrip, partial match, duplicate upsert, bus cluster, multi-page ID split, Gemini 0-1000 norm & audio block) passed.');
 
       console.log('✅ ALL SUITE 20v PHASE 8B TESTS PASSED SUCCESSFULLY!');
     } finally {
