@@ -3821,6 +3821,25 @@ export function PlannerHouseholdsTab({
                                       ({leg.terminalOrStation})
                                     </span>
                                   )}
+                                  {leg.bookingStatus && leg.bookingStatus !== 'unknown' && (
+                                    <span
+                                      className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                                        leg.bookingStatus === 'confirmed'
+                                          ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                          : leg.bookingStatus === 'cancelled'
+                                          ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
+                                          : 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
+                                      }`}
+                                    >
+                                      {leg.bookingStatus === 'confirmed'
+                                        ? leg.bookingStatusDetail || 'Confirmed'
+                                        : leg.bookingStatus === 'rac'
+                                        ? leg.bookingStatusDetail || 'RAC'
+                                        : leg.bookingStatus === 'waitlisted'
+                                        ? `Waitlisted${leg.bookingStatusDetail ? ` · ${leg.bookingStatusDetail}` : ''}`
+                                        : `Cancelled${leg.bookingStatusDetail ? ` · ${leg.bookingStatusDetail}` : ''}`}
+                                    </span>
+                                  )}
                                   {matchedItem && (
                                     <button
                                       type="button"

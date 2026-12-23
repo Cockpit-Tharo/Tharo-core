@@ -1077,7 +1077,47 @@ async function main() {
       );
       assert.equal(cleanedPromptLeak.tickets?.[0]?.terminalOrStation, 'MADGAON (MAO)');
       assert.equal(cleanedPromptLeak.tickets?.[0]?.flightOrTrainNumber, '12133 MANGALURU EXP');
-      console.log('  8. Multi-doc batch OCR (roundtrip, partial match, duplicate upsert, bus cluster, multi-page ID split, Gemini norm & UTS/IRCTC) passed.');
+
+      // 8h. Waitlisted IRCTC train ticket -> held in Needs Review even with matched name & high conf, and skipped by pickup clustering
+      const wlPdf = await createMinimalPdfBuffer('IRCTC 12964 RLWL 14 PAX:Vikrant Lalani');
+      const wlForm = new FormData();
+      wlForm.append('files', new Blob([new Uint8Array(wlPdf)], { type: 'application/pdf' }), 'Vikrant_Waitlist.pdf');
+      const wlRes = await fetch(
+        `${baseUrl}/planner/weddings/${weddingId}/households/${String(hhMulti._id)}/ocr-upload`,
+        { method: 'POST', headers: { Cookie: plannerCookie }, body: wlForm }
+      );
+      assert.equal(wlRes.status, 201);
+      const wlJson = (await wlRes.json()) as any;
+      assert.equal(wlJson.summary.autoAppliedLegs, 0, 'Waitlisted ticket must NOT auto-apply to travelLegs');
+      assert.equal(wlJson.summary.needsReviewCount, 1, 'Waitlisted ticket must queue in Needs Review');
+      assert.equal(wlJson.results[0].status, 'needs_review');
+      assert.ok(wlJson.results[0].message.includes('Waitlisted'));
+
+      const cnfNorm = WeddingOcrResultSchema.parse(
+        normalizeRawGeminiOcrPayload({
+          documentClass: 'travel_ticket',
+          confidence: 0.98,
+          tickets: [
+            {
+              mode: 'train',
+              direction: 'arrival',
+              carrier: 'Indian Railways',
+              flightOrTrainNumber: '12133 MANGALURU EXP',
+              originCity: 'Thane',
+              destinationCity: 'Madgaon',
+              terminalOrStation: 'Madgaon',
+              localDepartureIso: '2026-10-25T00:00',
+              localArrivalIso: '2026-10-26T07:30',
+              bookingStatus: 'unknown',
+              bookingStatusDetail: 'CNF/S5/22/UB',
+              passengerNames: ['Hitesh Jayantila'],
+            },
+          ],
+        })
+      );
+      assert.equal(cnfNorm.tickets?.[0]?.bookingStatus, 'confirmed');
+      assert.equal(cnfNorm.tickets?.[0]?.bookingStatusDetail, 'CNF/S5/22/UB');
+      console.log('  8. Multi-doc batch OCR (roundtrip, partial match, duplicate upsert, bus cluster, multi-page ID split, WL guard & CNF badge) passed.');
 
       console.log('✅ ALL SUITE 20v PHASE 8B TESTS PASSED SUCCESSFULLY!');
     } finally {

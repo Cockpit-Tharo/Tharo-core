@@ -40,6 +40,8 @@ export interface OcrReviewQueueItem {
     terminalOrStation?: string;
     arrivalAtUtc?: string | null;
     departureAtUtc?: string | null;
+    bookingStatus?: 'confirmed' | 'rac' | 'waitlisted' | 'cancelled' | 'unknown';
+    bookingStatusDetail?: string;
     passengerNames?: string[];
     unmatchedNames?: string[];
   } | null;
@@ -143,6 +145,8 @@ export function WeddingOcrReviewPanel({
         terminalOrStation: string;
         arrivalLocal: string;
         departureLocal: string;
+        bookingStatus: 'confirmed' | 'rac' | 'waitlisted' | 'cancelled' | 'unknown';
+        bookingStatusDetail: string;
         idDocType: 'aadhaar_masked' | 'passport' | 'driving_license' | 'voter_id' | 'other';
         holderName: string;
       }
@@ -189,6 +193,8 @@ export function WeddingOcrReviewPanel({
           terminalOrStation: it.extractedTicket?.terminalOrStation || '',
           arrivalLocal: toDatetimeLocal(it.extractedTicket?.arrivalAtUtc, nextTz),
           departureLocal: toDatetimeLocal(it.extractedTicket?.departureAtUtc, nextTz),
+          bookingStatus: it.extractedTicket?.bookingStatus || 'unknown',
+          bookingStatusDetail: it.extractedTicket?.bookingStatusDetail || '',
           idDocType: it.extractedId?.idDocType || 'aadhaar_masked',
           holderName: it.extractedId?.holderName || '',
         };
@@ -247,6 +253,8 @@ export function WeddingOcrReviewPanel({
               terminalOrStation: d.terminalOrStation.trim(),
               arrivalTime: localToIso(d.arrivalLocal, tz),
               departureTime: localToIso(d.departureLocal, tz),
+              bookingStatus: d.bookingStatus,
+              bookingStatusDetail: d.bookingStatusDetail.trim(),
             }
           : {
               memberIds: d.memberIds,
@@ -400,6 +408,27 @@ export function WeddingOcrReviewPanel({
                       >
                         {isPending ? `Needs Review · ${confPct}%` : isAutoApplied ? `Auto-Applied · ${confPct}%` : `Confirmed · ${confPct}%`}
                       </span>
+                      {item.kind === 'travel_ticket' &&
+                        item.extractedTicket?.bookingStatus &&
+                        item.extractedTicket.bookingStatus !== 'unknown' && (
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                              item.extractedTicket.bookingStatus === 'confirmed'
+                                ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                : item.extractedTicket.bookingStatus === 'cancelled'
+                                ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
+                                : 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
+                            }`}
+                          >
+                            {item.extractedTicket.bookingStatus === 'confirmed'
+                              ? `Confirmed${item.extractedTicket.bookingStatusDetail ? ` · ${item.extractedTicket.bookingStatusDetail}` : ''}`
+                              : item.extractedTicket.bookingStatus === 'rac'
+                              ? `RAC${item.extractedTicket.bookingStatusDetail ? ` · ${item.extractedTicket.bookingStatusDetail}` : ''}`
+                              : item.extractedTicket.bookingStatus === 'waitlisted'
+                              ? `Waitlisted${item.extractedTicket.bookingStatusDetail ? ` · ${item.extractedTicket.bookingStatusDetail}` : ''}`
+                              : `Cancelled${item.extractedTicket.bookingStatusDetail ? ` · ${item.extractedTicket.bookingStatusDetail}` : ''}`}
+                          </span>
+                        )}
                     </div>
                     <p className="text-[11px] text-slate-500 dark:text-zinc-400 truncate">
                       {item.kind === 'travel_ticket' ? 'Travel Ticket' : 'Masked Guest ID Proof'} · {item.fileName || item.sourceChannel}
@@ -614,6 +643,46 @@ export function WeddingOcrReviewPanel({
                               }))
                             }
                             className={`${WEDDING_SLATE_INPUT_CLASS} text-base md:text-xs tabular-nums`}
+                          />
+                        </label>
+                        <label className="space-y-1">
+                          <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                            Ticket Status
+                          </span>
+                          <SalonSelect
+                            disabled={!isPending || isReadOnly}
+                            value={d.bookingStatus}
+                            onChange={(e) =>
+                              setDrafts((prev) => ({
+                                ...prev,
+                                [item._id]: { ...d, bookingStatus: e.target.value as any },
+                              }))
+                            }
+                            className="w-full h-9 rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
+                          >
+                            <option value="confirmed">Confirmed (CNF)</option>
+                            <option value="rac">RAC</option>
+                            <option value="waitlisted">Waitlisted (WL)</option>
+                            <option value="cancelled">Cancelled</option>
+                            <option value="unknown">Unreserved / Not Listed</option>
+                          </SalonSelect>
+                        </label>
+                        <label className="space-y-1">
+                          <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                            Seat / Coach / WL Code
+                          </span>
+                          <input
+                            type="text"
+                            disabled={!isPending || isReadOnly}
+                            value={d.bookingStatusDetail}
+                            placeholder="e.g. CNF/S5/22/UB or WL 14"
+                            onChange={(e) =>
+                              setDrafts((prev) => ({
+                                ...prev,
+                                [item._id]: { ...d, bookingStatusDetail: e.target.value },
+                              }))
+                            }
+                            className={`${WEDDING_SLATE_INPUT_CLASS} text-base md:text-xs`}
                           />
                         </label>
                       </div>

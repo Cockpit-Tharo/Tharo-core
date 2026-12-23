@@ -614,6 +614,10 @@ function upsertTravelLegOnMember(member: any, newLeg: ITravelLeg): { legId: Type
     if (newLeg.originCity) existing.originCity = newLeg.originCity;
     if (newLeg.destinationCity) existing.destinationCity = newLeg.destinationCity;
     if (newLeg.terminalOrStation) existing.terminalOrStation = newLeg.terminalOrStation;
+    if (newLeg.bookingStatus && newLeg.bookingStatus !== 'unknown') {
+      existing.bookingStatus = newLeg.bookingStatus;
+    }
+    if (newLeg.bookingStatusDetail) existing.bookingStatusDetail = newLeg.bookingStatusDetail;
     if (newLeg.ticketStorageKey) existing.ticketStorageKey = newLeg.ticketStorageKey;
     existing.ocrMeta = newLeg.ocrMeta;
     return { legId: existing._id as Types.ObjectId, updatedInPlace: true };
@@ -721,13 +725,17 @@ export function applyOrStageMultiTicketOcrOnHousehold(input: {
     directionsSet.add(legDirection);
 
     const carrierCode = buildCarrierCode(ticket.carrier, ticket.flightOrTrainNumber);
+    const bookingStatus = ticket.bookingStatus || 'unknown';
+    const isWaitlistOrCancelled =
+      bookingStatus === 'waitlisted' || bookingStatus === 'cancelled';
     const hasTimestamp = Boolean(arrivalAt || departureAt);
     const hasCarrierAndNum = Boolean(ticket.flightOrTrainNumber || ticket.carrier);
     const canAutoApplyMatched =
       legConf >= AUTO_APPLY_CONFIDENCE_THRESHOLD &&
       hasCarrierAndNum &&
       hasTimestamp &&
-      matchedMemberIds.length > 0;
+      matchedMemberIds.length > 0 &&
+      !isWaitlistOrCancelled;
 
     const extractedTicket = {
       mode: legMode,
@@ -739,6 +747,8 @@ export function applyOrStageMultiTicketOcrOnHousehold(input: {
       terminalOrStation: ticket.terminalOrStation,
       departureAtUtc: departureAt ? departureAt.toISOString() : null,
       arrivalAtUtc: arrivalAt ? arrivalAt.toISOString() : null,
+      bookingStatus,
+      ...(ticket.bookingStatusDetail ? { bookingStatusDetail: ticket.bookingStatusDetail } : {}),
       passengerNames,
       ...(unmatchedNames.length > 0 ? { unmatchedNames } : {}),
     };
@@ -749,7 +759,17 @@ export function applyOrStageMultiTicketOcrOnHousehold(input: {
     );
     const modeTitle = legMode === 'bus' ? 'Bus' : legMode === 'train' ? 'Train' : legMode === 'road' ? 'Car/Road' : 'Flight';
     const dirTitle = legDirection === 'departure' ? 'Departure' : 'Arrival';
-    const legLabel = `${dirTitle} · ${modeTitle}${carrierCode ? ` ${carrierCode}` : ''}${dispTime ? ` · ${dispTime}` : ''}`;
+    const statusTag =
+      bookingStatus === 'waitlisted'
+        ? ` [Waitlisted${ticket.bookingStatusDetail ? `: ${ticket.bookingStatusDetail}` : ''}]`
+        : bookingStatus === 'cancelled'
+        ? ` [Cancelled${ticket.bookingStatusDetail ? `: ${ticket.bookingStatusDetail}` : ''}]`
+        : bookingStatus === 'rac'
+        ? ` [RAC${ticket.bookingStatusDetail ? `: ${ticket.bookingStatusDetail}` : ''}]`
+        : bookingStatus === 'confirmed' && ticket.bookingStatusDetail
+        ? ` [${ticket.bookingStatusDetail}]`
+        : '';
+    const legLabel = `${dirTitle} · ${modeTitle}${carrierCode ? ` ${carrierCode}` : ''}${dispTime ? ` · ${dispTime}` : ''}${statusTag}`;
 
     if (canAutoApplyMatched) {
       const appliedLegIds: Types.ObjectId[] = [];
@@ -775,6 +795,8 @@ export function applyOrStageMultiTicketOcrOnHousehold(input: {
           originCity: ticket.originCity || undefined,
           destinationCity: ticket.destinationCity || undefined,
           terminalOrStation: ticket.terminalOrStation || undefined,
+          bookingStatus,
+          bookingStatusDetail: ticket.bookingStatusDetail || undefined,
           ticketStorageKey: storageKey,
           batchId: null,
           pickupStatus: 'pending',
@@ -1986,6 +2008,8 @@ export async function previewPortalTicketOcr(input: {
         terminalOrStation: tk.terminalOrStation || '',
         arrivalAtUtc: arrivalAt ? arrivalAt.toISOString() : null,
         departureAtUtc: departureAt ? departureAt.toISOString() : null,
+        bookingStatus: tk.bookingStatus || 'unknown',
+        bookingStatusDetail: tk.bookingStatusDetail || '',
         passengerNames: tk.passengerNames || [],
         matchedMemberIds,
         unmatchedNames,
@@ -2021,6 +2045,8 @@ export async function confirmOcrReviewItem(input: {
     terminalOrStation?: string;
     arrivalTime?: string | null;
     departureTime?: string | null;
+    bookingStatus?: 'confirmed' | 'rac' | 'waitlisted' | 'cancelled' | 'unknown';
+    bookingStatusDetail?: string;
     idDocType?: IdDocumentType;
     holderName?: string;
   };
@@ -2099,6 +2125,8 @@ export async function confirmOcrReviewItem(input: {
         originCity: input.edits?.originCity ?? item.extractedTicket?.originCity,
         destinationCity: input.edits?.destinationCity ?? item.extractedTicket?.destinationCity,
         terminalOrStation: input.edits?.terminalOrStation ?? item.extractedTicket?.terminalOrStation,
+        bookingStatus: input.edits?.bookingStatus ?? item.extractedTicket?.bookingStatus ?? 'unknown',
+        bookingStatusDetail: input.edits?.bookingStatusDetail ?? item.extractedTicket?.bookingStatusDetail,
         ticketStorageKey: item.storageKey,
         batchId: null,
         pickupStatus: 'pending',

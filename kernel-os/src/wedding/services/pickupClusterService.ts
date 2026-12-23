@@ -61,6 +61,7 @@ export async function autoClusterArrivalBatches(input: {
             ? leg.departureTime || leg.arrivalTime
             : leg.arrivalTime || leg.departureTime;
         if (leg.direction === direction && !leg.batchId && targetTime) {
+          if (leg.bookingStatus === 'waitlisted' || leg.bookingStatus === 'cancelled') continue;
           unbatched.push({
             householdId: hh._id as Types.ObjectId,
             householdName: hh.householdName,

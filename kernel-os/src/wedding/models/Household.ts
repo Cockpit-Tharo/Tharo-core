@@ -65,6 +65,8 @@ export interface IOcrReviewItem {
     terminalOrStation?: string;
     departureAtUtc?: string | null;
     arrivalAtUtc?: string | null;
+    bookingStatus?: 'confirmed' | 'rac' | 'waitlisted' | 'cancelled' | 'unknown';
+    bookingStatusDetail?: string;
     passengerNames?: string[];
     unmatchedNames?: string[];
   };
@@ -92,6 +94,8 @@ export interface ITravelLeg {
   originCity?: string;
   destinationCity?: string;
   terminalOrStation?: string;
+  bookingStatus?: 'confirmed' | 'rac' | 'waitlisted' | 'cancelled' | 'unknown';
+  bookingStatusDetail?: string;
   ticketStorageKey?: string;
   batchId?: Types.ObjectId | null;
   pickupStatus: 'pending' | 'picked_up' | 'dropped';
@@ -223,6 +227,12 @@ const TravelLegSchema = new Schema<ITravelLeg>(
     originCity: { type: String, trim: true },
     destinationCity: { type: String, trim: true },
     terminalOrStation: { type: String, trim: true },
+    bookingStatus: {
+      type: String,
+      enum: ['confirmed', 'rac', 'waitlisted', 'cancelled', 'unknown'],
+      default: 'unknown',
+    },
+    bookingStatusDetail: { type: String, trim: true, maxlength: 60 },
     ticketStorageKey: { type: String },
     batchId: { type: Schema.Types.ObjectId, default: null },
     pickupStatus: { type: String, enum: ['pending', 'picked_up', 'dropped'], default: 'pending' },

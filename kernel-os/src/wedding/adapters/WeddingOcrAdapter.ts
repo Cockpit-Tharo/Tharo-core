@@ -21,6 +21,8 @@ export const OcrTicketExtractSchema = z.object({
   terminalOrStation: z.string().trim().max(100).optional(),
   localDepartureIso: z.string().trim().max(64).optional(),
   localArrivalIso: z.string().trim().max(64).optional(),
+  bookingStatus: z.enum(['confirmed', 'rac', 'waitlisted', 'cancelled', 'unknown']).optional(),
+  bookingStatusDetail: z.string().trim().max(60).optional(),
   passengerNames: z.array(z.string().trim().max(120)).max(20).default([]),
   isFinalLegToDestination: z.boolean().optional(),
   confidence: z.number().min(0).max(1).optional(),
@@ -107,6 +109,18 @@ const GEMINI_TICKET_SCHEMA = {
       nullable: true,
       description: 'Arrival date-time at destination in YYYY-MM-DDTHH:mm (24h). Null only if not printed.',
     },
+    bookingStatus: {
+      type: Type.STRING,
+      enum: ['confirmed', 'rac', 'waitlisted', 'cancelled', 'unknown'],
+      nullable: true,
+      description:
+        'Ticket confirmation status from Current Status / Booking Status (use Current Status first): "confirmed" for CNF/Confirmed/HK/booked seat, "rac" for RAC, "waitlisted" for WL/GNWL/RLWL/PQWL/TQWL/RQWL/Waitlist, "cancelled" for CAN/Cancelled, or "unknown" if unreserved/not printed.',
+    },
+    bookingStatusDetail: {
+      type: Type.STRING,
+      nullable: true,
+      description: 'Exact short printed current/booking status token if shown, e.g. "CNF/S5/22/UB", "WL 14", "RAC 8", or null.',
+    },
     passengerNames: { type: Type.ARRAY, items: { type: Type.STRING } },
     isFinalLegToDestination: { type: Type.BOOLEAN, nullable: true },
     confidence: { type: Type.NUMBER },
@@ -121,6 +135,8 @@ const GEMINI_TICKET_SCHEMA = {
     'terminalOrStation',
     'localDepartureIso',
     'localArrivalIso',
+    'bookingStatus',
+    'bookingStatusDetail',
     'passengerNames',
     'confidence',
   ],
@@ -296,6 +312,35 @@ function sanitizeIdProofObject(idObj: any): any {
   return out;
 }
 
+function normalizeTicketBookingStatus(
+  rawStatus: any,
+  rawDetail: any
+): {
+  bookingStatus: 'confirmed' | 'rac' | 'waitlisted' | 'cancelled' | 'unknown';
+  bookingStatusDetail?: string;
+} {
+  const detail = cleanOptionalString(rawDetail, 60);
+  const statusStr = String(rawStatus || '').trim().toLowerCase();
+  const combined = `${statusStr} ${String(detail || '').toLowerCase()}`.trim();
+
+  if (/\b(can|cancelled|canceled)\b/.test(combined) || statusStr === 'cancelled') {
+    return { bookingStatus: 'cancelled', bookingStatusDetail: detail };
+  }
+  if (/\b(wl|gnwl|rlwl|pqwl|tqwl|rqwl|ckwl|waitlist|waitlisted)\b/.test(combined) || /(?:^|[/\s-])wl\s*\d*/i.test(combined)) {
+    return { bookingStatus: 'waitlisted', bookingStatusDetail: detail };
+  }
+  if (/\brac\b/.test(combined)) {
+    return { bookingStatus: 'rac', bookingStatusDetail: detail };
+  }
+  if (
+    statusStr === 'confirmed' ||
+    /\b(cnf|confirmed|confirm|hk\d*|ok)\b/.test(combined)
+  ) {
+    return { bookingStatus: 'confirmed', bookingStatusDetail: detail };
+  }
+  return { bookingStatus: 'unknown', bookingStatusDetail: detail };
+}
+
 function sanitizeTicketObject(tkObj: any): any {
   if (!tkObj || typeof tkObj !== 'object') return undefined;
   const out: any = { ...tkObj };
@@ -320,6 +365,10 @@ function sanitizeTicketObject(tkObj: any): any {
   }
   out.localDepartureIso = cleanOptionalString(out.localDepartureIso, 64);
   out.localArrivalIso = cleanOptionalString(out.localArrivalIso, 64);
+  const normStatus = normalizeTicketBookingStatus(out.bookingStatus, out.bookingStatusDetail);
+  out.bookingStatus = normStatus.bookingStatus;
+  if (normStatus.bookingStatusDetail) out.bookingStatusDetail = normStatus.bookingStatusDetail;
+  else delete out.bookingStatusDetail;
   out.passengerNames = Array.isArray(out.passengerNames)
     ? out.passengerNames
         .map((n: any) => cleanOptionalString(n, 120))
@@ -492,6 +541,7 @@ export class GeminiWeddingOcrAdapter implements IWeddingOcrAdapter {
       '- LOCATIONS (CRITICAL): Always populate BOTH `originCity` (source/boarding station, city, or airport printed on the ticket) AND `destinationCity` (destination/arrival station, city, or airport printed on the ticket), excluding any trailing distance markers (e.g. KM numbers). Also set `terminalOrStation` to the arrival terminal, railway station, or bus stand.',
       '- CARRIER & UNRESERVED TICKETS: For national rail / unreserved rail tickets, set the rail carrier name (e.g. Indian Railways). If a field (like passenger name or train number) is NOT printed on the document, omit that field or return `[]` — never output placeholders like "Not specified", "Unknown", or "N/A".',
       '- TIMESTAMPS (IMPORTANT): Output `localDepartureIso` and `localArrivalIso` as `YYYY-MM-DDTHH:mm` in the Venue Timezone. On unreserved rail/ATVM/UTS or bus tickets, inspect footer and header lines carefully for the printed ticket issue or journey date-time (DD/MM/YYYY HH:mm) and put that timestamp into `localDepartureIso`.',
+      '- TICKET CONFIRMATION STATUS: Check Current Status / Booking Status (prefer Current Status if both appear). Set `bookingStatus` to "confirmed" (CNF / Confirmed seat), "rac" (RAC), "waitlisted" (WL / GNWL / RLWL / PQWL / TQWL / Waitlist), "cancelled" (CAN / Cancelled), or "unknown" (unreserved/not printed), and capture the compact status code in `bookingStatusDetail` (e.g. CNF/S5/22/UB or WL 14).',
       'GOVERNMENT ID PROOF RULES (Aadhaar, Passport, Driving Licence, Voter ID):',
       '- Populate `idProofs[]` concisely with one entry per distinct ID card/person found in the file (omit `tickets` for IDs unless `mixed`).',
       '- For multi-page PDFs with multiple family members\' IDs, set 1-based `pageIndex` for each ID card so each page can be split and masked separately.',
@@ -775,6 +825,26 @@ export class MockWeddingOcrAdapter implements IWeddingOcrAdapter {
         ? '6E-5122'
         : flightMatch?.[1]?.replace(/\s+/g, '-') || '6E-2045';
 
+      const isWaitlisted = /\b(WAITLIST|WL|RLWL|GNWL|PQWL)\b/.test(sampleText);
+      const isRac = !isWaitlisted && /\bRAC\b/.test(sampleText);
+      const isCancelled = /\bCANCELLED\b/.test(sampleText);
+      const mockBookingStatus: 'confirmed' | 'rac' | 'waitlisted' | 'cancelled' | 'unknown' = isCancelled
+        ? 'cancelled'
+        : isWaitlisted
+        ? 'waitlisted'
+        : isRac
+        ? 'rac'
+        : 'confirmed';
+      const mockBookingDetail = isCancelled
+        ? 'CAN'
+        : isWaitlisted
+        ? 'RLWL 14'
+        : isRac
+        ? 'RAC 8'
+        : isTrain
+        ? 'CNF/B2/34/LB'
+        : 'Confirmed';
+
       if (isRoundTrip) {
         const arrivalLeg = {
           mode,
@@ -790,6 +860,8 @@ export class MockWeddingOcrAdapter implements IWeddingOcrAdapter {
             : 'Terminal 1',
           localDepartureIso: isLowConf ? undefined : '2027-02-10T12:15',
           localArrivalIso: isLowConf ? undefined : '2027-02-10T14:30',
+          bookingStatus: mockBookingStatus,
+          bookingStatusDetail: mockBookingDetail,
           passengerNames,
           isFinalLegToDestination: true,
           confidence: isLowConf ? 0.62 : 0.96,
@@ -808,6 +880,8 @@ export class MockWeddingOcrAdapter implements IWeddingOcrAdapter {
             : 'Terminal 1',
           localDepartureIso: isLowConf ? undefined : '2027-02-12T16:45',
           localArrivalIso: isLowConf ? undefined : '2027-02-12T18:55',
+          bookingStatus: mockBookingStatus,
+          bookingStatusDetail: mockBookingDetail,
           passengerNames,
           isFinalLegToDestination: false,
           confidence: isLowConf ? 0.62 : 0.96,
@@ -852,6 +926,8 @@ export class MockWeddingOcrAdapter implements IWeddingOcrAdapter {
           : isConnecting
           ? '2027-02-10T18:10'
           : '2027-02-10T14:30',
+        bookingStatus: mockBookingStatus,
+        bookingStatusDetail: mockBookingDetail,
         passengerNames,
         isFinalLegToDestination: !isDeparture,
         confidence: isLowConf ? 0.62 : 0.96,
