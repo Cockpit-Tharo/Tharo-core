@@ -138,7 +138,44 @@ export function ThemeMobilePreviewFrame({
             <span style={{ color: 'var(--wed-muted-ink)' }}>EN · हिं</span>
           </div>
 
-          {inviteCardMode === 'full_custom_designer' && backdropArtworkUrl && phase === 'pre_wedding' ? (
+          {themeKey === 'royal_aangan_story' && inviteCardMode !== 'full_custom_designer' ? (
+            <div
+              className="rounded-[22px] overflow-hidden border shadow-sm relative text-center"
+              style={{
+                backgroundColor: 'var(--wed-bg)',
+                borderColor: 'color-mix(in srgb, var(--wed-accent) 45%, transparent)',
+              }}
+            >
+              <div className="pt-2 px-3 pb-3 space-y-1.5">
+                <img
+                  src="/weds/story-royal-aangan/peacock-chandelier.webp"
+                  alt=""
+                  className="mx-auto w-9 h-9 object-contain -mb-2"
+                />
+                {effectiveCrest && (
+                  <p className="text-[8px] font-semibold uppercase tracking-[0.18em]" style={{ color: 'var(--wed-primary)' }}>
+                    {effectiveCrest}
+                  </p>
+                )}
+                <p className="weds-editorial-heading text-lg font-semibold leading-tight">
+                  {partner1} <span className="italic font-normal" style={{ color: 'var(--wed-accent)' }}>and</span> {partner2}
+                </p>
+                <p className="text-[9px] weds-tabular font-semibold uppercase tracking-[0.14em]" style={{ color: 'var(--wed-muted-ink)' }}>
+                  {dateRangeLabel} · {venueCity}
+                </p>
+                <div className="mx-auto w-full rounded-t-[84px] rounded-b-[14px] overflow-hidden border aspect-[4/3] mt-1.5" style={{ borderColor: 'color-mix(in srgb, var(--wed-accent) 45%, transparent)' }}>
+                  <img
+                    src={backdropArtworkUrl || '/weds/story-royal-aangan/aangan-courtyard.webp'}
+                    alt="Story Courtyard Preview"
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+                <p className="text-[8.5px] uppercase tracking-[0.16em] pt-0.5" style={{ color: 'var(--wed-muted-ink)' }}>
+                  Scroll Story · Wax Seal · 5 Palettes
+                </p>
+              </div>
+            </div>
+          ) : inviteCardMode === 'full_custom_designer' && backdropArtworkUrl && phase === 'pre_wedding' ? (
             <div
               className="rounded-[22px] overflow-hidden border shadow-sm"
               style={{

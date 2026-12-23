@@ -15,6 +15,8 @@ const nextConfig: NextConfig = {
     agentUpgrade: "security",
   },
   allowedDevOrigins: [
+    "192.168.29.3",
+    "192.168.29.3:3000",
     "192.168.29.161",
     "192.168.29.161:3000",
     "192.168.0.152",

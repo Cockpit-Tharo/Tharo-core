@@ -15,6 +15,31 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+## Release: v3.14.0-dev (23 December 2026)
+
+### Royal Haveli Baraat Interactive Storybook, Smart Zero-OTP RSVP & Planner Live Preview Studio (`kernel-os/src/wedding/`, `web/src/components/weds/`, `web/public/themes/royal-haveli/`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 23 December 2026
+* **Feature / Modification (Strictly Isolated to Wedding OS; 0 Salon OS Files Modified)**:
+  1. **Royal Haveli Baraat Storybook Engine & Assets (`web/src/components/weds/guest/royal-haveli/`, `web/public/themes/royal-haveli/`):**
+     - Shipped modular 9:16 portrait storybook experience with 3D Entrance Doors (`DoorCover`), Welcome Courtyard Sky Dome, GSAP horizontal Baraat Street pan, full-height `jarokha.webp` + `jarokha-void.png` arch framing & steady pinned reading holds, transparent animated `.webp` characters (`char-groom-on-ghodi`, `char-bride-doli`, `char-dhol`, `char-shehnai`, `char-varmala`), `PetalCanvas` Pushpa Varsha feathering, Raag Bhupali ambient music playback (`royal-haveli-ambient.mp3` + R2 custom song support), collapsible Heritage Left Side-Rail navigator, Extensible Custom Event & `PlainHeritageCeremonySection` / `GalleryHeritageChapter` / `RoyalCollageSpread` modules, and mobile real-device scroll stability (`ignoreMobileResize`, `svh`/`lvh` tracks).
+     - Added full multi-tenant Wedding Etiquette & CMS wiring (`invocationLines`, `showGaneshaEmblem`, `regionalGreeting`, `destinationTagline`, `storyEyebrow`, `storyParagraph`, `shehnaiPreludeTag`, `shehnaiPreludeBody`, 3-generation `familyLineage`, split `sideContacts`, `closingHierarchy`, Countdown & Couple Trivia).
+  2. **Smart Zero-OTP Pending RSVP & Post-Submit Auto-General Privacy (`kernel-os/src/wedding/`, `RoyalHaveliRsvpWizard.tsx`):**
+     - Built multi-page Royal Folio RSVP wizard (`Yes / Not Sure / No`, dynamic custom `rsvpConfig.questions` with `boolean | text | single_choice | multi_choice` + `ceremonyIds` scoping, dietary/beverage/travel legs, and optional write-only Check-In ID upload with `Skip / Send Later`).
+     - Added Multi-Head personalized invites (`?m=<memberId>`) via `buildGuestPortalUrl`, Identity Guard (`Yes` vs `No, this link was forwarded to me` stripping `/g/<token>` & `?m=` URL state), atomic zero-cookie pending RSVP submission (`requirePendingStatus`, saving `rsvpSubmittedByMemberId` & `rsvpSubmittedByName`) behind `weddingPendingZeroOtpRsvpLimiter` / `weddingPendingIdUploadLimiter`, and strict Post-Submit Auto-General mode scrubbing personal data until OTP login.
+  3. **Royal Haveli Default Catalog, Starter Template Prefill & Interactive Planner Preview (`PlannerThemeDesignTab.tsx`, `RoyalHaveliInteractivePreview.tsx`, `PlannerRoyalHaveliStudioPanel.tsx`, `PlannerRoyalHaveliEtiquettePanel.tsx`):**
+     - Cleaned `WEDDING_THEME_CATALOG` and default seeders (`demoWeddingSeeder.ts`, `plannerRoutes.ts`, `Wedding.ts`, `themeEngine.ts`, `registry.ts`, `PublicInviteExperience.tsx`) to showcase **Royal Haveli Baraat (`royal_haveli`)** as the #1 primary template while auto-upgrading legacy removed presets cleanly.
+     - Built `buildDefaultRoyalHaveliEtiquette` + `hydrateRoyalHaveliMediaDraft` / `hydrateRoyalHaveliEtiquetteDraft` starter defaults so every text section, heritage lineage block, photo slot, and ambient track is pre-populated and ready to edit out of the box.
+     - Shipped scrollable `RoyalHaveliInteractivePreview` inside `<IPhone18ProFrame>` on the Planner `Theme & Invite Card` screen with live real-time editing and click-to-scroll/highlight focus across all left-hand form cards (`#rh-editor-couple`, `#rh-editor-story-copy`, `#rh-editor-ceremonies`, `#rh-editor-studio`, `#rh-editor-audio`, `#rh-editor-etiquette`), plus `slot: 'ambient_audio'` R2 song uploads.
+* **Verification**:
+  - `kernel-os`: `npx tsc --noEmit` — **PASS (`exit 0`)** cleanly after rebasing onto `origin/develop` (`bccee79`).
+  - `web`: `npx eslint --quiet` (on updated/new Royal Haveli & Studio modules), `npx tsc --noEmit`, and `npm run build` — **all PASS (`exit 0`)**.
+  - Live Browser QA (`1440×900` on `/weds/planner` & `/weds/<slug>`): Verified `1` primary theme card, all starter photos (`200`/`304`), `0:44` ambient audio playback, real-time click-to-edit phone preview sync, and `0` uncaught JS runtime errors.
+* **Why Added / Business Necessity**: Replaces static invite cards with a flagship illustrated Rajasthani storybook experience, eliminates login friction on first-time guest RSVPs without leaking household data after forwarding/submission, and empowers planners to visually customize every text, image, ceremony, and audio slot from one interactive phone studio.
+* **Decision Rationale & Architecture**: Used layered `.webp` + `9:16` ambient `<video>` loops instead of alpha `.webm` or scroll-scrubbed video for reliable 60fps iOS Safari & WhatsApp WebView playback; enforced atomic `rsvpStatus === 'pending'` transitions on Zero-OTP tokens so submitted links fail closed to general public mode; reused existing `Wedding`, `Ceremony`, and R2 presigned upload pipelines cleanly without touching Salon OS.
+
+---
+
 ## Release: v3.13.0-dev (21 December 2026)
 
 ### Wedding OS Flagship Completion & 7-Phase Full-Stack Remediation (`Slices 4.1.5–5.2` + `Entries 026.1–030` across `kernel-os/`, `web/` & `.agents/rules/`)

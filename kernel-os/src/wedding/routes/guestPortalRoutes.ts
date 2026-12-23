@@ -22,7 +22,12 @@ import {
   resolveGuestSessionFromRequest,
   resolvePlannerSessionFromRequest,
 } from '../middleware/weddingAuth';
-import { weddingOtpRequestLimiter, weddingOtpVerifyLimiter } from '../middleware/weddingRateLimits';
+import {
+  weddingOtpRequestLimiter,
+  weddingOtpVerifyLimiter,
+  weddingPendingIdUploadLimiter,
+  weddingPendingZeroOtpRsvpLimiter,
+} from '../middleware/weddingRateLimits';
 import {
   computeEffectiveSeatState,
   isMemberPrimaryInHousehold,
@@ -62,7 +67,11 @@ import { cacheGet, cacheSet } from '../../core/resilience/redisClient';
 import { resolveEffectiveRsvpConfigForWedding } from '../data/rsvpSuggestionRegistry';
 import { evaluateCeremonyGates } from '../utils/ceremonyGates';
 import { previewPortalTicketOcr, undoAutoAppliedOcrItem } from '../services/weddingOcrService';
-import { resolveSignedCoupleStory } from '../services/coupleStoryService';
+import {
+  resolveSignedCeremonyMediaMap,
+  resolveSignedCoupleStory,
+  resolveSignedRoyalHaveliMedia,
+} from '../services/coupleStoryService';
 
 const router = Router();
 
@@ -257,6 +266,83 @@ router.get('/portal/:slug/g/:accessToken', async (req: Request, res: Response) =
       : await resolveGuestSessionFromRequest(req, String(wedding._id), String(household._id));
     const isVerifiedSession = Boolean(session) || isPlannerDemoPreview;
 
+    const { activeLocale, uiScript } = resolveActiveGuestLocale({
+      cookieLocale: (req.query.locale as string) || req.cookies?.wed_locale,
+      householdPreferredLocale: household.preferredLocale,
+      weddingDefaultLocale: wedding.defaultLocale,
+      enabledLocales: wedding.enabledLocales,
+    });
+
+    const inviteMedia =
+      wedding.customInviteMedia?.status === 'published' ? wedding.customInviteMedia : null;
+
+    // Strictly enforce Option A Auto-General Switch post-RSVP whenever unauthenticated:
+    // scrubs all family names, member lists, RSVP answers, rooms, drivers & private ceremonies.
+    if (!isVerifiedSession && household.rsvpStatus !== 'pending') {
+      const [guestCoupleStory, guestRoyalHaveliMedia] = await Promise.all([
+        resolveSignedCoupleStory(wedding, {
+          onlyWhenEnabled: true,
+          forPublicGuest: true,
+        }),
+        resolveSignedRoyalHaveliMedia(wedding, { forPublicGuest: true }),
+      ]);
+      const neutralToneCopy = resolveWeddingToneCopy(wedding, activeLocale, {
+        salutation: '',
+        householdName: '',
+      });
+      return res.json({
+        accessMode: 'post_rsvp_auto_general',
+        pendingRsvpAllowed: false,
+        isPostRsvpAutoGeneral: true,
+        isVerifiedSession: false,
+        isPlannerDemoPreview: false,
+        activeLocale,
+        uiScript,
+        enabledLocales: wedding.enabledLocales,
+        wedding: {
+          id: String(wedding._id),
+          title: wedding.title,
+          coupleNames: wedding.coupleNames,
+          parentsNames: wedding.parentsNames || null,
+          weddingMode: wedding.weddingMode || 'destination',
+          community: wedding.community || 'hindu',
+          venueName: wedding.venueName || '',
+          venueMapUrl: wedding.venueMapUrl || '',
+          startDate: wedding.startDate,
+          endDate: wedding.endDate,
+          venueCity: wedding.venueCity,
+          venueTimezone: wedding.venueTimezone || 'Asia/Kolkata',
+          venueSetting: wedding.venueSetting || 'city_banquet',
+          sacredCrest: wedding.sacredCrest || wedding.toneCopy?.default?.blessingHeader || '',
+          themePresetKey: wedding.themePresetKey,
+          themeConfirmedByHost: Boolean(wedding.themeConfirmedByHost),
+          customCrestUrl: wedding.customCrestUrl || '',
+          customCoverBannerUrl: wedding.customCoverBannerUrl || '',
+          customPaletteOverrides: wedding.customPaletteOverrides || null,
+          helpdeskContacts: [],
+          officialAlbumUrl: null,
+          officialAlbumLabel: null,
+          galleryRetentionDays: wedding.galleryRetentionDays ?? 45,
+          galleryPurgeScheduledFor: wedding.retentionState?.galleryPurgeScheduledFor || null,
+          allowCrewWatermarkedIdView: undefined,
+          aiOcrEnabled: wedding.aiOcrEnabled !== false,
+          status: wedding.status,
+          customInviteMedia: inviteMedia,
+          rsvpConfig: resolveEffectiveRsvpConfigForWedding(wedding),
+          inviteTiers: wedding.inviteTiers || [],
+          royalHaveliMedia: guestRoyalHaveliMedia,
+          royalHaveliEtiquette: (wedding as any).royalHaveliEtiquette || null,
+          ...(guestCoupleStory ? { coupleStory: guestCoupleStory } : {}),
+        },
+        toneCopy: neutralToneCopy,
+        household: null,
+        recipientMember: null,
+        pendingMembers: [],
+        hasPrivateCeremoniesCount: 0,
+        ceremonyView: null,
+      });
+    }
+
     const ceremonies = await getCeremonyModel()
       .find({ weddingId: wedding._id })
       .sort({ sortOrder: 1 })
@@ -268,20 +354,10 @@ router.get('/portal/:slug/g/:accessToken', async (req: Request, res: Response) =
       household
     );
 
-    const { activeLocale, uiScript } = resolveActiveGuestLocale({
-      cookieLocale: (req.query.locale as string) || req.cookies?.wed_locale,
-      householdPreferredLocale: household.preferredLocale,
-      weddingDefaultLocale: wedding.defaultLocale,
-      enabledLocales: wedding.enabledLocales,
-    });
-
     const toneCopy = resolveWeddingToneCopy(wedding, activeLocale, {
       salutation: household.salutation,
       householdName: household.householdName,
     });
-
-    const inviteMedia =
-      wedding.customInviteMedia?.status === 'published' ? wedding.customInviteMedia : null;
 
     const seatState = computeEffectiveSeatState(household);
 
@@ -289,6 +365,9 @@ router.get('/portal/:slug/g/:accessToken', async (req: Request, res: Response) =
     const publicVisibleCeremonies = isVerifiedSession
       ? ceremonyView.visibleCeremonies
       : (ceremonyView.visibleCeremonies || []).filter((c: any) => !c.isPrivate);
+    const hasPrivateCeremoniesCount = isVerifiedSession
+      ? 0
+      : (ceremonyView.visibleCeremonies || []).filter((c: any) => Boolean(c.isPrivate)).length;
     const publicOngoing =
       isVerifiedSession || !(ceremonyView.ongoingCeremony as any)?.isPrivate
         ? ceremonyView.ongoingCeremony
@@ -297,13 +376,61 @@ router.get('/portal/:slug/g/:accessToken', async (req: Request, res: Response) =
       isVerifiedSession || !(ceremonyView.upNextCeremony as any)?.isPrivate
         ? ceremonyView.upNextCeremony
         : null;
-    const guestCoupleStory = await resolveSignedCoupleStory(wedding, {
-      onlyWhenEnabled: true,
-      forPublicGuest: true,
-    });
+    const [guestCoupleStory, guestRoyalHaveliMedia, guestCeremonyMediaMap] = await Promise.all([
+      resolveSignedCoupleStory(wedding, {
+        onlyWhenEnabled: true,
+        forPublicGuest: true,
+      }),
+      resolveSignedRoyalHaveliMedia(wedding, { forPublicGuest: true }),
+      resolveSignedCeremonyMediaMap(publicVisibleCeremonies as any[]),
+    ]);
+    const decoratedPublicCeremonies = (publicVisibleCeremonies || []).map((c: any) => ({
+      ...c,
+      mediaUrls: guestCeremonyMediaMap[String(c._id)] || [],
+    }));
 
-    // Public Invite Card Payload (visible immediately, zero OTP wall)
+    // Multi-Head Recipient Resolution (`?m=<memberId>` strictly scoped to this household's members)
+    const mParam = typeof req.query.m === 'string' ? req.query.m.trim() : '';
+    const membersArr = Array.isArray(household.members) ? household.members : [];
+    const primaryFallbackMember =
+      membersArr.find((m: any, idx: number) => isMemberPrimaryInHousehold(household, m, idx)) ||
+      membersArr[0] ||
+      null;
+    const matchedRecipientMember =
+      (mParam ? membersArr.find((m: any) => String(m._id) === mParam) : null) ||
+      primaryFallbackMember;
+    const recipientMember = matchedRecipientMember
+      ? {
+          memberId: String(matchedRecipientMember._id),
+          fullName: matchedRecipientMember.fullName,
+          salutation: matchedRecipientMember.salutation || household.salutation || '',
+        }
+      : null;
+
+    const publicCeremonyIdSet = new Set(
+      (publicVisibleCeremonies || []).map((c: any) => String(c._id))
+    );
+    const pendingMembers = !isVerifiedSession
+      ? membersArr.map((m: any, idx: number) => ({
+          memberId: String(m._id),
+          fullName: m.fullName,
+          salutation: m.salutation || 'Ji',
+          ageGroup: m.ageGroup || 'adult',
+          isPrimary: isMemberPrimaryInHousehold(household, m, idx),
+          invitedCeremonyIds: Array.isArray(m.invitedCeremonyIds)
+            ? m.invitedCeremonyIds
+                .map((id: any) => String(id))
+                .filter((cid: string) => publicCeremonyIdSet.has(cid))
+            : [],
+        }))
+      : undefined;
+
+    // Public / Pending / Verified Invite Card Payload
+    const accessMode = isVerifiedSession ? 'verified_session' : 'pending_open';
     const publicInvitePayload = {
+      accessMode,
+      pendingRsvpAllowed: !isVerifiedSession && household.rsvpStatus === 'pending',
+      isPostRsvpAutoGeneral: false,
       isVerifiedSession,
       isPlannerDemoPreview,
       activeLocale,
@@ -339,14 +466,19 @@ router.get('/portal/:slug/g/:accessToken', async (req: Request, res: Response) =
         galleryRetentionDays: wedding.galleryRetentionDays ?? 45,
         galleryPurgeScheduledFor: wedding.retentionState?.galleryPurgeScheduledFor || null,
         allowCrewWatermarkedIdView: undefined,
-      aiOcrEnabled: wedding.aiOcrEnabled !== false,
-      status: wedding.status,
+        aiOcrEnabled: wedding.aiOcrEnabled !== false,
+        status: wedding.status,
         customInviteMedia: inviteMedia,
         rsvpConfig: resolveEffectiveRsvpConfigForWedding(wedding),
         inviteTiers: wedding.inviteTiers || [],
+        royalHaveliMedia: guestRoyalHaveliMedia,
+        royalHaveliEtiquette: (wedding as any).royalHaveliEtiquette || null,
         ...(guestCoupleStory ? { coupleStory: guestCoupleStory } : {}),
       },
       toneCopy,
+      recipientMember,
+      ...(pendingMembers ? { pendingMembers } : {}),
+      hasPrivateCeremoniesCount,
       household: {
         id: String(household._id),
         householdName: household.householdName,
@@ -360,7 +492,22 @@ router.get('/portal/:slug/g/:accessToken', async (req: Request, res: Response) =
         unclaimedSlotCount: seatState.unclaimedSlots.length,
         rsvpStatus: household.rsvpStatus,
         memberCount: household.members.length,
-        primaryPhoneMasked: household.primaryPhoneE164.replace(/.(?=.{4})/g, '*'),
+        __v: typeof household.__v === 'number' ? household.__v : 0,
+        ...(isVerifiedSession
+          ? {
+              primaryPhoneMasked: household.primaryPhoneE164.replace(/.(?=.{4})/g, '*'),
+              rsvpSubmittedByName: household.rsvpSubmittedByName || undefined,
+              songRequest: household.songRequest || '',
+              sangeetPerformanceOptIn: Boolean(household.sangeetPerformanceOptIn),
+              sangeetPerformanceNote: household.sangeetPerformanceNote || '',
+              declineBlessingNote: household.declineBlessingNote || '',
+              guestOrigin: household.guestOrigin || 'outstation',
+              needsRoom: household.needsRoom || 'unknown',
+              needsPickup: household.needsPickup || 'unknown',
+              earlyArrivalRequested: Boolean(household.earlyArrivalRequested),
+              lateCheckoutRequested: Boolean(household.lateCheckoutRequested),
+            }
+          : {}),
       },
       ceremonyView: {
         phaseMode: ceremonyView.phaseMode,
@@ -369,7 +516,7 @@ router.get('/portal/:slug/g/:accessToken', async (req: Request, res: Response) =
         upNextCeremony: publicUpNext,
         delayBannerMinutes: ceremonyView.delayBannerMinutes,
         ceremonyPrivacyApplied: ceremonyView.ceremonyPrivacyApplied,
-        visibleCeremonies: publicVisibleCeremonies,
+        visibleCeremonies: decoratedPublicCeremonies,
       },
     };
 
@@ -640,37 +787,310 @@ async function requireVerifiedGuest(req: Request, res: Response): Promise<{ wedd
   return { wedding, household };
 }
 
-router.post('/portal/:slug/g/:accessToken/rsvp', async (req: Request, res: Response) => {
-  const ctx = await requireVerifiedGuest(req, res);
-  if (!ctx) return;
+router.post(
+  '/portal/:slug/g/:accessToken/rsvp',
+  weddingPendingZeroOtpRsvpLimiter,
+  async (req: Request, res: Response) => {
+    const { wedding } = await resolveWeddingForGuestOrPlannerPreview(req, String(req.params.slug));
+    if (!wedding) return res.status(404).json({ error: 'Wedding not found.' });
 
-  try {
-    const updated = await submitGuestRsvp({
-      agencyId: String(ctx.wedding.agencyId),
-      weddingId: String(ctx.wedding._id),
-      householdId: String(ctx.household._id),
-      mode: ['attending', 'maybe', 'declined', 'preserve'].includes(String(req.body.mode || ''))
-        ? req.body.mode
-        : 'attending',
-      expectedVersion: req.body.expectedVersion,
-      declineBlessingNote: req.body.declineBlessingNote,
-      songRequest: req.body.songRequest,
-      sangeetPerformanceOptIn: req.body.sangeetPerformanceOptIn,
-      sangeetPerformanceNote: req.body.sangeetPerformanceNote,
-      guestOrigin: req.body.guestOrigin,
-      needsRoom: req.body.needsRoom,
-      needsPickup: req.body.needsPickup,
-      earlyArrivalRequested: req.body.earlyArrivalRequested,
-      lateCheckoutRequested: req.body.lateCheckoutRequested,
-      memberUpdates: req.body.memberUpdates,
-      applyFirstTravelToAllMembers: req.body.applyFirstTravelToAllMembers,
-      source: 'portal',
+    const household = await getHouseholdModel().findOne({
+      weddingId: wedding._id,
+      accessToken: String(req.params.accessToken),
     });
-    return res.json({ household: updated });
-  } catch (err: any) {
-    return res.status(err.status || 400).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
+    if (!household) return res.status(404).json({ error: 'Household not found.' });
+
+    const [session, planner] = await Promise.all([
+      resolveGuestSessionFromRequest(req, String(wedding._id), String(household._id)),
+      resolvePlannerSessionFromRequest(req, String(wedding._id), { allowPreviewToken: false }),
+    ]);
+
+    if (session?.role === 'MOMENTS_VIEWER') {
+      return res.status(403).json({
+        error: 'Virtual Moments passes provide read-only highlights only.',
+        code: 'FORBIDDEN_FOR_MOMENTS_VIEWER',
+      });
+    }
+    if (session?.role === 'HOST') {
+      return res.status(403).json({
+        error: 'Host preview sessions cannot modify another family’s guest record.',
+        code: 'HOST_READ_ONLY_GUEST_PREVIEW',
+      });
+    }
+
+    const isPlannerOwner = Boolean(
+      planner && canUserAccessWedding(planner, String(wedding.agencyId), String(wedding._id))
+    );
+    const isVerified = Boolean(session || isPlannerOwner);
+
+    if (!isVerified && household.rsvpStatus !== 'pending') {
+      return res.status(409).json({
+        error:
+          "Your family's RSVP has already been submitted. Please verify with your mobile number to view or update it.",
+        code: 'RSVP_ALREADY_SUBMITTED_OTP_REQUIRED',
+      });
+    }
+
+    const allowedMemberIds = new Set(
+      (household.members || []).map((m: any) => String(m._id))
+    );
+    const cleanSubmittedByMemberId =
+      typeof req.body?.submittedByMemberId === 'string' &&
+      allowedMemberIds.has(req.body.submittedByMemberId.trim())
+        ? req.body.submittedByMemberId.trim()
+        : session?.memberId && allowedMemberIds.has(String(session.memberId))
+          ? String(session.memberId)
+          : undefined;
+
+    if (!isVerified && Array.isArray(req.body?.memberUpdates)) {
+      for (const mu of req.body.memberUpdates) {
+        if (!mu || !allowedMemberIds.has(String(mu.memberId || ''))) {
+          return res.status(403).json({
+            error: 'Invalid household member reference for pending RSVP.',
+            code: 'INVALID_MEMBER_SCOPE',
+          });
+        }
+      }
+    }
+
+    try {
+      const updated = await submitGuestRsvp({
+        agencyId: String(wedding.agencyId),
+        weddingId: String(wedding._id),
+        householdId: String(household._id),
+        mode: ['attending', 'maybe', 'declined', 'preserve'].includes(String(req.body.mode || ''))
+          ? req.body.mode
+          : 'attending',
+        expectedVersion: req.body.expectedVersion,
+        requirePendingStatus: !isVerified,
+        submittedByMemberId: cleanSubmittedByMemberId,
+        declineBlessingNote: req.body.declineBlessingNote,
+        songRequest: req.body.songRequest,
+        sangeetPerformanceOptIn: req.body.sangeetPerformanceOptIn,
+        sangeetPerformanceNote: req.body.sangeetPerformanceNote,
+        guestOrigin: req.body.guestOrigin,
+        needsRoom: req.body.needsRoom,
+        needsPickup: req.body.needsPickup,
+        earlyArrivalRequested: req.body.earlyArrivalRequested,
+        lateCheckoutRequested: req.body.lateCheckoutRequested,
+        memberUpdates: req.body.memberUpdates,
+        applyFirstTravelToAllMembers: req.body.applyFirstTravelToAllMembers,
+        source: 'portal',
+      });
+
+      if (isVerified) {
+        return res.json({
+          ok: true,
+          zeroOtpSubmitted: false,
+          household: updated,
+          version: updated.__v,
+          newVersion: updated.__v,
+        });
+      }
+
+      // Strictly ZERO persistent session cookie on zero-OTP submit!
+      // Return only a safe one-time in-memory confirmation receipt (zero phones/IDs/private venues).
+      const ceremonies = await getCeremonyModel()
+        .find({ weddingId: wedding._id, isPrivate: { $ne: true } })
+        .select('_id title')
+        .sort({ sortOrder: 1 })
+        .lean();
+      const attendingCeremonySet = new Set<string>();
+      let attendingMemberCount = 0;
+      for (const m of updated.members || []) {
+        const hasAtt = (m.ceremonyRsvps || []).some((cr: any) => cr.status === 'attending');
+        if (hasAtt) attendingMemberCount += 1;
+        for (const cr of m.ceremonyRsvps || []) {
+          if (cr.status === 'attending') attendingCeremonySet.add(String(cr.ceremonyId));
+        }
+      }
+      const attendingCeremonyTitles = ceremonies
+        .filter((c: any) => attendingCeremonySet.has(String(c._id)))
+        .map((c: any) => String(c.title));
+
+      return res.json({
+        ok: true,
+        zeroOtpSubmitted: true,
+        rsvpStatus: updated.rsvpStatus,
+        version: updated.__v,
+        newVersion: updated.__v,
+        household: {
+          _id: String(updated._id),
+          householdName: updated.householdName,
+          rsvpStatus: updated.rsvpStatus,
+          rsvpSubmittedByName: updated.rsvpSubmittedByName || undefined,
+          songRequest: updated.songRequest || '',
+          declineBlessingNote: updated.declineBlessingNote || '',
+          __v: updated.__v,
+        },
+        receipt: {
+          householdName: updated.householdName,
+          submittedByMemberName: updated.rsvpSubmittedByName || undefined,
+          rsvpStatus: updated.rsvpStatus,
+          attendingMemberCount,
+          attendingCeremonyTitles,
+          songRequest: updated.songRequest || '',
+          declineBlessingNote: updated.declineBlessingNote || '',
+        },
+      });
+    } catch (err: any) {
+      return res
+        .status(err.status || 400)
+        .json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
+    }
   }
-});
+);
+
+/**
+ * Write-Only Pending ID Upload Presign & Commit (Option 1):
+ * Strictly allowed ONLY while `household.rsvpStatus === 'pending'` (or with verified session),
+ * requires DPDP consent, validates MIME/size, and NEVER returns previously stored keys or URLs.
+ */
+router.post(
+  '/portal/:slug/g/:accessToken/pending-id-upload-url',
+  weddingPendingIdUploadLimiter,
+  async (req: Request, res: Response) => {
+    const { wedding } = await resolveWeddingForGuestOrPlannerPreview(req, String(req.params.slug));
+    if (!wedding) return res.status(404).json({ error: 'Wedding not found.' });
+
+    const household = await getHouseholdModel().findOne({
+      weddingId: wedding._id,
+      accessToken: String(req.params.accessToken),
+    });
+    if (!household) return res.status(404).json({ error: 'Household not found.' });
+
+    const session = await resolveGuestSessionFromRequest(
+      req,
+      String(wedding._id),
+      String(household._id)
+    );
+    if (!session && household.rsvpStatus !== 'pending') {
+      return res.status(409).json({
+        error: 'This RSVP has already been submitted. Please verify via mobile OTP to upload IDs.',
+        code: 'RSVP_ALREADY_SUBMITTED_OTP_REQUIRED',
+      });
+    }
+
+    const mimeType = String(req.body?.mimeType || 'image/jpeg').trim().toLowerCase();
+    const allowedMimes = new Set(['image/jpeg', 'image/png', 'image/webp', 'application/pdf']);
+    if (!allowedMimes.has(mimeType)) {
+      return res.status(400).json({
+        error: 'Only JPG, PNG, WebP, or PDF documents are supported for Check-In ID upload.',
+        code: 'INVALID_ID_MIME_TYPE',
+      });
+    }
+    const sizeBytes =
+      req.body?.fileSizeBytes !== undefined ? Number(req.body.fileSizeBytes) : undefined;
+    if (sizeBytes !== undefined && (!Number.isFinite(sizeBytes) || sizeBytes <= 0 || sizeBytes > 8 * 1024 * 1024)) {
+      return res.status(400).json({
+        error: 'Document file must be smaller than 8 MB.',
+        code: 'INVALID_ID_FILE_SIZE',
+      });
+    }
+
+    try {
+      const signed = await issuePresignedUploadUrl({
+        agencyId: String(wedding.agencyId),
+        weddingId: String(wedding._id),
+        householdId: String(household._id),
+        category: 'id_doc',
+        fileName: String(req.body?.fileName || 'checkin-id.jpg').slice(0, 120),
+        mimeType,
+        fileSizeBytes: sizeBytes,
+      });
+      return res.json(signed);
+    } catch (err: any) {
+      return res
+        .status(err.status || 400)
+        .json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
+    }
+  }
+);
+
+router.post(
+  '/portal/:slug/g/:accessToken/pending-member-docs',
+  weddingPendingIdUploadLimiter,
+  async (req: Request, res: Response) => {
+    const { wedding } = await resolveWeddingForGuestOrPlannerPreview(req, String(req.params.slug));
+    if (!wedding) return res.status(404).json({ error: 'Wedding not found.' });
+
+    const household = await getHouseholdModel().findOne({
+      weddingId: wedding._id,
+      accessToken: String(req.params.accessToken),
+    });
+    if (!household) return res.status(404).json({ error: 'Household not found.' });
+
+    const session = await resolveGuestSessionFromRequest(
+      req,
+      String(wedding._id),
+      String(household._id)
+    );
+    if (!session && household.rsvpStatus !== 'pending') {
+      return res.status(409).json({
+        error: 'This RSVP has already been submitted. Please verify via mobile OTP to attach IDs.',
+        code: 'RSVP_ALREADY_SUBMITTED_OTP_REQUIRED',
+      });
+    }
+
+    const { memberId, idDocKey, idDocumentType, consentAccepted } = req.body || {};
+    const member = household.members.find((m: any) => String(m._id) === String(memberId));
+    if (!member) return res.status(404).json({ error: 'Member not found.' });
+    if (!idDocKey) return res.status(400).json({ error: 'Document key is required.' });
+    if (consentAccepted !== true) {
+      return res.status(400).json({
+        error: 'Explicit DPDP check-in consent is required before saving an ID document.',
+        code: 'DPDP_CONSENT_REQUIRED',
+      });
+    }
+
+    const expectedPrefix = `wedding/${String(wedding.agencyId)}/${String(wedding._id)}/private-sensitive/id_doc/`;
+    const cleanKey = String(idDocKey);
+    if (!cleanKey.startsWith(expectedPrefix) || cleanKey.includes('..')) {
+      return res.status(400).json({
+        error: 'Invalid ID document storage key.',
+        code: 'INVALID_STORAGE_KEY',
+      });
+    }
+
+    try {
+      await claimPendingGuestUploadKeys({
+        agencyId: String(wedding.agencyId),
+        weddingId: String(wedding._id),
+        householdId: String(household._id),
+        keys: [{ storageKey: cleanKey, expectedCategories: ['id_doc'] }],
+      });
+    } catch (claimErr: any) {
+      return res.status(claimErr.status || 403).json({
+        error: claimErr.message,
+        ...(claimErr.code ? { code: claimErr.code } : {}),
+      });
+    }
+
+    if (member.idDocKey && member.idDocKey !== cleanKey) {
+      await getStorageAdapter().deleteObject(member.idDocKey).catch(() => {});
+    }
+    member.idDocKey = cleanKey;
+    member.idDocUploadedAt = new Date();
+    member.idDocumentType = (
+      ALLOWED_ID_DOC_TYPES.has(String(idDocumentType || ''))
+        ? String(idDocumentType)
+        : 'aadhaar_masked'
+    ) as any;
+    member.idConsentAcceptedAt = new Date();
+    member.idConsentVersion = 'dpdp-2025-v1';
+    member.idConsentPurpose = 'hotel_checkin';
+    await household.save();
+    await markPendingUploadsAttached([cleanKey]);
+
+    // Write-only response: returns zero keys or URLs pre-OTP
+    return res.json({
+      ok: true,
+      memberId: String(member._id),
+      hasIdDoc: true,
+      idDocumentType: member.idDocumentType,
+    });
+  }
+);
 
 router.post('/portal/:slug/g/:accessToken/upload-url', async (req: Request, res: Response) => {
   const ctx = await requireVerifiedGuest(req, res);
@@ -738,9 +1158,11 @@ router.post('/portal/:slug/g/:accessToken/member-docs', async (req: Request, res
     }
     member.idDocKey = cleanKey;
     member.idDocUploadedAt = new Date();
-    member.idDocumentType = ALLOWED_ID_DOC_TYPES.has(String(idDocumentType || ''))
-      ? String(idDocumentType)
-      : 'aadhaar_masked';
+    member.idDocumentType = (
+      ALLOWED_ID_DOC_TYPES.has(String(idDocumentType || ''))
+        ? String(idDocumentType)
+        : 'aadhaar_masked'
+    ) as any;
     member.idConsentAcceptedAt = new Date();
     member.idConsentVersion = 'dpdp-2025-v1';
     member.idConsentPurpose = 'hotel_checkin';
@@ -1294,10 +1716,21 @@ router.get('/portal/:slug/me', async (req: Request, res: Response) => {
         })
         .filter(Boolean);
 
-  const meCoupleStory = await resolveSignedCoupleStory(wedding, {
-    onlyWhenEnabled: true,
-    forPublicGuest: true,
-  });
+  const [meCoupleStory, meRoyalHaveliMedia, meCeremonyMediaMap] = await Promise.all([
+    resolveSignedCoupleStory(wedding, {
+      onlyWhenEnabled: true,
+      forPublicGuest: true,
+    }),
+    resolveSignedRoyalHaveliMedia(wedding, { forPublicGuest: true }),
+    resolveSignedCeremonyMediaMap(ceremonyView.visibleCeremonies as any[]),
+  ]);
+  const decoratedCeremonyView = {
+    ...ceremonyView,
+    visibleCeremonies: (ceremonyView.visibleCeremonies || []).map((c: any) => ({
+      ...c,
+      mediaUrls: meCeremonyMediaMap[String(c._id)] || [],
+    })),
+  };
 
   return res.json({
     role,
@@ -1345,6 +1778,8 @@ router.get('/portal/:slug/me', async (req: Request, res: Response) => {
       customInviteMedia: wedding.customInviteMedia?.status === 'published' ? wedding.customInviteMedia : null,
       rsvpConfig: effectiveRsvpConfig,
       inviteTiers: wedding.inviteTiers || [],
+      royalHaveliMedia: meRoyalHaveliMedia,
+      royalHaveliEtiquette: (wedding as any).royalHaveliEtiquette || null,
       ...(meCoupleStory ? { coupleStory: meCoupleStory } : {}),
     },
     toneCopy,
@@ -1374,10 +1809,12 @@ router.get('/portal/:slug/me', async (req: Request, res: Response) => {
       isPrimarySession,
       isIndividualGuest: Boolean(household.isIndividualGuest || effectiveScope === 'individual'),
       rsvpStatus: household.rsvpStatus,
+      rsvpSubmittedByName: household.rsvpSubmittedByName || undefined,
+      __v: typeof household.__v === 'number' ? household.__v : 0,
       memberCount: isMomentsViewer ? 0 : household.members.length,
       customTags: Array.isArray(household.customTags) ? household.customTags : [],
     },
-    ceremonyView,
+    ceremonyView: decoratedCeremonyView,
     unlockedDetails: {
       familyInviteCode:
         isMomentsViewer || effectiveScope === 'individual' || effectiveScope === 'named_only'
@@ -1749,6 +2186,7 @@ router.post('/portal/:slug/me/rsvp', async (req: Request, res: Response) => {
         ? req.body.mode
         : 'attending',
       expectedVersion: req.body.expectedVersion,
+      submittedByMemberId: ctx.sessionMemberId ? String(ctx.sessionMemberId) : undefined,
       declineBlessingNote: req.body.declineBlessingNote,
       songRequest: req.body.songRequest,
       sangeetPerformanceOptIn: req.body.sangeetPerformanceOptIn,

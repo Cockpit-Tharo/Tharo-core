@@ -30,11 +30,17 @@ import { handOffHouseholdToHuman } from '../../core/pipo/wedding/weddingGuestCon
 
 const APP_BASE_DOMAIN = process.env.WEDDING_BASE_DOMAIN || 'tharo.tech';
 
-export function buildGuestPortalUrl(wedding: Pick<IWedding, 'subdomainSlug' | 'customDomain'>, accessToken: string): string {
+export function buildGuestPortalUrl(
+  wedding: Pick<IWedding, 'subdomainSlug' | 'customDomain'>,
+  accessToken: string,
+  memberId?: string
+): string {
+  const cleanMemberId = String(memberId || '').trim();
+  const suffix = cleanMemberId ? `?m=${encodeURIComponent(cleanMemberId)}` : '';
   if (wedding.customDomain) {
-    return `https://${wedding.customDomain}/g/${accessToken}`;
+    return `https://${wedding.customDomain}/g/${accessToken}${suffix}`;
   }
-  return `https://weds.${APP_BASE_DOMAIN}/${wedding.subdomainSlug}/g/${accessToken}`;
+  return `https://weds.${APP_BASE_DOMAIN}/${wedding.subdomainSlug}/g/${accessToken}${suffix}`;
 }
 
 export function getCurrentUtcMonthKey(now = new Date()): string {
@@ -772,6 +778,7 @@ export async function previewCustomGroupDispatch(input: {
           }
         }
         seenPhones.add(normalizedMemberPhone);
+        const memberPortalLink = buildGuestPortalUrl(wedding, hh.accessToken, String(m._id));
         const vars = {
           salutation: m.salutation || hh.salutation,
           member_name: m.fullName,
@@ -779,7 +786,7 @@ export async function previewCustomGroupDispatch(input: {
           room_number: roomNumber,
           pickup_time: pickupTime,
           invited_ceremonies: invitedNames,
-          portal_link: portalLink,
+          portal_link: memberPortalLink,
           greeting: toneBlock.greeting,
         };
         const rendered = renderTonePhrase(
@@ -798,7 +805,7 @@ export async function previewCustomGroupDispatch(input: {
           phoneE164: normalizedMemberPhone,
           isWithin24hWindow: is24h,
           renderedMessage: rendered,
-          portalLink,
+          portalLink: memberPortalLink,
           waMeLink: `https://wa.me/${normalizedMemberPhone.replace('+', '')}?text=${encodeURIComponent(rendered)}`,
           warnings,
         });
@@ -824,6 +831,10 @@ export async function previewCustomGroupDispatch(input: {
       for (const rec of recipients) {
         if (seenPhones.has(rec.phoneE164)) continue;
         seenPhones.add(rec.phoneE164);
+        const recPortalLink =
+          recipients.length > 1 || (!rec.isPrimary && rec.memberId)
+            ? buildGuestPortalUrl(wedding, hh.accessToken, rec.memberId)
+            : portalLink;
         const vars = {
           salutation: rec.salutation || hh.salutation,
           member_name: rec.isPrimary ? (hh.members[0]?.fullName || hh.householdName) : rec.recipientName,
@@ -831,7 +842,7 @@ export async function previewCustomGroupDispatch(input: {
           room_number: roomNumber,
           pickup_time: pickupTime,
           invited_ceremonies: invitedNames,
-          portal_link: portalLink,
+          portal_link: recPortalLink,
           greeting: toneBlock.greeting,
         };
         const rendered = renderTonePhrase(
@@ -851,7 +862,7 @@ export async function previewCustomGroupDispatch(input: {
           phoneE164: rec.phoneE164,
           isWithin24hWindow: is24h,
           renderedMessage: rendered,
-          portalLink,
+          portalLink: recPortalLink,
           waMeLink: `https://wa.me/${rec.phoneE164.replace('+', '')}?text=${encodeURIComponent(rendered)}`,
           warnings,
         });
@@ -1013,6 +1024,10 @@ export async function queueWeddingInviteCampaign(input: {
     let sentInviteForHh = false;
 
     for (const rec of recipients) {
+      const recPortalLink =
+        recipients.length > 1 || (!rec.isPrimary && rec.memberId)
+          ? buildGuestPortalUrl(wedding, hh.accessToken, rec.memberId)
+          : portalLink;
       const idempKey = rec.isPrimary
         ? `${input.weddingId}:${String(hh._id)}:invite_v1`
         : `${input.weddingId}:${String(hh._id)}:invite_v1:${rec.phoneE164}`;
@@ -1029,9 +1044,9 @@ export async function queueWeddingInviteCampaign(input: {
           autoStage: 'invite',
           templateCategory: 'utility_template',
           templateName: 'tharo_wedding_invite_v1',
-          resolvedBody: `${tone.greeting} ${tone.welcomeLine} ${portalLink}`,
-          templateVariables: [tone.greeting, tone.welcomeLine, portalLink],
-          portalLink,
+          resolvedBody: `${tone.greeting} ${tone.welcomeLine} ${recPortalLink}`,
+          templateVariables: [tone.greeting, tone.welcomeLine, recPortalLink],
+          portalLink: recPortalLink,
           scheduledFor: now,
           priority: 2,
           status: 'queued',
@@ -1052,6 +1067,10 @@ export async function queueWeddingInviteCampaign(input: {
 
     if (hh.rsvpStatus === 'pending') {
       for (const rec of recipients) {
+        const recPortalLink =
+          recipients.length > 1 || (!rec.isPrimary && rec.memberId)
+            ? buildGuestPortalUrl(wedding, hh.accessToken, rec.memberId)
+            : portalLink;
         const nudgeKey = rec.isPrimary
           ? `${input.weddingId}:${String(hh._id)}:rsvp_nudge_d5`
           : `${input.weddingId}:${String(hh._id)}:rsvp_nudge_d5:${rec.phoneE164}`;
@@ -1068,9 +1087,9 @@ export async function queueWeddingInviteCampaign(input: {
             autoStage: 'rsvp_nudge',
             templateCategory: 'utility_template',
             templateName: 'tharo_wedding_rsvp_nudge_v1',
-            resolvedBody: `${tone.greeting} Reminder: ${tone.rsvpPrompt} ${portalLink}`,
-            templateVariables: [tone.greeting, tone.rsvpPrompt, portalLink],
-            portalLink,
+            resolvedBody: `${tone.greeting} Reminder: ${tone.rsvpPrompt} ${recPortalLink}`,
+            templateVariables: [tone.greeting, tone.rsvpPrompt, recPortalLink],
+            portalLink: recPortalLink,
             scheduledFor: fiveDaysLater,
             priority: 4,
             status: 'queued',
@@ -1457,13 +1476,17 @@ export async function syncHouseholdPrepReminders(input: {
       minute: '2-digit',
       hour12: true,
     });
-    const portalLink = buildGuestPortalUrl(input.wedding as any, input.household.accessToken);
-    const body = `Reminder: ${ceremony.title} starts at ${startLabel} · Venue: ${effectiveVenue} · Dress: ${
-      ceremony.dressCode || 'Festive Traditional'
-    }. View map & schedule: ${portalLink}`;
+    const basePortalLink = buildGuestPortalUrl(input.wedding as any, input.household.accessToken);
 
     const targetScheduledFor = scheduledFor.getTime() < now.getTime() ? now : scheduledFor;
     for (const rec of recipients) {
+      const portalLink =
+        recipients.length > 1 || (!rec.isPrimary && rec.memberId)
+          ? buildGuestPortalUrl(input.wedding as any, input.household.accessToken, rec.memberId)
+          : basePortalLink;
+      const body = `Reminder: ${ceremony.title} starts at ${startLabel} · Venue: ${effectiveVenue} · Dress: ${
+        ceremony.dressCode || 'Festive Traditional'
+      }. View map & schedule: ${portalLink}`;
       const idempotencyKey = rec.isPrimary
         ? `${String(input.wedding._id)}:${String(input.household._id)}:prep:${ceremonyId}`
         : `${String(input.wedding._id)}:${String(input.household._id)}:prep:${ceremonyId}:${rec.phoneE164}`;
@@ -1664,6 +1687,10 @@ export async function syncWeddingAutomatedReminders(input: {
       for (const n of nudgeCandidates) {
         if (startMs > now.getTime() && n.at.getTime() > startMs) continue;
         for (const rec of recipients) {
+          const recPortalLink =
+            recipients.length > 1 || (!rec.isPrimary && rec.memberId)
+              ? buildGuestPortalUrl(wedding, hh.accessToken, rec.memberId)
+              : portalLink;
           const key = rec.isPrimary
             ? `${String(wedding._id)}:${String(hh._id)}:${n.suffix}`
             : `${String(wedding._id)}:${String(hh._id)}:${n.suffix}:${rec.phoneE164}`;
@@ -1679,9 +1706,9 @@ export async function syncWeddingAutomatedReminders(input: {
             autoStage: 'rsvp_nudge',
             templateCategory: 'utility_template',
             templateName: 'tharo_wedding_rsvp_nudge_v1',
-            resolvedBody: `${tone.greeting} (${n.label} reminder) ${tone.rsvpPrompt} ${portalLink}`,
-            templateVariables: [tone.greeting, tone.rsvpPrompt, portalLink],
-            portalLink,
+            resolvedBody: `${tone.greeting} (${n.label} reminder) ${tone.rsvpPrompt} ${recPortalLink}`,
+            templateVariables: [tone.greeting, tone.rsvpPrompt, recPortalLink],
+            portalLink: recPortalLink,
             scheduledFor: n.at,
             priority: 4,
             status: 'queued',
@@ -1772,21 +1799,26 @@ export async function queueCeremonyLiveAlert(input: {
   const seq = Number(input.ceremony.icsSequence || 1);
 
   for (const hh of households) {
-    const portalLink = buildGuestPortalUrl(input.wedding as any, hh.accessToken);
-    const defaultMsg = input.reasonLabel
-      ? `Update for ${input.ceremony.title} (${input.reasonLabel}): now at ${startLabel}, Venue: ${effectiveVenue}. Details: ${portalLink}`
-      : `Schedule update for ${input.ceremony.title}: ${startLabel} at ${effectiveVenue}. Details: ${portalLink}`;
-
-    const resolvedBody = (input.customWhatsappMessage || defaultMsg)
-      .replaceAll('{{ceremony_title}}', input.ceremony.title)
-      .replaceAll('{{venue}}', effectiveVenue)
-      .replaceAll('{{start_time}}', startLabel)
-      .replaceAll('{{portal_link}}', portalLink);
+    const basePortalLink = buildGuestPortalUrl(input.wedding as any, hh.accessToken);
 
     const recipients = resolveHouseholdWhatsAppRecipients(hh, {
       defaultCountry: resolveCountryIso2((input.wedding as any).venueCountry),
     });
     for (const rec of recipients) {
+      const portalLink =
+        recipients.length > 1 || (!rec.isPrimary && rec.memberId)
+          ? buildGuestPortalUrl(input.wedding as any, hh.accessToken, rec.memberId)
+          : basePortalLink;
+      const defaultMsg = input.reasonLabel
+        ? `Update for ${input.ceremony.title} (${input.reasonLabel}): now at ${startLabel}, Venue: ${effectiveVenue}. Details: ${portalLink}`
+        : `Schedule update for ${input.ceremony.title}: ${startLabel} at ${effectiveVenue}. Details: ${portalLink}`;
+
+      const resolvedBody = (input.customWhatsappMessage || defaultMsg)
+        .replaceAll('{{ceremony_title}}', input.ceremony.title)
+        .replaceAll('{{venue}}', effectiveVenue)
+        .replaceAll('{{start_time}}', startLabel)
+        .replaceAll('{{portal_link}}', portalLink);
+
       const alertKey = rec.isPrimary
         ? `${String(input.wedding._id)}:live:${String(input.ceremony._id)}:seq${seq}:${String(hh._id)}`
         : `${String(input.wedding._id)}:live:${String(input.ceremony._id)}:seq${seq}:${String(hh._id)}:${rec.phoneE164}`;

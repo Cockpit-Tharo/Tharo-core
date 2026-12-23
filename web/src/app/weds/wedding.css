@@ -117,6 +117,475 @@
     inset 0 1px 0 rgba(255, 255, 255, 0.55);
 }
 
+/* ==========================================================================
+   ROYAL HAVELI BARAAT (`royal-haveli`) — Scoped Heritage Storybook Primitives
+   ========================================================================== */
+html:has(.rh-storybook-root),
+body:has(.rh-storybook-root) {
+  overflow-x: clip !important;
+  overflow-y: visible !important;
+  height: auto !important;
+  max-height: none !important;
+  overscroll-behavior-y: auto;
+}
+
+html:has([data-rh-doors-locked='true']),
+body:has([data-rh-doors-locked='true']) {
+  overflow: hidden !important;
+  height: 100svh !important;
+  max-height: 100svh !important;
+}
+
+.rh-sticky-stage {
+  contain: layout style paint;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  transform: translateZ(0);
+}
+
+/* ==========================================================================
+   GPU-Composited Choreographed Beat Stages (Zero mid-scroll lag on mobile)
+   No permanent `will-change` sprawl so mobile GPUs never thrash tile memory.
+   Driven by `data-rh-*-stage="0|1|2"` with hysteresis callbacks.
+   ========================================================================== */
+
+/* Beat 2: Baraat Street Pan + Groom on Ghodi + Dhol + Story + 3-Photo Strip */
+[data-rh-beat2-stage] [data-rh-baraat-wall],
+[data-rh-beat2-stage] [data-rh-dhol-group] {
+  transition: transform 0.85s cubic-bezier(0.22, 1, 0.36, 1);
+  backface-visibility: hidden;
+}
+[data-rh-beat2-stage='0'] [data-rh-baraat-wall] {
+  transform: translate3d(0%, 0, 0);
+}
+[data-rh-beat2-stage='1'] [data-rh-baraat-wall] {
+  transform: translate3d(-13%, 0, 0);
+}
+[data-rh-beat2-stage='2'] [data-rh-baraat-wall] {
+  transform: translate3d(-26%, 0, 0);
+}
+[data-rh-beat2-stage='0'] [data-rh-dhol-group] {
+  transform: translate3d(0%, 0, 0);
+}
+[data-rh-beat2-stage='1'] [data-rh-dhol-group] {
+  transform: translate3d(12%, 0, 0);
+}
+[data-rh-beat2-stage='2'] [data-rh-dhol-group] {
+  transform: translate3d(26%, 0, 0);
+}
+
+[data-rh-beat2-stage] [data-rh-story-window] {
+  transition:
+    opacity 0.38s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+/* Show Story cleanly right on arrival (stage 0 & 1) so nothing is ever blank/missed */
+[data-rh-beat2-stage='0'] [data-rh-story-window],
+[data-rh-beat2-stage='1'] [data-rh-story-window] {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+  pointer-events: auto;
+}
+[data-rh-beat2-stage='2'] [data-rh-story-window] {
+  opacity: 0;
+  transform: translate3d(0, -16px, 0) scale(0.96);
+  pointer-events: none;
+}
+
+[data-rh-beat2-stage] [data-rh-floating-strip] {
+  transition:
+    opacity 0.45s cubic-bezier(0.22, 1, 0.36, 1) 0.08s,
+    transform 0.55s cubic-bezier(0.22, 1, 0.36, 1) 0.06s;
+}
+[data-rh-beat2-stage='0'] [data-rh-floating-strip],
+[data-rh-beat2-stage='1'] [data-rh-floating-strip] {
+  opacity: 0;
+  transform: translate3d(16%, 0, 0);
+  pointer-events: none;
+}
+[data-rh-beat2-stage='2'] [data-rh-floating-strip] {
+  opacity: 1;
+  transform: translate3d(0%, 0, 0);
+  pointer-events: auto;
+}
+
+/* Convergence: Groom Left + Bride Doli Right -> Dead-Center Varmala */
+[data-rh-conv-stage] [data-rh-conv-groom],
+[data-rh-conv-stage] [data-rh-conv-bride] {
+  transition:
+    transform 0.78s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.4s ease-out;
+  backface-visibility: hidden;
+}
+[data-rh-conv-stage='0'] [data-rh-conv-groom] {
+  transform: translate3d(-55%, 0, 0);
+  opacity: 0.95;
+}
+[data-rh-conv-stage='0'] [data-rh-conv-bride] {
+  transform: translate3d(55%, 0, 0);
+  opacity: 0.95;
+}
+[data-rh-conv-stage='1'] [data-rh-conv-groom],
+[data-rh-conv-stage='1'] [data-rh-conv-bride] {
+  transform: translate3d(0%, 0, 0);
+  opacity: 1;
+}
+[data-rh-conv-stage='2'] [data-rh-conv-groom] {
+  transform: translate3d(-16%, 0, 0);
+  opacity: 0;
+}
+[data-rh-conv-stage='2'] [data-rh-conv-bride] {
+  transform: translate3d(16%, 0, 0);
+  opacity: 0;
+}
+
+[data-rh-conv-stage] [data-rh-varmala-reveal] {
+  transition:
+    opacity 0.5s cubic-bezier(0.22, 1, 0.36, 1) 0.08s,
+    transform 0.6s cubic-bezier(0.22, 1, 0.36, 1) 0.06s;
+}
+[data-rh-conv-stage='0'] [data-rh-varmala-reveal],
+[data-rh-conv-stage='1'] [data-rh-varmala-reveal] {
+  opacity: 0;
+  transform: translate3d(0, 14px, 0) scale(0.93);
+}
+[data-rh-conv-stage='2'] [data-rh-varmala-reveal] {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+}
+
+/* Shehnai Prelude -> Snappy Jarokha Zoom into Starlit Sangeet */
+[data-rh-prelude-stage] [data-rh-prelude-ribbon] {
+  transition:
+    opacity 0.25s ease-out,
+    transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+[data-rh-prelude-stage] [data-rh-arch-frame] {
+  transition:
+    transform 0.58s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.3s ease-out 0.16s;
+}
+[data-rh-prelude-stage] [data-rh-shehnai-crossfade],
+[data-rh-prelude-stage] [data-rh-prelude-street] {
+  transition: opacity 0.48s ease-in-out 0.08s;
+}
+[data-rh-prelude-stage='0'] [data-rh-prelude-ribbon] {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+}
+[data-rh-prelude-stage='0'] [data-rh-arch-frame] {
+  opacity: 1;
+  transform: scale(1);
+}
+[data-rh-prelude-stage='0'] [data-rh-shehnai-crossfade] {
+  opacity: 0;
+}
+[data-rh-prelude-stage='0'] [data-rh-prelude-street] {
+  opacity: 1;
+}
+[data-rh-prelude-stage='1'] [data-rh-prelude-ribbon] {
+  opacity: 0;
+  transform: translate3d(0, -10px, 0);
+}
+[data-rh-prelude-stage='1'] [data-rh-arch-frame] {
+  opacity: 0;
+  transform: scale(2.8);
+}
+[data-rh-prelude-stage='1'] [data-rh-shehnai-crossfade] {
+  opacity: 1;
+}
+[data-rh-prelude-stage='1'] [data-rh-prelude-street] {
+  opacity: 0;
+}
+
+/* Arch & Video Portal Snappy GPU Stage Transitions (zero missed scenes on mobile flick) */
+[data-rh-arch-stage] [data-rh-arch-stage-a] {
+  transition:
+    opacity 0.2s ease-out,
+    transform 0.25s ease-out;
+}
+[data-rh-arch-stage] [data-rh-arch-frame],
+[data-rh-arch-stage] [data-rh-arch-void] {
+  transition:
+    transform 0.48s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.26s ease-out 0.14s;
+}
+[data-rh-arch-stage] [data-rh-stage-c-bg],
+[data-rh-arch-stage] [data-rh-stage-c-scrim] {
+  transition: opacity 0.46s ease-in-out 0.04s;
+}
+[data-rh-arch-stage] [data-rh-stage-c-card] {
+  transition:
+    opacity 0.5s cubic-bezier(0.22, 1, 0.36, 1) 0.08s,
+    transform 0.62s cubic-bezier(0.22, 1, 0.36, 1) 0.06s;
+  transform-origin: center 62%;
+}
+[data-rh-arch-stage] [data-rh-pass1-title] {
+  transition:
+    opacity 0.28s ease-out,
+    transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Plain & Gallery: 0 = preview, 1 = zoomed silk scroll */
+[data-rh-arch-stage='0'] [data-rh-arch-stage-a] {
+  opacity: 1;
+  transform: scale(1);
+}
+[data-rh-arch-stage='0'] [data-rh-arch-frame],
+[data-rh-arch-stage='0'] [data-rh-arch-void] {
+  opacity: 1;
+  transform: scale(1);
+}
+[data-rh-arch-stage='0'] [data-rh-stage-c-bg],
+[data-rh-arch-stage='0'] [data-rh-stage-c-scrim] {
+  opacity: 0;
+}
+[data-rh-arch-stage='0'] [data-rh-stage-c-card] {
+  opacity: 0;
+  transform: translate3d(0, 44px, 0) scale(0.74);
+  pointer-events: none;
+}
+[data-rh-arch-stage='0'] [data-rh-pass1-title] {
+  opacity: 0;
+  transform: translate3d(0, 12px, 0);
+}
+
+/* Video intermediate scenery hold (stage=1 on video portals) */
+[data-rh-arch-stage='1'] [data-rh-arch-stage-a] {
+  opacity: 0;
+  transform: scale(1.04);
+}
+[data-rh-arch-stage='1'] [data-rh-arch-frame],
+[data-rh-arch-stage='1'] [data-rh-arch-void] {
+  opacity: 0;
+  transform: scale(2.9);
+}
+[data-rh-arch-stage='1'] [data-rh-stage-c-bg] {
+  opacity: 1;
+}
+[data-rh-arch-stage='1'] [data-rh-stage-c-scrim] {
+  opacity: 0;
+}
+[data-rh-arch-stage='1'] [data-rh-stage-c-card] {
+  opacity: 0;
+  transform: translate3d(0, 44px, 0) scale(0.74);
+  pointer-events: none;
+}
+[data-rh-arch-stage='1'][data-rh-arch-kind='plain'] [data-rh-stage-c-card] {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+  pointer-events: auto;
+}
+[data-rh-arch-stage='1'] [data-rh-pass1-title] {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+}
+
+/* Video Stage 2: Frosted Scrim + Details Card */
+[data-rh-arch-stage='2'] [data-rh-arch-stage-a],
+[data-rh-arch-stage='2'] [data-rh-arch-frame],
+[data-rh-arch-stage='2'] [data-rh-arch-void] {
+  opacity: 0;
+  transform: scale(2.9);
+}
+[data-rh-arch-stage='2'] [data-rh-pass1-title] {
+  opacity: 0;
+  transform: translate3d(0, -10px, 0);
+}
+[data-rh-arch-stage='2'] [data-rh-stage-c-bg],
+[data-rh-arch-stage='2'] [data-rh-stage-c-scrim] {
+  opacity: 1;
+}
+[data-rh-arch-stage='2'] [data-rh-stage-c-card] {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+  pointer-events: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-rh-beat2-stage] *,
+  [data-rh-conv-stage] *,
+  [data-rh-prelude-stage] *,
+  [data-rh-arch-stage] * {
+    transition: none !important;
+  }
+}
+
+.rh-storybook-root {
+  --rh-paper: #f9f7f2;
+  --rh-parchment: #f5efe2;
+  --rh-ink: #3c2f2f;
+  --rh-deep-ink: #2e1402;
+  --rh-gold: #c69749;
+  --rh-crimson: #8b1e24;
+  --rh-indigo: #131d35;
+  font-family: var(--font-rh-jakarta), var(--wed-font-sans-latin);
+  background-color: var(--rh-paper);
+  color: var(--rh-ink);
+}
+
+.rh-font-display {
+  font-family: var(--font-rh-cinzel), var(--wed-font-serif);
+}
+
+.rh-font-serif {
+  font-family: var(--font-rh-cormorant), var(--wed-font-serif);
+}
+
+.rh-font-script {
+  font-family: var(--font-rh-script), var(--font-rh-cormorant), cursive;
+}
+
+.rh-font-sans {
+  font-family: var(--font-rh-jakarta), var(--wed-font-sans-latin);
+}
+
+.rh-door-perspective {
+  perspective: 1400px;
+  perspective-origin: 50% 50%;
+}
+
+.rh-door-leaf-left {
+  transform-origin: left center;
+  transform-style: preserve-3d;
+  backface-visibility: hidden;
+  transition: transform 0.9s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+.rh-door-leaf-right {
+  transform-origin: right center;
+  transform-style: preserve-3d;
+  backface-visibility: hidden;
+  transition: transform 0.9s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+.rh-door-leaf-left[data-open='true'] {
+  transform: rotateY(-98deg);
+}
+
+.rh-door-leaf-right[data-open='true'] {
+  transform: rotateY(98deg);
+}
+
+@keyframes rhSwayLeft {
+  0%, 100% { transform: rotate(-1.8deg); }
+  50% { transform: rotate(2.1deg); }
+}
+
+@keyframes rhSwayRight {
+  0%, 100% { transform: scaleX(-1) rotate(-2deg); }
+  50% { transform: scaleX(-1) rotate(2.2deg); }
+}
+
+@keyframes rhSwayBottomLeft {
+  0%, 100% { transform: rotate(1.6deg) translateY(0px); }
+  50% { transform: rotate(-1.8deg) translateY(-3px); }
+}
+
+@keyframes rhSwayBottomRight {
+  0%, 100% { transform: scaleX(-1) rotate(1.8deg) translateY(0px); }
+  50% { transform: scaleX(-1) rotate(-1.6deg) translateY(-3px); }
+}
+
+@keyframes rhToranSway {
+  0%, 100% { transform: rotate(-0.8deg); }
+  50% { transform: rotate(0.9deg); }
+}
+
+@keyframes rhChandelierRock {
+  0%, 100% { transform: rotate(-2.2deg); }
+  50% { transform: rotate(2.2deg); }
+}
+
+@keyframes rhAgniPulse {
+  0%, 100% { opacity: 0.58; transform: scale(0.97); }
+  50% { opacity: 0.92; transform: scale(1.06); }
+}
+
+@keyframes rhEqualizer {
+  0%, 100% { transform: scaleY(0.35); }
+  50% { transform: scaleY(1); }
+}
+
+@keyframes rhMicroFloat {
+  0%, 100% { transform: translateY(0px); opacity: 0.72; }
+  50% { transform: translateY(4px); opacity: 1; }
+}
+
+.rh-sound-bar {
+  transform-origin: bottom center;
+  animation: rhEqualizer 0.85s ease-in-out infinite;
+}
+
+.rh-micro-chevron {
+  animation: rhMicroFloat 2.1s ease-in-out infinite;
+}
+
+.rh-flora-tl {
+  transform-origin: top left;
+  animation: rhSwayLeft 5.8s ease-in-out infinite;
+}
+
+.rh-flora-tr {
+  transform-origin: top right;
+  animation: rhSwayRight 6.9s ease-in-out infinite;
+}
+
+.rh-flora-bl {
+  transform-origin: bottom left;
+  animation: rhSwayBottomLeft 7.6s ease-in-out infinite;
+}
+
+.rh-flora-br {
+  transform-origin: bottom right;
+  animation: rhSwayBottomRight 6.4s ease-in-out infinite;
+}
+
+.rh-toran-sway {
+  transform-origin: top center;
+  animation: rhToranSway 6.2s ease-in-out infinite;
+}
+
+.rh-chandelier-rock {
+  transform-origin: top center;
+  animation: rhChandelierRock 5.6s ease-in-out infinite;
+}
+
+.rh-agni-aura {
+  animation: rhAgniPulse 2.4s ease-in-out infinite;
+}
+
+.rh-feathered-watercolor {
+  -webkit-mask-image:
+    linear-gradient(180deg, transparent 0%, #000 18%, #000 84%, transparent 100%),
+    linear-gradient(90deg, transparent 0%, #000 14%, #000 86%, transparent 100%);
+  mask-image:
+    linear-gradient(180deg, transparent 0%, #000 18%, #000 84%, transparent 100%),
+    linear-gradient(90deg, transparent 0%, #000 14%, #000 86%, transparent 100%);
+  -webkit-mask-composite: source-in;
+  mask-composite: intersect;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rh-flora-tl,
+  .rh-flora-tr,
+  .rh-flora-bl,
+  .rh-flora-br,
+  .rh-toran-sway,
+  .rh-chandelier-rock,
+  .rh-agni-aura,
+  .rh-sound-bar,
+  .rh-micro-chevron {
+    animation: none !important;
+  }
+  .rh-door-leaf-left,
+  .rh-door-leaf-right {
+    transition-duration: 0.01ms !important;
+  }
+}
+
 [data-wed-dark="true"] .weds-floating-pill-dock {
   border-color: color-mix(in srgb, var(--wed-accent) 34%, rgba(255, 255, 255, 0.14));
   box-shadow:

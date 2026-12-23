@@ -2,7 +2,37 @@ import type { Metadata } from 'next';
 import React from 'react';
 import { notFound } from 'next/navigation';
 import { cookies } from 'next/headers';
+import { Cinzel, Cormorant_Garamond, Great_Vibes, Plus_Jakarta_Sans } from 'next/font/google';
 import { fetchPublicInviteServer, getWeddingRequestHost } from '@/weds/lib/serverSession';
+
+const rhCormorant = Cormorant_Garamond({
+  subsets: ['latin'],
+  weight: ['400', '500', '600', '700'],
+  style: ['normal', 'italic'],
+  variable: '--font-rh-cormorant',
+  display: 'swap',
+});
+
+const rhCinzel = Cinzel({
+  subsets: ['latin'],
+  weight: ['500', '600', '700'],
+  variable: '--font-rh-cinzel',
+  display: 'swap',
+});
+
+const rhJakarta = Plus_Jakarta_Sans({
+  subsets: ['latin'],
+  weight: ['400', '500', '600', '700'],
+  variable: '--font-rh-jakarta',
+  display: 'swap',
+});
+
+const rhScript = Great_Vibes({
+  subsets: ['latin'],
+  weight: ['400'],
+  variable: '--font-rh-script',
+  display: 'swap',
+});
 import { buildWeddingHref } from '@/weds/lib/routing';
 import { WeddingThemeProvider } from '@/components/weds/WeddingThemeProvider';
 import { mergeDesignerTokens } from '@/weds/lib/themeEngine';
@@ -75,7 +105,11 @@ export default async function WeddingSlugLayout({
         enabledLocales={cover.enabledLocales}
         initialDictionary={initialDict}
       >
-        <div className="weds-viewport-shell">{children}</div>
+        <div
+          className={`weds-viewport-shell ${rhCormorant.variable} ${rhCinzel.variable} ${rhJakarta.variable} ${rhScript.variable}`}
+        >
+          {children}
+        </div>
       </WeddingLocaleProvider>
     </WeddingThemeProvider>
   );

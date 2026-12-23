@@ -2042,11 +2042,14 @@ export const WeddingPlannerHubView: React.FC<WeddingPlannerHubViewProps> = ({
                   </div>
                 )}
                 <PlannerThemeDesignTab
-                  wedding={activeWedding}
+                  wedding={overview?.wedding || activeWedding}
+                  ceremonies={ceremonies}
                   themes={themes}
                   tonePacks={tonePacks}
                   showKpiWidgets={showKpiWidgets}
-                  onPublished={() => loadActiveWeddingDetails(activeWeddingId)}
+                  onPublished={async () => {
+                    await Promise.all([loadPortfolio(), loadActiveWeddingDetails(activeWeddingId)]);
+                  }}
                 />
               </WeddingReadOnlyGuard>
             )}

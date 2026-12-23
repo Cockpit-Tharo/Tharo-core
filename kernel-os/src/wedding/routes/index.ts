@@ -64,7 +64,8 @@ import getRoomModel from '../models/Room';
 import { hashWeddingSecret } from '../utils/cryptoUtils';
 import { assertValidWeddingStorageKey, buildWatermarkedIdAsset } from '../adapters/storage/PrivateR2WeddingAdapter';
 import { normalizeToE164, resolveCountryIso2 } from '../utils/phoneUtils';
-import { resolveSignedCoupleStory } from '../services/coupleStoryService';
+import { resolveSignedCoupleStory, resolveSignedRoyalHaveliMedia } from '../services/coupleStoryService';
+import getWeddingGameModel from '../models/WeddingGame';
 import { previewPortalTicketOcr } from '../services/weddingOcrService';
 
 const weddingRouter = Router();
@@ -312,12 +313,36 @@ weddingRouter.get('/:slug/public-invite', async (req: Request, res: Response) =>
         return '';
       }
     };
-    const [backdropWebpUrl, archFrameWebpUrl, crestWebpUrl, guestCoupleStory] = await Promise.all([
-      signOptionalArtwork((wedding as any).backdropWebpKey),
-      signOptionalArtwork((wedding as any).archFrameWebpKey),
-      signOptionalArtwork((wedding as any).crestWebpKey),
-      resolveSignedCoupleStory(wedding, { onlyWhenEnabled: true, forPublicGuest: true }),
-    ]);
+    const [backdropWebpUrl, archFrameWebpUrl, crestWebpUrl, guestCoupleStory, royalHaveliMedia, publicGamesRaw] =
+      await Promise.all([
+        signOptionalArtwork((wedding as any).backdropWebpKey),
+        signOptionalArtwork((wedding as any).archFrameWebpKey),
+        signOptionalArtwork((wedding as any).crestWebpKey),
+        resolveSignedCoupleStory(wedding, { onlyWhenEnabled: true, forPublicGuest: true }),
+        resolveSignedRoyalHaveliMedia(wedding, { forPublicGuest: true }),
+        getWeddingGameModel()
+          .find({
+            weddingId: wedding._id,
+            isEnabled: true,
+            type: { $in: ['trivia', 'predictions', 'this_or_that'] },
+          })
+          .select('type title description questions')
+          .lean(),
+      ]);
+
+    const publicGames = (publicGamesRaw || []).map((g: any) => ({
+      _id: String(g._id),
+      type: g.type,
+      title: g.title,
+      description: g.description || '',
+      questions: Array.isArray(g.questions)
+        ? g.questions.map((q: any) => ({
+            questionId: q.questionId,
+            prompt: q.prompt,
+            options: Array.isArray(q.options) ? q.options : [],
+          }))
+        : [],
+    }));
 
     return res.json({
       weddingId: String(wedding._id),
@@ -348,6 +373,9 @@ weddingRouter.get('/:slug/public-invite', async (req: Request, res: Response) =>
       defaultLocale: wedding.defaultLocale,
       enabledLocales: wedding.enabledLocales,
       ...(guestCoupleStory ? { coupleStory: guestCoupleStory } : {}),
+      royalHaveliMedia,
+      royalHaveliEtiquette: (wedding as any).royalHaveliEtiquette || null,
+      ...(publicGames.length > 0 ? { publicGames } : {}),
       toneCopy: {
         default: {
           blessingHeader: wedding.toneCopy?.default?.blessingHeader || '',

@@ -31,6 +31,12 @@ import { SalonDatePicker } from '@/components/salon/shared/SalonDatePicker';
 import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
 import { WEDDING_SLATE_INPUT_CLASS, WeddingTahoeToggle } from './WeddingFormControls';
 import { WeddingSenderSetupPanel } from './WeddingSenderSetupPanel';
+import { PlannerRsvpQuestionsEditor, type HospQuestionDraft } from './PlannerRsvpQuestionsEditor';
+import {
+  PlannerRoyalHaveliEtiquettePanel,
+  type RoyalHaveliEtiquetteDraft,
+} from './PlannerRoyalHaveliEtiquettePanel';
+import { PlannerCoupleTriviaPanel } from './PlannerCoupleTriviaPanel';
 
 interface WeddingInviteConfigPanelProps {
   wedding: any;
@@ -135,8 +141,9 @@ export function WeddingInviteConfigPanel({
   const [newDietLabel, setNewDietLabel] = useState('');
   const [newDietEarly, setNewDietEarly] = useState(false);
   const [newBeverageLabel, setNewBeverageLabel] = useState('');
-  const [newQuestionLabel, setNewQuestionLabel] = useState('');
-  const [newQuestionType, setNewQuestionType] = useState<'boolean' | 'text'>('boolean');
+  const [royalHaveliEtiquette, setRoyalHaveliEtiquette] = useState<RoyalHaveliEtiquetteDraft>(
+    () => wedding?.royalHaveliEtiquette || {}
+  );
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<{ text: string; tone: 'info' | 'success' | 'error' } | null>(null);
 
@@ -160,6 +167,7 @@ export function WeddingInviteConfigPanel({
     setMaskSensitiveIds(wedding?.maskSensitiveIds !== false);
     setPrivacyContactEmail(wedding?.privacyContactEmail || '');
     setPrivacyContactPhoneE164(wedding?.privacyContactPhoneE164 || '');
+    setRoyalHaveliEtiquette(wedding?.royalHaveliEtiquette || {});
   }, [wedding?._id, wedding?.updatedAt]);
 
   useEffect(() => {
@@ -326,28 +334,6 @@ export function WeddingInviteConfigPanel({
     }
   };
 
-  const addCustomQuestion = () => {
-    const clean = newQuestionLabel.trim();
-    if (!clean) return;
-    const key = clean.toLowerCase().replace(/[^a-z0-9]+/g, '_');
-    const current = stripAllergyQuestions(rsvpConfig.questions || []);
-    setRsvpConfig({
-      ...rsvpConfig,
-      questions: [
-        ...current,
-        {
-          key,
-          label: clean,
-          type: newQuestionType,
-          enabled: true,
-          pageGroup: 'travel_stay',
-          sortOrder: current.length + 1,
-        },
-      ],
-    });
-    setNewQuestionLabel('');
-  };
-
   const handleSaveAll = async () => {
     setSaving(true);
     setNotice(null);
@@ -387,6 +373,7 @@ export function WeddingInviteConfigPanel({
         privacyContactEmail: privacyContactEmail.trim(),
         privacyContactPhoneE164: privacyContactPhoneE164.trim(),
         venueTimezone: resolvedTimezone,
+        royalHaveliEtiquette,
       };
 
       await weddingApiFetch(`/planner/weddings/${encodeURIComponent(wedding._id)}/invite-config`, {
@@ -431,9 +418,6 @@ export function WeddingInviteConfigPanel({
     const hit = questionsList.find((q) => q.key === key);
     return hit ? Boolean(hit.enabled) : defaultOn;
   };
-  const customQuestions = questionsList.filter(
-    (q) => !['song_request', 'wheelchair_need', 'crib_need'].includes(String(q.key))
-  );
 
   return (
     <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none pb-28 lg:pb-6 space-y-3">
@@ -954,85 +938,16 @@ export function WeddingInviteConfigPanel({
                 />
               </div>
 
-              {customQuestions.length > 0 && (
-                <div className="space-y-1.5 pt-1">
-                  {customQuestions.map((q) => (
-                    <div
-                      key={q.key}
-                      className="salon-tahoe-inset-well rounded-xl px-3 py-2 flex items-center justify-between gap-2"
-                    >
-                      <button
-                        type="button"
-                        role="switch"
-                        aria-checked={Boolean(q.enabled)}
-                        aria-label={`Toggle ${q.label}`}
-                        onClick={() =>
-                          setRsvpConfig({
-                            ...rsvpConfig,
-                            questions: questionsList.map((item) =>
-                              item.key === q.key ? { ...item, enabled: !item.enabled } : item
-                            ),
-                          })
-                        }
-                        className={`w-8 h-4.5 rounded-full inline-flex items-center transition-colors shrink-0 cursor-pointer ${q.enabled ? 'bg-teal-600' : 'bg-slate-300 dark:bg-white/20'
-                          }`}
-                      >
-                        <span
-                          className={`w-3.5 h-3.5 rounded-full bg-white shadow-sm transition-transform ${q.enabled ? 'translate-x-[16px]' : 'translate-x-[2px]'
-                            }`}
-                        />
-                      </button>
-                      <span className="flex-1 text-xs font-medium text-slate-900 dark:text-white whitespace-normal break-words">
-                        {q.label}
-                      </span>
-                      <span className="text-[10px] font-semibold uppercase text-slate-400 shrink-0">
-                        {q.type}
-                      </span>
-                      <button
-                        type="button"
-                        data-wedding-mutating="true"
-                        aria-label={`Remove question ${q.label}`}
-                        data-tahoe-tooltip="Remove question"
-                        onClick={() =>
-                          setRsvpConfig({
-                            ...rsvpConfig,
-                            questions: questionsList.filter((item) => item.key !== q.key),
-                          })
-                        }
-                        className="tahoe-touch-target relative w-6 h-6 rounded-md hover:bg-rose-50 dark:hover:bg-rose-950/40 text-slate-400 hover:text-rose-600 inline-flex items-center justify-center cursor-pointer shrink-0"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              <div className="flex items-center gap-2">
-                <input
-                  type="text"
-                  value={newQuestionLabel}
-                  onChange={(e) => setNewQuestionLabel(e.target.value)}
-                  placeholder="Add custom prompt (e.g. Need Mehendi Artist Slot?)"
-                  className="flex-1 h-8 rounded-xl bg-white/82 dark:bg-[#17181b] border border-slate-200/85 dark:border-white/10 px-2.5 text-base md:text-xs"
-                />
-                <SalonSelect
-                  value={newQuestionType}
-                  onChange={(e) => setNewQuestionType(e.target.value as 'boolean' | 'text')}
-                  className="h-8 rounded-xl bg-white/82 dark:bg-[#17181b] border border-slate-200/85 dark:border-white/10 px-2 text-base md:text-xs"
-                >
-                  <option value="boolean">Yes / No</option>
-                  <option value="text">Text</option>
-                </SalonSelect>
-                <button
-                  type="button"
-                  data-wedding-mutating="true"
-                  onClick={addCustomQuestion}
-                  className="h-8 px-3 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-800 dark:text-zinc-100 cursor-pointer"
-                >
-                  Add
-                </button>
-              </div>
+              <PlannerRsvpQuestionsEditor
+                questions={(questionsList || []) as HospQuestionDraft[]}
+                ceremonies={ceremonies || []}
+                onChange={(nextQuestions) =>
+                  setRsvpConfig({
+                    ...rsvpConfig,
+                    questions: nextQuestions,
+                  })
+                }
+              />
 
               <div className="pt-2 border-t border-slate-200/70 dark:border-white/[0.08] space-y-2">
                 <WeddingTahoeToggle
@@ -1104,6 +1019,13 @@ export function WeddingInviteConfigPanel({
                 </div>
               </section>
             )}
+
+            <PlannerRoyalHaveliEtiquettePanel
+              value={royalHaveliEtiquette}
+              onChange={setRoyalHaveliEtiquette}
+            />
+
+            {wedding?._id && <PlannerCoupleTriviaPanel weddingId={String(wedding._id)} />}
           </div>
         </div>
       )}

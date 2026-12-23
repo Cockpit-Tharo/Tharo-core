@@ -126,6 +126,15 @@ export function WeddingCeremoniesView({
   const [isPrivate, setIsPrivate] = useState(false);
   const [isSolemnRitual, setIsSolemnRitual] = useState(false);
   const [programNotes, setProgramNotes] = useState('');
+  const [poeticSubtitle, setPoeticSubtitle] = useState('');
+  const [fullAddress, setFullAddress] = useState('');
+  const [subRituals, setSubRituals] = useState<Array<{ label: string; time: string }>>([]);
+  const [hostContactName, setHostContactName] = useState('');
+  const [hostContactPhone, setHostContactPhone] = useState('');
+  const [mediaKeys, setMediaKeys] = useState<string[]>([]);
+  const [mediaUrls, setMediaUrls] = useState<string[]>([]);
+  const [uploadingCerPhoto, setUploadingCerPhoto] = useState(false);
+  const [layoutStyle, setLayoutStyle] = useState<'' | 'arch' | 'silk_scroll'>('');
   const [startTimeInput, setStartTimeInput] = useState('');
   const [endTimeInput, setEndTimeInput] = useState('');
   const [venueMapUrl, setVenueMapUrl] = useState('');
@@ -295,6 +304,14 @@ export function WeddingCeremoniesView({
     setIsPrivate(false);
     setIsSolemnRitual(false);
     setProgramNotes('');
+    setPoeticSubtitle('');
+    setFullAddress('');
+    setSubRituals([]);
+    setHostContactName('');
+    setHostContactPhone('');
+    setMediaKeys([]);
+    setMediaUrls([]);
+    setLayoutStyle('');
     setStartTimeInput(toDatetimeLocalValue(wedding.startDate));
     setEndTimeInput(
       toDatetimeLocalValue(new Date(new Date(wedding.startDate).getTime() + 4 * 3600 * 1000))
@@ -334,6 +351,18 @@ export function WeddingCeremoniesView({
     setIsPrivate(Boolean(ceremony.isPrivate));
     setIsSolemnRitual(Boolean(ceremony.isSolemnRitual));
     setProgramNotes(ceremony.programNotes || '');
+    setPoeticSubtitle(ceremony.poeticSubtitle || '');
+    setFullAddress(ceremony.fullAddress || '');
+    setSubRituals(Array.isArray(ceremony.subRituals) ? ceremony.subRituals : []);
+    setHostContactName(ceremony.hostContact?.name || '');
+    setHostContactPhone(ceremony.hostContact?.phone || '');
+    setMediaKeys(Array.isArray(ceremony.mediaKeys) ? ceremony.mediaKeys : []);
+    setMediaUrls(Array.isArray(ceremony.mediaUrls) ? ceremony.mediaUrls : []);
+    setLayoutStyle(
+      ceremony.layoutStyle === 'arch' || ceremony.layoutStyle === 'silk_scroll'
+        ? ceremony.layoutStyle
+        : ''
+    );
     setStartTimeInput(toDatetimeLocalValue(ceremony.startTime));
     setEndTimeInput(toDatetimeLocalValue(ceremony.endTime));
     setVenueMapUrl(ceremony.venueMapUrl || '');
@@ -408,6 +437,17 @@ export function WeddingCeremoniesView({
         strictStartTime,
         customPrepLeadMinutes: parsedLead,
         programNotes: programNotes.trim() || undefined,
+        poeticSubtitle: poeticSubtitle.trim() || undefined,
+        fullAddress: fullAddress.trim() || undefined,
+        subRituals: subRituals
+          .map((r) => ({ label: r.label.trim(), time: r.time.trim() }))
+          .filter((r) => r.label && r.time),
+        hostContact:
+          hostContactName.trim() || hostContactPhone.trim()
+            ? { name: hostContactName.trim(), phone: hostContactPhone.trim() }
+            : null,
+        mediaKeys,
+        layoutStyle: layoutStyle || null,
         rsvpOverrides: { pureVegOnly, barDisabled, skipRsvp },
         contingencies: cleanedContingencies,
       };
@@ -572,6 +612,32 @@ export function WeddingCeremoniesView({
               <option value="custom">Custom Celebration</option>
             </SalonSelect>
           </div>
+          <label className="flex flex-col gap-1">
+            <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">
+              Poetic Subtitle (Optional)
+            </span>
+            <input
+              type="text"
+              value={poeticSubtitle}
+              onChange={(e) => setPoeticSubtitle(e.target.value)}
+              placeholder="e.g. A Ritual of Faith, Joy & Devotion"
+              className={WEDDING_SLATE_INPUT_CLASS}
+            />
+          </label>
+          <div className="flex flex-col gap-1">
+            <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">
+              Royal Haveli Layout Style
+            </span>
+            <SalonSelect
+              value={layoutStyle}
+              onChange={(e) => setLayoutStyle(e.target.value as '' | 'arch' | 'silk_scroll')}
+              className="h-9 w-full rounded-xl bg-white/82 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
+            >
+              <option value="">Auto (Story Default)</option>
+              <option value="arch">Carved Sandstone Arch</option>
+              <option value="silk_scroll">Royal Silk Scroll Banner</option>
+            </SalonSelect>
+          </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div className="flex flex-col gap-1">
               <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">Start Date &amp; Time</span>
@@ -656,6 +722,18 @@ export function WeddingCeremoniesView({
                   ? 'e.g. Lily Pond Courtyard, Heritage Wing'
                   : 'e.g. City Palace Zenana Mahal, Udaipur'
               }
+              className={WEDDING_SLATE_INPUT_CLASS}
+            />
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="text-[11.5px] font-semibold text-slate-700 dark:text-zinc-300">
+              Full Venue Street Address (Optional)
+            </span>
+            <input
+              type="text"
+              value={fullAddress}
+              onChange={(e) => setFullAddress(e.target.value)}
+              placeholder="e.g. Pichola Palace Road, Udaipur, Rajasthan 313001"
               className={WEDDING_SLATE_INPUT_CLASS}
             />
           </label>
@@ -886,6 +964,150 @@ export function WeddingCeremoniesView({
               className={WEDDING_SLATE_TEXTAREA_CLASS}
             />
           </label>
+
+          {/* Sub-Rituals Schedule (e.g. Varmala 4 PM, Pheras 6 PM) */}
+          <div className="space-y-1.5 rounded-xl bg-white/75 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/10 p-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200">
+                Sub-Ritual Timings ({subRituals.length}/8)
+              </span>
+              <button
+                type="button"
+                onClick={() =>
+                  subRituals.length < 8 &&
+                  setSubRituals((prev) => [...prev, { label: '', time: '' }])
+                }
+                className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 cursor-pointer"
+              >
+                + Add Ritual
+              </button>
+            </div>
+            {subRituals.map((r, rIdx) => (
+              <div key={rIdx} className="grid grid-cols-5 gap-1.5 items-center">
+                <input
+                  type="text"
+                  value={r.label}
+                  onChange={(e) =>
+                    setSubRituals((prev) =>
+                      prev.map((item, idx) =>
+                        idx === rIdx ? { ...item, label: e.target.value } : item
+                      )
+                    )
+                  }
+                  placeholder="Ritual (e.g. Varmala)"
+                  className="col-span-3 h-7 rounded-lg bg-white dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2 text-[11px]"
+                />
+                <input
+                  type="text"
+                  value={r.time}
+                  onChange={(e) =>
+                    setSubRituals((prev) =>
+                      prev.map((item, idx) =>
+                        idx === rIdx ? { ...item, time: e.target.value } : item
+                      )
+                    )
+                  }
+                  placeholder="4:00 PM"
+                  className="col-span-1 h-7 rounded-lg bg-white dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-1.5 text-[11px]"
+                />
+                <button
+                  type="button"
+                  onClick={() => setSubRituals((prev) => prev.filter((_, idx) => idx !== rIdx))}
+                  className="text-[10.5px] font-semibold text-rose-600 cursor-pointer"
+                >
+                  Del
+                </button>
+              </div>
+            ))}
+          </div>
+
+          {/* Per-Event Host Point of Contact + Ceremony Photos (up to 3) */}
+          <div className="grid grid-cols-2 gap-2">
+            <input
+              type="text"
+              value={hostContactName}
+              onChange={(e) => setHostContactName(e.target.value)}
+              placeholder="Event RSVP Contact Name"
+              className={WEDDING_SLATE_INPUT_CLASS}
+            />
+            <input
+              type="text"
+              value={hostContactPhone}
+              onChange={(e) => setHostContactPhone(e.target.value)}
+              placeholder="Contact Phone"
+              className={WEDDING_SLATE_INPUT_CLASS}
+            />
+          </div>
+          <div className="space-y-1.5 rounded-xl bg-white/75 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/10 p-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200">
+                Ceremony Photos ({mediaKeys.length}/3)
+              </span>
+              {mediaKeys.length < 3 && (
+                <label className="h-7 px-2.5 rounded-lg salon-tahoe-control-pill text-[11px] font-semibold inline-flex items-center cursor-pointer">
+                  <span>{uploadingCerPhoto ? 'Uploading…' : '+ Upload Photo'}</span>
+                  <input
+                    type="file"
+                    accept="image/webp,image/png,image/jpeg"
+                    className="hidden"
+                    disabled={uploadingCerPhoto}
+                    onChange={async (e) => {
+                      const f = e.target.files?.[0];
+                      e.currentTarget.value = '';
+                      if (!f) return;
+                      setUploadingCerPhoto(true);
+                      try {
+                        const mimeType = f.type || 'image/webp';
+                        const meta = await weddingApiFetch<{ uploadUrl: string; storageKey: string }>(
+                          `/planner/weddings/${encodeURIComponent(wedding._id)}/theme-artwork/upload-url`,
+                          {
+                            method: 'POST',
+                            body: JSON.stringify({
+                              slot: 'ceremony_photo',
+                              fileName: f.name,
+                              mimeType,
+                              fileSizeBytes: f.size,
+                            }),
+                          }
+                        );
+                        const putRes = await fetch(meta.uploadUrl, {
+                          method: 'PUT',
+                          headers: { 'Content-Type': mimeType },
+                          body: f,
+                        });
+                        if (!putRes.ok) throw new Error('Ceremony image upload failed');
+                        setMediaKeys((prev) => [...prev, meta.storageKey]);
+                        setMediaUrls((prev) => [...prev, URL.createObjectURL(f)]);
+                      } catch (err: any) {
+                        setNotice(err?.message || 'Unable to upload ceremony photo.');
+                      } finally {
+                        setUploadingCerPhoto(false);
+                      }
+                    }}
+                  />
+                </label>
+              )}
+            </div>
+            {mediaUrls.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {mediaUrls.map((u, idx) => (
+                  <div key={idx} className="relative w-12 h-12 rounded-lg overflow-hidden border border-slate-200">
+                    <img src={u} alt={`Ceremony ${idx + 1}`} className="w-full h-full object-cover" />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMediaUrls((prev) => prev.filter((_, i) => i !== idx));
+                        setMediaKeys((prev) => prev.filter((_, i) => i !== idx));
+                      }}
+                      className="absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-black/70 text-white text-[9px] leading-none flex items-center justify-center cursor-pointer"
+                    >
+                      x
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       ),
     },

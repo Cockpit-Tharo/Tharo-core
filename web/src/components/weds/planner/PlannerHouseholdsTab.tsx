@@ -28,7 +28,7 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import { WEDDING_API_BASE, weddingApiFetch } from '@/weds/lib/apiClient';
-import { buildWeddingHref, copyTextSafe } from '@/weds/lib/routing';
+import { buildWeddingAbsoluteUrl, buildWeddingHref, copyTextSafe } from '@/weds/lib/routing';
 import { SalonKpiCard, SalonKpiStrip } from '@/components/salon/shared/SalonKpiStrip';
 import { MicroGradientRing, MicroProportionalTrack } from '@/components/widgets/SalonBentoCharts';
 import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
@@ -1990,6 +1990,18 @@ export function PlannerHouseholdsTab({
                       );
                     },
                   },
+                  {
+                    id: 'export-rsvp-answers',
+                    label: 'Export RSVP & Answers XLSX',
+                    title: 'Download Full Household RSVP, Dietary, Travel & Custom Question Answers',
+                    icon: <Download className="w-3.5 h-3.5 shrink-0" />,
+                    onClick: () => {
+                      window.open(
+                        `${WEDDING_API_BASE}/planner/weddings/${encodeURIComponent(wedding._id)}/exports/rsvp_answers?format=xlsx`,
+                        '_blank'
+                      );
+                    },
+                  },
                 ]}
               />
               {!isReadOnly && activeDrawer !== 'add_household' && (
@@ -2804,6 +2816,12 @@ export function PlannerHouseholdsTab({
                       </span>
                     }
                   />
+                  {selectedHousehold.rsvpSubmittedByName && (
+                    <SalonInspectorKvRow
+                      label="RSVP Filled By"
+                      value={selectedHousehold.rsvpSubmittedByName}
+                    />
+                  )}
                   <SalonInspectorKvRow
                     label="Geography"
                     value={formatGuestOriginLabel(selectedHousehold.guestOrigin)}
@@ -3056,6 +3074,30 @@ export function PlannerHouseholdsTab({
                       }
                       label="Mute Automated WhatsApp Reminders (Do Not Disturb)"
                     />
+                    {(selectedHousehold.songRequest ||
+                      selectedHousehold.sangeetPerformanceOptIn ||
+                      selectedHousehold.declineBlessingNote) && (
+                      <div className="rounded-lg bg-slate-50 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/10 p-2.5 space-y-1 text-[11px]">
+                        {selectedHousehold.songRequest && (
+                          <p className="text-slate-700 dark:text-zinc-200">
+                            <span className="font-semibold">Sangeet Song Request:</span>{' '}
+                            {selectedHousehold.songRequest}
+                          </p>
+                        )}
+                        {selectedHousehold.sangeetPerformanceOptIn && (
+                          <p className="text-slate-700 dark:text-zinc-200">
+                            <span className="font-semibold">Dance Performance:</span>{' '}
+                            {selectedHousehold.sangeetPerformanceNote || 'Opted in'}
+                          </p>
+                        )}
+                        {selectedHousehold.declineBlessingNote && (
+                          <p className="text-slate-700 dark:text-zinc-200">
+                            <span className="font-semibold">Blessing / Hospitality Note:</span>{' '}
+                            {selectedHousehold.declineBlessingNote}
+                          </p>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   {/* Guest Geography Tier & Early/Late Stay Flags */}
@@ -3628,6 +3670,25 @@ export function PlannerHouseholdsTab({
                                   : 'No separate phone'}
                               </span>
                               <div className="flex items-center gap-1.5">
+                                {selectedHousehold.accessToken && wedding?.subdomainSlug && (
+                                  <button
+                                    type="button"
+                                    onClick={async () => {
+                                      const personalUrl = buildWeddingAbsoluteUrl(
+                                        wedding.subdomainSlug,
+                                        `g/${encodeURIComponent(selectedHousehold.accessToken)}?m=${encodeURIComponent(memberIdStr)}`,
+                                        host
+                                      );
+                                      await copyTextSafe(personalUrl);
+                                      setStatusMsg(`Copied personal RSVP link for ${m.fullName}`);
+                                    }}
+                                    title={`Copy personal link for ${m.fullName}`}
+                                    className="tahoe-touch-target relative h-5 px-2 rounded bg-slate-100 hover:bg-slate-200 dark:bg-white/10 dark:hover:bg-white/15 text-[10px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
+                                  >
+                                    <Copy className="w-2.5 h-2.5" />
+                                    <span>Personal Link</span>
+                                  </button>
+                                )}
                                 {!isReadOnly && inspectorEditMode && hasOwnPhone && !isPrimary && (
                                   <button
                                     type="button"
@@ -3800,12 +3861,39 @@ export function PlannerHouseholdsTab({
                         )}
                         <p className="text-[11px] text-slate-500 dark:text-zinc-400">
                           Diet: {(m.dietaryTags || ['Vegetarian']).join(', ')}
+                          {m.beverageChoice ? ` · Drink: ${m.beverageChoice}` : ''}
                           {m.joinSource === 'invite_code'
                             ? ' · Joined via Family Code'
                             : m.joinSource === 'slot_claim'
                             ? ' · Claimed via Shared Link'
                             : ''}
                         </p>
+                        {m.rsvpAnswers && Object.keys(m.rsvpAnswers).length > 0 && (
+                          <div className="rounded-lg bg-slate-50 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/10 px-2.5 py-1.5 space-y-0.5 text-[11px]">
+                            <span className="font-semibold text-slate-700 dark:text-zinc-200 block">
+                              RSVP Question Responses
+                            </span>
+                            {Object.entries(m.rsvpAnswers).map(([qKey, qVal]) => {
+                              const qMeta = (wedding?.rsvpConfig?.questions || []).find(
+                                (q: any) => q.key === qKey
+                              );
+                              const qLabel = qMeta?.label || qKey.replace(/_/g, ' ');
+                              const displayVal = Array.isArray(qVal)
+                                ? qVal.join(', ')
+                                : typeof qVal === 'boolean'
+                                  ? qVal
+                                    ? 'Yes'
+                                    : 'No'
+                                  : String(qVal);
+                              if (!displayVal) return null;
+                              return (
+                                <p key={qKey} className="text-slate-600 dark:text-zinc-300">
+                                  <span className="font-medium">{qLabel}:</span> {displayVal}
+                                </p>
+                              );
+                            })}
+                          </div>
+                        )}
                         {(m.travelLegs || []).length > 0 && (
                           <div className="space-y-1 pt-0.5">
                             {(m.travelLegs || []).map((leg: any, legIdx: number) => {

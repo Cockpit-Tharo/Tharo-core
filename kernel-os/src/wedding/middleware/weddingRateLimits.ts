@@ -40,3 +40,25 @@ export const weddingSlotClaimLimiter = rateLimit({
     code: 'SLOT_CLAIM_RATE_LIMITED',
   },
 });
+
+export const weddingPendingZeroOtpRsvpLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: () => resolveOtpRateMax(15, 500),
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    error: 'Too many RSVP submission attempts. Please wait a few minutes and try again.',
+    code: 'PENDING_RSVP_RATE_LIMITED',
+  },
+});
+
+export const weddingPendingIdUploadLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: () => resolveOtpRateMax(6, 200),
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    error: 'Too many document upload attempts. Please wait a few minutes and try again.',
+    code: 'PENDING_ID_UPLOAD_RATE_LIMITED',
+  },
+});

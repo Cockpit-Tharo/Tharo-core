@@ -4,8 +4,15 @@ import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { ArrowRight, CalendarCheck2, Check, CheckCircle2, Copy, HeartHandshake, Lock, QrCode, RotateCcw, Sparkles, Utensils, X } from 'lucide-react';
 import { ThemeCoverLoader } from '../themes/ThemeCoverLoader';
+import { resolveRegistryKey } from '../themes/registry';
+import { RoyalAanganStoryExperience } from './RoyalAanganStoryExperience';
+import { RoyalHaveliStoryExperience } from './royal-haveli/RoyalHaveliStoryExperience';
 import type { PublicInviteCoverData } from '../themes/types';
-import { buildWeddingThemeCssVars, resolveThemeTokens } from '@/weds/lib/themeEngine';
+import {
+  buildWeddingThemeCssVars,
+  LEGACY_BUILTIN_THEME_KEYS,
+  resolveThemeTokens,
+} from '@/weds/lib/themeEngine';
 import { mergeDesignerTokens } from '../themes/sharedPrimitives';
 import { LocalePillSwitcher } from '../LocalePillSwitcher';
 import { useWeddingLocale } from '../WeddingLocaleProvider';
@@ -27,15 +34,33 @@ interface PersonalizedTokenInfo {
   invitedSeatCap?: number;
   momentsViewerCode?: string | null;
   isVerifiedSession: boolean;
+  accessMode?: 'public' | 'pending_open' | 'verified_session' | 'post_rsvp_auto_general';
+  pendingRsvpAllowed?: boolean;
+  isPostRsvpAutoGeneral?: boolean;
+  recipientMember?: { memberId: string; fullName: string; salutation?: string } | null;
+  pendingMembers?: Array<{
+    memberId: string;
+    fullName: string;
+    salutation?: string;
+    ageGroup?: 'adult' | 'child' | 'elder';
+    isPrimary?: boolean;
+    invitedCeremonyIds?: string[];
+  }>;
+  hasPrivateCeremoniesCount?: number;
+  memberIdParam?: string | null;
+  rsvpSubmittedByName?: string;
+  householdVersion?: number;
 }
 
 interface PublicInviteExperienceProps {
   cover: PublicInviteCoverData;
   host: string;
   personalized?: PersonalizedTokenInfo | null;
+  isPostRsvpAutoGeneral?: boolean;
   authenticatedDefaultSubpath?: string | null;
   isPlannerPreview?: boolean;
   initialReplaySeal?: boolean;
+  themeOverride?: string | null;
 }
 
 function renderTemplate(str: string, vars: Record<string, string>) {
@@ -49,9 +74,11 @@ export function PublicInviteExperience({
   cover,
   host,
   personalized,
+  isPostRsvpAutoGeneral = false,
   authenticatedDefaultSubpath,
   isPlannerPreview = false,
   initialReplaySeal = false,
+  themeOverride = null,
 }: PublicInviteExperienceProps) {
   const { activeLocale, t } = useWeddingLocale();
   const [showDeclineBox, setShowDeclineBox] = useState(false);
@@ -478,7 +505,21 @@ export function PublicInviteExperience({
     </div>
   );
 
-  if (!envelopeOpened) {
+  const resolvedPresetKey = resolveRegistryKey(
+    themeOverride ||
+      (cover.themePresetKey &&
+      !LEGACY_BUILTIN_THEME_KEYS.includes(String(cover.themePresetKey).toLowerCase().trim())
+        ? cover.themePresetKey
+        : 'royal_haveli')
+  );
+  const isRoyalHaveliTheme =
+    resolvedPresetKey === 'royal_haveli' &&
+    cover.inviteCardMode !== 'full_custom_designer';
+  const isStoryTheme =
+    resolvedPresetKey === 'royal_aangan_story' &&
+    cover.inviteCardMode !== 'full_custom_designer';
+
+  if (!envelopeOpened && !isStoryTheme && !isRoyalHaveliTheme) {
     return (
       <div style={envelopeThemeVars} className="min-h-[100dvh] w-full">
         <WeddingEnvelopeSeal
@@ -500,56 +541,121 @@ export function PublicInviteExperience({
 
   return (
     <>
-      <ThemeCoverLoader
-        cover={cover}
-        resolvedGreeting={resolvedGreeting}
-        resolvedBlessing={resolvedBlessing}
-        resolvedWelcome={resolvedWelcome}
-        dateRangeLabel={dateRangeLabel}
-        daysToGo={daysToGo}
-        topBarSlot={topBarSlot}
-        personalizedSlot={personalizedSlot}
-        footerActionSlot={
-          <div className="space-y-4">
-            {cover?.coupleStory?.enabled && (
-              <button
-                type="button"
-                onClick={() => setShowStorySheet(true)}
-                className="w-full text-left weds-ornamental-card rounded-[26px] p-5 flex items-center justify-between gap-3.5 cursor-pointer hover:border-[color:var(--wed-primary)]/45 transition-colors"
-              >
-                <div className="flex items-center gap-3.5 min-w-0">
-                  <span className="w-11 h-11 rounded-2xl bg-[color:var(--wed-primary)]/12 text-[color:var(--wed-primary)] inline-flex items-center justify-center shrink-0">
-                    <HeartHandshake className="w-5 h-5" />
-                  </span>
-                  <div className="min-w-0 space-y-0.5">
-                    <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[color:var(--wed-accent)]">
-                      {t('label_our_story_family')}
-                    </p>
-                    <p className="weds-editorial-heading text-lg font-semibold text-[color:var(--wed-ink)] truncate">
-                      {cover.coupleStory.headline?.trim() || t('cta_explore_story')}
-                    </p>
-                    <p className="text-xs text-[color:var(--wed-muted-ink)] truncate">
-                      {t('msg_story_teaser_fallback')}
-                    </p>
-                  </div>
-                </div>
-                <span className="min-h-[44px] px-4 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-xs font-semibold inline-flex items-center gap-1.5 shrink-0">
-                  <span className="hidden sm:inline">{t('cta_explore_story')}</span>
-                  <ArrowRight className="w-4 h-4 shrink-0" />
-                </span>
-              </button>
-            )}
-            {footerActionSlot}
-          </div>
-        }
-      />
+      {isRoyalHaveliTheme ? (
+        <RoyalHaveliStoryExperience
+          cover={cover}
+          host={host}
+          personalized={personalized}
+          isPostRsvpAutoGeneral={isPostRsvpAutoGeneral}
+          authenticatedDefaultSubpath={authenticatedDefaultSubpath}
+          isPlannerPreview={isPlannerPreview}
+          resolvedGreeting={resolvedGreeting}
+          resolvedBlessing={resolvedBlessing}
+          resolvedWelcome={resolvedWelcome}
+          dateRangeLabel={dateRangeLabel}
+          onOpenAuthSheet={() => {
+            setShowShareModal(false);
+            setShowAvailabilitySheet(true);
+          }}
+        />
+      ) : isStoryTheme ? (
+        <RoyalAanganStoryExperience
+          cover={cover}
+          host={host}
+          personalized={personalized}
+          personalizedScopeLabel={personalizedScopeLabel}
+          authenticatedDefaultSubpath={authenticatedDefaultSubpath}
+          isPlannerPreview={isPlannerPreview}
+          resolvedGreeting={resolvedGreeting}
+          resolvedBlessing={resolvedBlessing}
+          resolvedWelcome={resolvedWelcome}
+          dateRangeLabel={dateRangeLabel}
+          daysToGo={daysToGo}
+          envelopeOpened={envelopeOpened}
+          onOpenEnvelope={handleOpenEnvelope}
+          onReplaySeal={() => setEnvelopeOpened(false)}
+          onOpenRsvpSheet={() => {
+            setShowShareModal(false);
+            setShowAvailabilitySheet(true);
+          }}
+          onOpenShareModal={() => {
+            setShowAvailabilitySheet(false);
+            setShowShareModal(true);
+          }}
+          onOpenMomentsSheet={() => {
+            setLoginInitialTab('moments');
+            setLoginPrefillCode(personalized?.momentsViewerCode || '');
+            setShowAvailabilitySheet(true);
+          }}
+          declineControl={
+            personalized
+              ? {
+                  declineSaved,
+                  showDeclineBox,
+                  setShowDeclineBox,
+                  blessingNote,
+                  setBlessingNote,
+                  declining,
+                  declineError,
+                  onSubmitDecline: handleZeroOtpDecline,
+                }
+              : undefined
+          }
+        />
+      ) : (
+        <>
+          <ThemeCoverLoader
+            cover={cover}
+            resolvedGreeting={resolvedGreeting}
+            resolvedBlessing={resolvedBlessing}
+            resolvedWelcome={resolvedWelcome}
+            dateRangeLabel={dateRangeLabel}
+            daysToGo={daysToGo}
+            topBarSlot={topBarSlot}
+            personalizedSlot={personalizedSlot}
+            footerActionSlot={
+              <div className="space-y-4">
+                {cover?.coupleStory?.enabled && (
+                  <button
+                    type="button"
+                    onClick={() => setShowStorySheet(true)}
+                    className="w-full text-left weds-ornamental-card rounded-[26px] p-5 flex items-center justify-between gap-3.5 cursor-pointer hover:border-[color:var(--wed-primary)]/45 transition-colors"
+                  >
+                    <div className="flex items-center gap-3.5 min-w-0">
+                      <span className="w-11 h-11 rounded-2xl bg-[color:var(--wed-primary)]/12 text-[color:var(--wed-primary)] inline-flex items-center justify-center shrink-0">
+                        <HeartHandshake className="w-5 h-5" />
+                      </span>
+                      <div className="min-w-0 space-y-0.5">
+                        <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[color:var(--wed-accent)]">
+                          {t('label_our_story_family')}
+                        </p>
+                        <p className="weds-editorial-heading text-lg font-semibold text-[color:var(--wed-ink)] truncate">
+                          {cover.coupleStory.headline?.trim() || t('cta_explore_story')}
+                        </p>
+                        <p className="text-xs text-[color:var(--wed-muted-ink)] truncate">
+                          {t('msg_story_teaser_fallback')}
+                        </p>
+                      </div>
+                    </div>
+                    <span className="min-h-[44px] px-4 rounded-full bg-[color:var(--wed-primary)] text-[color:var(--wed-primary-ink)] text-xs font-semibold inline-flex items-center gap-1.5 shrink-0">
+                      <span className="hidden sm:inline">{t('cta_explore_story')}</span>
+                      <ArrowRight className="w-4 h-4 shrink-0" />
+                    </span>
+                  </button>
+                )}
+                {footerActionSlot}
+              </div>
+            }
+          />
 
-      <GuestCoupleStorySheet
-        open={showStorySheet}
-        onClose={() => setShowStorySheet(false)}
-        story={cover?.coupleStory}
-        coupleLabel={`${cover.coupleNames.partner1} & ${cover.coupleNames.partner2}`}
-      />
+          <GuestCoupleStorySheet
+            open={showStorySheet}
+            onClose={() => setShowStorySheet(false)}
+            story={cover?.coupleStory}
+            coupleLabel={`${cover.coupleNames.partner1} & ${cover.coupleNames.partner2}`}
+          />
+        </>
+      )}
 
       <GuestBottomSheet
         open={showShareModal}

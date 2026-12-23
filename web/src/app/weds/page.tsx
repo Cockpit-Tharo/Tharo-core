@@ -11,7 +11,7 @@ export default async function WeddingHomePage() {
   const plannerHref = getPlannerBasePath(host);
 
   return (
-    <WeddingThemeProvider presetKey="royal_rajasthani">
+    <WeddingThemeProvider presetKey="royal_haveli">
       <WeddingLocaleProvider defaultLocale="en" enabledLocales={['en', 'hi']}>
         <WeddingLandingCard plannerHref={plannerHref} />
       </WeddingLocaleProvider>

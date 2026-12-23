@@ -89,11 +89,17 @@ export async function fetchWeddingSessionServer(
   }
 }
 
-export async function fetchTokenPortalServer(slug: string, accessToken: string): Promise<any | null> {
+export async function fetchTokenPortalServer(
+  slug: string,
+  accessToken: string,
+  memberId?: string
+): Promise<any | null> {
   try {
     const cookieHeader = await buildForwardCookieHeader();
+    const cleanMemberId = String(memberId || '').trim();
+    const qs = cleanMemberId ? `?m=${encodeURIComponent(cleanMemberId)}` : '';
     const res = await fetch(
-      `${KERNEL_API_URL}/api/wedding/guest/portal/${encodeURIComponent(slug)}/g/${encodeURIComponent(accessToken)}`,
+      `${KERNEL_API_URL}/api/wedding/guest/portal/${encodeURIComponent(slug)}/g/${encodeURIComponent(accessToken)}${qs}`,
       {
         method: 'GET',
         headers: cookieHeader ? { Cookie: cookieHeader } : {},

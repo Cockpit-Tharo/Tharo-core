@@ -764,6 +764,8 @@ export async function submitGuestRsvp(input: {
   householdId: string;
   mode: 'attending' | 'maybe' | 'declined' | 'preserve';
   expectedVersion?: number;
+  requirePendingStatus?: boolean;
+  submittedByMemberId?: string;
   declineBlessingNote?: string;
   songRequest?: string;
   sangeetPerformanceOptIn?: boolean;
@@ -783,7 +785,7 @@ export async function submitGuestRsvp(input: {
     dietaryTags?: string[];
     accessibilityTags?: string[];
     beverageChoice?: string;
-    rsvpAnswers?: Record<string, string | boolean>;
+    rsvpAnswers?: Record<string, string | boolean | string[]>;
     travelLeg?: {
       direction: 'arrival' | 'departure';
       mode: 'flight' | 'train' | 'bus' | 'road';
@@ -808,12 +810,21 @@ export async function submitGuestRsvp(input: {
   applyFirstTravelToAllMembers?: boolean;
 }) {
   const Household = getHouseholdModel();
-  const household = await Household.findOne({
+  let household = await Household.findOne({
     _id: input.householdId,
     agencyId: input.agencyId,
     weddingId: input.weddingId,
   });
   if (!household) throw new Error('Household not found.');
+
+  if (input.requirePendingStatus && household.rsvpStatus !== 'pending') {
+    const err: any = new Error(
+      "Your family's RSVP has already been submitted. Please verify with your mobile number to view or update it."
+    );
+    err.status = 409;
+    err.code = 'RSVP_ALREADY_SUBMITTED_OTP_REQUIRED';
+    throw err;
+  }
 
   if (
     input.expectedVersion !== undefined &&
@@ -910,8 +921,23 @@ export async function submitGuestRsvp(input: {
       if (upd?.dietaryTags) member.dietaryTags = upd.dietaryTags;
       if (upd?.accessibilityTags) member.accessibilityTags = upd.accessibilityTags;
       if (upd?.beverageChoice !== undefined) member.beverageChoice = upd.beverageChoice;
-      if (upd?.rsvpAnswers) {
-        member.rsvpAnswers = { ...(member.rsvpAnswers || {}), ...upd.rsvpAnswers };
+      if (upd?.rsvpAnswers && typeof upd.rsvpAnswers === 'object') {
+        const cleanedAnswers: Record<string, string | boolean | string[]> = {};
+        for (const [k, rawVal] of Object.entries(upd.rsvpAnswers)) {
+          const cleanKey = String(k || '').trim().slice(0, 80);
+          if (!cleanKey) continue;
+          if (typeof rawVal === 'boolean') {
+            cleanedAnswers[cleanKey] = rawVal;
+          } else if (Array.isArray(rawVal)) {
+            cleanedAnswers[cleanKey] = Array.from(
+              new Set(rawVal.map((item) => String(item || '').trim().slice(0, 120)).filter(Boolean))
+            ).slice(0, 20);
+          } else if (rawVal !== undefined && rawVal !== null) {
+            cleanedAnswers[cleanKey] = String(rawVal).trim().slice(0, 300);
+          }
+        }
+        member.rsvpAnswers = { ...(member.rsvpAnswers || {}), ...cleanedAnswers };
+        household.markModified('members');
       }
 
       const memberLegs = upd?.travelLegs?.length
@@ -1012,7 +1038,67 @@ export async function submitGuestRsvp(input: {
     household.lateCheckoutRequested = Boolean(input.lateCheckoutRequested);
   }
 
-  await household.save();
+  const cleanSubmittedMemberId = String(input.submittedByMemberId || '').trim();
+  const submittedByMember = cleanSubmittedMemberId
+    ? household.members.find((m) => String(m._id) === cleanSubmittedMemberId)
+    : undefined;
+  if (submittedByMember) {
+    household.rsvpSubmittedByMemberId = submittedByMember._id;
+    household.rsvpSubmittedByName = submittedByMember.fullName;
+  } else if (input.requirePendingStatus && household.members.length > 0 && !household.rsvpSubmittedByName) {
+    const fallbackPrimary = household.members.find((m) => m.isPrimary) || household.members[0];
+    if (fallbackPrimary) {
+      household.rsvpSubmittedByMemberId = fallbackPrimary._id;
+      household.rsvpSubmittedByName = fallbackPrimary.fullName;
+    }
+  }
+
+  if (input.requirePendingStatus) {
+    const plainDoc = household.toObject() as Record<string, any>;
+    delete plainDoc._id;
+    delete plainDoc.__v;
+    delete plainDoc.createdAt;
+    delete plainDoc.updatedAt;
+    const atomicFilter: Record<string, any> = {
+      _id: household._id,
+      agencyId: input.agencyId,
+      weddingId: input.weddingId,
+      rsvpStatus: 'pending',
+    };
+    if (input.expectedVersion !== undefined && Number.isFinite(Number(input.expectedVersion))) {
+      atomicFilter.__v = Number(input.expectedVersion);
+    }
+    const atomicSaved = await Household.findOneAndUpdate(
+      atomicFilter,
+      { $set: plainDoc, $inc: { __v: 1 } },
+      { new: true }
+    );
+    if (!atomicSaved) {
+      const latest = await Household.findOne({
+        _id: household._id,
+        weddingId: input.weddingId,
+      })
+        .select('rsvpStatus __v')
+        .lean();
+      if (latest && latest.rsvpStatus !== 'pending') {
+        const err: any = new Error(
+          "Your family's RSVP has already been submitted. Please verify with your mobile number to view or update it."
+        );
+        err.status = 409;
+        err.code = 'RSVP_ALREADY_SUBMITTED_OTP_REQUIRED';
+        throw err;
+      }
+      const err: any = new Error(
+        'Another family member just updated this RSVP. Please refresh and save again.'
+      );
+      err.status = 409;
+      err.code = 'RSVP_CONFLICT_RETRY';
+      throw err;
+    }
+    household = atomicSaved;
+  } else {
+    await household.save();
+  }
 
   // Auto-Tighten on RSVP: Immediately revoke active GUEST sessions for declined non-primary members
   // and emit `household.cap_tightened` if confirmed attending count < invitedSeatCap
@@ -1408,7 +1494,7 @@ export async function computeWeddingCateringSummary(
   };
 }
 
-export type WeddingExportType = 'caterer' | 'hotel' | 'pickup' | 'hamper';
+export type WeddingExportType = 'caterer' | 'hotel' | 'pickup' | 'hamper' | 'rsvp_answers';
 
 /**
  * Generates Indian-Excel-safe UTF-8 BOM CSV or native XLSX exports with text-formatted phones
@@ -1500,6 +1586,73 @@ export async function generateSafeOperationalExport(input: {
             sanitizeSpreadsheetCell(hh?.primaryPhoneE164 || ''),
           ];
         });
+    }
+  } else if (input.exportType === 'rsvp_answers') {
+    const [wedding, ceremonies, households] = await Promise.all([
+      getWeddingModelDef().findById(input.weddingId).lean(),
+      getCeremonyModel().find({ weddingId: input.weddingId }).sort({ sortOrder: 1 }).lean(),
+      getHouseholdModel().find({ weddingId: input.weddingId }).sort({ householdName: 1 }).lean(),
+    ]);
+    const effectiveRsvp = resolveEffectiveRsvpConfigForWedding(wedding || {});
+    const questions = Array.isArray(effectiveRsvp.questions) ? effectiveRsvp.questions : [];
+    const cerMap = new Map(ceremonies.map((c) => [String(c._id), c.title]));
+    columns = [
+      'Household',
+      'Side',
+      'RSVP Status',
+      'Primary Phone',
+      'Member',
+      'Primary',
+      'Attending Ceremonies',
+      'Dietary',
+      'Accessibility',
+      'Beverage',
+      'Needs Room',
+      'Needs Pickup',
+      'Early Arrival',
+      'Late Checkout',
+      'Song Request',
+      'Sangeet Performance',
+      'Blessing / Note',
+      ...questions.map((q) => sanitizeSpreadsheetCell(`Q: ${q.label}`)),
+    ];
+    for (const hh of households as any[]) {
+      const membersList = Array.isArray(hh.members) && hh.members.length > 0 ? hh.members : [{}];
+      for (const m of membersList) {
+        const attendingTitles = (m.ceremonyRsvps || [])
+          .filter((r: any) => r.status === 'attending')
+          .map((r: any) => cerMap.get(String(r.ceremonyId)) || '')
+          .filter(Boolean)
+          .join(', ');
+        const ansObj = (m.rsvpAnswers || {}) as Record<string, any>;
+        rows.push([
+          sanitizeSpreadsheetCell(hh.householdName || ''),
+          sanitizeSpreadsheetCell(hh.side || ''),
+          sanitizeSpreadsheetCell(hh.rsvpStatus || 'pending'),
+          sanitizeSpreadsheetCell(hh.primaryPhoneE164 || ''),
+          sanitizeSpreadsheetCell(m.fullName || ''),
+          m.isPrimary ? 'Yes' : 'No',
+          sanitizeSpreadsheetCell(attendingTitles),
+          sanitizeSpreadsheetCell((m.dietaryTags || []).join(', ')),
+          sanitizeSpreadsheetCell((m.accessibilityTags || []).join(', ')),
+          sanitizeSpreadsheetCell(m.beverageChoice || ''),
+          sanitizeSpreadsheetCell(hh.needsRoom || 'unknown'),
+          sanitizeSpreadsheetCell(hh.needsPickup || 'unknown'),
+          hh.earlyArrivalRequested ? 'Yes' : 'No',
+          hh.lateCheckoutRequested ? 'Yes' : 'No',
+          sanitizeSpreadsheetCell(hh.songRequest || ''),
+          hh.sangeetPerformanceOptIn
+            ? sanitizeSpreadsheetCell(hh.sangeetPerformanceNote || 'Yes')
+            : 'No',
+          sanitizeSpreadsheetCell(hh.declineBlessingNote || ''),
+          ...questions.map((q) => {
+            const val = ansObj[q.key];
+            if (Array.isArray(val)) return sanitizeSpreadsheetCell(val.join(', '));
+            if (typeof val === 'boolean') return val ? 'Yes' : 'No';
+            return sanitizeSpreadsheetCell(val ?? '');
+          }),
+        ]);
+      }
     }
   } else {
     const batches = await getTravelBatchModel()

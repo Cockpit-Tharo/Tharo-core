@@ -181,10 +181,24 @@ export async function issuePresignedUploadUrl(input: {
       throw err;
     }
   } else {
+    const allowedAudioMimes = [
+      'audio/mpeg',
+      'audio/mp3',
+      'audio/mp4',
+      'audio/wav',
+      'audio/aac',
+      'audio/x-m4a',
+    ];
     const allowed =
-      normalizedMime.startsWith('image/') || normalizedMime === 'application/pdf';
+      normalizedMime.startsWith('image/') ||
+      normalizedMime === 'application/pdf' ||
+      (input.category === 'custom_invite' && allowedAudioMimes.includes(normalizedMime));
     if (!allowed) {
-      const err: any = new Error('Only image files or PDF documents are supported.');
+      const err: any = new Error(
+        input.category === 'custom_invite'
+          ? 'Only image files, PDF documents, or ambient audio files (MP3, WAV, M4A) are supported.'
+          : 'Only image files or PDF documents are supported.'
+      );
       err.status = 400;
       throw err;
     }

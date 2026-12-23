@@ -54,6 +54,12 @@ export interface ICeremony extends Document {
   localizedDressCode: Record<string, string>;
   programNotes?: string;
   mealTimings?: string;
+  poeticSubtitle?: string;
+  fullAddress?: string;
+  subRituals?: Array<{ label: string; time: string }>;
+  hostContact?: { name: string; phone: string };
+  mediaKeys?: string[];
+  layoutStyle?: 'arch' | 'silk_scroll';
   rsvpOverrides?: ICeremonyRsvpOverrides;
   themeTokens: IThemeTokens;
   zipArchive: {
@@ -153,6 +159,27 @@ const CeremonySchema = new Schema<ICeremony>(
     localizedDressCode: { type: Schema.Types.Mixed, default: {} },
     programNotes: { type: String },
     mealTimings: { type: String },
+    poeticSubtitle: { type: String, trim: true, maxlength: 220 },
+    fullAddress: { type: String, trim: true, maxlength: 360 },
+    subRituals: {
+      type: [
+        {
+          _id: false,
+          label: { type: String, trim: true, required: true, maxlength: 80 },
+          time: { type: String, trim: true, required: true, maxlength: 40 },
+        },
+      ],
+      default: [],
+    },
+    hostContact: {
+      name: { type: String, trim: true, maxlength: 80 },
+      phone: { type: String, trim: true, maxlength: 40 },
+    },
+    mediaKeys: { type: [String], default: [] },
+    layoutStyle: {
+      type: String,
+      enum: ['arch', 'silk_scroll'],
+    },
     rsvpOverrides: {
       skipRsvp: { type: Boolean, default: false },
       pureVegOnly: { type: Boolean, default: false },

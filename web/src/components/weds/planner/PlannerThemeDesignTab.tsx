@@ -3,11 +3,17 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
+  BookOpen,
+  Calendar,
   Check,
   CheckCircle2,
+  ExternalLink,
+  Heart,
   ImagePlus,
   MapPin,
+  MousePointerClick,
   Palette,
+  Save,
   Send,
   ShieldCheck,
   Sparkles,
@@ -18,7 +24,9 @@ import {
   COMMUNITY_TONE_RECOMMENDATIONS,
   computeHexContrastRatio,
   getThemeTokensForPhase,
+  LEGACY_BUILTIN_THEME_KEYS,
   normalizeThemeKey,
+  ROYAL_AANGAN_STORY_PALETTES,
   VENUE_SETTING_OPTIONS,
   WEDDING_THEME_CATALOG,
   WeddingVenueSetting,
@@ -34,9 +42,26 @@ import {
   PlannerCoupleStoryDraft,
   PlannerCoupleStoryEditor,
 } from './PlannerCoupleStoryEditor';
+import {
+  hydrateRoyalHaveliMediaDraft,
+  PlannerRoyalHaveliStudioPanel,
+  serializeRoyalHaveliMediaDraft,
+  type RoyalHaveliMediaDraft,
+} from './PlannerRoyalHaveliStudioPanel';
+import {
+  hydrateRoyalHaveliEtiquetteDraft,
+  PlannerRoyalHaveliEtiquettePanel,
+  type RoyalHaveliEtiquetteDraft,
+} from './PlannerRoyalHaveliEtiquettePanel';
+import {
+  RoyalHaveliInteractivePreview,
+  type PreviewCeremonyDraft,
+  type RoyalHaveliEditorSectionId,
+} from './RoyalHaveliInteractivePreview';
 
 interface PlannerThemeDesignTabProps {
   wedding: any;
+  ceremonies?: any[];
   themes?: any[];
   tonePacks: any[];
   showKpiWidgets?: boolean;
@@ -53,15 +78,62 @@ const PREVIEW_PHASES: Array<{ key: CeremonyPhaseKey; label: string }> = [
   { key: 'post_wedding', label: 'Memories' },
 ];
 
+const LEGACY_REMOVED_THEME_SET = new Set(
+  LEGACY_BUILTIN_THEME_KEYS.map((k) => k.toLowerCase())
+);
+
+function resolvePlannerThemeKey(rawKey?: string | null): string {
+  const normalized = normalizeThemeKey(rawKey || 'royal_haveli');
+  if (LEGACY_REMOVED_THEME_SET.has(normalized.toLowerCase())) {
+    return 'royal_haveli';
+  }
+  return normalized;
+}
+
 export function PlannerThemeDesignTab({
   wedding,
+  ceremonies = [],
   themes = [],
   tonePacks,
   showKpiWidgets = true,
   onPublished,
 }: PlannerThemeDesignTabProps) {
   const [tonePackKey, setTonePackKey] = useState<string>(wedding.tonePackKey || 'pack_marwari_roman');
-  const [themeKey, setThemeKey] = useState<string>(wedding.themePresetKey || 'royal_rajasthani');
+  const [themeKey, setThemeKey] = useState<string>(() =>
+    resolvePlannerThemeKey(wedding.themePresetKey)
+  );
+  const [partner1, setPartner1] = useState<string>(wedding.coupleNames?.partner1 || '');
+  const [partner2, setPartner2] = useState<string>(wedding.coupleNames?.partner2 || '');
+  const [brideParents, setBrideParents] = useState<string>(wedding.parentsNames?.brideParents || '');
+  const [groomParents, setGroomParents] = useState<string>(wedding.parentsNames?.groomParents || '');
+  const [etiquetteDraft, setEtiquetteDraft] = useState<RoyalHaveliEtiquetteDraft>(() =>
+    hydrateRoyalHaveliEtiquetteDraft(wedding)
+  );
+  const [ceremoniesDraft, setCeremoniesDraft] = useState<PreviewCeremonyDraft[]>(() =>
+    (ceremonies || []).map((c: any) => ({
+      _id: String(c._id),
+      title: String(c.title || ''),
+      phaseKey: c.phaseKey,
+      startTime: c.startTime,
+      endTime: c.endTime,
+      venueName: String(c.venueName || ''),
+      fullAddress: String(c.fullAddress || ''),
+      dressCode: String(c.dressCode || ''),
+      programNotes: String(c.programNotes || ''),
+      poeticSubtitle: String(c.poeticSubtitle || ''),
+      layoutStyle: c.layoutStyle === 'silk_scroll' ? 'silk_scroll' : 'arch',
+      subRituals: Array.isArray(c.subRituals) ? c.subRituals : [],
+      mediaUrls: Array.isArray(c.mediaUrls) ? c.mediaUrls : [],
+    }))
+  );
+  const [selectedCeremonyId, setSelectedCeremonyId] = useState<string>(() =>
+    ceremonies[0]?._id ? String(ceremonies[0]._id) : ''
+  );
+  const [dirtyCeremonyIds, setDirtyCeremonyIds] = useState<Record<string, boolean>>({});
+  const [savingCeremonyId, setSavingCeremonyId] = useState<string | null>(null);
+  const [activeEditorSection, setActiveEditorSection] =
+    useState<RoyalHaveliEditorSectionId | null>(null);
+  const [studioForceOpenKey, setStudioForceOpenKey] = useState(0);
   const [inviteCardMode, setInviteCardMode] = useState<'layered_theme' | 'full_custom_designer'>(
     wedding.inviteCardMode === 'full_custom_designer' ? 'full_custom_designer' : 'layered_theme'
   );
@@ -92,8 +164,14 @@ export function PlannerThemeDesignTab({
   const [overrideBackground, setOverrideBackground] = useState<string>(
     wedding.customPaletteOverrides?.background || ''
   );
+  const [overrideSurface, setOverrideSurface] = useState<string>(
+    wedding.customPaletteOverrides?.surface || ''
+  );
   const [overrideInk, setOverrideInk] = useState<string>(
     wedding.customPaletteOverrides?.ink || ''
+  );
+  const [overrideMutedInk, setOverrideMutedInk] = useState<string>(
+    wedding.customPaletteOverrides?.mutedInk || ''
   );
   const [previewPhase, setPreviewPhase] = useState<CeremonyPhaseKey>('pre_wedding');
   const [previewSeal, setPreviewSeal] = useState<boolean>(false);
@@ -104,6 +182,9 @@ export function PlannerThemeDesignTab({
   const [error, setError] = useState<string | null>(null);
   const [storyPreviewDraft, setStoryPreviewDraft] = useState<PlannerCoupleStoryDraft | null>(
     wedding?.coupleStory || null
+  );
+  const [royalHaveliMediaDraft, setRoyalHaveliMediaDraft] = useState<RoyalHaveliMediaDraft>(() =>
+    hydrateRoyalHaveliMediaDraft(wedding)
   );
 
   const backdropFileRef = useRef<HTMLInputElement | null>(null);
@@ -126,7 +207,13 @@ export function PlannerThemeDesignTab({
 
   useEffect(() => {
     setTonePackKey(wedding.tonePackKey || 'pack_marwari_roman');
-    setThemeKey(wedding.themePresetKey || 'royal_rajasthani');
+    setThemeKey(resolvePlannerThemeKey(wedding.themePresetKey));
+    setPartner1(wedding.coupleNames?.partner1 || '');
+    setPartner2(wedding.coupleNames?.partner2 || '');
+    setBrideParents(wedding.parentsNames?.brideParents || '');
+    setGroomParents(wedding.parentsNames?.groomParents || '');
+    setEtiquetteDraft(hydrateRoyalHaveliEtiquetteDraft(wedding));
+    setRoyalHaveliMediaDraft(hydrateRoyalHaveliMediaDraft(wedding));
     setInviteCardMode(
       wedding.inviteCardMode === 'full_custom_designer' ? 'full_custom_designer' : 'layered_theme'
     );
@@ -144,16 +231,40 @@ export function PlannerThemeDesignTab({
     setOverridePrimary(wedding.customPaletteOverrides?.primary || '');
     setOverrideAccent(wedding.customPaletteOverrides?.accent || '');
     setOverrideBackground(wedding.customPaletteOverrides?.background || '');
+    setOverrideSurface(wedding.customPaletteOverrides?.surface || '');
     setOverrideInk(wedding.customPaletteOverrides?.ink || '');
+    setOverrideMutedInk(wedding.customPaletteOverrides?.mutedInk || '');
     setFeedback(null);
     setError(null);
   }, [wedding?._id, wedding?.updatedAt]);
 
+  useEffect(() => {
+    const mapped: PreviewCeremonyDraft[] = (ceremonies || []).map((c: any) => ({
+      _id: String(c._id),
+      title: String(c.title || ''),
+      phaseKey: c.phaseKey,
+      startTime: c.startTime,
+      endTime: c.endTime,
+      venueName: String(c.venueName || ''),
+      fullAddress: String(c.fullAddress || ''),
+      dressCode: String(c.dressCode || ''),
+      programNotes: String(c.programNotes || ''),
+      poeticSubtitle: String(c.poeticSubtitle || ''),
+      layoutStyle: c.layoutStyle === 'silk_scroll' ? 'silk_scroll' : 'arch',
+      subRituals: Array.isArray(c.subRituals) ? c.subRituals : [],
+      mediaUrls: Array.isArray(c.mediaUrls) ? c.mediaUrls : [],
+    }));
+    setCeremoniesDraft(mapped);
+    setDirtyCeremonyIds({});
+    setSelectedCeremonyId((prev) =>
+      prev && mapped.some((c) => c._id === prev) ? prev : mapped[0]?._id || ''
+    );
+  }, [wedding?._id, ceremonies]);
+
   const customDbThemes = useMemo(() => {
     const builtInKeys = new Set<string>([
       ...WEDDING_THEME_CATALOG.map((t) => t.key),
-      'classic_nikah_anand',
-      'pastel_floral',
+      ...LEGACY_BUILTIN_THEME_KEYS,
     ]);
     return themes.filter((t: any) => t?.presetKey && !builtInKeys.has(String(t.presetKey).toLowerCase()));
   }, [themes]);
@@ -163,9 +274,11 @@ export function PlannerThemeDesignTab({
     if (/^#[0-9a-fA-F]{3,8}$/.test(overridePrimary.trim())) out.primary = overridePrimary.trim();
     if (/^#[0-9a-fA-F]{3,8}$/.test(overrideAccent.trim())) out.accent = overrideAccent.trim();
     if (/^#[0-9a-fA-F]{3,8}$/.test(overrideBackground.trim())) out.background = overrideBackground.trim();
+    if (/^#[0-9a-fA-F]{3,8}$/.test(overrideSurface.trim())) out.surface = overrideSurface.trim();
     if (/^#[0-9a-fA-F]{3,8}$/.test(overrideInk.trim())) out.ink = overrideInk.trim();
+    if (/^#[0-9a-fA-F]{3,8}$/.test(overrideMutedInk.trim())) out.mutedInk = overrideMutedInk.trim();
     return Object.keys(out).length > 0 ? out : null;
-  }, [overridePrimary, overrideAccent, overrideBackground, overrideInk]);
+  }, [overridePrimary, overrideAccent, overrideBackground, overrideSurface, overrideInk, overrideMutedInk]);
 
   const basePreviewTokens = useMemo(
     () => getThemeTokensForPhase(themeKey, 'pre_wedding'),
@@ -275,7 +388,7 @@ export function PlannerThemeDesignTab({
     const suggestedTheme = packFromDb?.recommendedThemeKey || rec?.themeKey;
     const suggestedCrest =
       packFromDb?.recommendedSacredCrest || packFromDb?.phrases?.blessingHeader || rec?.sacredCrest;
-    if (suggestedTheme) setThemeKey(normalizeThemeKey(suggestedTheme));
+    if (suggestedTheme) setThemeKey(resolvePlannerThemeKey(suggestedTheme));
     if (suggestedCrest !== undefined) setSacredCrest(suggestedCrest);
     setFeedback('Auto-suggested matching tradition theme and sacred crest — override freely below');
   };
@@ -298,6 +411,74 @@ export function PlannerThemeDesignTab({
     }
   };
 
+  const selectedCeremony = useMemo(
+    () =>
+      ceremoniesDraft.find((c) => c._id === selectedCeremonyId) || ceremoniesDraft[0] || null,
+    [ceremoniesDraft, selectedCeremonyId]
+  );
+
+  const updateSelectedCeremonyField = (patch: Partial<PreviewCeremonyDraft>) => {
+    if (!selectedCeremony) return;
+    const id = selectedCeremony._id;
+    setCeremoniesDraft((prev) =>
+      prev.map((c) => (c._id === id ? { ...c, ...patch } : c))
+    );
+    setDirtyCeremonyIds((prev) => ({ ...prev, [id]: true }));
+  };
+
+  const handleSaveCeremony = async (cer: PreviewCeremonyDraft) => {
+    setSavingCeremonyId(cer._id);
+    setError(null);
+    try {
+      await weddingApiFetch(
+        `/planner/weddings/${encodeURIComponent(wedding._id)}/ceremonies/${encodeURIComponent(cer._id)}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({
+            title: cer.title.trim() || cer.title,
+            poeticSubtitle: cer.poeticSubtitle || '',
+            venueName: cer.venueName || '',
+            fullAddress: cer.fullAddress || '',
+            dressCode: cer.dressCode || '',
+            programNotes: cer.programNotes || '',
+            layoutStyle: cer.layoutStyle || 'arch',
+          }),
+        }
+      );
+      setDirtyCeremonyIds((prev) => {
+        const next = { ...prev };
+        delete next[cer._id];
+        return next;
+      });
+      setFeedback(`Updated "${cer.title}" live on the invitation!`);
+      await onPublished();
+    } catch (err: any) {
+      setError(err?.message || 'Unable to update ceremony details');
+    } finally {
+      setSavingCeremonyId(null);
+    }
+  };
+
+  const handleSelectPreviewSection = (
+    sectionId: RoyalHaveliEditorSectionId,
+    ceremonyId?: string
+  ) => {
+    setActiveEditorSection(sectionId);
+    if (ceremonyId) setSelectedCeremonyId(ceremonyId);
+    if (sectionId === 'rh-editor-studio' || sectionId === 'rh-editor-audio') {
+      setStudioForceOpenKey((k) => k + 1);
+    }
+    window.setTimeout(() => {
+      const target = document.getElementById(sectionId);
+      target?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 60);
+  };
+
+  const highlightSection = (sectionId: RoyalHaveliEditorSectionId) =>
+    activeEditorSection === sectionId
+      ? 'ring-2 ring-teal-600/60 dark:ring-teal-400/60 bg-teal-50/20 dark:bg-teal-500/[0.04]'
+      : '';
+
   const handlePublish = async (overridePayload?: {
     themePresetKey?: string;
     sacredCrest?: string;
@@ -308,6 +489,51 @@ export function PlannerThemeDesignTab({
     setError(null);
     setFeedback(null);
     try {
+      const dirtyIds = Object.keys(dirtyCeremonyIds).filter((id) => dirtyCeremonyIds[id]);
+      if (dirtyIds.length > 0) {
+        await Promise.all(
+          dirtyIds.map((id) => {
+            const cer = ceremoniesDraft.find((c) => c._id === id);
+            if (!cer) return Promise.resolve();
+            return weddingApiFetch(
+              `/planner/weddings/${encodeURIComponent(wedding._id)}/ceremonies/${encodeURIComponent(id)}`,
+              {
+                method: 'PATCH',
+                body: JSON.stringify({
+                  title: cer.title.trim() || cer.title,
+                  poeticSubtitle: cer.poeticSubtitle || '',
+                  venueName: cer.venueName || '',
+                  fullAddress: cer.fullAddress || '',
+                  dressCode: cer.dressCode || '',
+                  programNotes: cer.programNotes || '',
+                  layoutStyle: cer.layoutStyle || 'arch',
+                }),
+              }
+            );
+          })
+        );
+      }
+
+      const coupleChanged =
+        partner1.trim() !== String(wedding.coupleNames?.partner1 || '').trim() ||
+        partner2.trim() !== String(wedding.coupleNames?.partner2 || '').trim() ||
+        brideParents.trim() !== String(wedding.parentsNames?.brideParents || '').trim() ||
+        groomParents.trim() !== String(wedding.parentsNames?.groomParents || '').trim();
+
+      if (coupleChanged) {
+        await weddingApiFetch(`/planner/weddings/${encodeURIComponent(wedding._id)}`, {
+          method: 'PATCH',
+          body: JSON.stringify({
+            ...(partner1.trim() ? { partner1: partner1.trim() } : {}),
+            ...(partner2.trim() ? { partner2: partner2.trim() } : {}),
+            parentsNames: {
+              brideParents: brideParents.trim(),
+              groomParents: groomParents.trim(),
+            },
+          }),
+        });
+      }
+
       await weddingApiFetch(`/planner/weddings/${encodeURIComponent(wedding._id)}/theme-design`, {
         method: 'PATCH',
         body: JSON.stringify({
@@ -323,11 +549,14 @@ export function PlannerThemeDesignTab({
           backdropWebpKey: backdropWebpKey.trim(),
           archFrameWebpKey: archFrameWebpKey.trim(),
           crestWebpKey: crestWebpKey.trim(),
+          royalHaveliMedia: serializeRoyalHaveliMediaDraft(royalHaveliMediaDraft),
+          royalHaveliEtiquette: etiquetteDraft,
           customPaletteOverrides: activeOverrides,
           approveHostRequest: Boolean(overridePayload?.approveHostRequest),
         }),
       });
-      setFeedback('Theme, sacred crest, and destination horizon published live to Guest and Host portals');
+      setDirtyCeremonyIds({});
+      setFeedback('All names, story copy, photos, song, and events published live!');
       await onPublished();
     } catch (err: any) {
       setError(err?.message || 'Failed to publish theme changes');
@@ -435,8 +664,357 @@ export function PlannerThemeDesignTab({
           </div>
         )}
 
-        <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_340px] gap-3 items-start">
+        <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_368px] gap-3 items-start">
           <div className="space-y-3">
+            {/* Couple Names, Parents, Greetings & Destination Studio */}
+            <section
+              id="rh-editor-couple"
+              className={`salon-tahoe-grid-card rounded-2xl p-4 space-y-3 transition-shadow ${highlightSection('rh-editor-couple')}`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
+                    <Heart className="w-4 h-4 text-teal-600 dark:text-teal-400" />
+                    Couple Names, Families &amp; Welcome Banner
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+                    Updates Beat 0 Doors, Beat 1 Welcome Dome, and Varmala names in real time on the preview
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  data-wedding-mutating="true"
+                  disabled={saving}
+                  onClick={() => void handlePublish()}
+                  className="h-8 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-60 cursor-pointer"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  <span>{saving ? 'Saving…' : 'Publish All Live'}</span>
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <label className="block space-y-1">
+                  <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                    Partner 1 Name
+                  </span>
+                  <input
+                    type="text"
+                    value={partner1}
+                    onChange={(e) => setPartner1(e.target.value)}
+                    placeholder="e.g. Aarav"
+                    className={WEDDING_SLATE_INPUT_CLASS}
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                    Partner 2 Name
+                  </span>
+                  <input
+                    type="text"
+                    value={partner2}
+                    onChange={(e) => setPartner2(e.target.value)}
+                    placeholder="e.g. Diya"
+                    className={WEDDING_SLATE_INPUT_CLASS}
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                    Bride&rsquo;s Parents Line
+                  </span>
+                  <input
+                    type="text"
+                    value={brideParents}
+                    onChange={(e) => setBrideParents(e.target.value)}
+                    placeholder="Smt. Sunita &amp; Shri Ramesh Sharma"
+                    className={WEDDING_SLATE_INPUT_CLASS}
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                    Groom&rsquo;s Parents Line
+                  </span>
+                  <input
+                    type="text"
+                    value={groomParents}
+                    onChange={(e) => setGroomParents(e.target.value)}
+                    placeholder="Smt. Meera &amp; Shri Rajeev Patel"
+                    className={WEDDING_SLATE_INPUT_CLASS}
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                    Regional Welcome Greeting
+                  </span>
+                  <input
+                    type="text"
+                    value={etiquetteDraft.regionalGreeting || ''}
+                    onChange={(e) =>
+                      setEtiquetteDraft((prev) => ({ ...prev, regionalGreeting: e.target.value }))
+                    }
+                    placeholder="e.g. पधारो म्हारे देश / Khamma Ghani"
+                    className={WEDDING_SLATE_INPUT_CLASS}
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                    Destination Tagline
+                  </span>
+                  <input
+                    type="text"
+                    value={etiquetteDraft.destinationTagline || ''}
+                    onChange={(e) =>
+                      setEtiquetteDraft((prev) => ({ ...prev, destinationTagline: e.target.value }))
+                    }
+                    placeholder="e.g. By the Shimmering Lakes of Udaipur"
+                    className={WEDDING_SLATE_INPUT_CLASS}
+                  />
+                </label>
+              </div>
+            </section>
+
+            {/* Our Story & Shehnai Prelude Copy Editor */}
+            <section
+              id="rh-editor-story-copy"
+              className={`salon-tahoe-grid-card rounded-2xl p-4 space-y-3 transition-shadow ${highlightSection('rh-editor-story-copy')}`}
+            >
+              <div>
+                <h3 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
+                  <BookOpen className="w-4 h-4 text-teal-600 dark:text-teal-400" />
+                  Story Arch &amp; Shehnai Prelude Narrative
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+                  Customize every word inside the Baraat Street Story card and Twilight Shehnai Prelude
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <label className="block space-y-1">
+                  <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                    Story Card Eyebrow
+                  </span>
+                  <input
+                    type="text"
+                    value={etiquetteDraft.storyEyebrow || ''}
+                    onChange={(e) =>
+                      setEtiquetteDraft((prev) => ({ ...prev, storyEyebrow: e.target.value }))
+                    }
+                    placeholder="Our Story"
+                    className={WEDDING_SLATE_INPUT_CLASS}
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                    Shehnai Prelude Heading Tag
+                  </span>
+                  <input
+                    type="text"
+                    value={etiquetteDraft.shehnaiPreludeTag || ''}
+                    onChange={(e) =>
+                      setEtiquetteDraft((prev) => ({ ...prev, shehnaiPreludeTag: e.target.value }))
+                    }
+                    placeholder="A MELODIOUS WELCOME"
+                    className={WEDDING_SLATE_INPUT_CLASS}
+                  />
+                </label>
+                <label className="block space-y-1 sm:col-span-2">
+                  <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                    Our Story Paragraph
+                  </span>
+                  <textarea
+                    rows={2}
+                    value={etiquetteDraft.storyParagraph || ''}
+                    onChange={(e) =>
+                      setEtiquetteDraft((prev) => ({ ...prev, storyParagraph: e.target.value }))
+                    }
+                    placeholder="From quiet chai conversations to lifelong vows..."
+                    className="w-full rounded-xl bg-white/82 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-2.5 text-xs"
+                  />
+                </label>
+                <label className="block space-y-1 sm:col-span-2">
+                  <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                    Shehnai Prelude Quote (use &#123;partner1&#125; &amp; &#123;partner2&#125;)
+                  </span>
+                  <textarea
+                    rows={2}
+                    value={etiquetteDraft.shehnaiPreludeBody || ''}
+                    onChange={(e) =>
+                      setEtiquetteDraft((prev) => ({
+                        ...prev,
+                        shehnaiPreludeBody: e.target.value,
+                      }))
+                    }
+                    placeholder="As twilight gathers, the notes of the shehnai invite you into an evening of music, dance & celebration..."
+                    className="w-full rounded-xl bg-white/82 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-2.5 text-xs"
+                  />
+                </label>
+              </div>
+            </section>
+
+            {/* Live Ceremony Event Card Studio */}
+            <section
+              id="rh-editor-ceremonies"
+              className={`salon-tahoe-grid-card rounded-2xl p-4 space-y-3 transition-shadow ${highlightSection('rh-editor-ceremonies')}`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
+                    <Calendar className="w-4 h-4 text-teal-600 dark:text-teal-400" />
+                    Ceremony Event Cards Editor
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+                    Click any function card on the right phone or pick one below to edit title, venue, dress code &amp; frame style
+                  </p>
+                </div>
+                {selectedCeremony && dirtyCeremonyIds[selectedCeremony._id] && (
+                  <button
+                    type="button"
+                    data-wedding-mutating="true"
+                    disabled={savingCeremonyId === selectedCeremony._id}
+                    onClick={() => void handleSaveCeremony(selectedCeremony)}
+                    className="h-8 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    <span>
+                      {savingCeremonyId === selectedCeremony._id ? 'Saving…' : 'Save Event Card'}
+                    </span>
+                  </button>
+                )}
+              </div>
+
+              {ceremoniesDraft.length === 0 ? (
+                <p className="text-xs text-slate-500 dark:text-zinc-400 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-200/75 dark:border-white/10 px-3 py-2.5">
+                  No ceremonies created yet for this wedding. Add functions inside the Ceremonies tab to customize their invitation cards here.
+                </p>
+              ) : (
+                <>
+                  <div className="flex flex-wrap gap-1.5">
+                    {ceremoniesDraft.map((cer) => {
+                      const active = selectedCeremony?._id === cer._id;
+                      return (
+                        <button
+                          key={cer._id}
+                          type="button"
+                          onClick={() => setSelectedCeremonyId(cer._id)}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
+                            active
+                              ? 'bg-teal-700 text-white'
+                              : 'bg-white/90 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-slate-700 dark:text-zinc-300'
+                          }`}
+                        >
+                          {cer.title}
+                          {dirtyCeremonyIds[cer._id] ? ' *' : ''}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {selectedCeremony && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                      <label className="block space-y-1">
+                        <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                          Ceremony Display Title
+                        </span>
+                        <input
+                          type="text"
+                          value={selectedCeremony.title}
+                          onChange={(e) =>
+                            updateSelectedCeremonyField({ title: e.target.value })
+                          }
+                          className={WEDDING_SLATE_INPUT_CLASS}
+                        />
+                      </label>
+                      <label className="block space-y-1">
+                        <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                          Poetic Subtitle
+                        </span>
+                        <input
+                          type="text"
+                          value={selectedCeremony.poeticSubtitle || ''}
+                          onChange={(e) =>
+                            updateSelectedCeremonyField({ poeticSubtitle: e.target.value })
+                          }
+                          placeholder="e.g. Sunlit Turmeric & Marigold Mornings"
+                          className={WEDDING_SLATE_INPUT_CLASS}
+                        />
+                      </label>
+                      <label className="block space-y-1">
+                        <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                          Venue Name
+                        </span>
+                        <input
+                          type="text"
+                          value={selectedCeremony.venueName || ''}
+                          onChange={(e) =>
+                            updateSelectedCeremonyField({ venueName: e.target.value })
+                          }
+                          className={WEDDING_SLATE_INPUT_CLASS}
+                        />
+                      </label>
+                      <label className="block space-y-1">
+                        <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                          Dress Code
+                        </span>
+                        <input
+                          type="text"
+                          value={selectedCeremony.dressCode || ''}
+                          onChange={(e) =>
+                            updateSelectedCeremonyField({ dressCode: e.target.value })
+                          }
+                          placeholder="e.g. Yellow & Ivory Heritage Ethnics"
+                          className={WEDDING_SLATE_INPUT_CLASS}
+                        />
+                      </label>
+                      <label className="block space-y-1">
+                        <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                          Full Street Address (Optional)
+                        </span>
+                        <input
+                          type="text"
+                          value={selectedCeremony.fullAddress || ''}
+                          onChange={(e) =>
+                            updateSelectedCeremonyField({ fullAddress: e.target.value })
+                          }
+                          className={WEDDING_SLATE_INPUT_CLASS}
+                        />
+                      </label>
+                      <label className="block space-y-1">
+                        <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                          Royal Haveli Card Frame
+                        </span>
+                        <SalonSelect
+                          value={selectedCeremony.layoutStyle || 'arch'}
+                          onChange={(e) =>
+                            updateSelectedCeremonyField({
+                              layoutStyle:
+                                e.target.value === 'silk_scroll' ? 'silk_scroll' : 'arch',
+                            })
+                          }
+                          className="w-full h-9 rounded-xl border border-slate-200/85 dark:border-white/12 bg-white/82 dark:bg-[#17181b] px-3 text-base md:text-xs font-medium text-slate-900 dark:text-white"
+                        >
+                          <option value="arch">Carved Jarokha Arch</option>
+                          <option value="silk_scroll">Royal Silk Scroll Banner</option>
+                        </SalonSelect>
+                      </label>
+                      <label className="block space-y-1 sm:col-span-2">
+                        <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                          Program Notes / Invitation Lines
+                        </span>
+                        <textarea
+                          rows={2}
+                          value={selectedCeremony.programNotes || ''}
+                          onChange={(e) =>
+                            updateSelectedCeremonyField({ programNotes: e.target.value })
+                          }
+                          className="w-full rounded-xl bg-white/82 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 p-2 text-xs"
+                        />
+                      </label>
+                    </div>
+                  )}
+                </>
+              )}
+            </section>
+
             {/* Religion / Community Tone Pack & Sacred Crest */}
             <section className="salon-tahoe-grid-card rounded-2xl p-4 space-y-3">
               <div>
@@ -494,14 +1072,16 @@ export function PlannerThemeDesignTab({
                 <div>
                   <h3 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
                     <Palette className="w-4 h-4 text-teal-600 dark:text-teal-400" />
-                    {WEDDING_THEME_CATALOG.length + customDbThemes.length} Craft-Engineered Shaadi Themes
+                    {WEDDING_THEME_CATALOG.length + customDbThemes.length} Craft-Engineered Shaadi Theme
+                    {WEDDING_THEME_CATALOG.length + customDbThemes.length === 1 ? '' : 's'}
                   </h3>
                   <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
                     Guests download 0 KB of unused themes while ceremony colors shift across Haldi, Mehendi, Sangeet, and Pheras
                   </p>
                 </div>
                 <span className="text-xs font-semibold text-slate-500 dark:text-zinc-400 tabular-nums shrink-0">
-                  {WEDDING_THEME_CATALOG.length + customDbThemes.length} themes
+                  {WEDDING_THEME_CATALOG.length + customDbThemes.length} theme
+                  {WEDDING_THEME_CATALOG.length + customDbThemes.length === 1 ? '' : 's'}
                 </span>
               </div>
 
@@ -822,6 +1402,59 @@ export function PlannerThemeDesignTab({
                 </div>
               </div>
 
+              {/* 5 Curated Story Color Schemes (Royal Aangan Story) */}
+              {themeKey === 'royal_aangan_story' && (
+                <div className="space-y-2 pt-1 pb-2 border-b border-slate-200/75 dark:border-white/[0.08]">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200">
+                      Story Color Schemes (5 Curated Palettes)
+                    </span>
+                    <span className="text-[10.5px] text-slate-500 dark:text-zinc-400">
+                      One-click color swap for mobile story walkthrough
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
+                    {ROYAL_AANGAN_STORY_PALETTES.map((scheme) => {
+                      const isActiveScheme =
+                        overridePrimary.toLowerCase() === (scheme.tokens.primary || '').toLowerCase() &&
+                        overrideBackground.toLowerCase() === (scheme.tokens.background || '').toLowerCase();
+                      return (
+                        <button
+                          key={scheme.key}
+                          type="button"
+                          onClick={() => {
+                            setOverrideBackground(scheme.tokens.background || '');
+                            setOverrideSurface(scheme.tokens.surface || '');
+                            setOverridePrimary(scheme.tokens.primary || '');
+                            setOverrideAccent(scheme.tokens.accent || '');
+                            setOverrideInk(scheme.tokens.ink || '');
+                            setOverrideMutedInk(scheme.tokens.mutedInk || '');
+                            setFeedback(`Applied "${scheme.label}" color scheme — click Publish Theme Live to push to guests`);
+                          }}
+                          className={`text-left rounded-xl p-2.5 border transition cursor-pointer space-y-1.5 ${
+                            isActiveScheme
+                              ? 'border-teal-600 dark:border-teal-400 ring-1 ring-teal-500/25 bg-teal-50/50 dark:bg-teal-500/10'
+                              : 'border-slate-200/85 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.03] hover:border-slate-300 dark:hover:border-white/20'
+                          }`}
+                        >
+                          <div className="flex items-center gap-1">
+                            <span className="w-3.5 h-3.5 rounded-full border border-black/15" style={{ backgroundColor: scheme.tokens.background }} />
+                            <span className="w-3.5 h-3.5 rounded-full border border-black/15" style={{ backgroundColor: scheme.tokens.primary }} />
+                            <span className="w-3.5 h-3.5 rounded-full border border-black/15" style={{ backgroundColor: scheme.tokens.accent }} />
+                          </div>
+                          <p className="text-[11px] font-semibold text-slate-900 dark:text-white leading-tight">
+                            {scheme.label}
+                          </p>
+                          <p className="text-[10px] text-slate-500 dark:text-zinc-400 leading-snug line-clamp-2">
+                            {scheme.tagline}
+                          </p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
               {/* Palette Hex Overrides + Live WCAG AA Elder Readability Indicator */}
               <div className="space-y-2 pt-1">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -906,6 +1539,26 @@ export function PlannerThemeDesignTab({
               onPreviewChange={setStoryPreviewDraft}
             />
 
+            {/* Royal Haveli Photos, Audio & Story Slot Studio */}
+            <PlannerRoyalHaveliStudioPanel
+              id="rh-editor-studio"
+              wedding={wedding}
+              draft={royalHaveliMediaDraft}
+              onChange={setRoyalHaveliMediaDraft}
+              onSaved={onPublished}
+              forceOpenKey={studioForceOpenKey}
+              highlightClassName={highlightSection('rh-editor-studio') || highlightSection('rh-editor-audio')}
+            />
+
+            {/* Royal Heritage Etiquette, Lineage & Closing Cards */}
+            <PlannerRoyalHaveliEtiquettePanel
+              id="rh-editor-etiquette"
+              value={etiquetteDraft}
+              onChange={setEtiquetteDraft}
+              showStoryNarrativeFields={false}
+              highlightClassName={highlightSection('rh-editor-etiquette')}
+            />
+
             {/* Destination Place Settings */}
             <section className="salon-tahoe-grid-card rounded-2xl p-4 space-y-3">
               <div>
@@ -961,6 +1614,17 @@ export function PlannerThemeDesignTab({
               )}
 
               <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                {wedding?.subdomainSlug && (
+                  <a
+                    href={`/weds/${encodeURIComponent(wedding.subdomainSlug)}?replay=1`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="h-9 px-4 rounded-xl border border-slate-200/90 dark:border-white/15 bg-white dark:bg-white/[0.06] text-xs font-semibold text-slate-800 dark:text-white inline-flex items-center gap-1.5 hover:bg-slate-50 dark:hover:bg-white/10 transition"
+                  >
+                    <span>Open Live Invite</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                )}
                 <button
                   type="button"
                   data-wedding-mutating="true"
@@ -999,72 +1663,95 @@ export function PlannerThemeDesignTab({
           {/* Right Live Mobile Phone Preview Slate Panel */}
           <aside className="rounded-2xl bg-[#eef1f6]/95 dark:bg-[#14151a] border border-slate-200/85 dark:border-white/12 p-4 space-y-3 xl:sticky xl:top-0 xl:max-h-[calc(100vh-116px)] xl:overflow-y-auto scrollbar-none">
             <div className="space-y-0.5">
-              <h4 className="text-xs font-semibold text-slate-900 dark:text-white">
-                Guest Phone Preview
+              <h4 className="text-xs font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
+                <MousePointerClick className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                <span>Interactive Live Invite Preview</span>
               </h4>
               <p className="text-[11px] text-slate-500 dark:text-zinc-400">
-                Switch ceremony phases to verify automatic color transitions
+                Click any highlighted block on the phone to edit it directly on the left
               </p>
             </div>
 
-            <div className="flex flex-wrap gap-1.5">
-              <button
-                type="button"
-                onClick={() => setPreviewSeal((v) => !v)}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
-                  previewSeal
-                    ? 'bg-teal-700 text-white'
-                    : 'bg-white/90 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-slate-600 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                Wax Seal
-              </button>
-              {PREVIEW_PHASES.map((p) => (
-                <button
-                  key={p.key}
-                  type="button"
-                  onClick={() => {
-                    setPreviewSeal(false);
-                    setPreviewPhase(p.key);
-                  }}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
-                    !previewSeal && previewPhase === p.key
-                      ? 'bg-teal-700 text-white'
-                      : 'bg-white/90 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-slate-600 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  {p.label}
-                </button>
-              ))}
-            </div>
+            {normalizeThemeKey(themeKey) === 'royal_haveli' ||
+            normalizeThemeKey(themeKey) === 'royal_aangan_story' ? (
+              <RoyalHaveliInteractivePreview
+                partner1={partner1 || wedding.coupleNames?.partner1 || 'Aarav'}
+                partner2={partner2 || wedding.coupleNames?.partner2 || 'Diya'}
+                brideParents={brideParents}
+                groomParents={groomParents}
+                sacredCrest={sacredCrest}
+                venueCity={venueCity || wedding.venueCity || 'Udaipur'}
+                dateRangeLabel={dateRangeLabel}
+                etiquette={etiquetteDraft}
+                mediaDraft={royalHaveliMediaDraft}
+                storyDraft={storyPreviewDraft}
+                ceremonies={ceremoniesDraft}
+                selectedCeremonyId={selectedCeremony?._id}
+                activeSection={activeEditorSection}
+                onSelectSection={handleSelectPreviewSection}
+              />
+            ) : (
+              <>
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setPreviewSeal((v) => !v)}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
+                      previewSeal
+                        ? 'bg-teal-700 text-white'
+                        : 'bg-white/90 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-slate-600 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    Wax Seal
+                  </button>
+                  {PREVIEW_PHASES.map((p) => (
+                    <button
+                      key={p.key}
+                      type="button"
+                      onClick={() => {
+                        setPreviewSeal(false);
+                        setPreviewPhase(p.key);
+                      }}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
+                        !previewSeal && previewPhase === p.key
+                          ? 'bg-teal-700 text-white'
+                          : 'bg-white/90 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-slate-600 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
 
-            <ThemeMobilePreviewFrame
-              themeKey={themeKey}
-              phase={previewPhase}
-              partner1={wedding.coupleNames?.partner1 || 'Bride'}
-              partner2={wedding.coupleNames?.partner2 || 'Groom'}
-              venueCity={venueCity || wedding.venueCity || 'Udaipur'}
-              venueSetting={venueSetting}
-              sacredCrest={sacredCrest}
-              dateRangeLabel={dateRangeLabel}
-              inviteCardMode={inviteCardMode}
-              backdropArtworkUrl={backdropPreviewUrl || customCoverBannerUrl.trim() || undefined}
-              archFrameArtworkUrl={archFramePreviewUrl || undefined}
-              customCrestUrl={crestPreviewUrl || customCrestUrl.trim() || undefined}
-              customPaletteOverrides={activeOverrides}
-              previewEnvelopeSeal={previewSeal}
-              onBreakPreviewSeal={() => setPreviewSeal(false)}
-              coupleStoryPreview={
-                storyPreviewDraft
-                  ? {
-                      enabled: storyPreviewDraft.enabled,
-                      headline: storyPreviewDraft.headline,
-                      milestoneCount: storyPreviewDraft.milestones.length,
-                      peopleCount: storyPreviewDraft.keyPeople.length,
-                    }
-                  : null
-              }
-            />
+                <ThemeMobilePreviewFrame
+                  themeKey={themeKey}
+                  phase={previewPhase}
+                  partner1={partner1 || wedding.coupleNames?.partner1 || 'Bride'}
+                  partner2={partner2 || wedding.coupleNames?.partner2 || 'Groom'}
+                  venueCity={venueCity || wedding.venueCity || 'Udaipur'}
+                  venueSetting={venueSetting}
+                  sacredCrest={sacredCrest}
+                  dateRangeLabel={dateRangeLabel}
+                  inviteCardMode={inviteCardMode}
+                  backdropArtworkUrl={backdropPreviewUrl || customCoverBannerUrl.trim() || undefined}
+                  archFrameArtworkUrl={archFramePreviewUrl || undefined}
+                  customCrestUrl={crestPreviewUrl || customCrestUrl.trim() || undefined}
+                  customPaletteOverrides={activeOverrides}
+                  previewEnvelopeSeal={previewSeal}
+                  onBreakPreviewSeal={() => setPreviewSeal(false)}
+                  coupleStoryPreview={
+                    storyPreviewDraft
+                      ? {
+                          enabled: storyPreviewDraft.enabled,
+                          headline: storyPreviewDraft.headline,
+                          milestoneCount: storyPreviewDraft.milestones.length,
+                          peopleCount: storyPreviewDraft.keyPeople.length,
+                        }
+                      : null
+                  }
+                />
+              </>
+            )}
           </aside>
         </div>
       </div>

@@ -51,6 +51,26 @@ export interface PublicInviteCoverData {
     milestones?: any[];
     keyPeople?: any[];
   } | null;
+  royalHaveliMedia?: {
+    storyPortrait?: { url?: string; caption?: string } | null;
+    ambientAudio?: { url?: string; caption?: string } | null;
+    baraatStrip?: Array<{ url?: string; caption?: string }>;
+    shehnaiStrip?: Array<{ url?: string; caption?: string }>;
+    gallerySlots?: {
+      mehndi?: Array<{ url?: string; caption?: string }>;
+      myra?: Array<{ url?: string; caption?: string }>;
+      reception?: Array<{ url?: string; caption?: string }>;
+    };
+    album?: Array<{ url?: string; caption?: string }>;
+  } | null;
+  royalHaveliEtiquette?: Record<string, any> | null;
+  publicGames?: Array<{
+    _id: string;
+    type: string;
+    title: string;
+    description?: string;
+    questions?: Array<{ questionId: string; prompt: string; options: string[] }>;
+  }>;
   toneCopy: {
     default: {
       blessingHeader: string;

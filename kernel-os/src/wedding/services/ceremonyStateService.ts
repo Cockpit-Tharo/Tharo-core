@@ -104,6 +104,15 @@ export type CeremonyRecordView = Pick<
   | 'icsSequence'
   | 'dressCode'
   | 'dressColorSwatches'
+  | 'programNotes'
+  | 'mealTimings'
+  | 'poeticSubtitle'
+  | 'fullAddress'
+  | 'subRituals'
+  | 'hostContact'
+  | 'mediaKeys'
+  | 'layoutStyle'
+  | 'rsvpOverrides'
   | 'themeTokens'
 >;
 

@@ -81,12 +81,67 @@ export interface IDietaryOptionConfig {
 export interface IHospQuestionConfig {
   key: string;
   label: string;
-  type: 'boolean' | 'text' | 'single_choice';
+  type: 'boolean' | 'text' | 'single_choice' | 'multi_choice';
   options?: string[];
   required?: boolean;
   enabled: boolean;
   pageGroup: 'attendance' | 'dietary' | 'travel_stay';
   sortOrder: number;
+  ceremonyIds?: string[];
+  helperText?: string;
+}
+
+export interface IRoyalHaveliMediaSlotItem {
+  storageKey: string;
+  caption?: string;
+}
+
+export interface IRoyalHaveliMediaConfig {
+  storyPortraitKey?: string;
+  ambientAudioKey?: string;
+  baraatStripKeys?: IRoyalHaveliMediaSlotItem[];
+  shehnaiStripKeys?: IRoyalHaveliMediaSlotItem[];
+  gallerySlotKeys?: {
+    mehndi?: IRoyalHaveliMediaSlotItem[];
+    myra?: IRoyalHaveliMediaSlotItem[];
+    reception?: IRoyalHaveliMediaSlotItem[];
+  };
+  albumKeys?: IRoyalHaveliMediaSlotItem[];
+}
+
+export interface IRoyalHaveliEtiquetteConfig {
+  invocationLines?: string[];
+  showGaneshaEmblem?: boolean;
+  regionalGreeting?: string;
+  destinationTagline?: string;
+  storyEyebrow?: string;
+  storyParagraph?: string;
+  shehnaiPreludeTag?: string;
+  shehnaiPreludeBody?: string;
+  familyLineage?: {
+    enabled: boolean;
+    brideRelationLine?: string;
+    brideGrandparents?: string[];
+    brideSiblings?: string;
+    groomRelationLine?: string;
+    groomGrandparents?: string[];
+    groomSiblings?: string;
+    multiCitySchedule?: Array<{ dates: string; cityVenue: string }>;
+  };
+  sideContacts?: Array<{
+    side: 'bride' | 'groom';
+    name: string;
+    role?: string;
+    phone: string;
+  }>;
+  closingHierarchy?: {
+    invitees?: string[];
+    bestWishes?: string[];
+    withLove?: string[];
+    closingMessage?: string;
+  };
+  showCountdown?: boolean;
+  showTrivia?: boolean;
 }
 
 export interface IHostPermissions {
@@ -362,6 +417,8 @@ export interface IWedding extends Document {
   backdropWebpKey?: string;
   archFrameWebpKey?: string;
   crestWebpKey?: string;
+  royalHaveliMedia?: IRoyalHaveliMediaConfig;
+  royalHaveliEtiquette?: IRoyalHaveliEtiquetteConfig;
   customPaletteOverrides?: IDesignerPaletteOverrides;
   hostDesignRequest?: IHostDesignRequest;
   customInviteMedia: {
@@ -706,7 +763,7 @@ const WeddingSchema = new Schema<IWedding>(
       updatedAt: { type: Date },
       updatedByUserId: { type: Schema.Types.ObjectId },
     },
-    themePresetKey: { type: String, default: 'royal_rajasthani' },
+    themePresetKey: { type: String, default: 'royal_haveli' },
     inviteCardMode: {
       type: String,
       enum: ['layered_theme', 'full_custom_designer'],
@@ -719,6 +776,8 @@ const WeddingSchema = new Schema<IWedding>(
     backdropWebpKey: { type: String, trim: true, default: '' },
     archFrameWebpKey: { type: String, trim: true, default: '' },
     crestWebpKey: { type: String, trim: true, default: '' },
+    royalHaveliMedia: { type: Schema.Types.Mixed, default: undefined },
+    royalHaveliEtiquette: { type: Schema.Types.Mixed, default: undefined },
     customPaletteOverrides: {
       background: { type: String, trim: true },
       surface: { type: String, trim: true },

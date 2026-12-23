@@ -107,15 +107,15 @@ const COMMUNITY_OPTIONS: Array<{
     label: 'Hindu',
     ceremoniesHint: 'Haldi, Mehendi, Sangeet, Pheras & Reception',
     defaultTonePack: 'pack_marwari_roman',
-    defaultTheme: 'royal_rajasthani',
-    defaultCrest: '|| Shree Ganeshay Namah ||',
+    defaultTheme: 'royal_haveli',
+    defaultCrest: '|| श्री गणेशाय नमः ||',
   },
   {
     key: 'jain',
     label: 'Jain',
     ceremoniesHint: 'Pithi, Mehendi, Sangeet, Hast Melap & Reception',
     defaultTonePack: 'pack_jain_gujarati',
-    defaultTheme: 'jain_sangam',
+    defaultTheme: 'royal_haveli',
     defaultCrest: '|| Jai Jinendra ||',
   },
   {
@@ -123,7 +123,7 @@ const COMMUNITY_OPTIONS: Array<{
     label: 'Sikh',
     ceremoniesHint: 'Maiyan, Chooda, Jaggo, Anand Karaj & Reception',
     defaultTonePack: 'pack_punjabi_warm',
-    defaultTheme: 'anand_karaj',
+    defaultTheme: 'royal_haveli',
     defaultCrest: '|| Ik Onkar ||',
   },
   {
@@ -131,7 +131,7 @@ const COMMUNITY_OPTIONS: Array<{
     label: 'Muslim',
     ceremoniesHint: 'Dholki, Mehendi, Nikah & Walima',
     defaultTonePack: 'pack_nikah_adaab',
-    defaultTheme: 'classic_nikah',
+    defaultTheme: 'royal_haveli',
     defaultCrest: 'Bismillah-ir-Rahman-ir-Rahim',
   },
   {
@@ -139,7 +139,7 @@ const COMMUNITY_OPTIONS: Array<{
     label: 'Christian',
     ceremoniesHint: 'Roce / Toast, Church Ceremony & Reception',
     defaultTonePack: 'pack_modern_en',
-    defaultTheme: 'christian_grace',
+    defaultTheme: 'royal_haveli',
     defaultCrest: 'With God’s Blessings',
   },
   {
@@ -147,7 +147,7 @@ const COMMUNITY_OPTIONS: Array<{
     label: 'Interfaith / Fusion',
     ceremoniesHint: 'Welcome Soiree, Dual Ceremonies & Reception',
     defaultTonePack: 'pack_modern_en',
-    defaultTheme: 'minimal_ivory',
+    defaultTheme: 'royal_haveli',
     defaultCrest: 'With Love & Blessings',
   },
   {
@@ -155,7 +155,7 @@ const COMMUNITY_OPTIONS: Array<{
     label: 'Other / Custom',
     ceremoniesHint: 'Welcome, Main Ceremony & Celebration Dinner',
     defaultTonePack: 'pack_modern_en',
-    defaultTheme: 'minimal_ivory',
+    defaultTheme: 'royal_haveli',
     defaultCrest: '',
   },
 ];
@@ -284,7 +284,7 @@ export function WeddingPortfolioView({
   const [dietaryPreset, setDietaryPreset] = useState<WeddingDietaryPresetKey>('non_veg_bar');
   const [autoSeedCeremonies, setAutoSeedCeremonies] = useState(true);
   const [tonePackKey, setTonePackKey] = useState('pack_marwari_roman');
-  const [themePresetKey, setThemePresetKey] = useState('royal_rajasthani');
+  const [themePresetKey, setThemePresetKey] = useState('royal_haveli');
   const [sacredCrest, setSacredCrest] = useState('');
   // Lead Partner (persisted to Wedding + WeddingUser) & Optional First Family Host
   const [agencyTeamAdmins, setAgencyTeamAdmins] = useState<any[]>([]);
@@ -565,7 +565,7 @@ export function WeddingPortfolioView({
     setDietaryPreset('non_veg_bar');
     setAutoSeedCeremonies(true);
     setTonePackKey('pack_marwari_roman');
-    setThemePresetKey('royal_rajasthani');
+    setThemePresetKey('royal_haveli');
     setSacredCrest('');
     setLeadPartnerName('');
     setLeadPartnerPhone('');

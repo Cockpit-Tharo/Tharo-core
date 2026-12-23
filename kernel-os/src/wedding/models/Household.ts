@@ -145,7 +145,7 @@ export interface IHouseholdMember {
   dietaryTags: string[];
   accessibilityTags: string[];
   beverageChoice?: string;
-  rsvpAnswers?: Record<string, string | boolean>;
+  rsvpAnswers?: Record<string, string | boolean | string[]>;
   idDocKey?: string;
   idDocUploadedAt?: Date;
   idDocumentType?: IdDocumentType;
@@ -196,6 +196,8 @@ export interface IHousehold extends Document {
   inviteSentAt?: Date;
   rsvpStatus: HouseholdRsvpStatus;
   rsvpSource: RsvpSource;
+  rsvpSubmittedByMemberId?: Types.ObjectId;
+  rsvpSubmittedByName?: string;
   declineBlessingNote?: string;
   declineNoteHidden?: boolean;
   replyChannels: Array<'audio' | 'text'>;
@@ -443,6 +445,8 @@ const HouseholdSchema = new Schema<IHousehold>(
       enum: ['portal', 'whatsapp_audio', 'whatsapp_text', 'manual'],
       default: 'portal',
     },
+    rsvpSubmittedByMemberId: { type: Schema.Types.ObjectId, required: false },
+    rsvpSubmittedByName: { type: String, trim: true, maxlength: 140 },
     declineBlessingNote: { type: String, trim: true },
     declineNoteHidden: { type: Boolean, default: false },
     replyChannels: { type: [String], enum: ['audio', 'text'], default: [] },

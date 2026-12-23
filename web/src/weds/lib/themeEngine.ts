@@ -66,6 +66,8 @@ export type WeddingThemePresetKey =
   | 'christian_grace'
   | 'minimal_ivory'
   | 'modern_dark'
+  | 'royal_aangan_story'
+  | 'royal_haveli'
   | 'pastel_floral'
   | 'classic_nikah_anand';
 
@@ -78,7 +80,9 @@ export type CanonicalWeddingThemeKey =
   | 'classic_nikah'
   | 'christian_grace'
   | 'minimal_ivory'
-  | 'modern_dark';
+  | 'modern_dark'
+  | 'royal_aangan_story'
+  | 'royal_haveli';
 
 export interface WeddingThemeCatalogEntry {
   key: CanonicalWeddingThemeKey;
@@ -116,6 +120,25 @@ export const DEFAULT_WEDDING_THEME_TOKENS: WeddingThemeTokens = {
  * mirroring `tharo_wedding_os` ThemePreset records with all 7 ceremony-phase palettes.
  */
 export const WEDDING_THEME_CATALOG: WeddingThemeCatalogEntry[] = [
+  {
+    key: 'royal_haveli',
+    name: 'Royal Haveli Baraat',
+    tradition: 'Hindu Miniature Storybook',
+    subtitle: '3D haveli doors, horizontal Baraat street parade, jarokha portals & Pushpa Varsha canvas',
+    defaultSacredCrest: '|| श्री गणेशाय नमः ||',
+    ceremonySkins: {
+      pre_wedding: { background: '#F9F7F2', surface: '#F5EFE2', primary: '#8B1E24', accent: '#C69749', ink: '#3C2F2F', mutedInk: '#6B4E4F', motifAsset: 'royal_haveli' },
+      haldi: { background: '#FFF8E1', surface: '#F5EFE2', primary: '#8B1E24', accent: '#C69749', ink: '#2E1402', mutedInk: '#5E4229', motifAsset: 'haldi_jhoola' },
+      mehendi: { background: '#F9F7F2', surface: '#EFE8D6', primary: '#1E5631', accent: '#C69749', ink: '#2E1402', mutedInk: '#5E4229', motifAsset: 'haldi_jhoola' },
+      sangeet: { background: '#131D35', surface: '#1C2A4D', primary: '#C69749', accent: '#FFFDF7', ink: '#FFFDF7', mutedInk: '#D9CFC0', motifAsset: 'sangeet_mogra' },
+      pheras: { background: '#F9F7F2', surface: '#F5EFE2', primary: '#8B1E24', accent: '#C69749', ink: '#2E1402', mutedInk: '#5C3A28', motifAsset: 'lakeside_mandap' },
+      reception: { background: '#131D35', surface: '#1E2A48', primary: '#C69749', accent: '#F5EFE2', ink: '#F9F7F2', mutedInk: '#D6CCBE', motifAsset: 'lakeside_mandap' },
+      post_wedding: { background: '#F9F7F2', surface: '#F5EFE2', primary: '#8B1E24', accent: '#C69749', ink: '#3C2F2F', mutedInk: '#6B4E4F', motifAsset: 'heirloom_feet' },
+    },
+  },
+];
+
+const LEGACY_THEME_CATALOG_ENTRIES: WeddingThemeCatalogEntry[] = [
   {
     key: 'royal_rajasthani',
     name: 'Royal Rajasthani',
@@ -260,35 +283,138 @@ export const WEDDING_THEME_CATALOG: WeddingThemeCatalogEntry[] = [
       post_wedding: { background: '#111827', surface: '#1F2937', primary: '#FBBF24', accent: '#93C5FD', ink: '#F9FAFB', mutedInk: '#D1D5DB', motifAsset: 'film_reel_gold' },
     },
   },
+  {
+    key: 'royal_aangan_story',
+    name: 'Royal Aangan Story',
+    tradition: 'Cinematic Heritage Story',
+    subtitle: 'Mobile-first scroll story uniting Mughal arch doors, kalire & baraat art, and floating RSVP pill',
+    defaultSacredCrest: '|| Shree Ganeshay Namah ||',
+    ceremonySkins: {
+      pre_wedding: { background: '#FBF6EC', surface: '#F3E8D4', primary: '#8B1E2B', accent: '#B87D20', ink: '#231416', mutedInk: '#5F4546', motifAsset: 'royal_aangan_story' },
+      haldi: { background: '#FFF7DE', surface: '#FCEFC7', primary: '#9A3412', accent: '#C27411', ink: '#311906', mutedInk: '#6B4217', motifAsset: 'temple_pillar' },
+      mehendi: { background: '#F2F7F2', surface: '#E2EEE3', primary: '#133A29', accent: '#9E7018', ink: '#122219', mutedInk: '#435C4D', motifAsset: 'mandala_branch' },
+      sangeet: { background: '#FCF5F5', surface: '#F6E6E8', primary: '#741A36', accent: '#A9712A', ink: '#29131B', mutedInk: '#6D4B55', motifAsset: 'peacock_chandelier' },
+      pheras: { background: '#FAF4EB', surface: '#F1E5D2', primary: '#8B1E2B', accent: '#B87D20', ink: '#231416', mutedInk: '#5F4546', motifAsset: 'royal_aangan_story' },
+      reception: { background: '#141214', surface: '#1E1A1D', primary: '#D9A74A', accent: '#E6BD74', ink: '#FAF4EB', mutedInk: '#C8BCB0', motifAsset: 'aangan_twilight' },
+      post_wedding: { background: '#FBF6EC', surface: '#F3E8D4', primary: '#8B1E2B', accent: '#B87D20', ink: '#231416', mutedInk: '#5F4546', motifAsset: 'keepsake_seal' },
+    },
+  },
+];
+
+const ALL_THEME_CATALOG_ENTRIES: WeddingThemeCatalogEntry[] = [
+  ...WEDDING_THEME_CATALOG,
+  ...LEGACY_THEME_CATALOG_ENTRIES,
+];
+
+export const LEGACY_BUILTIN_THEME_KEYS: readonly string[] = [
+  ...LEGACY_THEME_CATALOG_ENTRIES.map((t) => t.key),
+  'classic_nikah_anand',
+  'pastel_floral',
+];
+
+export interface StoryColorSchemePreset {
+  key: string;
+  label: string;
+  tagline: string;
+  tokens: WeddingPaletteOverrides;
+}
+
+export const ROYAL_AANGAN_STORY_PALETTES: StoryColorSchemePreset[] = [
+  {
+    key: 'royal_sandstone',
+    label: 'Sandstone & Sindoor',
+    tagline: 'Warm handmade cotton cream, sindoor crimson & antique brass',
+    tokens: {
+      background: '#FBF6EC',
+      surface: '#F3E8D4',
+      primary: '#8B1E2B',
+      accent: '#B87D20',
+      ink: '#231416',
+      mutedInk: '#5F4546',
+    },
+  },
+  {
+    key: 'emerald_grove',
+    label: 'Amrai Emerald & Brass',
+    tagline: 'Lush mango-grove forest green on warm heritage ivory',
+    tokens: {
+      background: '#FAF6EC',
+      surface: '#EFE6D1',
+      primary: '#133A29',
+      accent: '#9E7018',
+      ink: '#16241B',
+      mutedInk: '#4B6153',
+    },
+  },
+  {
+    key: 'udaipur_blush',
+    label: 'Lotus Blush & Wine',
+    tagline: 'Soft petal rose stationery paired with deep jamun wine',
+    tokens: {
+      background: '#FCF5F5',
+      surface: '#F6E6E8',
+      primary: '#741A36',
+      accent: '#A9712A',
+      ink: '#29131B',
+      mutedInk: '#6D4B55',
+    },
+  },
+  {
+    key: 'jodhpur_peacock',
+    label: 'Neel Courtyard & Saffron',
+    tagline: 'Jodhpur mineral stone paired with sapphire blue & marigold',
+    tokens: {
+      background: '#F6F7FA',
+      surface: '#EAEFF6',
+      primary: '#17406B',
+      accent: '#B56E16',
+      ink: '#141D29',
+      mutedInk: '#4F5E72',
+    },
+  },
+  {
+    key: 'midnight_haveli',
+    label: 'Midnight Haveli & Gold',
+    tagline: 'Candlelit obsidian velvet canvas with burnished champagne',
+    tokens: {
+      background: '#141214',
+      surface: '#1E1A1D',
+      primary: '#D9A74A',
+      accent: '#E6BD74',
+      ink: '#FAF4EB',
+      mutedInk: '#C8BCB0',
+    },
+  },
 ];
 
 export const COMMUNITY_TONE_RECOMMENDATIONS: Record<
   string,
   { themeKey: CanonicalWeddingThemeKey; sacredCrest: string }
 > = {
-  pack_marwari_roman: { themeKey: 'royal_rajasthani', sacredCrest: '|| Shree Ganeshay Namah ||' },
-  pack_jain_roman: { themeKey: 'jain_sangam', sacredCrest: '|| Jai Jinendra ||' },
-  pack_gujarati_roman: { themeKey: 'heritage_courtyard', sacredCrest: '|| Shree Ganeshay Namah ||' },
-  pack_punjabi_roman: { themeKey: 'anand_karaj', sacredCrest: '|| Ik Onkar Satnam ||' },
-  pack_marathi_roman: { themeKey: 'heritage_courtyard', sacredCrest: '|| Shree ||' },
-  pack_bengali_roman: { themeKey: 'heritage_courtyard', sacredCrest: '|| Shubho Bibaho ||' },
-  pack_south_indian_roman: { themeKey: 'south_indian_gold', sacredCrest: '|| Shubha Muhurtham ||' },
-  pack_muslim_nikah: { themeKey: 'classic_nikah', sacredCrest: 'Bismillahir Rahmanir Rahim' },
-  pack_christian_grace: { themeKey: 'christian_grace', sacredCrest: 'In His Grace & Love' },
-  pack_modern_en: { themeKey: 'minimal_ivory', sacredCrest: 'Together With Our Families' },
+  pack_marwari_roman: { themeKey: 'royal_haveli', sacredCrest: '|| श्री गणेशाय नमः ||' },
+  pack_jain_roman: { themeKey: 'royal_haveli', sacredCrest: '|| Jai Jinendra ||' },
+  pack_gujarati_roman: { themeKey: 'royal_haveli', sacredCrest: '|| श्री गणेशाय नमः ||' },
+  pack_punjabi_roman: { themeKey: 'royal_haveli', sacredCrest: '|| Ik Onkar Satnam ||' },
+  pack_marathi_roman: { themeKey: 'royal_haveli', sacredCrest: '|| Shree ||' },
+  pack_bengali_roman: { themeKey: 'royal_haveli', sacredCrest: '|| Shubho Bibaho ||' },
+  pack_south_indian_roman: { themeKey: 'royal_haveli', sacredCrest: '|| Shubha Muhurtham ||' },
+  pack_muslim_nikah: { themeKey: 'royal_haveli', sacredCrest: 'Bismillahir Rahmanir Rahim' },
+  pack_christian_grace: { themeKey: 'royal_haveli', sacredCrest: 'In His Grace & Love' },
+  pack_modern_en: { themeKey: 'royal_haveli', sacredCrest: 'Together With Our Families' },
 };
 
 export function normalizeThemeKey(key?: string | null): CanonicalWeddingThemeKey {
-  const lower = String(key || 'royal_rajasthani').toLowerCase().trim();
+  const lower = String(key || 'royal_haveli').toLowerCase().trim();
   if (lower === 'classic_nikah_anand') return 'classic_nikah';
   if (lower === 'pastel_floral') return 'christian_grace';
-  const match = WEDDING_THEME_CATALOG.find((t) => t.key === lower);
-  return match ? match.key : 'royal_rajasthani';
+  if (lower === 'royal-haveli' || lower === 'royal_haveli') return 'royal_haveli';
+  const match = ALL_THEME_CATALOG_ENTRIES.find((t) => t.key === lower);
+  return match ? match.key : 'royal_haveli';
 }
 
 export function getThemeCatalogEntry(key?: string | null): WeddingThemeCatalogEntry {
   const normalized = normalizeThemeKey(key);
-  return WEDDING_THEME_CATALOG.find((t) => t.key === normalized) || WEDDING_THEME_CATALOG[0];
+  return ALL_THEME_CATALOG_ENTRIES.find((t) => t.key === normalized) || WEDDING_THEME_CATALOG[0];
 }
 
 export function getThemeTokensForPhase(
@@ -309,6 +435,8 @@ export const WEDDING_THEME_FALLBACKS: Record<WeddingThemePresetKey, WeddingTheme
   christian_grace: getThemeTokensForPhase('christian_grace', 'pre_wedding'),
   minimal_ivory: getThemeTokensForPhase('minimal_ivory', 'pre_wedding'),
   modern_dark: getThemeTokensForPhase('modern_dark', 'pre_wedding'),
+  royal_aangan_story: getThemeTokensForPhase('royal_aangan_story', 'pre_wedding'),
+  royal_haveli: getThemeTokensForPhase('royal_haveli', 'pre_wedding'),
   pastel_floral: {
     background: '#FFF9FB',
     surface: '#FCEEF3',

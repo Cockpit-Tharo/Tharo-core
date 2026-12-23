@@ -15,12 +15,27 @@ import getGuestGroupModel from '../models/GuestGroup';
 import getActivityLogModel from '../models/ActivityLog';
 import getWeddingContactModel from '../models/WeddingContact';
 import { generateUrlToken, hashWeddingSecret } from '../utils/cryptoUtils';
+import { buildDefaultRoyalHaveliEtiquette } from './coupleStoryService';
 import {
   buildStarterInviteTiersFromCeremonies,
   RSVP_SUGGESTION_PRESETS,
 } from '../data/rsvpSuggestionRegistry';
 
 const DEVELOPER_THEME_PRESETS = [
+  {
+    presetKey: 'royal_haveli',
+    name: 'Royal Haveli Baraat',
+    description: 'Udaipur heirloom miniature storybook with animated baraat courtyard, jarokha portals, and antique gold typography.',
+    ceremonySkins: {
+      pre_wedding: { background: '#FAF6EE', surface: '#F3EAD8', primary: '#8B1E24', accent: '#C69749', ink: '#3C2F2F', mutedInk: '#6B5246', motifAsset: 'royal_haveli' },
+      haldi: { background: '#FFFDF5', surface: '#FDF2CE', primary: '#8B1E24', accent: '#C69749', ink: '#3C2F2F', mutedInk: '#6E5034', motifAsset: 'royal_haveli' },
+      mehendi: { background: '#F6F9F3', surface: '#E8F0E2', primary: '#2D4F38', accent: '#C69749', ink: '#253328', mutedInk: '#4B6350', motifAsset: 'royal_haveli' },
+      sangeet: { background: '#131D35', surface: '#1E2A4A', primary: '#E5C787', accent: '#C69749', ink: '#FAF6EE', mutedInk: '#D4C5A9', motifAsset: 'royal_haveli' },
+      pheras: { background: '#FFF8F3', surface: '#FBECE2', primary: '#8B1E24', accent: '#C69749', ink: '#3C2F2F', mutedInk: '#6A4742', motifAsset: 'royal_haveli' },
+      reception: { background: '#FAF6EE', surface: '#F1E6D2', primary: '#8B1E24', accent: '#C69749', ink: '#3C2F2F', mutedInk: '#624A3E', motifAsset: 'royal_haveli' },
+      post_wedding: { background: '#FAF6EE', surface: '#F3EAD8', primary: '#8B1E24', accent: '#C69749', ink: '#3C2F2F', mutedInk: '#6B5246', motifAsset: 'royal_haveli' },
+    },
+  },
   {
     presetKey: 'royal_rajasthani',
     name: 'Royal Rajasthani',
@@ -175,6 +190,20 @@ const DEVELOPER_THEME_PRESETS = [
       post_wedding: { background: '#F9FAF9', surface: '#EEF2EF', primary: '#065F46', accent: '#B45309', ink: '#0B251C', mutedInk: '#405A50', motifAsset: 'heirloom_crest' },
     },
   },
+  {
+    presetKey: 'royal_aangan_story',
+    name: 'Royal Aangan Story',
+    description: 'Interactive mobile-first scroll story uniting Mughal arch reveals, kalire & baraat illustrations, wax seal countdown, and 5 heritage palettes.',
+    ceremonySkins: {
+      pre_wedding: { background: '#FBF6EC', surface: '#F3E8D4', primary: '#8B1E2B', accent: '#B87D20', ink: '#231416', mutedInk: '#5F4546', motifAsset: 'royal_aangan_story' },
+      haldi: { background: '#FFF7DE', surface: '#FCEFC7', primary: '#9A3412', accent: '#C27411', ink: '#311906', mutedInk: '#6B4217', motifAsset: 'temple_pillar' },
+      mehendi: { background: '#F2F7F2', surface: '#E2EEE3', primary: '#133A29', accent: '#9E7018', ink: '#122219', mutedInk: '#435C4D', motifAsset: 'mandala_branch' },
+      sangeet: { background: '#FCF5F5', surface: '#F6E6E8', primary: '#741A36', accent: '#A9712A', ink: '#29131B', mutedInk: '#6D4B55', motifAsset: 'peacock_chandelier' },
+      pheras: { background: '#FAF4EB', surface: '#F1E5D2', primary: '#8B1E2B', accent: '#B87D20', ink: '#231416', mutedInk: '#5F4546', motifAsset: 'royal_aangan_story' },
+      reception: { background: '#141214', surface: '#1E1A1D', primary: '#D9A74A', accent: '#E6BD74', ink: '#FAF4EB', mutedInk: '#C8BCB0', motifAsset: 'aangan_twilight' },
+      post_wedding: { background: '#FBF6EC', surface: '#F3E8D4', primary: '#8B1E2B', accent: '#B87D20', ink: '#231416', mutedInk: '#5F4546', motifAsset: 'keepsake_seal' },
+    },
+  },
 ];
 
 const COMMUNITY_TONE_PACKS = [
@@ -183,7 +212,7 @@ const COMMUNITY_TONE_PACKS = [
     scope: 'system',
     name: 'Marwari / North Indian (Hinglish)',
     defaultScript: 'en',
-    recommendedThemeKey: 'royal_rajasthani',
+    recommendedThemeKey: 'royal_haveli',
     recommendedSacredCrest: '|| Shree Ganeshay Namah ||',
     phrases: {
       blessingHeader: '|| Shree Ganeshay Namah ||',
@@ -206,7 +235,7 @@ const COMMUNITY_TONE_PACKS = [
     scope: 'system',
     name: 'Jain (English Script)',
     defaultScript: 'en',
-    recommendedThemeKey: 'jain_sangam',
+    recommendedThemeKey: 'royal_haveli',
     recommendedSacredCrest: '|| Jai Jinendra ||',
     phrases: {
       blessingHeader: '|| Jai Jinendra ||',
@@ -229,7 +258,7 @@ const COMMUNITY_TONE_PACKS = [
     scope: 'system',
     name: 'Gujarati (English Script)',
     defaultScript: 'en',
-    recommendedThemeKey: 'heritage_courtyard',
+    recommendedThemeKey: 'royal_haveli',
     recommendedSacredCrest: '|| Shree Ganeshay Namah ||',
     phrases: {
       blessingHeader: '|| Shree Ganeshay Namah ||',
@@ -252,7 +281,7 @@ const COMMUNITY_TONE_PACKS = [
     scope: 'system',
     name: 'Punjabi / Sikh Anand Karaj',
     defaultScript: 'en',
-    recommendedThemeKey: 'anand_karaj',
+    recommendedThemeKey: 'royal_haveli',
     recommendedSacredCrest: '|| Ik Onkar Satnam ||',
     phrases: {
       blessingHeader: '|| Ik Onkar Satnam ||',
@@ -275,7 +304,7 @@ const COMMUNITY_TONE_PACKS = [
     scope: 'system',
     name: 'Marathi (English Script)',
     defaultScript: 'en',
-    recommendedThemeKey: 'heritage_courtyard',
+    recommendedThemeKey: 'royal_haveli',
     recommendedSacredCrest: '|| Shree ||',
     phrases: {
       blessingHeader: '|| Shree ||',
@@ -297,7 +326,7 @@ const COMMUNITY_TONE_PACKS = [
     scope: 'system',
     name: 'Bengali (English Script)',
     defaultScript: 'en',
-    recommendedThemeKey: 'heritage_courtyard',
+    recommendedThemeKey: 'royal_haveli',
     recommendedSacredCrest: '|| Shubho Bibaho ||',
     phrases: {
       blessingHeader: '|| Shubho Bibaho ||',
@@ -320,7 +349,7 @@ const COMMUNITY_TONE_PACKS = [
     scope: 'system',
     name: 'South Indian (English Script)',
     defaultScript: 'en',
-    recommendedThemeKey: 'south_indian_gold',
+    recommendedThemeKey: 'royal_haveli',
     recommendedSacredCrest: '|| Shubha Muhurtham ||',
     phrases: {
       blessingHeader: '|| Shubha Muhurtham ||',
@@ -342,7 +371,7 @@ const COMMUNITY_TONE_PACKS = [
     scope: 'system',
     name: 'Muslim Nikah & Walima',
     defaultScript: 'en',
-    recommendedThemeKey: 'classic_nikah',
+    recommendedThemeKey: 'royal_haveli',
     recommendedSacredCrest: 'Bismillahir Rahmanir Rahim',
     phrases: {
       blessingHeader: 'Bismillahir Rahmanir Rahim',
@@ -365,7 +394,7 @@ const COMMUNITY_TONE_PACKS = [
     scope: 'system',
     name: 'Christian Wedding & Reception',
     defaultScript: 'en',
-    recommendedThemeKey: 'christian_grace',
+    recommendedThemeKey: 'royal_haveli',
     recommendedSacredCrest: 'In His Grace & Love',
     phrases: {
       blessingHeader: 'In His Grace & Love',
@@ -388,7 +417,7 @@ const COMMUNITY_TONE_PACKS = [
     scope: 'system',
     name: 'Modern Contemporary English',
     defaultScript: 'en',
-    recommendedThemeKey: 'minimal_ivory',
+    recommendedThemeKey: 'royal_haveli',
     recommendedSacredCrest: 'Together With Our Families',
     phrases: {
       blessingHeader: 'Together With Our Families',
@@ -764,7 +793,7 @@ async function seedDemoWeddingData(agencyId: string, preserveSlug?: string): Pro
   const MediaPost = getMediaPostModel();
   const WeddingGame = getWeddingGameModel();
 
-  const preset = await ThemePreset.findOne({ presetKey: 'royal_rajasthani' }).lean();
+  const preset = await ThemePreset.findOne({ presetKey: 'royal_haveli' }).lean();
   const tonePack = await CommunityTonePack.findOne({ packKey: 'pack_marwari_roman' }).lean();
   const baseSkin: IThemeTokens = preset?.ceremonySkins.pre_wedding || DEVELOPER_THEME_PRESETS[0].ceremonySkins.pre_wedding;
 
@@ -823,7 +852,15 @@ async function seedDemoWeddingData(agencyId: string, preserveSlug?: string): Pro
     isPublished: true,
     status: 'active',
     rsvpConfig: RSVP_SUGGESTION_PRESETS.north_indian_fusion.rsvpConfig,
-    themePresetKey: 'royal_rajasthani',
+    themePresetKey: 'royal_haveli',
+    royalHaveliEtiquette: buildDefaultRoyalHaveliEtiquette({
+      partner1: 'Ananya',
+      partner2: 'Kabir',
+      brideParents: 'Smt. Kavita & Shri Rajeshwar Singhania',
+      groomParents: 'Smt. Meenakshi & Shri Devendra Malhotra',
+      venueCity: 'Udaipur',
+      sacredCrest: '|| श्री गणेशाय नमः ||',
+    }),
     baseThemeTokens: baseSkin,
     postWeddingThemeTokens: preset?.ceremonySkins.post_wedding || baseSkin,
     defaultLocale: 'marwari_en',

@@ -207,7 +207,13 @@ import {
   undoAutoAppliedOcrItem,
 } from '../services/weddingOcrService';
 import {
+  buildDefaultRoyalHaveliEtiquette,
+  resolveSignedCeremonyMediaMap,
   resolveSignedCoupleStory,
+  resolveSignedRoyalHaveliMedia,
+  sanitizeHospQuestionsInput,
+  sanitizeRoyalHaveliEtiquetteInput,
+  sanitizeRoyalHaveliMediaInput,
   uploadAndOptimizeStoryPhoto,
   validateAndBuildUpdatedCoupleStory,
 } from '../services/coupleStoryService';
@@ -1368,7 +1374,7 @@ router.post('/weddings', requireWeddingSuperAdmin, async (req: Request, res: Res
     venueCountry,
     venueTimezone,
     sacredCrest,
-    themePresetKey = 'royal_rajasthani',
+    themePresetKey = 'royal_haveli',
     tonePackKey = 'pack_modern_en',
     enabledLocales = ['en', 'hi'],
     defaultLocale = 'en',
@@ -1566,6 +1572,17 @@ router.post('/weddings', requireWeddingSuperAdmin, async (req: Request, res: Res
       isDemo: Boolean(req.body?.isDemo) && process.env.NODE_ENV !== 'production',
       status: 'active',
       themePresetKey: preset.presetKey,
+      royalHaveliEtiquette: buildDefaultRoyalHaveliEtiquette({
+        partner1: String(partner1),
+        partner2: String(partner2),
+        brideParents: parentsNames?.brideParents,
+        groomParents: parentsNames?.groomParents,
+        venueCity: String(venueCity || 'Udaipur').trim(),
+        sacredCrest:
+          sacredCrest !== undefined
+            ? String(sacredCrest).slice(0, 140)
+            : tonePack?.recommendedSacredCrest || tonePack?.phrases?.blessingHeader || '|| श्री गणेशाय नमः ||',
+      }),
       baseThemeTokens: preset.ceremonySkins.pre_wedding,
       postWeddingThemeTokens: preset.ceremonySkins.post_wedding,
       defaultLocale,
@@ -2145,10 +2162,13 @@ router.get('/weddings/:weddingId/overview', async (req: Request, res: Response) 
       wedding.inviteTiers && wedding.inviteTiers.length > 0
         ? wedding.inviteTiers
         : buildStarterInviteTiersFromCeremonies(ceremonies);
-    const [signedThemeArtwork, signedCoupleStory] = await Promise.all([
-      resolveSignedThemeArtworkUrls(wedding),
-      resolveSignedCoupleStory(wedding),
-    ]);
+    const [signedThemeArtwork, signedCoupleStory, signedRoyalHaveliMedia, ceremonyMediaMap] =
+      await Promise.all([
+        resolveSignedThemeArtworkUrls(wedding),
+        resolveSignedCoupleStory(wedding),
+        resolveSignedRoyalHaveliMedia(wedding),
+        resolveSignedCeremonyMediaMap(ceremonies as any[]),
+      ]);
 
     const mediaCountsMap = new Map<string, number>();
     for (const row of mediaAgg as any[]) {
@@ -2195,9 +2215,13 @@ router.get('/weddings/:weddingId/overview', async (req: Request, res: Response) 
         inviteTiers: effectiveInviteTiers,
         ...signedThemeArtwork,
         coupleStory: signedCoupleStory,
+        royalHaveliMedia: signedRoyalHaveliMedia,
       },
       catering,
-      ceremonies,
+      ceremonies: (ceremonies as any[]).map((c) => ({
+        ...c,
+        mediaUrls: ceremonyMediaMap[String(c._id)] || [],
+      })),
       roomsSummary: { total: rooms.length, draftAssigned: draftAssignedRoomsCount },
       batchesCount: batches.length,
       pickupSummary,
@@ -2738,11 +2762,38 @@ router.post('/weddings/:weddingId/theme-artwork/upload-url', async (req: Request
   try {
     const wedding = await loadPlannerScopedWedding(req);
     const slot = String(req.body?.slot || 'backdrop').trim();
-    if (!['backdrop', 'arch_frame', 'crest', 'custom_card'].includes(slot)) {
+    if (
+      ![
+        'backdrop',
+        'arch_frame',
+        'crest',
+        'custom_card',
+        'royal_haveli_slot',
+        'ceremony_photo',
+        'ambient_audio',
+      ].includes(slot)
+    ) {
       return res.status(400).json({ error: 'Invalid artwork slot.' });
     }
-    const mimeType = String(req.body?.mimeType || 'image/webp').trim().toLowerCase();
-    if (!['image/webp', 'image/png', 'image/jpeg', 'image/jpg'].includes(mimeType)) {
+    const mimeType = String(
+      req.body?.mimeType || (slot === 'ambient_audio' ? 'audio/mpeg' : 'image/webp')
+    )
+      .trim()
+      .toLowerCase();
+    const isAudioSlot = slot === 'ambient_audio';
+    const validImageMimes = ['image/webp', 'image/png', 'image/jpeg', 'image/jpg'];
+    const validAudioMimes = [
+      'audio/mpeg',
+      'audio/mp3',
+      'audio/mp4',
+      'audio/wav',
+      'audio/aac',
+      'audio/x-m4a',
+    ];
+    if (isAudioSlot && !validAudioMimes.includes(mimeType)) {
+      return res.status(400).json({ error: 'Only MP3, WAV, or M4A ambient audio files are supported.' });
+    }
+    if (!isAudioSlot && !validImageMimes.includes(mimeType)) {
       return res.status(400).json({ error: 'Only WEBP, PNG, or JPG artwork images are supported.' });
     }
     const fileName = String(req.body?.fileName || `${slot}.webp`).trim();
@@ -2784,9 +2835,15 @@ router.patch('/weddings/:weddingId/theme-design', async (req: Request, res: Resp
     if (req.body?.themePresetKey || req.body?.themeKey) {
       const rawKey = String(req.body.themePresetKey || req.body.themeKey).toLowerCase().trim();
       const normalizedKey = rawKey === 'classic_nikah_anand' ? 'classic_nikah' : rawKey;
-      const preset = await getThemePresetModel()
+      let preset = await getThemePresetModel()
         .findOne({ presetKey: normalizedKey, isActive: { $ne: false } })
         .lean();
+      if (!preset && (normalizedKey === 'royal_aangan_story' || normalizedKey === 'royal_haveli')) {
+        await ensureSystemPresetsSeeded();
+        preset = await getThemePresetModel()
+          .findOne({ presetKey: normalizedKey, isActive: { $ne: false } })
+          .lean();
+      }
       if (!preset) {
         return res.status(400).json({ error: 'ThemePreset not found or inactive.' });
       }
@@ -2913,6 +2970,24 @@ router.patch('/weddings/:weddingId/theme-design', async (req: Request, res: Resp
       }
     }
 
+    if (req.body?.royalHaveliMedia && typeof req.body.royalHaveliMedia === 'object') {
+      const sanitizedMedia = sanitizeRoyalHaveliMediaInput(req.body.royalHaveliMedia, scopeCheck);
+      wedding.royalHaveliMedia = sanitizedMedia.config;
+      wedding.markModified('royalHaveliMedia');
+      if (sanitizedMedia.keysToAttach.length > 0) {
+        keysToAttach.push(...sanitizedMedia.keysToAttach);
+      }
+    }
+
+    if (req.body?.royalHaveliEtiquette && typeof req.body.royalHaveliEtiquette === 'object') {
+      const sanitizedEtiquette = sanitizeRoyalHaveliEtiquetteInput(req.body.royalHaveliEtiquette);
+      wedding.royalHaveliEtiquette = {
+        ...(wedding.royalHaveliEtiquette || {}),
+        ...sanitizedEtiquette,
+      };
+      wedding.markModified('royalHaveliEtiquette');
+    }
+
     if (Array.isArray(req.body?.enabledLocales) && req.body.enabledLocales.length > 0) {
       wedding.enabledLocales = req.body.enabledLocales.map((l: any) => String(l).trim()).filter(Boolean);
     }
@@ -2930,7 +3005,10 @@ router.patch('/weddings/:weddingId/theme-design', async (req: Request, res: Resp
       await markPendingUploadsAttached(keysToAttach).catch(() => {});
     }
     await cacheDel(`wed:slug:${wedding.subdomainSlug}`).catch(() => {});
-    const signedArtwork = await resolveSignedThemeArtworkUrls(wedding);
+    const [signedArtwork, signedRoyalHaveliMedia] = await Promise.all([
+      resolveSignedThemeArtworkUrls(wedding),
+      resolveSignedRoyalHaveliMedia(wedding),
+    ]);
 
     await emitWeddingDomainEvent({
       agencyId: String(wedding.agencyId),
@@ -2958,6 +3036,7 @@ router.patch('/weddings/:weddingId/theme-design', async (req: Request, res: Resp
       wedding: {
         ...(typeof (wedding as any).toObject === 'function' ? (wedding as any).toObject() : wedding),
         ...signedArtwork,
+        royalHaveliMedia: signedRoyalHaveliMedia,
       },
     });
   } catch (err: any) {
@@ -3699,10 +3778,53 @@ router.post('/weddings/:weddingId/ceremonies', async (req: Request, res: Respons
             { label: 'Base', hex: skin.background },
           ],
       programNotes: req.body?.programNotes ? String(req.body.programNotes).trim() : undefined,
+      poeticSubtitle: req.body?.poeticSubtitle
+        ? String(req.body.poeticSubtitle).trim().slice(0, 220)
+        : undefined,
+      fullAddress: req.body?.fullAddress
+        ? String(req.body.fullAddress).trim().slice(0, 360)
+        : undefined,
+      subRituals: Array.isArray(req.body?.subRituals)
+        ? req.body.subRituals
+            .slice(0, 8)
+            .map((r: any) => ({
+              label: String(r?.label || '').trim().slice(0, 80),
+              time: String(r?.time || '').trim().slice(0, 40),
+            }))
+            .filter((r: any) => r.label && r.time)
+        : [],
+      ...(req.body?.hostContact &&
+      (req.body.hostContact.name || req.body.hostContact.phone)
+        ? {
+            hostContact: {
+              name: String(req.body.hostContact.name || '').trim().slice(0, 80),
+              phone: String(req.body.hostContact.phone || '').trim().slice(0, 40),
+            },
+          }
+        : {}),
+      mediaKeys: Array.isArray(req.body?.mediaKeys)
+        ? req.body.mediaKeys
+            .slice(0, 3)
+            .map((k: any) =>
+              k
+                ? assertValidWeddingStorageKey(String(k).trim(), {
+                    agencyId: String(wedding.agencyId),
+                    weddingId: String(wedding._id),
+                  })
+                : ''
+            )
+            .filter(Boolean)
+        : [],
+      ...(req.body?.layoutStyle === 'arch' || req.body?.layoutStyle === 'silk_scroll'
+        ? { layoutStyle: req.body.layoutStyle }
+        : {}),
       ...(req.body?.rsvpOverrides ? { rsvpOverrides: req.body.rsvpOverrides } : {}),
       ...(Array.isArray(req.body?.contingencies) ? { contingencies: req.body.contingencies } : {}),
       themeTokens: skin,
     });
+    if (Array.isArray((ceremony as any).mediaKeys) && (ceremony as any).mediaKeys.length > 0) {
+      await markPendingUploadsAttached((ceremony as any).mediaKeys).catch(() => {});
+    }
 
     if (Array.isArray(req.body?.invitedHouseholdIds)) {
       const targetIds = new Set(req.body.invitedHouseholdIds.map(String));
@@ -3818,6 +3940,53 @@ router.patch('/weddings/:weddingId/ceremonies/:ceremonyId', async (req: Request,
     }
     if (req.body?.programNotes !== undefined)
       ceremony.programNotes = String(req.body.programNotes).trim();
+    if (req.body?.poeticSubtitle !== undefined) {
+      ceremony.poeticSubtitle = String(req.body.poeticSubtitle || '').trim().slice(0, 220) || undefined;
+    }
+    if (req.body?.fullAddress !== undefined) {
+      ceremony.fullAddress = String(req.body.fullAddress || '').trim().slice(0, 360) || undefined;
+    }
+    if (Array.isArray(req.body?.subRituals)) {
+      ceremony.subRituals = req.body.subRituals
+        .slice(0, 8)
+        .map((r: any) => ({
+          label: String(r?.label || '').trim().slice(0, 80),
+          time: String(r?.time || '').trim().slice(0, 40),
+        }))
+        .filter((r: any) => r.label && r.time);
+    }
+    if (req.body?.hostContact !== undefined) {
+      if (req.body.hostContact && (req.body.hostContact.name || req.body.hostContact.phone)) {
+        ceremony.hostContact = {
+          name: String(req.body.hostContact.name || '').trim().slice(0, 80),
+          phone: String(req.body.hostContact.phone || '').trim().slice(0, 40),
+        };
+      } else {
+        ceremony.hostContact = undefined;
+      }
+    }
+    if (Array.isArray(req.body?.mediaKeys)) {
+      const validatedKeys = req.body.mediaKeys
+        .slice(0, 3)
+        .map((k: any) =>
+          k
+            ? assertValidWeddingStorageKey(String(k).trim(), {
+                agencyId: String(wedding.agencyId),
+                weddingId: String(wedding._id),
+              })
+            : ''
+        )
+        .filter(Boolean);
+      ceremony.mediaKeys = validatedKeys;
+      if (validatedKeys.length > 0) {
+        await markPendingUploadsAttached(validatedKeys).catch(() => {});
+      }
+    }
+    if (req.body?.layoutStyle === 'arch' || req.body?.layoutStyle === 'silk_scroll') {
+      ceremony.layoutStyle = req.body.layoutStyle;
+    } else if (req.body?.layoutStyle === '' || req.body?.layoutStyle === null) {
+      ceremony.layoutStyle = undefined;
+    }
     if (req.body?.isPrivate !== undefined) ceremony.isPrivate = Boolean(req.body.isPrivate);
     if (req.body?.isSolemnRitual !== undefined)
       ceremony.isSolemnRitual = Boolean(req.body.isSolemnRitual);
@@ -4229,7 +4398,9 @@ router.patch('/weddings/:weddingId/invite-config', async (req: Request, res: Res
                 : [],
             }
           : current.beverageConfig,
-        questions: Array.isArray(nextCfg.questions) ? nextCfg.questions : current.questions,
+        questions: Array.isArray(nextCfg.questions)
+          ? sanitizeHospQuestionsInput(nextCfg.questions)
+          : current.questions,
         allowMomentsViewerSharing: Boolean(
           nextCfg.allowMomentsViewerSharing ?? current.allowMomentsViewerSharing
         ),
@@ -4299,6 +4470,15 @@ router.patch('/weddings/:weddingId/invite-config', async (req: Request, res: Res
             : current.hotelCheckoutNote,
       };
       wedding.markModified('rsvpConfig');
+    }
+
+    if (req.body?.royalHaveliEtiquette && typeof req.body.royalHaveliEtiquette === 'object') {
+      const sanitizedEtiquette = sanitizeRoyalHaveliEtiquetteInput(req.body.royalHaveliEtiquette);
+      wedding.royalHaveliEtiquette = {
+        ...(wedding.royalHaveliEtiquette || {}),
+        ...sanitizedEtiquette,
+      };
+      wedding.markModified('royalHaveliEtiquette');
     }
 
     if (Array.isArray(req.body?.weddingGuideItems)) {
@@ -6851,9 +7031,30 @@ router.patch('/weddings/:weddingId/games/:gameId/control', async (req: Request, 
     if (!game) return res.status(404).json({ error: 'Game not found.' });
     if (req.body?.isPausedByHost !== undefined) game.isPausedByHost = Boolean(req.body.isPausedByHost);
     if (req.body?.isEnabled !== undefined) game.isEnabled = Boolean(req.body.isEnabled);
+    if (req.body?.title !== undefined) game.title = String(req.body.title).trim().slice(0, 120);
+    if (req.body?.description !== undefined) {
+      game.description = String(req.body.description || '').trim().slice(0, 240);
+    }
+    if (Array.isArray(req.body?.questions)) {
+      game.questions = req.body.questions;
+    }
     if (req.body?.resetScores === true) game.responses = [];
     await game.save();
     return res.json({ game });
+  } catch (err: any) {
+    return res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+router.delete('/weddings/:weddingId/games/:gameId', async (req: Request, res: Response) => {
+  try {
+    await loadPlannerScopedWedding(req);
+    const deleted = await getWeddingGameModel().findOneAndDelete({
+      _id: req.params.gameId,
+      weddingId: req.params.weddingId,
+    });
+    if (!deleted) return res.status(404).json({ error: 'Game not found.' });
+    return res.json({ success: true, gameId: String(req.params.gameId) });
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message });
   }
@@ -8402,6 +8603,15 @@ router.post('/weddings/:weddingId/host-intake/apply', async (req: Request, res: 
         ...(intake.giftPolicyNote ? { giftPolicyNote: intake.giftPolicyNote } : {}),
       };
       wedding.markModified('rsvpConfig');
+    }
+
+    if (req.body?.royalHaveliEtiquette && typeof req.body.royalHaveliEtiquette === 'object') {
+      const sanitizedEtiquette = sanitizeRoyalHaveliEtiquetteInput(req.body.royalHaveliEtiquette);
+      wedding.royalHaveliEtiquette = {
+        ...(wedding.royalHaveliEtiquette || {}),
+        ...sanitizedEtiquette,
+      };
+      wedding.markModified('royalHaveliEtiquette');
     }
     wedding.hostIntake = {
       ...intake,

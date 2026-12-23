@@ -4,6 +4,10 @@ import { Types } from 'mongoose';
 import {
   ICoupleStoryMilestone,
   ICoupleStoryPerson,
+  IHospQuestionConfig,
+  IRoyalHaveliEtiquetteConfig,
+  IRoyalHaveliMediaConfig,
+  IRoyalHaveliMediaSlotItem,
   IWeddingCoupleStory,
 } from '../models/Wedding';
 import getPendingMediaUploadModel from '../models/PendingMediaUpload';
@@ -445,4 +449,369 @@ export async function resolveSignedCoupleStory(
     keyPeople,
   };
 }
+
+export interface SignedRoyalHaveliMediaSlot {
+  storageKey?: string;
+  url: string;
+  caption?: string;
+}
+
+export async function resolveSignedRoyalHaveliMedia(
+  wedding: any,
+  opts?: { forPublicGuest?: boolean }
+): Promise<{
+  storyPortrait?: SignedRoyalHaveliMediaSlot | null;
+  ambientAudio?: SignedRoyalHaveliMediaSlot | null;
+  baraatStrip: SignedRoyalHaveliMediaSlot[];
+  shehnaiStrip: SignedRoyalHaveliMediaSlot[];
+  gallerySlots: {
+    mehndi: SignedRoyalHaveliMediaSlot[];
+    myra: SignedRoyalHaveliMediaSlot[];
+    reception: SignedRoyalHaveliMediaSlot[];
+  };
+  album: SignedRoyalHaveliMediaSlot[];
+}> {
+  const raw = wedding?.royalHaveliMedia || {};
+  const storage = getStorageAdapter();
+  const signKey = async (key?: string): Promise<string> => {
+    const clean = String(key || '').trim();
+    if (!clean) return '';
+    try {
+      return await storage.createPresignedDownloadUrl(clean, 3600);
+    } catch {
+      return '';
+    }
+  };
+
+  const resolveList = async (items: any): Promise<SignedRoyalHaveliMediaSlot[]> => {
+    if (!Array.isArray(items)) return [];
+    const resolved = await Promise.all(
+      items.map(async (entry: any) => {
+        const key = String(entry?.storageKey || '').trim();
+        if (!key) return null;
+        const url = await signKey(key);
+        if (!url) return null;
+        const slot: SignedRoyalHaveliMediaSlot = {
+          ...(opts?.forPublicGuest ? {} : { storageKey: key }),
+          url,
+          ...(entry?.caption ? { caption: String(entry.caption).trim() } : {}),
+        };
+        return slot;
+      })
+    );
+    return resolved.filter((x): x is SignedRoyalHaveliMediaSlot => x !== null);
+  };
+
+  const storyPortraitKey = String(raw?.storyPortraitKey || '').trim();
+  const ambientAudioKey = String(raw?.ambientAudioKey || '').trim();
+  const [storyPortraitUrl, ambientAudioUrl, baraatStrip, shehnaiStrip, mehndi, myra, reception, album] =
+    await Promise.all([
+      storyPortraitKey ? signKey(storyPortraitKey) : Promise.resolve(''),
+      ambientAudioKey ? signKey(ambientAudioKey) : Promise.resolve(''),
+      resolveList(raw?.baraatStripKeys),
+      resolveList(raw?.shehnaiStripKeys),
+      resolveList(raw?.gallerySlotKeys?.mehndi),
+      resolveList(raw?.gallerySlotKeys?.myra),
+      resolveList(raw?.gallerySlotKeys?.reception),
+      resolveList(raw?.albumKeys),
+    ]);
+
+  return {
+    storyPortrait:
+      storyPortraitUrl
+        ? {
+            ...(opts?.forPublicGuest ? {} : { storageKey: storyPortraitKey }),
+            url: storyPortraitUrl,
+          }
+        : null,
+    ambientAudio:
+      ambientAudioUrl
+        ? {
+            ...(opts?.forPublicGuest ? {} : { storageKey: ambientAudioKey }),
+            url: ambientAudioUrl,
+          }
+        : null,
+    baraatStrip,
+    shehnaiStrip,
+    gallerySlots: { mehndi, myra, reception },
+    album,
+  };
+}
+
+export async function resolveSignedCeremonyMediaMap(
+  ceremonies: any[]
+): Promise<Record<string, string[]>> {
+  const storage = getStorageAdapter();
+  const out: Record<string, string[]> = {};
+  await Promise.all(
+    (ceremonies || []).map(async (c: any) => {
+      const keys: string[] = Array.isArray(c?.mediaKeys) ? c.mediaKeys : [];
+      if (keys.length === 0) return;
+      const urls = await Promise.all(
+        keys.slice(0, 3).map(async (k) => {
+          const clean = String(k || '').trim();
+          if (!clean) return '';
+          try {
+            return await storage.createPresignedDownloadUrl(clean, 3600);
+          } catch {
+            return '';
+          }
+        })
+      );
+      const valid = urls.filter(Boolean);
+      if (valid.length > 0) {
+        out[String(c._id || c.id)] = valid;
+      }
+    })
+  );
+  return out;
+}
+
+export function sanitizeRoyalHaveliMediaInput(
+  raw: any,
+  scope: { agencyId: string; weddingId: string }
+): { config: IRoyalHaveliMediaConfig; keysToAttach: string[] } {
+  const keysToAttach: string[] = [];
+  const cleanSlotList = (list: any, maxLen: number): IRoyalHaveliMediaSlotItem[] => {
+    if (!Array.isArray(list)) return [];
+    const out: IRoyalHaveliMediaSlotItem[] = [];
+    for (const item of list.slice(0, maxLen)) {
+      const keyRaw = String(item?.storageKey || '').trim();
+      if (!keyRaw) continue;
+      const verifiedKey = assertValidWeddingStorageKey(keyRaw, scope);
+      keysToAttach.push(verifiedKey);
+      const caption = item?.caption ? String(item.caption).trim().slice(0, 120) : undefined;
+      out.push({ storageKey: verifiedKey, ...(caption ? { caption } : {}) });
+    }
+    return out;
+  };
+
+  let storyPortraitKey: string | undefined;
+  if (typeof raw?.storyPortraitKey === 'string' && raw.storyPortraitKey.trim()) {
+    storyPortraitKey = assertValidWeddingStorageKey(raw.storyPortraitKey.trim(), scope);
+    keysToAttach.push(storyPortraitKey);
+  }
+  let ambientAudioKey: string | undefined;
+  if (typeof raw?.ambientAudioKey === 'string' && raw.ambientAudioKey.trim()) {
+    ambientAudioKey = assertValidWeddingStorageKey(raw.ambientAudioKey.trim(), scope);
+    keysToAttach.push(ambientAudioKey);
+  }
+
+  const config: IRoyalHaveliMediaConfig = {
+    ...(storyPortraitKey ? { storyPortraitKey } : {}),
+    ...(ambientAudioKey ? { ambientAudioKey } : {}),
+    baraatStripKeys: cleanSlotList(raw?.baraatStripKeys, 3),
+    shehnaiStripKeys: cleanSlotList(raw?.shehnaiStripKeys, 2),
+    gallerySlotKeys: {
+      mehndi: cleanSlotList(raw?.gallerySlotKeys?.mehndi, 4),
+      myra: cleanSlotList(raw?.gallerySlotKeys?.myra, 4),
+      reception: cleanSlotList(raw?.gallerySlotKeys?.reception, 4),
+    },
+    albumKeys: cleanSlotList(raw?.albumKeys, 12),
+  };
+
+  return { config, keysToAttach };
+}
+
+export function sanitizeRoyalHaveliEtiquetteInput(raw: any): IRoyalHaveliEtiquetteConfig {
+  const cleanStringList = (arr: any, maxItems: number, maxLen: number): string[] =>
+    Array.isArray(arr)
+      ? arr
+          .slice(0, maxItems)
+          .map((x) => String(x || '').trim().slice(0, maxLen))
+          .filter(Boolean)
+      : [];
+
+  const lineageRaw = raw?.familyLineage;
+  const sideContacts = Array.isArray(raw?.sideContacts)
+    ? raw.sideContacts
+        .slice(0, 16)
+        .map((c: any) => {
+          const name = String(c?.name || '').trim().slice(0, 80);
+          const phone = String(c?.phone || '').trim().slice(0, 32);
+          if (!name || !phone) return null;
+          return {
+            side: (c?.side === 'groom' ? 'groom' : 'bride') as 'bride' | 'groom',
+            name,
+            ...(c?.role ? { role: String(c.role).trim().slice(0, 60) } : {}),
+            phone,
+          };
+        })
+        .filter(Boolean) as IRoyalHaveliEtiquetteConfig['sideContacts']
+    : undefined;
+
+  const closingRaw = raw?.closingHierarchy;
+
+  return {
+    ...(raw?.invocationLines !== undefined
+      ? { invocationLines: cleanStringList(raw.invocationLines, 3, 140) }
+      : {}),
+    ...(raw?.showGaneshaEmblem !== undefined
+      ? { showGaneshaEmblem: Boolean(raw.showGaneshaEmblem) }
+      : {}),
+    ...(raw?.regionalGreeting !== undefined
+      ? { regionalGreeting: String(raw.regionalGreeting || '').trim().slice(0, 100) }
+      : {}),
+    ...(raw?.destinationTagline !== undefined
+      ? { destinationTagline: String(raw.destinationTagline || '').trim().slice(0, 160) }
+      : {}),
+    ...(raw?.storyEyebrow !== undefined
+      ? { storyEyebrow: String(raw.storyEyebrow || '').trim().slice(0, 100) }
+      : {}),
+    ...(raw?.storyParagraph !== undefined
+      ? { storyParagraph: String(raw.storyParagraph || '').trim().slice(0, 600) }
+      : {}),
+    ...(raw?.shehnaiPreludeTag !== undefined
+      ? { shehnaiPreludeTag: String(raw.shehnaiPreludeTag || '').trim().slice(0, 100) }
+      : {}),
+    ...(raw?.shehnaiPreludeBody !== undefined
+      ? { shehnaiPreludeBody: String(raw.shehnaiPreludeBody || '').trim().slice(0, 420) }
+      : {}),
+    ...(lineageRaw && typeof lineageRaw === 'object'
+      ? {
+          familyLineage: {
+            enabled: Boolean(lineageRaw.enabled),
+            ...(lineageRaw.brideRelationLine
+              ? { brideRelationLine: String(lineageRaw.brideRelationLine).trim().slice(0, 180) }
+              : {}),
+            brideGrandparents: cleanStringList(lineageRaw.brideGrandparents, 4, 120),
+            ...(lineageRaw.brideSiblings
+              ? { brideSiblings: String(lineageRaw.brideSiblings).trim().slice(0, 180) }
+              : {}),
+            ...(lineageRaw.groomRelationLine
+              ? { groomRelationLine: String(lineageRaw.groomRelationLine).trim().slice(0, 180) }
+              : {}),
+            groomGrandparents: cleanStringList(lineageRaw.groomGrandparents, 4, 120),
+            ...(lineageRaw.groomSiblings
+              ? { groomSiblings: String(lineageRaw.groomSiblings).trim().slice(0, 180) }
+              : {}),
+            multiCitySchedule: Array.isArray(lineageRaw.multiCitySchedule)
+              ? lineageRaw.multiCitySchedule
+                  .slice(0, 8)
+                  .map((row: any) => ({
+                    dates: String(row?.dates || '').trim().slice(0, 80),
+                    cityVenue: String(row?.cityVenue || '').trim().slice(0, 140),
+                  }))
+                  .filter((r: any) => r.dates || r.cityVenue)
+              : [],
+          },
+        }
+      : {}),
+    ...(sideContacts !== undefined ? { sideContacts } : {}),
+    ...(closingRaw && typeof closingRaw === 'object'
+      ? {
+          closingHierarchy: {
+            invitees: cleanStringList(closingRaw.invitees, 10, 100),
+            bestWishes: cleanStringList(closingRaw.bestWishes, 10, 100),
+            withLove: cleanStringList(closingRaw.withLove, 10, 100),
+            ...(closingRaw.closingMessage
+              ? { closingMessage: String(closingRaw.closingMessage).trim().slice(0, 220) }
+              : {}),
+          },
+        }
+      : {}),
+    ...(raw?.showCountdown !== undefined ? { showCountdown: Boolean(raw.showCountdown) } : {}),
+    ...(raw?.showTrivia !== undefined ? { showTrivia: Boolean(raw.showTrivia) } : {}),
+  };
+}
+
+export function sanitizeHospQuestionsInput(rawList: any[]): IHospQuestionConfig[] {
+  const validTypes = new Set(['boolean', 'text', 'single_choice', 'multi_choice']);
+  const validGroups = new Set(['attendance', 'dietary', 'travel_stay']);
+  return (Array.isArray(rawList) ? rawList : [])
+    .slice(0, 24)
+    .map((q: any, idx: number) => {
+      const label = String(q?.label || '').trim().slice(0, 160);
+      const key = String(q?.key || `custom_${idx + 1}`).trim().slice(0, 80);
+      if (!label || !key) return null;
+      const type = validTypes.has(String(q?.type))
+        ? (String(q.type) as IHospQuestionConfig['type'])
+        : 'boolean';
+      const options =
+        type === 'single_choice' || type === 'multi_choice'
+          ? Array.from(
+              new Set(
+                (Array.isArray(q?.options) ? q.options : [])
+                  .map((o: any) => String(o || '').trim().slice(0, 80))
+                  .filter(Boolean)
+              )
+            ).slice(0, 12)
+          : undefined;
+      const ceremonyIds = Array.isArray(q?.ceremonyIds)
+        ? Array.from(
+            new Set(q.ceremonyIds.map((id: any) => String(id || '').trim()).filter(Boolean))
+          ).slice(0, 20)
+        : undefined;
+      const helperText = q?.helperText ? String(q.helperText).trim().slice(0, 200) : undefined;
+      return {
+        key,
+        label,
+        type,
+        ...(options && options.length > 0 ? { options } : {}),
+        required: Boolean(q?.required),
+        enabled: q?.enabled !== false,
+        pageGroup: validGroups.has(String(q?.pageGroup))
+          ? (String(q.pageGroup) as IHospQuestionConfig['pageGroup'])
+          : 'attendance',
+        sortOrder: Number.isFinite(Number(q?.sortOrder)) ? Number(q.sortOrder) : idx + 1,
+        ...(ceremonyIds && ceremonyIds.length > 0 ? { ceremonyIds } : {}),
+        ...(helperText ? { helperText } : {}),
+      } as IHospQuestionConfig;
+    })
+    .filter((x): x is IHospQuestionConfig => x !== null);
+}
+
+/**
+ * Ready-to-edit Royal Haveli starter etiquette & narrative defaults so every new/demo
+ * wedding launches with every section populated and editable 1-click from Theme Studio.
+ */
+export function buildDefaultRoyalHaveliEtiquette(opts: {
+  partner1?: string;
+  partner2?: string;
+  brideParents?: string;
+  groomParents?: string;
+  venueCity?: string;
+  sacredCrest?: string;
+}): IRoyalHaveliEtiquetteConfig {
+  const p1 = String(opts.partner1 || 'Aarav').trim() || 'Aarav';
+  const p2 = String(opts.partner2 || 'Diya').trim() || 'Diya';
+  const city = String(opts.venueCity || 'Udaipur').trim() || 'Udaipur';
+  const crest = String(opts.sacredCrest || '|| श्री गणेशाय नमः ||').trim() || '|| श्री गणेशाय नमः ||';
+  const brideParents = String(opts.brideParents || 'Smt. Kavita & Shri Rajeshwar Singhania').trim();
+  const groomParents = String(opts.groomParents || 'Smt. Meenakshi & Shri Devendra Malhotra').trim();
+
+  return {
+    invocationLines: [crest, 'वक्रतुण्ड महाकाय सूर्यकोटि समप्रभ'],
+    showGaneshaEmblem: true,
+    regionalGreeting: 'पधारो म्हारे देश • Khamma Ghani',
+    destinationTagline: `By the Shimmering Courtyards of ${city}`,
+    storyEyebrow: 'Our Story',
+    storyParagraph: `From quiet chai conversations and shared laughter to lifelong promises, ${p1} & ${p2} warmly invite your family to witness their new beginning in ${city}.`,
+    shehnaiPreludeTag: 'A MELODIOUS WELCOME',
+    shehnaiPreludeBody:
+      'As twilight gathers, the notes of the shehnai invite you into an evening of music, dance & celebration with {partner1} & {partner2}.',
+    familyLineage: {
+      enabled: true,
+      brideRelationLine: `Beloved daughter of ${brideParents}`,
+      brideGrandparents: ['Granddaughter of Smt. Sushila & Late Shri Harishchandra'],
+      brideSiblings: 'Sister of Rohan & Meera',
+      groomRelationLine: `Beloved son of ${groomParents}`,
+      groomGrandparents: ['Grandson of Smt. Shanta & Shri Mohanlal'],
+      groomSiblings: 'Brother of Vikram & Riya',
+    },
+    sideContacts: [
+      { side: 'bride', name: 'Rohan Singhania', role: 'Bride Family Host', phone: '+91 98201 10001' },
+      { side: 'groom', name: 'Vikram Malhotra', role: 'Groom Family Host', phone: '+91 98201 10002' },
+    ],
+    closingHierarchy: {
+      invitees: [`The ${p1} & ${p2} Families`],
+      bestWishes: ['Elders, Relatives & Dear Friends'],
+      withLove: ['Aarav, Vihaan & Tara'],
+      closingMessage: 'Your presence and warm blessings are the only gift we ask for.',
+    },
+    showCountdown: true,
+    showTrivia: true,
+  };
+}
+
 
