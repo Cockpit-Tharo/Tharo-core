@@ -8,7 +8,7 @@ import axios from 'axios';
 import mongoose from 'mongoose';
 import Tenant from '../tenant/Tenant';
 
-const GRAPH_URL = 'https://graph.facebook.com/v22.0';
+const GRAPH_URL = `https://graph.facebook.com/${(process.env.META_GRAPH_API_VERSION || 'v24.0').trim() || 'v24.0'}`;
 
 /**
  * Lightweight atomic R2 storage & operation COGS counter on Tenant.

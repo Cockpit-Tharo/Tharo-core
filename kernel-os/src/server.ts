@@ -1794,8 +1794,9 @@ app.delete('/api/tenants/:slug/templates/:id', requireAuth, requireRole('TENANT_
           tpl.metaTemplateId && String(tpl.metaTemplateId).trim()
             ? `&hsm_id=${encodeURIComponent(String(tpl.metaTemplateId).trim())}`
             : '';
+        const metaGraphVersion = (process.env.META_GRAPH_API_VERSION || 'v24.0').trim() || 'v24.0';
         await axios.delete(
-          `https://graph.facebook.com/v22.0/${liveChannel.wabaId}/message_templates?name=${encodeURIComponent(tpl.name)}${hsmParam}`,
+          `https://graph.facebook.com/${metaGraphVersion}/${liveChannel.wabaId}/message_templates?name=${encodeURIComponent(tpl.name)}${hsmParam}`,
           {
             headers: { Authorization: `Bearer ${resolveChannelAccessToken(liveChannel)}` },
             timeout: 8000

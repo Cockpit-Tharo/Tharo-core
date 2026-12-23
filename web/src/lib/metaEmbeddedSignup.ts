@@ -43,10 +43,19 @@ export async function launchMetaEmbeddedSignupV5(params: {
   let capturedSessionMeta: MetaEmbeddedSignupSessionMeta = {};
 
   const onMetaSignupMessage = (event: MessageEvent) => {
-    if (
-      typeof event.origin !== 'string' ||
-      (!event.origin.endsWith('.facebook.com') && event.origin !== 'https://www.facebook.com')
-    ) {
+    let isAllowedFacebookOrigin = false;
+    try {
+      if (typeof event.origin === 'string') {
+        const parsedOrigin = new URL(event.origin);
+        isAllowedFacebookOrigin =
+          parsedOrigin.protocol === 'https:' &&
+          (parsedOrigin.hostname === 'facebook.com' ||
+            parsedOrigin.hostname.endsWith('.facebook.com'));
+      }
+    } catch {
+      isAllowedFacebookOrigin = false;
+    }
+    if (!isAllowedFacebookOrigin) {
       return;
     }
     try {
@@ -69,6 +78,8 @@ export async function launchMetaEmbeddedSignupV5(params: {
       ) {
         const accountIds = Array.isArray(d.messaging_account_ids)
           ? d.messaging_account_ids.map(String)
+          : Array.isArray(d.primary_waac_ids)
+          ? d.primary_waac_ids.map(String)
           : undefined;
         capturedSessionMeta = {
           sessionId: sessionId || capturedSessionMeta.sessionId,
@@ -112,7 +123,12 @@ export async function launchMetaEmbeddedSignupV5(params: {
     const FB = winWithFb.FB;
     if (!FB) throw new Error('Facebook SDK unavailable');
     if (initializedMetaAppId !== metaAppId) {
-      FB.init({ appId: metaAppId, autoLogAppEvents: true, xfbml: true, version: 'v22.0' });
+      FB.init({
+        appId: metaAppId,
+        autoLogAppEvents: true,
+        xfbml: true,
+        version: (process.env.NEXT_PUBLIC_META_GRAPH_API_VERSION || 'v24.0').trim(),
+      });
       initializedMetaAppId = metaAppId;
     }
 

@@ -15,6 +15,41 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+## Release: v3.14.2-dev (23 December 2026)
+
+### Meta App Review, Graph API v24.0 Unification & CoEx Pre-Submission Hardening (`kernel-os/`, `web/`, `docs/pre-deployment/`)
+* **Author / Contributor**: Himank Lalani
+* **Date**: 23 December 2026
+* **Feature / Modification (25 files across `kernel-os/`, `web/`, and `docs/pre-deployment/`; `+181 / -66`)**:
+  1. **Unified Meta Graph API & FB SDK Versions to Env-Driven `v24.0`:**
+     - Replaced hardcoded `v22.0` and `v23.0` Graph API base URLs across 15 backend files (`coexOnboardingHelper.ts`, `smartInterceptor.ts` — removing duplicate `marketingGraphVersion` so `/messages` and `/marketing_messages` share `GRAPH_URL`, `whatsappCallingRouter.ts`, `numberVerifier.ts`, `customerRouter.ts`, `omnichannelRouter.ts`, `templateSyncService.ts`, `r2StorageService.ts`, `developerApiRouter.ts`, `whatsAppCallingService.ts`, `capiConnector.ts`, `leadAdsIngestor.ts`, `flowRouter.ts`, `groupRouter.ts`, and `server.ts`) with `process.env.META_GRAPH_API_VERSION || 'v24.0'`.
+     - Updated `FB.init` in `web/src/lib/metaEmbeddedSignup.ts` and all 6 `"Graph v22.0"` display labels in `web/src/components/connectors/ConnectorsView.tsx` to read `NEXT_PUBLIC_META_GRAPH_API_VERSION || 'v24.0'`.
+  2. **Hardened Embedded Signup v5 Listener & `sessionMeta` Normalization (`metaEmbeddedSignup.ts`, `coexOnboardingHelper.ts`, `channelRouter.ts`, `plannerRoutes.ts`, `hostRoutes.ts`):**
+     - Tightened `WA_EMBEDDED_SIGNUP` `event.origin` verification using `new URL(event.origin)` to strictly require `https:` on `facebook.com` / `*.facebook.com` (rejecting `http://` origins).
+     - Added v5 `primary_waac_ids` fallback alongside `waba_id` and `messaging_account_ids`.
+     - Added exported `normalizeEmbeddedSignupSessionMeta()` accepting both camelCase and snake_case keys (`sessionId`/`session_id`, `wabaId`/`waba_id`, `phoneNumberId`/`phone_number_id`, `messagingAccountIds`/`messaging_account_ids`/`primary_waac_ids`, `isOnBizApp`/`is_on_biz_app`) across `channelRouter.ts`, `plannerRoutes.ts`, and `hostRoutes.ts` before pre-connect collision checks and CoEx mode detection.
+  3. **Production `META_CLOUD_API_PIN` Guard & Expanded WABA `subscribed_apps` (`coexOnboardingHelper.ts`, `channelRouter.ts`):**
+     - Validated `META_CLOUD_API_PIN` as a strict 6-digit string (`/^\d{6}$/`); in `NODE_ENV === 'production'`, missing/invalid PIN skips automatic Cloud API `/register` and returns `cloudApiRegisterSkippedReason` instead of locking a client number with `'123456'` (non-prod/test preserves the fallback). All CoEx `/register` blocks remain intact.
+     - Expanded `COEX_SUBSCRIBED_FIELDS` to all 11 webhook fields handled by `webhookRouter.ts` (`messages`, `history`, `smb_app_state_sync`, `smb_message_echoes`, `account_update`, `message_template_status_update`, `template_category_update`, `phone_number_quality_update`, `phone_number_name_update`, `business_capability_update`, `user_id_update`), preserving Meta error `#100` empty-body fallback.
+  4. **Webhook Security, Status/Event Parity & Calling Env Guard (`omnichannelRouter.ts`, `webhookRouter.ts`, `whatsappCallingRouter.ts`):**
+     - `POST /api/webhook/instagram` now always enforces HMAC-SHA256 verification when `NODE_ENV === 'production'` even behind localhost-resolving reverse proxies.
+     - Added `played: ['queued', 'sent', 'delivered', 'read']` to `MONOTONIC_ALLOWED_PREV` and added `ACCOUNT_VIOLATION` / `ACCOUNT_RESTRICTION` handling alongside `RESTRICTED` in `account_update`.
+     - `whatsappCallingRouter.ts` now returns `403` when `process.env.ENABLE_WHATSAPP_CALLING === 'false'`, preserving DB eligibility gating otherwise.
+  5. **Data Deletion BSUID Coverage & Docs/Env Sync (`metaLegalRouter.ts`, `.env.example`, `03-META-WHATSAPP-REVIEW.md`):**
+     - Widened `POST /api/meta/data-deletion` `Customer.updateMany` filter to match `{ $or: [{ instagramScopedId: metaUserId }, { bsuid: metaUserId }] }` and unset `bsuid: 1`.
+     - Synced `kernel-os/.env.example`, `web/.env.example`, and `docs/pre-deployment/03-META-WHATSAPP-REVIEW.md` (direct `https://tharo.tech/*` legal URLs, `https://api.tharo.tech/api/meta/data-deletion`, all 11 webhook fields, required Render/Vercel env vars, and scope/reviewer guidance).
+* **Follow-Up Audit (#2) Findings Recorded (Pre-Submission Action Items):**
+  - `https://tharo.tech/privacy`, `/terms`, and `/data-deletion` (including `?code=...` calling `GET https://api.tharo.tech/api/meta/data-deletion/status?code=...`) all return direct **HTTP/2 200** with `THARO TECHNOLOGIES LLP`, WhatsApp/Meta disclosures, and `cockpit@tharo.tech` / `connect@tharo.tech`.
+  - `api.tharo.tech` and `salon.tharo.tech` currently return **`NXDOMAIN`** — live DNS + deployments and a dedicated non-2FA reviewer account on `salon.tharo.tech` are still required before Meta App Review submission.
+* **Verification**:
+  - `kernel-os`: `npm run type-check` — **PASS (`exit 0`)**.
+  - `web`: `npx tsc --noEmit` — **PASS (`exit 0`)**.
+  - Meta test suites (**7 / 7 PASS**): `testP01MetaLegalAndDeletion`, `testP02CoexWebhooksAndSignup`, `testP03WabaTemplatesIsolationAndAuth`, `testMultiNumberInvitesAndCoexOnboarding`, `testBsuidWebhooksAndDispatch`, `testMeta2026AndCoexParity`, and `wedding/scripts/testPhase81MetaSenderAndFlows`.
+* **Why Added / Business Necessity**: Eliminates upcoming `v22.0` Graph API deprecation risk, closes Meta App Review/CoEx onboarding security and webhook coverage gaps, and prepares the codebase for Tech Provider submission ahead of live DNS/credential deployment.
+* **Decision Rationale & Architecture**: Used minimal, surgical edits keeping Wedding OS BSUID adapters (`MockMessagingAdapter.ts`, `MetaWhatsAppWeddingAdapter.ts`) and global `appsecret_proof` out of scope for this pass, and centralized `sessionMeta` normalization in `coexOnboardingHelper.ts` to prevent drift between Core, Planner, and Host Embedded Signup endpoints.
+
+---
+
 ## Release: v3.14.1-dev (23 December 2026)
 
 ### Logged-In Guest 5-Slot Dock (`Invite | Schedule | Venue | Memories | Helpdesk`) & Udaipur Heritage Editorial Redesign (`web/src/components/weds/guest/`, `web/src/app/weds/wedding.css`, `web/src/weds/locales/`)

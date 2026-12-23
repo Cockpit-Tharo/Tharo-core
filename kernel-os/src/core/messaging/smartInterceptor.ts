@@ -33,7 +33,7 @@ import { systemLogService } from '../logging';
 import { evaluateCxSurveillance } from '../ai/aiCopilotService';
 import { resolveChannelAccessToken } from '../security/secretCrypto';
 
-const GRAPH_URL = 'https://graph.facebook.com/v22.0';
+const GRAPH_URL = `https://graph.facebook.com/${(process.env.META_GRAPH_API_VERSION || 'v24.0').trim() || 'v24.0'}`;
 const FREE_SERVICE_MONTHLY_LIMIT = 1000;
 const UTILITY_RATE_INR = 0.115;
 
@@ -1176,9 +1176,8 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
         payload.type === 'template' &&
         templateDoc?.category === 'MARKETING' &&
         Boolean((channel as any).marketingMessagesApiEnabled);
-      const marketingGraphVersion = process.env.META_GRAPH_API_VERSION || 'v24.0';
       const url = useMarketingMessagesApi
-        ? `https://graph.facebook.com/${marketingGraphVersion}/${channel.phoneNumberId}/marketing_messages`
+        ? `${GRAPH_URL}/${channel.phoneNumberId}/marketing_messages`
         : `${GRAPH_URL}/${channel.phoneNumberId}/messages`;
       const response = await executeWithMetaBackoff(() =>
         axios.post(url, payload, {

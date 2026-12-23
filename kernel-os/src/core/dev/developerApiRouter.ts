@@ -70,7 +70,7 @@ function hashApiKey(rawKey: string): string {
 const VALID_WEBHOOK_METHODS = ['POST', 'GET', 'PUT', 'PATCH', 'DELETE'] as const;
 const VALID_WEBHOOK_FORMATS = ['JSON', 'FORM_DATA'] as const;
 
-const META_GRAPH_VERSION = 'v22.0';
+const META_GRAPH_VERSION = (process.env.META_GRAPH_API_VERSION || 'v24.0').trim() || 'v24.0';
 const VALID_WA_PROFILE_VERTICALS = [
   'UNDEFINED',
   'OTHER',

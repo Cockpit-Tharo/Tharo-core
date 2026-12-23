@@ -3222,7 +3222,8 @@ router.post('/:id/messages/:messageId/react', requireRole('SUPER_ADMIN', 'TENANT
             if (channel.accessToken.includes('Demo') || channel.accessToken.startsWith('mock_')) {
               console.log(`[Reaction Simulated] Dispatched reaction "${reaction}" (emoji: "${emojiToSend}") for wamid: ${targetWamid}`);
             } else {
-              const url = `https://graph.facebook.com/v22.0/${channel.phoneNumberId}/messages`;
+              const metaGraphVersion = (process.env.META_GRAPH_API_VERSION || 'v24.0').trim() || 'v24.0';
+              const url = `https://graph.facebook.com/${metaGraphVersion}/${channel.phoneNumberId}/messages`;
               await axios.post(
                 url,
                 {

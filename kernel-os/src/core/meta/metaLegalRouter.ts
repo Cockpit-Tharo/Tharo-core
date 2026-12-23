@@ -98,9 +98,9 @@ router.post('/data-deletion', async (req: Request, res: Response) => {
     .digest('hex');
 
   try {
-    // Redact any scoped Meta user identifier in Customer profiles cleanly
+    // Redact any scoped Meta user identifier (IGSID or WhatsApp BSUID) in Customer profiles cleanly
     const redactionResult = await Customer.updateMany(
-      { instagramScopedId: metaUserId },
+      { $or: [{ instagramScopedId: metaUserId }, { bsuid: metaUserId }] },
       {
         $set: {
           name: 'Deleted Meta User',
@@ -109,6 +109,7 @@ router.post('/data-deletion', async (req: Request, res: Response) => {
         },
         $unset: {
           instagramScopedId: 1,
+          bsuid: 1,
           email: 1,
           notes: 1,
         },

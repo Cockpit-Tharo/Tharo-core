@@ -20,7 +20,7 @@ import { broadcastRealtimeEvent } from '../events/pusherService';
 import { systemLogService } from '../logging';
 import { resolveChannelAccessToken } from '../security/secretCrypto';
 
-const GRAPH_URL = 'https://graph.facebook.com/v22.0';
+const GRAPH_URL = `https://graph.facebook.com/${(process.env.META_GRAPH_API_VERSION || 'v24.0').trim() || 'v24.0'}`;
 const META_LIBRARY_MEMORY_CACHE = new Map<string, { expiresAt: number; data: any[] }>();
 let metaTemplateWabaMigrationCompleted = false;
 

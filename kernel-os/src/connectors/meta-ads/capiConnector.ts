@@ -2,7 +2,7 @@ import axios from 'axios';
 import crypto from 'crypto';
 import { decryptSecret } from '../../core/security/secretCrypto';
 
-const GRAPH_URL = 'https://graph.facebook.com/v22.0';
+const GRAPH_URL = `https://graph.facebook.com/${(process.env.META_GRAPH_API_VERSION || 'v24.0').trim() || 'v24.0'}`;
 
 export type MetaCAPIEventName =
   | 'Schedule'

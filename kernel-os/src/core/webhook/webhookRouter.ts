@@ -857,7 +857,13 @@ export async function processWebhookPayload(payload: any) {
                   displayPhoneNumber: channel.displayPhoneNumber,
                   status: 'PAYMENT_ISSUE',
                 });
-              } else if (val.event === 'DISABLED' || val.event === 'RESTRICTED' || val.event === 'ACCOUNT_DELETED') {
+              } else if (
+                val.event === 'DISABLED' ||
+                val.event === 'RESTRICTED' ||
+                val.event === 'ACCOUNT_VIOLATION' ||
+                val.event === 'ACCOUNT_RESTRICTION' ||
+                val.event === 'ACCOUNT_DELETED'
+              ) {
                 channel.qualityRating = 'RED';
                 channel.healthStatus = 'disconnected';
                 if (isCoexConnectionMode(channel.connectionMode)) {
@@ -1223,6 +1229,7 @@ export async function processWebhookPayload(payload: any) {
           sent: ['queued'],
           delivered: ['queued', 'sent'],
           read: ['queued', 'sent', 'delivered'],
+          played: ['queued', 'sent', 'delivered', 'read'],
           failed: ['queued', 'sent'],
         };
 

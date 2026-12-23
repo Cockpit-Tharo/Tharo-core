@@ -11,7 +11,7 @@ import { broadcastRealtimeEvent } from '../events/pusherService';
 import { acquireLock, releaseLock } from '../resilience/redisClient';
 import { systemLogService } from '../logging';
 
-export const META_GRAPH_VERSION = 'v22.0';
+export const META_GRAPH_VERSION = (process.env.META_GRAPH_API_VERSION || 'v24.0').trim() || 'v24.0';
 export const COEX_SUBSCRIBED_FIELDS = [
   'messages',
   'history',
@@ -19,6 +19,11 @@ export const COEX_SUBSCRIBED_FIELDS = [
   'smb_message_echoes',
   'account_update',
   'message_template_status_update',
+  'template_category_update',
+  'phone_number_quality_update',
+  'phone_number_name_update',
+  'business_capability_update',
+  'user_id_update',
 ] as const;
 
 export interface MetaPhoneNode {
@@ -42,6 +47,39 @@ export interface EmbeddedSignupSessionMeta {
   event?: string;
 }
 
+export function normalizeEmbeddedSignupSessionMeta(
+  raw?: Record<string, any> | null
+): EmbeddedSignupSessionMeta | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const rawAccounts =
+    raw.messagingAccountIds ??
+    raw.messaging_account_ids ??
+    raw.primary_waac_ids ??
+    raw.primaryWaacIds;
+  const messagingAccountIds = Array.isArray(rawAccounts)
+    ? rawAccounts.map((v) => String(v || '').trim()).filter(Boolean)
+    : undefined;
+  const sessionIdRaw = raw.sessionId ?? raw.session_id;
+  const wabaIdRaw = raw.wabaId ?? raw.waba_id;
+  const phoneNumberIdRaw = raw.phoneNumberId ?? raw.phone_number_id;
+  const isOnBizAppRaw = raw.isOnBizApp ?? raw.is_on_biz_app;
+  const eventRaw = raw.event;
+  return {
+    sessionId: typeof sessionIdRaw === 'string' && sessionIdRaw.trim() ? sessionIdRaw.trim() : undefined,
+    wabaId:
+      typeof wabaIdRaw === 'string' && wabaIdRaw.trim()
+        ? wabaIdRaw.trim()
+        : messagingAccountIds?.[0],
+    phoneNumberId:
+      typeof phoneNumberIdRaw === 'string' && phoneNumberIdRaw.trim()
+        ? phoneNumberIdRaw.trim()
+        : undefined,
+    messagingAccountIds,
+    isOnBizApp: typeof isOnBizAppRaw === 'boolean' ? isOnBizAppRaw : undefined,
+    event: typeof eventRaw === 'string' && eventRaw.trim() ? eventRaw.trim() : undefined,
+  };
+}
+
 export interface ExchangedMetaSignupResult {
   accessToken: string;
   targetWabaId: string;
@@ -52,6 +90,7 @@ export interface ExchangedMetaSignupResult {
   tokenExpiresAt: number;
   hasManagementScope: boolean;
   hasMessagingScope: boolean;
+  cloudApiRegisterSkippedReason?: string;
 }
 
 export function detectConnectionModeFromMeta(
@@ -221,20 +260,36 @@ export async function exchangeEmbeddedSignupOAuth(params: {
   // For brand-new Cloud API (non-CoEx) numbers still pending registration, best-effort register with Meta PIN.
   // NEVER call /register on WhatsApp Business App Coexistence (coex) numbers.
   const rawPhoneStatus = String(primaryPhone.status || '').trim().toUpperCase();
+  let cloudApiRegisterSkippedReason: string | undefined;
   if (detectedMode === 'cloud_api' && rawPhoneStatus && rawPhoneStatus !== 'CONNECTED') {
-    const cloudApiPin = (process.env.META_CLOUD_API_PIN || '123456').trim();
-    try {
-      await axios.post(
-        `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(primaryPhone.id)}/register`,
-        { messaging_product: 'whatsapp', pin: cloudApiPin },
-        {
-          headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
-          timeout: 10000,
-        }
+    const rawPin = (process.env.META_CLOUD_API_PIN || '').trim();
+    const isValidPin = /^\d{6}$/.test(rawPin);
+    if (!isValidPin && process.env.NODE_ENV === 'production') {
+      cloudApiRegisterSkippedReason =
+        'META_CLOUD_API_PIN is missing or not a valid 6-digit PIN; skipped automatic Cloud API /register in production.';
+      console.error(
+        `[Meta Cloud API Register Skipped] Phone ${primaryPhone.id} (${rawPhoneStatus}): ${cloudApiRegisterSkippedReason}`
       );
-    } catch (regErr: any) {
-      const regMsg = regErr?.response?.data?.error?.message || regErr?.message || 'Registration skipped';
-      console.warn(`[Meta Cloud API Register Notice] Phone ${primaryPhone.id} (${rawPhoneStatus}):`, regMsg);
+    } else {
+      const cloudApiPin = isValidPin ? rawPin : '123456';
+      if (!isValidPin) {
+        console.warn(
+          `[Meta Cloud API Register Notice] META_CLOUD_API_PIN unset/invalid in ${process.env.NODE_ENV || 'development'}; using non-production fallback PIN.`
+        );
+      }
+      try {
+        await axios.post(
+          `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(primaryPhone.id)}/register`,
+          { messaging_product: 'whatsapp', pin: cloudApiPin },
+          {
+            headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+            timeout: 10000,
+          }
+        );
+      } catch (regErr: any) {
+        const regMsg = regErr?.response?.data?.error?.message || regErr?.message || 'Registration skipped';
+        console.warn(`[Meta Cloud API Register Notice] Phone ${primaryPhone.id} (${rawPhoneStatus}):`, regMsg);
+      }
     }
   }
 
@@ -252,6 +307,7 @@ export async function exchangeEmbeddedSignupOAuth(params: {
     tokenExpiresAt,
     hasManagementScope,
     hasMessagingScope,
+    ...(cloudApiRegisterSkippedReason ? { cloudApiRegisterSkippedReason } : {}),
   };
 }
 

@@ -30,7 +30,7 @@ import { verifyAccessToken } from '../auth/authService';
 import { enqueueWebhookInbox, processWebhookInboxById } from './webhookDurabilityService';
 
 const router = Router();
-const GRAPH_URL = 'https://graph.facebook.com/v22.0';
+const GRAPH_URL = `https://graph.facebook.com/${(process.env.META_GRAPH_API_VERSION || 'v24.0').trim() || 'v24.0'}`;
 
 function normalizePortalPhone(raw: string): string {
   const trimmed = String(raw || '').trim();
@@ -223,7 +223,9 @@ router.post('/instagram', async (req: Request, res: Response) => {
   const sigHeader = req.header('x-hub-signature-256') || '';
   const host = String(req.hostname || req.header('host') || '').toLowerCase();
   const isLocalhost = host.startsWith('localhost') || host.startsWith('127.0.0.1') || host === '::1';
-  const requireSignature = process.env.NODE_ENV !== 'test' && !isLocalhost;
+  const requireSignature =
+    process.env.NODE_ENV === 'production' ||
+    (process.env.NODE_ENV !== 'test' && !isLocalhost);
   if (!appSecret) {
     if (requireSignature) {
       return res.status(401).json({ error: 'META_APP_SECRET not configured.' });

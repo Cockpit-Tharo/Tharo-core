@@ -10,7 +10,7 @@ import { createSystemTimelineEvent } from './leadRoutingService';
 import { resolveChannelAccessToken } from '../security/secretCrypto';
 
 const router = Router();
-const GRAPH_URL = 'https://graph.facebook.com/v22.0';
+const GRAPH_URL = `https://graph.facebook.com/${(process.env.META_GRAPH_API_VERSION || 'v24.0').trim() || 'v24.0'}`;
 
 router.use(requireAuth);
 router.use(enforceTenantScope);
@@ -28,6 +28,12 @@ function resolveTenantId(req: Request): string {
 
 async function checkCallingEligibility(req: Request, res: Response, next: NextFunction) {
   try {
+    if (process.env.ENABLE_WHATSAPP_CALLING === 'false') {
+      return res.status(403).json({
+        eligible: false,
+        error: 'WhatsApp Business Calling API is disabled by server configuration.',
+      });
+    }
     const tenantId = resolveTenantId(req);
     if (!tenantId || !mongoose.Types.ObjectId.isValid(tenantId)) {
       return res.status(400).json({ error: 'Valid tenantId is required.', eligible: false });

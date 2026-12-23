@@ -13,6 +13,7 @@ import { encryptSecret, resolveChannelAccessToken } from '../security/secretCryp
 import { safeAxiosRequest } from '../security/safeHttpClient';
 import {
   exchangeEmbeddedSignupOAuth,
+  normalizeEmbeddedSignupSessionMeta,
   scheduleCoexHistorySyncJob,
   triggerCoexSmbAppDataSync,
 } from './coexOnboardingHelper';
@@ -473,20 +474,14 @@ export async function connectEmbeddedSignupChannelToTenant(params: {
   isDefault?: boolean;
   skipQuotaCheck?: boolean;
   enforceOneChannelForMemberId?: string;
-  sessionMeta?: {
-    sessionId?: string;
-    wabaId?: string;
-    phoneNumberId?: string;
-    messagingAccountIds?: string[];
-    isOnBizApp?: boolean;
-    event?: string;
-  };
+  sessionMeta?: Record<string, any>;
 }): Promise<{
   channel: ReturnType<typeof serializeChannel>;
   channels: Array<ReturnType<typeof serializeChannel>>;
   multiNumberEnabled: boolean;
   detectedMode: 'coex' | 'cloud_api';
   reauthenticated: boolean;
+  cloudApiRegisterSkippedReason?: string;
 }> {
   const {
     tenant,
@@ -497,8 +492,9 @@ export async function connectEmbeddedSignupChannelToTenant(params: {
     isDefault = false,
     skipQuotaCheck = false,
     enforceOneChannelForMemberId,
-    sessionMeta,
+    sessionMeta: rawSessionMeta,
   } = params;
+  const sessionMeta = normalizeEmbeddedSignupSessionMeta(rawSessionMeta);
 
   const appId = process.env.META_APP_ID || '';
   const appSecret = process.env.META_APP_SECRET || '';
@@ -524,6 +520,7 @@ export async function connectEmbeddedSignupChannelToTenant(params: {
     primaryPhone,
     detectedMode,
     webhookSubscribed,
+    cloudApiRegisterSkippedReason,
   } = signupRes;
 
   const crossTenantExisting = await Tenant.findOne({
@@ -698,6 +695,7 @@ export async function connectEmbeddedSignupChannelToTenant(params: {
     multiNumberEnabled: Boolean(tenant.settings.multiNumberEnabled),
     detectedMode,
     reauthenticated,
+    ...(cloudApiRegisterSkippedReason ? { cloudApiRegisterSkippedReason } : {}),
   };
 }
 
@@ -1331,10 +1329,16 @@ const EmbeddedSignupSchema = z.object({
   sessionMeta: z
     .object({
       sessionId: z.string().optional(),
+      session_id: z.string().optional(),
       wabaId: z.string().optional(),
+      waba_id: z.string().optional(),
       phoneNumberId: z.string().optional(),
+      phone_number_id: z.string().optional(),
       messagingAccountIds: z.array(z.string()).optional(),
+      messaging_account_ids: z.array(z.string()).optional(),
+      primary_waac_ids: z.array(z.string()).optional(),
       isOnBizApp: z.boolean().optional(),
+      is_on_biz_app: z.boolean().optional(),
       event: z.string().optional(),
     })
     .optional(),
@@ -1398,7 +1402,7 @@ router.post(
         isDefault: resolvedIsDefault,
         skipQuotaCheck: req.user?.role === 'SUPER_ADMIN',
         enforceOneChannelForMemberId,
-        sessionMeta: parse.data.sessionMeta,
+        sessionMeta: normalizeEmbeddedSignupSessionMeta(parse.data.sessionMeta),
       });
 
       return res.status(result.reauthenticated ? 200 : 201).json(result);

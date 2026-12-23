@@ -42,6 +42,7 @@ import {
 import getAgencyModel from '../models/Agency';
 import { assertWeddingPhoneNumberIdAvailable, syncAgencyToCoreTenant } from '../services/coreBridgeService';
 import { connectEmbeddedSignupChannelToTenant } from '../../core/messaging/channelRouter';
+import { normalizeEmbeddedSignupSessionMeta } from '../../core/messaging/coexOnboardingHelper';
 import { invalidateWeddingPhoneCache } from '../services/inboundReplyService';
 import { CONTINGENCY_SUGGESTION_PRESETS } from '../data/rsvpSuggestionRegistry';
 import { createCrewPass } from '../services/pickupClusterService';
@@ -591,9 +592,10 @@ router.post('/weddings/:weddingId/embedded-signup', async (req: Request, res: Re
       });
     }
 
-    if (req.body?.sessionMeta?.phone_number_id) {
+    const normalizedSessionMeta = normalizeEmbeddedSignupSessionMeta(req.body?.sessionMeta);
+    if (normalizedSessionMeta?.phoneNumberId) {
       await assertWeddingPhoneNumberIdAvailable({
-        phoneNumberId: String(req.body.sessionMeta.phone_number_id),
+        phoneNumberId: normalizedSessionMeta.phoneNumberId,
         currentAgencyId: String(agency._id),
         currentCoreTenantId: String(coreTenant._id),
       });
@@ -604,7 +606,7 @@ router.post('/weddings/:weddingId/embedded-signup', async (req: Request, res: Re
       code,
       label,
       isDefault: false,
-      sessionMeta: req.body?.sessionMeta,
+      sessionMeta: normalizedSessionMeta,
     });
 
     await assertWeddingPhoneNumberIdAvailable({

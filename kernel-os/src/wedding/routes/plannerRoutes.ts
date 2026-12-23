@@ -29,6 +29,7 @@ import {
   syncWeddingUserToCoreMembership,
 } from '../services/coreBridgeService';
 import { connectEmbeddedSignupChannelToTenant } from '../../core/messaging/channelRouter';
+import { normalizeEmbeddedSignupSessionMeta } from '../../core/messaging/coexOnboardingHelper';
 import { createOrReplacePendingInvite, normalizeInviteEmail } from '../../core/auth/Invite';
 import User from '../../core/auth/User';
 import Membership from '../../core/auth/Membership';
@@ -7571,9 +7572,10 @@ router.post('/embedded-signup', requireWeddingSuperAdmin, async (req: Request, r
       return res.status(503).json({ error: 'Core workspace synchronization unavailable.' });
     }
 
-    if (req.body?.sessionMeta?.phone_number_id) {
+    const normalizedSessionMeta = normalizeEmbeddedSignupSessionMeta(req.body?.sessionMeta);
+    if (normalizedSessionMeta?.phoneNumberId) {
       await assertWeddingPhoneNumberIdAvailable({
-        phoneNumberId: String(req.body.sessionMeta.phone_number_id),
+        phoneNumberId: normalizedSessionMeta.phoneNumberId,
         currentAgencyId: String(agency._id),
         currentCoreTenantId: String(coreTenant._id),
       });
@@ -7584,7 +7586,7 @@ router.post('/embedded-signup', requireWeddingSuperAdmin, async (req: Request, r
       code,
       label,
       isDefault,
-      sessionMeta: req.body?.sessionMeta,
+      sessionMeta: normalizedSessionMeta,
     });
 
     await assertWeddingPhoneNumberIdAvailable({

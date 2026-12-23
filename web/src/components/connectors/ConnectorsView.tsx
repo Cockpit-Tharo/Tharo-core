@@ -3,6 +3,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MotionConfig } from 'framer-motion';
 import { TabType, Tenant } from '@/types';
+
+const META_GRAPH_VERSION = (process.env.NEXT_PUBLIC_META_GRAPH_API_VERSION || 'v24.0').trim() || 'v24.0';
+const META_GRAPH_LABEL = `Graph ${META_GRAPH_VERSION}`;
 import { apiClient, getAuthToken } from '@/lib/api';
 import {
   AlertCircle,
@@ -2183,7 +2186,7 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({
         iconBg: CONNECTOR_VISUALS.meta.iconBg,
         tagline:
           'Send server-side conversion signals to improve Meta Ads attribution and qualify inbound leads rapidly.',
-        specs: ['SHA-256 Match', 'Leadgen Webhook', 'Graph v22.0'],
+        specs: ['SHA-256 Match', 'Leadgen Webhook', META_GRAPH_LABEL],
         hasDistinctTest: true,
         testLabel: 'Test CAPI',
         configPanelKey: 'config-meta',
@@ -2519,7 +2522,7 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({
       case 'config-meta':
         return {
           title: 'Configure Meta Ads & CAPI',
-          subtitle: 'Connect your Meta Pixel ID and Graph v22.0 Conversions API token.',
+          subtitle: `Connect your Meta Pixel ID and ${META_GRAPH_LABEL} Conversions API token.`,
           icon: CONNECTOR_VISUALS.meta.renderIcon('w-4 h-4'),
           iconBg: CONNECTOR_VISUALS.meta.iconBg,
         };
@@ -2561,7 +2564,7 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({
       case 'test-meta':
         return {
           title: 'Test Meta CAPI Event',
-          subtitle: 'Dispatch a SHA-256 hashed server conversion event via Graph v22.0.',
+          subtitle: `Dispatch a SHA-256 hashed server conversion event via ${META_GRAPH_LABEL}.`,
           icon: CONNECTOR_VISUALS.meta.renderIcon('w-4 h-4'),
           iconBg: CONNECTOR_VISUALS.meta.iconBg,
         };
@@ -2759,7 +2762,7 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({
                 value={metaStatus?.testEventCode || 'Live Mode'}
                 tabular
               />
-              <SalonInspectorKvRow label="Graph API Version" value="Graph v22.0" />
+              <SalonInspectorKvRow label="Graph API Version" value={META_GRAPH_LABEL} />
             </>
           )}
 
@@ -3042,7 +3045,7 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({
               tooltip="Copy Meta webhook verify token"
             />
             <SetupGuideCard
-              title="Meta Setup Guide (Graph v22.0)"
+              title={`Meta Setup Guide (${META_GRAPH_LABEL})`}
               linkLabel="Events Manager"
               linkHref="https://business.facebook.com/events_manager2"
               steps={[
@@ -3618,7 +3621,7 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({
               pageTitle: 'Setup Guide',
               content: (
                 <SetupGuideCard
-                  title="Meta Setup Guide (Graph v22.0)"
+                  title={`Meta Setup Guide (${META_GRAPH_LABEL})`}
                   linkLabel="Events Manager"
                   linkHref="https://business.facebook.com/events_manager2"
                   steps={[

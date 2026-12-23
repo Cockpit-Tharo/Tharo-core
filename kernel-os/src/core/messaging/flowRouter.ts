@@ -13,7 +13,7 @@ import { systemLogService } from '../logging';
 import { resolveChannelAccessToken } from '../security/secretCrypto';
 
 const router = Router();
-const GRAPH_URL = 'https://graph.facebook.com/v23.0';
+const GRAPH_URL = `https://graph.facebook.com/${(process.env.META_GRAPH_API_VERSION || 'v24.0').trim() || 'v24.0'}`;
 
 router.use(requireAuth);
 router.use(enforceTenantScope);
