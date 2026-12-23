@@ -1610,7 +1610,25 @@
 
 ---
 
-## Entry 039 — 2026-12-22 — WhatsApp OCR → Chats Plumbing Polish (24h Window, Auto-Reply Log & Status Badges)
+## Entry 039 — 2026-12-23 — Surgical Fix: `Automate` Canvas Node Connection Wiring, 2-Tap Connect & Mobile Canvas Switch (`a0c17c3`, `f65c781`)
+
+- **Who:** User + AI Coding Assistant
+- **What Changed (100% Zone 3 Wedding OS UI Sandbox — `0` Zone 1, Zone 2, or `kernel-os` edits):**
+  1. **Canvas Port Hitboxes, Drag-to-Connect & 2-Tap Connect (`WeddingWorkflowCanvas2D.tsx`):**
+     - Upgraded input ports from static `<div>` markers to interactive `<button data-input-port-node-id={node.id}>` elements with `z-20`, `pointer-events-auto`, `touch-none`, and generous `after:-inset-3` hit halos, and constrained multi-branch (`True` / `False`) output ports strictly to row height (`after:-inset-x-3 after:-inset-y-1.5`) so sibling ports never overlap vertically.
+     - Stabilized `window` `pointermove` / `pointerup` / `pointercancel` handlers using `latestRef` so listeners mount once (`[]`) and never tear down mid-drag during parent React re-renders.
+     - Added `document.elementFromPoint(clientX, clientY)` port/node drop resolution with dynamic card-height bounding fallback, debounced `onClick` support (`lastPortPointerRef`) alongside pointer drag, `pendingConnect` **2-Tap Connect Mode** (tap output port → tap target node or input port, with `Escape`/background cancel), and clean unlabeled `'default'` edges (no spurious `'Next'` pill).
+  2. **Mobile `390px` `Steps | Canvas` Switch & Existing-Step Linking (`WeddingAutomateCanvasView.tsx`, `WeddingMobileVerticalFlow.tsx`):**
+     - Exposed explicit non-compact `Steps | Canvas` toggle on `< md` (`md:hidden`) triggering `fitViewNonce` on switch to `Canvas` so `WeddingWorkflowCanvas2D` centers cleanly inside `0..390px` with visible ports and working 2-tap connect.
+     - Added `onConnectExistingStep` + **"Connect to Existing Step"** picker inside `WeddingMobileVerticalFlow.tsx` and centralized `handleConnectEdge` validation (self-loop, incoming trigger wire, duplicate edge, and DAG cycle rejection with user-visible toast feedback).
+- **Verification Results:**
+  - Live headless **Google Chrome `159.0.8154.113`** CDP test against built `next start`: confirmed Drag-to-Connect (`Trigger → If`), 2-Tap Connect (`If True → Action 1`), Drag-to-Connect (`If False → Action 2`), Undo/Redo (`2 → 3`), `PATCH` edge payload preservation, Test Run completion, and `390×844` mobile `Canvas` toggle + 2-tap connect (`0 → 1` edges, zero horizontal overflow).
+  - `web`: `npx tsc --noEmit && npm run build` — **PASS (`exit 0`)**.
+  - Isolation check: **`0` Zone 1, Zone 2, or `kernel-os` files modified**.
+
+---
+
+## Entry 040 — 2026-12-22 — WhatsApp OCR → Chats Plumbing Polish (24h Window, Auto-Reply Log & Status Badges)
 
 - **Who:** User + AI Coding Assistant
 - **What Changed (6 code/test files + `WEDDING_CHANGELOG.md` — strictly Zone 3, `0` Zone 1 edits, `0` Zone 2 edits):**
@@ -1621,7 +1639,7 @@
 
 ---
 
-## Entry 040 — 2026-12-22 — Planner Households Upload OCR Auto-Fill & Server-Side ID Masking
+## Entry 041 — 2026-12-22 — Planner Households Upload OCR Auto-Fill & Server-Side ID Masking
 
 - **Who:** User + AI Coding Assistant
 - **What Changed (4 code/test files + `WEDDING_CHANGELOG.md` — strictly Zone 3, `0` Zone 1 edits, `0` Zone 2 edits):**
@@ -1633,7 +1651,7 @@
 
 ---
 
-## Entry 041 — 2026-12-23 — Smart Multi-Document OCR (`gemini-3.1-flash-lite`), `bus` Mode, Multi-Page Family ID Split & Households Batch Upload
+## Entry 042 — 2026-12-23 — Smart Multi-Document OCR (`gemini-3.1-flash-lite`), `bus` Mode, Multi-Page Family ID Split & Households Batch Upload
 
 - **Who:** User + AI Coding Assistant
 - **What Changed (13 code/test files + `WEDDING_CHANGELOG.md` — strictly Zone 3, `0` Zone 1 edits, `0` Zone 2 edits):**
@@ -1641,13 +1659,13 @@
      - Extended `ITravelLeg.mode` and `TravelBatch.mode` from `'flight' | 'train' | 'road'` to `'flight' | 'train' | 'bus' | 'road'` (keeping intercity Bus/Volvo ticket arrivals separate from self-drive `Car / Road` for Bus Stand pickup clustering) and added optional `destinationCity` on `ITravelLeg`.
   2. **Multi-Document Gemini 3.1 Flash-Lite Schema & Prompt (`WeddingOcrAdapter.ts`):**
      - Upgraded `WeddingOcrResultSchema` and `GEMINI_OCR_RESPONSE_SCHEMA` to support `documentClass: 'travel_ticket' | 'id_doc' | 'mixed' | 'other'` plus `tickets[]` (round-trip Arrival + optional Departure, multi-flight/train/bus PDFs, `isFinalLegToDestination`) and `idProofs[]` (multi-page combined family ID PDFs with 1-based `pageIndex`).
-     - Bumped `maxOutputTokens` from `1024` → `2048` on `gemini-3.1-flash-lite`, added strict prompt instructions for connecting legs (final arriving leg reaching Venue City; first departing leg leaving Venue City), kept strict 4-char `last4Digits` defense-in-depth across `idProofs[]`, and expanded `MockWeddingOcrAdapter` with UTF-16BE PDF title decoding + deterministic `ROUNDTRIP`, `BUS`, `CONNECTING`, and `MULTI_ID` fixtures.
+     - Bumped `maxOutputTokens` from `1024` → `2048` on `gemini-3.1-flash-lite`, added strict prompt instructions for connecting legs (final arriving leg reaching Venue City; first departing leg leaving Venue City), added `normalizeRawGeminiOcrPayload` (`0–1000` bbox rescaling, `0–100` confidence normalization, `null` stripping, 4-char `last4Digits` guard), and expanded `MockWeddingOcrAdapter` with UTF-16BE PDF title decoding + deterministic `ROUNDTRIP`, `BUS`, `CONNECTING`, and `MULTI_ID` fixtures.
   3. **Multi-Ticket Partial Match, Duplicate Upsert, Multi-Page ID Splitter & Batch Upload Endpoint (`weddingOcrService.ts`, `plannerRoutes.ts`):**
      - Added `applyOrStageMultiTicketOcrOnHousehold` with partial-match support (auto-applies matched family members at `>= 0.90` confidence while queuing ONLY unmatched passenger names in `Needs Review`) and duplicate-leg protection (`upsertTravelLegOnMember` updates matching travel legs in place within a 15-min window instead of duplicating).
      - Added `splitAndMaskIdProofsInMemory` using `pdf-lib` to split multi-page combined family ID PDFs in memory into individual single-page masked PDFs (metadata scrubbed, solid black redaction boxes burned, raw buffer zeroed in `finally`).
      - Added `GET /api/wedding/planner/weddings/:weddingId/ocr-status` (`gemini` vs `mock`, model name, never exposes API key) and `POST /api/wedding/planner/weddings/:weddingId/households/:householdId/ocr-upload` (`multer` `memoryStorage`, up to 10 mixed PDFs/images, `<= 10 MB` each, `403 AUDIO_DOWNLOAD_FORBIDDEN` for audio files).
   4. **Households View/Edit Discipline, Multi-Leg Member Cards & Portal Parity (`PlannerHouseholdsTab.tsx`, `WeddingOcrReviewPanel.tsx`, `GuestMyInfoSheet.tsx`, `en.json`, `hi.json`):**
-     - Preserved strict **View vs. Edit** discipline in Households Inspector: **View mode** now renders each member's **Masked ID badge (`Masked ID · XXXX-4829` or `ID Pending`)** and **ALL travel legs** (both **Arrival** and optional **Departure** with mode chip `Flight` / `Train` / `Bus` / `Car / Road`, carrier, and venue-local time); **Edit mode** houses the new **Smart Document Upload & Scan** multi-file uploader (`1–10` PDFs/images) with live engine status badge and inline per-file scan summary.
+     - Preserved strict **View vs. Edit** discipline in Households Inspector: **View mode** now renders each member's **Masked ID badge (`Masked ID · XXXX-4829` or `ID Pending`)** and **ALL travel legs** (both **Arrival** and optional **Departure** with mode chip `Flight` / `Train` / `Bus` / `Car / Road`, carrier, and venue-local time); **Edit mode** houses the new **Smart Document Upload & Scan** multi-file uploader (`1–10` PDFs/images) with live engine status badge and inline per-file scan summary using `weddingApiFetch` for full auth header parity.
      - Updated `WeddingOcrReviewPanel.tsx` to highlight `unmatchedNames` on partial-match items and support `Bus` alongside `Flight`, `Train`, and `Car / Road`.
      - Updated `GuestMyInfoSheet.tsx` and `en.json` / `hi.json` (`572` keys, 1:1 parity) to support `Bus` + `Car / Road` and pre-fill both Arrival & Optional Departure from round-trip OCR previews.
 - **Verification Results (Observed 2026-12-23):**

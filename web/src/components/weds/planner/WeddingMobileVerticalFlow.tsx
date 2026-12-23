@@ -43,6 +43,12 @@ export interface WeddingMobileVerticalFlowProps {
     sourceHandle?: string,
     existingTargetId?: string | null
   ) => void;
+  onConnectExistingStep?: (
+    sourceId: string,
+    sourceHandle: string,
+    targetId: string,
+    label?: string
+  ) => void;
   onDeleteNode: (nodeId: string) => void;
 }
 
@@ -61,6 +67,7 @@ export const WeddingMobileVerticalFlow: React.FC<WeddingMobileVerticalFlowProps>
   onSelectNode,
   onInspectNode,
   onInsertStepAfter,
+  onConnectExistingStep,
   onDeleteNode,
 }) => {
   const [insertCtx, setInsertCtx] = useState<InsertCtx | null>(null);
@@ -362,6 +369,56 @@ export const WeddingMobileVerticalFlow: React.FC<WeddingMobileVerticalFlowProps>
               </div>
 
               <div className="flex-1 overflow-y-auto px-4 space-y-2 pb-4">
+                {insertCtx.afterNodeId !== null &&
+                  onConnectExistingStep &&
+                  nodes.some(
+                    (n) =>
+                      n.id !== insertCtx.afterNodeId &&
+                      n.category !== 'trigger' &&
+                      n.id !== insertCtx.existingTargetId
+                  ) && (
+                    <div className="pb-2 mb-1 border-b border-slate-200/75 dark:border-white/[0.08] space-y-1.5">
+                      <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-zinc-400">
+                        Connect to Existing Step
+                      </div>
+                      {nodes
+                        .filter(
+                          (n) =>
+                            n.id !== insertCtx.afterNodeId &&
+                            n.category !== 'trigger' &&
+                            n.id !== insertCtx.existingTargetId
+                        )
+                        .map((targetNode) => (
+                          <button
+                            key={targetNode.id}
+                            type="button"
+                            onClick={() => {
+                              const label =
+                                insertCtx.sourceHandle === 'true'
+                                  ? 'True'
+                                  : insertCtx.sourceHandle === 'false'
+                                  ? 'False'
+                                  : undefined;
+                              onConnectExistingStep(
+                                insertCtx.afterNodeId!,
+                                insertCtx.sourceHandle || 'default',
+                                targetNode.id,
+                                label
+                              );
+                              setInsertCtx(null);
+                            }}
+                            className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-teal-600/8 dark:bg-[#80ef80]/10 border border-teal-600/25 dark:border-[#80ef80]/30 text-left flex items-center justify-between gap-2 cursor-pointer"
+                          >
+                            <span className="text-xs font-semibold text-teal-800 dark:text-[#80ef80] truncate">
+                              Link → {targetNode.label}
+                            </span>
+                            <span className="text-[11px] text-teal-700 dark:text-[#80ef80]/80 shrink-0">
+                              Connect
+                            </span>
+                          </button>
+                        ))}
+                    </div>
+                  )}
                 {filteredPalette.map((def) => (
                   <button
                     key={def.type}
