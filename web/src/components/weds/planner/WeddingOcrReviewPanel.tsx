@@ -47,8 +47,12 @@ export interface OcrReviewQueueItem {
     unmatchedNames?: string[];
   } | null;
   extractedId: {
-    idDocType?: 'aadhaar_masked' | 'passport' | 'driving_license' | 'voter_id' | 'other';
+    idDocType?: 'aadhaar_masked' | 'pan' | 'passport' | 'driving_license' | 'voter_id' | 'other';
     holderName?: string;
+    dateOfBirth?: string;
+    age?: number;
+    gender?: 'male' | 'female' | 'other';
+    idNumber?: string;
     maskedLast4?: string;
     last4Digits?: string;
     maskedOnServer?: boolean;
@@ -149,8 +153,12 @@ export function WeddingOcrReviewPanel({
         departureLocal: string;
         bookingStatus: 'confirmed' | 'rac' | 'waitlisted' | 'cancelled' | 'unknown';
         bookingStatusDetail: string;
-        idDocType: 'aadhaar_masked' | 'passport' | 'driving_license' | 'voter_id' | 'other';
+        idDocType: 'aadhaar_masked' | 'pan' | 'passport' | 'driving_license' | 'voter_id' | 'other';
         holderName: string;
+        dateOfBirth: string;
+        age: string;
+        gender: '' | 'male' | 'female' | 'other';
+        idNumber: string;
       }
     >
   >({});
@@ -200,6 +208,10 @@ export function WeddingOcrReviewPanel({
           bookingStatusDetail: it.extractedTicket?.bookingStatusDetail || '',
           idDocType: it.extractedId?.idDocType || 'aadhaar_masked',
           holderName: it.extractedId?.holderName || '',
+          dateOfBirth: it.extractedId?.dateOfBirth || '',
+          age: typeof it.extractedId?.age === 'number' ? String(it.extractedId.age) : '',
+          gender: it.extractedId?.gender || '',
+          idNumber: it.extractedId?.idNumber || '',
         };
       }
       setDrafts(nextDrafts);
@@ -264,6 +276,10 @@ export function WeddingOcrReviewPanel({
               memberIds: d.memberIds,
               idDocType: d.idDocType,
               holderName: d.holderName.trim(),
+              dateOfBirth: d.dateOfBirth.trim() || undefined,
+              age: d.age.trim() ? Number(d.age) : null,
+              gender: d.gender || undefined,
+              ...(d.idNumber.trim() ? { idNumber: d.idNumber.trim() } : {}),
             };
       await weddingApiFetch(
         `/planner/weddings/${encodeURIComponent(weddingId)}/households/${encodeURIComponent(
@@ -733,7 +749,8 @@ export function WeddingOcrReviewPanel({
                             }
                             className="w-full h-9 rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
                           >
-                            <option value="aadhaar_masked">Masked Aadhaar</option>
+                            <option value="aadhaar_masked">Aadhaar</option>
+                            <option value="pan">PAN Card</option>
                             <option value="passport">Passport</option>
                             <option value="driving_license">Driving Licence</option>
                             <option value="voter_id">Voter ID</option>
@@ -757,14 +774,96 @@ export function WeddingOcrReviewPanel({
                             className={`${WEDDING_SLATE_INPUT_CLASS} text-base md:text-xs`}
                           />
                         </label>
-                        {(item.extractedId?.maskedLast4 || item.extractedId?.last4Digits) && (
-                          <p className="sm:col-span-2 text-[11px] text-emerald-600 dark:text-emerald-300 inline-flex items-center gap-1">
-                            <ShieldCheck className="w-3.5 h-3.5" />
-                            <span>
-                              Masked server-side · ending XXXX-
-                              {item.extractedId.maskedLast4 || item.extractedId.last4Digits}
+                        <label className="space-y-1">
+                          <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                            Date of Birth (DD-MM-YYYY)
+                          </span>
+                          <input
+                            type="text"
+                            disabled={!isPending || isReadOnly}
+                            value={d.dateOfBirth}
+                            placeholder="e.g. 14-08-1992"
+                            onChange={(e) =>
+                              setDrafts((prev) => ({
+                                ...prev,
+                                [item._id]: { ...d, dateOfBirth: e.target.value },
+                              }))
+                            }
+                            className={`${WEDDING_SLATE_INPUT_CLASS} text-base md:text-xs tabular-nums`}
+                          />
+                        </label>
+                        <div className="grid grid-cols-2 gap-2">
+                          <label className="space-y-1">
+                            <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                              Age
                             </span>
-                          </p>
+                            <input
+                              type="number"
+                              min={0}
+                              max={120}
+                              disabled={!isPending || isReadOnly}
+                              value={d.age}
+                              placeholder="e.g. 34"
+                              onChange={(e) =>
+                                setDrafts((prev) => ({
+                                  ...prev,
+                                  [item._id]: { ...d, age: e.target.value },
+                                }))
+                              }
+                              className={`${WEDDING_SLATE_INPUT_CLASS} text-base md:text-xs tabular-nums`}
+                            />
+                          </label>
+                          <label className="space-y-1">
+                            <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                              Gender
+                            </span>
+                            <SalonSelect
+                              disabled={!isPending || isReadOnly}
+                              value={d.gender}
+                              onChange={(e) =>
+                                setDrafts((prev) => ({
+                                  ...prev,
+                                  [item._id]: { ...d, gender: e.target.value as any },
+                                }))
+                              }
+                              className="w-full h-9 rounded-xl bg-white/85 dark:bg-[#17181b] border border-slate-200/80 dark:border-white/10 px-2.5 text-base md:text-xs"
+                            >
+                              <option value="">Not specified</option>
+                              <option value="male">Male</option>
+                              <option value="female">Female</option>
+                              <option value="other">Other</option>
+                            </SalonSelect>
+                          </label>
+                        </div>
+                        {item.extractedId?.maskedOnServer === false || d.idNumber ? (
+                          <label className="sm:col-span-2 space-y-1">
+                            <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300">
+                              ID Number
+                            </span>
+                            <input
+                              type="text"
+                              disabled={!isPending || isReadOnly}
+                              value={d.idNumber}
+                              placeholder="Full ID / PAN / Passport number"
+                              onChange={(e) =>
+                                setDrafts((prev) => ({
+                                  ...prev,
+                                  [item._id]: { ...d, idNumber: e.target.value },
+                                }))
+                              }
+                              className={`${WEDDING_SLATE_INPUT_CLASS} text-base md:text-xs tabular-nums`}
+                            />
+                          </label>
+                        ) : (
+                          (item.extractedId?.maskedLast4 || item.extractedId?.last4Digits) && (
+                            <p className="sm:col-span-2 text-[11px] text-emerald-600 dark:text-emerald-300 inline-flex items-center gap-1">
+                              <ShieldCheck className="w-3.5 h-3.5" />
+                              <span>
+                                Masked server-side · ending XXXX-
+                                {item.extractedId.maskedLast4 || item.extractedId.last4Digits}
+                              </span>
+                            </p>
+                          )
                         )}
                       </div>
                     )}

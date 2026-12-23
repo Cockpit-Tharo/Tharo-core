@@ -1672,3 +1672,26 @@
   - `kernel-os`: `npx tsc --noEmit`, `npm run build`, Suite `20v` (`testPhase8bOcrAndHotelPack.ts`, 8/8 checks), Suite `18v` (`testSlice42LiveControl.ts`), Suite `19v` (`testPhase5CrewPwa.ts`), Suites `1–17.12v` (`stressTestWeddingBackend.ts`), and `testP2ScaleAndWeddingBridge.ts` — **ALL PASSED (`exit 0`)**.
   - `web`: `npx next typegen`, `npx tsc --noEmit`, and `en.json`/`hi.json` 572-key 1:1 parity — **PASSED (`exit 0`)** (`next build` skipped while `next dev` daemon holds port `3000`).
   - Isolation check: **`0` Zone 1 or Zone 2 edits**; committed locally on `develop` (**NO `git push`**).
+
+---
+
+## Entry 043 — 2026-12-23 — Guest ID Proof Name/DOB/Age/Gender/PAN Extraction & Configurable `maskSensitiveIds` Setup Toggle
+
+- **Who:** User + AI Coding Assistant
+- **What Changed (13 code/test files + `WEDDING_CHANGELOG.md` — strictly Zone 3, `0` Zone 1 edits, `0` Zone 2 edits):**
+  1. **Schema & Privacy Toggle (`Wedding.ts`, `Household.ts`):**
+     - Added `maskSensitiveIds?: boolean` (default `true`) on `WeddingSchema` so Planners can choose per wedding between strict server-side masking (`XXXX-4829` + solid black redaction boxes) and unmasked hotel-ready ID extraction (`Mask Aadhaar Numbers & Photos` switch in Setup → Details & Privacy).
+     - Extended `IdDocumentType` with `'pan'` (PAN Card), added `MemberGender` (`'male' | 'female' | 'other'`), and added `dateOfBirth`, `gender`, `idDateOfBirth`, and `idNumberEncrypted` (AES-256-GCM at rest, strictly gated to `maskSensitiveIds === false`) across `IHouseholdMember` and `IOcrReviewItem.extractedId`.
+  2. **Gemini 3.1 Flash-Lite ID Extraction & Mock Fixtures (`WeddingOcrAdapter.ts`):**
+     - Extended `OcrIdProofExtractSchema`, `GEMINI_ID_PROOF_SCHEMA`, and prompt rules to always extract `holderName`, `dateOfBirth` (normalized to `YYYY-MM-DD`), `age` (auto-calculated from DOB when printed age is absent), `gender` (`male` | `female` | `other`), and `idType: 'pan'` (10-char PAN like `ABCDE1234F`), plus `idNumber` only when `extractFullIdNumber === true`.
+  3. **In-Memory Encryption, Selective Masking & Cleanup (`weddingOcrService.ts`, `plannerRoutes.ts`, `guestPortalRoutes.ts`, `mediaAndArchiveService.ts`, `routes/index.ts`):**
+     - Updated `maskGovernmentIdBufferInMemory` and `splitAndMaskIdProofsInMemory` to accept `skipMasking?: boolean` (scrubbing EXIF/PDF metadata cleanly while omitting black redaction bars when `maskSensitiveIds === false`), zeroing `rawBuffer` in `finally`.
+     - Added `hydrateHouseholdIdFieldsForPlanner` and `hydrateOcrReviewItemForPlanner` to strip `idNumberEncrypted` from API JSON and decrypt `idNumber` exclusively for authorized Planner views (`households`, `ocr-review-queue`, `/ocr-upload`, `/members/:id/id-proof`, `confirm`), `Hotel_CheckIn_Manifest.csv` inside `hotel-id-zip`, and `GET /:slug/hotel-desk`. Guest Portal (`sanitizeMemberForGuest`) always drops `idNumberEncrypted`.
+     - Extended automated retention and single-member ID purge (`mediaAndArchiveService.ts`) to clear `idDateOfBirth` and `idNumberEncrypted`.
+  4. **Frontend UI Parity (`WeddingInviteConfigPanel.tsx`, `WeddingOcrReviewPanel.tsx`, `PlannerHouseholdsTab.tsx`, `hotel/page.tsx`):**
+     - Added **`Mask Aadhaar Numbers & Photos`** toggle (`maskSensitiveIds`) under Wedding Setup → Details & Privacy.
+     - Added **PAN Card** (`pan`), **Date of Birth**, **Age**, **Gender**, and **ID Number** fields inside `WeddingOcrReviewPanel.tsx`, `Age / Gender / DOB` badges + doc-type ID readout inside `PlannerHouseholdsTab.tsx` View mode, and `Age / Gender` + unmasked ID number (when toggle is off) on `hotel/page.tsx`.
+- **Verification Results (Observed 2026-12-23):**
+  - `kernel-os`: `npx tsc --noEmit`, `npm run build`, Suite `20v` (`testPhase8bOcrAndHotelPack.ts`, 9/9 checks incl. Test 9 DOB/Age/Gender/PAN + `maskSensitiveIds` toggle ON/OFF verification), Suites `1–17.12v` (`stressTestWeddingBackend.ts`), and `testP2ScaleAndWeddingBridge.ts` — **ALL PASSED (`exit 0`)**.
+  - `web`: `npx next typegen` & `npx tsc --noEmit` — **PASSED (`exit 0`)** (`next build` skipped while `next dev` daemon holds port `3000`).
+  - Isolation check: **`0` Zone 1 or Zone 2 edits**; committed locally on `develop` (**NO `git push`**).

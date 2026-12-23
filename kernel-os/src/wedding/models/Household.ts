@@ -28,7 +28,8 @@ export type HouseholdRsvpStatus = 'pending' | 'confirmed' | 'maybe' | 'declined'
 export type NeedsRoomChoice = 'unknown' | 'yes' | 'own_stay' | 'not_needed';
 export type NeedsPickupChoice = 'unknown' | 'yes' | 'self_arranged' | 'not_needed';
 export type RsvpSource = 'portal' | 'whatsapp_audio' | 'whatsapp_text' | 'manual';
-export type IdDocumentType = 'aadhaar_masked' | 'passport' | 'driving_license' | 'voter_id' | 'other';
+export type IdDocumentType = 'aadhaar_masked' | 'pan' | 'passport' | 'driving_license' | 'voter_id' | 'other';
+export type MemberGender = 'male' | 'female' | 'other';
 
 export interface IMemberCeremonyRsvp {
   ceremonyId: Types.ObjectId;
@@ -72,11 +73,16 @@ export interface IOcrReviewItem {
     unmatchedNames?: string[];
   };
   /**
-   * STRICT ZERO-RAW-ID LAW: Never stores full Aadhaar/Passport/Licence numbers.
+   * Sensitive ID number is encrypted at rest (`idNumberEncrypted`) ONLY when wedding `maskSensitiveIds === false`;
+   * by default (`maskSensitiveIds !== false`), only `maskedLast4` is persisted.
    */
   extractedId?: {
     idDocType?: IdDocumentType;
     holderName?: string;
+    dateOfBirth?: string;
+    age?: number;
+    gender?: MemberGender;
+    idNumberEncrypted?: string;
     maskedLast4?: string;
     maskedOnServer?: boolean;
   };
@@ -128,6 +134,8 @@ export interface IHouseholdMember {
   phoneE164?: string;
   email?: string;
   age?: number;
+  dateOfBirth?: string;
+  gender?: MemberGender;
   relationLabel?: string;
   whatsappRecipient?: boolean;
   ageGroup: 'adult' | 'child' | 'elder';
@@ -142,6 +150,8 @@ export interface IHouseholdMember {
   idDocUploadedAt?: Date;
   idDocumentType?: IdDocumentType;
   idHolderName?: string;
+  idDateOfBirth?: string;
+  idNumberEncrypted?: string;
   idMaskedLast4?: string;
   idMaskedOnServer?: boolean;
   idOcrConfidence?: number;
@@ -294,9 +304,13 @@ const OcrReviewItemSchema = new Schema<IOcrReviewItem>(
     extractedId: {
       idDocType: {
         type: String,
-        enum: ['aadhaar_masked', 'passport', 'driving_license', 'voter_id', 'other'],
+        enum: ['aadhaar_masked', 'pan', 'passport', 'driving_license', 'voter_id', 'other'],
       },
       holderName: { type: String, trim: true, maxlength: 120 },
+      dateOfBirth: { type: String, trim: true, maxlength: 20 },
+      age: { type: Number, min: 0, max: 120 },
+      gender: { type: String, enum: ['male', 'female', 'other'] },
+      idNumberEncrypted: { type: String, trim: true, maxlength: 512 },
       maskedLast4: { type: String, trim: true, maxlength: 4 },
       maskedOnServer: { type: Boolean, default: false },
     },
@@ -316,6 +330,8 @@ const HouseholdMemberSchema = new Schema<IHouseholdMember>(
     phoneE164: { type: String, trim: true },
     email: { type: String, trim: true, lowercase: true },
     age: { type: Number, min: 0, max: 120 },
+    dateOfBirth: { type: String, trim: true, maxlength: 20 },
+    gender: { type: String, enum: ['male', 'female', 'other'] },
     relationLabel: { type: String, trim: true, maxlength: 60 },
     whatsappRecipient: { type: Boolean, default: false },
     ageGroup: { type: String, enum: ['adult', 'child', 'elder'], default: 'adult' },
@@ -340,9 +356,11 @@ const HouseholdMemberSchema = new Schema<IHouseholdMember>(
     idDocUploadedAt: { type: Date },
     idDocumentType: {
       type: String,
-      enum: ['aadhaar_masked', 'passport', 'driving_license', 'voter_id', 'other'],
+      enum: ['aadhaar_masked', 'pan', 'passport', 'driving_license', 'voter_id', 'other'],
     },
     idHolderName: { type: String, trim: true, maxlength: 120 },
+    idDateOfBirth: { type: String, trim: true, maxlength: 20 },
+    idNumberEncrypted: { type: String, trim: true, maxlength: 512 },
     idMaskedLast4: { type: String, trim: true, maxlength: 4 },
     idMaskedOnServer: { type: Boolean, default: false },
     idOcrConfidence: { type: Number, min: 0, max: 1 },

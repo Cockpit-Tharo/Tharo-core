@@ -3472,7 +3472,13 @@ export function PlannerHouseholdsTab({
                           <div className="flex items-center gap-1 shrink-0">
                             <span className="text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded bg-slate-100 dark:bg-white/10 text-slate-600 dark:text-zinc-300 tabular-nums">
                               {m.age !== undefined ? `${m.age}y` : m.ageGroup || 'adult'}
+                              {m.gender ? ` · ${m.gender === 'male' ? 'M' : m.gender === 'female' ? 'F' : 'Other'}` : ''}
                             </span>
+                            {(m.dateOfBirth || m.idDateOfBirth) && (
+                              <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-slate-100 dark:bg-white/10 text-slate-500 dark:text-zinc-400 tabular-nums">
+                                DOB {m.dateOfBirth || m.idDateOfBirth}
+                              </span>
+                            )}
                             {!isReadOnly && inspectorEditMode && (
                               <button
                                 type="button"
@@ -3712,7 +3718,31 @@ export function PlannerHouseholdsTab({
                                       className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-teal-700 dark:text-teal-300 hover:underline"
                                     >
                                       <ShieldCheck className="w-3 h-3" />
-                                      {m.idMaskedLast4 ? `Masked ID · XXXX-${m.idMaskedLast4}` : 'Guest ID Proof'}
+                                      {m.idNumber
+                                        ? `${
+                                            m.idDocumentType === 'pan'
+                                              ? 'PAN'
+                                              : m.idDocumentType === 'passport'
+                                              ? 'Passport'
+                                              : m.idDocumentType === 'driving_license'
+                                              ? 'DL'
+                                              : m.idDocumentType === 'voter_id'
+                                              ? 'Voter ID'
+                                              : 'Aadhaar'
+                                          } · ${m.idNumber}`
+                                        : m.idMaskedLast4
+                                        ? `${
+                                            m.idDocumentType === 'pan'
+                                              ? 'PAN'
+                                              : m.idDocumentType === 'passport'
+                                              ? 'Passport'
+                                              : m.idDocumentType === 'driving_license'
+                                              ? 'DL'
+                                              : m.idDocumentType === 'voter_id'
+                                              ? 'Voter ID'
+                                              : 'Masked ID'
+                                          } · XXXX-${m.idMaskedLast4}`
+                                        : 'Guest ID Proof'}
                                     </a>
                                     {!isReadOnly && inspectorEditMode && (
                                       <button

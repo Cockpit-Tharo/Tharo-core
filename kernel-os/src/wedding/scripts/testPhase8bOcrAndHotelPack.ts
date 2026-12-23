@@ -1121,6 +1121,138 @@ async function main() {
       assert.equal(cnfNorm.tickets?.[0]?.pnrOrBookingRef, '8255435352');
       console.log('  8. Multi-doc batch OCR (roundtrip, partial match, duplicate upsert, bus cluster, multi-page ID split, WL guard, CNF & PNR) passed.');
 
+      // ------------------------------------------------------------------
+      // 9. ID Proof Name/DOB/Age/Gender/PAN Extraction + Configurable maskSensitiveIds Toggle
+      // ------------------------------------------------------------------
+      // 9a. Default (maskSensitiveIds: true): extracts DOB/Age/Gender without persisting raw idNumber
+      const maskedRichIdPdf = await createMinimalPdfBuffer(
+        'AADHAAR HOLDER:Himank Lalani AADHAAR 8877 6655 4433 IDNUM:887766554433 DOB:12-03-1990 AGE:36 GENDER:Male'
+      );
+      const maskedRichForm = new FormData();
+      maskedRichForm.append(
+        'files',
+        new Blob([new Uint8Array(maskedRichIdPdf)], { type: 'application/pdf' }),
+        'Himank_Rich_Masked.pdf'
+      );
+      const maskedRichRes = await fetch(
+        `${baseUrl}/planner/weddings/${weddingId}/households/${String(hhMulti._id)}/ocr-upload`,
+        { method: 'POST', headers: { Cookie: plannerCookie }, body: maskedRichForm }
+      );
+      assert.equal(maskedRichRes.status, 201);
+      freshMulti = await Household.findById(hhMulti._id).lean();
+      const himankRich = freshMulti!.members.find((m: any) => String(m._id) === himankId)!;
+      assert.equal(himankRich.idMaskedOnServer, true);
+      assert.equal(himankRich.idDateOfBirth, '1990-03-12');
+      assert.equal(himankRich.age, 36);
+      assert.equal(himankRich.gender, 'male');
+      assert.equal(himankRich.idNumberEncrypted, undefined, 'When maskSensitiveIds is true, full ID number must NOT be persisted');
+
+      // 9b. Toggle maskSensitiveIds = false in Wedding Setup -> full PAN / ID number encrypted at rest, decrypted for Planner & Hotel
+      const toggleOffRes = await fetch(`${baseUrl}/planner/weddings/${weddingId}/invite-config`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+        body: JSON.stringify({ maskSensitiveIds: false }),
+      });
+      assert.equal(toggleOffRes.status, 200);
+      const toggleOffJson = (await toggleOffRes.json()) as any;
+      assert.equal(toggleOffJson.wedding.maskSensitiveIds, false);
+
+      const panPdf = await createMinimalPdfBuffer(
+        'PAN HOLDER:Rudra Lalani IDNUM:ABCDE1234F DOB:14-08-2002 AGE:24 GENDER:Male'
+      );
+      const panForm = new FormData();
+      panForm.append('files', new Blob([new Uint8Array(panPdf)], { type: 'application/pdf' }), 'Rudra_PAN.pdf');
+      const panRes = await fetch(
+        `${baseUrl}/planner/weddings/${weddingId}/households/${String(hhMulti._id)}/ocr-upload`,
+        { method: 'POST', headers: { Cookie: plannerCookie }, body: panForm }
+      );
+      assert.equal(panRes.status, 201);
+      const panJson = (await panRes.json()) as any;
+      assert.equal(panJson.summary.autoAppliedIds, 1);
+
+      const rawDbMulti = await Household.findById(hhMulti._id).lean();
+      const rudraDb = rawDbMulti!.members.find((m: any) => String(m._id) === rudraId)!;
+      assert.equal(rudraDb.idDocumentType, 'pan');
+      assert.equal(rudraDb.idMaskedOnServer, false);
+      assert.equal(rudraDb.idDateOfBirth, '2002-08-14');
+      assert.equal(rudraDb.age, 24);
+      assert.equal(rudraDb.gender, 'male');
+      assert.ok(String(rudraDb.idNumberEncrypted || '').startsWith('enc:v1:'), 'Full PAN must be encrypted at rest');
+
+      const plannerHhRes = await fetch(`${baseUrl}/planner/weddings/${weddingId}/households`, {
+        headers: { Cookie: plannerCookie },
+      });
+      assert.equal(plannerHhRes.status, 200);
+      const plannerHhJson = (await plannerHhRes.json()) as any;
+      const apiHhMulti = plannerHhJson.households.find((h: any) => String(h._id) === String(hhMulti._id));
+      const apiRudra = apiHhMulti.members.find((m: any) => String(m._id) === rudraId);
+      assert.equal(apiRudra.idNumber, 'ABCDE1234F', 'Planner view should receive decrypted PAN when maskSensitiveIds is false');
+      assert.equal(apiRudra.idNumberEncrypted, undefined, 'Ciphertext field must never leak into Planner API response');
+
+      // Assign Room to hhMulti & verify Hotel CSV manifest + Hotel Desk expose age/gender/DOB/PAN while Guest Portal hides ciphertext
+      await Room.create({
+        agencyId,
+        weddingId,
+        hotelName: 'Oberoi Udaivilas',
+        wing: 'Palace',
+        floor: '1st Floor',
+        roomNumber: '205',
+        unitType: 'room',
+        capacity: 4,
+        assignedHouseholdId: hhMulti._id,
+        visibility: 'published',
+      });
+
+      const hotelZipUnmaskedRes = await fetch(
+        `${baseUrl}/planner/weddings/${weddingId}/exports/hotel-id-zip`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+          body: JSON.stringify({ hotelName: 'Oberoi Udaivilas' }),
+        }
+      );
+      assert.equal(hotelZipUnmaskedRes.status, 200);
+      const hotelZipUnmaskedBuf = Buffer.from(await hotelZipUnmaskedRes.arrayBuffer());
+      const unmaskedZipEntries = parseZipEntries(hotelZipUnmaskedBuf);
+      const unmaskedManifest = unmaskedZipEntries.get('Hotel_CheckIn_Manifest.csv')?.toString('utf8') || '';
+      assert.ok(unmaskedManifest.includes('ABCDE1234F'), 'Hotel_CheckIn_Manifest.csv must include unmasked PAN when toggle is off');
+      assert.ok(unmaskedManifest.includes('2002-08-14'), 'Hotel_CheckIn_Manifest.csv must include DOB');
+      assert.ok(unmaskedManifest.includes('"24","male","2002-08-14"'), 'Hotel_CheckIn_Manifest.csv must include Age, Gender & DOB');
+
+      // Hotel Desk exposes age, gender & unmasked PAN when toggle is off, while Guest Portal never exposes idNumberEncrypted
+      const oberoiDeskCreate = await fetch(`${baseUrl}/planner/weddings/${weddingId}/hotel-desk-links`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+        body: JSON.stringify({ hotelName: 'Oberoi Udaivilas', label: 'Oberoi Desk' }),
+      });
+      assert.equal(oberoiDeskCreate.status, 200);
+      const oberoiDeskJson = (await oberoiDeskCreate.json()) as any;
+      const oberoiRes = await fetch(
+        `${baseUrl}/${slug}/hotel-desk?t=${encodeURIComponent(oberoiDeskJson.link.token)}`
+      );
+      assert.equal(oberoiRes.status, 200);
+      const oberoiData = (await oberoiRes.json()) as any;
+      const room205 = (oberoiData.rooms || []).find((r: any) => r.roomNumber === '205');
+      const deskRudra = room205?.guests?.find((g: any) => String(g.memberId) === rudraId);
+      assert.equal(deskRudra?.idNumber, 'ABCDE1234F', 'Hotel Desk must display unmasked PAN when toggle is off');
+      assert.equal(deskRudra?.age, 24);
+      assert.equal(deskRudra?.gender, 'male');
+
+      const guestPortalARes = await fetch(`${baseUrl}/guest/portal/${slug}/me`, {
+        headers: { Cookie: cookieA },
+      });
+      assert.equal(guestPortalARes.status, 200);
+      const guestPortalText = await guestPortalARes.text();
+      assert.ok(!guestPortalText.includes('idNumberEncrypted'), 'Guest portal must never leak idNumberEncrypted');
+
+      // Restore maskSensitiveIds = true so wedding returns cleanly to default privacy state
+      await fetch(`${baseUrl}/planner/weddings/${weddingId}/invite-config`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Cookie: plannerCookie },
+        body: JSON.stringify({ maskSensitiveIds: true }),
+      });
+      console.log('  9. ID Proof Name/DOB/Age/Gender/PAN extraction & configurable maskSensitiveIds toggle passed.');
+
       console.log('✅ ALL SUITE 20v PHASE 8B TESTS PASSED SUCCESSFULLY!');
     } finally {
       await new Promise<void>((resolve) => httpServer.close(() => resolve()));

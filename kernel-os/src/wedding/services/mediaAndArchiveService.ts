@@ -14,6 +14,7 @@ import getTravelBatchModel from '../models/TravelBatch';
 import getPendingMediaUploadModel, { PendingUploadCategory } from '../models/PendingMediaUpload';
 import { Readable } from 'node:stream';
 import { PDFDocument } from 'pdf-lib';
+import { decryptSecret } from '../../core/security/secretCrypto';
 import { getStorageAdapter } from '../adapters';
 import {
   assertValidWeddingStorageKey,
@@ -1480,6 +1481,8 @@ export async function runWeddingRetentionSweep(
               m.idDocUploadedAt = undefined;
               m.idDocumentType = undefined;
               m.idHolderName = undefined;
+              m.idDateOfBirth = undefined;
+              m.idNumberEncrypted = undefined;
               m.idMaskedLast4 = undefined;
               m.idMaskedOnServer = undefined;
               m.idOcrConfidence = undefined;
@@ -1766,6 +1769,8 @@ export async function purgeMemberIdDocument(input: {
   member.idDocUploadedAt = undefined;
   member.idDocumentType = undefined;
   member.idHolderName = undefined;
+  member.idDateOfBirth = undefined;
+  member.idNumberEncrypted = undefined;
   member.idMaskedLast4 = undefined;
   member.idMaskedOnServer = undefined;
   member.idOcrConfidence = undefined;
@@ -2257,17 +2262,23 @@ export async function streamHotelReadyIdZip(input: {
     return candidate;
   };
 
+  const allowFullIdNumber = wedding.maskSensitiveIds === false;
   const manifestRows: string[] = [
     [
       'Room',
       'Tower/Floor',
       'Household',
       'Member Name',
+      'Age',
+      'Gender',
+      'DOB',
       'Check-In',
       'Check-Out',
       'Flight/Train',
       `Arrival Time (${venueTz})`,
       'Early Check-In',
+      'ID Type',
+      'ID Number',
       'ID Proof Status',
       'ID File',
     ]
@@ -2290,6 +2301,17 @@ export async function streamHotelReadyIdZip(input: {
       const idTypeLabel = safeFileSegment(m.idDocumentType || 'id_proof');
       let idFileName = '';
       let idStatus = 'Missing';
+      let idNumberOut = '';
+      if (allowFullIdNumber && m.idNumberEncrypted) {
+        try {
+          idNumberOut = decryptSecret(m.idNumberEncrypted) || '';
+        } catch {
+          idNumberOut = '';
+        }
+      }
+      if (!idNumberOut && m.idMaskedLast4) {
+        idNumberOut = `XXXX-${m.idMaskedLast4}`;
+      }
 
       if (m.idDocKey) {
         try {
@@ -2336,11 +2358,16 @@ export async function streamHotelReadyIdZip(input: {
           [room?.wing, room?.floor].filter(Boolean).join(' / ') || '-',
           hh.householdName || '',
           m.fullName || '',
+          typeof m.age === 'number' ? String(m.age) : '',
+          m.gender || '',
+          m.dateOfBirth || m.idDateOfBirth || '',
           formatDate(room?.checkInDate || wedding.startDate),
           formatDate(room?.checkOutDate || wedding.endDate),
           arrivalLeg?.carrierCode || '',
           formatDateTime(arrivalLeg?.arrivalTime),
           hh.earlyArrivalRequested || room?.earlyArrivalReserved ? 'Yes' : 'No',
+          m.idDocumentType || '',
+          idNumberOut,
           idStatus,
           idFileName,
         ]

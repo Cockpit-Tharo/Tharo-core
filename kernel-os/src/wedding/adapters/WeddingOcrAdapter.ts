@@ -30,8 +30,12 @@ export const OcrTicketExtractSchema = z.object({
 });
 
 export const OcrIdProofExtractSchema = z.object({
-  idType: z.enum(['aadhaar_masked', 'passport', 'driving_license', 'voter_id', 'other']),
+  idType: z.enum(['aadhaar_masked', 'pan', 'passport', 'driving_license', 'voter_id', 'other']),
   holderName: z.string().trim().max(120).optional(),
+  dateOfBirth: z.string().trim().max(20).optional(),
+  age: z.number().int().min(0).max(120).optional(),
+  gender: z.enum(['male', 'female', 'other']).optional(),
+  idNumber: z.string().trim().max(64).optional(),
   last4Digits: z
     .string()
     .trim()
@@ -63,6 +67,7 @@ export interface WeddingOcrClassifyInput {
   caption?: string;
   venueCity?: string;
   venueTimezone?: string;
+  extractFullIdNumber?: boolean;
 }
 
 export interface IWeddingOcrAdapter {
@@ -155,12 +160,34 @@ const GEMINI_ID_PROOF_SCHEMA = {
   properties: {
     idType: {
       type: Type.STRING,
-      enum: ['aadhaar_masked', 'passport', 'driving_license', 'voter_id', 'other'],
+      enum: ['aadhaar_masked', 'pan', 'passport', 'driving_license', 'voter_id', 'other'],
     },
-    holderName: { type: Type.STRING },
-    last4Digits: { type: Type.STRING },
+    holderName: { type: Type.STRING, nullable: true },
+    dateOfBirth: {
+      type: Type.STRING,
+      nullable: true,
+      description: 'Date of birth in YYYY-MM-DD (or YYYY if only Year of Birth is printed). Null if absent.',
+    },
+    age: {
+      type: Type.INTEGER,
+      nullable: true,
+      description: 'Age in full years (calculated from DOB or printed on card). Null if unknown.',
+    },
+    gender: {
+      type: Type.STRING,
+      enum: ['male', 'female', 'other'],
+      nullable: true,
+      description: 'Gender printed on ID ("male", "female", or "other"). Null if not printed (e.g. PAN cards do not print gender).',
+    },
+    idNumber: {
+      type: Type.STRING,
+      nullable: true,
+      description:
+        'Full ID number (Aadhaar 12 digits, PAN 10 chars e.g. ABCDE1234F, Passport, DL, Voter ID) ONLY when permitted by the wedding privacy setting; otherwise null.',
+    },
+    last4Digits: { type: Type.STRING, nullable: true },
     isAlreadyMasked: { type: Type.BOOLEAN },
-    pageIndex: { type: Type.INTEGER },
+    pageIndex: { type: Type.INTEGER, nullable: true },
     confidence: { type: Type.NUMBER },
     sensitiveRegions: {
       type: Type.ARRAY,
@@ -177,7 +204,18 @@ const GEMINI_ID_PROOF_SCHEMA = {
       },
     },
   },
-  required: ['idType', 'isAlreadyMasked', 'sensitiveRegions'],
+  required: [
+    'idType',
+    'holderName',
+    'dateOfBirth',
+    'age',
+    'gender',
+    'idNumber',
+    'last4Digits',
+    'isAlreadyMasked',
+    'confidence',
+    'sensitiveRegions',
+  ],
 };
 
 const GEMINI_OCR_RESPONSE_SCHEMA = {
@@ -281,16 +319,75 @@ function normalizeSensitiveRegion(raw: any): {
   return { xPct: x, yPct: y, wPct: w, hPct: h, label };
 }
 
-function sanitizeIdProofObject(idObj: any): any {
+function normalizeDobString(raw: any): string | undefined {
+  const s = cleanOptionalString(raw, 30);
+  if (!s) return undefined;
+  const iso = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (iso) return `${iso[1]}-${iso[2]}-${iso[3]}`;
+  const dmy = s.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})/);
+  if (dmy) {
+    return `${dmy[3]}-${String(Number(dmy[2])).padStart(2, '0')}-${String(Number(dmy[1])).padStart(2, '0')}`;
+  }
+  const yob = s.match(/\b(19\d{2}|20[0-2]\d)\b/);
+  if (yob) return yob[1];
+  return s;
+}
+
+function computeAgeFromDobOrRaw(dob: string | undefined, rawAge: any): number | undefined {
+  const n = Number(rawAge);
+  if (Number.isFinite(n) && n >= 0 && n <= 120) return Math.round(n);
+  if (!dob) return undefined;
+  const m = dob.match(/^(\d{4})(?:-(\d{2})-(\d{2}))?/);
+  if (!m) return undefined;
+  const birthYear = Number(m[1]);
+  const birthMonth = m[2] ? Number(m[2]) : 1;
+  const birthDay = m[3] ? Number(m[3]) : 1;
+  const now = new Date();
+  let age = now.getUTCFullYear() - birthYear;
+  if (m[2] && m[3]) {
+    const curMonth = now.getUTCMonth() + 1;
+    const curDay = now.getUTCDate();
+    if (curMonth < birthMonth || (curMonth === birthMonth && curDay < birthDay)) {
+      age -= 1;
+    }
+  }
+  return age >= 0 && age <= 120 ? age : undefined;
+}
+
+function normalizeGenderString(raw: any): 'male' | 'female' | 'other' | undefined {
+  const s = cleanOptionalString(raw, 20)?.toLowerCase();
+  if (!s) return undefined;
+  if (s === 'm' || s.startsWith('male') || s.includes('पुरुष')) return 'male';
+  if (s === 'f' || s.startsWith('female') || s.includes('महिला')) return 'female';
+  if (s === 'other' || s === 'transgender' || s === 't') return 'other';
+  return undefined;
+}
+
+function sanitizeIdProofObject(idObj: any, opts: { extractFullIdNumber?: boolean } = {}): any {
   if (!idObj || typeof idObj !== 'object') return undefined;
   const out: any = { ...idObj };
-  const validIdTypes = new Set(['aadhaar_masked', 'passport', 'driving_license', 'voter_id', 'other']);
-  out.idType = validIdTypes.has(String(out.idType || '')) ? out.idType : 'other';
+  const validIdTypes = new Set(['aadhaar_masked', 'pan', 'passport', 'driving_license', 'voter_id', 'other']);
+  out.idType = validIdTypes.has(String(out.idType || '').toLowerCase())
+    ? String(out.idType).toLowerCase()
+    : 'other';
   out.holderName = cleanOptionalString(out.holderName, 120);
+  out.dateOfBirth = normalizeDobString(out.dateOfBirth);
+  out.age = computeAgeFromDobOrRaw(out.dateOfBirth, out.age);
+  if (out.age === undefined) delete out.age;
+  out.gender = normalizeGenderString(out.gender);
+  if (!out.gender) delete out.gender;
   out.isAlreadyMasked = Boolean(out.isAlreadyMasked);
 
-  if (out.last4Digits !== undefined && out.last4Digits !== null) {
-    const cleaned = String(out.last4Digits).replace(/[^0-9A-Za-z]/g, '');
+  const cleanedIdNum = cleanOptionalString(out.idNumber, 64);
+  if (opts.extractFullIdNumber && cleanedIdNum && !/^[X*\s-]+$/i.test(cleanedIdNum)) {
+    out.idNumber = cleanedIdNum.toUpperCase().replace(/\s+/g, ' ').trim();
+  } else {
+    delete out.idNumber;
+  }
+
+  const rawLast4Source = out.last4Digits ?? cleanedIdNum;
+  if (rawLast4Source !== undefined && rawLast4Source !== null) {
+    const cleaned = String(rawLast4Source).replace(/[^0-9A-Za-z]/g, '');
     if (cleaned.length >= 4) {
       out.last4Digits = cleaned.slice(-4);
     } else {
@@ -410,7 +507,10 @@ function sanitizeTicketObject(tkObj: any): any {
  * - Strips null/empty optional strings & truncates verbose fields safely
  * - Strictly enforces max 4 trailing characters on `last4Digits`
  */
-export function normalizeRawGeminiOcrPayload(raw: any): any {
+export function normalizeRawGeminiOcrPayload(
+  raw: any,
+  opts: { extractFullIdNumber?: boolean } = {}
+): any {
   if (!raw || typeof raw !== 'object') return raw;
   const out: any = { ...raw };
   const validClasses = new Set(['travel_ticket', 'id_doc', 'mixed', 'other']);
@@ -430,11 +530,14 @@ export function normalizeRawGeminiOcrPayload(raw: any): any {
     delete out.tickets;
   }
 
-  if (out.idProof) out.idProof = sanitizeIdProofObject(out.idProof);
+  if (out.idProof) out.idProof = sanitizeIdProofObject(out.idProof, opts);
   else delete out.idProof;
 
   if (Array.isArray(out.idProofs)) {
-    const cleanedIds = out.idProofs.map(sanitizeIdProofObject).filter(Boolean).slice(0, 12);
+    const cleanedIds = out.idProofs
+      .map((item: any) => sanitizeIdProofObject(item, opts))
+      .filter(Boolean)
+      .slice(0, 12);
     if (cleanedIds.length > 0) out.idProofs = cleanedIds;
     else delete out.idProofs;
   } else {
@@ -540,10 +643,13 @@ export class GeminiWeddingOcrAdapter implements IWeddingOcrAdapter {
     const model = (process.env.WEDDING_OCR_MODEL || 'gemini-3.1-flash-lite').trim();
     const ai = new GoogleGenAI({ apiKey });
 
+    const extractFullId = Boolean(input.extractFullIdNumber);
     const promptText = [
       'You are a strict document classifier & structured extractor for an Indian destination wedding concierge.',
       'Classify this document as exactly one of: "travel_ticket", "id_doc", "mixed" (if a PDF contains BOTH ticket(s) and government ID(s)), or "other".',
-      'PRIVACY RULE: NEVER output any full Aadhaar, Passport, Voter ID, or Driving Licence number! Only output `last4Digits` (exactly 4 trailing chars) if visible.',
+      extractFullId
+        ? 'ID EXTRACTION MODE (UNMASKED AUTHORIZED): For Government ID documents, extract `idNumber` faithfully (full Aadhaar/PAN/Passport/DL/Voter ID number as printed) AND `last4Digits`, `dateOfBirth`, `age`, and `gender`.'
+        : 'PRIVACY RULE: NEVER output any full Aadhaar, Passport, PAN, Voter ID, or Driving Licence number! Set `idNumber: null` and only output `last4Digits` (exactly 4 trailing chars) if visible.',
       `Venue City: ${input.venueCity || 'India'}. Venue Timezone: ${input.venueTimezone || 'Asia/Kolkata'}.`,
       input.fileName ? `Filename hint: ${input.fileName}` : '',
       input.caption ? `Sender caption: ${input.caption}` : '',
@@ -557,10 +663,11 @@ export class GeminiWeddingOcrAdapter implements IWeddingOcrAdapter {
       '- PNR & CARRIER RULES BY TICKET TYPE: Extract `pnrOrBookingRef` on EVERY ticket type when printed (Flights: 6-char PNR/Booking Ref; IRCTC Trains: 10-digit PNR; Unreserved UTS/ATVM: UTS No.; Buses: Ticket/PNR No.). Never confuse bank card numbers or GSTIN with PNR. For Indian Railways / UTS / IRCTC rail tickets set `carrier: "Indian Railways"`; for Flights/Buses extract airline or operator (IndiGo, Air India, RedBus, IntrCity, etc.). Never output placeholders like "Not specified", "Unknown", or "N/A".',
       '- TIMESTAMPS (IMPORTANT): Output `localDepartureIso` and `localArrivalIso` as `YYYY-MM-DDTHH:mm` in the Venue Timezone. On unreserved rail/ATVM/UTS or bus tickets, inspect footer and header lines carefully for the printed ticket issue or journey date-time (DD/MM/YYYY HH:mm) and put that timestamp into `localDepartureIso`.',
       '- TICKET CONFIRMATION STATUS: Check Current Status / Booking Status (prefer Current Status if both appear). Set `bookingStatus` to "confirmed" (CNF / Confirmed seat / flight HK), "rac" (RAC), "waitlisted" (WL / GNWL / RLWL / PQWL / TQWL / Standby), "cancelled" (CAN / Cancelled), or "unknown" (unreserved/not printed), and capture the compact status/seat code in `bookingStatusDetail` (e.g. CNF/S5/22/UB, WL 14, Seat 12A).',
-      'GOVERNMENT ID PROOF RULES (Aadhaar, Passport, Driving Licence, Voter ID):',
+      'GOVERNMENT ID PROOF RULES (Aadhaar, PAN Card, Passport, Driving Licence, Voter ID):',
       '- Populate `idProofs[]` concisely with one entry per distinct ID card/person found in the file (omit `tickets` for IDs unless `mixed`).',
-      '- For multi-page PDFs with multiple family members\' IDs, set 1-based `pageIndex` for each ID card so each page can be split and masked separately.',
-      '- Set `idType` ("aadhaar_masked" for Aadhaar), `holderName`, `last4Digits` (4 trailing chars ONLY), `isAlreadyMasked` (true ONLY if first 8 digits are visibly masked with XXXX), and `sensitiveRegions[]` as 0-100 percentages covering the first 8 ID digits, QR code, and passport MRZ band.',
+      '- For multi-page PDFs with multiple family members\' IDs, set 1-based `pageIndex` for each ID card so each page can be split and handled separately.',
+      '- Set `idType` ("aadhaar_masked" for Aadhaar, "pan" for PAN card, "passport", "driving_license", "voter_id", or "other").',
+      '- Always extract `holderName` (printed guest name, NOT father/husband name on PAN — pick the cardholder\'s own name above DOB!), `dateOfBirth` (YYYY-MM-DD or YYYY), `age` (calculated from DOB if needed), `gender` ("male", "female", or "other" if shown), `last4Digits` (4 trailing chars), `isAlreadyMasked`, and `sensitiveRegions[]` (0-100% boxes over first 8 Aadhaar/PAN digits, QR code, and passport MRZ).',
       'For casual photos, memes, selfies, menus, or unrelated PDFs: return documentClass="other". Keep JSON compact without redundant repetition.',
       'Set confidence conservatively between 0 and 1.',
     ]
@@ -604,7 +711,9 @@ export class GeminiWeddingOcrAdapter implements IWeddingOcrAdapter {
               rawText.startsWith('{') &&
               rawText.endsWith('}')
             ) {
-              const recovered = normalizeRawGeminiOcrPayload(JSON.parse(rawText));
+              const recovered = normalizeRawGeminiOcrPayload(JSON.parse(rawText), {
+                extractFullIdNumber: extractFullId,
+              });
               return normalizeMultiDocOcrResult(WeddingOcrResultSchema.parse(recovered));
             }
             console.warn(
@@ -617,7 +726,9 @@ export class GeminiWeddingOcrAdapter implements IWeddingOcrAdapter {
           if (!rawText) {
             throw new Error('Empty OCR JSON payload returned from model.');
           }
-          const parsedJson = normalizeRawGeminiOcrPayload(JSON.parse(rawText));
+          const parsedJson = normalizeRawGeminiOcrPayload(JSON.parse(rawText), {
+            extractFullIdNumber: extractFullId,
+          });
           return normalizeMultiDocOcrResult(WeddingOcrResultSchema.parse(parsedJson));
         } catch (err: any) {
           lastErr = err;
@@ -670,105 +781,121 @@ export class MockWeddingOcrAdapter implements IWeddingOcrAdapter {
       });
     }
 
-    // Multi-page Family Government ID PDF fixture: MULTI_ID PAGE1:Aarav Mehta:4829|PAGE2:Meera Mehta:9104
-    if (sampleText.includes('MULTI_ID')) {
-      const pageEntries: Array<{
-        idType: 'aadhaar_masked' | 'passport' | 'driving_license' | 'voter_id';
-        holderName?: string;
-        last4Digits: string;
-        isAlreadyMasked: boolean;
-        pageIndex: number;
-        confidence: number;
-        sensitiveRegions: Array<{ xPct: number; yPct: number; wPct: number; hPct: number; label: 'id_number' | 'qr_code' | 'mrz' }>;
-      }> = [];
-      const pageRegex = /PAGE(\d+)[:=]([A-Z ]{2,40})[:=]([0-9A-Z]{4})/g;
-      let m: RegExpExecArray | null;
-      while ((m = pageRegex.exec(sampleText)) !== null) {
-        pageEntries.push({
-          idType: 'aadhaar_masked',
-          holderName: m[2]
-            .trim()
-            .toLowerCase()
-            .replace(/\b\w/g, (c) => c.toUpperCase()),
-          last4Digits: m[3].slice(-4),
-          isAlreadyMasked: false,
-          pageIndex: Math.max(1, Number(m[1])),
-          confidence: 0.96,
-          sensitiveRegions: [
-            { xPct: 18, yPct: 58, wPct: 48, hPct: 14, label: 'id_number' },
-            { xPct: 68, yPct: 30, wPct: 26, hPct: 44, label: 'qr_code' },
-          ],
-        });
+      const dobMatch = sampleText.match(/DOB[:=\s-]+([0-9/-]{4,10})/);
+      const dob = normalizeDobString(dobMatch?.[1]);
+      const genderMatch = sampleText.match(/GENDER[:=\s-]+(MALE|FEMALE|OTHER)/);
+      const gender = normalizeGenderString(genderMatch?.[1]);
+      const ageMatch = sampleText.match(/\bAGE[:=\s-]+(\d{1,3})\b/);
+      const age = computeAgeFromDobOrRaw(dob, ageMatch?.[1]);
+      const panMatch = sampleText.match(/\b([A-Z]{5}\d{4}[A-Z])\b/);
+      const explicitIdMatch = sampleText.match(/IDNUM[:=\s-]+([A-Z0-9 -]{6,20})/);
+
+      // Multi-page Family Government ID PDF fixture: MULTI_ID PAGE1:Aarav Mehta:4829|PAGE2:Meera Mehta:9104
+      if (sampleText.includes('MULTI_ID')) {
+        const pageEntries: Array<OcrIdProofExtract> = [];
+        const pageRegex = /PAGE(\d+)[:=]([A-Z ]{2,40})[:=]([0-9A-Z]{4})/g;
+        let m: RegExpExecArray | null;
+        while ((m = pageRegex.exec(sampleText)) !== null) {
+          pageEntries.push({
+            idType: 'aadhaar_masked',
+            holderName: m[2]
+              .trim()
+              .toLowerCase()
+              .replace(/\b\w/g, (c) => c.toUpperCase()),
+            ...(dob ? { dateOfBirth: dob } : {}),
+            ...(age !== undefined ? { age } : {}),
+            ...(gender ? { gender } : {}),
+            last4Digits: m[3].slice(-4),
+            isAlreadyMasked: false,
+            pageIndex: Math.max(1, Number(m[1])),
+            confidence: 0.96,
+            sensitiveRegions: [
+              { xPct: 18, yPct: 58, wPct: 48, hPct: 14, label: 'id_number' },
+              { xPct: 68, yPct: 30, wPct: 26, hPct: 44, label: 'qr_code' },
+            ],
+          });
+        }
+        if (pageEntries.length > 0) {
+          return normalizeMultiDocOcrResult(
+            WeddingOcrResultSchema.parse({
+              documentClass: 'id_doc',
+              confidence: 0.96,
+              idProof: pageEntries[0],
+              idProofs: pageEntries,
+            })
+          );
+        }
       }
-      if (pageEntries.length > 0) {
+
+      // Government ID proofs (Aadhaar / PAN / Passport / DL / Voter ID)
+      if (
+        sampleText.includes('AADHAAR') ||
+        sampleText.includes('AADHAR') ||
+        sampleText.includes('PAN') ||
+        sampleText.includes('PASSPORT') ||
+        sampleText.includes('DRIVING') ||
+        sampleText.includes('VOTER')
+      ) {
+        const idType: 'aadhaar_masked' | 'pan' | 'passport' | 'driving_license' | 'voter_id' =
+          sampleText.includes('PAN') || Boolean(panMatch)
+            ? 'pan'
+            : sampleText.includes('PASSPORT')
+            ? 'passport'
+            : sampleText.includes('DRIVING')
+            ? 'driving_license'
+            : sampleText.includes('VOTER')
+            ? 'voter_id'
+            : 'aadhaar_masked';
+        const alreadyMasked = sampleText.includes('MASKED_ALREADY') || sampleText.includes('XXXX XXXX');
+        const last4Match = sampleText.match(/LAST4[:=]([0-9A-Z]{4})/) || sampleText.match(/(\d{4})\s*$/m);
+        const digitRunMatch = sampleText.match(/\b(\d{4})\s*(\d{4})\s*(\d{4})\b/);
+        const rawFullId = panMatch?.[1]
+          || explicitIdMatch?.[1]?.trim()
+          || (digitRunMatch ? `${digitRunMatch[1]} ${digitRunMatch[2]} ${digitRunMatch[3]}` : undefined);
+        const last4Digits = panMatch
+          ? panMatch[1].slice(-4)
+          : digitRunMatch
+          ? digitRunMatch[3]
+          : last4Match
+          ? last4Match[1].slice(-4)
+          : '4829';
+
+        const nameMatch = sampleText.match(/HOLDER[:=]([A-Z ]{3,40})/);
+        const holderName = nameMatch
+          ? nameMatch[1]
+              .trim()
+              .toLowerCase()
+              .replace(/\b\w/g, (c) => c.toUpperCase())
+          : undefined;
+
+        const lowConf = sampleText.includes('LOW_CONF') || sampleText.includes('BLURRY');
+        const singleId: OcrIdProofExtract = {
+          idType,
+          holderName,
+          ...(dob ? { dateOfBirth: dob } : {}),
+          ...(age !== undefined ? { age } : {}),
+          ...(gender ? { gender } : {}),
+          ...(input.extractFullIdNumber && rawFullId ? { idNumber: rawFullId } : {}),
+          last4Digits,
+          isAlreadyMasked: alreadyMasked,
+          pageIndex: 1,
+          confidence: lowConf ? 0.68 : 0.96,
+          sensitiveRegions: alreadyMasked
+            ? []
+            : [
+                { xPct: 18, yPct: 58, wPct: 48, hPct: 14, label: 'id_number' as const },
+                { xPct: 68, yPct: 30, wPct: 26, hPct: 44, label: 'qr_code' as const },
+              ],
+        };
         return normalizeMultiDocOcrResult(
           WeddingOcrResultSchema.parse({
             documentClass: 'id_doc',
-            confidence: 0.96,
-            idProof: pageEntries[0],
-            idProofs: pageEntries,
+            confidence: lowConf ? 0.68 : 0.96,
+            idProof: singleId,
+            idProofs: [singleId],
           })
         );
       }
-    }
-
-    // Government ID proofs (Aadhaar / Passport / DL / Voter ID)
-    if (
-      sampleText.includes('AADHAAR') ||
-      sampleText.includes('AADHAR') ||
-      sampleText.includes('PASSPORT') ||
-      sampleText.includes('DRIVING') ||
-      sampleText.includes('VOTER')
-    ) {
-      const idType: 'aadhaar_masked' | 'passport' | 'driving_license' | 'voter_id' =
-        sampleText.includes('PASSPORT')
-          ? 'passport'
-          : sampleText.includes('DRIVING')
-          ? 'driving_license'
-          : sampleText.includes('VOTER')
-          ? 'voter_id'
-          : 'aadhaar_masked';
-      const alreadyMasked = sampleText.includes('MASKED_ALREADY') || sampleText.includes('XXXX XXXX');
-      const last4Match = sampleText.match(/LAST4[:=]([0-9A-Z]{4})/) || sampleText.match(/(\d{4})\s*$/m);
-      const digitRunMatch = sampleText.match(/\b(\d{4})\s*(\d{4})\s*(\d{4})\b/);
-      const last4Digits = digitRunMatch
-        ? digitRunMatch[3]
-        : last4Match
-        ? last4Match[1].slice(-4)
-        : '4829';
-
-      const nameMatch = sampleText.match(/HOLDER[:=]([A-Z ]{3,40})/);
-      const holderName = nameMatch
-        ? nameMatch[1]
-            .trim()
-            .toLowerCase()
-            .replace(/\b\w/g, (c) => c.toUpperCase())
-        : undefined;
-
-      const lowConf = sampleText.includes('LOW_CONF') || sampleText.includes('BLURRY');
-      const singleId = {
-        idType,
-        holderName,
-        last4Digits,
-        isAlreadyMasked: alreadyMasked,
-        pageIndex: 1,
-        confidence: lowConf ? 0.68 : 0.96,
-        sensitiveRegions: alreadyMasked
-          ? []
-          : [
-              { xPct: 18, yPct: 58, wPct: 48, hPct: 14, label: 'id_number' as const },
-              { xPct: 68, yPct: 30, wPct: 26, hPct: 44, label: 'qr_code' as const },
-            ],
-      };
-      return normalizeMultiDocOcrResult(
-        WeddingOcrResultSchema.parse({
-          documentClass: 'id_doc',
-          confidence: lowConf ? 0.68 : 0.96,
-          idProof: singleId,
-          idProofs: [singleId],
-        })
-      );
-    }
 
     // Travel tickets (IndiGo / Air India / Akasa / Emirates / IRCTC train / Volvo-RedBus bus)
     if (

@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { Router, Request, Response } from 'express';
 import { Types } from 'mongoose';
 import { z } from 'zod';
+import { decryptSecret } from '../../core/security/secretCrypto';
 import { computeWeddingCateringSummary } from '../services/householdImportExportService';
 import authRoutes from './authRoutes';
 import plannerRoutes from './plannerRoutes';
@@ -929,7 +930,7 @@ weddingRouter.get('/:slug/hotel-desk', async (req: Request, res: Response) => {
             _id: { $in: assignedIds.map((id) => new Types.ObjectId(id)) },
             weddingId: ctx.wedding._id,
           })
-          .select('householdName earlyArrivalRequested lateCheckoutRequested members._id members.fullName members.ageGroup members.idDocKey members.idDocumentType members.idMaskedOnServer members.idMaskedLast4 members.travelLegs')
+          .select('householdName earlyArrivalRequested lateCheckoutRequested members._id members.fullName members.ageGroup members.age members.dateOfBirth members.gender members.idDateOfBirth members.idDocKey members.idDocumentType members.idMaskedOnServer members.idMaskedLast4 members.idNumberEncrypted members.travelLegs')
           .lean()
       : [];
     const hhMap = new Map<string, any>();
@@ -953,16 +954,28 @@ weddingRouter.get('/:slug/hotel-desk', async (req: Request, res: Response) => {
         guests: hh
           ? (hh.members || []).map((m: any) => {
               const arrLeg = (m.travelLegs || []).find((l: any) => l.direction === 'arrival') || m.travelLegs?.[0];
+              let idNumberOut: string | null = null;
+              if (ctx.wedding.maskSensitiveIds === false && m.idNumberEncrypted) {
+                try {
+                  idNumberOut = decryptSecret(m.idNumberEncrypted) || null;
+                } catch {
+                  idNumberOut = null;
+                }
+              }
               return {
                 memberId: String(m._id),
                 fullName: m.fullName,
                 ageGroup: m.ageGroup || 'adult',
+                age: typeof m.age === 'number' ? m.age : null,
+                dateOfBirth: m.dateOfBirth || m.idDateOfBirth || null,
+                gender: m.gender || null,
                 carrierCode: arrLeg?.carrierCode || '',
                 arrivalTime: arrLeg?.arrivalTime || null,
                 hasIdDoc: Boolean(m.idDocKey),
                 idDocumentType: m.idDocumentType || null,
                 idMaskedOnServer: Boolean(m.idMaskedOnServer),
                 idMaskedLast4: m.idMaskedLast4 || null,
+                idNumber: idNumberOut,
               };
             })
           : [],

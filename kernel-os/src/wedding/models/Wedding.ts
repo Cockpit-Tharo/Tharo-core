@@ -250,6 +250,7 @@ export interface IWedding extends Document {
   weddingGuideItems?: IWeddingGuideItem[];
   allowCrewWatermarkedIdView?: boolean;
   aiOcrEnabled?: boolean;
+  maskSensitiveIds?: boolean;
   privacyContactEmail?: string;
   privacyContactPhoneE164?: string;
   leadPartnerName?: string;
@@ -566,6 +567,7 @@ const WeddingSchema = new Schema<IWedding>(
     },
     allowCrewWatermarkedIdView: { type: Boolean, default: false },
     aiOcrEnabled: { type: Boolean, default: true },
+    maskSensitiveIds: { type: Boolean, default: true },
     privacyContactEmail: { type: String, trim: true, lowercase: true },
     privacyContactPhoneE164: { type: String, trim: true },
     leadPartnerName: { type: String, trim: true },

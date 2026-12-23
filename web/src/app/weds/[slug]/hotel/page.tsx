@@ -23,12 +23,16 @@ interface HotelDeskGuest {
   memberId: string;
   fullName: string;
   ageGroup: string;
+  age?: number | null;
+  dateOfBirth?: string | null;
+  gender?: string | null;
   carrierCode: string;
   arrivalTime: string | null;
   hasIdDoc: boolean;
   idDocumentType: string | null;
   idMaskedOnServer: boolean;
   idMaskedLast4: string | null;
+  idNumber?: string | null;
 }
 
 interface HotelDeskRoomRow {
@@ -498,7 +502,24 @@ export default function LiveHotelDeskPage() {
                               }`}
                             >
                               <div className="min-w-0">
-                                <div className="font-semibold">{g.fullName}</div>
+                                <div className="font-semibold">
+                                  {g.fullName}
+                                  {(g.age !== null && g.age !== undefined) || g.gender ? (
+                                    <span className={`font-normal text-[11px] ml-1.5 ${mutedTextCls}`}>
+                                      ({[
+                                        g.age !== null && g.age !== undefined ? `${g.age}y` : null,
+                                        g.gender ? g.gender[0].toUpperCase() : null,
+                                      ]
+                                        .filter(Boolean)
+                                        .join(' / ')})
+                                    </span>
+                                  ) : null}
+                                </div>
+                                {(g.idNumber || g.idMaskedLast4) && (
+                                  <div className={`text-[11px] tabular-nums ${mutedTextCls}`}>
+                                    {g.idNumber || `XXXX-${g.idMaskedLast4}`}
+                                  </div>
+                                )}
                                 {(g.carrierCode || g.arrivalTime) && (
                                   <div className={`text-[11px] tabular-nums ${mutedTextCls}`}>
                                     {[g.carrierCode, formatArrivalTime(g.arrivalTime, tz)].filter(Boolean).join(' · ')}
@@ -581,7 +602,19 @@ export default function LiveHotelDeskPage() {
                                   {r.guests.map((g) => (
                                     <li key={g.memberId} className={`text-[11px] ${mutedTextCls}`}>
                                       {g.fullName}
-                                      {g.idMaskedLast4 ? ` · XXXX-${g.idMaskedLast4}` : ''}
+                                      {(g.age !== null && g.age !== undefined) || g.gender
+                                        ? ` (${[
+                                            g.age !== null && g.age !== undefined ? `${g.age}y` : null,
+                                            g.gender ? g.gender[0].toUpperCase() : null,
+                                          ]
+                                            .filter(Boolean)
+                                            .join('/')})`
+                                        : ''}
+                                      {g.idNumber
+                                        ? ` · ${g.idNumber}`
+                                        : g.idMaskedLast4
+                                        ? ` · XXXX-${g.idMaskedLast4}`
+                                        : ''}
                                     </li>
                                   ))}
                                 </ul>

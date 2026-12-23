@@ -23,6 +23,71 @@ import {
   sanitizeWeddingUploadFileName,
 } from './mediaAndArchiveService';
 import { generateUrlToken } from '../utils/cryptoUtils';
+import { decryptSecret, encryptSecret } from '../../core/security/secretCrypto';
+
+export function resolveAgeGroupFromAge(age?: number | null): 'adult' | 'child' | 'elder' | undefined {
+  if (typeof age !== 'number' || !Number.isFinite(age) || age < 0 || age > 120) return undefined;
+  if (age < 12) return 'child';
+  if (age >= 60) return 'elder';
+  return 'adult';
+}
+
+export function safeDecryptWeddingIdNumber(encrypted?: string | null): string | undefined {
+  if (!encrypted || typeof encrypted !== 'string') return undefined;
+  try {
+    const plain = decryptSecret(encrypted);
+    return plain || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function hydrateOcrReviewItemForPlanner(
+  itemDoc: any,
+  wedding?: { maskSensitiveIds?: boolean } | null
+): any {
+  const item = typeof itemDoc?.toObject === 'function' ? itemDoc.toObject() : { ...itemDoc };
+  if (item.extractedId && typeof item.extractedId === 'object') {
+    const { idNumberEncrypted, ...restExtractedId } = item.extractedId;
+    const allowPlainId = wedding?.maskSensitiveIds === false;
+    const decrypted = allowPlainId ? safeDecryptWeddingIdNumber(idNumberEncrypted) : undefined;
+    item.extractedId = {
+      ...restExtractedId,
+      ...(decrypted ? { idNumber: decrypted } : {}),
+    };
+  }
+  return item;
+}
+
+export function hydrateHouseholdIdFieldsForPlanner(
+  householdDoc: any,
+  wedding?: { maskSensitiveIds?: boolean } | null
+): any {
+  if (!householdDoc) return householdDoc;
+  const hh =
+    typeof householdDoc?.toObject === 'function' ? householdDoc.toObject() : { ...householdDoc };
+  const allowPlainId = wedding?.maskSensitiveIds === false;
+
+  if (Array.isArray(hh.members)) {
+    hh.members = hh.members.map((m: any) => {
+      const member = typeof m?.toObject === 'function' ? m.toObject() : { ...m };
+      const { idNumberEncrypted, ...restMember } = member;
+      const decrypted = allowPlainId ? safeDecryptWeddingIdNumber(idNumberEncrypted) : undefined;
+      return {
+        ...restMember,
+        ...(decrypted ? { idNumber: decrypted } : {}),
+      };
+    });
+  }
+
+  if (Array.isArray(hh.ocrReviewQueue)) {
+    hh.ocrReviewQueue = hh.ocrReviewQueue.map((item: any) =>
+      hydrateOcrReviewItemForPlanner(item, wedding)
+    );
+  }
+
+  return hh;
+}
 
 const MAX_OCR_REVIEW_QUEUE = 30;
 const AUTO_APPLY_CONFIDENCE_THRESHOLD = 0.9;
@@ -261,22 +326,23 @@ export async function maskGovernmentIdBufferInMemory(input: {
   rawBuffer: Buffer;
   mimeType: string;
   idProof: NonNullable<WeddingOcrResult['idProof']>;
+  skipMasking?: boolean;
 }): Promise<{
   maskedBuffer: Buffer;
   outMimeType: 'image/png' | 'application/pdf';
   maskedOnServer: boolean;
   maskedLast4?: string;
 }> {
-  const { rawBuffer, mimeType, idProof } = input;
+  const { rawBuffer, mimeType, idProof, skipMasking = false } = input;
   const maskedLast4 = idProof.last4Digits ? String(idProof.last4Digits).slice(-4) : undefined;
   const looksLikePdf =
     String(mimeType || '').toLowerCase().includes('pdf') ||
     rawBuffer.subarray(0, 5).toString('ascii') === '%PDF-';
 
-  // Build explicit redaction boxes; if NOT already masked, ALWAYS add defensive solid-black boxes
+  // Build explicit redaction boxes; if NOT already masked and masking is enabled, ALWAYS add defensive solid-black boxes
   // covering standard Aadhaar first-8-digits + QR area even if model regions are sparse.
-  const boxes = Array.isArray(idProof.sensitiveRegions) ? [...idProof.sensitiveRegions] : [];
-  if (!idProof.isAlreadyMasked) {
+  const boxes = !skipMasking && Array.isArray(idProof.sensitiveRegions) ? [...idProof.sensitiveRegions] : [];
+  if (!skipMasking && !idProof.isAlreadyMasked) {
     if (!boxes.some((b) => b.label === 'id_number')) {
       boxes.push({ xPct: 16, yPct: 56, wPct: 48, hPct: 15, label: 'id_number' });
     }
@@ -297,7 +363,7 @@ export async function maskGovernmentIdBufferInMemory(input: {
       pdfDoc.setKeywords([]);
       pdfDoc.setCreator('');
       pdfDoc.setProducer('');
-      if (!idProof.isAlreadyMasked) {
+      if (!skipMasking && !idProof.isAlreadyMasked) {
         for (const page of pdfDoc.getPages()) {
           const { width, height } = page.getSize();
           for (const box of boxes) {
@@ -321,12 +387,12 @@ export async function maskGovernmentIdBufferInMemory(input: {
       return {
         maskedBuffer: Buffer.from(outBytes),
         outMimeType: 'application/pdf',
-        maskedOnServer: true,
+        maskedOnServer: !skipMasking,
         maskedLast4,
       };
     }
 
-    // Image path: rasterize to clean PNG and composite solid opaque #000000 redaction SVG
+    // Image path: rasterize to clean PNG (strips EXIF) and composite solid opaque #000000 redaction SVG when masking is enabled
     const normalized = await sharp(rawBuffer, { failOn: 'none', limitInputPixels: 40_000_000 })
       .rotate()
       .resize({ width: 1600, height: 1600, fit: 'inside', withoutEnlargement: true })
@@ -336,11 +402,11 @@ export async function maskGovernmentIdBufferInMemory(input: {
     const outW = Math.max(1, normalized.info.width);
     const outH = Math.max(1, normalized.info.height);
 
-    if (idProof.isAlreadyMasked || boxes.length === 0) {
+    if (skipMasking || idProof.isAlreadyMasked || boxes.length === 0) {
       return {
         maskedBuffer: normalized.data,
         outMimeType: 'image/png',
-        maskedOnServer: true,
+        maskedOnServer: !skipMasking,
         maskedLast4,
       };
     }
@@ -449,6 +515,7 @@ export async function splitAndMaskIdProofsInMemory(input: {
   mimeType: string;
   idProofs: OcrIdProofExtract[];
   zeroRawBuffer?: boolean;
+  skipMasking?: boolean;
 }): Promise<
   Array<{
     idProof: OcrIdProofExtract;
@@ -459,7 +526,7 @@ export async function splitAndMaskIdProofsInMemory(input: {
     pageIndex: number;
   }>
 > {
-  const { rawBuffer, mimeType, idProofs, zeroRawBuffer = true } = input;
+  const { rawBuffer, mimeType, idProofs, zeroRawBuffer = true, skipMasking = false } = input;
   const list = Array.isArray(idProofs) && idProofs.length > 0 ? idProofs : [];
   if (list.length === 0) {
     if (zeroRawBuffer) rawBuffer.fill(0);
@@ -477,6 +544,7 @@ export async function splitAndMaskIdProofsInMemory(input: {
         rawBuffer: singleCopy,
         mimeType,
         idProof: list[0],
+        skipMasking,
       });
       return [
         {
@@ -510,7 +578,7 @@ export async function splitAndMaskIdProofsInMemory(input: {
         scrubPdfMetadata(outDoc);
         const [copiedPage] = await outDoc.copyPages(srcDoc, [pageZeroIdx]);
         outDoc.addPage(copiedPage);
-        if (!entry.isAlreadyMasked) {
+        if (!skipMasking && !entry.isAlreadyMasked) {
           drawRedactionBoxesOnPdfPage(copiedPage, buildDefensiveIdRedactionBoxes(entry));
         }
         const outBytes = await outDoc.save();
@@ -518,7 +586,7 @@ export async function splitAndMaskIdProofsInMemory(input: {
           idProof: entry,
           maskedBuffer: Buffer.from(outBytes),
           outMimeType: 'application/pdf',
-          maskedOnServer: true,
+          maskedOnServer: !skipMasking,
           maskedLast4: entry.last4Digits ? String(entry.last4Digits).slice(-4) : undefined,
           pageIndex: pageZeroIdx + 1,
         });
@@ -526,23 +594,24 @@ export async function splitAndMaskIdProofsInMemory(input: {
       return outputs;
     }
 
-    // Multi-card single image fallback: combine all sensitive boxes onto one masked PNG
-    const combinedBoxes = list.flatMap((entry) => buildDefensiveIdRedactionBoxes(entry));
+    // Multi-card single image fallback: combine all sensitive boxes onto one PNG
+    const combinedBoxes = skipMasking ? [] : list.flatMap((entry) => buildDefensiveIdRedactionBoxes(entry));
     const singleCopy = Buffer.from(rawBuffer);
     const masked = await maskGovernmentIdBufferInMemory({
       rawBuffer: singleCopy,
       mimeType,
       idProof: {
         ...list[0],
-        isAlreadyMasked: list.every((e) => e.isAlreadyMasked),
+        isAlreadyMasked: skipMasking || list.every((e) => e.isAlreadyMasked),
         sensitiveRegions: combinedBoxes.slice(0, 12),
       },
+      skipMasking,
     });
     return list.map((entry, idx) => ({
       idProof: entry,
       maskedBuffer: masked.maskedBuffer,
       outMimeType: masked.outMimeType,
-      maskedOnServer: true,
+      maskedOnServer: !skipMasking,
       maskedLast4: entry.last4Digits ? String(entry.last4Digits).slice(-4) : undefined,
       pageIndex: entry.pageIndex || idx + 1,
     }));
@@ -993,11 +1062,13 @@ async function applyOrStageMultiIdOcrOnHousehold(input: {
     zeroRawBuffer = true,
   } = input;
 
+  const shouldMask = wedding?.maskSensitiveIds !== false;
   const maskedEntries = await splitAndMaskIdProofsInMemory({
     rawBuffer,
     mimeType,
     idProofs,
     zeroRawBuffer,
+    skipMasking: !shouldMask,
   });
 
   const storage = getStorageAdapter();
@@ -1014,7 +1085,8 @@ async function applyOrStageMultiIdOcrOnHousehold(input: {
   for (const entry of maskedEntries) {
     const ext = entry.outMimeType === 'application/pdf' ? '.pdf' : '.png';
     const pageTag = maskedEntries.length > 1 ? `-p${entry.pageIndex}` : '';
-    const maskedFileName = `masked-${baseName}${pageTag}${ext}`;
+    const filePrefix = shouldMask ? 'masked-' : 'id-';
+    const maskedFileName = `${filePrefix}${baseName}${pageTag}${ext}`;
     const maskedKey = `wedding/${String(wedding.agencyId)}/${String(
       wedding._id
     )}/private-sensitive/id_doc/${Date.now()}-${generateUrlToken(4)}-${maskedFileName}`;
@@ -1036,6 +1108,14 @@ async function applyOrStageMultiIdOcrOnHousehold(input: {
     const idDocType: IdDocumentType = entry.idProof.idType || 'aadhaar_masked';
     const autoAttachId = idConf >= AUTO_APPLY_CONFIDENCE_THRESHOLD && matchedMemberIds.length === 1;
     const reviewItemId = new Types.ObjectId();
+    const rawIdNumber = !shouldMask && entry.idProof.idNumber ? String(entry.idProof.idNumber).trim() : '';
+    const encryptedIdNumber = rawIdNumber ? encryptSecret(rawIdNumber) : undefined;
+    const resolvedAge =
+      typeof entry.idProof.age === 'number' && Number.isFinite(entry.idProof.age)
+        ? entry.idProof.age
+        : undefined;
+    const resolvedDob = entry.idProof.dateOfBirth ? String(entry.idProof.dateOfBirth).trim() : undefined;
+    const resolvedGender = entry.idProof.gender;
 
     let matchedName = entry.idProof.holderName || 'Unmatched guest';
     if (autoAttachId) {
@@ -1050,8 +1130,24 @@ async function applyOrStageMultiIdOcrOnHousehold(input: {
         targetMember.idDocUploadedAt = new Date();
         targetMember.idDocumentType = idDocType;
         targetMember.idHolderName = entry.idProof.holderName || targetMember.fullName;
+        if (resolvedDob) {
+          targetMember.idDateOfBirth = resolvedDob;
+          if (!targetMember.dateOfBirth) targetMember.dateOfBirth = resolvedDob;
+        }
+        if (resolvedAge !== undefined) {
+          targetMember.age = resolvedAge;
+          targetMember.ageGroup = resolveAgeGroupFromAge(resolvedAge) || targetMember.ageGroup;
+        }
+        if (resolvedGender) {
+          targetMember.gender = resolvedGender;
+        }
+        if (encryptedIdNumber) {
+          targetMember.idNumberEncrypted = encryptedIdNumber;
+        } else if (shouldMask) {
+          targetMember.idNumberEncrypted = undefined;
+        }
         targetMember.idMaskedLast4 = entry.maskedLast4;
-        targetMember.idMaskedOnServer = true;
+        targetMember.idMaskedOnServer = entry.maskedOnServer;
         targetMember.idOcrConfidence = idConf;
         targetMember.idConsentAcceptedAt = new Date();
         targetMember.idConsentVersion =
@@ -1073,11 +1169,19 @@ async function applyOrStageMultiIdOcrOnHousehold(input: {
         ? 'Driving Licence'
         : idDocType === 'voter_id'
         ? 'Voter ID'
-        : 'Masked Aadhaar';
+        : idDocType === 'pan'
+        ? 'PAN Card'
+        : entry.maskedOnServer
+        ? 'Masked Aadhaar'
+        : 'Aadhaar';
+    const numberSummary =
+      rawIdNumber
+        ? ` · ${rawIdNumber}`
+        : entry.maskedLast4
+        ? ` · XXXX-${entry.maskedLast4}`
+        : '';
     idsSummary.push(
-      `${idLabel}${entry.maskedLast4 ? ` · XXXX-${entry.maskedLast4}` : ''} · ${matchedName}${
-        autoAttachId ? '' : ' (needs review)'
-      }`
+      `${idLabel}${numberSummary} · ${matchedName}${autoAttachId ? '' : ' (needs review)'}`
     );
 
     const reviewItem: IOcrReviewItem = {
@@ -1094,8 +1198,12 @@ async function applyOrStageMultiIdOcrOnHousehold(input: {
       extractedId: {
         idDocType,
         holderName: entry.idProof.holderName,
+        dateOfBirth: resolvedDob,
+        age: resolvedAge,
+        gender: resolvedGender,
+        idNumberEncrypted: encryptedIdNumber,
         maskedLast4: entry.maskedLast4,
-        maskedOnServer: true,
+        maskedOnServer: entry.maskedOnServer,
       },
       createdAt: new Date(),
     };
@@ -1285,6 +1393,7 @@ export async function processWhatsAppInboundMediaOcr(input: {
       caption: input.caption,
       venueCity: wedding.venueCity,
       venueTimezone: wedding.venueTimezone || 'Asia/Kolkata',
+      extractFullIdNumber: wedding.maskSensitiveIds === false,
     });
 
     const portalUrl = buildGuestPortalUrl(wedding, household.accessToken);
@@ -1479,18 +1588,20 @@ export async function processWhatsAppInboundMediaOcr(input: {
       household.markModified('ocrReviewQueue');
       await household.save();
 
+      const shouldMask = wedding.maskSensitiveIds !== false;
       const firstLast4 = idRes.last4List[0];
       const firstReviewId = idRes.reviewItems[0]?._id;
+      const idNoun = shouldMask ? 'Masked Guest ID Proof' : 'Guest ID Proof';
       const summaryText =
         idRes.status === 'auto_applied'
-          ? `Masked Guest ID Proof saved${firstLast4 ? ` (ending ${firstLast4})` : ''}`
-          : `Masked Guest ID Proof queued for member matching`;
+          ? `${idNoun} saved${firstLast4 ? ` (ending ${firstLast4})` : ''}`
+          : `${idNoun} queued for member matching`;
 
       await InboundReply.updateOne(
         { _id: input.replyId },
         {
           $set: {
-            textBody: '[Masked Guest ID Proof received]',
+            textBody: shouldMask ? '[Masked Guest ID Proof received]' : '[Guest ID Proof received]',
             ocrSummary: {
               status: idRes.status,
               classification: 'id_doc',
@@ -1527,7 +1638,9 @@ export async function processWhatsAppInboundMediaOcr(input: {
       }).catch(() => null);
 
       const retentionDays = Number(wedding.idRetentionDays || 10);
-      const replyText = `Thank you! Your masked Guest ID Proof${firstLast4 ? ` (ending ${firstLast4})` : ''} has been securely saved for hotel check-in. Original unmasked digits are never stored, and all ID proofs auto-delete ${retentionDays} days after the wedding. Manage anytime: ${portalUrl}`;
+      const replyText = shouldMask
+        ? `Thank you! Your masked Guest ID Proof${firstLast4 ? ` (ending ${firstLast4})` : ''} has been securely saved for hotel check-in. Original unmasked digits are never stored, and all ID proofs auto-delete ${retentionDays} days after the wedding. Manage anytime: ${portalUrl}`
+        : `Thank you! Your Guest ID Proof${firstLast4 ? ` (ending ${firstLast4})` : ''} has been encrypted and securely saved for hotel check-in, and all ID proofs auto-delete ${retentionDays} days after the wedding. Manage anytime: ${portalUrl}`;
 
       await sendAndRecordOcr24hReply({
         wedding,
@@ -1706,6 +1819,7 @@ export async function processPlannerHouseholdDocumentBatch(input: {
         fileName: safeFileName,
         venueCity: wedding.venueCity,
         venueTimezone: wedding.venueTimezone || 'Asia/Kolkata',
+        extractFullIdNumber: wedding.maskSensitiveIds === false,
       });
 
       const ocrTickets =
@@ -1894,7 +2008,7 @@ export async function processPlannerHouseholdDocumentBatch(input: {
   }
 
   return {
-    household,
+    household: hydrateHouseholdIdFieldsForPlanner(household, wedding),
     engine: engineStatus.engine,
     model: engineStatus.model,
     geminiConfigured: engineStatus.geminiConfigured,
@@ -2054,8 +2168,16 @@ export async function confirmOcrReviewItem(input: {
     bookingStatusDetail?: string;
     idDocType?: IdDocumentType;
     holderName?: string;
+    dateOfBirth?: string;
+    age?: number | null;
+    gender?: 'male' | 'female' | 'other';
+    idNumber?: string;
   };
 }) {
+  const Wedding = getWeddingModelDef();
+  const wedding = await Wedding.findOne({ _id: input.weddingId, agencyId: input.agencyId })
+    .select('maskSensitiveIds')
+    .lean();
   const Household = getHouseholdModel();
   const household = await Household.findOne({
     _id: input.householdId,
@@ -2159,12 +2281,56 @@ export async function confirmOcrReviewItem(input: {
     if (member.idDocKey && member.idDocKey !== item.storageKey) {
       await getStorageAdapter().deleteObject(member.idDocKey).catch(() => {});
     }
+    const shouldMask = wedding?.maskSensitiveIds !== false;
+    const nextDob =
+      input.edits?.dateOfBirth !== undefined
+        ? String(input.edits.dateOfBirth || '').trim() || undefined
+        : item.extractedId?.dateOfBirth;
+    const nextAge =
+      input.edits?.age !== undefined
+        ? typeof input.edits.age === 'number' && Number.isFinite(input.edits.age)
+          ? input.edits.age
+          : undefined
+        : item.extractedId?.age;
+    const nextGender =
+      input.edits?.gender !== undefined ? input.edits.gender : item.extractedId?.gender;
+    const editedIdNumber =
+      !shouldMask && typeof input.edits?.idNumber === 'string'
+        ? input.edits.idNumber.trim()
+        : '';
+
     member.idDocKey = item.storageKey;
     member.idDocUploadedAt = new Date();
     member.idDocumentType = input.edits?.idDocType || item.extractedId?.idDocType || 'aadhaar_masked';
     member.idHolderName = input.edits?.holderName ?? item.extractedId?.holderName;
-    member.idMaskedLast4 = item.extractedId?.maskedLast4;
-    member.idMaskedOnServer = true;
+    if (nextDob) {
+      member.idDateOfBirth = nextDob;
+      if (!member.dateOfBirth || input.edits?.dateOfBirth !== undefined) {
+        member.dateOfBirth = nextDob;
+      }
+    }
+    if (nextAge !== undefined) {
+      member.age = nextAge;
+      member.ageGroup = resolveAgeGroupFromAge(nextAge) || member.ageGroup;
+    }
+    if (nextGender) {
+      member.gender = nextGender;
+    }
+    if (!shouldMask) {
+      if (editedIdNumber) {
+        member.idNumberEncrypted = encryptSecret(editedIdNumber);
+        member.idMaskedLast4 = editedIdNumber.replace(/\s+/g, '').slice(-4) || item.extractedId?.maskedLast4;
+      } else if (item.extractedId?.idNumberEncrypted) {
+        member.idNumberEncrypted = item.extractedId.idNumberEncrypted;
+        member.idMaskedLast4 = item.extractedId?.maskedLast4;
+      } else {
+        member.idMaskedLast4 = item.extractedId?.maskedLast4;
+      }
+    } else {
+      member.idNumberEncrypted = undefined;
+      member.idMaskedLast4 = item.extractedId?.maskedLast4;
+    }
+    member.idMaskedOnServer = item.extractedId?.maskedOnServer !== false && shouldMask;
     member.idOcrConfidence = item.confidence;
     member.idConsentAcceptedAt = member.idConsentAcceptedAt || new Date();
     member.idConsentVersion = member.idConsentVersion || 'wa-auto-mask-v1';
@@ -2189,7 +2355,10 @@ export async function confirmOcrReviewItem(input: {
     data: { householdId: String(household._id), action: 'ocr_review_confirmed', reviewItemId: String(item._id) },
   }).catch(() => null);
 
-  return { item, household };
+  return {
+    item: hydrateOcrReviewItemForPlanner(item, wedding),
+    household: hydrateHouseholdIdFieldsForPlanner(household, wedding),
+  };
 }
 
 export async function discardOcrReviewItem(input: {
@@ -2416,6 +2585,7 @@ export async function runPlannerMemberIdMaskAndOcr(input: {
       ? 'image/webp'
       : 'image/jpeg';
 
+    const shouldMask = input.wedding?.maskSensitiveIds !== false;
     const fileNamePart = input.rawStorageKey.split('/').pop() || 'guest-id';
     const ocr = await getOcrAdapter().classifyAndExtract({
       buffer: rawBuffer,
@@ -2423,6 +2593,7 @@ export async function runPlannerMemberIdMaskAndOcr(input: {
       fileName: fileNamePart,
       venueCity: input.wedding.venueCity,
       venueTimezone: input.wedding.venueTimezone || 'Asia/Kolkata',
+      extractFullIdNumber: !shouldMask,
     });
 
     if (ocr.documentClass !== 'id_doc' || !ocr.idProof) {
@@ -2437,6 +2608,7 @@ export async function runPlannerMemberIdMaskAndOcr(input: {
       rawBuffer,
       mimeType: resolvedMime,
       idProof: ocr.idProof,
+      skipMasking: !shouldMask,
     });
     rawBuffer = null; // already zeroed inside maskGovernmentIdBufferInMemory
 
@@ -2445,9 +2617,10 @@ export async function runPlannerMemberIdMaskAndOcr(input: {
       fileNamePart.replace(/\.[a-zA-Z0-9]+$/, ''),
       'guest-id'
     );
+    const filePrefix = shouldMask ? 'masked-' : 'id-';
     const maskedKey = `wedding/${String(input.wedding.agencyId)}/${String(
       input.wedding._id
-    )}/private-sensitive/id_doc/${Date.now()}-${generateUrlToken(4)}-masked-${baseClean}${ext}`;
+    )}/private-sensitive/id_doc/${Date.now()}-${generateUrlToken(4)}-${filePrefix}${baseClean}${ext}`;
 
     await storage.putBuffer(maskedKey, masked.maskedBuffer, masked.outMimeType);
     // Immediately delete temporary unmasked upload from storage
@@ -2457,13 +2630,29 @@ export async function runPlannerMemberIdMaskAndOcr(input: {
 
     const idDocType: IdDocumentType = ocr.idProof.idType || input.fallbackIdDocType;
     input.member.idHolderName = ocr.idProof.holderName;
+    if (ocr.idProof.dateOfBirth) {
+      input.member.idDateOfBirth = ocr.idProof.dateOfBirth;
+      if (!input.member.dateOfBirth) input.member.dateOfBirth = ocr.idProof.dateOfBirth;
+    }
+    if (typeof ocr.idProof.age === 'number' && Number.isFinite(ocr.idProof.age)) {
+      input.member.age = ocr.idProof.age;
+      input.member.ageGroup = resolveAgeGroupFromAge(ocr.idProof.age) || input.member.ageGroup;
+    }
+    if (ocr.idProof.gender) {
+      input.member.gender = ocr.idProof.gender;
+    }
+    if (!shouldMask && ocr.idProof.idNumber) {
+      input.member.idNumberEncrypted = encryptSecret(ocr.idProof.idNumber);
+    } else if (shouldMask) {
+      input.member.idNumberEncrypted = undefined;
+    }
     input.member.idMaskedLast4 = masked.maskedLast4;
-    input.member.idMaskedOnServer = true;
+    input.member.idMaskedOnServer = masked.maskedOnServer;
     input.member.idOcrConfidence = ocr.confidence;
 
     return {
       finalStorageKey: maskedKey,
-      maskedOnServer: true,
+      maskedOnServer: masked.maskedOnServer,
       maskedLast4: masked.maskedLast4,
       idDocumentType: idDocType,
     };

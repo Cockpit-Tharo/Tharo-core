@@ -198,9 +198,12 @@ import {
   confirmOcrReviewItem,
   discardOcrReviewItem,
   getWeddingOcrEngineStatus,
+  hydrateHouseholdIdFieldsForPlanner,
+  hydrateOcrReviewItemForPlanner,
   processPlannerHouseholdDocumentBatch,
   runPlannerMemberIdMaskAndOcr,
   runPlannerTicketAttachmentOcr,
+  safeDecryptWeddingIdNumber,
   undoAutoAppliedOcrItem,
 } from '../services/weddingOcrService';
 import {
@@ -3006,10 +3009,13 @@ router.post('/weddings/:weddingId/host-design-request/decline', async (req: Requ
 router.get('/weddings/:weddingId/households', async (req: Request, res: Response) => {
   try {
     const wedding = await loadPlannerScopedWedding(req);
-    const households = await getHouseholdModel()
+    const rawHouseholds = await getHouseholdModel()
       .find({ weddingId: wedding._id })
       .sort({ createdAt: -1 })
       .lean();
+    const households = rawHouseholds.map((hh: any) =>
+      hydrateHouseholdIdFieldsForPlanner(hh, wedding)
+    );
     return res.json({ households });
   } catch (err: any) {
     return res.status(err.status || 400).json({ error: err.message });
@@ -4373,6 +4379,9 @@ router.patch('/weddings/:weddingId/invite-config', async (req: Request, res: Res
     if (req.body?.aiOcrEnabled !== undefined) {
       wedding.aiOcrEnabled = Boolean(req.body.aiOcrEnabled);
     }
+    if (req.body?.maskSensitiveIds !== undefined) {
+      wedding.maskSensitiveIds = Boolean(req.body.maskSensitiveIds);
+    }
     if (req.body?.privacyContactEmail !== undefined) {
       wedding.privacyContactEmail = String(req.body.privacyContactEmail || '').trim().toLowerCase() || undefined;
     }
@@ -4408,6 +4417,7 @@ router.patch('/weddings/:weddingId/invite-config', async (req: Request, res: Res
         hospitalityDeskPhoneE164: wedding.hospitalityDeskPhoneE164,
         allowCrewWatermarkedIdView: Boolean(wedding.allowCrewWatermarkedIdView),
         aiOcrEnabled: wedding.aiOcrEnabled !== false,
+        maskSensitiveIds: wedding.maskSensitiveIds !== false,
         privacyContactEmail: wedding.privacyContactEmail || '',
         privacyContactPhoneE164: wedding.privacyContactPhoneE164 || '',
         venueTimezone: wedding.venueTimezone || 'Asia/Kolkata',
@@ -5327,7 +5337,7 @@ router.post('/weddings/:weddingId/households/:householdId/members/:memberId/id-p
     if (!idDocKey.includes('/private-sensitive/id_doc/')) {
       return res.status(400).json({ error: 'Invalid Guest ID Proof storage key.' });
     }
-    const allowedIdTypes = new Set(['aadhaar_masked', 'passport', 'driving_license', 'voter_id', 'other']);
+    const allowedIdTypes = new Set(['aadhaar_masked', 'pan', 'passport', 'driving_license', 'voter_id', 'other']);
     const fallbackIdType = (
       allowedIdTypes.has(String(req.body?.idDocumentType || ''))
         ? req.body.idDocumentType
@@ -5355,12 +5365,19 @@ router.post('/weddings/:weddingId/households/:householdId/members/:memberId/id-p
     await hh.save();
     await markPendingUploadsAttached([idDocKey]);
 
+    const hydratedHousehold = hydrateHouseholdIdFieldsForPlanner(hh, wedding);
+    const allowPlainId = wedding.maskSensitiveIds === false;
     return res.json({
-      household: hh,
+      household: hydratedHousehold,
       ocr: {
         maskedOnServer: maskOut.maskedOnServer,
         maskedLast4: maskOut.maskedLast4 || null,
         idDocumentType: maskOut.idDocumentType,
+        holderName: member.idHolderName || null,
+        dateOfBirth: member.idDateOfBirth || member.dateOfBirth || null,
+        age: member.age ?? null,
+        gender: member.gender || null,
+        idNumber: allowPlainId ? safeDecryptWeddingIdNumber(member.idNumberEncrypted) || null : null,
       },
     });
   } catch (err: any) {
@@ -8853,6 +8870,7 @@ router.get('/weddings/:weddingId/ocr-review-queue', async (req: Request, res: Re
       for (const q of hh.ocrReviewQueue || []) {
         if (q.status === 'discarded' || q.status === 'undone') continue;
         if (q.status === 'needs_review') needsReviewCount += 1;
+        const hydratedItem = hydrateOcrReviewItemForPlanner(q, wedding);
         items.push({
           _id: String(q._id),
           householdId: String(hh._id),
@@ -8867,8 +8885,8 @@ router.get('/weddings/:weddingId/ocr-review-queue', async (req: Request, res: Re
           mimeType: q.mimeType || '',
           hasFile: Boolean(q.storageKey),
           matchedMemberIds: (q.matchedMemberIds || []).map(String),
-          extractedTicket: q.extractedTicket || null,
-          extractedId: q.extractedId || null,
+          extractedTicket: hydratedItem.extractedTicket || null,
+          extractedId: hydratedItem.extractedId || null,
           createdAt: q.createdAt,
           reviewedAt: q.reviewedAt || null,
         });
@@ -8910,7 +8928,7 @@ router.get('/weddings/:weddingId/households/:householdId/ocr-review/:itemId/prev
         Buffer.concat(chunks),
         item.mimeType || item.storageKey,
         `Planner Review - ${wedding.title}`,
-        'MASKED GUEST ID PROOF'
+        wedding.maskSensitiveIds === false ? 'GUEST ID PROOF' : 'MASKED GUEST ID PROOF'
       );
       res.setHeader('Content-Type', wm.contentType);
       res.setHeader('Cache-Control', 'no-store');

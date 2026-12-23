@@ -68,6 +68,7 @@ const router = Router();
 
 const ALLOWED_ID_DOC_TYPES = new Set([
   'aadhaar_masked',
+  'pan',
   'passport',
   'driving_license',
   'voter_id',
@@ -81,6 +82,7 @@ function sanitizeMemberForGuest(hh: any, rawMember: any, idx: number) {
   const hasOwnPhone = Boolean(m.phoneE164 && (!isSlotUnclaimed || isPrimary));
   const {
     idDocKey,
+    idNumberEncrypted,
     ...restMember
   } = m;
   return {

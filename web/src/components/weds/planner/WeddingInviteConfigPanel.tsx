@@ -122,6 +122,9 @@ export function WeddingInviteConfigPanel({
   const [aiOcrEnabled, setAiOcrEnabled] = useState<boolean>(
     () => wedding?.aiOcrEnabled !== false
   );
+  const [maskSensitiveIds, setMaskSensitiveIds] = useState<boolean>(
+    () => wedding?.maskSensitiveIds !== false
+  );
   const [privacyContactEmail, setPrivacyContactEmail] = useState<string>(
     () => wedding?.privacyContactEmail || ''
   );
@@ -154,6 +157,7 @@ export function WeddingInviteConfigPanel({
     setHelpdeskContacts(wedding?.helpdeskContacts || []);
     setAllowCrewWatermarkedIdView(Boolean(wedding?.allowCrewWatermarkedIdView));
     setAiOcrEnabled(wedding?.aiOcrEnabled !== false);
+    setMaskSensitiveIds(wedding?.maskSensitiveIds !== false);
     setPrivacyContactEmail(wedding?.privacyContactEmail || '');
     setPrivacyContactPhoneE164(wedding?.privacyContactPhoneE164 || '');
   }, [wedding?._id, wedding?.updatedAt]);
@@ -379,6 +383,7 @@ export function WeddingInviteConfigPanel({
         helpdeskContacts,
         allowCrewWatermarkedIdView,
         aiOcrEnabled,
+        maskSensitiveIds,
         privacyContactEmail: privacyContactEmail.trim(),
         privacyContactPhoneE164: privacyContactPhoneE164.trim(),
         venueTimezone: resolvedTimezone,
@@ -1723,7 +1728,14 @@ export function WeddingInviteConfigPanel({
             checked={aiOcrEnabled}
             onChange={setAiOcrEnabled}
             label="Smart Ticket & Guest ID Auto-Scan"
-            description="Automatically reads WhatsApp & portal travel tickets and masks Guest ID Proofs in memory before saving. Audio notes are never downloaded."
+            description="Automatically reads WhatsApp & portal travel tickets and Guest ID Proofs (Aadhaar, PAN, Passport, DL). Audio notes are never downloaded."
+          />
+
+          <WeddingTahoeToggle
+            checked={maskSensitiveIds}
+            onChange={setMaskSensitiveIds}
+            label="Mask Aadhaar Numbers & Photos"
+            description="On by default. Turn off if hotels need the full extracted ID number and unmasked Guest ID image alongside Name, DOB, Age & Gender."
           />
         </section>
       )}
